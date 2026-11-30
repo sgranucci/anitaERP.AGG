@@ -13,7 +13,9 @@ use RuntimeException;
  * Fecha contable del comprobante de proveedor = fecha de IVA = fecha de contabilización.
  * Manda en asiento, CC y Anita (promov/ctamov/fecha IVA), y define el período del libro IVA compras.
  * La fecha que se informa en el archivo de IVA digital es la impresa del comprobante.
- * Se puede correr hacia atrás. Hacia adelante, el tope es hoy en el alta.
+ * Se puede correr hacia atrás. Hacia adelante, el tope es hoy, salvo que la fecha impresa
+ * sea posterior a hoy: entonces la contabilización puede llegar hasta esa fecha, sin pasar
+ * de hoy + la tolerancia de días (topeContabilizacionFuturo).
  * En edición arranca en la fecha ya grabada y sube hasta la fecha impresa del
  * comprobante, y hasta el primer día operable si la grabada cayó en un período
  * cerrado. Nunca posterior a hoy.
@@ -71,6 +73,7 @@ final class ComprobanteProveedorFechaContableSupport
         ?string $fechaIvaGuardada,
         ?string $fechaComprobante,
         ?string $fechaMinimaOperable,
+        ?int $diasFuturo = null,
     ): string {
         $hoyYmd = self::formatear($hoy) ?? self::fechaCargaHoy();
         $tope = $hoyYmd;
@@ -81,6 +84,12 @@ final class ComprobanteProveedorFechaContableSupport
         $comp = self::formatear($fechaComprobante);
         if ($comp !== null && $comp > $tope && $comp <= $hoyYmd) {
             $tope = $comp;
+        }
+        if ($comp !== null && $comp > $hoyYmd) {
+            $topeFuturo = self::topeContabilizacionFuturo($hoyYmd, $comp, $diasFuturo);
+            if ($topeFuturo > $tope) {
+                $tope = $topeFuturo;
+            }
         }
         $min = self::formatear($fechaMinimaOperable);
         if ($min !== null && $min > $tope && $min <= $hoyYmd) {
@@ -99,7 +108,7 @@ final class ComprobanteProveedorFechaContableSupport
     {
         $hoy = self::fechaCargaHoy();
         if (! $existente) {
-            return self::techoContabilizacion($hoy, null, null, null);
+            return self::techoContabilizacion($hoy, null, self::formatear($fechaComprobante), null);
         }
 
         $comp = self::formatear($fechaComprobante) ?? self::formatear($existente->fechacomprobante ?? null);
@@ -113,9 +122,31 @@ final class ComprobanteProveedorFechaContableSupport
     }
 
     /**
+     * Tope de contabilización por encima de hoy. Solo aplica si la fecha impresa es posterior a hoy:
+     * la contabilización puede llegar hasta esa fecha, sin pasar de hoy + la tolerancia de días.
+     * Sin fecha impresa futura, el tope es hoy.
+     */
+    public static function topeContabilizacionFuturo(string $hoy, ?string $fechaComprobante, ?int $dias = null): string
+    {
+        $hoyYmd = self::formatear($hoy) ?? self::fechaCargaHoy();
+        $comp = self::formatear($fechaComprobante);
+        if ($comp === null || $comp <= $hoyYmd) {
+            return $hoyYmd;
+        }
+
+        $diasFuturo = max(0, $dias ?? self::diasToleranciaComprobantePosteriorAContabilizacion());
+        $limite = (new DateTimeImmutable($hoyYmd))
+            ->modify('+'.$diasFuturo.' days')
+            ->format('Y-m-d');
+
+        return $comp <= $limite ? $comp : $limite;
+    }
+
+    /**
      * La fecha impresa puede adelantarse a la de contabilización dentro de la tolerancia
      * (por ejemplo, cargar el viernes 30/10 una factura con fecha 1/11).
-     * La contabilización no puede pasar de hoy.
+     * La contabilización no puede pasar del tope: hoy, o la fecha impresa si es futura
+     * (sin pasar de hoy + tolerancia).
      * $hoyYmd y $diasTolerancia solo para pruebas; en carga se usa el día del servidor y la config.
      */
     public static function assertFechasCargaCoherentes(
@@ -126,16 +157,20 @@ final class ComprobanteProveedorFechaContableSupport
     ): void {
         $hoy = self::formatear($hoyYmd) ?? self::fechaCargaHoy();
         $contab = self::formatear($fechaContabilizacion) ?? $hoy;
+        $comp = self::formatear($fechaComprobante);
+        $dias = $diasTolerancia ?? self::diasToleranciaComprobantePosteriorAContabilizacion();
 
-        if ($contab > $hoy) {
+        $topeContab = self::topeContabilizacionFuturo($hoy, $comp, $dias);
+        if ($contab > $topeContab) {
+            $referencia = $topeContab === $hoy
+                ? 'hoy ('.self::aDiaMesAnio($hoy).')'
+                : self::aDiaMesAnio($topeContab);
             throw new RuntimeException(
-                'La fecha de contabilización ('.self::aDiaMesAnio($contab).') no puede ser posterior a hoy ('
-                .self::aDiaMesAnio($hoy).').'
+                'La fecha de contabilización ('.self::aDiaMesAnio($contab).') no puede ser posterior a '
+                .$referencia.'.'
             );
         }
 
-        $comp = self::formatear($fechaComprobante);
-        $dias = $diasTolerancia ?? self::diasToleranciaComprobantePosteriorAContabilizacion();
         $topeComp = self::topeFechaComprobanteContraContabilizacion($contab, $dias);
         if ($comp !== null && $comp > $topeComp) {
             if ($dias <= 0) {
@@ -198,7 +233,7 @@ final class ComprobanteProveedorFechaContableSupport
         if ($fecha > $ancla) {
             throw new RuntimeException(
                 'La fecha de contabilización ('.self::aDiaMesAnio($fecha).') no puede ser posterior a '
-                .self::aDiaMesAnio($ancla).'. Solo se puede correr hacia atrás.'
+                .self::aDiaMesAnio($ancla).'.'
             );
         }
 

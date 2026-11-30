@@ -3,7 +3,7 @@
 namespace Tests\Unit\Support\Compras;
 
 use App\Support\Compras\ComprobanteProveedorMonedaMotor;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * OC 225541 (ENERGY SAVER): OC en USD, factura en pesos al mismo tipo.

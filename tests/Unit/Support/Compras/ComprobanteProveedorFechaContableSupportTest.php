@@ -180,7 +180,7 @@ class ComprobanteProveedorFechaContableSupportTest extends TestCase
         );
     }
 
-    public function test_techo_no_pasa_de_hoy(): void
+    public function test_techo_no_pasa_de_hoy_sin_tolerancia_futura(): void
     {
         $this->assertSame(
             '2026-10-09',
@@ -188,8 +188,60 @@ class ComprobanteProveedorFechaContableSupportTest extends TestCase
                 '2026-10-09',
                 '2026-10-09',
                 '2026-10-20',
-                '2026-10-15'
+                '2026-10-15',
+                0
             )
+        );
+    }
+
+    public function test_techo_sube_a_la_fecha_del_comprobante_futura_dentro_de_tolerancia(): void
+    {
+        $this->assertSame(
+            '2026-12-01',
+            ComprobanteProveedorFechaContableSupport::techoContabilizacion('2026-11-30', null, '2026-12-01', null, 5)
+        );
+    }
+
+    public function test_techo_futuro_se_limita_a_hoy_mas_tolerancia(): void
+    {
+        $this->assertSame(
+            '2026-12-05',
+            ComprobanteProveedorFechaContableSupport::techoContabilizacion('2026-11-30', null, '2026-12-10', null, 5)
+        );
+    }
+
+    public function test_contabilizacion_futura_igual_a_la_fecha_del_comprobante_pasa(): void
+    {
+        ComprobanteProveedorFechaContableSupport::assertFechasCargaCoherentes(
+            '2026-12-01',
+            '2026-12-01',
+            '2026-11-30',
+            5
+        );
+        $this->assertTrue(true);
+    }
+
+    public function test_contabilizacion_futura_posterior_a_la_fecha_del_comprobante_corta(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('no puede ser posterior a 01/12/2026');
+        ComprobanteProveedorFechaContableSupport::assertFechasCargaCoherentes(
+            '2026-12-01',
+            '2026-12-07',
+            '2026-11-30',
+            5
+        );
+    }
+
+    public function test_contabilizacion_futura_sin_fecha_comprobante_futura_corta(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('no puede ser posterior a hoy (30/11/2026)');
+        ComprobanteProveedorFechaContableSupport::assertFechasCargaCoherentes(
+            '2026-11-30',
+            '2026-12-01',
+            '2026-11-30',
+            5
         );
     }
 

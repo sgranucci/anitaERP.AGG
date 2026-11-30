@@ -7,6 +7,21 @@ use PHPUnit\Framework\TestCase;
 
 class ComprobanteProveedorAnitaImportFormapagoSupportTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Sin base: fija el id de Efectivo que idEfectivo() leería de formapago.
+        $prop = new \ReflectionProperty(ComprobanteProveedorAnitaImportFormapagoSupport::class, 'efectivoId');
+        $prop->setAccessible(true);
+        $prop->setValue(null, 1);
+    }
+
+    protected function tearDown(): void
+    {
+        ComprobanteProveedorAnitaImportFormapagoSupport::resetCache();
+        parent::tearDown();
+    }
+
     public function test_normalizar_conserva_medio_no_efectivo(): void
     {
         $this->assertSame(

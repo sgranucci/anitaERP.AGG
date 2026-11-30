@@ -50,7 +50,7 @@ class ComprobanteProveedorAnitaImportOpaSupportTest extends TestCase
         $this->assertSame('OPA A 1-124102', $adelantos[1]['etiqueta']);
         $this->assertSame(9055.89, $adelantos[1]['pendiente']);
         $this->assertSame('2026-07-30', $adelantos[1]['fecha']);
-        $this->assertSame('003593|OPA|A|1|124102', $adelantos[1]['clave']);
+        $this->assertSame('003593|OPA| |1|124102', $adelantos[1]['clave']);
         $this->assertSame('OPA A 2-57372', $adelantos[2]['etiqueta']);
         $this->assertSame(2, $adelantos[2]['empresa_codigo']);
     }

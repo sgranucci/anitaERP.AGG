@@ -27,7 +27,7 @@ class ComprobanteProveedorAnitaImportExistenciaSupportTest extends TestCase
 
     public function test_omite_por_empresa_proveedor_tipo_letra_sucursal_numero(): void
     {
-        $claveDocumento = 'FAC|A|1|10';
+        $claveDocumento = ComprobanteProveedorAnitaImportExistenciaSupport::claveDocumentoConFce('FAC|A|1|10', false);
         $indice = [
             'por_interno' => [],
             'por_clave' => [
@@ -49,7 +49,7 @@ class ComprobanteProveedorAnitaImportExistenciaSupportTest extends TestCase
 
     public function test_no_omite_si_el_proveedor_es_otro(): void
     {
-        $claveDocumento = 'FAC|A|1|10';
+        $claveDocumento = ComprobanteProveedorAnitaImportExistenciaSupport::claveDocumentoConFce('FAC|A|1|10', false);
         $indice = [
             'por_interno' => [],
             'por_clave' => [

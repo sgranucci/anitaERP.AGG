@@ -3,7 +3,7 @@
 namespace Tests\Unit\Support\Compras;
 
 use App\Support\Compras\ComprobanteProveedorCotizacionIngresoSupport;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class ComprobanteProveedorCotizacionIngresoSupportTest extends TestCase
 {

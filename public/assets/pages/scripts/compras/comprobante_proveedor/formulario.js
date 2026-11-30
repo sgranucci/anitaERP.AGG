@@ -3517,13 +3517,31 @@ $(function () {
         return String(valor || '').substring(0, 10);
     }
 
-    function techoFechaContabilizacion(hoy, guardada, comp, minOp) {
+    // Tope futuro: solo si la fecha impresa es posterior a hoy; llega hasta ella, sin pasar de hoy + tolerancia.
+    function topeContabilizacionFuturo(hoy, comp, dias) {
+        if (!comp || comp <= hoy) {
+            return hoy;
+        }
+        var limite = sumarDiasYmd(hoy, dias);
+        if (!limite) {
+            return hoy;
+        }
+        return comp <= limite ? comp : limite;
+    }
+
+    function techoFechaContabilizacion(hoy, guardada, comp, minOp, diasFuturo) {
         var tope = hoy;
         if (guardada && guardada < tope) {
             tope = guardada;
         }
         if (comp && comp > tope && comp <= hoy) {
             tope = comp;
+        }
+        if (comp && comp > hoy) {
+            var topeFuturo = topeContabilizacionFuturo(hoy, comp, parseInt(diasFuturo, 10) || 0);
+            if (topeFuturo > tope) {
+                tope = topeFuturo;
+            }
         }
         if (minOp && minOp > tope && minOp <= hoy) {
             tope = minOp;
@@ -3575,8 +3593,8 @@ $(function () {
         if (!hoy) {
             hoy = ymdFechaCarga(ivaEl.getAttribute('max')) || comp;
         }
-        var topeIva = techoFechaContabilizacion(hoy, guardada, comp, minOp);
         var diasTol = parseInt(compEl.getAttribute('data-tolerancia-dias') || '0', 10) || 0;
+        var topeIva = techoFechaContabilizacion(hoy, guardada, comp, minOp, diasTol);
         var maxFuturo = ymdFechaCarga(compEl.getAttribute('data-max-futuro'));
         // La fecha impresa no lleva max nativo: con valor 30/10 y tope 04/11, Chrome
         // no deja pasar el mes a noviembre (intentaría 30/11). La tolerancia se valida acá.
