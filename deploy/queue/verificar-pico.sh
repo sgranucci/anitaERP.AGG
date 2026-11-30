@@ -202,20 +202,26 @@ else
 fi
 
 # --- Cola Laravel (jobs + failed) ---
+# Cola padrones: un job de importación ARBA/CABA dura horas (timeout en config/padrones_iibb.php).
+# Se mide aparte, contra su propio timeout, y no dispara la alerta general de reservado.
 read -r JOBS_PENDING JOBS_RESERVED JOBS_DELAYED JOBS_OLDEST_RESERVED_SEC FAILED_24H FAILED_TOTAL \
+    PADRON_OLDEST_RESERVED_SEC PADRON_JOB_TIMEOUT \
     <<< "$(php -r "
 require 'vendor/autoload.php';
 \$app = require 'bootstrap/app.php';
 \$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 \$now = time();
+\$cola = (string) config('padrones_iibb.cola', 'padrones');
 \$reserved = (int) DB::table('jobs')->whereNotNull('reserved_at')->count();
 \$delayed = (int) DB::table('jobs')->whereNull('reserved_at')->where('available_at', '>', \$now)->count();
 \$pending = (int) DB::table('jobs')->whereNull('reserved_at')->where('available_at', '<=', \$now)->count();
-\$oldestReserved = DB::table('jobs')->whereNotNull('reserved_at')->min('reserved_at');
+\$oldestReserved = DB::table('jobs')->whereNotNull('reserved_at')->where('queue', '!=', \$cola)->min('reserved_at');
 \$stuckSec = \$oldestReserved ? max(0, \$now - (int) \$oldestReserved) : 0;
+\$oldestPadron = DB::table('jobs')->whereNotNull('reserved_at')->where('queue', \$cola)->min('reserved_at');
+\$stuckPadron = \$oldestPadron ? max(0, \$now - (int) \$oldestPadron) : 0;
 \$failed24 = (int) DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->count();
 \$failedTotal = (int) DB::table('failed_jobs')->count();
-echo \$pending.' '.\$reserved.' '.\$delayed.' '.\$stuckSec.' '.\$failed24.' '.\$failedTotal;
+echo \$pending.' '.\$reserved.' '.\$delayed.' '.\$stuckSec.' '.\$failed24.' '.\$failedTotal.' '.\$stuckPadron.' '.(int) config('padrones_iibb.job_timeout', 7200);
 ")"
 
 # --- queue:monitor ---
@@ -309,6 +315,12 @@ fi
 
 if [[ "$JOBS_RESERVED" -gt 0 && "$JOBS_OLDEST_RESERVED_SEC" -ge "$RESERVED_STUCK_SEC" ]]; then
     ISSUES_CRITICAL+=("Job reservado ${JOBS_OLDEST_RESERVED_SEC}s (≥${RESERVED_STUCK_SEC}s)")
+fi
+
+# Job de padrones: solo alerta si supera su timeout + 5 min (el worker debería haberlo cortado antes).
+PADRON_STUCK_SEC=$((PADRON_JOB_TIMEOUT + 300))
+if [[ "$PADRON_OLDEST_RESERVED_SEC" -ge "$PADRON_STUCK_SEC" ]]; then
+    ISSUES_CRITICAL+=("Job padrones reservado ${PADRON_OLDEST_RESERVED_SEC}s (≥${PADRON_STUCK_SEC}s, timeout ${PADRON_JOB_TIMEOUT}s)")
 fi
 
 if [[ "$FAILED_24H" -ge "$FAILED_24H_WARN" ]]; then
