@@ -46,6 +46,14 @@
         <td class="text-right">{{ number_format((float) ($fila['cobro'] ?? 0), 2, ',', '.') }}</td>
         <td class="text-right">{{ number_format((float) ($fila['pago'] ?? 0), 2, ',', '.') }}</td>
     </tr>
+@elseif ($clave === 'remitos_rex')
+    <tr class="{{ $trClass }}">
+        <td>{{ $fila['codigo'] ?? '' }}</td>
+        <td>{{ $fila['nombre'] ?? '' }}</td>
+        <td class="text-right">{{ (int) ($fila['cantidad'] ?? 0) }}</td>
+        <td class="text-right">{{ number_format((float) ($fila['unidades'] ?? 0), 0, ',', '.') }}</td>
+        <td class="text-right">{{ number_format((float) ($fila['importe'] ?? 0), 2, ',', '.') }}</td>
+    </tr>
 @else
     @php
         $nroCheque = (string) ($fila['numerocheque'] ?? '');

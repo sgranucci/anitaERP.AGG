@@ -165,7 +165,10 @@
                         <span class="badge badge-info mr-1">Líneas: {{ $resultado['total_registros'] }}</span>
                         @if (!empty($resultado['cobro_pago']))
                             <span class="badge badge-success mr-1">Cobros: {{ number_format((float) ($resultado['cobro_pago']['cobro'] ?? 0), 2, ',', '.') }}</span>
-                            <span class="badge badge-danger">Pagos: {{ number_format((float) ($resultado['cobro_pago']['pago'] ?? 0), 2, ',', '.') }}</span>
+                            <span class="badge badge-danger mr-1">Pagos: {{ number_format((float) ($resultado['cobro_pago']['pago'] ?? 0), 2, ',', '.') }}</span>
+                        @endif
+                        @if (!empty($resultado['remitos_rex_resumen']['cantidad_remitos']))
+                            <span class="badge badge-secondary" title="Remitos externos REX de locales a precio de lista. No es cobro.">REX: {{ number_format((float) ($resultado['remitos_rex_resumen']['total'] ?? 0), 2, ',', '.') }}</span>
                         @endif
                     </div>
 

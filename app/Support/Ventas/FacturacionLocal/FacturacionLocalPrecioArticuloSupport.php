@@ -13,8 +13,13 @@ final class FacturacionLocalPrecioArticuloSupport
     /**
      * @return array{precio:float,precio_lista:float,incluyeimpuesto_lista:string,listaprecio_id:int|null}
      */
-    public static function paraLocal(int $localId, int $articuloId, int $combinacionId = 0, int $talleId = 0): array
-    {
+    public static function paraLocal(
+        int $localId,
+        int $articuloId,
+        int $combinacionId = 0,
+        int $talleId = 0,
+        ?string $fechaYmd = null,
+    ): array {
         $local = $localId > 0 ? LocalVenta::query()->find($localId) : null;
         $listaId = (int) ($local?->listaprecio_id ?? 0);
         $precio = 0.;
@@ -22,7 +27,10 @@ final class FacturacionLocalPrecioArticuloSupport
 
         try {
             $svc = app(PrecioServiceFerli::class);
-            $fecha = now()->format('Y-m-d');
+            $fechaYmd = $fechaYmd !== null ? trim($fechaYmd) : '';
+            $fecha = preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaYmd) === 1
+                ? $fechaYmd
+                : now()->format('Y-m-d');
             $comb = $combinacionId > 0 ? $combinacionId : null;
 
             // Lista del local (Lugano/Web/etc.) manda. Si está en 0 o sin vigencia,

@@ -56,6 +56,14 @@ final class CierreCajaReporteSecciones
                 'col_ultima' => 'C',
             ],
             [
+                'clave' => 'remitos_rex',
+                'titulo' => 'Remitos externos REX (a precio de lista, no es cobro)',
+                'columnas' => ['Código', 'Local', 'Remitos', 'Unidades', 'Importe'],
+                'anchos_pdf' => ['10%', '42%', '14%', '16%', '18%'],
+                'cols_numericas' => ['C', 'D', 'E'],
+                'col_ultima' => 'E',
+            ],
+            [
                 'clave' => 'cheques_recibidos',
                 'titulo' => 'Cheques de terceros recibidos',
                 'columnas' => ['N.Int.', 'N.Cli.', 'Fec.Che.', 'N.Cheque', 'Banco', 'Importe'],

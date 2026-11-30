@@ -85,6 +85,40 @@
         </tbody>
     </table>
     @endif
+    @if ((int) ($rex['cantidad_remitos'] ?? 0) > 0)
+        <h2 style="font-size:13px;margin-top:18px;">Remitos externos (REX) — total aparte</h2>
+        <p class="meta" style="font-size:9px;color:#666;">No suma a cobros ni a medios de pago. Valorizado a precio de lista del local a la fecha del remito.</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Remito</th>
+                    <th>Fecha</th>
+                    <th>Destinatario</th>
+                    <th>Unidades</th>
+                    <th>Importe</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($rex['remitos'] as $remitoRex)
+                    <tr>
+                        <td>REX {{ $remitoRex['numero'] }}</td>
+                        <td>{{ $remitoRex['fecha'] }}</td>
+                        <td>{{ $remitoRex['destinatario'] }}</td>
+                        <td style="text-align:right;">{{ number_format((float) $remitoRex['unidades'], 0, ',', '.') }}</td>
+                        <td style="text-align:right;">{{ number_format((float) $remitoRex['total'], 2, ',', '.') }}</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td colspan="3"><strong>Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</strong></td>
+                    <td style="text-align:right;"><strong>{{ number_format((float) $rex['unidades'], 0, ',', '.') }}</strong></td>
+                    <td style="text-align:right;"><strong>{{ number_format((float) $rex['total'], 2, ',', '.') }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        @if ((int) ($rex['lineas_sin_precio'] ?? 0) > 0)
+            <p class="meta" style="font-size:9px;color:#9c2b2b;">{{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio de lista: importe 0.</p>
+        @endif
+    @endif
     <p style="margin-top:20px;font-size:9px;color:#666;">Generado {{ now()->format('d/m/Y H:i') }}</p>
 </body>
 </html>

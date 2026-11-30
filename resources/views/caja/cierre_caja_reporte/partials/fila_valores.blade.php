@@ -53,6 +53,18 @@
     <td class="text-right">{{ number_format((float) ($fila['cobro'] ?? 0), 2, ',', '.') }}</td>
     <td class="text-right">{{ number_format((float) ($fila['pago'] ?? 0), 2, ',', '.') }}</td>
     <td></td>
+@elseif ($seccion === 'remitos_rex')
+    <td>{{ $fila['codigo'] ?? '' }}</td>
+    <td>{{ $fila['nombre'] ?? '' }}</td>
+    <td>
+        @if (! $esTotal)
+            Remitos externos
+        @endif
+        {{ (int) ($fila['cantidad'] ?? 0) }}
+        · {{ number_format((float) ($fila['unidades'] ?? 0), 0, ',', '.') }} u.
+    </td>
+    <td class="text-right">{{ number_format((float) ($fila['importe'] ?? 0), 2, ',', '.') }}</td>
+    <td></td><td></td><td></td>
 @else
     {{-- recibidos / rechazados / caucion --}}
     <td>

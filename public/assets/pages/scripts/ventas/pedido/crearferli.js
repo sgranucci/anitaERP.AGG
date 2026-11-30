@@ -1144,6 +1144,9 @@
 					$("#anulacionModal").modal('show');
 				}, 300);	
 			}
+		}).fail(function(){
+			flAnulacionItem = false;
+			alert("No se pudo verificar el estado de la OT. No se puede anular el item.");
 		});
 	}
 

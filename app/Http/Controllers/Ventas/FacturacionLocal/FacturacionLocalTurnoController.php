@@ -9,6 +9,7 @@ use App\Services\Ventas\FacturacionLocal\FacturacionLocalTurnoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalTurnoCierreSupport;
 use App\Support\Ventas\FacturacionLocal\LocalVentaAsignacionSupport;
+use App\Support\Ventas\FacturacionLocal\RemitoInternoCierreSupport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -95,6 +96,7 @@ class FacturacionLocalTurnoController extends Controller
 
         $turno = $this->turnoParaCierre($id);
         $resumen = FacturacionLocalTurnoCierreSupport::resumen($turno);
+        $rex = RemitoInternoCierreSupport::resumenTurno($turno);
         $puedeCerrar = $turno->estaAbierto() && can('cerrar-turno-facturacion-local', false);
         $puedeMoverMedio = $turno->estaAbierto()
             && $turno->cierre_en === null
@@ -103,6 +105,7 @@ class FacturacionLocalTurnoController extends Controller
         return view('ventas.facturacion_local.turno.ver', compact(
             'turno',
             'resumen',
+            'rex',
             'puedeCerrar',
             'puedeMoverMedio',
         ));
@@ -180,8 +183,9 @@ class FacturacionLocalTurnoController extends Controller
         $this->assertPuedeVerCierre();
         $turno = $this->turnoParaCierre($id);
         $resumen = FacturacionLocalTurnoCierreSupport::resumen($turno);
+        $rex = RemitoInternoCierreSupport::resumenTurno($turno);
 
-        $pdf = Pdf::loadView('ventas.facturacion_local.turno.comprobante', compact('turno', 'resumen'))
+        $pdf = Pdf::loadView('ventas.facturacion_local.turno.comprobante', compact('turno', 'resumen', 'rex'))
             ->setPaper('a4');
 
         return $pdf->stream('cierre_turno_local_'.$turno->id.'.pdf');

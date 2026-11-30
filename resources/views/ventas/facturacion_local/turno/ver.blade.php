@@ -192,6 +192,56 @@
                     </div>
                 </div>
 
+                @if ((int) ($rex['cantidad_remitos'] ?? 0) > 0)
+                    <div class="card card-outline card-info mb-3">
+                        <div class="card-header py-2">
+                            <strong>Remitos externos (REX) del turno</strong>
+                            <span class="badge badge-secondary ml-2">Aparte: no suma a cobros ni a medios de pago</span>
+                        </div>
+                        <div class="card-body p-0">
+                            <p class="small text-muted px-3 pt-3 mb-2">
+                                Remitos REX confirmados en este turno, valorizados a precio de lista del local a la fecha de cada remito.
+                            </p>
+                            @if ((int) ($rex['lineas_sin_precio'] ?? 0) > 0)
+                                <div class="alert alert-warning mx-3 py-2 small">
+                                    {{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio de lista: figuran con importe 0 en el total.
+                                </div>
+                            @endif
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <thead style="background:#85C1E9;color:#17202A;">
+                                        <tr>
+                                            <th>Remito</th>
+                                            <th>Fecha</th>
+                                            <th>Destinatario</th>
+                                            <th class="text-right">Unidades</th>
+                                            <th class="text-right">Importe</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($rex['remitos'] as $remitoRex)
+                                            <tr>
+                                                <td>REX {{ $remitoRex['numero'] }}</td>
+                                                <td>{{ $remitoRex['fecha'] }}</td>
+                                                <td>{{ $remitoRex['destinatario'] }}</td>
+                                                <td class="text-right">{{ number_format((float) $remitoRex['unidades'], 0, ',', '.') }}</td>
+                                                <td class="text-right">{{ $fmt($remitoRex['total']) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                    <tfoot>
+                                        <tr>
+                                            <th colspan="3">Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</th>
+                                            <th class="text-right">{{ number_format((float) $rex['unidades'], 0, ',', '.') }}</th>
+                                            <th class="text-right">{{ $fmt($rex['total']) }}</th>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
                 @if ($puedeCerrar)
                     <div class="card card-outline card-danger">
                         <div class="card-header bg-danger text-white">

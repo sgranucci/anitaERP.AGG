@@ -11,6 +11,7 @@ use App\Models\Configuracion\Empresa;
 use App\Support\Caja\ChequeOperacionActivaSupport;
 use App\Support\Caja\CierreCajaReporteFiltros;
 use App\Support\Caja\CierreCajaReporteSecciones;
+use App\Support\Ventas\FacturacionLocal\RemitoInternoCierreSupport;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -57,6 +58,8 @@ class CierreCajaReporteService
             $chequesEmitidos
         );
 
+        $remitosRex = $this->remitosRex($empresaIds, $desde, $hasta, $cuentaFiltro);
+
         $filasPreview = $this->armarFilasPlanas(
             $saldos,
             $chequesEmitidos,
@@ -65,11 +68,14 @@ class CierreCajaReporteService
             $chequesRecibidos,
             $chequesRechazados,
             $chequesCaucion,
-            $nombresEmpresa
+            $nombresEmpresa,
+            $remitosRex['filas']
         );
 
         return [
             'filas' => $filasPreview,
+            'remitos_rex' => $remitosRex['filas'],
+            'remitos_rex_resumen' => $remitosRex['resumen'],
             'saldos' => $saldos,
             'cheques_emitidos' => $chequesEmitidos,
             'depositos' => $depositos,
@@ -562,6 +568,52 @@ class CierreCajaReporteService
     }
 
     /**
+     * Total aparte de remitos externos REX de Facturación Local (no es cobro ni mueve cuentas).
+     * Un REX no pertenece a una cuenta de caja: con filtro de cuenta no se informa.
+     *
+     * @param  list<int>  $empresaIds
+     * @return array{filas: list<array<string, mixed>>, resumen: array<string, mixed>}
+     */
+    private function remitosRex(array $empresaIds, string $desde, string $hasta, int $cuentaFiltro): array
+    {
+        if ($cuentaFiltro > 0) {
+            return ['filas' => [], 'resumen' => []];
+        }
+
+        $resumen = RemitoInternoCierreSupport::resumenPeriodo($empresaIds, $desde, $hasta);
+        if ((int) $resumen['cantidad_remitos'] === 0) {
+            return ['filas' => [], 'resumen' => $resumen];
+        }
+
+        $filas = [];
+        foreach ($resumen['por_local'] as $local) {
+            $filas[] = [
+                'tipo_fila' => 'dato',
+                'seccion' => 'remitos_rex',
+                'codigo' => $local['codigo'],
+                'nombre' => $local['nombre'],
+                'cantidad' => $local['cantidad_remitos'],
+                'unidades' => $local['unidades'],
+                'importe' => $local['total'],
+                'nombreempresa' => '',
+            ];
+        }
+        $filas[] = [
+            'tipo_fila' => 'total',
+            'seccion' => 'remitos_rex',
+            'codigo' => '',
+            'nombre' => $resumen['lineas_sin_precio'] > 0
+                ? 'Total REX ('.$resumen['lineas_sin_precio'].' línea(s) sin precio de lista)'
+                : 'Total REX',
+            'cantidad' => $resumen['cantidad_remitos'],
+            'unidades' => $resumen['unidades'],
+            'importe' => $resumen['total'],
+        ];
+
+        return ['filas' => $filas, 'resumen' => $resumen];
+    }
+
+    /**
      * @param  list<int>  $empresaIds
      * @return list<array<string, mixed>>
      */
@@ -1017,7 +1069,8 @@ class CierreCajaReporteService
         array $recibidos,
         array $rechazados,
         array $caucion,
-        array $nombresEmpresa
+        array $nombresEmpresa,
+        array $remitosRex = []
     ): array {
         $out = [];
         $nombreEmp = $nombresEmpresa[0] ?? '';
@@ -1026,6 +1079,7 @@ class CierreCajaReporteService
             'cheques_emitidos' => $emitidos,
             'depositos' => $depositos,
             'cobro_pago' => $cobroPago,
+            'remitos_rex' => $remitosRex,
             'cheques_recibidos' => $recibidos,
             'cheques_rechazados' => $rechazados,
             'cheques_caucion' => $caucion,
