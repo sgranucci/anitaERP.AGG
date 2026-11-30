@@ -10,6 +10,15 @@
 
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
+@if (can('listar-liquidacion-sueldos', false))
+<script>
+window.empleadoSueldosConsultaUrls = {
+    buscar: @json(route('consulta_operativa_empleado_sueldos')),
+    resolver: @json(route('resolver_operativo_empleado_sueldos'))
+};
+</script>
+<script src="{{ asset('assets/pages/scripts/sueldos/empleado/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/sueldos/empleado/consulta.js')) ?: time() }}"></script>
+@endif
 @php
     $qbeGruposJs = public_path('assets/pages/scripts/listado/workbench-qbe-grupos.js');
     $ordenJs = public_path('assets/pages/scripts/listado/workbench-orden.js');
@@ -115,6 +124,11 @@
             <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Empleados</h3>
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end" style="gap:.4rem;">
+                    @if (can('listar-liquidacion-sueldos', false))
+                        <button type="button" id="btn-recibos-empleado-general" class="btn btn-light btn-sm" data-toggle="modal" data-target="#modal-recibos-empleado">
+                            <i class="fa fa-file-text-o"></i> Recibos de un empleado
+                        </button>
+                    @endif
                     @if (can('crear-empleado-sueldos', false))
                         <a href="{{ route('crear_empleado_sueldos', $retornoListadoQuery) }}" class="btn btn-light btn-sm">
                             <i class="fa fa-plus"></i> Nuevo empleado
@@ -314,6 +328,14 @@
                                         @include('sueldos.empleado.partials.workbench_celda', ['key' => $keyColumna, 'data' => $data])
                                     @endforeach
                                     <td class="text-nowrap align-middle">
+                                        @if (can('listar-liquidacion-sueldos', false))
+                                            <button type="button" class="btn-accion-tabla btn-recibos-empleado tooltipsC" title="Listar recibos de este empleado"
+                                                    data-empleado-id="{{ $data->id }}"
+                                                    data-legajo="{{ $data->legajo }}"
+                                                    data-nombre="{{ $data->nombre }}">
+                                                <i class="fa fa-file-text-o"></i>
+                                            </button>
+                                        @endif
                                         @if (can('visualizar-empleado-sueldos', false))
                                             <a href="{{ route('editar_empleado_sueldos', ['id' => $data->id] + $retornoListadoQuery + ['vista' => 'visualizacion']) }}" class="btn-accion-tabla tooltipsC" title="Visualizar legajo (solo lectura)">
                                                 <i class="fa fa-eye"></i>
@@ -355,4 +377,8 @@
     'filtrosDnd' => $filtros ?? [],
 ])
 @include('sueldos.empleado.partials.workbench_modales')
+@if (can('listar-liquidacion-sueldos', false))
+    @include('includes.sueldos.modalconsultaempleado_sueldos')
+    @include('sueldos.empleado.partials.modal_recibos_empleado')
+@endif
 @endsection

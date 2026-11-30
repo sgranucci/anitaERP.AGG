@@ -356,6 +356,9 @@ class PagoproveedorService
         $asientoOperacion = null;
         if ($pago->estado !== 'PRE CARGA') {
             $asientoOperacion = $this->construirArraysAsientoDesdeOperacion($pago, $data);
+            if ($hayAplicaciones) {
+                $this->assertSobranteNoEsRetencionSinDescontar($pago, (float) $asientoOperacion['sobrante_asiento']);
+            }
             $anticipo = $this->alinearSobranteConAsiento($pago, $anticipo, $asientoOperacion['sobrante_asiento']);
         }
 
@@ -408,6 +411,48 @@ class PagoproveedorService
         return AsientoCargaManualSupport::fueEditadoManual(
             $data['carga_cuentacontable_manuales'] ?? []
         );
+    }
+
+    /**
+     * Un sobrante igual a las retenciones (total o una sola) es casi siempre el medio cargado
+     * por el total de la factura sin descontar lo retenido: terminaría como anticipo + OPA.
+     */
+    private function assertSobranteNoEsRetencionSinDescontar(Pagoproveedor $pago, float $sobrante): void
+    {
+        $sobrante = round(max(0.0, $sobrante), 2);
+        if ($sobrante < 0.01) {
+            return;
+        }
+
+        $monedaPagoId = (int) ($pago->moneda_id ?: 1);
+        $cotizacionPago = (float) ($pago->cotizacion ?: 1);
+        $importes = [];
+        foreach (Pagoproveedor_Retencion::query()->where('pagoproveedor_id', $pago->id)->get() as $ret) {
+            $importe = abs((float) ($ret->importe ?? 0));
+            if ($importe <= 0) {
+                continue;
+            }
+            $importes[] = round(PagoproveedorAsientoArmadoSupport::convertirMontoRetencionAMonedaPago(
+                $importe,
+                $monedaPagoId,
+                $cotizacionPago
+            ), 2);
+        }
+        if ($importes === []) {
+            return;
+        }
+
+        $candidatos = array_merge([round(array_sum($importes), 2)], $importes);
+        foreach ($candidatos as $retenido) {
+            if (abs($sobrante - $retenido) < 0.01) {
+                $fmt = static fn (float $n): string => number_format($n, 2, ',', '.');
+                throw new Exception(
+                    'Los medios de pago superan lo que hay que desembolsar en '.$fmt($sobrante)
+                    .', que es justo el importe retenido. Descuente las retenciones del efectivo/transferencia/cheque'
+                    .' (a desembolsar = aplicado − retenciones); si no, ese importe queda como anticipo y OPA.'
+                );
+            }
+        }
     }
 
     /**
@@ -2065,6 +2110,7 @@ class PagoproveedorService
                 // con el sobrante que contabiliza el asiento.
                 $aplicaciones = $this->aplicacionesFormularioDesdeData($data);
                 if (strtoupper((string) $pago->tipocomprobante) === 'OPP' && $this->hayAplicacionConMonto($aplicaciones)) {
+                    $this->assertSobranteNoEsRetencionSinDescontar($pago, (float) $asientoOperacion['sobrante_asiento']);
                     $this->sincronizarOpaDeSobrante(
                         $pago,
                         $this->alinearSobranteConAsiento(

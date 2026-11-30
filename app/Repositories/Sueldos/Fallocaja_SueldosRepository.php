@@ -26,10 +26,6 @@ class Fallocaja_SueldosRepository implements Fallocaja_SueldosRepositoryInterfac
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()
             ->orderBy('tipo')
             ->orderBy('orden')
@@ -42,10 +38,6 @@ class Fallocaja_SueldosRepository implements Fallocaja_SueldosRepositoryInterfac
      */
     public function leeFallocaja($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

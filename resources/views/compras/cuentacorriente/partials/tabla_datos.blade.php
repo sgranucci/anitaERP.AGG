@@ -37,7 +37,7 @@
     <tr>
         <th class="{{ $clsNowrap }}" style="width: 5%;">ID</th>
         <th class="{{ $clsTexto }}" style="width: 11%;">Empresa</th>
-        <th class="{{ $clsNowrap }}" style="width: 8%;">Fecha</th>
+        <th class="{{ $clsNowrap }}" style="width: 8%;" title="Fecha contable (IVA / pago)">Fecha contab.</th>
         <th class="{{ $clsNowrap }}" style="width: 8%;">Vencimiento</th>
         <th class="{{ $clsTexto }}" style="width: {{ $enPesos ? '13%' : '22%' }};">Comprobante</th>
         <th class="col-moneda" style="width: {{ $enPesos ? '13%' : '6%' }};">Moneda</th>
@@ -97,7 +97,8 @@
                 $fechaComp = ProveedorCuentacorrienteGrillaSupport::fechaComprobante($data);
                 $fechaVto = ProveedorCuentacorrienteGrillaSupport::fechaVencimiento($data);
             @endphp
-            <td class="{{ $clsNowrap }}">{{ $fechaComp ? date('d/m/Y', strtotime((string) $fechaComp)) : '' }}</td>
+            @php $fechaImp = ProveedorCuentacorrienteGrillaSupport::fechaImpresa($data); @endphp
+            <td class="{{ $clsNowrap }}" @if ($fechaImp && $fechaComp && date('Y-m-d', strtotime((string) $fechaImp)) !== date('Y-m-d', strtotime((string) $fechaComp))) title="Fecha impresa del comprobante: {{ date('d/m/Y', strtotime((string) $fechaImp)) }}" @endif>{{ $fechaComp ? date('d/m/Y', strtotime((string) $fechaComp)) : '' }}</td>
             <td class="{{ $clsNowrap }}">{{ $fechaVto ? date('d/m/Y', strtotime((string) $fechaVto)) : '' }}</td>
             <td class="{{ $clsTexto }}">{{ $etiquetaComprobante }}</td>
             <td class="col-moneda">{!! $paraExcel ? e($importes['etiqueta_moneda']) : CuentacorrienteSaldosPorMoneda::etiquetaMonedaHtml($importes['etiqueta_moneda']) !!}</td>

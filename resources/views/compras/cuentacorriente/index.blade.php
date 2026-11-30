@@ -157,7 +157,7 @@ $limpiarUrl = route('listar_cuentacorriente_proveedor', array_merge(
                             <tr>
                                 <th class="width20">ID</th>
                                 <th>Empresa</th>
-                                <th>Fecha</th>
+                                <th title="Fecha contable (IVA / pago)">Fecha contab.</th>
                                 <th>Vencimiento</th>
                                 <th>Comprobante</th>
                                 <th>Moneda</th>
@@ -222,7 +222,8 @@ $limpiarUrl = route('listar_cuentacorriente_proveedor', array_merge(
                                         $fechaComp = ProveedorCuentacorrienteGrillaSupport::fechaComprobante($data);
                                         $fechaVto = ProveedorCuentacorrienteGrillaSupport::fechaVencimiento($data);
                                     @endphp
-                                    <td>{{ $fechaComp ? date('d/m/Y', strtotime((string) $fechaComp)) : '' }}</td>
+                                    @php $fechaImp = ProveedorCuentacorrienteGrillaSupport::fechaImpresa($data); @endphp
+                                    <td @if ($fechaImp && $fechaComp && date('Y-m-d', strtotime((string) $fechaImp)) !== date('Y-m-d', strtotime((string) $fechaComp))) title="Fecha impresa del comprobante: {{ date('d/m/Y', strtotime((string) $fechaImp)) }}" @endif>{{ $fechaComp ? date('d/m/Y', strtotime((string) $fechaComp)) : '' }}</td>
                                     <td>{{ $fechaVto ? date('d/m/Y', strtotime((string) $fechaVto)) : '' }}</td>
                                     <td class="comprobante">
                                         @include('compras.cuentacorriente.partials.comprobante_grilla', [

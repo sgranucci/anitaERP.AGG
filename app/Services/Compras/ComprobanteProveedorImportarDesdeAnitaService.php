@@ -476,7 +476,8 @@ class ComprobanteProveedorImportarDesdeAnitaService
             // Sin promov: documento sí, deuda no (no inventar CC/impago).
             $cuotas[] = [
                 'numero_cuota' => 1,
-                'fecha' => $fecha,
+                // fecha CC = fecha contable (IVA), no la impresa del comprobante.
+                'fecha' => $fechaIva,
                 'fechavencimiento' => $vtoCab,
                 'monto' => abs($total),
                 'moneda_id' => $monedaId,
@@ -486,7 +487,7 @@ class ComprobanteProveedorImportarDesdeAnitaService
             ];
         } else {
             foreach ($cuotasAnita as $cuota) {
-                $fechaCc = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($cuota['prov_fecha'] ?? '') ?: $fecha;
+                $fechaCc = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($cuota['prov_fecha'] ?? '') ?: $fechaIva;
                 $vto = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($cuota['prov_fecha_vto'] ?? '') ?: $fechaCc;
                 $montoCuota = abs((float) ($cuota['prov_monto'] ?? 0));
                 $pagadoCuota = ProveedorCuentacorrienteAnitaImportCcGuardSupport::pagadoAplicableACuota(
@@ -495,7 +496,7 @@ class ComprobanteProveedorImportarDesdeAnitaService
                 );
                 $cuotas[] = [
                     'numero_cuota' => (int) ($cuota['prov_nro_cuota'] ?? 1) ?: 1,
-                    // CC usa prov_fecha (ficha Anita); com_fecha queda en el comprobante.
+                    // CC usa prov_fecha (= fecha IVA/contable en Anita); com_fecha queda en el comprobante.
                     'fecha' => $fechaCc,
                     'fechavencimiento' => $vto,
                     'monto' => $montoCuota,
@@ -636,7 +637,7 @@ class ComprobanteProveedorImportarDesdeAnitaService
             }
 
             $cc = Proveedor_Cuentacorriente::query()->create([
-                'fecha' => $cuotaData['fecha'] ?? $item['fecha'],
+                'fecha' => $cuotaData['fecha'] ?? $item['fechaiva'] ?? $item['fecha'],
                 'fechavencimiento' => $cuotaData['fechavencimiento'],
                 'proveedor_id' => $proveedor->id,
                 'total' => $montoCc,
@@ -1762,7 +1763,10 @@ class ComprobanteProveedorImportarDesdeAnitaService
             }
             $montoCc = round($pendiente * $signo, 4);
             $cc = Proveedor_Cuentacorriente::query()->create([
-                'fecha' => $cp->fechacomprobante?->format('Y-m-d') ?? now()->format('Y-m-d'),
+                // fecha CC = fecha contable (IVA); la impresa solo define el libro IVA compras.
+                'fecha' => $cp->fechaiva?->format('Y-m-d')
+                    ?? $cp->fechacomprobante?->format('Y-m-d')
+                    ?? now()->format('Y-m-d'),
                 'fechavencimiento' => $cuota->fechavencimiento?->format('Y-m-d'),
                 'proveedor_id' => (int) $cp->proveedor_id,
                 'total' => $montoCc,

@@ -18,6 +18,7 @@ use App\Support\Contable\AsientoReversoSupport;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaEmisorSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -100,6 +101,15 @@ class ProveedorCuentacorrienteAplicacionAsientoService
         $cuentaApDeuda = $lados['cuenta_deuda'];
         $cuentaApCredito = $lados['cuenta_credito'];
         $reclasifica = $lados['reclasifica'];
+
+        if ($lados['reclasifica_omitida']) {
+            Log::warning('cc_proveedor.reclasificacion_omitida_cuenta_no_determinada', [
+                'deuda_cc_id' => (int) $deuda->id,
+                'credito_cc_id' => (int) $credito->id,
+                'cuenta_deuda' => $cuentaApDeuda,
+                'cuenta_credito' => $cuentaApCredito,
+            ]);
+        }
 
         if (! $reclasifica && ! ProveedorCuentacorrienteAplicacionDcSupport::requiereAsiento($dc)) {
             return null;
@@ -208,7 +218,7 @@ class ProveedorCuentacorrienteAplicacionAsientoService
      * Cuenta de AP de cada lado. Distintas = la aplicación reclasifica
      * (anticipo con cuenta propia, o liquidación cruzada MN/ME).
      *
-     * @return array{cuenta_deuda:int, cuenta_credito:int, reclasifica:bool, proveedor:Proveedor|null}
+     * @return array{cuenta_deuda:int, cuenta_credito:int, reclasifica:bool, reclasifica_omitida:bool, proveedor:Proveedor|null}
      */
     public function cuentasDeLados(
         Proveedor_Cuentacorriente $deuda,
@@ -232,12 +242,39 @@ class ProveedorCuentacorrienteAplicacionAsientoService
         $cuentaDeuda = $this->resolverCuentaDeLado($deuda, $proveedor);
         $cuentaCredito = $this->resolverCuentaDeLado($credito, $proveedor);
 
+        $distintas = $this->cuentasDistintas($cuentaDeuda, $cuentaCredito);
+        // Sin cuenta imputada (asiento ERP ni subdiario Anita) la cuenta sale de la moneda del
+        // documento: no es prueba de dónde quedó contabilizado. No reclasificar a ciegas.
+        $certeza = $this->cuentaDeterminada($deuda) && $this->cuentaDeterminada($credito);
+
         return [
             'cuenta_deuda' => $cuentaDeuda,
             'cuenta_credito' => $cuentaCredito,
-            'reclasifica' => $this->cuentasDistintas($cuentaDeuda, $cuentaCredito),
+            'reclasifica' => $distintas && $certeza,
+            'reclasifica_omitida' => $distintas && ! $certeza,
             'proveedor' => $proveedor,
         ];
+    }
+
+    /**
+     * true si la aplicación habría reclasificado pero no se reclasifica porque una cuenta
+     * no está determinada por su documento. Lo usa el aviso a contaduría.
+     */
+    public function esReclasificacionOmitida(
+        Proveedor_Cuentacorriente $deuda,
+        Proveedor_Cuentacorriente $credito,
+    ): bool {
+        return $this->cuentasDeLados($deuda, $credito)['reclasifica_omitida'];
+    }
+
+    /**
+     * true si la cuenta de un lado sale de su documento (asiento ERP, subdiario Anita o
+     * cuenta de anticipos) y no de la regla por moneda.
+     */
+    private function cuentaDeterminada(Proveedor_Cuentacorriente $lado): bool
+    {
+        return ProveedorCuentacorrienteCuentaApImputadaSupport::cuenta($lado) !== null
+            || ProveedorAnticipoCuentaContableSupport::cuentaParaCreditoAplicado($lado) !== null;
     }
 
     /**

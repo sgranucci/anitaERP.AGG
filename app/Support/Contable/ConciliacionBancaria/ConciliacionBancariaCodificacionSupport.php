@@ -302,9 +302,12 @@ final class ConciliacionBancariaCodificacionSupport
      *
      * @param  list<array<string, mixed>>  $movimientos
      * @param  array<string, int|string>  $overridesSaldo
+     * @param  bool  $netearReversos  true: los importes positivos (reversos/devoluciones) restan del gasto del
+     *                                mismo código. false: se ignoran (solo débitos), como hacía el cálculo de
+     *                                gastos pendientes de la carátula; no cambia la diferencia de la conciliación.
      * @return list<array<string, mixed>>
      */
-    public static function resumirGastosDiarios(array $movimientos, array $overridesSaldo = [], ?array $hashesPendientes = null): array
+    public static function resumirGastosDiarios(array $movimientos, array $overridesSaldo = [], ?array $hashesPendientes = null, bool $netearReversos = true): array
     {
         $grupos = [];
 
@@ -315,8 +318,9 @@ final class ConciliacionBancariaCodificacionSupport
                 continue;
             }
 
+            // Reversos (importe positivo) se netean contra los débitos del mismo código.
             $importe = ConciliacionBancariaHashSupport::importeFirmadoBanco($mov);
-            if ($importe >= 0) {
+            if (! $netearReversos && $importe >= 0) {
                 continue;
             }
 
@@ -342,7 +346,7 @@ final class ConciliacionBancariaCodificacionSupport
 
         uksort($grupos, fn ($a, $b) => (int) $a <=> (int) $b);
 
-        return array_values(array_map(function (array $g) {
+        $netos = array_map(function (array $g) {
             foreach (['importe', 'importe_conciliado', 'importe_pendiente'] as $campo) {
                 if (isset($g[$campo])) {
                     $g[$campo] = round($g[$campo], 2);
@@ -350,6 +354,9 @@ final class ConciliacionBancariaCodificacionSupport
             }
 
             return $g;
-        }, $grupos));
+        }, $grupos);
+
+        // Solo gasto neto: un código cuyo neto es cero o positivo no es un gasto.
+        return array_values(array_filter($netos, fn (array $g) => (float) $g['importe'] < -0.004));
     }
 }

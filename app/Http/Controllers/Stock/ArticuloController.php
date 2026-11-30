@@ -1403,6 +1403,9 @@ class ArticuloController extends Controller
         $partesUnicasTotal = (string) ($producto->numeroparte ?? '0') === '1'
             ? app(ArticuloParteUnicaService::class)->contarPorArticulo((int) $producto->id)
             : 0;
+        $aprobacionCircuito = $producto
+            ? app(\App\Services\Stock\ArticuloArbolIntegracionService::class)->resumenCircuito((int) $producto->id)
+            : [];
 
         return view('stock.articulo.editar', compact('producto', 'id', 'categoria', 'marca', 'linea', 'subcategoria',
             'usosArticulos', 'codimp', 'empresa_query', 'referer', 'estado_enum',
@@ -1413,7 +1416,7 @@ class ArticuloController extends Controller
             'tipoproducto_query', 'capacidad_query', 'color_query', 'tipoliquido_query',
             'puedeActualizarArticulo', 'ocultarVolver', 'soloConsulta',
             'articulo_proveedor_lineas', 'partesUnicasTotal', 'filtrosQuery',
-            'articuloMarketplaceLineas', 'articuloCombinacionesLista'));
+            'articuloMarketplaceLineas', 'articuloCombinacionesLista', 'aprobacionCircuito'));
     }
 
     public function actualizar(ValidacionArticulo $request, $id)
@@ -1432,7 +1435,7 @@ class ArticuloController extends Controller
 
         $articuloPrevio = Articulo::query()
             ->whereKey((int) ($data['articulo_id'] ?? $id))
-            ->first(['id', 'coeficienteconversion', 'estado']);
+            ->first(['id', 'coeficienteconversion', 'estado', 'usoarticulo_id']);
         $coefAnterior = $articuloPrevio !== null
             ? (float) ($articuloPrevio->coeficienteconversion ?? 0)
             : null;
@@ -1445,6 +1448,7 @@ class ArticuloController extends Controller
         $arbolSvc = app(\App\Services\Stock\ArticuloArbolIntegracionService::class);
         $antesArbol = [
             'cuentas_fp' => $arbolSvc->fingerprintCuentas((int) $id),
+            'uso' => (int) ($articuloPrevio->usoarticulo_id ?? 0),
         ];
 
         DB::beginTransaction();
@@ -1483,6 +1487,7 @@ class ArticuloController extends Controller
 
             $despuesArbol = [
                 'cuentas_fp' => $arbolSvc->fingerprintCuentas((int) $id),
+                'uso' => (int) Articulo::query()->whereKey((int) $id)->value('usoarticulo_id'),
             ];
             $arbolSvc->evaluarTrasActualizar((int) $id, $antesArbol, $despuesArbol);
 

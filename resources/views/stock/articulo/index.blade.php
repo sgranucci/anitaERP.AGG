@@ -311,6 +311,9 @@ use App\Support\Stock\ArticuloListadoFiltros; ?>
                                 	<a href="{{route('editar_articulo', ['id' => $articulo->id] + $retornoListadoQuery)}}" class="btn-accion-tabla tooltipsC" title="Editar este registro">
                                         <i class="fa fa-edit"></i>
                                 	</a>
+                                	<a href="{{route('editar_articulo', ['id' => $articulo->id] + $retornoListadoQuery)}}#aprobacion" class="btn-accion-tabla tooltipsC" title="Historia de aprobación">
+                                        <i class="fa fa-sitemap"></i>
+                                	</a>
 								@endif
                        			@if (can('imprimir-articulos-qr', false))
           							@if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli())

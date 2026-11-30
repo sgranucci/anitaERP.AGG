@@ -26,10 +26,6 @@ class Lugartrabajo_SueldosRepository implements Lugartrabajo_SueldosRepositoryIn
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 
@@ -41,10 +37,6 @@ class Lugartrabajo_SueldosRepository implements Lugartrabajo_SueldosRepositoryIn
      */
     public function leeLugartrabajo($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

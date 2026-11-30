@@ -34,10 +34,6 @@ class Vacacion_SueldosRepository implements Vacacion_SueldosRepositoryInterface
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 
@@ -49,10 +45,6 @@ class Vacacion_SueldosRepository implements Vacacion_SueldosRepositoryInterface
      */
     public function leeVacacion($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

@@ -996,6 +996,17 @@ var flModificaAsiento = false;
             if (typeof window.sincronizarCamposAplicacion === 'function') {
                 window.sincronizarCamposAplicacion();
             }
+            var sobranteRetencion = typeof window.ppSobranteEsRetencionSinDescontar === 'function'
+                ? window.ppSobranteEsRetencionSinDescontar()
+                : 0;
+            if (sobranteRetencion > 0) {
+                alert('Los medios de pago superan lo que hay que desembolsar en '
+                    + sobranteRetencion.toFixed(2).replace('.', ',')
+                    + ', que es justo el importe retenido.\n\n'
+                    + 'Descuente las retenciones del efectivo/transferencia/cheque (a desembolsar = aplicado − retenciones). '
+                    + 'Si no, ese importe queda como anticipo y OPA.');
+                return;
+            }
 
             function validarAsientoYEnviar() {
                 if (typeof sumaMontoAsiento === 'function') {

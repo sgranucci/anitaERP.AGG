@@ -141,7 +141,7 @@
             <th class="col-nowrap" style="width: 4%;">Código</th>
             <th style="width: {{ $modoDeuda ? '9%' : '12%' }};">Proveedor</th>
             <th style="width: {{ $modoDeuda ? '8%' : '9%' }};">Empresa</th>
-            <th class="col-nowrap" style="width: 7%;">Fecha</th>
+            <th class="col-nowrap" style="width: 7%;" title="Fecha contable (IVA / pago)">Fecha contab.</th>
             <th class="col-nowrap" style="width: 7%;">Vencimiento</th>
             <th style="width: {{ $modoDeuda ? '12%' : '13%' }};">Comprobante</th>
             <th class="col-moneda" style="width: 8%;">Moneda</th>
@@ -164,7 +164,7 @@
             <th>Código</th>
             <th>Proveedor</th>
             <th>Empresa</th>
-            <th>Fecha</th>
+            <th title="Fecha contable (IVA / pago). La fecha impresa del comprobante figura al pasar el mouse.">Fecha contab.</th>
             <th>Vencimiento</th>
             <th>Comprobante</th>
             <th>Moneda</th>
@@ -251,7 +251,7 @@
             @endif
         </td>
         <td>{{ ($esHeader || $esApl || $esSaldoAnt || $tipo === 'movimiento') ? $pdfCortar($fila['nombreempresa'] ?? '', 18) : '' }}</td>
-        <td class="{{ $clsNowrap }}">{{ $fila['fecha'] ?? '' }}</td>
+        <td class="{{ $clsNowrap }}" @if (! empty($fila['fecha_impresa']) && ($fila['fecha_impresa'] ?? '') !== ($fila['fecha'] ?? '')) title="Fecha impresa del comprobante: {{ $fila['fecha_impresa'] }}" @endif>{{ $fila['fecha'] ?? '' }}</td>
         <td class="{{ $clsNowrap }}">{{ $fila['fechavencimiento'] ?? '' }}</td>
         <td>
             @if (! $esHeader)

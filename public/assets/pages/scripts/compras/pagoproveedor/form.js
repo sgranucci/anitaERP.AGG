@@ -637,6 +637,34 @@
     }
     window.sincronizarCamposAplicacion = sincronizarCamposAplicacion;
 
+    // Sobrante igual a las retenciones (total o una sola) = medio cargado por el total de la
+    // factura sin descontar lo retenido. Devuelve el sobrante o 0 si no es el caso.
+    function sobranteEsRetencionSinDescontar() {
+        if (!$form.find('input[name="idcuentacorrientes[]"]').length) {
+            return 0;
+        }
+        var sobrante = Math.round((parseFloat($form.find('input[name="anticipo"]').val() || '0') || 0) * 100) / 100;
+        if (sobrante < 0.01) {
+            return 0;
+        }
+        var res = window.ppUltimoCalculoRetenciones || {};
+        var candidatos = [Number(window.ppTotalRetenciones || 0)];
+        ['ganancias', 'iva', 'suss', 'iibb'].forEach(function (k) {
+            var r = res[k] || {};
+            if (r.aplica) {
+                candidatos.push(Number(r.importe) || 0);
+            }
+        });
+        for (var i = 0; i < candidatos.length; i++) {
+            var ret = Math.round(candidatos[i] * 100) / 100;
+            if (ret > 0 && Math.abs(sobrante - ret) < 0.01) {
+                return sobrante;
+            }
+        }
+        return 0;
+    }
+    window.ppSobranteEsRetencionSinDescontar = sobranteEsRetencionSinDescontar;
+
     $(document).on('change', '#pp-sel-deuda-todas', function () {
         var checked = this.checked;
         $('#tabla-deuda-proveedor tbody tr').each(function () {

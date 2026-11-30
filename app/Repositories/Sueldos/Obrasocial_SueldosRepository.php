@@ -25,10 +25,6 @@ class Obrasocial_SueldosRepository implements Obrasocial_SueldosRepositoryInterf
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 
@@ -38,10 +34,6 @@ class Obrasocial_SueldosRepository implements Obrasocial_SueldosRepositoryInterf
      */
     public function leeObrasocial($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

@@ -344,7 +344,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         array $hashesConciliados,
         array $clavesMayor = [],
     ): array {
-        $reporte = self::sumarChequesDeSnapshot($reporte, $empresaId, $cuentacajaId, $ventanaDesde, $hashesConciliados);
+        $reporte = self::sumarChequesDeSnapshot($reporte, $empresaId, $cuentacajaId, $ventanaDesde, $hashesConciliados, $clavesMayor);
 
         return self::sumarChequesVivosPosicion($reporte, $empresaId, $cuentacajaId, $ventanaDesde, $hashesConciliados, $clavesMayor);
     }
@@ -441,6 +441,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
     /**
      * @param  array<string, mixed>  $reporte
      * @param  array<string, true>  $hashesConciliados
+     * @param  array<string, true>  $clavesMayor  TIP|número de todo el mayor, conciliados incluidos
      * @return array<string, mixed>
      */
     private static function sumarChequesDeSnapshot(
@@ -449,6 +450,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         int $cuentacajaId,
         ?string $ventanaDesde,
         array $hashesConciliados,
+        array $clavesMayor = [],
     ): array {
         if (! Schema::hasTable('conciliacion_bancaria_cheque_pendiente')) {
             return $reporte;
@@ -460,7 +462,9 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         }
 
         $claveFila = static fn (string $tip, string $numero): string => strtoupper(trim($tip)).'|'.(ltrim(trim($numero), '0') ?: '0');
-        $presentes = [];
+        // El mayor manda: si ya trae el movimiento, no se reinyecta desde el stock,
+        // aunque ese movimiento ya esté conciliado y por eso no figure en el reporte.
+        $presentes = $clavesMayor;
         foreach ($reporte['filas'] ?? [] as $f) {
             $presentes[$claveFila((string) ($f['tip'] ?? ''), (string) ($f['numero'] ?? ''))] = true;
         }
@@ -972,6 +976,15 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         if ($numero === '' || $numero === '0') {
             $comp = preg_replace('/\D/', '', (string) ($mov['comprobante'] ?? '')) ?? '';
             $numero = $comp !== '' ? $comp : (string) ($mov['nro_asiento'] ?? '');
+        }
+        // Pendiente que viene del stock de cheques vía caché (hash "CHEQ|TIP|número"): el caché guarda el
+        // número solo en nro_asiento_fmt y acá quedaría vacío. Sin número, la identidad (TIP|número) no
+        // coincide con la fila del stock y la misma OP/cheque salía dos veces en el reporte.
+        if (($numero === '' || $numero === '0')
+            && preg_match('/^CHEQ\|[^|]*\|(\d+)$/', (string) ($mov['hash'] ?? ''), $mh) === 1
+            && ltrim($mh[1], '0') !== ''
+        ) {
+            $numero = ltrim($mh[1], '0');
         }
 
         $debe = (float) ($mov['debe'] ?? 0);

@@ -140,7 +140,16 @@ final class ArticuloEstadoCanalSupport
             return;
         }
 
-        $estado = self::normalizarEstado($estado);
+        // Estados del circuito de alta (PENDIENTE / RECHAZADO) se filtran tal cual; el resto se normaliza.
+        $estadoMayus = strtoupper(trim($estado));
+        if (! in_array($estadoMayus, [
+            ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE,
+            ArticuloAprobacionAltaSupport::ESTADO_RECHAZADO,
+        ], true)) {
+            $estado = self::normalizarEstado($estado);
+        } else {
+            $estado = $estadoMayus;
+        }
 
         if (! self::uiFerliActiva()) {
             $query->where('articulo.estado', $estado);

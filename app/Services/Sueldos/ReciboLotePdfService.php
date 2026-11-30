@@ -5,11 +5,13 @@ namespace App\Services\Sueldos;
 use App\Models\Sueldos\Liquidacion_Recibo_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
 use App\Support\Sueldos\LiquidacionConfidencialSeguridadSupport;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Jurosh\PDFMerge\PDFMerger;
 
 /**
- * Emite PDF Anexo III de toda la corrida (con opción multiempresa).
+ * Emite PDF Anexo III de un conjunto de recibos (toda una corrida o un listado),
+ * con opción multiempresa.
  */
 class ReciboLotePdfService
 {
@@ -21,14 +23,13 @@ class ReciboLotePdfService
     ) {}
 
     /**
+     * PDF de toda la corrida.
+     *
      * @return array{ruta:string,nombre:string}
      */
     public function generar(Liquidacion_Sueldos $liq, bool $multiempresa): array
     {
         LiquidacionConfidencialSeguridadSupport::assertLiquidacionVisible($liq);
-
-        ini_set('memory_limit', '1024M');
-        set_time_limit(0);
 
         $query = Liquidacion_Recibo_Sueldos::query()
             ->where('liquidacion_id', $liq->id)
@@ -36,11 +37,37 @@ class ReciboLotePdfService
             ->orderBy('numero_recibo')
             ->orderBy('id');
         LiquidacionConfidencialSeguridadSupport::aplicarVisibilidadRecibos($query);
-        $recibos = $query->get();
+
+        return $this->generarDesdeRecibos(
+            $query->get(),
+            $multiempresa,
+            'recibos_corrida_'.$liq->numero,
+            $liq
+        );
+    }
+
+    /**
+     * PDF de una lista de recibos (puede abarcar varias corridas).
+     * Quien llame debe haber aplicado antes la visibilidad y las empresas permitidas.
+     *
+     * @param  Collection<int, Liquidacion_Recibo_Sueldos>  $recibos
+     * @return array{ruta:string,nombre:string}
+     */
+    public function generarDesdeRecibos(
+        Collection $recibos,
+        bool $multiempresa,
+        string $nombreBase,
+        ?Liquidacion_Sueldos $liq = null,
+    ): array {
+        ini_set('memory_limit', '1024M');
+        set_time_limit(0);
 
         if ($recibos->isEmpty()) {
-            throw new \RuntimeException('La corrida no tiene recibos visibles para emitir.');
+            throw new \RuntimeException('No hay recibos visibles para emitir.');
         }
+
+        $liqRef = $liq ?? $recibos->first()->liquidacion;
+        $recibo = $recibos->first();
 
         $cadenas = $this->multi->cadenasPorRecibos($recibos, $multiempresa);
         $todos = $cadenas->flatten(1)->unique('id')->values();
@@ -50,7 +77,7 @@ class ReciboLotePdfService
         File::ensureDirectoryExists($dir);
         // Alineado con storage/pdf/*: grupo www-data y escritura compartida.
         @chmod($dir, 02775);
-        $stamp = $liq->id.'_'.date('YmdHis').'_'.bin2hex(random_bytes(3));
+        $stamp = ($liqRef->id ?? 0).'_'.date('YmdHis').'_'.bin2hex(random_bytes(3));
         $partes = [];
         $bloquesFlat = [];
 
@@ -65,14 +92,16 @@ class ReciboLotePdfService
             }
         }
 
+        $nombre = $nombreBase.($multiempresa ? '_multi' : '').'.pdf';
+
         try {
             foreach (array_chunk($bloquesFlat, self::CHUNK) as $i => $chunk) {
                 $pdf = \App::make('dompdf.wrapper');
                 $pdf->loadView('sueldos.liquidacion.recibo_anexo_iii_cadena', [
                     'bloques' => $chunk,
                     'es_pdf' => true,
-                    'liq' => $liq,
-                    'recibo' => $recibos->first(),
+                    'liq' => $liqRef,
+                    'recibo' => $recibo,
                     'multiempresa' => $multiempresa,
                 ])->setPaper('a4', 'portrait');
 
@@ -81,7 +110,6 @@ class ReciboLotePdfService
                 $partes[] = $rutaParte;
             }
 
-            $nombre = 'recibos_corrida_'.$liq->numero.($multiempresa ? '_multi' : '').'.pdf';
             $rutaFinal = $dir.'/'.$stamp.'_'.$nombre;
 
             if (count($partes) === 1) {

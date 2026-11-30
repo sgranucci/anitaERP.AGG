@@ -45,6 +45,9 @@ final class RecepcionProveedorCostoAuditorService
     /** @var list<int> */
     private array $tiposExcluidos = [];
 
+    /** @var list<string> */
+    private array $prefijosSkuIncluidos = [];
+
     public function __construct(
         private readonly GastronomiaRecetasReporteService $recetasService,
     ) {}
@@ -68,6 +71,10 @@ final class RecepcionProveedorCostoAuditorService
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->all();
+        $this->prefijosSkuIncluidos = array_values(array_filter(array_map(
+            fn ($p) => mb_strtoupper(trim((string) $p)),
+            (array) ($config['prefijos_sku_incluidos'] ?? []),
+        )));
 
         $informe = [
             'fecha_calendario' => $desde === $hasta ? $desde : $desde.' → '.$hasta,
@@ -150,8 +157,21 @@ final class RecepcionProveedorCostoAuditorService
             ->orderByDesc('rpa.id')
             ->get()
             ->groupBy('articulo_id');
+
         $proveedores = $this->articulosProveedor($articuloIds);
         $maxCompras = (int) ($config['historia_compras'] ?? 6);
+
+        // Compras anteriores a la ventana de historia: se usan solo si no hay referencia dentro de ella.
+        $antiguasPorArticulo = $this->lineasRecepcion()
+            ->whereIn('rpa.articulo_id', $articuloIds)
+            ->where('rp.fecha', '<', $historiaDesde)
+            ->where('rpa.cantidad', '>', 0)
+            ->where('rpa.precio', '>', 0)
+            ->orderByDesc('rp.fecha')
+            ->orderByDesc('rpa.id')
+            ->get()
+            ->groupBy('articulo_id')
+            ->map(fn ($filas) => $filas->take($maxCompras)->values());
 
         foreach ($lineas as $l) {
             if ((float) $l->cantidad <= 0) {
@@ -198,6 +218,9 @@ final class RecepcionProveedorCostoAuditorService
                 ->map(fn ($h) => $this->unitarioLocal($h))
                 ->values()
                 ->all();
+            if ($referencias === [] && isset($antiguasPorArticulo[$articuloId])) {
+                $referencias = $antiguasPorArticulo[$articuloId]->map(fn ($h) => $this->unitarioLocal($h))->values()->all();
+            }
             $mediana = Reglas::mediana($referencias);
             $desvioHist = Reglas::evaluarDesvio($unitario, $mediana, $umbral, $envase);
             if ($desvioHist !== null) {
@@ -345,7 +368,7 @@ final class RecepcionProveedorCostoAuditorService
             ->join('articulo as ad', 'ad.id', '=', 'tma.articulo_destino_id')
             ->join('articulo as ao', 'ao.id', '=', 'tma.articulo_origen_id')
             ->where('tm.estado', TransferenciaMercaderiaEstados::CONFIRMADA)
-            ->where('tma.precio_costo_destino', '>', 0), 'ao.tipoarticulo_id');
+            ->where('tma.precio_costo_destino', '>', 0), 'ao.tipoarticulo_id', 'ao.sku');
 
         $lineas = $base()
             ->whereBetween('tm.fecha', [$desde.' 00:00:00', $hasta.' 23:59:59'])
@@ -488,13 +511,20 @@ final class RecepcionProveedorCostoAuditorService
             ->all();
     }
 
-    private function excluirTipos(\Illuminate\Database\Query\Builder $query, string $columna): \Illuminate\Database\Query\Builder
+    private function excluirTipos(\Illuminate\Database\Query\Builder $query, string $columna, ?string $columnaSku = null): \Illuminate\Database\Query\Builder
     {
         if ($this->tiposExcluidos === []) {
             return $query;
         }
 
-        return $query->where(fn ($q) => $q->whereNull($columna)->orWhereNotIn($columna, $this->tiposExcluidos));
+        return $query->where(function ($q) use ($columna, $columnaSku) {
+            $q->whereNull($columna)->orWhereNotIn($columna, $this->tiposExcluidos);
+            if ($columnaSku !== null) {
+                foreach ($this->prefijosSkuIncluidos as $prefijo) {
+                    $q->orWhere($columnaSku, 'like', $prefijo.'%');
+                }
+            }
+        });
     }
 
     private function lineasRecepcion(): \Illuminate\Database\Query\Builder
@@ -506,7 +536,7 @@ final class RecepcionProveedorCostoAuditorService
             ->where('rp.estado', RecepcionProveedorEstados::CONFIRMADA)
             ->where('rp.tipo', Recepcion_Proveedor::TIPO_RECEPCION);
 
-        return $this->excluirTipos($query, 'a.tipoarticulo_id')
+        return $this->excluirTipos($query, 'a.tipoarticulo_id', 'a.sku')
             ->select([
                 'rpa.id as rpa_id', 'rp.id as recepcion_id', 'rp.fecha', 'rp.numerorecepcion', 'rp.numerofactura',
                 'p.nombre as proveedor', 'rp.proveedor_id', 'rpa.articulo_id', 'a.sku', 'a.descripcion',

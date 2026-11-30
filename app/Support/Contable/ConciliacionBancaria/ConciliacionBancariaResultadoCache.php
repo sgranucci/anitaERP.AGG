@@ -37,9 +37,10 @@ final class ConciliacionBancariaResultadoCache
                 return;
             }
 
-            $tmp = self::ruta($empresaId, $cuentacajaId, $mes, $anio).'.tmp';
+            $fechaHasta = (string) ($copia['fecha_hasta'] ?? '');
+            $tmp = self::ruta($empresaId, $cuentacajaId, $mes, $anio, $fechaHasta).'.tmp';
             file_put_contents($tmp, serialize($copia), LOCK_EX);
-            rename($tmp, self::ruta($empresaId, $cuentacajaId, $mes, $anio));
+            rename($tmp, self::ruta($empresaId, $cuentacajaId, $mes, $anio, $fechaHasta));
         } catch (Throwable) {
             // El Excel puede recalcular si la copia no se pudo guardar.
         }
@@ -48,9 +49,15 @@ final class ConciliacionBancariaResultadoCache
     /**
      * @return array<string, mixed>|null
      */
-    public static function leer(int $empresaId, int $cuentacajaId, int $mes, int $anio, int $maxEdadSegundos = 7200): ?array
-    {
-        $ruta = self::ruta($empresaId, $cuentacajaId, $mes, $anio);
+    public static function leer(
+        int $empresaId,
+        int $cuentacajaId,
+        int $mes,
+        int $anio,
+        int $maxEdadSegundos = 7200,
+        ?string $fechaHasta = null,
+    ): ?array {
+        $ruta = self::ruta($empresaId, $cuentacajaId, $mes, $anio, (string) $fechaHasta);
         if (! is_file($ruta)) {
             return null;
         }
@@ -65,7 +72,15 @@ final class ConciliacionBancariaResultadoCache
             return null;
         }
 
-        return is_array($datos) ? $datos : null;
+        if (! is_array($datos)) {
+            return null;
+        }
+
+        if ($fechaHasta !== null && $fechaHasta !== '' && (string) ($datos['fecha_hasta'] ?? '') !== $fechaHasta) {
+            return null;
+        }
+
+        return $datos;
     }
 
     private static function directorio(): string
@@ -73,8 +88,17 @@ final class ConciliacionBancariaResultadoCache
         return storage_path('app/conciliacion-bancaria');
     }
 
-    private static function ruta(int $empresaId, int $cuentacajaId, int $mes, int $anio): string
+    private static function ruta(int $empresaId, int $cuentacajaId, int $mes, int $anio, string $fechaHasta = ''): string
     {
-        return self::directorio().sprintf('/e%d_c%d_%04d%02d.ser', $empresaId, $cuentacajaId, $anio, $mes);
+        $corte = preg_replace('/\D/', '', $fechaHasta) ?? '';
+
+        return self::directorio().sprintf(
+            '/e%d_c%d_%04d%02d%s.ser',
+            $empresaId,
+            $cuentacajaId,
+            $anio,
+            $mes,
+            $corte !== '' ? '_'.$corte : '',
+        );
     }
 }

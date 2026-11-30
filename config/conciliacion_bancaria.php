@@ -155,6 +155,7 @@ return [
     'concepto_map' => [
         'TRF.DATA' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'CRED.INT' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
+        'FDO.COM.IN' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'CR.TITULOS' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'CABAL' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'PAGO.REMUN' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
@@ -186,6 +187,7 @@ return [
         '300' => 10,
         '772' => 10,
         '261' => 10,
+        '705' => 10,
         '817' => 5,
         'M42' => 6,
         '308' => 7,

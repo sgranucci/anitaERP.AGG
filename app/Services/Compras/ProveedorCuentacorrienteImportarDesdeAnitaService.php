@@ -728,7 +728,7 @@ class ProveedorCuentacorrienteImportarDesdeAnitaService
             'prov_letra' => $compra['com_letra'] ?? $filaErp['letra'],
             'prov_sucursal' => $compra['com_sucursal'] ?? $filaErp['sucursal'],
             'prov_nro' => $compra['com_nro'] ?? $filaErp['numero'],
-            'prov_fecha' => $compra['com_fecha'] ?? '',
+            'prov_fecha' => $compra['com_fecha_iva'] ?? $compra['com_fecha'] ?? '',
             'prov_fecha_vto' => $compra['com_fecha'] ?? '',
             'prov_monto' => $monto,
             // Sin promov real asumimos saldada en Anita (pase de nativas pagadas).
@@ -846,7 +846,7 @@ class ProveedorCuentacorrienteImportarDesdeAnitaService
         // CC nueva = monto original; el residual lo dan las aplicaciones aplmovp.
         $totalFirmado = round($monto * $signo, 4);
         $pendienteFirmado = round($pendienteAbs * $signo, 4);
-        $fecha = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($promov['prov_fecha'] ?? $compra['com_fecha'] ?? '');
+        $fecha = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($promov['prov_fecha'] ?? $compra['com_fecha_iva'] ?? $compra['com_fecha'] ?? '');
         $fechaComprobante = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($compra['com_fecha'] ?? '') ?: $fecha;
         $fechaIva = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($compra['com_fecha_iva'] ?? '') ?: $fecha;
         $fechaVto = ComprobanteProveedorAnitaImportClaveSupport::fechaIsoDesdeAnita($promov['prov_fecha_vto'] ?? '') ?: $fecha;

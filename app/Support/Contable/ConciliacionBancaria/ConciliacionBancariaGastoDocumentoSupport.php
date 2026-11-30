@@ -44,10 +44,8 @@ final class ConciliacionBancariaGastoDocumentoSupport
                 continue;
             }
 
+            // Reversos (importe positivo) se netean contra los débitos del mismo código.
             $importe = ConciliacionBancariaHashSupport::importeFirmadoBanco($mov);
-            if ($importe >= -0.004) {
-                continue;
-            }
 
             if (! isset($grupos[$codigo])) {
                 $grupos[$codigo] = [
@@ -65,10 +63,12 @@ final class ConciliacionBancariaGastoDocumentoSupport
         $total = 0.0;
 
         foreach ($grupos as $codigo => $grupo) {
-            $importe = round(abs((float) $grupo['importe']), 2);
-            if ($importe < 0.01) {
+            $neto = round((float) $grupo['importe'], 2);
+            // Solo gasto neto (negativo). Un neto cero o positivo no se emite como egreso.
+            if ($neto > -0.01) {
                 continue;
             }
+            $importe = round(abs($neto), 2);
 
             $resuelta = self::resolverLinea((int) $codigo, $empresaId, (string) $grupo['descripcion']);
             $linea = [

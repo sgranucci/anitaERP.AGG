@@ -64,6 +64,76 @@ final class ConciliacionBancariaMovimientoBancoSupport
      * @param  array<string, int|string>  $overridesSaldo
      * @return array{extracto: list<array<string,mixed>>, saldo: list<array<string,mixed>>, saldo_inicial: float, saldo_final: float}
      */
+    /**
+     * El extracto del día y el histórico repiten la misma línea con otro
+     * movement_type (el hash de persistencia incluye el tipo). El saldo del
+     * banco la cuenta una sola vez. Se conserva «anteriores» y se descarta «dia».
+     *
+     * @param  list<array<string, mixed>>  $movimientos
+     * @return list<array<string, mixed>>
+     */
+    public static function descartarDuplicadoDiaAnteriores(array $movimientos): array
+    {
+        $grupos = [];
+        foreach ($movimientos as $i => $mov) {
+            $grupos[self::claveDuplicadoExtracto($mov)][] = $i;
+        }
+
+        $descartar = [];
+        foreach ($grupos as $indices) {
+            $dia = [];
+            $anteriores = [];
+            foreach ($indices as $i) {
+                $tipo = strtolower(trim((string) ($movimientos[$i]['movement_type'] ?? '')));
+                if ($tipo === 'dia') {
+                    $dia[] = $i;
+                } elseif ($tipo === 'anteriores') {
+                    $anteriores[] = $i;
+                }
+            }
+            $pares = min(count($dia), count($anteriores));
+            for ($n = 0; $n < $pares; $n++) {
+                $descartar[$dia[$n]] = true;
+            }
+        }
+
+        if ($descartar === []) {
+            return $movimientos;
+        }
+
+        $limpios = [];
+        foreach ($movimientos as $i => $mov) {
+            if (! isset($descartar[$i])) {
+                $limpios[] = $mov;
+            }
+        }
+
+        return $limpios;
+    }
+
+    /**
+     * @param  array<string, mixed>  $mov
+     */
+    private static function claveDuplicadoExtracto(array $mov): string
+    {
+        $fecha = '';
+        $cruda = $mov['process_date'] ?? null;
+        if ($cruda !== null && $cruda !== '') {
+            try {
+                $fecha = \Carbon\Carbon::parse((string) $cruda)->toDateString();
+            } catch (\Throwable) {
+                $fecha = substr((string) $cruda, 0, 10);
+            }
+        }
+
+        return implode('|', [
+            $fecha,
+            strtoupper(trim((string) ($mov['debit_credit_type'] ?? ''))),
+            number_format(abs((float) ($mov['amount'] ?? 0)), 2, '.', ''),
+            strtoupper(trim((string) ($mov['operation_code_ib'] ?? ''))),
+        ]);
+    }
+
     public static function procesarListado(array $movimientos, float $saldoInicial, array $overridesSaldo = []): array
     {
         $extracto = [];

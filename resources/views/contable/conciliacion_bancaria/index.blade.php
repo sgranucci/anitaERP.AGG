@@ -117,7 +117,7 @@
                     </div>
 
                     <div class="form-group row">
-                        <label class="col-lg-2 control-label requerido">Período</label>
+                        <label class="col-lg-2 control-label text-right pr-2 requerido">Período</label>
                         <div class="col-lg-2">
                             <select name="mes" id="mes" class="form-control" required>
                                 @for ($m = 1; $m <= 12; $m++)
@@ -128,6 +128,15 @@
                         <div class="col-lg-2">
                             <input type="number" name="anio" id="anio" class="form-control" min="2000" max="2100"
                                 value="{{ $anio }}" required>
+                        </div>
+                        <label class="col-lg-1 control-label text-right pr-2" for="fecha_hasta">Hasta</label>
+                        <div class="col-lg-2">
+                            <input type="date" name="fecha_hasta" id="fecha_hasta" class="form-control"
+                                value="{{ $fecha_hasta }}"
+                                title="El Excel general y el saldo cortan en este día. No trae movimientos posteriores.">
+                        </div>
+                        <div class="col-lg-3 d-flex align-items-center">
+                            <span class="small text-muted">El Excel y el saldo cortan en este día.</span>
                         </div>
                     </div>
                 </div>
@@ -160,10 +169,16 @@
         </div>
 
         @if ($resultado)
-            @php $c = $resultado['caratula'] ?? []; @endphp
+            @php
+                $c = $resultado['caratula'] ?? [];
+                $corteTxt = '';
+                if (! empty($fecha_hasta)) {
+                    $corteTxt = ' · hasta '.\Carbon\Carbon::parse($fecha_hasta)->format('d/m/Y');
+                }
+            @endphp
             <div class="card card-outline card-success">
                 <div class="card-header">
-                    <h3 class="card-title">Resumen — {{ $c['cuentacaja_nombre'] ?? '' }} ({{ sprintf('%02d/%d', $mes, $anio) }})</h3>
+                    <h3 class="card-title">Resumen — {{ $c['cuentacaja_nombre'] ?? '' }} ({{ sprintf('%02d/%d', $mes, $anio) }}{{ $corteTxt }})</h3>
                 </div>
                 <div class="card-body">
                     <div class="row">
@@ -425,7 +440,8 @@
                         <div class="tab-pane" id="tab-saldo-banco">
                             <p class="text-muted small">
                                 Movimientos Interbanking codificados (solapa Saldo): P.C.C. + concepto → código según tabla Codificacion bcos.
-                                Saldo inicial período: {{ number_format($resultado['saldo_inicial_periodo'] ?? 0, 2, ',', '.') }}
+                                Saldo inicial período: {{ number_format($resultado['saldo_inicial_periodo'] ?? 0, 2, ',', '.') }}.
+                                Saldo final{{ $corteTxt }}: {{ number_format($resultado['saldo_final_periodo'] ?? 0, 2, ',', '.') }}.
                             </p>
                             <table class="table table-sm table-striped">
                                 <thead style="background:#85C1E9;color:#17202A">

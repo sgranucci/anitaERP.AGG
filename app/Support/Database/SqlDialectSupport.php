@@ -362,6 +362,18 @@ final class SqlDialectSupport
     }
 
     /**
+     * Igual que sqlSaldoPendienteProveedorCc, pero solo cuenta las aplicaciones con fecha <= ?
+     * (corte de deuda "a fecha"). Bind: fecha ISO Y-m-d.
+     */
+    public static function sqlSaldoPendienteProveedorCcAl(): string
+    {
+        return 'ABS(COALESCE((SELECT SUM(total) FROM proveedor_cuentacorriente_aplicacion'
+            .' WHERE proveedor_cuentacorriente_id = proveedor_cuentacorriente.id'
+            .' AND fecha <= ?), 0))'
+            .' < ABS(proveedor_cuentacorriente.total)';
+    }
+
+    /**
      * Alcance del modo «deuda» proveedor: comprobantes con saldo (FC/ND/NC)
      * o anticipos (OPA) aún no aplicados.
      * OPP y el resto de órdenes de pago no son documentos impagos: la deuda

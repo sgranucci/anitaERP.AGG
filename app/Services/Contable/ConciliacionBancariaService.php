@@ -58,7 +58,7 @@ class ConciliacionBancariaService
     }
 
     /**
-     * @param  array{pendientes_excel?: string, persistir_pendientes?: bool}  $opciones
+        * @param  array{pendientes_excel?: string, persistir_pendientes?: bool, omitir_lock?: bool, fecha_hasta?: string}  $opciones
      * @return array<string, mixed>
      */
     public function ejecutar(
@@ -106,16 +106,18 @@ class ConciliacionBancariaService
         }
 
         $fechaDesde = Carbon::createFromDate($anio, $mes, 1)->startOfDay();
-        $fechaHasta = $fechaDesde->copy()->endOfMonth();
+        $finMes = $fechaDesde->copy()->endOfMonth();
+        $fechaHasta = $this->acotarFechaHasta($fechaDesde, $finMes, $opciones['fecha_hasta'] ?? null);
+        $corteAntesDeFinDeMes = $fechaHasta->toDateString() < $finMes->toDateString();
 
         $filtrosMayor = [
             'empresa_ids' => [$empresaId],
             'moneda_id' => (int) ($cuentacaja->moneda_id ?? 1),
-            'modo_periodo' => 'mes',
+            'modo_periodo' => $corteAntesDeFinDeMes ? 'rango' : 'mes',
             'mes' => $mes,
             'anio' => $anio,
-            'fecha_desde' => '',
-            'fecha_hasta' => '',
+            'fecha_desde' => $corteAntesDeFinDeMes ? $fechaDesde->toDateString() : '',
+            'fecha_hasta' => $corteAntesDeFinDeMes ? $fechaHasta->toDateString() : '',
             'solo_moneda_origen' => false,
             'incluye_subdiario' => true,
             'modo_inclusion_asientos' => 'sin_cierre_ni_inflacion',
@@ -487,7 +489,8 @@ class ConciliacionBancariaService
         bool $incluirAnteriores = false,
         ?string $fechaDia = null,
     ): array {
-        $t = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, $incluirAnteriores, $fechaDia);
+        // "Incluir anteriores" trae pendientes de meses previos de ambos lados: ERP (mayor/cheques) y banco (extracto sin conciliar).
+        $t = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, $incluirAnteriores, $fechaDia, $incluirAnteriores);
         $t['contables'] = array_map(fn (array $mov) => $this->filaTableroContable($mov), $t['contables']);
         $t['banco'] = array_map(fn (array $mov) => $this->filaTableroBanco($mov), $t['banco']);
 
@@ -1893,7 +1896,8 @@ class ConciliacionBancariaService
         if (empty($documentoGastos['ya_generado'])) {
             $movimientosBancoGastos = is_array($resultado['movimientos_banco'] ?? null) ? array_values($resultado['movimientos_banco']) : [];
             $codigosGastos = is_array($resultado['codigos_saldo_excel'] ?? null) ? $resultado['codigos_saldo_excel'] : [];
-            foreach (ConciliacionBancariaCodificacionSupport::resumirGastosDiarios($movimientosBancoGastos, $codigosGastos, $hashPendBanco) as $g) {
+            // Sin netear reversos: así la diferencia de la conciliación se calcula igual que siempre.
+            foreach (ConciliacionBancariaCodificacionSupport::resumirGastosDiarios($movimientosBancoGastos, $codigosGastos, $hashPendBanco, false) as $g) {
                 if ((string) ($g['codigo'] ?? '') === '9') {
                     continue;
                 }
@@ -2295,7 +2299,33 @@ class ConciliacionBancariaService
             $movs[] = $arr;
         }
 
-        return $movs;
+        return ConciliacionBancariaMovimientoBancoSupport::descartarDuplicadoDiaAnteriores($movs);
+    }
+
+    /**
+     * Vacío = último día del mes. Una fecha pedida tiene que caer dentro del período.
+     */
+    private function acotarFechaHasta(Carbon $fechaDesde, Carbon $finMes, mixed $pedida): Carbon
+    {
+        if ($pedida === null || $pedida === '') {
+            return $finMes->copy();
+        }
+
+        try {
+            $fecha = $pedida instanceof Carbon
+                ? $pedida->copy()->startOfDay()
+                : Carbon::parse((string) $pedida)->startOfDay();
+        } catch (\Throwable) {
+            throw new RuntimeException('La fecha hasta no es válida.');
+        }
+
+        if ($fecha->lt($fechaDesde) || $fecha->gt($finMes->copy()->startOfDay())) {
+            throw new RuntimeException(
+                'La fecha hasta '.$fecha->format('d/m/Y').' tiene que estar dentro de '.$fechaDesde->format('m/Y').'.'
+            );
+        }
+
+        return $fecha->endOfDay();
     }
 
     private function resolverSaldoBanco(int $empresaId, string $cuentaInterbanking, Carbon $fechaHasta): float

@@ -178,7 +178,8 @@ class ConciliacionBancariaExport
         $resumen = [
             ['B4', 'Saldo del banco', 'E4', (float) ($c['saldo_banco_extracto'] ?? 0)],
             ['B5', 'Cheques no acreditados', 'E5', (float) ($c['cheques_no_acreditados'] ?? 0)],
-            ['B6', 'Gastos bancarios del mes', 'E6', (float) array_sum(array_column($this->resultado['gastos_resumen'] ?? [], 'importe'))],
+            // Solo gastos: excluye código 9 (cheques), que no es gasto bancario.
+            ['B6', 'Gastos bancarios del mes', 'E6', (float) array_sum(array_column(array_filter($this->resultado['gastos_resumen'] ?? [], fn ($g) => (string) ($g['codigo'] ?? '') !== '9'), 'importe'))],
             ['B7', 'Saldo banco ajustado', 'E7', (float) ($c['saldo_banco_ajustado'] ?? 0)],
             ['B8', 'Saldo contable', 'E8', (float) ($c['saldo_contable'] ?? 0)],
             ['B9', 'Diferencia del mes', 'E9', (float) ($c['diferencia'] ?? 0)],
@@ -317,7 +318,7 @@ class ConciliacionBancariaExport
         $ws->getTabColor()->setARGB('FF117A65');
         $c = $this->resultado['caratula'] ?? [];
         $this->banda($ws, 'A1:F1', 'Saldo codificado', 14, self::NAVY);
-        $ws->setCellValue('A2', $this->txt($c['empresa'] ?? '').' · '.$this->datoCuenta('nombre'));
+        $ws->setCellValue('A2', $this->txt($c['empresa'] ?? '').' · '.$this->datoCuenta('nombre').' · hasta '.$this->fechaCorteTexto());
         $ws->setCellValue('E2', 'Saldo inicial');
         $ws->setCellValue('F2', (float) ($this->resultado['saldo_inicial_periodo'] ?? 0));
         $ws->setCellValue('E3', 'Saldo final');
@@ -563,7 +564,7 @@ class ConciliacionBancariaExport
         $ultima = $this->volcar($ws, 4, $encabezados, $filas, [4]);
         $totalRow = $ultima + 1;
         $ws->setCellValue('A'.$totalRow, 'Total egreso');
-        $ws->setCellValue('D'.$totalRow, (float) ($doc['total'] ?? array_sum(array_column($this->resultado['gastos_resumen'] ?? [], 'importe'))));
+        $ws->setCellValue('D'.$totalRow, (float) ($doc['total'] ?? array_sum(array_column(array_filter($this->resultado['gastos_resumen'] ?? [], fn ($g) => (string) ($g['codigo'] ?? '') !== '9'), 'importe'))));
         $ws->getStyle('D'.$totalRow)->getNumberFormat()->setFormatCode('#,##0.00');
         $ws->getStyle('A'.$totalRow.':D'.$totalRow)->getFont()->setBold(true);
         $this->relleno($ws, 'A'.$totalRow.':F'.$totalRow, self::BAND);
@@ -674,5 +675,19 @@ class ConciliacionBancariaExport
     private function txt(mixed $valor): string
     {
         return trim((string) $valor);
+    }
+
+    private function fechaCorteTexto(): string
+    {
+        $hasta = trim((string) ($this->resultado['fecha_hasta'] ?? ''));
+        if ($hasta === '') {
+            return '';
+        }
+
+        try {
+            return \Carbon\Carbon::parse($hasta)->format('d/m/Y');
+        } catch (\Throwable) {
+            return $hasta;
+        }
     }
 }

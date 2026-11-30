@@ -226,9 +226,9 @@
         var textoManda = (q !== '' && lado === 'c' && blob.indexOf(q) !== -1) || parejaAop || importeManda;
         if (fFiltro && !textoManda) {
             var fMov = fechaMov(mov, lado);
-            // Con "Incluir anteriores": el banco queda en el día elegido;
-            // anitaERP muestra ese día y asientos previos (cheques, etc.).
-            if (lado === 'c' && document.getElementById('incluir-anteriores').checked) {
+            // Con "Incluir anteriores": ambos lados muestran el día elegido y los pendientes de días previos
+            // (ERP: asientos, cheques; banco: extracto sin conciliar). Solo se corta lo posterior al día.
+            if (document.getElementById('incluir-anteriores').checked) {
                 if (fMov && fMov > fFiltro) return false;
             } else if (fMov !== fFiltro) {
                 return false;

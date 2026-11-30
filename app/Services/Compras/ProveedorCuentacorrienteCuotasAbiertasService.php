@@ -142,7 +142,7 @@ class ProveedorCuentacorrienteCuotasAbiertasService
                     continue;
                 }
                 $nueva = Proveedor_Cuentacorriente::query()->create([
-                    'fecha' => $cp->fechacomprobante,
+                    'fecha' => $cp->fechaiva ?? $cp->fechacomprobante,
                     'fechavencimiento' => $cuota->fechavencimiento,
                     'proveedor_id' => $cp->proveedor_id,
                     'total' => round($this->restante($cuota) * $signo, 4),

@@ -286,7 +286,12 @@ class ArticuloListadoFiltros
         if ($estadoInput === 'TODOS' || $request->boolean('estado_todos')) {
             return '';
         }
-        if (in_array($estadoInput, [self::ESTADO_ACTIVO, self::ESTADO_INACTIVO], true)) {
+        if (in_array($estadoInput, [
+            self::ESTADO_ACTIVO,
+            self::ESTADO_INACTIVO,
+            ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE,
+            ArticuloAprobacionAltaSupport::ESTADO_RECHAZADO,
+        ], true)) {
             return (string) $estadoInput;
         }
 

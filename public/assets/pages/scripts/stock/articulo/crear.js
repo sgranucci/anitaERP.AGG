@@ -2,7 +2,7 @@ function mostrarSolapaArticulo(numero) {
     window.mostrarSolapaArticulo = mostrarSolapaArticulo;
     var secciones = (typeof SECCIONES_SOLAPA_FORM !== 'undefined')
         ? SECCIONES_SOLAPA_FORM
-        : '.form1,.form2,.form3,.form4,.form5,.form6,.form7,.form8,.form9,.form10,.form11';
+        : '.form1,.form2,.form3,.form4,.form5,.form6,.form7,.form8,.form9,.form10,.form11,.form12';
     $(secciones).hide();
     $('.form' + numero).show();
     var $tabs = $('#tabs-articulo');
@@ -103,6 +103,16 @@ function mostrarSolapaArticulo(numero) {
             e.preventDefault();
             mostrarSolapaArticulo(11);
         });
+
+        $(document).on('click', '#botonform12', function (e) {
+            e.preventDefault();
+            mostrarSolapaArticulo(12);
+        });
+
+        // Desde el listado: enlace .../editar#aprobacion abre directo la solapa de aprobación.
+        if (window.location.hash === '#aprobacion' && $('#botonform12').length) {
+            $('#botonform12').trigger('click');
+        }
 
         if ($('#botonform1').length) {
             if ($('#tabs-articulo').length) {

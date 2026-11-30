@@ -4,6 +4,7 @@ namespace App\Services\Stock;
 
 use App\Models\Configuracion\Arbolaprobacion;
 use App\Models\Configuracion\Arbolaprobacion_Movimiento;
+use App\Models\Configuracion\Arbolaprobacion_Nivel;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Usoarticulo;
 use App\Repositories\Configuracion\Arbolaprobacion_MovimientoRepositoryInterface;
@@ -50,6 +51,199 @@ class ArticuloArbolIntegracionService
     }
 
     /**
+     * Recorrido del circuito vigente del artículo para la ficha: árbol usado, cada nivel con sus
+     * firmantes y en qué paso está el artículo. Solo lectura.
+     *
+     * @return array{
+     *     habilitado: bool,
+     *     estado: string,
+     *     arbol: ?array{id: int, nombre: string},
+     *     niveles: list<array<string, mixed>>,
+     *     resumen: string,
+     *     alerta: ?string
+     * }
+     */
+    public function resumenCircuito(int $articuloId): array
+    {
+        $articulo = Articulo::query()->find($articuloId);
+        $resumen = [
+            'habilitado' => ArticuloAprobacionAltaSupport::habilitado(),
+            'estado' => strtoupper(trim((string) ($articulo->estado ?? ''))),
+            'arbol' => null,
+            'niveles' => [],
+            'resumen' => '',
+            'alerta' => null,
+        ];
+        if (! $articulo) {
+            return $resumen;
+        }
+
+        // Ciclo vigente: se descartan los movimientos «Sin efecto» de circuitos anteriores.
+        $vigentes = $this->findPorArticulo($articuloId)
+            ->filter(fn (Arbolaprobacion_Movimiento $m) => $m->estado !== $this->nombreEstadoMovimiento('X'))
+            ->values();
+
+        if ($vigentes->isEmpty()) {
+            $resumen['resumen'] = 'Sin circuito de aprobación registrado para este artículo.';
+            if ($resumen['estado'] === ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE) {
+                $resumen['alerta'] = 'Está pendiente pero no tiene ningún movimiento de aprobación: '
+                    .'revisar que el árbol de artículos tenga firmantes para su uso y su empresa.';
+            }
+
+            return $resumen;
+        }
+
+        $arbolId = (int) $vigentes->last()->arbolaprobacion_id;
+        $arbol = Arbolaprobacion::query()->find($arbolId);
+        $resumen['arbol'] = [
+            'id' => $arbolId,
+            'nombre' => (string) ($arbol->nombre ?? ('Árbol #'.$arbolId)),
+        ];
+
+        $movsArbol = $vigentes->where('arbolaprobacion_id', $arbolId)->values();
+        $configuracion = Arbolaprobacion_Nivel::query()
+            ->where('arbolaprobacion_id', $arbolId)
+            ->with(['usuarios:id,nombre,usuario,suspendido', 'usuarios_orig:id,nombre'])
+            ->orderBy('nivel')
+            ->orderBy('id')
+            ->get();
+
+        $numerosNivel = $configuracion->pluck('nivel')
+            ->merge($movsArbol->pluck('nivel'))
+            ->map(fn ($n) => (int) $n)
+            ->unique()
+            ->sort()
+            ->values();
+
+        $niveles = [];
+        $aquiYaMarcado = false;
+        foreach ($numerosNivel as $numero) {
+            $movsNivel = $movsArbol->where('nivel', $numero);
+            $nivel = $this->armarNivelCircuito($numero, $configuracion->where('nivel', $numero), $movsNivel);
+
+            // El paso «aquí» es el primero que no está aprobado: ahí espera el artículo.
+            $nivel['aqui'] = false;
+            if (! $aquiYaMarcado && $nivel['estado'] !== 'Aprobado') {
+                $nivel['aqui'] = true;
+                $aquiYaMarcado = true;
+            }
+            $niveles[] = $nivel;
+        }
+        $resumen['niveles'] = $niveles;
+
+        $resumen['resumen'] = $this->textoPosicionCircuito($niveles);
+
+        return $resumen;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Arbolaprobacion_Nivel>  $firmantesConfig
+     * @param  \Illuminate\Support\Collection<int, Arbolaprobacion_Movimiento>  $movsNivel
+     * @return array<string, mixed>
+     */
+    private function armarNivelCircuito(int $numero, $firmantesConfig, $movsNivel): array
+    {
+        $firmantes = $firmantesConfig
+            ->filter(fn (Arbolaprobacion_Nivel $f) => (int) ($f->usuario_id ?? 0) > 0)
+            ->unique('usuario_id')
+            ->map(fn (Arbolaprobacion_Nivel $f) => [
+                'nombre' => (string) ($f->usuarios->nombre ?? $f->usuarios->usuario ?? ('Usuario #'.$f->usuario_id)),
+                'suspendido' => (bool) ($f->usuarios?->estaSuspendido() ?? false),
+                'suplente_de' => $f->usuarios_orig?->nombre,
+            ])
+            ->values()
+            ->all();
+
+        $nivel = [
+            'nivel' => $numero,
+            'estado' => 'Sin movimiento',
+            'quien' => null,
+            'fecha' => null,
+            'observacion' => null,
+            'firmantes' => $firmantes,
+        ];
+
+        $rechazo = $movsNivel->first(fn ($m) => $m->estado === $this->nombreEstadoMovimiento('R'));
+        if ($rechazo) {
+            $nivel['estado'] = 'Rechazado';
+            $nivel['quien'] = $this->nombreDestinatario($rechazo);
+            $nivel['fecha'] = $this->fechaTexto($rechazo->fechaproceso);
+            $nivel['observacion'] = $rechazo->observacion ?: null;
+
+            return $nivel;
+        }
+
+        $pendientes = $movsNivel->filter(fn ($m) => $m->estado === $this->nombreEstadoMovimiento('P'));
+        if ($pendientes->isNotEmpty()) {
+            $nivel['estado'] = 'Pendiente';
+            $nivel['quien'] = $pendientes
+                ->map(fn ($m) => $this->nombreDestinatario($m))
+                ->unique()
+                ->implode(', ');
+            $nivel['fecha'] = $this->fechaTexto($pendientes->min('fechaenvio'));
+
+            return $nivel;
+        }
+
+        $aprobados = $movsNivel->filter(fn ($m) => $m->estado === $this->nombreEstadoMovimiento('A'));
+        if ($aprobados->isNotEmpty()) {
+            $ultimo = $aprobados->sortByDesc('fechaproceso')->first();
+            $nivel['estado'] = 'Aprobado';
+            $nivel['quien'] = $ultimo->destinatariousuario_id
+                ? $this->nombreDestinatario($ultimo)
+                : 'Automático (sin firmante)';
+            $nivel['fecha'] = $this->fechaTexto($ultimo->fechaproceso);
+        }
+
+        return $nivel;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $niveles
+     */
+    private function textoPosicionCircuito(array $niveles): string
+    {
+        if ($niveles === []) {
+            return 'El árbol no tiene niveles configurados.';
+        }
+
+        foreach ($niveles as $nivel) {
+            if ($nivel['estado'] === 'Rechazado') {
+                return 'Rechazado en el nivel '.$nivel['nivel'].' por '.($nivel['quien'] ?? '—')
+                    .'. Compras debe corregir el artículo y reabrir el circuito.';
+            }
+            if ($nivel['estado'] === 'Pendiente') {
+                return 'Está en el nivel '.$nivel['nivel'].', pendiente de '.($nivel['quien'] ?? '—').'.';
+            }
+        }
+
+        $todosAprobados = collect($niveles)->every(fn (array $n) => $n['estado'] === 'Aprobado');
+
+        return $todosAprobados
+            ? 'Circuito completo: todos los niveles aprobados.'
+            : 'Esperando el nivel '.collect($niveles)->first(fn (array $n) => $n['estado'] !== 'Aprobado')['nivel'].'.';
+    }
+
+    private function nombreEstadoMovimiento(string $valor): string
+    {
+        $idx = array_search($valor, array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'), true);
+
+        return (string) (Arbolaprobacion_Movimiento::$enumEstado[$idx]['nombre'] ?? '');
+    }
+
+    private function nombreDestinatario(Arbolaprobacion_Movimiento $mov): string
+    {
+        $u = $mov->destinatariousuarios;
+
+        return (string) ($u->nombre ?? $u->usuario ?? ('Usuario #'.(int) $mov->destinatariousuario_id));
+    }
+
+    private function fechaTexto(mixed $fecha): ?string
+    {
+        return $fecha ? Carbon::parse($fecha)->format('d/m/Y H:i') : null;
+    }
+
+    /**
      * Alta: si el circuito está off, no hace nada (queda ACTIVO como hoy).
      * Si está on: deja PENDIENTE y dispara árbol / auto-aprueba según uso.
      */
@@ -74,10 +268,13 @@ class ArticuloArbolIntegracionService
     }
 
     /**
-     * Tras editar: vuelve a abrir el circuito solo si cambiaron las cuentas contables.
-     * Uso, descripción y el resto de la ficha no lo disparan.
+     * Tras editar, vuelve a abrir el circuito en dos casos:
+     * - cambiaron las cuentas contables (artículo ACTIVO, PENDIENTE o RECHAZADO);
+     * - cambió el uso y el artículo sigue PENDIENTE: el uso define el árbol, así que el
+     *   circuito que ya estaba en curso queda sin efecto y se rearma con el árbol nuevo.
+     * La descripción y el resto de la ficha no lo disparan.
      *
-     * @param  array<string, mixed>  $antes  snapshot previo (fingerprint cuentas)
+     * @param  array<string, mixed>  $antes  snapshot previo (cuentas_fp, uso)
      * @param  array<string, mixed>  $despues
      */
     public function evaluarTrasActualizar(int $articuloId, array $antes, array $despues): int
@@ -92,7 +289,10 @@ class ArticuloArbolIntegracionService
         }
 
         $cuentasCambio = (string) ($antes['cuentas_fp'] ?? '') !== (string) ($despues['cuentas_fp'] ?? '');
-        if (! $cuentasCambio) {
+        $usoCambio = array_key_exists('uso', $antes)
+            && array_key_exists('uso', $despues)
+            && (int) $antes['uso'] !== (int) $despues['uso'];
+        if (! $cuentasCambio && ! $usoCambio) {
             return 0;
         }
 
@@ -102,11 +302,18 @@ class ArticuloArbolIntegracionService
             ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE,
             ArticuloAprobacionAltaSupport::ESTADO_RECHAZADO,
         ], true);
-        if (! $enCircuito) {
+
+        $reabreCuentas = $cuentasCambio && $enCircuito;
+        $reabreUso = $usoCambio && $estado === ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE;
+        if (! $reabreCuentas && ! $reabreUso) {
             return 0;
         }
 
-        $observacion = 'Cambio de cuentas contables: reabre circuito de aprobación';
+        $motivos = array_filter([
+            $reabreCuentas ? 'cuentas contables' : null,
+            $reabreUso ? 'uso' : null,
+        ]);
+        $observacion = 'Cambio de '.implode(' y ', $motivos).': reabre circuito de aprobación';
         $this->anularPendientes($articuloId, $observacion);
 
         if ($estado !== ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE) {

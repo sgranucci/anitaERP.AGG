@@ -25,10 +25,6 @@ class Sindicato_SueldosRepository implements Sindicato_SueldosRepositoryInterfac
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 
@@ -38,10 +34,6 @@ class Sindicato_SueldosRepository implements Sindicato_SueldosRepositoryInterfac
      */
     public function leeSindicato($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

@@ -31,6 +31,7 @@ use App\Support\Contable\AsientoReferenciaAnitaSupport;
 use App\Support\Caja\AsientoIntegridadIeSupport;
 use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\IngresoEgresoBancoAsientoSupport;
+use App\Support\Contable\AsientoObservacionPropagacionSupport;
 use App\Models\Caja\Caja_Movimiento;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -426,6 +427,20 @@ class AsientoController extends Controller
         try
         {
             $existente = $this->asientoRepository->find($id);
+
+            // El mayor muestra el detalle de la línea: si cambió la cabecera, las líneas que la
+            // seguían (vacías o iguales a la observación anterior) deben seguir el cambio.
+            if (array_key_exists('observacion', $dataRequest) && is_array($dataRequest['cuentacontable_ids'] ?? null)) {
+                $propagadas = AsientoObservacionPropagacionSupport::propagarALineas(
+                    $existente->observacion ?? '',
+                    $dataRequest['observacion'] ?? '',
+                    is_array($dataRequest['observaciones'] ?? null) ? $dataRequest['observaciones'] : [],
+                    count($dataRequest['cuentacontable_ids'])
+                );
+                $dataRequest['observaciones'] = $propagadas;
+                $request->merge(['observaciones' => $propagadas]);
+            }
+
             $data = AsientoReferenciaAnitaSupport::conservarFksOrigenProceso($dataRequest, $existente);
             $data = AsientoReferenciaAnitaSupport::aplicarAPayload($data);
             // Cabecera ERP primero; Anita se sincroniza al final desde movimientos ya grabados.

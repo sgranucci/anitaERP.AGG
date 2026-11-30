@@ -102,6 +102,14 @@
            class="btn {{ $estadoActual === ArticuloListadoFiltros::ESTADO_INACTIVO ? 'btn-secondary' : 'btn-outline-secondary' }}">
             Inactivos
         </a>
+        <a href="{{ $urlEstado(\App\Support\Stock\ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE) }}"
+           class="btn {{ $estadoActual === \App\Support\Stock\ArticuloAprobacionAltaSupport::ESTADO_PENDIENTE ? 'btn-warning' : 'btn-outline-warning' }}">
+            <i class="fa fa-clock"></i> Pendientes
+        </a>
+        <a href="{{ $urlEstado(\App\Support\Stock\ArticuloAprobacionAltaSupport::ESTADO_RECHAZADO) }}"
+           class="btn {{ $estadoActual === \App\Support\Stock\ArticuloAprobacionAltaSupport::ESTADO_RECHAZADO ? 'btn-danger' : 'btn-outline-danger' }}">
+            <i class="fa fa-times"></i> Rechazados
+        </a>
         <a href="{{ $urlEstado('') }}"
            class="btn {{ $estadoActual === '' ? 'btn-primary' : 'btn-outline-primary' }}">
             Todos

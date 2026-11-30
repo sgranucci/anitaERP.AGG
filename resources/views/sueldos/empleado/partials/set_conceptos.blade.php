@@ -32,7 +32,7 @@
                     @forelse ($set['grupos'] as $g)
                         <tr>
                             <td>{{ $g['orden'] }}</td>
-                            <td>
+                            <td class="celda-grupo">
                                 @if (($g['id'] ?? 0) > 0 && ($puedeConsultarGrupo ?? false))
                                     <a href="{{ route('editar_grupo_concepto_sueldos', ['id' => $g['id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
                                        class="text-primary" target="_blank" rel="noopener"
@@ -55,8 +55,13 @@
                                     </a>
                                 @endif
                                 @if ($puedeEditar && ($g['pivot_id'] ?? 0) > 0)
+                                    <button type="button" class="btn-accion-tabla text-primary btn-edit-grupo-concepto"
+                                            data-url="{{ route('cambiar_grupo_empleado_sueldos', ['id' => $g['pivot_id']]) }}"
+                                            data-grupo="{{ $g['id'] }}" title="Cambiar grupo">
+                                        <i class="fa fa-pencil-alt"></i>
+                                    </button>
                                     <button type="button" class="btn-accion-tabla text-danger btn-del-grupo-concepto"
-                                            data-id="{{ $g['pivot_id'] }}" title="Quitar grupo">
+                                            data-url="{{ route('quitar_grupo_empleado_sueldos', ['id' => $g['pivot_id']]) }}" title="Quitar grupo">
                                         <i class="fa fa-times-circle"></i>
                                     </button>
                                 @endif
@@ -69,6 +74,15 @@
                     @endforelse
                 </tbody>
             </table>
+
+            @if ($puedeEditar)
+            {{-- Plantilla para cambiar el grupo de una fila (la JS la clona y quita los ya asignados) --}}
+            <select id="tpl-grupo-cambio" class="d-none">
+                @foreach ($gruposDisponibles as $gd)
+                    <option value="{{ $gd->id }}" @if (in_array((int) $gd->id, $asignadosIds ?? [], true)) data-asignado="1" @endif>{{ $gd->codigo }} — {{ $gd->descripcion }}</option>
+                @endforeach
+            </select>
+            @endif
 
             @php
                 $sinGrupoModo = (string) ($empleado->sin_grupo_modo ?? ConceptoElegibilidadCatalogo::SIN_GRUPO_ELEGIBILIDAD);
@@ -95,7 +109,8 @@
             </div>
 
             @if ($puedeEditar)
-            <form id="form-empleado-agregar-grupo" class="form-row align-items-end">
+            <form id="form-empleado-agregar-grupo" class="form-row align-items-end"
+                  data-url="{{ route('agregar_grupo_empleado_sueldos', ['empleado' => $empleado->id]) }}">
                 <div class="form-group col-md-9 mb-0">
                     <label class="small mb-0">Agregar grupo</label>
                     <select name="grupo_concepto_id" class="form-control form-control-sm" required>
@@ -121,7 +136,8 @@
     <div class="card card-outline card-primary mb-3">
         <div class="card-header py-2"><strong>Asignaci&oacute;n expl&iacute;cita (+/-)</strong></div>
         <div class="card-body py-2">
-            <form id="form-empleado-concepto-explicito" class="form-row align-items-end">
+            <form id="form-empleado-concepto-explicito" class="form-row align-items-end"
+                  data-url="{{ route('guardar_explicito_empleado_sueldos', ['empleado' => $empleado->id]) }}">
                 <div class="col-md-5 mb-2">
                     @include('sueldos.partials.campo_consulta_concepto_sueldos', [
                         'layout' => 'compact',
@@ -169,7 +185,7 @@
                             — {{ $ex->fecha_hasta ? $ex->fecha_hasta->format('d/m/Y') : '∞' }}
                         </td>
                         <td>
-                            <button type="button" class="btn-accion-tabla text-danger btn-del-explicito" data-id="{{ $ex->id }}">
+                            <button type="button" class="btn-accion-tabla text-danger btn-del-explicito" data-url="{{ route('eliminar_explicito_empleado_sueldos', ['id' => $ex->id]) }}">
                                 <i class="fa fa-times-circle"></i>
                             </button>
                         </td>

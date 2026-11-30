@@ -56,12 +56,17 @@
             });
     });
 
+    function alertarError(xhr, porDefecto) {
+        var msg = (xhr.responseJSON && xhr.responseJSON.mensaje) ||
+            (xhr.responseJSON && xhr.responseJSON.message) || porDefecto;
+        alert(msg);
+    }
+
     $(document).on('submit', '#form-empleado-agregar-grupo', function (e) {
         e.preventDefault();
-        var emp = $('#set-conceptos-panel').data('empleado');
         var data = $(this).serializeArray();
         data.push({ name: '_token', value: token() });
-        $.post('/sueldos/empleado/' + emp + '/grupos-concepto', data).done(pintar)
+        $.post($(this).data('url'), data).done(pintar)
             .fail(function (xhr) {
                 var msg = (xhr.responseJSON && xhr.responseJSON.mensaje) ||
                     (xhr.responseJSON && xhr.responseJSON.message) || 'Error al agregar grupo';
@@ -74,20 +79,55 @@
 
     $(document).on('click', '.btn-del-grupo-concepto', function () {
         if (!confirm('¿Quitar este grupo del legajo?')) return;
-        var id = $(this).data('id');
         $.ajax({
-            url: '/sueldos/empleado-grupo-concepto/' + id,
+            url: $(this).data('url'),
             method: 'POST',
             data: { _token: token(), _method: 'DELETE' }
-        }).done(pintar);
+        }).done(pintar).fail(function (xhr) {
+            alertarError(xhr, 'No se pudo quitar el grupo');
+        });
+    });
+
+    $(document).on('click', '.btn-edit-grupo-concepto', function () {
+        var $btn = $(this);
+        var $td = $btn.closest('tr').find('td.celda-grupo');
+        var actual = String($btn.data('grupo'));
+        var $sel = $('#tpl-grupo-cambio').clone().removeAttr('id').removeClass('d-none')
+            .addClass('form-control form-control-sm mb-1');
+        $sel.find('option[data-asignado="1"]').not('[value="' + actual + '"]').remove();
+        $sel.val(actual);
+        $td.data('original', $td.html());
+        $td.empty().append($sel).append(
+            $('<div class="text-nowrap"></div>')
+                .append($('<button type="button" class="btn btn-success btn-sm mr-1 btn-guardar-cambio-grupo"><i class="fa fa-check"></i> Guardar</button>')
+                    .data('url', $btn.data('url')))
+                .append('<button type="button" class="btn btn-secondary btn-sm btn-cancelar-cambio-grupo">Cancelar</button>')
+        );
+    });
+
+    $(document).on('click', '.btn-cancelar-cambio-grupo', function () {
+        var $td = $(this).closest('td');
+        $td.html($td.data('original'));
+    });
+
+    $(document).on('click', '.btn-guardar-cambio-grupo', function () {
+        var $btn = $(this);
+        var val = $btn.closest('td').find('select').val();
+        if (!val) return;
+        $.ajax({
+            url: $btn.data('url'),
+            method: 'POST',
+            data: { _token: token(), _method: 'PUT', grupo_concepto_id: val }
+        }).done(pintar).fail(function (xhr) {
+            alertarError(xhr, 'No se pudo cambiar el grupo');
+        });
     });
 
     $(document).on('submit', '#form-empleado-concepto-explicito', function (e) {
         e.preventDefault();
-        var emp = $('#set-conceptos-panel').data('empleado');
         var data = $(this).serializeArray();
         data.push({ name: '_token', value: token() });
-        $.post('/sueldos/empleado/' + emp + '/concepto-explicito', data).done(function (resp) {
+        $.post($(this).data('url'), data).done(function (resp) {
             pintar(resp);
         }).fail(function (xhr) {
             var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Error al guardar';
@@ -100,11 +140,12 @@
 
     $(document).on('click', '.btn-del-explicito', function () {
         if (!confirm('¿Quitar esta asignación?')) return;
-        var id = $(this).data('id');
         $.ajax({
-            url: '/sueldos/empleado-concepto/' + id,
+            url: $(this).data('url'),
             method: 'POST',
             data: { _token: token(), _method: 'DELETE' }
-        }).done(pintar);
+        }).done(pintar).fail(function (xhr) {
+            alertarError(xhr, 'No se pudo quitar la asignación');
+        });
     });
 })(jQuery);

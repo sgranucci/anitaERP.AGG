@@ -6424,6 +6424,8 @@ Route::delete('sueldos/empleado/workbench/vista/{id}', 'Sueldos\Empleado_Sueldos
 Route::post('sueldos/empleado/workbench/columnas', 'Sueldos\Empleado_SueldosController@guardarColumnasListado')->name('guardar_columnas_listado_empleado_sueldos');
 Route::post('sueldos/empleado/workbench/etiquetas', 'Sueldos\Empleado_SueldosController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_empleado_sueldos');
 Route::post('sueldos/empleado/workbench/preview', 'Sueldos\Empleado_SueldosController@previewWorkbench')->name('preview_workbench_empleado_sueldos');
+Route::get('sueldos/empleado/recibos', 'Sueldos\ReciboEmpleado_SueldosController@index')->name('recibos_empleado_sueldos');
+Route::get('sueldos/empleado/recibos/pdf', 'Sueldos\ReciboEmpleado_SueldosController@pdf')->name('pdf_recibos_empleado_sueldos');
 Route::get('sueldos/empleado-consulta/buscar', 'Sueldos\EmpleadoConsulta_SueldosController@consultar')
     ->name('consulta_operativa_empleado_sueldos');
 Route::get('sueldos/empleado-consulta/resolver', 'Sueldos\EmpleadoConsulta_SueldosController@resolver')
@@ -6454,6 +6456,7 @@ Route::get('sueldos/empleado/{empleado}/set-conceptos', 'Sueldos\Empleado_GrupoC
 Route::post('sueldos/empleado/{empleado}/grupos-concepto', 'Sueldos\Empleado_GrupoConceptoController@agregarGrupo')->name('agregar_grupo_empleado_sueldos');
 Route::post('sueldos/empleado/{empleado}/sin-grupo-modo', 'Sueldos\Empleado_GrupoConceptoController@guardarSinGrupoModo')->name('guardar_sin_grupo_modo_empleado_sueldos');
 Route::delete('sueldos/empleado-grupo-concepto/{id}', 'Sueldos\Empleado_GrupoConceptoController@quitarGrupo')->name('quitar_grupo_empleado_sueldos');
+Route::put('sueldos/empleado-grupo-concepto/{id}', 'Sueldos\Empleado_GrupoConceptoController@cambiarGrupo')->name('cambiar_grupo_empleado_sueldos');
 Route::post('sueldos/empleado/{empleado}/concepto-explicito', 'Sueldos\Empleado_GrupoConceptoController@guardarExplicito')->name('guardar_explicito_empleado_sueldos');
 Route::delete('sueldos/empleado-concepto/{id}', 'Sueldos\Empleado_GrupoConceptoController@eliminarExplicito')->name('eliminar_explicito_empleado_sueldos');
 Route::get('sueldos/concepto/{concepto}/elegibilidad', 'Sueldos\Concepto_Elegibilidad_SueldosController@panel')->name('elegibilidad_concepto_sueldos');

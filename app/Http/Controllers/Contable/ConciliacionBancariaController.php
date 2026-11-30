@@ -45,6 +45,12 @@ class ConciliacionBancariaController extends Controller
         $cuentacajaId = (int) $request->input('cuentacaja_id', 0);
         $mes = max(1, min(12, (int) $request->input('mes', (int) date('n'))));
         $anio = max(2000, (int) $request->input('anio', (int) date('Y')));
+        try {
+            $fechaHasta = $this->fechaHastaSolicitada($request, $mes, $anio);
+        } catch (\RuntimeException $e) {
+            $fechaHasta = Carbon::createFromDate($anio, $mes, 1)->endOfMonth()->toDateString();
+            Session::flash('errores', [$e->getMessage()]);
+        }
 
         $cuentasCaja = collect();
         if ($empresaId > 0) {
@@ -81,6 +87,7 @@ class ConciliacionBancariaController extends Controller
                     $anio,
                     (int) Auth::id(),
                     $grabarAutomaticos,
+                    ['fecha_hasta' => $fechaHasta],
                 );
                 if ($grabarAutomaticos) {
                     $paresNuevos = (int) (($resultado['kpi']['pares_auto_nuevos']
@@ -104,6 +111,7 @@ class ConciliacionBancariaController extends Controller
             'cuentacaja_id' => $cuentacajaId > 0 ? $cuentacajaId : null,
             'mes' => $mes,
             'anio' => $anio,
+            'fecha_hasta' => $fechaHasta,
             'consultar' => $request->boolean('consultar') ? 1 : null,
             'grabar_automaticos' => $grabarAutomaticos ? 1 : null,
         ], fn ($v) => $v !== null && $v !== '');
@@ -118,6 +126,7 @@ class ConciliacionBancariaController extends Controller
             'cuentas_caja' => $cuentasCaja,
             'mes' => $mes,
             'anio' => $anio,
+            'fecha_hasta' => $fechaHasta,
             'resultado' => $resultado,
             'filtrosQuery' => $filtrosQuery,
             'mes_actual' => (int) date('n'),
@@ -139,12 +148,26 @@ class ConciliacionBancariaController extends Controller
         $cuentacajaId = (int) $request->input('cuentacaja_id');
         $mes = max(1, min(12, (int) $request->input('mes')));
         $anio = max(2000, (int) $request->input('anio'));
+        try {
+            $fechaHasta = $this->fechaHastaSolicitada($request, $mes, $anio);
+        } catch (\RuntimeException $e) {
+            return redirect()
+                ->route('conciliacion_bancaria', array_filter([
+                    'empresa_id' => $empresaId > 0 ? $empresaId : null,
+                    'cuentacaja_id' => $cuentacajaId > 0 ? $cuentacajaId : null,
+                    'mes' => $mes,
+                    'anio' => $anio,
+                    'consultar' => 1,
+                ], static fn ($v) => $v !== null && $v !== ''))
+                ->with('errores', [$e->getMessage()]);
+        }
 
         $queryVolver = array_filter([
             'empresa_id' => $empresaId > 0 ? $empresaId : null,
             'cuentacaja_id' => $cuentacajaId > 0 ? $cuentacajaId : null,
             'mes' => $mes,
             'anio' => $anio,
+            'fecha_hasta' => $fechaHasta,
             'consultar' => 1,
         ], static fn ($v) => $v !== null && $v !== '');
 
@@ -165,13 +188,22 @@ class ConciliacionBancariaController extends Controller
         try {
             $resultado = null;
             if (! $request->boolean('recalcular')) {
-                $resultado = ConciliacionBancariaResultadoCache::leer($empresaId, $cuentacajaId, $mes, $anio);
+                $resultado = ConciliacionBancariaResultadoCache::leer($empresaId, $cuentacajaId, $mes, $anio, 7200, $fechaHasta);
             }
-            $resultado ??= $this->service->ejecutar($empresaId, $cuentacajaId, $mes, $anio, (int) Auth::id(), false);
+            $resultado ??= $this->service->ejecutar(
+                $empresaId,
+                $cuentacajaId,
+                $mes,
+                $anio,
+                (int) Auth::id(),
+                false,
+                ['fecha_hasta' => $fechaHasta],
+            );
             $resultado = ConciliacionBancariaCruceChequesIbSupport::enriquecerResultado($resultado);
             $cc = $resultado['cuentacaja'];
             $codigoCuenta = is_object($cc) ? ($cc->codigo ?? 'cuenta') : (is_array($cc) ? ($cc['codigo'] ?? 'cuenta') : 'cuenta');
-            $nombre = sprintf('conciliacion_bancaria_%s_%02d_%d.xlsx', $codigoCuenta, $mes, $anio);
+            $corte = str_replace('-', '', (string) ($resultado['fecha_hasta'] ?? $fechaHasta));
+            $nombre = sprintf('conciliacion_bancaria_%s_%s.xlsx', $codigoCuenta, $corte);
 
             return (new ConciliacionBancariaExport)->parametros($resultado)->descargar($nombre);
         } catch (\Throwable $e) {
@@ -1044,5 +1076,32 @@ class ConciliacionBancariaController extends Controller
         }
 
         return response()->json($resultado);
+    }
+
+    /**
+     * Corte del Excel general. Vacío = último día del mes. Tiene que caer en el período.
+     */
+    private function fechaHastaSolicitada(Request $request, int $mes, int $anio): string
+    {
+        $desde = Carbon::createFromDate($anio, $mes, 1)->startOfDay();
+        $fin = $desde->copy()->endOfMonth();
+        $raw = trim((string) $request->input('fecha_hasta', ''));
+        if ($raw === '') {
+            return $fin->toDateString();
+        }
+
+        try {
+            $pedida = Carbon::parse($raw)->startOfDay();
+        } catch (\Throwable) {
+            throw new \RuntimeException('La fecha hasta no es válida.');
+        }
+
+        if ($pedida->lt($desde) || $pedida->gt($fin->copy()->startOfDay())) {
+            throw new \RuntimeException(
+                'La fecha hasta '.$pedida->format('d/m/Y').' tiene que estar dentro de '.$desde->format('m/Y').'.'
+            );
+        }
+
+        return $pedida->toDateString();
     }
 }

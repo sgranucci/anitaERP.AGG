@@ -86,5 +86,12 @@
             </a>
         </li>
         @endif
+        @if (isset($producto) && $producto)
+        <li class="nav-item">
+            <a class="nav-link {{ $tabsArticuloActiva === 'aprobacion' ? 'active' : '' }}" href="#" id="botonform12" role="tab">
+                <i class="fa fa-sitemap"></i> Aprobación
+            </a>
+        </li>
+        @endif
     </ul>
 </div>

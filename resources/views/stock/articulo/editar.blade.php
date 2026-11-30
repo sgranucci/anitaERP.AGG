@@ -184,6 +184,7 @@ window.abrirRecalcularTraFormula = @json(session('abrir_recalcular_tra_formula')
                 @endif
                 @include('stock.articulo.form10_marketplace')
                 @include('stock.articulo.form11_catalogo_logistica')
+                @include('stock.articulo.form12_aprobacion')
                 </div>
                 </div>
                 <div class="card-footer">

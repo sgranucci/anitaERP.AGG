@@ -16,7 +16,7 @@ OPA no entra: las mira `compras:auditar-deuda-ficha-proveedor`.
 
 ## Base vigente (aceptada)
 
-Corte **09/11/2026** · Biyemas (empresa 1), ampliada **14/11/2026** y **21/11/2026**.  
+Corte **09/11/2026** · Biyemas (empresa 1), ampliada **14/11/2026**, **21/11/2026** y **28/11/2026**.  
 Desvíos documentados y dejados como ya informados (sin corregir en ERP).
 
 | Empresa | OC | Proveedor | Exceso recepción | Estado |
@@ -25,6 +25,8 @@ Desvíos documentados y dejados como ya informados (sin corregir en ERP).
 | Biyemas | **215834** (id 6887) | 3904 CONGRESO INSUMOS SA | **498.461,50** | Aceptada / transferida desde Anita (14/11) |
 | Biyemas | **206539** (id 2145) | 4801 DELL ACQUA JULIETA SUSANA | **8.302.000,00** | Aceptada / transferida desde Anita (21/11) |
 | Biyemas | **211276** (id 4632) | 352 TEKNICA ELEVACION S.A | **6.109.468,90** | Aceptada / transferida desde Anita (21/11) |
+| Biyemas | **222473** (id 29188) | 5090 ZAPHIRA SA | **296.550,00** | Aceptada 28/11 / pendiente factura A-12-6345 (ver detalle) |
+| Biyemas | **223750** (id 34318) | 5104 CLASSIC LEATHER S.R.L. | **265.000,00** | Aceptada 28/11 / pendiente vincular factura A-1-1366 (ver detalle) |
 
 ### Detalle OC 223218
 
@@ -108,6 +110,43 @@ Mismo mecanismo: el enganche `recepcionproveedor_id` del **19/11 ~15:15** y
 **20/11 ~10:21** (después del cron 07:52) hizo visibles COM Anita de abril/dic 2025.
 La corrida del **21/11** las vio vs la base del 20/11 → alerta. Aceptadas el mismo día
 en la base del 20/11 para que queden como ya informadas.
+
+### Detalle OC 222473 (alerta 28/11)
+
+- Tratamiento ANTICIPADA · 3 líneas de 3 sacos a 65.900 · OC neta **593.100**.
+- Factura anticipada A-12-5622 (CP 31315, 06/08/2026) en 114040001: anticipo **296.550** (50%).
+- Recepción COM **170118** (R 70534) · asiento **178902** · 27/11/2026: generado bien, con
+  Debe 521070001 Ropa de trabajo 593.100, Haber 114040001 Anticipos −296.550 y Haber
+  211010004 Prov. automática de FC a recibir −296.550.
+- 27/11 16:13 (Daiana Sampleben, usuario 63): la línea 581073 (Haber −296.550) pasó de
+  211010004 a **114040001 Anticipos**. Ahora Anticipos recibe 593.100 contra 296.550 facturados.
+  Exceso = 296.550.
+- Factura del saldo A-12-6345 (CP 36046, subtotal 296.550, modo ASIGNA_OC) cargada 27/11 en
+  estado **BORRADOR**.
+- Pendiente de definir con Daiana:
+  - Si la CP 36046 se contabiliza contra Anticipos, el desvío se cierra solo.
+  - Si cancela FC a recibir, la línea 581073 del asiento 178902 debe volver a 211010004.
+
+### Detalle OC 223750 (alerta 28/11)
+
+- Tratamiento ANTICIPADA · exhibidor de acrílico · OC **265.000** neto (cumplida 02/11/2026).
+- Factura A-1-1366 (CP 33963, 10/09/2026, total 320.650) importada desde Anita **sin
+  `ordencompra_id`**, asiento 167289: Debe 114040001 Anticipos 265.000. La cuota de la OC
+  (`ordencompra_comprobante` 34704) queda PENDIENTE.
+- Recepción COM **169185** (R 69576) · asiento **174402** · 02/11/2026: Haber originalmente en
+  211010004 FC a recibir −265.000.
+- 27/11 15:31 (Daiana Sampleben, usuario 63): la línea 564390 (Haber −265.000) pasó a
+  **114040001 Anticipos**. Contablemente la cuenta de anticipos cierra en cero.
+- El desvío es de atribución: el auditor solo toma una factura para la OC por
+  `comprobante_proveedor.ordencompra_id`, y esta factura no lo tiene (factura 0 contra recepción 265.000).
+- Pendiente: vincular CP 33963 con la OC 34318 (y su cuota 34704). Con eso el exceso pasa a 0.
+
+### Por qué 222473 y 223750 alertaron el 28/11
+
+Los asientos de recepción 178902 y 174402 fueron editados el 27/11 por Daiana Sampleben (usuario 63),
+y en ambos cambió la cuenta de una línea de Haber de 211010004 a 114040001 Anticipos. La corrida del
+28/11 los vio por primera vez, sin desvío en la base del 27/11 → alerta. Aceptadas en la base del 28/11
+para que queden como ya informadas desde el 29/11. Si cambia el exceso de cualquiera de ellas, vuelven a alertar.
 
 ---
 

@@ -91,7 +91,7 @@ class ProveedorCuentacorrienteReporteService
         if ($modo === ProveedorCuentacorrienteReporteFiltros::MODO_DEUDA
             && ! empty($filtros['incluir_aplicaciones'])
             && empty($filtros['solo_totales'])) {
-            $aplicacionesPorCc = $this->cargarAplicaciones($movimientos->pluck('id')->all());
+            $aplicacionesPorCc = $this->cargarAplicaciones($movimientos->pluck('id')->all(), $filtros);
         }
 
         $enPesos = ($filtros['expresion'] ?? '') === ProveedorCuentacorrienteReporteFiltros::EXPRESION_PESOS;
@@ -270,6 +270,7 @@ class ProveedorCuentacorrienteReporteService
                     'nombreempresa' => $nombreEmpresaMov,
                     'empresa_id' => (int) ($mov->empresa_id ?? 0),
                     'fecha' => $this->fmtFecha(ProveedorCuentacorrienteGrillaSupport::fechaComprobante($mov)),
+                    'fecha_impresa' => $this->fmtFecha(ProveedorCuentacorrienteGrillaSupport::fechaImpresa($mov)),
                     'fechavencimiento' => $this->fmtFecha(ProveedorCuentacorrienteGrillaSupport::fechaVencimiento($mov)),
                     'comprobante' => ProveedorCuentacorrienteGrillaSupport::etiquetaComprobante($mov),
                     'comprobante_proveedor_id' => (int) ($mov->comprobante_proveedor_id ?? 0),
@@ -507,6 +508,9 @@ class ProveedorCuentacorrienteReporteService
      */
     private function cargarDeuda(array $filtros, array $proveedorIds): Collection
     {
+        // Deuda "a fecha": las aplicaciones posteriores al corte no cuentan (la factura estaba abierta).
+        $corte = trim((string) ($filtros['fecha_hasta'] ?? ''));
+
         $query = Proveedor_Cuentacorriente::query()
             ->with([
                 'proveedores:id,codigo,nombre,leyenda,estado',
@@ -521,10 +525,15 @@ class ProveedorCuentacorrienteReporteService
             ->addSelect([
                 'aplicado' => Proveedor_Cuentacorriente_Aplicacion::query()
                     ->selectRaw('SUM(total)')
-                    ->whereColumn('proveedor_cuentacorriente_id', 'proveedor_cuentacorriente.id'),
+                    ->whereColumn('proveedor_cuentacorriente_id', 'proveedor_cuentacorriente.id')
+                    ->when($corte !== '', fn ($q) => $q->whereDate('fecha', '<=', $corte)),
             ])
-            ->whereRaw(SqlDialectSupport::sqlAlcanceDeudaAbiertaProveedorCc())
-            ->whereRaw(SqlDialectSupport::sqlSaldoPendienteProveedorCc());
+            ->whereRaw(SqlDialectSupport::sqlAlcanceDeudaAbiertaProveedorCc());
+        if ($corte !== '') {
+            $query->whereRaw(SqlDialectSupport::sqlSaldoPendienteProveedorCcAl(), [$corte]);
+        } else {
+            $query->whereRaw(SqlDialectSupport::sqlSaldoPendienteProveedorCc());
+        }
 
         $this->aplicarFiltrosComunes($query, $filtros, $proveedorIds);
 
@@ -661,13 +670,16 @@ class ProveedorCuentacorrienteReporteService
      * @param  list<int>  $ccIds
      * @return array<int, list<object>>
      */
-    private function cargarAplicaciones(array $ccIds): array
+    private function cargarAplicaciones(array $ccIds, array $filtros = []): array
     {
         if ($ccIds === []) {
             return [];
         }
 
+        $corte = trim((string) ($filtros['fecha_hasta'] ?? ''));
+
         $rows = Proveedor_Cuentacorriente_Aplicacion::query()
+            ->when($corte !== '', fn ($q) => $q->whereDate('fecha', '<=', $corte))
             ->with([
                 'monedas:id,abreviatura',
                 'pagoproveedores:id,fecha',

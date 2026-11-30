@@ -100,6 +100,50 @@ class Empleado_GrupoConceptoController extends Controller
         return $this->responder($empleado->fresh('gruposConcepto'), 'Grupo quitado');
     }
 
+    /** Cambia el grupo de una asignación existente, manteniendo su orden. */
+    public function cambiarGrupo(Request $request, $pivotId)
+    {
+        can('actualizar-empleado-sueldos');
+        $row = Empleado_Grupo_Concepto_Sueldos::findOrFail($pivotId);
+        $empleado = Empleado_Sueldos::findOrFail($row->empleado_id);
+
+        $datos = $request->validate([
+            'grupo_concepto_id' => ['required', 'integer', 'exists:grupo_concepto_sueldos,id'],
+        ]);
+        $grupoId = (int) $datos['grupo_concepto_id'];
+
+        if ($grupoId === (int) $row->grupo_concepto_id) {
+            return $this->responder($empleado->fresh('gruposConcepto'), 'Sin cambios');
+        }
+
+        $disponible = Grupo_Concepto_Sueldos::query()
+            ->where('activo', true)
+            ->where(function ($q) use ($empleado) {
+                $q->whereNull('empresa_id')->orWhere('empresa_id', $empleado->empresa_id);
+            })
+            ->whereKey($grupoId)
+            ->exists();
+        if (! $disponible) {
+            return $this->responder($empleado->fresh('gruposConcepto'), 'El grupo no está disponible para este legajo', 422);
+        }
+
+        $yaAsignado = Empleado_Grupo_Concepto_Sueldos::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('grupo_concepto_id', $grupoId)
+            ->where('id', '!=', $row->id)
+            ->exists();
+        if ($yaAsignado) {
+            return $this->responder($empleado->fresh('gruposConcepto'), 'El grupo ya está asignado', 422);
+        }
+
+        $row->grupo_concepto_id = $grupoId;
+        $row->save();
+
+        $this->refrescarCodigosAnitaEspejo($empleado);
+
+        return $this->responder($empleado->fresh('gruposConcepto'), 'Grupo cambiado');
+    }
+
     public function guardarExplicito(Request $request, $empleadoId)
     {
         can('actualizar-empleado-sueldos');

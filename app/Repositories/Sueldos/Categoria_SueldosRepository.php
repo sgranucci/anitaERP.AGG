@@ -43,10 +43,6 @@ class Categoria_SueldosRepository implements Categoria_SueldosRepositoryInterfac
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 
@@ -58,10 +54,6 @@ class Categoria_SueldosRepository implements Categoria_SueldosRepositoryInterfac
      */
     public function leeCategoria($filtros, $flPaginando = null)
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         if (is_string($filtros)) {
             $texto = trim($filtros);
             $filtros = [

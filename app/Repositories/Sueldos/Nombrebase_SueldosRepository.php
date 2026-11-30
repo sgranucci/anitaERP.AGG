@@ -24,10 +24,6 @@ class Nombrebase_SueldosRepository implements Nombrebase_SueldosRepositoryInterf
 
     public function all()
     {
-        if (! $this->model->newQuery()->exists()) {
-            $this->sincronizarConAnita();
-        }
-
         return $this->model->newQuery()->orderBy('codigo')->get();
     }
 

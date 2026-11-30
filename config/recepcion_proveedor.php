@@ -168,6 +168,12 @@ return [
                 'BIEN ECONOMICO,BIEN DE USO,SERVICIO,CONTABLE,IMPUESTO,CAPEX,ALQUILERES'
             ))
         ))),
+        // Artículos cuyo SKU empieza con estos prefijos se auditan aunque su tipo esté excluido
+        // (ej. descartables DES, cargados como BIEN ECONOMICO).
+        'prefijos_sku_incluidos' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('RECEPCION_PROVEEDOR_AUDITORIA_COSTOS_PREFIJOS_SKU_INCLUIDOS', 'DES'))
+        ))),
         'incluir_recetas' => filter_var(env('RECEPCION_PROVEEDOR_AUDITORIA_COSTOS_RECETAS', true), FILTER_VALIDATE_BOOLEAN),
         // Recetas con precio simbólico (cortesías, invitaciones, refrigerios) no alertan.
         'receta_precio_minimo' => (float) env('RECEPCION_PROVEEDOR_AUDITORIA_COSTOS_RECETA_PRECIO_MIN', 100),

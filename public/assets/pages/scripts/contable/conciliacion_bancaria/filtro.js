@@ -406,6 +406,33 @@
 
     window.addEventListener('pageshow', ocultarOverlay);
 
+    $('#mes, #anio').on('change', acotarFechaHasta);
+    acotarFechaHasta();
+
+    function acotarFechaHasta() {
+        var mesEl = document.getElementById('mes');
+        var anioEl = document.getElementById('anio');
+        var input = document.getElementById('fecha_hasta');
+        if (!mesEl || !anioEl || !input) {
+            return;
+        }
+        var mes = parseInt(mesEl.value, 10);
+        var anio = parseInt(anioEl.value, 10);
+        if (!mes || !anio) {
+            return;
+        }
+        var ultimo = new Date(anio, mes, 0);
+        var m = String(ultimo.getMonth() + 1).padStart(2, '0');
+        var d = String(ultimo.getDate()).padStart(2, '0');
+        var min = ultimo.getFullYear() + '-' + m + '-01';
+        var max = ultimo.getFullYear() + '-' + m + '-' + d;
+        input.min = min;
+        input.max = max;
+        if (!input.value || input.value < min || input.value > max) {
+            input.value = max;
+        }
+    }
+
     $('#empresa_id').on('change', function () {
         $('#cuentacaja_id').val('');
         $('#codigo_cuentacaja').val('');

@@ -142,8 +142,10 @@ final class ProveedorCuentacorrienteGrillaSupport
     }
 
     /**
-     * Fecha de comprobante para grilla/PDF/export.
-     * Prioriza la del documento (factura/OP); `cc.fecha` a veces es la de carga/import.
+     * Fecha contable para grilla/PDF/export (columna "Fecha"): la que cierra contra la contabilidad.
+     * OP: fecha del pago. Factura/NC/ND: fecha de IVA (= fecha del asiento = promov.prov_fecha en Anita).
+     * La fecha impresa del comprobante (`fechacomprobante`) solo define el libro IVA compras: ver fechaImpresa().
+     * Sin comprobante: `cc.fecha`.
      */
     public static function fechaComprobante(Proveedor_Cuentacorriente $fila): mixed
     {
@@ -152,11 +154,24 @@ final class ProveedorCuentacorrienteGrillaSupport
         }
 
         $cp = $fila->comprobante_proveedores;
-        if ($cp && $cp->fechacomprobante) {
-            return $cp->fechacomprobante;
+        if ($cp && $cp->fechaiva) {
+            return $cp->fechaiva;
         }
 
         return $fila->fecha;
+    }
+
+    /**
+     * Fecha impresa de la factura (solo informativa; no define período ni deuda a fecha).
+     * Null en filas de pago o sin comprobante.
+     */
+    public static function fechaImpresa(Proveedor_Cuentacorriente $fila): mixed
+    {
+        if ((int) ($fila->pagoproveedor_id ?? 0) > 0) {
+            return null;
+        }
+
+        return $fila->comprobante_proveedores?->fechacomprobante;
     }
 
     /**
@@ -170,8 +185,8 @@ final class ProveedorCuentacorrienteGrillaSupport
         }
 
         $cp = $apl->comprobante_proveedor_aplicados;
-        if ($cp && $cp->fechacomprobante) {
-            return $cp->fechacomprobante;
+        if ($cp && ($cp->fechaiva ?? $cp->fechacomprobante)) {
+            return $cp->fechaiva ?? $cp->fechacomprobante;
         }
 
         $ccApl = $apl->proveedor_cuentacorriente_aplicados;

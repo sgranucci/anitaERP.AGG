@@ -32,7 +32,7 @@ class ProveedorCuentacorrienteAplicacionService
 
     /**
      * @param  list<array{credito_id:int,deuda_id:int,monto:float,cotizacion_liquidacion?:float|null}>  $lineas
-     * @return array{aplicadas:int, monto:float, dc:float, asientos_dc:int, ids: list<int>, avisos_reclasificacion: list<int>, comprobantes: list<array{id:int,numero:string}>}
+     * @return array{aplicadas:int, monto:float, dc:float, asientos_dc:int, ids: list<int>, avisos_reclasificacion: list<int>, avisos_reclasificacion_omitida: list<int>, comprobantes: list<array{id:int,numero:string}>}
      */
     public function aplicar(int $proveedorId, string $fecha, array $lineas): array
     {
@@ -102,6 +102,7 @@ class ProveedorCuentacorrienteAplicacionService
             $asientosDc = 0;
             $idsAplicacion = [];
             $avisosReclasificacion = [];
+            $avisosReclasificacionOmitida = [];
             $paresComprobante = [];
 
             foreach ($lineas as $linea) {
@@ -173,6 +174,10 @@ class ProveedorCuentacorrienteAplicacionService
                     'proveedor_cuentacorriente_aplicado_id' => $deuda->id,
                 ]);
 
+                if ($this->asientoDcService->esReclasificacionOmitida($deuda, $credito)) {
+                    $avisosReclasificacionOmitida[] = (int) $aplDeuda->id;
+                }
+
                 $idsAplicacion[] = (int) $aplDeuda->id;
                 $idsAplicacion[] = (int) $aplCredito->id;
                 $paresComprobante[] = [
@@ -214,6 +219,7 @@ class ProveedorCuentacorrienteAplicacionService
                 'asientos_dc' => $asientosDc,
                 'ids' => $idsAplicacion,
                 'avisos_reclasificacion' => $avisosReclasificacion,
+                'avisos_reclasificacion_omitida' => $avisosReclasificacionOmitida,
                 'comprobantes' => array_map(static fn (AplicacionCcProveedorComprobante $c) => [
                     'id' => (int) $c->id,
                     'numero' => $c->numeroFormateado(),
@@ -231,6 +237,9 @@ class ProveedorCuentacorrienteAplicacionService
 
         foreach ($resultado['avisos_reclasificacion'] as $aplicacionId) {
             $this->moduloAvisoService->enviar('compras', 'aplicacion_cc_reclasificacion', $aplicacionId);
+        }
+        foreach ($resultado['avisos_reclasificacion_omitida'] as $aplicacionId) {
+            $this->moduloAvisoService->enviar('compras', 'aplicacion_cc_reclasificacion_omitida', $aplicacionId);
         }
 
         return $resultado;
