@@ -764,6 +764,8 @@ class FacturacionService
 							"id" => $cliente->id,
 							"empresa_id" => $data['empresa_id'] ?? null,
 							];
+		// SIRCIP: circuito de facturación de pedidos.
+		$datosCliente = array_merge($datosCliente, $this->datosSircipCircuito($data));
 		// Calcula impuestos
 		$conceptosTotales = $this->impuestoService->calculaImpuestoVenta($dataFactura, $datosCliente, $fechaFactura, 
 																			$this->flGrabaComprobanteDividido);
@@ -1559,6 +1561,7 @@ class FacturacionService
 							$this->venta_impuestoRepository->create($data);
 						}
 					} 
+					\App\Support\Ventas\VentaSircipSupport::grabar((int) $vta->id, $conceptosTotales);
 					// Graba cuenta corriente. El RIN no imputa: solo marca la baja del pedido.
 					if ($this->tipoImputaCuentaCorriente($tipotransaccion)) {
 					foreach($cuentaCorriente as $cuota)
@@ -2544,6 +2547,7 @@ class FacturacionService
 							$this->venta_impuestoRepository->create($data);
 						}
 					} 
+					\App\Support\Ventas\VentaSircipSupport::grabar((int) $vta->id, $conceptosTotales);
 					// Graba cuenta corriente. El RIN no imputa: solo marca la baja del pedido.
 					if ($this->tipoImputaCuentaCorriente($tipotransaccionOrdenventa)) {
 					foreach($cuentacorriente as $cuota)
@@ -2830,6 +2834,25 @@ class FacturacionService
 	}
 
 	// Calcula factura general
+
+	/**
+	 * Marca de circuito SIRCIP para ImpuestoService: empresa del comprobante (payload, origen o punto de venta).
+	 *
+	 * @return array{sircip_circuito: bool, sircip_empresa_id: int}
+	 */
+	private function datosSircipCircuito(array $data, int $empresaOrigenId = 0): array
+	{
+		$empresaId = (int) ($data['empresa_id'] ?? 0);
+		if ($empresaId <= 0) {
+			$empresaId = $empresaOrigenId;
+		}
+		if ($empresaId <= 0 && ! empty($data['puntoventa_id'])) {
+			$pv = $this->puntoventaRepository->find((int) $data['puntoventa_id']);
+			$empresaId = (int) ($pv->empresa_id ?? 0);
+		}
+
+		return ['sircip_circuito' => true, 'sircip_empresa_id' => $empresaId];
+	}
 
 	public function calculaFacturaGeneral($data)
 	{
@@ -3673,6 +3696,10 @@ class FacturacionService
 		// POS gastro/estacionamiento/locales: dto pie queda en neto (no a-comprob sobre bruto).
 		if ($this->esEmisionPos($data)) {
 			$datosCliente[AnitaComprobDescuentoSupport::FLAG_OMITIR_CIRCUITO_POS] = true;
+		}
+		// SIRCIP: solo la facturación de mostrador (la marca el controlador de facturación).
+		if (! empty($data['sircip_circuito']) && ! $this->esEmisionPos($data)) {
+			$datosCliente = array_merge($datosCliente, $this->datosSircipCircuito($data));
 		}
 		// Calcula impuestos
 		$conceptosTotales = $this->impuestoService->calculaImpuestoVenta($dataFactura, $datosCliente, $fechaFactura, 
@@ -5021,6 +5048,7 @@ class FacturacionService
 							$this->venta_impuestoRepository->create($data);
 						}
 					} 
+					\App\Support\Ventas\VentaSircipSupport::grabar((int) $vta->id, $conceptosTotales);
 					// Graba cuenta corriente. El RIN no imputa: solo marca la baja del pedido.
 					if ($this->tipoImputaCuentaCorriente($tipotransaccion)) {
 					foreach($cuentacorriente as $cuota)
@@ -5669,6 +5697,7 @@ class FacturacionService
 					$this->venta_impuestoRepository->create($data);
 				}
 			} 
+			\App\Support\Ventas\VentaSircipSupport::grabar((int) $vta->id, $conceptosTotales);
 			// Graba cuenta corriente. El RIN no imputa: solo marca la baja del pedido.
 			if (! $omitirCuentaCorriente && $this->tipoImputaCuentaCorriente($tipotransaccion)) {
 			foreach($cuentacorriente as $cuota)
@@ -7439,7 +7468,26 @@ class FacturacionService
 
 		if (! $modoMinimoAnita) {
 		// Graba venibr. veni_provincia = zonamult Anita (ibrxprov), no jurisdicción AFIP.
-		foreach ($conceptostotales as $concepto)
+		// SIRCIP puede dejar dos renglones de la misma provincia (alícuota del padrón + sobretasa):
+		// Anita lleva una fila por provincia, se consolidan sumando importe y alícuota.
+		$conceptosVenibr = [];
+		foreach ($conceptostotales as $concepto) {
+			if (\App\Support\Configuracion\Sircip\SircipConceptoSupport::esConcepto((string) ($concepto['concepto'] ?? ''))
+				&& (int) ($concepto['jurisdiccion'] ?? 0) > 0) {
+				$claveSircip = 'sircip-'.(int) $concepto['jurisdiccion'];
+				if (isset($conceptosVenibr[$claveSircip])) {
+					$conceptosVenibr[$claveSircip]['tasa'] = (float) $conceptosVenibr[$claveSircip]['tasa'] + (float) $concepto['tasa'];
+					$conceptosVenibr[$claveSircip]['importe'] = round((float) $conceptosVenibr[$claveSircip]['importe'] + (float) $concepto['importe'], 2);
+
+					continue;
+				}
+				$conceptosVenibr[$claveSircip] = $concepto;
+
+				continue;
+			}
+			$conceptosVenibr[] = $concepto;
+		}
+		foreach ($conceptosVenibr as $concepto)
 		{
 			if ($this->debeOmitirTablaAnita('venibr')) {
 				break;
@@ -10314,7 +10362,8 @@ class FacturacionService
 				$cuenta = '';
 
 				// Ingresos brutos
-				if (strpos($conc['concepto'], 'Perc.') !== false &&
+				if ((strpos($conc['concepto'], 'Perc.') !== false
+						|| \App\Support\Configuracion\Sircip\SircipConceptoSupport::esConcepto((string) $conc['concepto'])) &&
 					array_key_exists('provincia_id', $conc))
 				{
 					$cuentacontable = $this->provincia_cuentacontableiibbRepository->leePorProvincia($conc['provincia_id'], $empresa_id);
@@ -12866,6 +12915,8 @@ class FacturacionService
 			'tasa_impuesto_division' => (float) ($this->tasaImpuesto ?? 0),
 			'empresa_id' => $data['empresa_id'] ?? $remito->empresa_id ?? null,
 		];
+		// SIRCIP: circuito de facturación de remitos.
+		$datosCliente = array_merge($datosCliente, $this->datosSircipCircuito($data, (int) ($remito->empresa_id ?? 0)));
 
 		$conceptosTotales = $this->impuestoService->calculaImpuestoVenta(
 			$dataFactura,

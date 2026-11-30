@@ -316,6 +316,7 @@ final class EmpresaJurisdiccionIibbSupport
                         ? (bool) $fila->es_agente_retencion
                         : in_array($jur, $jursRetieneEnv, true),
                     'consulta' => $fila !== null && (bool) ($fila->consulta_padron ?? false),
+                    'sircip' => $fila !== null && (bool) ($fila->sircip ?? false),
                 ];
             }
             $out[] = [
@@ -362,7 +363,7 @@ final class EmpresaJurisdiccionIibbSupport
 
     /**
      * @param  array<int|string, array<int|string, array<string, mixed>>>  $payload
-     *        [empresa_id][provincia_id][percepcion|retencion|consulta]
+     *        [empresa_id][provincia_id][percepcion|retencion|consulta|sircip]
      */
     public static function guardarMatriz(array $payload): void
     {
@@ -393,13 +394,18 @@ final class EmpresaJurisdiccionIibbSupport
                     }
                     // Siempre upsert (también false/false). Borrar al destildar
                     // vaciaba la tabla y el .env volvía a tildar (parecía no grabar).
+                    $valores = [
+                        'es_agente_percepcion' => self::flagActivo($flags['percepcion'] ?? null),
+                        'es_agente_retencion' => self::flagActivo($flags['retencion'] ?? null),
+                        'consulta_padron' => self::flagActivo($flags['consulta'] ?? null),
+                    ];
+                    // SIRCIP: solo se toca si el formulario lo mandó (columna presente).
+                    if (array_key_exists('sircip', $flags) && Schema::hasColumn('empresa_jurisdiccion_iibb', 'sircip')) {
+                        $valores['sircip'] = self::flagActivo($flags['sircip']);
+                    }
                     Empresa_Jurisdiccion_Iibb::query()->updateOrCreate(
                         ['empresa_id' => $empresaId, 'provincia_id' => $provinciaId],
-                        [
-                            'es_agente_percepcion' => self::flagActivo($flags['percepcion'] ?? null),
-                            'es_agente_retencion' => self::flagActivo($flags['retencion'] ?? null),
-                            'consulta_padron' => self::flagActivo($flags['consulta'] ?? null),
-                        ]
+                        $valores
                     );
                 }
             }

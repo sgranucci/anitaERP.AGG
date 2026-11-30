@@ -1,0 +1,15 @@
+---
+description: SIRCIP (percepción IIBB COMARB): motor, venta_sircip, DDJJ. Leer al tocar percepciones IIBB, facturación o padrón SIRCIP.
+alwaysApply: false
+---
+
+# SIRCIP
+
+Documentación completa: `docs/sircip/README.md`.
+
+- Motor único: `SircipPercepcionService::evaluar`; lo invoca `ImpuestoService` (solo con `sircip_circuito`). No duplicar la lógica en controllers.
+- Habilitación: `SircipVigenciaSupport::habilitada` (provincia.sircip_desde + tilde por empresa/jurisdicción). Nunca hardcodear provincias ni fechas.
+- Persistencia: `VentaSircipSupport::grabar` (factura y NC). Una fila de `venta_sircip` por registro DDJJ; montos positivos, el signo lo pone `SircipDdjjService`.
+- Los renglones SIRCIP se reconocen por el texto «SIRCIP» (`SircipConceptoSupport::esConcepto`): conservarlo en las leyendas.
+- Tipo/letra de comprobante y referencia de NC: `SircipComprobanteSupport`.
+- Probar con `sircip:simular` y `sircip:ddjj` (solo lectura) o transacciones con rollback; sin dry-run + OK no se escribe en BD.

@@ -61,6 +61,71 @@ final class ControlAfipPedidosAnitaBridgeReader
         return array_keys($codigos);
     }
 
+    /**
+     * Última factura (FAC/FCE/FAF) por cliente en Anita dentro del rango.
+     * Las facturas de El Bierzo se emiten en Anita: la tabla venta del ERP no alcanza.
+     *
+     * @param  array{fecha_desde: string, fecha_hasta: string}  $filtros
+     * @return array<string, string> código cliente Anita (sin ceros) => Y-m-d de la última factura
+     */
+    public function ultimasFechasFacPorCodigo(array $filtros): array
+    {
+        $desde = $this->fechaYmdAAnita((string) ($filtros['fecha_desde'] ?? ''));
+        $hasta = $this->fechaYmdAAnita((string) ($filtros['fecha_hasta'] ?? ''));
+        if ($desde <= 0 || $hasta <= 0) {
+            return [];
+        }
+        if ($desde > $hasta) {
+            [$desde, $hasta] = [$hasta, $desde];
+        }
+
+        $api = new ApiAnita();
+        $data = [
+            'acc' => 'list',
+            'sistema' => 'ventas',
+            'tabla' => 'venta',
+            'campos' => 'ven_cliente, ven_tipo, ven_fecha, ven_direccion_cli',
+            'whereArmado' => " WHERE ven_tipo IN ('FAC','FCE','FAF')"
+                ." AND ven_fecha BETWEEN {$desde} AND {$hasta}",
+        ];
+
+        $parsed = ApiAnita::parsearRespuestaLista($api->apiCall($data));
+        if (($parsed['error_lectura'] ?? null) !== null) {
+            throw new RuntimeException('No se pudieron leer facturas Anita (venta): '.$parsed['error_lectura']);
+        }
+
+        $ultimas = [];
+        foreach ($parsed['filas'] as $row) {
+            $direccion = strtoupper(trim((string) ($row->ven_direccion_cli ?? '')));
+            if (str_starts_with($direccion, 'MOVIMIENTO ANULADO')) {
+                continue;
+            }
+            $codigo = ltrim(trim((string) ($row->ven_cliente ?? '')), '0');
+            $fecha = $this->fechaAnitaAIso((string) ($row->ven_fecha ?? ''));
+            if ($codigo === '' || $fecha === '') {
+                continue;
+            }
+            if (! isset($ultimas[$codigo]) || $fecha > $ultimas[$codigo]) {
+                $ultimas[$codigo] = $fecha;
+            }
+        }
+
+        return $ultimas;
+    }
+
+    private function fechaAnitaAIso(string $valor): string
+    {
+        $valor = trim($valor);
+        if (preg_match('/^\d{8}$/', $valor)) {
+            return substr($valor, 0, 4).'-'.substr($valor, 4, 2).'-'.substr($valor, 6, 2);
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $valor)) {
+            return substr($valor, 0, 10);
+        }
+
+        return '';
+    }
+
     private function fechaYmdAAnita(string $ymd): int
     {
         $ymd = trim($ymd);

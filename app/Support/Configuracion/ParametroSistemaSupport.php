@@ -51,6 +51,13 @@ final class ParametroSistemaSupport
 
     /** Pedido de ventas: imprimir IVA y percepciones de IIBB además de exento y descuentos. */
     public const CLAVE_PEDIDO_IMPRIME_IVA_IIBB = 'pedido_imprime_iva_iibb';
+    public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
+    public const CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA = 'sircip_sobretasa_falta_alta';
+    public const CLAVE_SIRCIP_LEYENDA_PERCEPCION = 'sircip_leyenda_percepcion';
+    public const CLAVE_SIRCIP_LEYENDA_FALTA_ALTA = 'sircip_leyenda_falta_alta';
+    public const CLAVE_SIRCIP_LEYENDA_NO_INSCRIPTO = 'sircip_leyenda_no_inscripto';
+    public const CLAVE_SIRCIP_BASE_INCLUYE_EXENTO = 'sircip_base_incluye_exento';
+    public const CLAVE_SIRCIP_DDJJ_NC_NEGATIVA = 'sircip_ddjj_nc_negativa';
 
     /**
      * Casilla que sí se lee. Reply-To y leyenda de los mails de orden de pago
@@ -247,6 +254,55 @@ final class ParametroSistemaSupport
                 'ayuda' => 'Cuenta imputable del neto de la nota de crédito que se emite al descontar en cobranza (NCP). El IVA sigue en la cuenta de IVA débito. En las otras empresas se usa el mismo código. F1 o la lupa abren la consulta.',
                 'tipo' => 'cuentacontable',
                 'orden' => 90,
+            ],
+            self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: alícuota al cliente no inscripto (%)',
+                'ayuda' => 'Se aplica al cliente que no figura en el padrón SIRCIP cuando la entrega es en una jurisdicción adherida (Regla 3 de la guía operativa: 2 %).',
+                'tipo' => 'decimal',
+                'orden' => 100,
+            ],
+            self::CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: sobretasa por falta de alta (%)',
+                'ayuda' => 'Se suma a la alícuota del padrón cuando el cliente está adherido pero sin alta en la jurisdicción de entrega (Regla 2 de la guía operativa: 1 %).',
+                'tipo' => 'decimal',
+                'orden' => 101,
+            ],
+            self::CLAVE_SIRCIP_LEYENDA_PERCEPCION => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: leyenda de la percepción',
+                'ayuda' => 'Texto del concepto en la factura cuando se percibe la alícuota del padrón.',
+                'tipo' => 'texto',
+                'orden' => 102,
+            ],
+            self::CLAVE_SIRCIP_LEYENDA_FALTA_ALTA => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: leyenda de la sobretasa por falta de alta',
+                'ayuda' => 'Texto del concepto de la sobretasa. {jurisdiccion} se reemplaza por el nombre de la provincia.',
+                'tipo' => 'texto',
+                'orden' => 103,
+            ],
+            self::CLAVE_SIRCIP_LEYENDA_NO_INSCRIPTO => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: leyenda del cliente no inscripto',
+                'ayuda' => 'Texto del concepto cuando el cliente no está en el padrón. {jurisdiccion} se reemplaza por el nombre de la provincia.',
+                'tipo' => 'texto',
+                'orden' => 104,
+            ],
+            self::CLAVE_SIRCIP_BASE_INCLUYE_EXENTO => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP: la base incluye los renglones exentos',
+                'ayuda' => 'Apagado: la base es el neto gravado (igual que las demás percepciones de IIBB). Encendido: suma también el neto exento. Los artículos marcados como bien de uso quedan afuera en los dos casos.',
+                'tipo' => 'boolean',
+                'orden' => 105,
+            ],
+            self::CLAVE_SIRCIP_DDJJ_NC_NEGATIVA => [
+                'grupo' => 'Ingresos Brutos / SIRCIP',
+                'etiqueta' => 'SIRCIP DDJJ: montos de la nota de crédito en negativo',
+                'ayuda' => 'La guía dice que el monto sujeto y el percibido van en negativo, pero su ejemplo los muestra positivos. Encendido: negativos (texto de la guía). Apagado: positivos (ejemplo). Confirmar con la Comisión Arbitral antes del primer vencimiento.',
+                'tipo' => 'boolean',
+                'orden' => 106,
             ],
         ]
         );
@@ -803,6 +859,13 @@ final class ParametroSistemaSupport
             self::CLAVE_PROVEEDOR_ALTA_CUENTACONTABLE_ID => '',
             self::CLAVE_PEDIDO_IMPRIME_IVA_IIBB => '0',
             self::CLAVE_MAIL_CONSULTA_PROVEEDOR => '',
+            self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => '2',
+            self::CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA => '1',
+            self::CLAVE_SIRCIP_LEYENDA_PERCEPCION => 'Percepción SIRCIP',
+            self::CLAVE_SIRCIP_LEYENDA_FALTA_ALTA => 'Percepción SIRCIP por falta de alta en {jurisdiccion}',
+            self::CLAVE_SIRCIP_LEYENDA_NO_INSCRIPTO => 'Percepción SIRCIP por no inscripto en {jurisdiccion}',
+            self::CLAVE_SIRCIP_BASE_INCLUYE_EXENTO => '0',
+            self::CLAVE_SIRCIP_DDJJ_NC_NEGATIVA => '1',
             self::CLAVE_CAEA_PRESENTACION_HORA => '14:00',
             self::CLAVE_CAEA_PRESENTACION_MAILS => EntornoEmpresaSupport::esCrown()
                 ? 'lroldan@casinosdelrio.com.ar'

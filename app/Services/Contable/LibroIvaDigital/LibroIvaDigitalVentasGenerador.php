@@ -2,6 +2,7 @@
 
 namespace App\Services\Contable\LibroIvaDigital;
 
+use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 use App\Models\Ventas\Venta;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalFormatoSupport;
@@ -497,7 +498,8 @@ class LibroIvaDigitalVentasGenerador
                 $percNac += $importe;
                 continue;
             }
-            if (stripos($concepto, 'Perc.') !== false || stripos($concepto, 'Percepcion IIBB') !== false) {
+            if (stripos($concepto, 'Perc.') !== false || stripos($concepto, 'Percepcion IIBB') !== false
+                || SircipConceptoSupport::esConcepto($concepto)) {
                 $percIibb += $importe;
                 continue;
             }

@@ -1131,6 +1131,8 @@ Route::delete('configuracion/impuesto/{id}', 'Configuracion\ImpuestoController@e
 Route::get('contable/libro-iva-digital', 'Contable\LibroIvaDigitalController@index')->name('libro_iva_digital');
 Route::get('contable/libro-iva-digital/exportar', 'Contable\LibroIvaDigitalController@exportar')->name('exportar_libro_iva_digital');
 Route::get('contable/libro-iva-digital/exportar-iva-simple', 'Contable\LibroIvaDigitalController@exportarIvaSimple')->name('exportar_iva_simple_libro_iva_digital');
+Route::get('contable/sircip-ddjj', 'Contable\SircipDdjjController@index')->name('sircip_ddjj');
+Route::get('contable/sircip-ddjj/exportar', 'Contable\SircipDdjjController@exportar')->name('exportar_sircip_ddjj');
 
 /*
  * Empresas

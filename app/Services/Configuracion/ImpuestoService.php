@@ -14,9 +14,11 @@ use App\Repositories\Ventas\AbastoRepositoryInterface;
 use App\Services\Ventas\FacturacionService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Configuracion\ExclusionPercepcionIvaSupport;
+use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Configuracion\PercepcionIvaSujetoSupport;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
 use App\Support\Configuracion\RegimenPercepcionSupport;
+use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 use App\Support\Ventas\ClienteExclusionPercepcionSupport;
 use App\Support\Ventas\AnitaComprobDescuentoSupport;
 use App\Support\Ventas\AnitaVengravCodigoTasaSupport;
@@ -28,6 +30,7 @@ use App\Support\Ventas\AbastoBierzoSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\VentaImporteDosDecimalesSupport;
 use App\Support\Stock\FormulaArticuloFactorCosto;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
@@ -47,6 +50,9 @@ class ImpuestoService extends FacturacionService
 
 	/** Cache local de listaprecio_id por empresa (clave = empresa_id, valor = listaprecio_id o null). */
 	private array $listaprecioImpuestoInternoPorEmpresa = [];
+
+	/** Registros SIRCIP del último cálculo (viajan en el renglón «Total» hasta que se graba el comprobante). */
+	private array $sircipRegistros = [];
 
 	/** Cache local de coeficientes por (articulo_id, listaprecio_id, fecha). */
 	private array $coeficienteImpuestoInternoCache = [];
@@ -80,6 +86,11 @@ class ImpuestoService extends FacturacionService
 	public function calculaImpuestoVenta(&$dataItem, $dataCliente, $fechaFactura = null, $flGrabaComprobanteDividido = null)
 	{
 		$dataItem = $this->normalizaItemsCalculoImpuesto($dataItem);
+		$this->sircipRegistros = [];
+		// Neto de bienes de uso / insumos de fórmula: no integra la base SIRCIP.
+		$netoSinSircip = 0.;
+		$netoSinSircipExento = 0.;
+		$sircipCircuito = ! empty($dataCliente['sircip_circuito']);
 
 		if ($fechaFactura === null || $fechaFactura === '') {
 			$fechaFactura = Carbon::now()->format('Y-m-d');
@@ -359,6 +370,14 @@ class ImpuestoService extends FacturacionService
 					}
 
 					$totalNeto = VentaImporteDosDecimalesSupport::redondear($neto['totalConDescuento']);
+					if ($sircipCircuito
+						&& SircipConceptoSupport::articuloExcluido(isset($item['articulo_id']) ? (int) $item['articulo_id'] : null)) {
+						if ((float) $valorTasaImpuesto != 0.) {
+							$netoSinSircip += (float) $totalNeto;
+						} elseif ($conceptoNeto === 'Exento') {
+							$netoSinSircipExento += (float) $totalNeto;
+						}
+					}
 
 					// a-comprob: tot_dto por alícuota (21 % vs 10,5 %) para expresar dto en B.
 					$descCabeceraItem = (float) ($neto['totalDescuentoCabecera'] ?? 0);
@@ -557,9 +576,23 @@ class ImpuestoService extends FacturacionService
 			if($netos[$i]['tasa'] != 0.) // Solo trae los importes gravados
 				$importeNetoIibb += $netos[$i]['importe'];
 		}
+		$this->sircipRegistros = [];
+		$dataClienteIibb = $dataCliente;
+		$dataClienteIibb['sircip_neto_excluido'] = round($netoSinSircip, 2);
+		// SIRCIP: base opcional con el neto exento (parámetro del módulo; por defecto solo gravado).
+		if ($sircipCircuito && ParametroSistemaSupport::boolean(ParametroSistemaSupport::CLAVE_SIRCIP_BASE_INCLUYE_EXENTO, false)) {
+			$netoExentoSircip = 0.;
+			foreach ($netos as $netoFila) {
+				if ((float) $netoFila['tasa'] == 0. && ($netoFila['concepto'] ?? '') === 'Exento') {
+					$netoExentoSircip += (float) $netoFila['importe'];
+				}
+			}
+			$dataClienteIibb['sircip_base_neto'] = round($importeNetoIibb + $netoExentoSircip, 2);
+			$dataClienteIibb['sircip_neto_excluido'] = round($netoSinSircip + $netoSinSircipExento, 2);
+		}
 		$percepcionesIIBB = $this->percepcionesIibbParaVenta(
 			$importeNetoIibb,
-			$dataCliente,
+			$dataClienteIibb,
 			$nroInscripcion,
 			$condicioniibb_id,
 			$provincia,
@@ -652,10 +685,14 @@ class ImpuestoService extends FacturacionService
 
 		$totalFinal = round($totalFinal, 2);
 
-		$conceptosTotales[] = ["concepto"=>"Total",
+		$filaTotal = ["concepto"=>"Total",
 								"tasa"=>0,
 								"importe"=>$totalFinal,
 							];
+		if ($this->sircipRegistros !== []) {
+			$filaTotal['sircip_registros'] = $this->sircipRegistros;
+		}
+		$conceptosTotales[] = $filaTotal;
 
 		return $conceptosTotales;
 	}
@@ -860,7 +897,8 @@ class ImpuestoService extends FacturacionService
 		}
 
 		$forzarCaba = ElBierzoFacturaBPercepcionCabaSupport::debeForzarDesdeCliente($dataCliente);
-		if ($omitirPercepciones && ! $forzarCaba) {
+		$sircip = $this->evaluaSircip((float) $baseNeto, $dataCliente, $nroInscripcion, $provincia, $fechaFactura);
+		if ($sircip === null && $omitirPercepciones && ! $forzarCaba) {
 			return [];
 		}
 
@@ -872,21 +910,76 @@ class ImpuestoService extends FacturacionService
 			$cm05 = collect();
 		}
 
-		$filas = $this->IIBBService->calculaPercepcionIIBB(
-			$baseNeto,
-			$nroInscripcion,
-			$condicioniibb_id,
-			$provincia,
-			$cm05,
-			$fechaFactura,
-			$cliente_id,
-			$forzarCaba,
-			$empresaId > 0 ? $empresaId : null,
-			$soloDatosReceptor
-		);
+		// SIRCIP resuelve su jurisdicción por el padrón único: el régimen anterior solo sigue en las demás.
+		$filas = ($sircip !== null && $omitirPercepciones && ! $forzarCaba)
+			? []
+			: $this->IIBBService->calculaPercepcionIIBB(
+				$baseNeto,
+				$nroInscripcion,
+				$condicioniibb_id,
+				$provincia,
+				$cm05,
+				$fechaFactura,
+				$cliente_id,
+				$forzarCaba,
+				$empresaId > 0 ? $empresaId : null,
+				$soloDatosReceptor
+			);
+
+		if ($sircip !== null) {
+			$jurSircip = (int) $sircip['jurisdiccion'];
+			$filas = array_values(array_filter(
+				$filas,
+				static fn (array $fila): bool => (int) ($fila['jurisdiccion'] ?? 0) !== $jurSircip
+			));
+		}
 
 		// NC: sin Buenos Aires si no es anulación; sin CABA si no cumple AGIP.
-		return NotaCreditoPercepcionIibbSupport::aplicarReglaBuenosAires($filas, $dataCliente);
+		$filas = NotaCreditoPercepcionIibbSupport::aplicarReglaBuenosAires($filas, $dataCliente);
+
+		if ($sircip !== null) {
+			$this->sircipRegistros = $sircip['registros'];
+			$filas = array_merge($filas, $sircip['filas']);
+		}
+
+		return $filas;
+	}
+
+	/**
+	 * Percepción SIRCIP: solo en los circuitos habilitados (mostrador, pedidos, remitos), cuando la
+	 * empresa está habilitada en la jurisdicción de entrega. null = no aplica y sigue el régimen anterior.
+	 *
+	 * @param  array<string, mixed>  $dataCliente
+	 * @return array<string, mixed>|null
+	 */
+	private function evaluaSircip(float $baseNeto, array $dataCliente, $nroInscripcion, $provincia, $fechaFactura): ?array
+	{
+		if (empty($dataCliente['sircip_circuito'])) {
+			return null;
+		}
+		$empresaId = (int) ($dataCliente['sircip_empresa_id'] ?? $dataCliente['empresa_id'] ?? 0);
+		$provinciaId = is_object($provincia) ? (int) ($provincia->id ?? 0) : (int) $provincia;
+		$base = max(0., (float) ($dataCliente['sircip_base_neto'] ?? $baseNeto) - (float) ($dataCliente['sircip_neto_excluido'] ?? 0));
+		$fecha = ($fechaFactura !== null && $fechaFactura !== '')
+			? Carbon::parse($fechaFactura)->toDateString()
+			: Carbon::now()->toDateString();
+
+		$resultado = app(SircipPercepcionService::class)->evaluar($empresaId, $fecha, (string) $nroInscripcion, $provinciaId, $base);
+		if (! $resultado['aplica']) {
+			if (in_array($resultado['motivo'], ['sin_padron', 'cuit_invalido', 'letra_invalida'], true)) {
+				Log::warning('sircip.percepcion.no_evaluable', [
+					'motivo' => $resultado['motivo'],
+					'empresa_id' => $empresaId,
+					'provincia_id' => $provinciaId,
+					'cuit' => (string) $nroInscripcion,
+					'fecha' => $fecha,
+				]);
+			}
+
+			return null;
+		}
+
+		return $resultado;
 	}
 
 	// Busca un valor en array

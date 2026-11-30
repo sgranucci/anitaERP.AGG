@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Ventas\IvaVentas;
 
+use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 use App\Models\Ventas\Venta;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalMapeosSupport;
@@ -196,6 +197,7 @@ final class IvaVentasDesgloseSupport
             }
             if (stripos($concepto, 'Perc.') !== false
                 || stripos($concepto, 'Percepcion IIBB') !== false
+                || SircipConceptoSupport::esConcepto($concepto)
                 || stripos($concepto, 'Perc. IIBB') !== false
                 || stripos($concepto, 'Sellado') !== false) {
                 $percIibb += $importe;

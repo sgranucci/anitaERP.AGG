@@ -65,6 +65,15 @@ class ControlAfipPedidosService
             Log::warning('control_afip_pedidos: lectura Anita falló', ['error' => $anitaError]);
         }
 
+        $ultimasFacAnita = [];
+        try {
+            $ultimasFacAnita = $this->anitaReader->ultimasFechasFacPorCodigo($filtros);
+        } catch (Throwable $e) {
+            $anitaOk = false;
+            $anitaError = $e->getMessage();
+            Log::warning('control_afip_pedidos: lectura facturas Anita falló', ['error' => $e->getMessage()]);
+        }
+
         $codigos = array_values(array_unique(array_merge($codigosErp, $codigosAnita)));
         sort($codigos, SORT_STRING);
 
@@ -117,7 +126,12 @@ class ControlAfipPedidosService
                 continue;
             }
 
-            $ultimaFac = $ultimasFac[(int) $cliente->id] ?? null;
+            // Última factura: la más reciente entre ERP y Anita (la emisión vive en ambos según el cliente).
+            $fechasFac = array_filter([
+                $ultimasFac[(int) $cliente->id] ?? null,
+                $ultimasFacAnita[$codigo] ?? null,
+            ]);
+            $ultimaFac = $fechasFac === [] ? null : max($fechasFac);
             if ($ultimaFac === null || $ultimaFac < $desde->toDateString()) {
                 $omitidosSinFac++;
 

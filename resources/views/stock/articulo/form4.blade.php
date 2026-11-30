@@ -48,6 +48,20 @@
                         <small class="text-muted">Art&iacute;culos TITO: promedio de exactamente 3 recepciones COM en el ERP (no entran las cubiertas por una DEP); si no hay 3, promedio Anita stkm_pre_compra1/2/3. Los dem&aacute;s contabilizables usan &uacute;ltima compra (ERP &rarr; Anita compra3).</small>
                     </div>
                 </div>
+                <div class="form-group row">
+                    <div class="col-lg-4 col-form-label text-right pr-2"></div>
+                    <div class="col-lg-8">
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" name="sin_percepcion_sircip"
+                                id="sin_percepcion_sircip" value="1"
+                                @if (old('sin_percepcion_sircip', $producto->sin_percepcion_sircip ?? false)) checked @endif>
+                            <label class="form-check-label" for="sin_percepcion_sircip">
+                                Bien de uso / insumo de f&oacute;rmula: sin percepci&oacute;n SIRCIP
+                            </label>
+                        </div>
+                        <small class="text-muted">Si est&aacute; tildado, el neto de este art&iacute;culo no integra la base de la percepci&oacute;n SIRCIP de Ingresos Brutos.</small>
+                    </div>
+                </div>
             </div>
             <div class="col-sm-6">
 				<div class="form-group row">

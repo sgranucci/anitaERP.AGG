@@ -93,7 +93,8 @@ final class FacturaLineaPrecioImpresionSupport
     {
         return str_starts_with($concepto, 'Perc.')
             || str_starts_with($concepto, 'Percepcion IVA')
-            || str_starts_with($concepto, 'Percepcion IIBB');
+            || str_starts_with($concepto, 'Percepcion IIBB')
+            || \App\Support\Configuracion\Sircip\SircipConceptoSupport::esConcepto($concepto);
     }
 
     /**

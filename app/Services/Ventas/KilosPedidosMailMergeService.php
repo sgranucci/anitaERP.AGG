@@ -2,13 +2,19 @@
 
 namespace App\Services\Ventas;
 
+use App\Models\Ventas\Transporte;
 use App\Queries\Ventas\PedidoQueryInterface;
+use App\Support\Ventas\KiloPedidoListadoFiltros;
 use App\Support\Ventas\KilosPedidosAnitaBridgeReader;
+use App\Support\Ventas\PedidoReferenciaAnitaSupport;
 
 /**
  * Arma kilos pedidos en modo batch de l-pedkilo -b (REPARTO_AGRUP + TOTAL):
  * total por artículo en el rango de repartos, sin abrir por reparto.
- * Merge ERP + Anita sin duplicar y control de diferencias.
+ *
+ * El listado publicado une ERP y Anita por pedido y artículo: si el mismo
+ * pedido está en los dos, manda el ERP; si está en uno solo, se suma.
+ * Los diffs siguen comparando el total de cada lado, sin ese criterio.
  * Salida aplanada con el mismo formato visual que l-pedkilo (agrupación + repartos).
  */
 class KilosPedidosMailMergeService
@@ -48,16 +54,24 @@ class KilosPedidosMailMergeService
             'reparto_hasta' => '',
         ], $filtros);
 
-        $mapErp = $this->mapearErp($filtros);
+        $lineasErp = $this->lineasErp($filtros);
         $anitaOk = true;
         $anitaError = null;
-        $mapAnita = [];
+        $lineasAnita = [];
         try {
-            $mapAnita = $this->mapearAnita($filtros);
+            $lineasAnita = $this->lineasAnita($filtros);
         } catch (\Throwable $e) {
             $anitaOk = false;
             $anitaError = $e->getMessage();
         }
+
+        $mapErp = $this->agruparPorSku($lineasErp);
+        $mapAnita = $this->agruparPorSku($lineasAnita);
+        $lineasMerge = $this->mergePorPedido(
+            $this->agruparPorPedidoSku($lineasErp),
+            $this->agruparPorPedidoSku($lineasAnita),
+        );
+        $mapMerge = $this->agruparPorSku($lineasMerge);
 
         $claves = array_values(array_unique(array_merge(array_keys($mapErp), array_keys($mapAnita))));
         usort($claves, static function (string $a, string $b): int {
@@ -85,14 +99,15 @@ class KilosPedidosMailMergeService
                 $this->acumular($totAnita, $anita);
             }
 
-            $merge = $this->mergeFila($erp, $anita);
-            $filasMerge[] = $merge;
-            $this->acumular($totMerge, $merge);
-
             $diff = $this->diffFila($clave, $erp, $anita);
             if ($diff !== null) {
                 $diffs[] = $diff;
             }
+        }
+
+        foreach ($mapMerge as $merge) {
+            $filasMerge[] = $merge;
+            $this->acumular($totMerge, $merge);
         }
 
         $filasMergeAplanadas = $this->aplanarEstiloAnita($filasMerge);
@@ -107,7 +122,7 @@ class KilosPedidosMailMergeService
             'filas_erp' => $filasErpAplanadas,
             'filas_anita' => $filasAnitaAplanadas,
             'filas_merge' => $filasMergeAplanadas,
-            'repartos' => $this->listarRepartos($filtros),
+            'repartos' => $this->listarRepartos($lineasMerge),
             'diffs' => $diffs,
             'totales_erp' => $totErp,
             'totales_anita' => $totAnita,
@@ -120,147 +135,343 @@ class KilosPedidosMailMergeService
 
     /**
      * @param  array<string, mixed>  $filtros
-     * @return array<string, array<string, mixed>>
+     * @return list<array<string, mixed>>
      */
-    private function mapearErp(array $filtros): array
+    private function lineasErp(array $filtros): array
     {
-        // Misma totalización por artículo que el batch REPARTO_AGRUP+TOTAL (sin abrir reparto).
-        $datos = $this->pedidoQuery->findPorKiloCategoriaFiltros($filtros);
-        $map = [];
-        foreach ($datos as $row) {
+        $out = [];
+        foreach ($this->pedidoQuery->findLineasKilosPedidosMailFiltros($filtros) as $row) {
             $sku = $this->normalizarSku((string) ($row->sku ?? ''));
             if ($sku === '') {
                 continue;
             }
-            $clave = $this->clave($sku);
-            if (isset($map[$clave])) {
-                $map[$clave]['total_pieza'] += (float) ($row->total_pieza ?? 0);
-                $map[$clave]['total_kilo'] += (float) ($row->total_kilo ?? 0);
-                $map[$clave]['total_caja'] += (float) ($row->total_caja ?? 0);
-                continue;
-            }
-            $map[$clave] = [
-                'fuente' => 'ERP',
-                'sku' => $sku,
-                'descripcion' => (string) ($row->descripcion ?? ''),
-                'articulo_id' => (int) ($row->articulo_id ?? 0),
-                'categoria_id' => (int) ($row->categoria_id ?? 0),
-                'codigocategoria' => (string) ($row->codigocategoria ?? ''),
-                'nombrecategoria' => (string) ($row->nombrecategoria ?? ''),
-                'total_pieza' => (float) ($row->total_pieza ?? 0),
-                'total_kilo' => (float) ($row->total_kilo ?? 0),
-                'total_caja' => (float) ($row->total_caja ?? 0),
-                'total_pesada' => 0.0,
-            ];
-        }
-
-        return $map;
-    }
-
-    /**
-     * @param  array<string, mixed>  $filtros
-     * @return array<string, array<string, mixed>>
-     */
-    private function mapearAnita(array $filtros): array
-    {
-        $lineas = $this->anitaReader->listarLineas($filtros);
-        $map = [];
-        foreach ($lineas as $row) {
-            $sku = $this->normalizarSku((string) ($row->penv_articulo ?? ''));
-            if ($sku === '') {
-                continue;
-            }
-            $clave = $this->clave($sku);
-            $pieza = $this->floatAnita($row->penv_pieza ?? 0);
-            $kilo = $this->floatAnita($row->penv_cantidad ?? 0); // teórico (l-pedkilo TEORICO)
-            $pesada = $this->floatAnita($row->penv_kilos_reales ?? 0);
-            $ux = $this->floatAnita($row->stkm_unidad_xenv ?? 0);
-            $caja = $ux > 0.00001 ? ($pieza / $ux) : 0.0;
-            $agrup = trim((string) ($row->stkm_agrupacion ?? ''));
-            if (! isset($map[$clave])) {
-                $map[$clave] = [
-                    'fuente' => 'ANITA',
-                    'sku' => $sku,
-                    'descripcion' => trim((string) ($row->stkm_desc ?? '')),
-                    'articulo_id' => 0,
-                    'categoria_id' => 0,
-                    'codigocategoria' => $this->codigoAgrupacionAnita($agrup),
-                    'nombrecategoria' => '',
-                    'total_pieza' => 0.0,
-                    'total_kilo' => 0.0,
-                    'total_caja' => 0.0,
-                    'total_pesada' => 0.0,
-                ];
-            }
-            $map[$clave]['total_pieza'] += $pieza;
-            $map[$clave]['total_kilo'] += $kilo;
-            $map[$clave]['total_caja'] += $caja;
-            $map[$clave]['total_pesada'] += $pesada;
-            if ($map[$clave]['descripcion'] === '' && trim((string) ($row->stkm_desc ?? '')) !== '') {
-                $map[$clave]['descripcion'] = trim((string) $row->stkm_desc);
-            }
-            if (($map[$clave]['codigocategoria'] ?? '') === '' && $agrup !== '') {
-                $map[$clave]['codigocategoria'] = $this->codigoAgrupacionAnita($agrup);
-            }
-        }
-
-        return $map;
-    }
-
-    /**
-     * @param  array<string, mixed>  $filtros
-     * @return list<array{codigo: string, nombre: string, total_kilo: float}>
-     */
-    private function listarRepartos(array $filtros): array
-    {
-        $rows = $this->pedidoQuery->findKilosPorRepartoFiltros($filtros);
-        $out = [];
-        foreach ($rows as $row) {
-            $kilo = (float) ($row->total_kilo ?? 0);
-            if (abs($kilo) < 0.00001) {
-                continue;
-            }
-            $out[] = [
-                'codigo' => (string) ($row->codigotransporte ?? ''),
-                'nombre' => (string) ($row->nombretransporte ?? ''),
-                'total_kilo' => $kilo,
-            ];
+            $nro = PedidoReferenciaAnitaSupport::numero((string) ($row->codigo ?? ''));
+            $pedidoId = (int) ($row->pedido_id ?? 0);
+            $nroClave = $nro > 0 ? (string) $nro : 'erp:'.$pedidoId;
+            $out[] = $this->linea(
+                $nroClave.'|'.$this->clave($sku),
+                'ERP',
+                $sku,
+                (string) ($row->descripcion ?? ''),
+                (int) ($row->articulo_id ?? 0),
+                (int) ($row->categoria_id ?? 0),
+                (string) ($row->codigocategoria ?? ''),
+                (string) ($row->nombrecategoria ?? ''),
+                (float) ($row->total_pieza ?? 0),
+                (float) ($row->total_kilo ?? 0),
+                (float) ($row->total_caja ?? 0),
+                0.0,
+                $this->claveReparto((string) ($row->codigotransporte ?? '')),
+                trim((string) ($row->nombretransporte ?? '')),
+            );
         }
 
         return $out;
     }
 
     /**
-     * @param  array<string, mixed>|null  $erp
-     * @param  array<string, mixed>|null  $anita
+     * @param  array<string, mixed>  $filtros
+     * @return list<array<string, mixed>>
+     */
+    private function lineasAnita(array $filtros): array
+    {
+        $out = [];
+        foreach ($this->anitaReader->listarLineas($filtros) as $row) {
+            $sku = $this->normalizarSku((string) ($row->penv_articulo ?? ''));
+            if ($sku === '') {
+                continue;
+            }
+            $nro = (int) $this->floatAnita($row->penm_nro ?? 0);
+            if ($nro <= 0) {
+                continue;
+            }
+            $pieza = $this->floatAnita($row->penv_pieza ?? 0);
+            $kilo = $this->floatAnita($row->penv_cantidad ?? 0);
+            $ux = $this->floatAnita($row->stkm_unidad_xenv ?? 0);
+            $agrup = trim((string) ($row->stkm_agrupacion ?? ''));
+            $out[] = $this->linea(
+                $nro.'|'.$this->clave($sku),
+                'ANITA',
+                $sku,
+                trim((string) ($row->stkm_desc ?? '')),
+                0,
+                0,
+                $this->codigoAgrupacionAnita($agrup),
+                '',
+                $pieza,
+                $kilo,
+                $ux > 0.00001 ? ($pieza / $ux) : 0.0,
+                $this->floatAnita($row->penv_kilos_reales ?? 0),
+                $this->repartoAnita($row),
+                '',
+            );
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $erp
+     * @param  array<string, array<string, mixed>>  $anita
+     * @return list<array<string, mixed>>
+     */
+    private function mergePorPedido(array $erp, array $anita): array
+    {
+        $claves = array_values(array_unique(array_merge(array_keys($erp), array_keys($anita))));
+        $out = [];
+        foreach ($claves as $clave) {
+            $filaErp = $erp[$clave] ?? null;
+            $filaAnita = $anita[$clave] ?? null;
+            if ($filaErp !== null && $filaAnita !== null) {
+                $fila = $filaErp;
+                $fila['fuente'] = 'AMBOS';
+                $this->completarMetadata($fila, $filaAnita, false);
+
+                $out[] = $fila;
+
+                continue;
+            }
+            if ($filaErp !== null) {
+                $filaErp['fuente'] = 'SOLO_ERP';
+                $out[] = $filaErp;
+
+                continue;
+            }
+            if ($filaAnita !== null) {
+                $filaAnita['fuente'] = 'SOLO_ANITA';
+                $out[] = $filaAnita;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return array<string, array<string, mixed>>
+     */
+    private function agruparPorSku(array $lineas): array
+    {
+        $map = [];
+        foreach ($lineas as $linea) {
+            $clave = $this->clave((string) ($linea['sku'] ?? ''));
+            if ($clave === '') {
+                continue;
+            }
+            if (! isset($map[$clave])) {
+                $map[$clave] = $linea;
+                unset($map[$clave]['clave'], $map[$clave]['repartos'], $map[$clave]['reparto_codigo'], $map[$clave]['reparto_nombre']);
+
+                continue;
+            }
+            $map[$clave]['total_pieza'] += (float) ($linea['total_pieza'] ?? 0);
+            $map[$clave]['total_kilo'] += (float) ($linea['total_kilo'] ?? 0);
+            $map[$clave]['total_caja'] += (float) ($linea['total_caja'] ?? 0);
+            $map[$clave]['total_pesada'] += (float) ($linea['total_pesada'] ?? 0);
+            $this->completarMetadata($map[$clave], $linea, true);
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return array<string, array<string, mixed>>
+     */
+    private function agruparPorPedidoSku(array $lineas): array
+    {
+        $map = [];
+        foreach ($lineas as $linea) {
+            $clave = (string) ($linea['clave'] ?? '');
+            if ($clave === '') {
+                continue;
+            }
+            if (! isset($map[$clave])) {
+                $map[$clave] = $linea;
+                $map[$clave]['repartos'] = [];
+            } else {
+                $map[$clave]['total_pieza'] += (float) ($linea['total_pieza'] ?? 0);
+                $map[$clave]['total_kilo'] += (float) ($linea['total_kilo'] ?? 0);
+                $map[$clave]['total_caja'] += (float) ($linea['total_caja'] ?? 0);
+                $map[$clave]['total_pesada'] += (float) ($linea['total_pesada'] ?? 0);
+                $this->completarMetadata($map[$clave], $linea, false);
+            }
+            $codigo = (string) ($linea['reparto_codigo'] ?? '');
+            if (! isset($map[$clave]['repartos'][$codigo])) {
+                $map[$clave]['repartos'][$codigo] = [
+                    'codigo' => $codigo,
+                    'nombre' => (string) ($linea['reparto_nombre'] ?? ''),
+                    'kilo' => 0.0,
+                ];
+            }
+            $map[$clave]['repartos'][$codigo]['kilo'] += (float) ($linea['total_kilo'] ?? 0);
+            if ($map[$clave]['repartos'][$codigo]['nombre'] === '' && trim((string) ($linea['reparto_nombre'] ?? '')) !== '') {
+                $map[$clave]['repartos'][$codigo]['nombre'] = trim((string) $linea['reparto_nombre']);
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineasMerge
+     * @return list<array{codigo: string, nombre: string, total_kilo: float}>
+     */
+    private function listarRepartos(array $lineasMerge): array
+    {
+        $acc = [];
+        foreach ($lineasMerge as $linea) {
+            foreach ($linea['repartos'] ?? [] as $codigo => $rep) {
+                $codigo = (string) $codigo;
+                if (! isset($acc[$codigo])) {
+                    $acc[$codigo] = [
+                        'codigo' => $codigo,
+                        'nombre' => trim((string) ($rep['nombre'] ?? '')),
+                        'total_kilo' => 0.0,
+                    ];
+                }
+                $acc[$codigo]['total_kilo'] += (float) ($rep['kilo'] ?? 0);
+                if ($acc[$codigo]['nombre'] === '' && trim((string) ($rep['nombre'] ?? '')) !== '') {
+                    $acc[$codigo]['nombre'] = trim((string) $rep['nombre']);
+                }
+            }
+        }
+
+        $sinNombre = [];
+        foreach ($acc as $codigo => $rep) {
+            if ($codigo !== '' && $rep['nombre'] === '') {
+                $sinNombre[] = $codigo;
+            }
+        }
+        if ($sinNombre !== []) {
+            $nombres = $this->nombresReparto($sinNombre);
+            foreach ($sinNombre as $codigo) {
+                if (trim((string) ($nombres[$codigo] ?? '')) !== '') {
+                    $acc[$codigo]['nombre'] = $nombres[$codigo];
+                }
+            }
+        }
+
+        $out = [];
+        foreach ($acc as $rep) {
+            if (abs($rep['total_kilo']) < 0.00001) {
+                continue;
+            }
+            $out[] = $rep;
+        }
+        usort($out, static function (array $a, array $b): int {
+            return strnatcasecmp($a['codigo'], $b['codigo']);
+        });
+
+        return $out;
+    }
+
+    /**
+     * @param  list<string>  $codigos
+     * @return array<string, string>
+     */
+    private function nombresReparto(array $codigos): array
+    {
+        $queridos = array_fill_keys($codigos, true);
+        $out = [];
+        foreach (Transporte::query()->get(['codigo', 'nombre']) as $transporte) {
+            $clave = $this->claveReparto((string) $transporte->codigo);
+            if ($clave === '' || ! isset($queridos[$clave]) || isset($out[$clave])) {
+                continue;
+            }
+            $out[$clave] = trim((string) $transporte->nombre);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $dest
+     * @param  array<string, mixed>  $src
+     */
+    private function completarMetadata(array &$dest, array $src, bool $mezclaFuentes): void
+    {
+        $srcManda = $this->metadataDeErp($src) && ! $this->metadataDeErp($dest);
+        foreach (['descripcion', 'codigocategoria', 'nombrecategoria'] as $campo) {
+            $valor = trim((string) ($src[$campo] ?? ''));
+            if ($valor === '') {
+                continue;
+            }
+            if (trim((string) ($dest[$campo] ?? '')) === '' || $srcManda) {
+                $dest[$campo] = $valor;
+            }
+        }
+        if ((int) ($dest['articulo_id'] ?? 0) === 0 && (int) ($src['articulo_id'] ?? 0) > 0) {
+            $dest['articulo_id'] = (int) $src['articulo_id'];
+            $dest['categoria_id'] = (int) ($src['categoria_id'] ?? 0);
+        }
+        if ($mezclaFuentes && (string) ($dest['fuente'] ?? '') !== (string) ($src['fuente'] ?? '')) {
+            $dest['fuente'] = 'AMBOS';
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $linea
+     */
+    private function metadataDeErp(array $linea): bool
+    {
+        return in_array((string) ($linea['fuente'] ?? ''), ['ERP', 'AMBOS', 'SOLO_ERP'], true);
+    }
+
+    private function claveReparto(string $codigo): string
+    {
+        $codigo = trim($codigo);
+        $numero = KiloPedidoListadoFiltros::codigoRepartoANumero($codigo);
+
+        return $numero === null ? $codigo : (string) $numero;
+    }
+
+    private function repartoAnita(object $row): string
+    {
+        $movimiento = (int) round($this->floatAnita($row->penv_reparto ?? 0));
+        if ($movimiento > 0) {
+            return (string) $movimiento;
+        }
+        $cabecera = (int) round($this->floatAnita($row->penm_expreso ?? 0));
+
+        return $cabecera > 0 ? (string) $cabecera : '';
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    private function mergeFila(?array $erp, ?array $anita): array
-    {
-        if ($erp !== null && $anita !== null) {
-            $fila = $erp;
-            $fila['fuente'] = 'AMBOS';
-            if (($fila['descripcion'] ?? '') === '' && ($anita['descripcion'] ?? '') !== '') {
-                $fila['descripcion'] = $anita['descripcion'];
-            }
-            if (($fila['codigocategoria'] ?? '') === '' && ($anita['codigocategoria'] ?? '') !== '') {
-                $fila['codigocategoria'] = $anita['codigocategoria'];
-                $fila['nombrecategoria'] = $anita['nombrecategoria'] ?? '';
-            }
-
-            return $fila;
-        }
-        if ($erp !== null) {
-            $fila = $erp;
-            $fila['fuente'] = 'SOLO_ERP';
-
-            return $fila;
-        }
-
-        $fila = $anita ?? [];
-        $fila['fuente'] = 'SOLO_ANITA';
-
-        return $fila;
+    private function linea(
+        string $clave,
+        string $fuente,
+        string $sku,
+        string $descripcion,
+        int $articuloId,
+        int $categoriaId,
+        string $codigoCategoria,
+        string $nombreCategoria,
+        float $pieza,
+        float $kilo,
+        float $caja,
+        float $pesada,
+        string $repartoCodigo,
+        string $repartoNombre,
+    ): array {
+        return [
+            'clave' => $clave,
+            'fuente' => $fuente,
+            'sku' => $sku,
+            'descripcion' => $descripcion,
+            'articulo_id' => $articuloId,
+            'categoria_id' => $categoriaId,
+            'codigocategoria' => $codigoCategoria,
+            'nombrecategoria' => $nombreCategoria,
+            'total_pieza' => $pieza,
+            'total_kilo' => $kilo,
+            'total_caja' => $caja,
+            'total_pesada' => $pesada,
+            'reparto_codigo' => $repartoCodigo,
+            'reparto_nombre' => $repartoNombre,
+        ];
     }
 
     /**

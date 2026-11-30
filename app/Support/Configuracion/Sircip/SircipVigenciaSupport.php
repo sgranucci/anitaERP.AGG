@@ -104,6 +104,44 @@ final class SircipVigenciaSupport
         }
     }
 
+    /** Hay al menos un período cargado (consulta liviana: no cuenta filas). */
+    public static function hayPadronCargado(): bool
+    {
+        try {
+            return Schema::hasTable('padron_sircip') && DB::table('padron_sircip')->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * La empresa percibe SIRCIP en la jurisdicción en esa fecha: provincia con fecha SIRCIP
+     * ya vigente, empresa agente de percepción en la provincia y con el tilde SIRCIP.
+     */
+    public static function habilitada(int $empresaId, int $jurisdiccion, string $fecha): bool
+    {
+        if ($empresaId <= 0 || $jurisdiccion <= 0 || ! self::columnaExiste()) {
+            return false;
+        }
+        try {
+            if (! Schema::hasColumn('empresa_jurisdiccion_iibb', 'sircip')) {
+                return false;
+            }
+
+            return DB::table('provincia as p')
+                ->join('empresa_jurisdiccion_iibb as ej', 'ej.provincia_id', '=', 'p.id')
+                ->where('p.jurisdiccion', (string) $jurisdiccion)
+                ->whereNotNull('p.sircip_desde')
+                ->whereDate('p.sircip_desde', '<=', substr($fecha, 0, 10))
+                ->where('ej.empresa_id', $empresaId)
+                ->where('ej.es_agente_percepcion', 1)
+                ->where('ej.sircip', 1)
+                ->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     public static function periodoCargado(string $periodo): bool
     {
         try {

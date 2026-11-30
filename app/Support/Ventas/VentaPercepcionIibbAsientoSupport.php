@@ -6,6 +6,7 @@ namespace App\Support\Ventas;
 
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\Venta_Impuesto;
+use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -104,7 +105,8 @@ final class VentaPercepcionIibbAsientoSupport
             if (stripos($concepto, 'Perc.') !== false
                 || stripos($concepto, 'Percepcion IIBB') !== false
                 || stripos($concepto, 'Percepción IIBB') !== false
-                || stripos($concepto, 'Perc. IIBB') !== false) {
+                || stripos($concepto, 'Perc. IIBB') !== false
+                || SircipConceptoSupport::esConcepto($concepto)) {
                 return abs((float) ($imp->importe ?? 0)) >= 0.01;
             }
         }

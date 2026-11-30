@@ -28,7 +28,8 @@ class ConfiguracionGeneralController extends Controller
         $matrizIibbUsaEnv = EmpresaJurisdiccionIibbSupport::matrizUsaFallbackEnv();
         $matrizIibbJursEnv = EmpresaJurisdiccionIibbSupport::desdeEnv('agente_percepcion_iibb');
         $iibbColumnaPadron = Schema::hasColumn('provincia', 'tiene_padron');
-        $iibbColumnaSircip = Schema::hasColumn('provincia', 'sircip_desde');
+        $iibbColumnaSircip = Schema::hasColumn('provincia', 'sircip_desde')
+            && Schema::hasColumn('empresa_jurisdiccion_iibb', 'sircip');
 
         return view('configuracion.general.editar', compact(
             'grupos',

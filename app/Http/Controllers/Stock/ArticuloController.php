@@ -1229,6 +1229,7 @@ class ArticuloController extends Controller
         $linea = Linea::where('id', $request->linea_id)->first();
         $data = ArticuloListadoFiltros::normalizarEmpresaIdEnData($request->all());
         $data['fl_precio_promedio_transferencia'] = $request->boolean('fl_precio_promedio_transferencia');
+        $data['sin_percepcion_sircip'] = $request->boolean('sin_percepcion_sircip');
 
         $circuitoAlta = \App\Support\Stock\ArticuloAprobacionAltaSupport::habilitado();
         if ($circuitoAlta) {
@@ -1426,6 +1427,7 @@ class ArticuloController extends Controller
 
         $data = ArticuloListadoFiltros::normalizarEmpresaIdEnData($request->all());
         $data['fl_precio_promedio_transferencia'] = $request->boolean('fl_precio_promedio_transferencia');
+        $data['sin_percepcion_sircip'] = $request->boolean('sin_percepcion_sircip');
         $data = ArticuloEstadoCanalSupport::normalizarDataFormularioFerli($data);
 
         $articuloPrevio = Articulo::query()

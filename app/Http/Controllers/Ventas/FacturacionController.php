@@ -314,7 +314,7 @@ class FacturacionController extends Controller
 
             // Mostrador (FAC/ND/NC con o sin artículo). La facturación por OT/picking
             // entra por facturarItemOt, que sí manda pedido_combinacion_id.
-            $data = $this->facturacionService->generaComprobanteGeneral($request->all());
+            $data = $this->facturacionService->generaComprobanteGeneral($this->payloadMostrador($request));
 
 			if (is_array($data) && ! empty($data['error'])) {
 				return $this->responderComprobanteMostrador($request, false, $data['error']);
@@ -623,9 +623,20 @@ class FacturacionController extends Controller
         return $this->facturacionService->editaUnaFactura((int) $id, null, 0, true);
     }
 
+    /**
+     * Payload de la facturación de mostrador. La marca SIRCIP la pone el servidor (circuito habilitado),
+     * no el formulario.
+     *
+     * @return array<string, mixed>
+     */
+    private function payloadMostrador(Request $request): array
+    {
+        return array_merge($request->all(), ['sircip_circuito' => true]);
+    }
+
     public function calculaFacturaGeneral(Request $request)
     {
-        $resultado = $this->facturacionService->calculaFacturaGeneral($request->all());
+        $resultado = $this->facturacionService->calculaFacturaGeneral($this->payloadMostrador($request));
         if (
             is_array($resultado)
             && isset($resultado['conceptostotales'])
@@ -739,7 +750,7 @@ class FacturacionController extends Controller
         }
 
         try {
-            $comprobante = $this->facturacionService->generaComprobanteGeneral($request->all());
+            $comprobante = $this->facturacionService->generaComprobanteGeneral($this->payloadMostrador($request));
         } catch (\Throwable $e) {
             Log::error('ventas.factura.grabacomprobante.excepcion', [
                 'error' => $e->getMessage(),

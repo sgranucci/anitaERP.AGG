@@ -86,7 +86,9 @@ final class PadronIibbBandejaSupport
     {
         $agentes = array_flip(EmpresaJurisdiccionIibbSupport::jurisdiccionesPadronEsperado());
         $visibles = [];
-        $sircipActivo = SircipVigenciaSupport::activo();
+        // La carpeta existe si alguna provincia ya tiene fecha SIRCIP o si ya hay un padrón cargado
+        // (se re-sube cuando se publica la versión final).
+        $sircipActivo = SircipVigenciaSupport::activo() || SircipVigenciaSupport::hayPadronCargado();
         foreach (self::CATALOGO as $clave => $def) {
             // SIRCIP es nacional: no depende de una jurisdicción tildada sino de que alguna provincia tenga fecha SIRCIP.
             if ($clave === self::CLAVE_SIRCIP) {

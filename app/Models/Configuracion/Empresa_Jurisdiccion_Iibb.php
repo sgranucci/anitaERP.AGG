@@ -20,12 +20,14 @@ class Empresa_Jurisdiccion_Iibb extends Model implements Auditable
         'es_agente_percepcion',
         'es_agente_retencion',
         'consulta_padron',
+        'sircip',
     ];
 
     protected $casts = [
         'es_agente_percepcion' => 'boolean',
         'es_agente_retencion' => 'boolean',
         'consulta_padron' => 'boolean',
+        'sircip' => 'boolean',
     ];
 
     public function empresa(): BelongsTo

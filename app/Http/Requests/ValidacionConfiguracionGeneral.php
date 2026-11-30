@@ -116,6 +116,7 @@ class ValidacionConfiguracionGeneral extends FormRequest
                         }
                     }
                 }],
+                'texto' => 'required|string|max:120',
                 'select' => 'required|in:'.implode(',', array_keys($def['opciones'] ?? [])),
                 default => 'required|numeric|min:0',
             };

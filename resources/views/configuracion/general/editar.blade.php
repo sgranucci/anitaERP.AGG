@@ -241,6 +241,24 @@ Configuración general del sistema
                                         <small class="form-text text-muted">{{ $parametro['ayuda'] }}</small>
                                     </div>
                                 </div>
+                            @elseif ($parametro['tipo'] === 'texto')
+                                @php
+                                    $idCampo = 'param_'.$parametro['clave'];
+                                @endphp
+                                <div class="form-group row">
+                                    <label for="{{ $idCampo }}" class="col-lg-4 control-label text-right pr-2">{{ $parametro['etiqueta'] }}</label>
+                                    <div class="col-lg-7">
+                                        <input type="text"
+                                            class="form-control"
+                                            name="parametros[{{ $parametro['clave'] }}]"
+                                            id="{{ $idCampo }}"
+                                            maxlength="120"
+                                            value="{{ old('parametros.'.$parametro['clave'], $parametro['valor']) }}"
+                                            required
+                                            autocomplete="off">
+                                        <small class="form-text text-muted">{{ $parametro['ayuda'] }}</small>
+                                    </div>
+                                </div>
                             @elseif ($parametro['tipo'] === 'select')
                                 @php
                                     $idCampo = 'param_'.$parametro['clave'];
@@ -340,7 +358,7 @@ Configuración general del sistema
                                         <th rowspan="2" class="text-center align-middle" title="Fecha desde la cual la percepción de esta provincia se calcula con el padrón único SIRCIP. Vacío = no usa SIRCIP.">SIRCIP desde</th>
                                     @endif
                                     @foreach ($empresasIibb as $empresa)
-                                        <th colspan="3" class="text-center">{{ $empresa->nombre }}</th>
+                                        <th colspan="{{ ! empty($iibbColumnaSircip) ? 4 : 3 }}" class="text-center">{{ $empresa->nombre }}</th>
                                     @endforeach
                                 </tr>
                                 <tr>
@@ -348,6 +366,9 @@ Configuración general del sistema
                                         <th class="text-center">Percibe</th>
                                         <th class="text-center">Retiene</th>
                                         <th class="text-center" title="Carga el padrón para consulta. No percibe ni retiene.">Consulta</th>
+                                        @if (! empty($iibbColumnaSircip))
+                                            <th class="text-center" title="Esta empresa percibe con SIRCIP en la provincia (requiere Percibe y la fecha SIRCIP desde).">SIRCIP</th>
+                                        @endif
                                     @endforeach
                                 </tr>
                             </thead>
@@ -374,7 +395,7 @@ Configuración general del sistema
                                         @endif
                                         @foreach ($empresasIibb as $empresa)
                                             @php
-                                                $celda = $fila['empresas'][(int) $empresa->id] ?? ['percepcion' => false, 'retencion' => false, 'consulta' => false];
+                                                $celda = $fila['empresas'][(int) $empresa->id] ?? ['percepcion' => false, 'retencion' => false, 'consulta' => false, 'sircip' => false];
                                                 $base = 'agentes['.$empresa->id.']['.$fila['provincia_id'].']';
                                             @endphp
                                             <td class="text-center">
@@ -393,6 +414,14 @@ Configuración general del sistema
                                                     title="Cargar el padrón sin percibir ni retener"
                                                     {{ ! empty($celda['consulta']) ? 'checked' : '' }}>
                                             </td>
+                                            @if (! empty($iibbColumnaSircip))
+                                                <td class="text-center">
+                                                    <input type="hidden" name="{{ $base }}[sircip]" value="0">
+                                                    <input type="checkbox" name="{{ $base }}[sircip]" value="1"
+                                                        title="Percibe con SIRCIP (necesita Percibe y la fecha SIRCIP desde de la provincia)"
+                                                        {{ ! empty($celda['sircip']) ? 'checked' : '' }}>
+                                                </td>
+                                            @endif
                                         @endforeach
                                     </tr>
                                 @endforeach

@@ -94,5 +94,13 @@ interface PedidoQueryInterface
      * @param  array<string, mixed>  $filtros
      */
     public function findKilosPorRepartoFiltros(array $filtros);
+
+    /**
+     * Kilos del mail por pedido y artículo (sin totalizar el pedido).
+     * Mismos filtros que findPorKiloCategoriaFiltros.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    public function findLineasKilosPedidosMailFiltros(array $filtros);
 }
 
