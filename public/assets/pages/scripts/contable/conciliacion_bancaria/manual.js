@@ -17,7 +17,8 @@
     var focoLado = 'c';
     var focoHash = null;
     var tipoChip = '';
-    var tope = 250;
+    // Los pendientes de meses anteriores llegan al final de la lista: un tope chico los oculta sin avisar.
+    var tope = 2000;
     var periodoCierre = { estado: 'sin_ejecucion' };
     /** @type {File[]} */
     var evidenciaPendiente = [];

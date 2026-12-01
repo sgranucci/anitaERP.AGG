@@ -232,9 +232,14 @@
         @php
             $letraCp = old('letra', $data->letra ?? '');
             if ($letraCp === null || $letraCp === '') {
-                $letraCp = \App\Support\Configuracion\CondicionivaLetraComprasSupport::letra(
-                    optional($data->proveedores ?? null)->condicionivas
-                );
+                // Proveedor del exterior (país ≠ Argentina) => letra E; si no, según su condición de IVA.
+                $letraCp = \App\Support\Compras\ProveedorExteriorSupport::esDelExterior(
+                    (int) optional($data->proveedores ?? null)->pais_id
+                ) === true
+                    ? \App\Support\Compras\ProveedorExteriorSupport::LETRA_EXTERIOR
+                    : \App\Support\Configuracion\CondicionivaLetraComprasSupport::letra(
+                        optional($data->proveedores ?? null)->condicionivas
+                    );
             } else {
                 $letraCp = strtoupper(substr(trim((string) $letraCp), 0, 1));
             }
@@ -243,9 +248,22 @@
             <label class="{{ $cpColLabel }} requerido">Número</label>
             <div class="{{ $cpColInput }}">
                 <div class="d-flex align-items-center flex-wrap" style="gap:6px;">
-                    <input type="text" name="letra" id="letra" class="form-control text-center text-uppercase" maxlength="1"
-                        value="{{ $letraCp }}" required autocomplete="off"
-                        style="width:3rem; flex:0 0 3rem; text-transform:uppercase;">
+                    @php
+                        // E = factura/comprobante del exterior. Si el comprobante trae otra letra (histórico/importado), se conserva.
+                        $letrasCpOpciones = array_fill_keys(\App\Support\Compras\ProveedorExteriorSupport::LETRAS_COMPROBANTE, null);
+                        foreach ($letrasCpOpciones as $k => $_) { $letrasCpOpciones[$k] = $k === 'E' ? 'E (exterior)' : $k; }
+                        if ($letraCp !== '' && ! array_key_exists($letraCp, $letrasCpOpciones)) {
+                            $letrasCpOpciones[$letraCp] = $letraCp;
+                        }
+                    @endphp
+                    <select name="letra" id="letra" class="form-control text-center" required
+                        title="Letra del comprobante. E = factura del exterior"
+                        style="width:6.5rem; flex:0 0 6.5rem; padding-left:.4rem; padding-right:.2rem;">
+                        <option value="">--</option>
+                        @foreach ($letrasCpOpciones as $valorLetra => $etiquetaLetra)
+                            <option value="{{ $valorLetra }}" @if ($letraCp === $valorLetra) selected @endif>{{ $etiquetaLetra }}</option>
+                        @endforeach
+                    </select>
                     <span class="text-muted">#</span>
                     <input type="number" name="sucursal" id="sucursal" class="form-control text-right"
                         value="{{ old('sucursal', $data->sucursal ?? '') }}" required style="width:5.5rem; flex:0 0 5.5rem;">

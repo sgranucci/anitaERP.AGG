@@ -7,6 +7,7 @@ El número que se controla es el **delta conjunto** = delta proveedores + delta 
 (`mayor − deuda` por cuenta, en pesos, signo del mayor).
 
 Desde 06/11/2026 el delta de anticipos **solo mira OPA** (mayor sin facturas anticipadas ni recepciones).  
+Desde 01/12/2026 un **I/E que genera un pago a proveedor** (`pagoproveedor_id`, OPA/OPP) **entra al mayor**: crea deuda en CC, así que el mayor tiene que tener su contrapartida. Solo los **I/E puros** (`caja_movimiento_id` sin `pagoproveedor_id`) quedan fuera del mayor y se listan como aviso.  
 Factura anticipada vs recepción: `compras:auditar-factura-anticipada-recepcion`.
 
 ---
@@ -49,6 +50,72 @@ A partir del 18/11 el auditor compara contra esta base. Si el conjunto no se mue
 | 211010001 PROVEEDORES MONEDA NACIONAL | 83.727.844,53 | 74.807.963,44 | −8.919.881,09 |
 | 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.693.553.030,95 | 1.404.501.399,15 | −289.051.631,80 |
 | 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.754.650,23 | −42.880.632,16 | 38.874.018,07 |
+
+---
+
+## Base aceptada 01/12/2026 — Kandiko (regla I/E con pago a proveedor)
+
+Corte **01/12/2026** · regla nueva (I/E con `pagoproveedor_id` entra al mayor) · **aceptada como base verdadera**.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Kandiko | −161.877.377,17 | 6.680.138,63 | **−155.197.238,54** |
+
+Proveedores: 211010001 −494.284,43 · 211010011 −161.383.093,04 · 221010004 0,30. Anticipos: 114040001 deuda −2.060.550,00, mayor 4.619.588,63.
+
+Coincide con la base del 17/11. Las variaciones a partir de esta base se miden contra este número.
+
+**Biyemas y Rebisco** no se re-corrieron con la regla nueva; su base del 01/12 sigue con la regla anterior hasta su próxima corrida.
+
+---
+
+## Alerta 01/12/2026 — Kandiko: OPA por I/E fuera del mayor (cambio de criterio)
+
+Mail 07:50: Kandiko **ALERTA**, delta conjunto **+200.000,00**, I/E sobre cuenta controlada: 1. Ficha cuadrada (0 diferencias). Biyemas y Rebisco sin movimiento.
+
+Solo se movió **114040001 ANTICIPOS A PROVEEDORES (OPA)**. En proveedores, deuda y mayor subieron lo mismo (+1.546.768,92), así que no cambia el delta de esa cuenta.
+
+| Cuenta 1112 | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 30/11 07:50 (snapshot) | −1.860.550,00 | 5.119.588,63 | 6.980.138,63 |
+| 01/12 07:50 (regla vieja) | −2.060.550,00 | 5.119.588,63 | 7.180.138,63 |
+
+### Origen
+
+Un pago de OPA cargado por caja **sí genera deuda en CC, pero su asiento no entraba al mayor** porque el control excluía todo asiento con `caja_movimiento_id`:
+
+| Pago | Caja | Fecha | Monto | Proveedor | Asiento | CC |
+|---|---|---|---:|---|---|---|
+| OPA 58431 (pp 29824) | cm 181714 (tipo 11) | 30/11 10:19 | 200.000,00 | 423 | 179090 | 29940, −200.000, abierta |
+| OPA 58023 (pp 28254) | cm 139688 (tipo 11) | 14/10 12:01 | 300.000,00 | — | 171211 | 25550, −300.000, abierta |
+
+Ambos asientos debitan 114040001 y acreditan banco. La CC está abierta y sin aplicaciones, así que la deuda los cuenta. El 14/10 el mayor los dejó afuera y la deuda los tomó: esa diferencia venía dentro de la base aceptada. El de 30/11 es el que disparó la alerta.
+
+### Corrección
+
+`ProveedorDeudaMayorDeltaSupport`: el filtro de I/E puros pasa a `caja_movimiento_id` **y** `pagoproveedor_id` nulo, tanto para el mayor como para la lista de I/E. El mail y `config/compras.php` se actualizaron con el mismo criterio.
+
+Re-corrido solo Kandiko (`--sin-mail --empresa=2`) al 01/12:
+
+| Cuenta 1112 | Deuda | Mayor | Delta | Variación |
+|---|---:|---:|---:|---:|
+| 01/12 (regla nueva) | −2.060.550,00 | 4.619.588,63 | 6.680.138,63 | **0,00** (vs 30/11 reconstruido) |
+
+Mayor 4.619.588,63 = 5.119.588,63 − 200.000 (179090) − 300.000 (171211). Lista de I/E puros: vacía. Estado: **OK / estable**.
+
+### Anomalía histórica: salto +300.000 del 22/11 (sin explicar)
+
+Entre el snapshot del 21/11 (mayor 4.819.588,63) y el del 22/11 (5.119.588,63) el mayor OPA subió 300.000 con deuda sin cambio. Verificado sin hallar causa:
+
+- `audits`: ningún evento (creado, modificado o borrado) sobre asientos o movimientos de la cuenta 1112 de Kandiko desde el 17/11.
+- `updated_at` de asientos y movimientos: ninguno de la cuenta 1112 entre el 21/11 07:50 y el 22/11 07:50.
+- Asientos creados en esa ventana sobre 1112: ninguno.
+
+Quedan dos hipótesis: un cambio fuera de los caminos auditados (SQL directo o borrado sin registro) o un snapshot del 21/11 tomado con una transacción sin confirmar. No se revisó el binlog de MySQL.
+
+Con la regla nueva el 01/12 coincide con la base del 17/11 **por compensación**: la inclusión del asiento 171211 (−300.000) tapa ese +300.000 sin identificar. Al aceptar el 6.680.138,63 como base (ver arriba), el 22/11 queda como anomalía histórica; no afecta las variaciones desde el 01/12.
+
+**Biyemas y Rebisco** no se re-corrieron con la regla nueva; sus bases cambiarán en su próxima corrida si tienen I/E con pago a proveedor.
 
 ---
 

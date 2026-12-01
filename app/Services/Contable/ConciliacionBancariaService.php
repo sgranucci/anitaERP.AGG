@@ -738,11 +738,14 @@ class ConciliacionBancariaService
         foreach ($grupos as $grupo) {
             $paresTablero[] = $this->filaTableroGrupo($grupo);
         }
-        // Movimientos con marca de conciliado (sin cruce contra el otro lado): también figuran en la lista.
+        // Movimientos con marca suelta de conciliado (sin cruce contra el otro lado): también figuran en la lista.
+        // Las marcas que nacen de un cruce no se listan: el cruce ya figura arriba.
         if (ConciliacionBancariaMarcaSupport::existeTabla()) {
             ConciliacionBancariaMarca::query()
                 ->where('empresa_id', $empresaId)
                 ->where('cuentacaja_id', $cuentacajaId)
+                ->whereNull('par_id')
+                ->whereNull('grupo_id')
                 ->whereBetween('fecha_mov', [$fechaDesde->toDateString(), $fechaHasta->toDateString()])
                 ->orderByDesc('id')
                 ->limit(3000)
@@ -914,7 +917,7 @@ class ConciliacionBancariaService
             if ($cheque !== null) {
                 $cheques['CH:'.ltrim($cheque, '0')] = true;
             } else {
-                // Transferencia anulada: la TRA original y su "ANULA TRA n".
+                // Transferencia anulada: la TRA original (o el EGR "Trf") y su "ANULA TRA n" / "ANULA EGR n Trf".
                 $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
                 if ($transferencia === null) {
                     throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N) o de una transferencia (TRA).');
@@ -1311,6 +1314,8 @@ class ConciliacionBancariaService
         $marca = ConciliacionBancariaMarca::query()
             ->where('empresa_id', $empresaId)
             ->where('cuentacaja_id', $cuentacajaId)
+            ->whereNull('par_id')
+            ->whereNull('grupo_id')
             ->whereKey($marcaId)
             ->first();
         if ($marca === null) {
@@ -2382,59 +2387,19 @@ class ConciliacionBancariaService
     }
 
     /**
-     * Hashes ya conciliados de la cuenta (todos los períodos).
+     * Hashes ya conciliados de la cuenta (todos los períodos): un movimiento está conciliado si y solo si
+     * tiene marca. Los cruces y grupos escriben sus marcas (ver los observers); acá no se deduce nada.
      *
      * @return array{contables: array<string, true>, banco: array<string, true>}
      */
     public function hashesConciliadosCuenta(int $empresaId, int $cuentacajaId): array
     {
-        $contables = [];
-        $banco = [];
-        ConciliacionBancariaPar::query()
-            ->where('empresa_id', $empresaId)
-            ->where('cuentacaja_id', $cuentacajaId)
-            ->orderBy('id')
-            ->chunkById(2000, function ($chunk) use (&$contables, &$banco): void {
-                foreach ($chunk as $par) {
-                    if (ConciliacionBancariaMarcaSupport::parIgnorado((int) $par->id)) {
-                        continue;
-                    }
-                    $hc = (string) $par->hash_contable;
-                    $hb = (string) $par->hash_banco;
-                    if ($hc !== '') {
-                        $contables[$hc] = true;
-                    }
-                    if ($hb !== '') {
-                        $banco[$hb] = true;
-                    }
-                }
-            });
-
-        if (\Illuminate\Support\Facades\Schema::hasTable('conciliacion_bancaria_grupo_linea')) {
-            ConciliacionBancariaGrupoLinea::query()
-                ->where('cuentacaja_id', $cuentacajaId)
-                ->orderBy('id')
-                ->chunkById(2000, function ($chunk) use (&$contables, &$banco): void {
-                    foreach ($chunk as $linea) {
-                        $hash = (string) $linea->hash;
-                        if ($hash === '' || ConciliacionBancariaMarcaSupport::grupoIgnorado((int) $linea->grupo_id)) {
-                            continue;
-                        }
-                        if ($linea->lado === ConciliacionBancariaGrupoLinea::LADO_CONTABLE) {
-                            $contables[$hash] = true;
-                        } elseif ($linea->lado === ConciliacionBancariaGrupoLinea::LADO_BANCO) {
-                            $banco[$hash] = true;
-                        }
-                    }
-                });
-        }
-
-        // Marcas de conciliado (por movimiento, con su fecha de conciliación).
         $marcas = ConciliacionBancariaMarcaSupport::hashes($empresaId, $cuentacajaId);
-        $contables += $marcas[ConciliacionBancariaMarcaSupport::LADO_ERP];
-        $banco += $marcas[ConciliacionBancariaMarcaSupport::LADO_BANCO];
 
-        return ['contables' => $contables, 'banco' => $banco];
+        return [
+            'contables' => $marcas[ConciliacionBancariaMarcaSupport::LADO_ERP],
+            'banco' => $marcas[ConciliacionBancariaMarcaSupport::LADO_BANCO],
+        ];
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Models\Configuracion\Localidad;
 use App\Models\Configuracion\Provincia;
 use App\Models\Configuracion\Condicioniva;
 use App\Models\Configuracion\Moneda;
+use App\Support\Compras\ProveedorExteriorSupport;
 use App\Support\Configuracion\CondicionivaLetraComprasSupport;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -1216,6 +1217,14 @@ class ProveedorController extends Controller
             isset($proveedor->condicioniva_id) ? (int) $proveedor->condicioniva_id : null
         );
         $arr['letra'] = $letra;
+        // Del exterior = país distinto de Argentina (no hay flag propio). Sus facturas van con letra E.
+        $esExterior = ProveedorExteriorSupport::esDelExterior(
+            isset($proveedor->pais_id) ? (int) $proveedor->pais_id : null
+        );
+        $arr['es_exterior'] = $esExterior;
+        if ($esExterior === true) {
+            $arr['letra'] = $letra = ProveedorExteriorSupport::LETRA_EXTERIOR;
+        }
         if (isset($arr['condicionivas']) && is_array($arr['condicionivas'])) {
             $arr['condicionivas']['letra'] = $letra;
         }

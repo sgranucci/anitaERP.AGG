@@ -10,8 +10,12 @@ use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ComprobanteProveedorServicioSupport;
 use App\Support\Compras\ComprobanteProveedorTipoAutorizacion;
+use App\Support\Compras\ProveedorExteriorSupport;
+use App\Models\Compras\Comprobante_Proveedor;
+use App\Models\Compras\Proveedor;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 use RuntimeException;
 
@@ -92,7 +96,7 @@ class ValidacionComprobante_Proveedor extends FormRequest
             'proveedor_servicio_id' => 'nullable|integer|min:1',
             'servicio_cliente' => 'nullable|string|max:255',
             'tipotransaccion_compra_id' => 'required|integer|min:1',
-            'letra' => 'required|string|size:1',
+            'letra' => ['required', 'string', 'size:1', Rule::in($this->letrasPermitidas())],
             'sucursal' => 'required|integer|min:0',
             'numerocomprobante' => 'required|integer|min:1',
             'fechacomprobante' => 'required|date|before_or_equal:'.ComprobanteProveedorFechaContableSupport::fechaComprobanteMaximaYmd(),
@@ -123,11 +127,31 @@ class ValidacionComprobante_Proveedor extends FormRequest
         ];
     }
 
+    /**
+     * A, B, C, M, E. Al editar se respeta la letra ya grabada (histórico/importado de Anita).
+     *
+     * @return array<int, string>
+     */
+    private function letrasPermitidas(): array
+    {
+        $letras = ProveedorExteriorSupport::LETRAS_COMPROBANTE;
+        $id = (int) $this->route('id');
+        if ($id > 0) {
+            $actual = strtoupper(trim((string) Comprobante_Proveedor::query()->whereKey($id)->value('letra')));
+            if ($actual !== '' && ! in_array($actual, $letras, true)) {
+                $letras[] = $actual;
+            }
+        }
+
+        return $letras;
+    }
+
     public function messages(): array
     {
         $dias = ComprobanteProveedorFechaContableSupport::maxDiasFuturoComprobante();
 
         return [
+            'letra.in' => 'La letra debe ser A, B, C, M o E (exterior).',
             'fechacomprobante.before_or_equal' => 'La fecha del comprobante no puede ser más de '
                 .$dias.' días posterior a hoy. Revisá el año o el mes: parece un error de carga.',
         ];
@@ -136,6 +160,19 @@ class ValidacionComprobante_Proveedor extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            if (strtoupper((string) $this->input('letra')) === ProveedorExteriorSupport::LETRA_EXTERIOR
+                && ! $validator->errors()->has('letra')
+            ) {
+                $paisId = (int) Proveedor::query()->whereKey((int) $this->input('proveedor_id'))->value('pais_id');
+                if (ProveedorExteriorSupport::esDelExterior($paisId) === false) {
+                    $validator->errors()->add(
+                        'letra',
+                        'La letra E es para proveedores del exterior y este proveedor tiene país Argentina. '
+                        .'Si es del exterior, corregí el país en la ficha del proveedor.'
+                    );
+                }
+            }
+
             if ($this->exists('tipotransaccion_compra_abreviatura')) {
                 $abrev = strtoupper(trim((string) $this->input('tipotransaccion_compra_abreviatura', '')));
                 $id = (int) $this->input('tipotransaccion_compra_id', 0);

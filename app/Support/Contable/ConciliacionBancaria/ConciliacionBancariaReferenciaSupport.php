@@ -21,7 +21,8 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
-     * Anulación de transferencia ("ANULA TRA 4079 Trf …"): devuelve el número anulado (4079).
+     * Anulación de transferencia: "ANULA TRA 4079 Trf …" o "ANULA EGR 15267 Trf …" (transferencia
+     * registrada como egreso). Devuelve el número anulado (4079 / 15267). Null si no es una anulación de transferencia.
      *
      * @param  array<string, mixed>  $contable
      */
@@ -32,12 +33,16 @@ final class ConciliacionBancariaReferenciaSupport
             return $m[1];
         }
 
+        if (preg_match('/\bANULA\s+EGR\s+0*(\d+)\b/i', $desc, $m) && self::esDescripcionTransferencia($desc)) {
+            return $m[1];
+        }
+
         return null;
     }
 
     /**
-     * Referencia común de una transferencia y su anulación: la TRA original (4079) o, en la
-     * anulación, el número que dice anular. Null si no es una TRA.
+     * Referencia común de una transferencia y su anulación: la TRA original (4079), el EGR "Trf …"
+     * original (su nro) o, en la anulación, el número que dice anular. Null si no es una transferencia.
      *
      * @param  array<string, mixed>  $contable
      */
@@ -48,12 +53,23 @@ final class ConciliacionBancariaReferenciaSupport
             return $anulada;
         }
 
-        if (strtoupper(trim((string) ($contable['tipo_comp'] ?? ''))) !== 'TRA') {
+        $tipo = strtoupper(trim((string) ($contable['tipo_comp'] ?? '')));
+        $esTransferencia = $tipo === 'TRA'
+            || ($tipo === 'EGR' && self::esDescripcionTransferencia((string) ($contable['descripcion'] ?? '')));
+        if (! $esTransferencia) {
             return null;
         }
         $nro = ltrim(preg_replace('/\D/', '', (string) ($contable['nro'] ?? '')) ?? '', '0');
 
         return $nro !== '' ? $nro : null;
+    }
+
+    /**
+     * Descripción de transferencia ("Trf bsa a rsa", "TRANSFERENCIA …").
+     */
+    private static function esDescripcionTransferencia(string $desc): bool
+    {
+        return preg_match('/\b(TRF|TRANSF|TRANSFERENCIA)\b/i', $desc) === 1;
     }
 
     /**

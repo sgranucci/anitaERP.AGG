@@ -59,7 +59,8 @@
     · Expresión <strong>{{ $expresion }}</strong>
     · La deuda es la verdad: facturas impagas, notas de crédito sin aplicar y OPA sin aplicar.
     Aplicar una OPA a una factura debita una cuenta y acredita la otra por el mismo importe: el delta conjunto no se mueve.
-    Los <strong>ingresos/egresos</strong> no entran en el delta; si imputan una cuenta controlada (p. ej. proveedores del exterior) se listan abajo.
+    Los <strong>ingresos/egresos</strong> puros no entran en el delta; si imputan una cuenta controlada (p. ej. proveedores del exterior) se listan abajo.
+    Un I/E que genera un pago a proveedor (OPA/OPP) sí entra en el mayor, porque también crea deuda en cuenta corriente.
     Facturas anticipadas y recepciones no entran acá: las controla
     <code>compras:auditar-factura-anticipada-recepcion</code>.
 </p>
@@ -225,7 +226,7 @@
 @endphp
 <h3 style="margin:22px 0 6px 0;">Ingresos / egresos sobre cuentas controladas</h3>
 <p style="margin:0 0 8px 0; color:#555; font-size:13px;">
-    Asientos de I/E (<code>caja_movimiento</code>) que tocaron una cuenta del control
+    I/E puros (<code>caja_movimiento</code> sin pago a proveedor) que tocaron una cuenta del control
     (proveedores / anticipos) desde el último snapshot. No entran en el delta conjunto;
     se avisan para que administración revise (p. ej. OPP por I/E contra proveedores del exterior).
 </p>

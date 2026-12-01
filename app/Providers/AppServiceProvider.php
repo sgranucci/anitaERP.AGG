@@ -168,6 +168,9 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Cheque::observe(ChequePosicionBancariaObserver::class);
+        // Conciliación bancaria: el cruce marca sus movimientos (fuente única del estado "conciliado").
+        \App\Models\Contable\ConciliacionBancariaPar::observe(\App\Observers\Contable\ConciliacionBancariaParObserver::class);
+        \App\Models\Contable\ConciliacionBancariaGrupoLinea::observe(\App\Observers\Contable\ConciliacionBancariaGrupoLineaObserver::class);
         Pedido_Combinacion::observe(Pedido_CombinacionObserver::class);
         Pedido::observe(PedidoObserver::class);
         Ordentrabajo_Tarea::observe(Ordentrabajo_TareaObserver::class);

@@ -31,11 +31,15 @@ class ConciliacionBancariaMarca extends Model implements Auditable
         'importe',
         'detalle',
         'usuario_id',
+        'conciliado_at',
+        'par_id',
+        'grupo_id',
     ];
 
     protected function casts(): array
     {
         return [
+            'conciliado_at' => 'datetime',
             'fecha_conciliacion' => 'date',
             'fecha_mov' => 'date',
             'importe' => 'decimal:2',

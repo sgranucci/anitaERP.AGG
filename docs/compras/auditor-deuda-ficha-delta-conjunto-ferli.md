@@ -8,7 +8,7 @@ El número que se controla es el **delta conjunto** = delta proveedores + delta 
 
 ### I/E sobre cuentas controladas (desde 21/11/2026)
 
-Los asientos de **ingresos/egresos** (`asiento.caja_movimiento_id`) **no entran** en el mayor del delta.  
+Los asientos de **ingresos/egresos** (`asiento.caja_movimiento_id`) **no entran** en el mayor del delta, salvo los que llevan `pagoproveedor_id` (OPA/OPP): desde 01/12/2026 esos sí entran porque generan CC (ver bitácora AGG, alerta 01/12).  
 Si imputan una cuenta controlada (p. ej. `211100002 PROVEEDORES DEL EXTERIOR`) se listan en el mail como aviso aparte para administración. No disparan el salto del conjunto.
 
 ---
