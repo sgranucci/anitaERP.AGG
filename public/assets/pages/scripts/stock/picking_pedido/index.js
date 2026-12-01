@@ -14,12 +14,24 @@
     var previewPickingXhr = null;
     var previewPickingTimer = null;
 
-    function idsSeleccionados() {
+    // Excel y Pre-Factura admiten líneas ya facturadas; Facturar y Cambiar picking, no.
+    function idsSeleccionados(soloPendientes) {
         var ids = [];
         $('#tabla-picking-pedido .check-picking-linea:checked').each(function () {
+            if (soloPendientes && String($(this).attr('data-facturada')) === '1') {
+                return;
+            }
             ids.push(parseInt($(this).val(), 10) || 0);
         });
         return ids.filter(function (id) { return id > 0; });
+    }
+
+    function hayFacturadasTildadas() {
+        return $('#tabla-picking-pedido .check-picking-linea:checked[data-facturada="1"]').length > 0;
+    }
+
+    function avisoFacturadasOmitidas(accion) {
+        return 'Las líneas ya facturadas no se pueden ' + accion + '. Destildalas y probá de nuevo.';
     }
 
     function mostrarOverlay(titulo) {
@@ -296,7 +308,7 @@
 
     $(function () {
         $('#check-all-picking').on('change', function () {
-            $('.check-picking-linea:not(:disabled)').prop('checked', $(this).is(':checked'));
+            $('.check-picking-linea').prop('checked', $(this).is(':checked'));
         });
 
         $('#btn-excel-picking').on('click', function (e) {
@@ -335,7 +347,11 @@
         });
 
         $('#btn-facturar-picking').on('click', function () {
-            var ids = idsSeleccionados();
+            if (hayFacturadasTildadas()) {
+                alert(avisoFacturadasOmitidas('facturar de nuevo'));
+                return;
+            }
+            var ids = idsSeleccionados(true);
             if (!ids.length) {
                 alert('Seleccione al menos una línea');
                 return;
@@ -938,7 +954,11 @@
 
         $('#btn-cambiar-picking-sel').on('click', function (e) {
             e.preventDefault();
-            abrirCambioPicking(idsSeleccionados());
+            if (hayFacturadasTildadas()) {
+                alert(avisoFacturadasOmitidas('pasar a otro picking'));
+                return;
+            }
+            abrirCambioPicking(idsSeleccionados(true));
         });
 
         $(document).on('click', '.elige-cambiar-picking', function (e) {

@@ -236,9 +236,7 @@
                                             value="{{ $linea->id }}"
                                             data-ot="{{ (int) ($linea->ot_id ?? 0) }}"
                                             data-cliente="{{ (int) ($linea->pedidos->cliente_id ?? 0) }}"
-                                            @if ($facturada)
-                                                disabled
-                                            @endif>
+                                            data-facturada="{{ $facturada ? 1 : 0 }}">
                                     </td>
                                     <td class="picking-nro-celda">{{ $nroPicking ?? '—' }}</td>
                                     <td>{{ $linea->pedidos->codigo ?? $linea->pedido_id }}</td>
