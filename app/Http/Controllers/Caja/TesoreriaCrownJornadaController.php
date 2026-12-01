@@ -1021,6 +1021,9 @@ class TesoreriaCrownJornadaController extends Controller
             'saldoMesa' => $stock ? TesoreriaCrownMesaSupport::filas((int) $sala->id, $stock['saldo']) : [],
             'estadoFinalMesa' => $stock ? TesoreriaCrownMesaSupport::filas((int) $sala->id, $stock['estado_final']) : [],
             'dropMesa' => $stock ? TesoreriaCrownMesaSupport::filas((int) $sala->id, $stock['drop']) : [],
+            'dropMesaTotal' => $stock ? (float) ($stock['drop_total'] ?? 0) : 0.0,
+            'dropMesaEfectivo' => $stock ? (float) ($stock['drop_efectivo'] ?? 0) : 0.0,
+            'dropMesaVoucher' => $stock ? (float) ($stock['drop_voucher'] ?? 0) : 0.0,
             'esAdministrador' => session('rol_nombre') === 'administrador',
             'bloqueosCierre' => $jornada->estaAbierta()
                 ? TesoreriaCrownJornadaCierreBloqueoSupport::deJornada($jornada)

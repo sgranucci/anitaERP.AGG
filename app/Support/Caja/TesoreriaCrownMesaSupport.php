@@ -32,7 +32,7 @@ final class TesoreriaCrownMesaSupport
         'R' => 'Fichas que se agregan durante el juego. Suman al stock.',
         'C' => 'Fichas que salen de la mesa. Restan del stock.',
         'F' => 'Conteo al cerrar (fichas). La propina se carga solo con monto (neutro, sin billetaje): va al Anexo II y al reporte de propinas por casino. Queda como apertura del día siguiente.',
-        'D' => 'Drop de la mesa. No mueve el stock de fichas.',
+        'D' => 'Drop de la mesa: monto de efectivo y/o vouchers. Nunca fichas. No mueve el stock de fichas.',
         'P' => 'Propina suelta (legado). Preferí cargar la propina en el Estado final.',
     ];
 
@@ -202,7 +202,16 @@ final class TesoreriaCrownMesaSupport
     }
 
     /**
-     * @return array{banca: ?TesoreriaCrownBanca, apertura: array<int, float>, saldo: array<int, float>, estado_final: array<int, float>, drop: array<int, float>}
+     * @return array{
+     *     banca: ?TesoreriaCrownBanca,
+     *     apertura: array<int, float>,
+     *     saldo: array<int, float>,
+     *     estado_final: array<int, float>,
+     *     drop: array<int, float>,
+     *     drop_total: float,
+     *     drop_efectivo: float,
+     *     drop_voucher: float
+     * }
      */
     public static function stock(int $depositoId, int $salaId, string $fechaYmd): array
     {
@@ -220,6 +229,15 @@ final class TesoreriaCrownMesaSupport
             }
         }
         $cierre = self::ultimoEstadoFinalDelDia($depositoId, $fechaYmd);
+        $dropEfectivo = 0.0;
+        $dropVoucher = 0.0;
+        foreach (self::movimientosDelDia($depositoId, $fechaYmd, ['D']) as $drop) {
+            if (! $drop->puedeRevertir()) {
+                continue;
+            }
+            $dropEfectivo = round($dropEfectivo + self::efectivoDrop($drop), 2);
+            $dropVoucher = round($dropVoucher + self::voucherDrop($drop), 2);
+        }
 
         return [
             'banca' => $banca,
@@ -227,6 +245,9 @@ final class TesoreriaCrownMesaSupport
             'saldo' => $saldo,
             'estado_final' => self::cantidadesDelMovimiento($cierre),
             'drop' => self::sumarTipo($depositoId, $fechaYmd, 'D'),
+            'drop_total' => round($dropEfectivo + $dropVoucher, 2),
+            'drop_efectivo' => $dropEfectivo,
+            'drop_voucher' => $dropVoucher,
         ];
     }
 
@@ -269,8 +290,12 @@ final class TesoreriaCrownMesaSupport
      */
     public static function grupos(int $salaId, string $tipo): array
     {
+        // Drop: solo montos de efectivo/voucher (sin billetaje ni fichas).
+        if ($tipo === 'D') {
+            return [];
+        }
         $grupos = TesoreriaCrownComprobanteSupport::gruposEdicion($salaId, TesoreriaCrownComprobanteSupport::RENDICION);
-        if (in_array($tipo, ['D', 'P'], true)) {
+        if ($tipo === 'P') {
             return $grupos;
         }
 
@@ -278,6 +303,59 @@ final class TesoreriaCrownMesaSupport
             $grupos,
             fn (array $grupo) => in_array($grupo['codigo'], ['FVAL', 'FCOL'], true)
         ));
+    }
+
+    /**
+     * Efectivo del drop: columna nueva, o billetaje ARS legado en líneas.
+     */
+    public static function efectivoDrop(TesoreriaCrownMesa $movimiento): float
+    {
+        if ($movimiento->tipo !== 'D') {
+            return 0.0;
+        }
+        $columna = round((float) ($movimiento->efectivo ?? 0), 2);
+        if ($columna > 0.0001) {
+            return $columna;
+        }
+        $movimiento->loadMissing(['lineas.valor.tipoValor']);
+        $total = 0.0;
+        foreach ($movimiento->lineas as $linea) {
+            $codigo = strtoupper((string) ($linea->valor->tipoValor->codigo ?? ''));
+            if ($codigo !== 'ARS') {
+                continue;
+            }
+            $total += (float) $linea->cantidad * (float) ($linea->valor->denominacion ?? 0);
+        }
+
+        return round($total, 2);
+    }
+
+    /**
+     * Voucher del drop (columna o comentario legado «voucher N»).
+     */
+    public static function voucherDrop(TesoreriaCrownMesa $movimiento): float
+    {
+        if ($movimiento->tipo !== 'D') {
+            return 0.0;
+        }
+        $voucher = round((float) ($movimiento->voucher ?? 0), 2);
+        if ($voucher > 0.0001) {
+            return $voucher;
+        }
+        $comentario = (string) ($movimiento->comentario ?? '');
+        if (! preg_match('/voucher\s+([\d.]+(?:,\d+)?)/iu', $comentario, $m)) {
+            return 0.0;
+        }
+        $texto = str_replace('.', '', $m[1]);
+        $texto = str_replace(',', '.', $texto);
+
+        return round((float) $texto, 2);
+    }
+
+    /** Drop total = efectivo + voucher (Anexo II / métrica de mesa). */
+    public static function totalDrop(TesoreriaCrownMesa $movimiento): float
+    {
+        return round(self::efectivoDrop($movimiento) + self::voucherDrop($movimiento), 2);
     }
 
     /**

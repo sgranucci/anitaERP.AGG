@@ -56,8 +56,15 @@ final class TesoreriaCrownBorradorSupport
         if (self::lineasTieneComposicion($movimiento)) {
             return true;
         }
+        if (abs((float) ($movimiento->propina ?? 0)) >= 0.0001) {
+            return true;
+        }
+        if ($movimiento->tipo === 'D') {
+            return abs((float) ($movimiento->voucher ?? 0)) >= 0.0001
+                || abs((float) ($movimiento->efectivo ?? 0)) >= 0.0001;
+        }
 
-        return abs((float) ($movimiento->propina ?? 0)) >= 0.0001;
+        return false;
     }
 
     public static function vaciarComprobante(TesoreriaCrownComprobante $comprobante): void
@@ -92,6 +99,15 @@ final class TesoreriaCrownBorradorSupport
                 if (array_key_exists('propina_billetes', $movimiento->getAttributes())
                     || $movimiento->isFillable('propina_billetes')) {
                     $movimiento->propina_billetes = null;
+                }
+                $movimiento->save();
+            }
+            if (array_key_exists('voucher', $movimiento->getAttributes())
+                || $movimiento->isFillable('voucher')) {
+                $movimiento->voucher = 0;
+                if (array_key_exists('efectivo', $movimiento->getAttributes())
+                    || $movimiento->isFillable('efectivo')) {
+                    $movimiento->efectivo = 0;
                 }
                 $movimiento->save();
             }

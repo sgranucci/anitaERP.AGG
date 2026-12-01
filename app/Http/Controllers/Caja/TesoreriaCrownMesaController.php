@@ -56,6 +56,9 @@ class TesoreriaCrownMesaController extends Controller
             'saldo' => $stock ? TesoreriaCrownMesaSupport::filas($salaId, $stock['saldo']) : [],
             'estadoFinal' => $stock ? TesoreriaCrownMesaSupport::filas($salaId, $stock['estado_final']) : [],
             'drop' => $stock ? TesoreriaCrownMesaSupport::filas($salaId, $stock['drop']) : [],
+            'dropTotal' => $stock ? (float) ($stock['drop_total'] ?? 0) : 0.0,
+            'dropEfectivo' => $stock ? (float) ($stock['drop_efectivo'] ?? 0) : 0.0,
+            'dropVoucher' => $stock ? (float) ($stock['drop_voucher'] ?? 0) : 0.0,
             'gruposFichas' => $salaId > 0 ? TesoreriaCrownMesaSupport::grupos($salaId, 'A') : [],
             'juego' => $mesa ? TesoreriaCrownMesaJuego::query()->where('deposito_id', $mesa->id)->first() : null,
             'movimientos' => ($jornada && $mesa)
@@ -227,7 +230,8 @@ class TesoreriaCrownMesaController extends Controller
             return back()->with('mensaje-error', 'Este movimiento ya no está en borrador.');
         }
         if (! TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento)
-            && ($request->exists('cantidad') || $request->exists('propina'))) {
+            && ($request->exists('cantidad') || $request->exists('propina')
+                || $request->exists('voucher') || $request->exists('efectivo'))) {
             $datos = $this->datosBorrador($request);
             if ($error = $this->persistirBorrador($movimiento, $datos)) {
                 return back()->withInput()->with('mensaje-error', $error);
@@ -235,8 +239,15 @@ class TesoreriaCrownMesaController extends Controller
             $movimiento->unsetRelation('lineas');
             $movimiento->refresh();
         }
-        if ($movimiento->lineas()->doesntExist()) {
-            return back()->withInput()->with('mensaje-error', 'Cargá al menos una cantidad antes de confirmar.');
+        $tieneDropMontos = $movimiento->tipo === 'D'
+            && (abs((float) ($movimiento->voucher ?? 0)) >= 0.0001
+                || abs((float) ($movimiento->efectivo ?? 0)) >= 0.0001);
+        if ($movimiento->lineas()->doesntExist() && ! $tieneDropMontos) {
+            $mensajeVacio = $movimiento->tipo === 'D'
+                ? 'Cargá un monto de efectivo y/o vouchers antes de confirmar.'
+                : 'Cargá al menos una cantidad antes de confirmar.';
+
+            return back()->withInput()->with('mensaje-error', $mensajeVacio);
         }
         if (trim((string) $request->input('firma_usuario')) === '' || trim((string) $request->input('firma_password')) === '') {
             return back()->withInput()->with('mensaje-error', 'Completá el usuario y la clave de tesorería.');
@@ -562,7 +573,14 @@ class TesoreriaCrownMesaController extends Controller
     }
 
     /**
-     * @return array{comentario: ?string, cajero_numero: ?string, cantidad: array<int|string, mixed>, propina?: mixed}
+     * @return array{
+     *     comentario: ?string,
+     *     cajero_numero: ?string,
+     *     cantidad: array<int|string, mixed>,
+     *     propina?: mixed,
+     *     voucher?: mixed,
+     *     efectivo?: mixed
+     * }
      */
     private function datosBorrador(Request $request): array
     {
@@ -572,11 +590,20 @@ class TesoreriaCrownMesaController extends Controller
             'cantidad' => ['nullable', 'array'],
             'cantidad.*' => ['nullable', 'integer', 'min:0'],
             'propina' => ['nullable', 'numeric', 'min:0'],
+            'voucher' => ['nullable', 'numeric', 'min:0'],
+            'efectivo' => ['nullable', 'numeric', 'min:0'],
         ]);
     }
 
     /**
-     * @param  array{comentario?: ?string, cajero_numero?: ?string, cantidad?: array<int|string, mixed>, propina?: mixed}  $datos
+     * @param  array{
+     *     comentario?: ?string,
+     *     cajero_numero?: ?string,
+     *     cantidad?: array<int|string, mixed>,
+     *     propina?: mixed,
+     *     voucher?: mixed,
+     *     efectivo?: mixed
+     * }  $datos
      */
     private function persistirBorrador(TesoreriaCrownMesa $movimiento, array $datos): ?string
     {
@@ -585,19 +612,33 @@ class TesoreriaCrownMesaController extends Controller
             return $cajero;
         }
         $valoresSala = TesoreriaCrownValor::query()->where('sala_id', $movimiento->sala_id)->where('activo', true)->pluck('id')->all();
+        $esDrop = $movimiento->tipo === 'D';
         $propina = $movimiento->tipo === 'F'
             ? round((float) ($datos['propina'] ?? 0), 2)
             : 0.0;
+        $voucher = $esDrop ? round((float) ($datos['voucher'] ?? 0), 2) : 0.0;
+        $efectivo = $esDrop ? round((float) ($datos['efectivo'] ?? 0), 2) : 0.0;
+        if ($esDrop && $voucher < 0.0001 && $efectivo < 0.0001) {
+            return 'En un drop cargá un monto de efectivo y/o vouchers.';
+        }
 
-        DB::transaction(function () use ($movimiento, $datos, $cajero, $valoresSala, $propina) {
+        DB::transaction(function () use ($movimiento, $datos, $cajero, $valoresSala, $propina, $esDrop, $voucher, $efectivo) {
             $movimiento->comentario = $this->comentario($datos['comentario'] ?? null);
             $movimiento->cajero_crown_id = $cajero?->id;
             $movimiento->propina = $propina;
+            $movimiento->voucher = $voucher;
+            if (Schema::hasColumn('tesoreria_crown_mesa', 'efectivo')) {
+                $movimiento->efectivo = $efectivo;
+            }
             if (Schema::hasColumn('tesoreria_crown_mesa', 'propina_billetes')) {
                 $movimiento->propina_billetes = null;
             }
             $movimiento->save();
             EloquentAuditDeleteSupport::each($movimiento->lineas()->getQuery());
+            // Drop nuevo: solo montos; no se cargan fichas ni billetaje.
+            if ($esDrop) {
+                return;
+            }
             foreach ((array) ($datos['cantidad'] ?? []) as $valorId => $cantidad) {
                 $cantidad = (int) $cantidad;
                 if ($cantidad <= 0 || ! in_array((int) $valorId, $valoresSala, true)) {

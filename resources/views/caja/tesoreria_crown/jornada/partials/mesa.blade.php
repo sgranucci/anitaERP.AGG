@@ -60,7 +60,19 @@
                     </div>
                     <div class="tc-mesa-metrica">
                         <span>Drop</span>
-                        <strong>{{ $textoMesa($sumaMesa($dropMesa), $dropMesa) }}</strong>
+                        <strong>
+                            @if (($dropMesaTotal ?? 0) > 0.001)
+                                {{ number_format((float) $dropMesaTotal, 2, ',', '.') }}
+                            @else
+                                {{ $textoMesa($sumaMesa($dropMesa), $dropMesa) }}
+                            @endif
+                        </strong>
+                        @if (($dropMesaTotal ?? 0) > 0.001)
+                            <span class="d-block small text-muted">
+                                Ef. {{ number_format((float) ($dropMesaEfectivo ?? 0), 2, ',', '.') }}
+                                · Vou. {{ number_format((float) ($dropMesaVoucher ?? 0), 2, ',', '.') }}
+                            </span>
+                        @endif
                     </div>
                 </div>
 
@@ -87,6 +99,12 @@
                                             @endif
                                             @if ($movMesa->tipo === 'F' && abs((float) $movMesa->propina) > 0.001)
                                                 <span class="d-block small text-muted">Propina {{ number_format((float) $movMesa->propina, 2, ',', '.') }}</span>
+                                            @endif
+                                            @if ($movMesa->tipo === 'D')
+                                                <span class="d-block small text-muted">
+                                                    Ef. {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($movMesa), 2, ',', '.') }}
+                                                    · Vou. {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::voucherDrop($movMesa), 2, ',', '.') }}
+                                                </span>
                                             @endif
                                         </td>
                                         <td>{{ $movMesa->cajero->nombre ?? '' }}</td>

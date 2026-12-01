@@ -99,6 +99,13 @@
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Stock según movimientos', 'filas' => $saldo])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Estado final contado', 'filas' => $estadoFinal])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Drop', 'filas' => $drop])
+                        @if (($dropTotal ?? 0) > 0.001)
+                            <p class="small text-muted mb-3">
+                                Drop total {{ number_format((float) $dropTotal, 2, ',', '.') }}
+                                (efectivo {{ number_format((float) ($dropEfectivo ?? 0), 2, ',', '.') }}
+                                · vouchers {{ number_format((float) ($dropVoucher ?? 0), 2, ',', '.') }})
+                            </p>
+                        @endif
 
                         <h5 class="mt-4">Movimientos de la mesa</h5>
                         <div class="table-responsive">
@@ -121,6 +128,12 @@
                                                 {{ \App\Support\Caja\TesoreriaCrownMesaSupport::tipo($mov->tipo) }}
                                                 @if ($mov->esReversa())
                                                     (reversa)
+                                                @endif
+                                                @if ($mov->tipo === 'D')
+                                                    <span class="d-block small text-muted">
+                                                        Ef. {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($mov), 2, ',', '.') }}
+                                                        · Vou. {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::voucherDrop($mov), 2, ',', '.') }}
+                                                    </span>
                                                 @endif
                                             </td>
                                             <td>{{ $mov->cajero->nombre ?? '' }}</td>

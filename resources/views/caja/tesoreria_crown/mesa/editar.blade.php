@@ -39,6 +39,13 @@
         }, 0);
         return;
     }
+    var efectivoDrop = document.getElementById('efectivo_drop');
+    if (efectivoDrop && !efectivoDrop.disabled) {
+        window.setTimeout(function () {
+            efectivoDrop.focus();
+        }, 0);
+        return;
+    }
     var cajero = document.querySelector('.tc-cajero-codigo');
     if (cajero && cajero.value.trim() === '') {
         cajero.focus();
@@ -117,8 +124,21 @@
                                     <small class="form-text text-muted">Anexo II · neutro (sin billetaje), como propina híbrida.</small>
                                 </div>
                             @endif
+                            @if ($movimiento->tipo === 'D')
+                                <div class="form-group col-md-3 mb-2">
+                                    <label for="efectivo_drop">Efectivo ($)</label>
+                                    <input type="number" name="efectivo" id="efectivo_drop" class="form-control text-right" min="0" step="0.01" inputmode="decimal" value="{{ old('efectivo', $movimiento->efectivo ?: \App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($movimiento)) }}">
+                                </div>
+                                <div class="form-group col-md-3 mb-2">
+                                    <label for="voucher_drop">Vouchers ($)</label>
+                                    <input type="number" name="voucher" id="voucher_drop" class="form-control text-right" min="0" step="0.01" inputmode="decimal" value="{{ old('voucher', $movimiento->voucher) }}">
+                                </div>
+                                <div class="form-group col-md-12 mb-2">
+                                    <small class="form-text text-muted">Drop: solo efectivo y/o vouchers. Nunca fichas.</small>
+                                </div>
+                            @endif
                         </div>
-                    @elseif ($movimiento->comentario || ($movimiento->tipo === 'F' && abs((float) $movimiento->propina) > 0.001))
+                    @elseif ($movimiento->comentario || ($movimiento->tipo === 'F' && abs((float) $movimiento->propina) > 0.001) || ($movimiento->tipo === 'D' && (abs((float) $movimiento->voucher) > 0.001 || abs((float) \App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($movimiento)) > 0.001)))
                         <p class="text-muted">
                             {{ $movimiento->comentario }}
                             @if ($movimiento->tipo === 'F')
@@ -127,8 +147,15 @@
                                     · <a class="text-primary" href="{{ route('editar_tesoreria_crown_boveda', $movimiento->boveda_id) }}">Bóveda PROP</a>
                                 @endif
                             @endif
+                            @if ($movimiento->tipo === 'D')
+                                · Efectivo {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($movimiento), 2, ',', '.') }}
+                                · Vouchers {{ number_format(\App\Support\Caja\TesoreriaCrownMesaSupport::voucherDrop($movimiento), 2, ',', '.') }}
+                            @endif
                         </p>
                     @endif
+                    @if ($movimiento->tipo === 'D')
+                        {{-- Drop sin grilla de fichas/billetes --}}
+                    @else
                     <div class="row">
                         @foreach ($grupos as $grupo)
                             <div class="col-lg-4 col-md-6 mb-3">
@@ -162,13 +189,18 @@
                             </div>
                         @endforeach
                     </div>
+                    @endif
                     @if ($editable && can('crear-tesoreria-crown-mesa', false))
                         <button type="submit" class="btn btn-primary" id="btn-guardar-mesa">Guardar borrador</button>
                     @endif
                     @if ($editable && can('editar-tesoreria-crown-mesa', false))
                         <div class="border rounded p-3 mt-3">
                             <p class="mb-2">
-                                Confirmar guarda estas cantidades y fija la banca de esta fecha.
+                                @if ($movimiento->tipo === 'D')
+                                    Confirmar guarda los montos de efectivo y vouchers y fija la banca de esta fecha.
+                                @else
+                                    Confirmar guarda estas cantidades y fija la banca de esta fecha.
+                                @endif
                                 @if ($movimiento->tipo === 'F')
                                     Si hay propina, genera el asiento informativo de bóveda PROPINA / Mesas (solo monto, sin billetaje).
                                 @endif

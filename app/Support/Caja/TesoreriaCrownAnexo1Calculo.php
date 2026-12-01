@@ -512,14 +512,15 @@ final class TesoreriaCrownAnexo1Calculo
                     ->whereColumn('r.revierte_id', 'm.id');
             })
             ->orderBy('m.id')
-            ->get([
+            ->get(array_values(array_filter([
                 'm.jornada_id',
                 'm.id',
                 'd.codigo as mesa',
                 'm.voucher',
+                Schema::hasColumn('tesoreria_crown_mesa', 'efectivo') ? 'm.efectivo' : null,
                 'm.comentario',
                 DB::raw('COALESCE(ml.monto, 0) as monto_lineas'),
-            ]);
+            ])));
     }
 
     /**
@@ -653,7 +654,11 @@ final class TesoreriaCrownAnexo1Calculo
             if ($nro === 27 || $nro === 28 || $nro === 0) {
                 continue;
             }
-            $lineas = (float) ($mov->monto_lineas ?? 0);
+            $efectivoCol = round((float) ($mov->efectivo ?? 0), 2);
+            // Columna efectivo (nueva) o billetaje ARS legado en líneas (sin duplicar).
+            $efectivo = $efectivoCol > 0.0001
+                ? $efectivoCol
+                : (float) ($mov->monto_lineas ?? 0);
             $voucher = round((float) ($mov->voucher ?? 0), 2);
             if ($voucher < 0.0001) {
                 $comentario = (string) ($mov->comentario ?? '');
@@ -663,7 +668,7 @@ final class TesoreriaCrownAnexo1Calculo
                     $voucher = round((float) $texto, 2);
                 }
             }
-            $out[$nro] = round(($out[$nro] ?? 0) + $lineas + $voucher, 2);
+            $out[$nro] = round(($out[$nro] ?? 0) + $efectivo + $voucher, 2);
         }
 
         return $out;

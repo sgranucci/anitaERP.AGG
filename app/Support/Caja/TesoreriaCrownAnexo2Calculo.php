@@ -754,16 +754,17 @@ final class TesoreriaCrownAnexo2Calculo
             if ($clave === null) {
                 continue;
             }
-            $monto = 0.0;
-            foreach ($movimiento->lineas as $linea) {
-                $valor = $valores->get((int) $linea->valor_id);
-                if ($valor === null) {
-                    continue;
-                }
-                $monto += (float) $linea->cantidad * (float) $valor->denominacion;
-            }
             if ($tipo === 'D') {
-                $monto = round($monto + self::voucherDrop($movimiento), 2);
+                $monto = TesoreriaCrownMesaSupport::totalDrop($movimiento);
+            } else {
+                $monto = 0.0;
+                foreach ($movimiento->lineas as $linea) {
+                    $valor = $valores->get((int) $linea->valor_id);
+                    if ($valor === null) {
+                        continue;
+                    }
+                    $monto += (float) $linea->cantidad * (float) $valor->denominacion;
+                }
             }
             $out[$clave] = round($out[$clave] + $monto, 2);
             if ($tipo === 'F') {
@@ -775,25 +776,6 @@ final class TesoreriaCrownAnexo2Calculo
         }
 
         return $out;
-    }
-
-    /**
-     * Voucher del drop (efem_voucher). Si la columna quedó en 0 en imports viejos, se lee del comentario.
-     */
-    private static function voucherDrop(TesoreriaCrownMesa $movimiento): float
-    {
-        $voucher = round((float) ($movimiento->voucher ?? 0), 2);
-        if ($voucher > 0.0001) {
-            return $voucher;
-        }
-        $comentario = (string) ($movimiento->comentario ?? '');
-        if (! preg_match('/voucher\s+([\d.]+(?:,\d+)?)/iu', $comentario, $m)) {
-            return 0.0;
-        }
-        $texto = str_replace('.', '', $m[1]);
-        $texto = str_replace(',', '.', $texto);
-
-        return round((float) $texto, 2);
     }
 
     /**

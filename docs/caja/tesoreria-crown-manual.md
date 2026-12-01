@@ -285,7 +285,9 @@ Están en la jornada, botón **Anexos** del escritorio (aparte de la carga). Pes
 
 Sigue `l-anexo1.c` (día / mes / anual) y el formato tesorería ENTRO/SALIO (débito / crédito / saldo). El contable incluye **apuestas deportivas** como ingreso cuando hay dato ERP. Caja inicial = `caja_final_viii` de la jornada anterior. Poder público / propina / drop / clientes salen de tablas Crown (no de `acumanexo1` / `ppublico` en vivo).
 
-**Permisos de formato:** sin `listar-tesoreria-crown-anexo1-contable` (roles de tesorería) solo se ve y exporta ENTRO/SALIO (`nuevo`): ingreso de efectivo, ventas A&B/hotel, propina, bingo, bóveda tipificada, excedentes/fallos, tarjetas, depósitos, etc. Contaduría / sistemas / administrador pueden cambiar a día/mes/anual (`clasico`).
+**Formato ENTRO/SALIO:** ingreso de efectivo incluye cashbox + ventas cashless + **efectivo de DROPs de mesa**; al final de ENTRO va **Apuesta Deportiva** (rendiciones); en Pagos por caja entra además la **Propina Híbrida**. Contable día/mes/anual (`clasico`) requiere `listar-tesoreria-crown-anexo1-contable`.
+
+**Drop de mesa:** se cargan montos de **efectivo** y/o **vouchers** (nunca fichas).
 
 ### Anexo II
 

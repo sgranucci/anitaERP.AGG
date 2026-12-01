@@ -110,6 +110,7 @@ final class TesoreriaCrownAnexo1NewCalculo
             'otros_ingresos' => 'Otros ingresos',
             'excedente_caja' => 'Excedente de caja',
             'recargo_financiero' => 'Recargo Financiero',
+            'apuesta_deportiva' => 'Apuesta Deportiva',
         ];
     }
 
@@ -174,6 +175,7 @@ final class TesoreriaCrownAnexo1NewCalculo
         $qr = 0.0;
         $ctacteHotel = 0.0;
         $transferHotel = 0.0;
+        $apuestaDeportiva = 0.0;
 
         foreach ($resumen['filas'] as $fila) {
             if (! empty($fila['propina'])) {
@@ -190,6 +192,7 @@ final class TesoreriaCrownAnexo1NewCalculo
             $credito += (float) ($fila['tarjeta_credito'] ?? 0);
             $debito += (float) ($fila['tarjeta_debito'] ?? 0);
             $qr += (float) ($fila['total_qr'] ?? 0);
+            $apuestaDeportiva += (float) ($fila['vta_apuesta'] ?? 0) - (float) ($fila['pago_apuesta'] ?? 0);
 
             if (in_array($tipoCaja, ['K', 'L', 'T'], true)) {
                 $ventasXCaja += (float) ($fila['vta_cashless'] ?? 0);
@@ -216,13 +219,15 @@ final class TesoreriaCrownAnexo1NewCalculo
         };
 
         $cashbox = self::recuentoCashbox($jornada);
-        $out['ingreso_efectivo'] = round($ventasXCaja + $cashbox, 2);
+        $dropEfectivo = self::efectivoDropsMesa($jornada);
+        $out['ingreso_efectivo'] = round($ventasXCaja + $cashbox + $dropEfectivo, 2);
         $out['valores_encontrados'] = round((float) ($boveda['valores_encontrados'] ?? 0), 2);
         $out['ingreso_fondo'] = $sumarCod(25);
         $out['otros_ingresos'] = round((float) ($boveda['otros_ingresos'] ?? 0), 2);
         $out['excedente_caja'] = round($excedente + $sumarCod(17), 2);
         $out['recargo_financiero'] = round($recargo, 2);
         $out['propina'] = self::propinaDia($jornada);
+        $out['apuesta_deportiva'] = round($apuestaDeportiva, 2);
 
         $bingo = TesoreriaCrownBingo::deSalaFecha(
             (int) $jornada->sala_id,
@@ -231,8 +236,9 @@ final class TesoreriaCrownAnexo1NewCalculo
         $out['bingo'] = $bingo ? round((float) $bingo->resultado, 2) : 0.0;
 
         $propinaMesas = self::propinaMesas($jornada);
+        $propinaHibrida = self::propinaHibrida($jornada);
         $out['egreso_fondo'] = $sumarCod(30);
-        $out['pagos_por_caja'] = round($sumarCod(39) + $pagosXCaja + $propinaMesas, 2);
+        $out['pagos_por_caja'] = round($sumarCod(39) + $pagosXCaja + $propinaMesas + $propinaHibrida, 2);
         $out['fondo_fijo'] = $sumarCod(2);
         $out['fallos_caja'] = round($fallos + $sumarCod(16), 2);
         $out['deposito_efectivo'] = $sumarCod(22);
@@ -362,6 +368,29 @@ final class TesoreriaCrownAnexo1NewCalculo
             ->sum('total'), 2);
     }
 
+    /** Efectivo de DROPs de mesa confirmados (columna o billetaje ARS legado). */
+    private static function efectivoDropsMesa(TesoreriaCrownJornada $jornada): float
+    {
+        $total = 0.0;
+        $drops = TesoreriaCrownMesa::query()
+            ->with(['lineas.valor.tipoValor'])
+            ->where('jornada_id', $jornada->id)
+            ->where('tipo', 'D')
+            ->where('estado', TesoreriaCrownMesa::CONFIRMADO)
+            ->whereNull('revierte_id')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_mesa as r')
+                    ->whereColumn('r.revierte_id', 'tesoreria_crown_mesa.id');
+            })
+            ->get();
+        foreach ($drops as $drop) {
+            $total = round($total + TesoreriaCrownMesaSupport::efectivoDrop($drop), 2);
+        }
+
+        return $total;
+    }
+
     /**
      * Propina Pública + Híbrida (bóveda PROP) + mesas (estados finales F).
      * Misma lógica que el informe de propinas por casino, acotada a la jornada.
@@ -439,6 +468,39 @@ final class TesoreriaCrownAnexo1NewCalculo
                     ->whereColumn('r.revierte_id', 'tesoreria_crown_mesa.id');
             })
             ->sum('propina'), 2);
+    }
+
+    /** Propina híbrida (bóveda PROP / HIB, solo monto). */
+    private static function propinaHibrida(TesoreriaCrownJornada $jornada): float
+    {
+        $importeLineas = DB::table('tesoreria_crown_boveda_linea as l')
+            ->join('tesoreria_crown_valor as v', 'v.id', '=', 'l.valor_id')
+            ->groupBy('l.boveda_id')
+            ->select('l.boveda_id')
+            ->selectRaw('SUM(l.cantidad * v.denominacion) as importe_lineas');
+
+        return round((float) DB::table('tesoreria_crown_boveda as b')
+            ->join('tesoreria_crown_boveda_tipo as t', 't.id', '=', 'b.tipo_id')
+            ->leftJoin('tesoreria_crown_boveda_subtipo as st', 'st.id', '=', 'b.subtipo_id')
+            ->leftJoinSub($importeLineas, 'il', 'il.boveda_id', '=', 'b.id')
+            ->where('b.jornada_id', $jornada->id)
+            ->where('b.estado', 'C')
+            ->whereNull('b.revierte_id')
+            ->where('t.abreviatura', 'PROP')
+            ->where('st.codigo', 'HIB')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_boveda as r')
+                    ->whereColumn('r.revierte_id', 'b.id');
+            })
+            ->selectRaw(
+                'COALESCE(SUM(CASE'
+                .' WHEN il.importe_lineas IS NOT NULL AND ABS(il.importe_lineas) >= 0.00001'
+                .' THEN il.importe_lineas'
+                .' ELSE COALESCE(b.importe_pesos, 0)'
+                .' END), 0) as total'
+            )
+            ->value('total'), 2);
     }
 
     /**

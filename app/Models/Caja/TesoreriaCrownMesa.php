@@ -38,6 +38,7 @@ class TesoreriaCrownMesa extends Model implements Auditable
         'propina',
         'propina_billetes',
         'voucher',
+        'efectivo',
         'boveda_id',
         'motivo',
         'usuario_id',
@@ -49,6 +50,7 @@ class TesoreriaCrownMesa extends Model implements Auditable
         'propina' => 'decimal:2',
         'propina_billetes' => 'array',
         'voucher' => 'decimal:2',
+        'efectivo' => 'decimal:2',
         'confirmado_at' => 'datetime',
     ];
 
