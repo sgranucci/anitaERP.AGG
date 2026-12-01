@@ -5091,6 +5091,22 @@ $(function () {
             $hint.html(html);
         }
 
+        function actualizarHintAnticipoSinComMoneda() {
+            var $aviso = $('#cp-aviso-cotizacion-anticipo-me');
+            if (!$aviso.length) {
+                return;
+            }
+            var ocAnticipada = String($form.attr('data-oc-anticipada') || '0') === '1';
+            var ocMonedaId = parseInt($form.attr('data-oc-moneda-id') || '0', 10) || 0;
+            var ocAbr = String($form.attr('data-oc-moneda-abr') || '').trim() || ('ID' + ocMonedaId);
+            var modo = String($('#modo_carga').val() || '');
+            var sinRecepcion = modo !== 'ASIGNA_RECEPCION';
+            var mid = monedaIdForm();
+            var mostrar = ocAnticipada && sinRecepcion && ocMonedaId > 0 && mid !== ocMonedaId;
+            $('#cp-aviso-cotizacion-anticipo-me-oc').text(ocAbr);
+            $aviso.toggleClass('d-none', !mostrar);
+        }
+
         function refrescarCotizacionDia(opciones) {
             opciones = opciones || {};
             var forzarCampo = !!opciones.forzarCampo;
@@ -5135,10 +5151,14 @@ $(function () {
             cotizacionManual = false;
             $cot.attr('data-cotizacion-factura', '');
             refrescarCotizacionDia({ forzarCampo: true });
+            actualizarHintAnticipoSinComMoneda();
             if (!contabilizado) {
                 programarPreviewAsiento();
             }
         });
+
+        $('#modo_carga').on('change', actualizarHintAnticipoSinComMoneda);
+        actualizarHintAnticipoSinComMoneda();
 
         $('#fechaiva').on('change', function () {
             if (!contabilizado) {

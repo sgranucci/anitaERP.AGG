@@ -56,6 +56,31 @@ class SicoreLiquidacionAutocontrolSupportTest extends TestCase
         );
     }
 
+    public function test_dj_compensacion_no_altera_comparacion_contra_mayor(): void
+    {
+        // El mayor todavía no tiene la compensación: la registra el asiento de la solicitud.
+        // El autocontrol compara el saldo antes de compensar, igual que sin compensación.
+        $this->assertSame(
+            7041911.79,
+            SicoreLiquidacionAutocontrolSupport::sicoreComparableMayor(
+                'dj',
+                '217',
+                12444760.39,
+                ['217' => 0.0, '767' => 0.0, '787' => 338251.74],
+                ['217' => ['importe' => 5402848.60]],
+            ),
+        );
+        $this->assertSame(
+            14115280.57,
+            SicoreLiquidacionAutocontrolSupport::sicoreComparableMayor(
+                'dj',
+                '787',
+                14453532.31,
+                ['217' => 0.0, '767' => 0.0, '787' => 338251.74],
+            ),
+        );
+    }
+
     public function test_1q_no_ajusta_saf_ni_ingresos(): void
     {
         $this->assertSame(

@@ -7,6 +7,7 @@ namespace App\Services\Contable\Sicore;
 use App\Models\Contable\Sicore_Solicitudpago_Config;
 use App\Models\Solicitudpago\Solicitudpago;
 use App\Repositories\Solicitudpago\SolicitudpagoRepositoryInterface;
+use App\Support\Contable\Sicore\SicoreCompensacionSupport;
 use App\Support\Contable\Sicore\SicoreLiquidacionTipoSupport;
 use App\Support\Contable\Sicore\SicoreListadoFiltros;
 use App\Support\Solicitudpago\SolicitudpagoEstados;
@@ -94,6 +95,28 @@ final class SicoreSolicitudpagoService
             $cuentaIds[] = $cuentaId;
             $ccIds[] = $ccId;
             $dh[] = 'D';
+            $montos[] = $importe;
+        }
+
+        // Compensaciones: Debe en el destino, Haber en el origen (mismas cuentas del código).
+        $mapaDebe = $config->mapaCuentasDebe();
+        foreach ($ctx['compensaciones'] ?? [] as $fila) {
+            $importe = round((float) $fila['importe'], 2);
+            $cuentaDestino = (int) ($mapaDebe[$fila['destino']] ?? 0);
+            $cuentaOrigen = (int) ($mapaDebe[$fila['origen']] ?? 0);
+            if ($cuentaDestino <= 0 || $cuentaOrigen <= 0) {
+                throw new RuntimeException('Falta la cuenta contable de '.$fila['origen'].' o '.$fila['destino'].' en la configuración SICORE.');
+            }
+            $empresaIds[] = $empresaId;
+            $cuentaIds[] = $cuentaDestino;
+            $ccIds[] = $ccId;
+            $dh[] = 'D';
+            $montos[] = $importe;
+
+            $empresaIds[] = $empresaId;
+            $cuentaIds[] = $cuentaOrigen;
+            $ccIds[] = $ccId;
+            $dh[] = 'H';
             $montos[] = $importe;
         }
 
@@ -214,6 +237,7 @@ final class SicoreSolicitudpagoService
             'periodo' => (string) ($calc['periodo'] ?? ''),
             'monto' => $monto,
             'saldo_pagar' => $saldoPagar,
+            'compensaciones' => $calc['compensaciones'] ?? [],
             'compras_desde' => (string) ($calc['compras_desde'] ?? ''),
             'compras_hasta' => (string) ($calc['compras_hasta'] ?? ''),
             'sueldos_desde' => (string) ($calc['sueldos_desde'] ?? ''),
@@ -280,6 +304,28 @@ final class SicoreSolicitudpagoService
                 'etiqueta' => $etiquetas[$cod] ?? $cod,
             ];
         }
+        foreach ($ctx['compensaciones'] ?? [] as $fila) {
+            $importe = round((float) $fila['importe'], 2);
+            $cuentaDestino = $mapaRel[$fila['destino']] ?? null;
+            $cuentaOrigen = $mapaRel[$fila['origen']] ?? null;
+            $asiento[] = [
+                'cuenta' => trim(($cuentaDestino->codigo ?? '').' '.($cuentaDestino->nombre ?? '')),
+                'centrocosto' => $ccLabel,
+                'dh' => 'D',
+                'debe' => $importe,
+                'haber' => null,
+                'etiqueta' => ($etiquetas[$fila['destino']] ?? $fila['destino']).' — compensación desde '.$fila['origen'],
+            ];
+            $asiento[] = [
+                'cuenta' => trim(($cuentaOrigen->codigo ?? '').' '.($cuentaOrigen->nombre ?? '')),
+                'centrocosto' => $ccLabel,
+                'dh' => 'H',
+                'debe' => null,
+                'haber' => $importe,
+                'etiqueta' => ($etiquetas[$fila['origen']] ?? $fila['origen']).' — compensación hacia '.$fila['destino'],
+            ];
+        }
+
         $asiento[] = [
             'cuenta' => trim(($config->cuentacontableBanco->codigo ?? '').' '.($config->cuentacontableBanco->nombre ?? '')),
             'centrocosto' => $ccLabel,
@@ -444,6 +490,9 @@ final class SicoreSolicitudpagoService
         }
         if (! empty($filtros['ingreso_importe']) && is_array($filtros['ingreso_importe'])) {
             $base['ingreso_importe'] = $filtros['ingreso_importe'];
+        }
+        foreach (SicoreCompensacionSupport::camposParaForm($filtros) as $campo => $valores) {
+            $base[$campo] = $valores;
         }
 
         return $base;

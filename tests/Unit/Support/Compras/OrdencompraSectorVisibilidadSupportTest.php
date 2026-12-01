@@ -63,4 +63,17 @@ class OrdencompraSectorVisibilidadSupportTest extends TestCase
         $this->assertStringNotContainsString('sector_legajocompra_id', $query->toSql());
         $this->assertStringNotContainsString('1 = 0', $query->toSql());
     }
+
+    public function test_slugs_extra_incluye_permiso_centrocosto(): void
+    {
+        $menuId = (int) (DB::table('menu')->where('url', 'compras/ordencompra')->value('id') ?? 0);
+        if ($menuId <= 0) {
+            $this->markTestSkipped('No hay menú compras/ordencompra en este entorno.');
+        }
+
+        $slugs = OrdencompraSectorVisibilidadSupport::slugsExtraParaMenuIds([$menuId]);
+
+        $this->assertContains(OrdencompraSectorVisibilidadSupport::PERMISO_VER_TODOS, $slugs);
+        $this->assertContains(OrdencompraSectorVisibilidadSupport::PERMISO_VER_CENTROCOSTO, $slugs);
+    }
 }

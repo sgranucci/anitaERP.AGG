@@ -284,6 +284,62 @@
                                 </p>
                             </div>
                         </div>
+
+                        <div class="card card-outline card-warning mb-0 mt-3" id="sicore-comp-panel">
+                            <div class="card-header py-2">
+                                <strong>Compensaciones entre códigos</strong>
+                                <span class="badge badge-secondary ml-1 js-sicore-comp-badge">solo DJ</span>
+                            </div>
+                            <div class="card-body py-2">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered mb-2">
+                                        <thead style="background:#F9E79F;color:#17202A;">
+                                            <tr>
+                                                <th>Código origen (con saldo a favor)</th>
+                                                <th>Código destino</th>
+                                                <th class="text-right">Importe</th>
+                                                <th style="width:40px;"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="sicore-comp-body"></tbody>
+                                    </table>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary js-sicore-comp-agregar" disabled>
+                                    <i class="fa fa-plus"></i> Agregar compensación
+                                </button>
+                                <p class="small text-muted mb-0 mt-2 js-sicore-comp-ayuda">
+                                    En 1ra quincena queda deshabilitado. El importe compensado desde un código no puede superar su saldo a favor, ni lo recibido por el destino su saldo a pagar. Si no hay filas, no se compensa nada.
+                                </p>
+                            </div>
+                        </div>
+
+                        <template id="sicore-comp-row-tpl">
+                            <tr>
+                                <td>
+                                    <select name="comp_origen[]" class="form-control form-control-sm js-sicore-comp" disabled>
+                                        <option value="">Seleccione…</option>
+                                        @foreach (['217' => 'Ganancias', '767' => 'IVA', '787' => 'Ganancias 4ta cat.'] as $codComp => $nombreComp)
+                                            <option value="{{ $codComp }}">{{ $codComp }} — {{ $nombreComp }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="comp_destino[]" class="form-control form-control-sm js-sicore-comp" disabled>
+                                        <option value="">Seleccione…</option>
+                                        @foreach (['217' => 'Ganancias', '767' => 'IVA', '787' => 'Ganancias 4ta cat.'] as $codComp => $nombreComp)
+                                            <option value="{{ $codComp }}">{{ $codComp }} — {{ $nombreComp }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" min="0" name="comp_importe[]" value="0"
+                                        class="form-control form-control-sm text-right js-sicore-comp" disabled>
+                                </td>
+                                <td class="text-center align-middle">
+                                    <button type="button" class="btn btn-sm btn-outline-danger js-sicore-comp-quitar" title="Quitar">&times;</button>
+                                </td>
+                            </tr>
+                        </template>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancelar</button>

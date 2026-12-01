@@ -97,7 +97,7 @@
                         <i class="fa fa-upload"></i> Importar extracto
                     </label>
                     <input type="file" id="input-extracto" class="d-none" accept=".xlsx,.xls,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sugerir" title="Sugerir par por importe (S)">Sugerir par</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sugerir" title="Sugerir par 1:1 o lote de gastos/acuerdos (S)">Sugerir par</button>
                     <button type="button" class="btn btn-success btn-sm" id="btn-conciliar" title="Conciliar selección (Enter). Soporta multi-match">Conciliar</button>
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-limpiar-sel" title="Limpiar selección (Esc)">Limpiar</button>
                     <button type="button" class="btn btn-outline-warning btn-sm" id="btn-cerrar-periodo" title="Cierra el período para auditoría">Cerrar período</button>
@@ -221,7 +221,8 @@
 
                 <p class="small text-muted mt-2 mb-0">
                     Atajos: <kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Espacio</kbd> marcar · <kbd>Enter</kbd> conciliar ·
-                    <kbd>S</kbd> sugerir · <kbd>Esc</kbd> limpiar · <kbd>Ctrl</kbd>+clic multi-selección.
+                    <kbd>S</kbd> sugerir · <kbd>Enter</kbd> conciliar · <kbd>Esc</kbd> limpiar · <kbd>Ctrl</kbd>+clic multi · <kbd>Ctrl</kbd>+<kbd>A</kbd> todos los visibles.
+                    En un EGR de gastos/acuerdos, al tildarlo se arman solos los débitos del extracto que suman igual.
                     Al tildar un movimiento se tilda solo el mejor par del otro lado; confirmá con Enter (no concilia solo).
                     Varios cheques o transferencias a la vez: tildá el casillero (o Ctrl+clic) en cada uno y se trae su contrapartida (mismo número de cheque o importe); un solo Enter guarda cada par por separado.
                     Multi-match: Ctrl+clic para N:M; si las sumas coinciden, se guarda el grupo.

@@ -6,6 +6,7 @@ use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Comprobante_Proveedor_Anticipo_Desvio;
 use App\Models\Compras\Configuracion_AnticipoFacturaDestinatario;
 use App\Models\Compras\Ordencompra;
+use App\Models\Configuracion\Moneda;
 use App\Models\Configuracion\Parametro_Sistema;
 use App\Queries\Configuracion\CotizacionQueryInterface;
 use App\Services\Configuracion\ImpuestoService;
@@ -13,6 +14,7 @@ use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Support\Seguridad\UsuarioOperativoSupport;
 use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 
 /**
  * % de anticipo contractual en la OC y gate de facturas anticipadas.
@@ -180,6 +182,10 @@ final class ComprobanteProveedorAnticipoPctSupport
     /**
      * Lleva un importe de la factura a la moneda del total OC.
      * Sin esto, FC en $ vs OC en USD dispara falso “supera el total de la OC”.
+     *
+     * Estricto: si falta cotización corta con RuntimeException (no mezcla monedas).
+     *
+     * @throws RuntimeException
      */
     public static function importeEnMonedaOc(
         Ordencompra $ordencompra,
@@ -188,7 +194,7 @@ final class ComprobanteProveedorAnticipoPctSupport
         mixed $cotizacionOrigen = 1.0,
         mixed $fechaOrigen = null,
     ): float {
-        return ComprobanteProveedorMonedaMotor::convertirTolerante(
+        return ComprobanteProveedorMonedaMotor::convertir(
             abs($importe),
             $monedaOrigenId,
             $cotizacionOrigen,
@@ -198,6 +204,61 @@ final class ComprobanteProveedorAnticipoPctSupport
             $fechaOrigen,
             'importe de la factura',
             'total de la OC',
+        );
+    }
+
+    /** Abreviatura de moneda para mensajes (PCH, DCA, DOL, PES…). */
+    public static function etiquetaMoneda(int $monedaId): string
+    {
+        static $cache = [];
+        $monedaId = max(1, $monedaId);
+        if (! isset($cache[$monedaId])) {
+            $abr = '';
+            try {
+                if (Schema::hasTable('moneda')) {
+                    $abr = strtoupper(trim((string) (Moneda::query()->where('id', $monedaId)->value('abreviatura') ?? '')));
+                }
+            } catch (\Throwable) {
+                $abr = '';
+            }
+            $cache[$monedaId] = $abr !== '' ? $abr : ('ID'.$monedaId);
+        }
+
+        return $cache[$monedaId];
+    }
+
+    public static function formatearImporteMoneda(float $importe, int $monedaId): string
+    {
+        return self::etiquetaMoneda($monedaId).' '.number_format($importe, 2, ',', '.');
+    }
+
+    /**
+     * Hint cuando el anticipo va sin COM y la factura no está en la moneda de la OC.
+     * Cotización = ARS por 1 unidad de la moneda de la FC; conviene misma moneda que la OC.
+     */
+    public static function avisoCotizacionAnticipoSinCom(
+        Ordencompra $ordencompra,
+        int $monedaFacturaId,
+    ): ?string {
+        if (! ComprobanteProveedorFlujoOcComFacSupport::esOcAnticipada($ordencompra)) {
+            return null;
+        }
+
+        $monedaOcId = self::monedaReferenciaOc($ordencompra);
+        $monedaFacturaId = ComprobanteProveedorMonedaMotor::normalizarMonedaId($monedaFacturaId);
+        if ($monedaFacturaId === $monedaOcId) {
+            return null;
+        }
+
+        $abrFc = self::etiquetaMoneda($monedaFacturaId);
+        $abrOc = self::etiquetaMoneda($monedaOcId);
+
+        return sprintf(
+            'Anticipo sin recepción: la cotización es ARS por 1 %s (del comprobante; si falta, la del día). '
+            .'La OC está en %s: si el anticipo es una cuota en esa moneda, preferí cargar la factura en %s para evitar conversión.',
+            $abrFc,
+            $abrOc,
+            $abrOc
         );
     }
 
@@ -412,14 +473,7 @@ final class ComprobanteProveedorAnticipoPctSupport
         $pct = self::pctAnticipoOc($ordencompra);
         $totalOc = self::totalOc($ordencompra);
         $esperado = self::importeEsperado($ordencompra);
-        // Comparar en moneda OC: FC en $ vs esperado en USD no es desvío real.
-        $ingresado = self::importeEnMonedaOc(
-            $ordencompra,
-            $totalFactura,
-            $monedaFacturaId,
-            $cotizacionFactura,
-            $fechaFactura,
-        );
+        $monedaOcId = self::monedaReferenciaOc($ordencompra);
         $tol = self::toleranciaPct();
         $plan = self::planComprobantesAVenir($ordencompra);
         $maxAnticipos = self::maxFacturasAnticipo($ordencompra);
@@ -427,6 +481,40 @@ final class ComprobanteProveedorAnticipoPctSupport
         $otras = self::otrasAnticipadasSinCom((int) $ordencompra->id, $excluirComprobanteId);
         $errores = [];
         $avisos = [];
+
+        // Comparar en moneda OC: FC en $ vs esperado en USD no es desvío real.
+        try {
+            $ingresado = self::importeEnMonedaOc(
+                $ordencompra,
+                $totalFactura,
+                $monedaFacturaId,
+                $cotizacionFactura,
+                $fechaFactura,
+            );
+            $yaAnticipo = abs((float) ComprobanteProveedorImporteYaFacturadoLegajoSupport::sumarComparableAnticipadasSinCom(
+                (int) $ordencompra->id,
+                $excluirComprobanteId,
+                $monedaOcId,
+                self::cotizacionReferenciaOc($ordencompra),
+                $fechaFactura,
+                true,
+            )['importe']);
+        } catch (RuntimeException $e) {
+            $errores[] = $e->getMessage();
+
+            return array_merge($vacio, [
+                'aplica' => true,
+                'pct_anticipo' => $pct,
+                'total_oc' => $totalOc,
+                'importe_esperado' => $esperado,
+                'tolerancia' => $tol,
+                'max_anticipos' => $maxAnticipos,
+                'permite_varias' => $permiteVarias,
+                'plan_cantidad' => $plan['cantidad'],
+                'otras_anticipadas' => $otras,
+                'errores' => $errores,
+            ]);
+        }
 
         if ($pct <= 0) {
             $errores[] = 'La OC anticipada no tiene % de anticipo. Completelo en la orden de compra antes de cargar la factura.';
@@ -449,13 +537,6 @@ final class ComprobanteProveedorAnticipoPctSupport
 
         // Con plan multi-cuota el % se mira acumulado (cuotas parciales OK).
         // Sin plan / una sola: la factura debe coincidir con el % contractual.
-        $yaAnticipo = abs((float) ComprobanteProveedorImporteYaFacturadoLegajoSupport::sumarComparableAnticipadasSinCom(
-            (int) $ordencompra->id,
-            $excluirComprobanteId,
-            self::monedaReferenciaOc($ordencompra),
-            self::cotizacionReferenciaOc($ordencompra),
-            $fechaFactura,
-        )['importe']);
         $acumulado = round($yaAnticipo + $ingresado, 2);
 
         if ($permiteVarias) {
@@ -468,12 +549,12 @@ final class ComprobanteProveedorAnticipoPctSupport
             $requiereAprobacion = $pct > 0 && $okUnicidad && ! $okPct;
             if ($requiereAprobacion) {
                 $avisos[] = sprintf(
-                    'La suma de anticipos ($%s) supera el %s%% contractual ($%s del total OC $%s) en %s%% (tolerancia %s%%). '
+                    'La suma de anticipos (%s) supera el %s%% contractual (%s del total OC %s) en %s%% (tolerancia %s%%). '
                     .'Queda en borrador hasta liberación en Mis aprobaciones.',
-                    number_format($acumulado, 2, ',', '.'),
+                    self::formatearImporteMoneda($acumulado, $monedaOcId),
                     number_format($pct, 2, ',', '.'),
-                    number_format($esperado, 2, ',', '.'),
-                    number_format($totalOc, 2, ',', '.'),
+                    self::formatearImporteMoneda($esperado, $monedaOcId),
+                    self::formatearImporteMoneda($totalOc, $monedaOcId),
                     number_format($desvio, 2, ',', '.'),
                     number_format($tol, 2, ',', '.')
                 );
@@ -484,12 +565,12 @@ final class ComprobanteProveedorAnticipoPctSupport
             $requiereAprobacion = $pct > 0 && $okUnicidad && ! $okPct;
             if ($requiereAprobacion) {
                 $avisos[] = sprintf(
-                    'El anticipo cargado ($%s) difiere del esperado $%s (%s%% del total OC $%s) en %s%% (tolerancia %s%%). '
+                    'El anticipo cargado (%s) difiere del esperado %s (%s%% del total OC %s) en %s%% (tolerancia %s%%). '
                     .'Queda en borrador hasta liberación en Mis aprobaciones.',
-                    number_format($ingresado, 2, ',', '.'),
-                    number_format($esperado, 2, ',', '.'),
+                    self::formatearImporteMoneda($ingresado, $monedaOcId),
+                    self::formatearImporteMoneda($esperado, $monedaOcId),
                     number_format($pct, 2, ',', '.'),
-                    number_format($totalOc, 2, ',', '.'),
+                    self::formatearImporteMoneda($totalOc, $monedaOcId),
                     number_format($desvio, 2, ',', '.'),
                     number_format($tol, 2, ',', '.')
                 );
@@ -520,6 +601,7 @@ final class ComprobanteProveedorAnticipoPctSupport
     /**
      * Tope: suma de facturas del legajo (incl. la actual) no puede superar total OC + tolerancia.
      * Importes se normalizan a la moneda de la OC (FC en $ vs OC en USD).
+     * Sin cotización válida corta con error explícito (no mezcla monedas).
      *
      * @return array{ok: bool, error: ?string, ya_facturado: float, proyectado: float, tope: float}
      */
@@ -535,21 +617,44 @@ final class ComprobanteProveedorAnticipoPctSupport
         $tol = self::toleranciaPct();
         $monedaOcId = self::monedaReferenciaOc($ordencompra);
         $cotizacionOc = self::cotizacionReferenciaOc($ordencompra);
-        $ya = ComprobanteProveedorImporteYaFacturadoLegajoSupport::sumarComparableEnLegajo(
-            (int) $ordencompra->id,
-            $excluirComprobanteId,
-            $monedaOcId,
-            $cotizacionOc,
-            $fechaFactura,
-            true,
-        );
-        $actualEnOc = self::importeEnMonedaOc(
-            $ordencompra,
-            $importeFacturaActual,
-            $monedaFacturaId,
-            $cotizacionFactura,
-            $fechaFactura,
-        );
+        $vacio = [
+            'ok' => false,
+            'error' => null,
+            'ya_facturado' => 0.0,
+            'proyectado' => 0.0,
+            'tope' => round($totalOc * (1 + $tol / 100.0), 2),
+        ];
+
+        try {
+            $ya = ComprobanteProveedorImporteYaFacturadoLegajoSupport::sumarComparableEnLegajo(
+                (int) $ordencompra->id,
+                $excluirComprobanteId,
+                $monedaOcId,
+                $cotizacionOc,
+                $fechaFactura,
+                true,
+                true,
+            );
+            $actualEnOc = self::importeEnMonedaOc(
+                $ordencompra,
+                $importeFacturaActual,
+                $monedaFacturaId,
+                $cotizacionFactura,
+                $fechaFactura,
+            );
+        } catch (RuntimeException $e) {
+            $etiquetaFc = self::etiquetaMoneda($monedaFacturaId);
+            $etiquetaOc = self::etiquetaMoneda($monedaOcId);
+            $vacio['error'] = sprintf(
+                'No se puede validar el tope de la OC: falta cotización para convertir la factura (%s) a la moneda de la OC (%s). %s',
+                $etiquetaFc,
+                $etiquetaOc,
+                $e->getMessage()
+            );
+
+            return $vacio;
+        }
+
         $proyectado = round((float) $ya['importe'] + $actualEnOc, 2);
         $tope = round($totalOc * (1 + $tol / 100.0), 2);
         $ok = $totalOc <= 0.0001 || $proyectado <= $tope + 0.05;
@@ -557,9 +662,9 @@ final class ComprobanteProveedorAnticipoPctSupport
         return [
             'ok' => $ok,
             'error' => $ok ? null : sprintf(
-                'La suma de anticipos y facturas ($%s) supera el total de la OC ($%s, tolerancia %s%%).',
-                number_format($proyectado, 2, ',', '.'),
-                number_format($totalOc, 2, ',', '.'),
+                'La suma de anticipos y facturas (%s) supera el total de la OC (%s, tolerancia %s%%).',
+                self::formatearImporteMoneda($proyectado, $monedaOcId),
+                self::formatearImporteMoneda($totalOc, $monedaOcId),
                 number_format($tol, 2, ',', '.')
             ),
             'ya_facturado' => (float) $ya['importe'],

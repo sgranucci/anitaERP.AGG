@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Contable\Sicore;
 
 use App\Models\Configuracion\Empresa;
+use App\Support\Contable\Sicore\SicoreCompensacionSupport;
 use App\Support\Contable\Sicore\SicoreCriteriosSupport;
 use App\Support\Contable\Sicore\SicoreFormatoV8Support;
 use App\Support\Contable\Sicore\SicoreLiquidacionAutocontrolSupport;
@@ -46,6 +47,7 @@ final class SicoreLiquidacionService
         }
 
         $safIng = SicoreLiquidacionTipoSupport::parsearSafIngresos($tipo, $filtros);
+        $compensaciones = SicoreCompensacionSupport::parsear($tipo, $filtros);
 
         $filtrosCompras = array_merge($filtros, [
             'criterio' => SicoreCriteriosSupport::COMPRAS,
@@ -90,6 +92,7 @@ final class SicoreLiquidacionService
             $comprasHasta,
             $sueldosDesde,
             $sueldosHasta,
+            $compensaciones,
         );
 
         $autocontrol = SicoreLiquidacionAutocontrolSupport::evaluar(
@@ -136,6 +139,7 @@ final class SicoreLiquidacionService
             'cuadro' => $cuadro,
             'saldo_pagar' => $cuadro['saldo_pagar'] ?? [],
             'total_a_pagar' => (float) ($cuadro['total_a_pagar'] ?? 0),
+            'compensaciones' => $compensaciones,
             'autocontrol' => $autocontrol,
             'periodo' => $periodoLabel,
             'res_compras' => $resCompras,

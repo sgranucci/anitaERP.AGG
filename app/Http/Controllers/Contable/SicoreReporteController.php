@@ -344,6 +344,9 @@ class SicoreReporteController extends Controller
         $filtros['saf'] = (array) $request->input('saf', []);
         $filtros['ingreso_fecha'] = (array) $request->input('ingreso_fecha', []);
         $filtros['ingreso_importe'] = (array) $request->input('ingreso_importe', []);
+        $filtros['comp_origen'] = (array) $request->input('comp_origen', []);
+        $filtros['comp_destino'] = (array) $request->input('comp_destino', []);
+        $filtros['comp_importe'] = (array) $request->input('comp_importe', []);
 
         $rangos = \App\Support\Contable\Sicore\SicoreLiquidacionQuincenasSupport::resolverRangosLiquidacion($filtros);
         if ($rangos['compras_desde'] !== '') {

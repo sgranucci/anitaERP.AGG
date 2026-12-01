@@ -667,6 +667,12 @@ class ModuloAvisoController extends Controller
             ]);
         }
 
+        if ($modulo === 'caja' && $codigo === 'flash_validacion') {
+            return array_merge($comunes, [
+                '{fecha}', '{empresa}', '{validado_por}', '{id}',
+            ]);
+        }
+
         if ($modulo === 'seguridad' && str_starts_with($codigo, 'ingreso_proveedor_')) {
             return array_merge($comunes, [
                 '{id}', '{numero}', '{titulo}', '{proveedor}', '{motivo}',

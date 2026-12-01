@@ -47,6 +47,15 @@
         $textoConfirmActualizarContabilizado = 'El comprobante está contabilizado. Al guardar se regenerará la cuenta corriente (este tipo no lleva asiento). ¿Continuar?';
     }
     $syncAnita = (string) (isset($data) ? ($data->anita_sync_estado ?? '') : '');
+    $ocParaHint = $data->ordencompras ?? null;
+    $ocMonedaIdHint = $ocParaHint
+        ? \App\Support\Compras\ComprobanteProveedorAnticipoPctSupport::monedaReferenciaOc($ocParaHint)
+        : 0;
+    $ocMonedaAbrHint = $ocMonedaIdHint > 0
+        ? \App\Support\Compras\ComprobanteProveedorAnticipoPctSupport::etiquetaMoneda($ocMonedaIdHint)
+        : '';
+    $ocAnticipadaHint = ! empty($com_oc_anticipada)
+        || ($ocParaHint && \App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport::esOcAnticipada($ocParaHint));
 @endphp
 {{-- Preview asiento: cuenta en 2 renglones (código + nombre) para evitar scroll horizontal. --}}
 <style>
@@ -247,6 +256,9 @@
                 data-precarga-id="{{ (int) ($data->precarga_comprobante_proveedor_id ?? 0) }}"
                 data-precarga-total="{{ number_format((float) (optional($data->precarga_comprobante_proveedores)->total ?? 0), 2, '.', '') }}"
                 data-ordencompra-id="{{ (int) ($data->ordencompra_id ?? 0) }}"
+                data-oc-anticipada="{{ ! empty($ocAnticipadaHint) ? '1' : '0' }}"
+                data-oc-moneda-id="{{ (int) $ocMonedaIdHint }}"
+                data-oc-moneda-abr="{{ $ocMonedaAbrHint }}"
                 data-nc-cuenta-forzada-id="{{ (int) ((($nc_imputacion['modo'] ?? '') === 'cuenta') ? ($nc_imputacion['cuentacontable_id'] ?? 0) : 0) }}"
                 data-nc-cuenta-forzada-codigo="{{ $nc_imputacion['cuenta_codigo'] ?? '' }}"
                 data-nc-cuenta-forzada-nombre="{{ $nc_imputacion['cuenta_nombre'] ?? '' }}"

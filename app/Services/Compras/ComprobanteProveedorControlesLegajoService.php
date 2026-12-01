@@ -186,6 +186,14 @@ class ComprobanteProveedorControlesLegajoService
 
             if (($politica['es_anticipada'] ?? false)
                 && ($politica['permite_factura_anticipada'] ?? false)) {
+                $hintMoneda = ComprobanteProveedorAnticipoPctSupport::avisoCotizacionAnticipoSinCom(
+                    $ordencompra,
+                    $monedaId,
+                );
+                if ($hintMoneda !== null) {
+                    $resultado['avisos'][] = $hintMoneda;
+                }
+
                 $analisisAnticipo = ComprobanteProveedorAnticipoPctSupport::analizar(
                     $ordencompra,
                     $modoCarga,

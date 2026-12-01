@@ -43,6 +43,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $cotizacionDestino = 1.0,
         mixed $fechaDestino = null,
         bool $convertirADestino = false,
+        bool $conversionEstricta = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($ordencompraId <= 0) {
@@ -62,6 +63,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             $cotizacionDestino,
             $fechaDestino,
             $convertirADestino,
+            $conversionEstricta,
         );
     }
 
@@ -180,6 +182,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         int $monedaDestinoId = 1,
         mixed $cotizacionDestino = 1.0,
         mixed $fechaDestino = null,
+        bool $conversionEstricta = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($ordencompraId <= 0) {
@@ -210,6 +213,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             $cotizacionDestino,
             $fechaDestino,
             true,
+            $conversionEstricta,
         );
     }
 
@@ -442,6 +446,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $cotizacionDestino = 1.0,
         mixed $fechaDestino = null,
         bool $convertirADestino = false,
+        bool $conversionEstricta = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($rows->isEmpty()) {
@@ -457,6 +462,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
                 $cotizacionDestino,
                 $fechaDestino,
                 $convertirADestino,
+                $conversionEstricta,
             );
             $signo = (string) ($cp->tipotransaccion_compras->signo ?? 'S');
             $esNc = ComprobanteProveedorImputacionApSupport::esNotaCredito($signo);
@@ -487,6 +493,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $cotizacionDestino,
         mixed $fechaDestino,
         bool $convertirADestino,
+        bool $conversionEstricta = false,
     ): float {
         $signo = (string) ($cp->tipotransaccion_compras->signo ?? 'S');
         $esNc = ComprobanteProveedorImputacionApSupport::esNotaCredito($signo);
@@ -521,7 +528,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             return $monto;
         }
 
-        return ComprobanteProveedorMonedaMotor::convertirTolerante(
+        $args = [
             $monto,
             (int) ($cp->moneda_id ?: 1),
             (float) ($cp->cotizacion ?: 0),
@@ -529,9 +536,14 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             $monedaDestinoId,
             $cotizacionDestino,
             $fechaDestino,
-            'factura ya imputada a la COM',
-            'la factura del proveedor',
-        );
+            'factura ya imputada al legajo',
+            'moneda de la OC',
+        ];
+
+        // Tope OC / % anticipo: sin cotización no se puede mezclar monedas.
+        return $conversionEstricta
+            ? ComprobanteProveedorMonedaMotor::convertir(...$args)
+            : ComprobanteProveedorMonedaMotor::convertirTolerante(...$args);
     }
 
     /** @param  list<int|string>  $recepcionIds */

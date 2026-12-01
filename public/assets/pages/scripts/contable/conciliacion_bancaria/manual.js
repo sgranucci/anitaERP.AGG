@@ -118,6 +118,92 @@
         return texto(mov.code_description_ib + ' ' + mov.code_description_bank + ' ' + mov.voucher_number);
     }
 
+    /** Conceptos típicos de gastos bancarios del extracto (no transferencias ni remuneraciones). */
+    function esConceptoGastoBancario(mov) {
+        var b = String((mov.code_description_ib || '') + ' ' + (mov.code_description_bank || '')).toUpperCase();
+        if (/DBPAGREMU|PAGO REMUN|TRFDATANET|TRF\.DATA|DBAUPGSER|FACSERDAT|DBTARCRED/.test(b)) return false;
+        if (esConceptoAcuerdo(mov)) return false;
+        return /IVA 21%|IVA PERCEP|IVA BASICO|COM\.TEF|COM\.P\.PROV|COM\.CH\/COB|CO\.CH\.P\.CA|C\.MANT\.CTA|COMMANCTA|IMPUESTO AL DEBITO|IMPUESTO AL CREDITO|IMPDBCRTG|RRSIRCREB|IIBBSIRCRE|RET\.IN\.BRU|IIBB BS AS|PERIBCABA|DEB\.INTERN|DNTCOMITR|RGO\.CONTIG/.test(b);
+    }
+
+    /** Intereses / sellos / IVA 10,5% del acuerdo por giro. */
+    function esConceptoAcuerdo(mov) {
+        var b = String((mov.code_description_ib || '') + ' ' + (mov.code_description_bank || '')).toUpperCase();
+        return /INT\.S\/ACUE|INT\.S\/DESC|SELL\.PROV|IVA\.10\.5|IVA 10\.5|10,5%/.test(b);
+    }
+
+    function modoLoteContable(mov) {
+        var d = texto(mov.descripcion || '');
+        if (/acuerdo|giro en descubierto|descubierto/.test(d)) return 'acuerdos';
+        if (/gastos?\s+bancari|comisiones?\s+y\s+gtos|biyemas.*gastos|gastos.*macro|gastos.*gerli|gastos.*itau/.test(d)) return 'gastos';
+        if (String(mov.tipo_comp || '').toUpperCase() === 'EGR' && /gasto|comision|comisión|iva|iibb|impuesto/.test(d)) return 'gastos';
+        return '';
+    }
+
+    function mesDeFecha(f) {
+        var s = String(f || '');
+        if (/^\d{4}-\d{2}/.test(s)) return s.substring(0, 7);
+        if (/^\d{8}$/.test(s)) return s.substring(0, 4) + '-' + s.substring(4, 6);
+        return '';
+    }
+
+    /**
+     * Arma el lote de extracto (gastos o acuerdos) cuya suma iguala el EGR seleccionado.
+     * @return {object[]|null}
+     */
+    function buscarLotePorSuma(base, ladoBase) {
+        if (ladoBase !== 'c') return null;
+        var modo = modoLoteContable(base);
+        if (!modo) return null;
+        var mesBase = mesDeFecha(fechaMov(base, 'c')) || mesDeFecha(String(base.fecha || ''));
+        var usados = mapHashesB;
+        var lote = [];
+        (estado.banco || []).forEach(function (m) {
+            if (usados[m.hash]) return;
+            var f = fechaMov(m, 'b');
+            if (mesBase && mesDeFecha(f) !== mesBase) return;
+            if (modo === 'gastos' && !esConceptoGastoBancario(m)) return;
+            if (modo === 'acuerdos' && !esConceptoAcuerdo(m)) return;
+            lote.push(m);
+        });
+        if (!lote.length) return null;
+        var suma = lote.reduce(function (acc, m) { return acc + (Number(m.importe) || 0); }, 0);
+        if (Math.abs(suma - (Number(base.importe) || 0)) > tolerancia) return null;
+        return lote;
+    }
+
+    /** Tilda 1 contable + N banco (multi) sin conciliar; Enter confirma. */
+    function aplicarLoteSugerido(base, lote) {
+        limpiarSugeridos();
+        selC = {};
+        selB = {};
+        parejas = [];
+        selC[base.hash] = true;
+        base._sugerido = true;
+        lote.forEach(function (m) {
+            selB[m.hash] = true;
+            m._sugerido = true;
+        });
+        focoLado = 'b';
+        focoHash = lote[0] ? lote[0].hash : null;
+        pintar();
+        document.getElementById('estado-cruce').textContent =
+            'Lote listo: 1 contable / ' + lote.length + ' banco (' + dinero(sumaSel('b')) + '). Enter o Conciliar confirma · Esc limpia.';
+    }
+
+    function seleccionarVisibles(lado) {
+        var lista = listaVisible(lado);
+        if (!lista.length) return;
+        var mapa = lado === 'c' ? selC : selB;
+        lista.forEach(function (m) { mapa[m.hash] = true; });
+        focoLado = lado;
+        focoHash = lista[0].hash;
+        limpiarSugeridos();
+        pintar();
+        document.getElementById('estado-cruce').textContent =
+            'Seleccionados ' + lista.length + ' visibles del ' + (lado === 'c' ? 'ERP' : 'banco') + '. Enter concilia si la diferencia da 0.';
+    }
+
     function pasaTipo(mov, lado) {
         if (!tipoChip) return true;
         var b = blobTipo(mov, lado);
@@ -492,12 +578,18 @@
             return false;
         }
         var hallado = buscarMejorPar(base, ladoBase);
-        if (!hallado) {
-            if (!silencio) alert('No hay un importe cercano entre los pendientes.');
-            return false;
+        if (hallado) {
+            aplicarParSugerido(base, ladoBase, hallado.mejor);
+            return true;
         }
-        aplicarParSugerido(base, ladoBase, hallado.mejor);
-        return true;
+        // EGR de gastos/acuerdos: un asiento vs muchos débitos del extracto que suman igual.
+        var lote = buscarLotePorSuma(base, ladoBase);
+        if (lote) {
+            aplicarLoteSugerido(base, lote);
+            return true;
+        }
+        if (!silencio) alert('No hay un importe cercano entre los pendientes.');
+        return false;
     }
 
     function filaHtml(mov, lado, imp) {
@@ -1629,6 +1721,11 @@
         if ((ev.key === 's' || ev.key === 'S') && !esCampoFiltro(ev.target) && !ev.ctrlKey && !ev.metaKey) {
             ev.preventDefault();
             sugerir();
+            return;
+        }
+        if ((ev.key === 'a' || ev.key === 'A') && (ev.ctrlKey || ev.metaKey) && !esCampoFiltro(ev.target)) {
+            ev.preventDefault();
+            seleccionarVisibles(focoLado || 'b');
             return;
         }
         if ((ev.key === 'c' || ev.key === 'C') && !esCampoFiltro(ev.target) && !ev.ctrlKey && !ev.metaKey) {

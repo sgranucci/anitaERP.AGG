@@ -15,6 +15,7 @@ use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Caja\Flash\FlashCajaAnitaExportService;
 use App\Services\Caja\Flash\FlashCajaAybRecalculoService;
 use App\Services\Caja\Flash\FlashCajaCalculoService;
+use App\Services\Caja\Flash\FlashCajaValidacionAvisoService;
 use App\Support\Caja\Flash\FlashCajaAybCierreWaitrySupport;
 use App\Support\Caja\Flash\FlashCajaHistoricoFiltros;
 use App\Support\Caja\Flash\FlashCajaListadoFiltros;
@@ -41,6 +42,7 @@ class FlashCajaController extends Controller
         private readonly FlashCajaCalculoService $calculoService,
         private readonly FlashCajaAnitaExportService $exportAnitaService,
         private readonly FlashCajaAybRecalculoService $aybRecalculoService,
+        private readonly FlashCajaValidacionAvisoService $validacionAvisoService,
     ) {}
 
     public function index(Request $request)
@@ -174,6 +176,7 @@ class FlashCajaController extends Controller
         $this->assertAccesoEmpresa((int) $data->empresa_id);
 
         FlashCajaValidacionSupport::marcarValidado($data, (int) (session('usuario_id') ?? auth()->id() ?? 0));
+        $this->validacionAvisoService->despachar((int) $data->id);
 
         return $this->redirigirTrasValidacion($request, 'Flash validado. El tilde verde aparece en Contable.');
     }

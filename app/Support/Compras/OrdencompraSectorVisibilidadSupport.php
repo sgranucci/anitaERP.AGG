@@ -12,8 +12,11 @@ use Illuminate\Support\Facades\DB;
  * Alcance por sector de legajo de compras (listado de OC y bandeja).
  *
  * - Administrador o listar-todos-sector-legajo-compra: ve todos los sectores.
- * - Con sector_legajocompra_id en el usuario: solo ese sector.
- * - Sin sector: no ve nada.
+ * - Con sector_legajocompra_id en el usuario: ese sector.
+ * - Con listar-ordencompra-centrocosto: OC cuyo centrocosto_id (origen) está
+ *   en el alcance del usuario/rol (mismo criterio que requisiciones).
+ * - Sector + permiso CC: unión (sector o CC).
+ * - Sin sector ni permiso CC: no ve nada.
  *
  * En la bandeja, usuarios de CUENTAS A PAGAR / PAGOS quedan fijos en esa vista
  * (no pueden cambiar de pestaña a otros sectores).
@@ -21,6 +24,8 @@ use Illuminate\Support\Facades\DB;
 final class OrdencompraSectorVisibilidadSupport
 {
     public const PERMISO_VER_TODOS = 'listar-todos-sector-legajo-compra';
+
+    public const PERMISO_VER_CENTROCOSTO = 'listar-ordencompra-centrocosto';
 
     /**
      * El permiso vive en un solo menu_id (tabla permiso), pero se ofrece en ambos
@@ -36,6 +41,30 @@ final class OrdencompraSectorVisibilidadSupport
     public static function puedeVerTodos(): bool
     {
         return can(self::PERMISO_VER_TODOS, false);
+    }
+
+    public static function puedeVerPorCentroCosto(): bool
+    {
+        return can(self::PERMISO_VER_CENTROCOSTO, false);
+    }
+
+    /**
+     * true si el permiso CC está activo y hay al menos un CC en el alcance.
+     */
+    public static function tieneAlcancePorCentroCosto(): bool
+    {
+        return self::puedeVerPorCentroCosto() && self::centrocostosAlcance() !== [];
+    }
+
+    /**
+     * Centros de costo de origen que ve el permiso CC
+     * (mismo criterio que RequisicionVisibilidadSupport).
+     *
+     * @return list<int>
+     */
+    public static function centrocostosAlcance(): array
+    {
+        return RequisicionVisibilidadSupport::centrocostosAlcance();
     }
 
     /** Nombre del sector del usuario (mayúsculas), o null. */
@@ -99,7 +128,9 @@ final class OrdencompraSectorVisibilidadSupport
             ->whereIn('url', self::URLS_MENU_PERMISO_VER_TODOS)
             ->exists();
 
-        return $hayUrl ? [self::PERMISO_VER_TODOS] : [];
+        return $hayUrl
+            ? [self::PERMISO_VER_TODOS, self::PERMISO_VER_CENTROCOSTO]
+            : [];
     }
 
     public static function sectorUsuarioId(): ?int
@@ -117,8 +148,8 @@ final class OrdencompraSectorVisibilidadSupport
 
     /**
      * null = sin recorte (ve todos).
-     * 0 = no ve nada.
-     * >0 = solo ese sector.
+     * 0 = sin sector propio (puede seguir viendo por CC si tiene el permiso).
+     * >0 = ese sector (unión con CC si tiene el permiso).
      */
     public static function idSectorParaFiltro(?int $sectorUsuarioId = null, ?bool $veTodos = null): ?int
     {
@@ -139,8 +170,19 @@ final class OrdencompraSectorVisibilidadSupport
             return null;
         }
 
-        if (self::sectorUsuarioId()) {
+        $tieneSector = self::sectorUsuarioId() !== null;
+        $tieneCc = self::tieneAlcancePorCentroCosto();
+
+        if ($tieneSector && $tieneCc) {
+            return 'Filtrado por su sector de legajo de compras o por su centro de costo de origen.';
+        }
+
+        if ($tieneSector) {
             return 'Filtrado por su sector de legajo de compras asignado.';
+        }
+
+        if ($tieneCc) {
+            return 'Filtrado por su centro de costo de origen.';
         }
 
         return 'No tiene sector de legajo de compras asignado. No se muestran registros.';
@@ -148,7 +190,9 @@ final class OrdencompraSectorVisibilidadSupport
 
     public static function sinSectorAsignado(): bool
     {
-        return ! self::puedeVerTodos() && self::sectorUsuarioId() === null;
+        return ! self::puedeVerTodos()
+            && self::sectorUsuarioId() === null
+            && ! self::tieneAlcancePorCentroCosto();
     }
 
     /**
@@ -170,12 +214,43 @@ final class OrdencompraSectorVisibilidadSupport
         if ($sectorFiltroId === null) {
             return;
         }
+
+        $centrocostos = self::tieneAlcancePorCentroCosto()
+            ? self::centrocostosAlcance()
+            : [];
+        $columnaCc = self::columnaCentroCostoDesdeSector($columna);
+
+        if ($sectorFiltroId > 0 && $centrocostos !== []) {
+            $query->where(function ($q) use ($columna, $sectorFiltroId, $columnaCc, $centrocostos) {
+                $q->where($columna, $sectorFiltroId)
+                    ->orWhereIn($columnaCc, $centrocostos);
+            });
+
+            return;
+        }
+
         if ($sectorFiltroId > 0) {
             $query->where($columna, $sectorFiltroId);
 
             return;
         }
 
+        if ($centrocostos !== []) {
+            $query->whereIn($columnaCc, $centrocostos);
+
+            return;
+        }
+
         $query->whereRaw('1 = 0');
+    }
+
+    private static function columnaCentroCostoDesdeSector(string $columnaSector): string
+    {
+        $pos = strrpos($columnaSector, '.');
+        if ($pos === false) {
+            return 'centrocosto_id';
+        }
+
+        return substr($columnaSector, 0, $pos + 1).'centrocosto_id';
     }
 }

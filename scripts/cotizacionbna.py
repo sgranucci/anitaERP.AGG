@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cotización oficial BNA (dólar o euro) para cotizacion:leeapi.
+"""Cotización oficial BNA (dólar, euro o peso chileno) para cotizacion:leeapi.
 
 Salida con --json:
   {"venta": float, "compra": float, "fuente": str, "fecha": "YYYY-MM-DD"}
@@ -21,13 +21,32 @@ from datetime import date, datetime
 
 DOLARAPI_OFICIAL = "https://dolarapi.com/v1/dolares/oficial"
 DOLARAPI_EUR = "https://dolarapi.com/v1/cotizaciones/eur"
+DOLARAPI_CLP = "https://dolarapi.com/v1/cotizaciones/clp"
 ARGENTINADATOS_USD = (
     "https://api.argentinadatos.com/v1/cotizaciones/dolares/oficial/{anio}/{mes:02d}/{dia:02d}"
 )
 ARGENTINADATOS_EUR = (
     "https://api.argentinadatos.com/v1/cotizaciones/eur/{anio}/{mes:02d}/{dia:02d}"
 )
+ARGENTINADATOS_CLP = (
+    "https://api.argentinadatos.com/v1/cotizaciones/clp/{anio}/{mes:02d}/{dia:02d}"
+)
 UA = "anitaERP-cotizacionbna/1.0"
+
+FUENTES = {
+    "usd": {
+        "argentinadatos": (ARGENTINADATOS_USD, "argentinadatos-oficial"),
+        "dolarapi": (DOLARAPI_OFICIAL, "dolarapi-oficial"),
+    },
+    "eur": {
+        "argentinadatos": (ARGENTINADATOS_EUR, "argentinadatos-eur-oficial"),
+        "dolarapi": (DOLARAPI_EUR, "dolarapi-eur-oficial"),
+    },
+    "clp": {
+        "argentinadatos": (ARGENTINADATOS_CLP, "argentinadatos-clp-oficial"),
+        "dolarapi": (DOLARAPI_CLP, "dolarapi-clp-oficial"),
+    },
+}
 
 
 def instalar_proxy() -> None:
@@ -94,8 +113,7 @@ def payload_cotizacion(data: dict, fecha: date, fuente: str):
 
 
 def desde_argentinadatos(fecha: date, moneda: str):
-    plantilla = ARGENTINADATOS_EUR if moneda == "eur" else ARGENTINADATOS_USD
-    fuente = "argentinadatos-eur-oficial" if moneda == "eur" else "argentinadatos-oficial"
+    plantilla, fuente = FUENTES[moneda]["argentinadatos"]
     url = plantilla.format(anio=fecha.year, mes=fecha.month, dia=fecha.day)
     data = http_json(url)
     if not isinstance(data, dict):
@@ -108,12 +126,7 @@ def desde_dolarapi(fecha: date, moneda: str):
     hoy = date.today()
     if abs((fecha - hoy).days) > 1:
         return None
-    if moneda == "eur":
-        url = DOLARAPI_EUR
-        fuente = "dolarapi-eur-oficial"
-    else:
-        url = DOLARAPI_OFICIAL
-        fuente = "dolarapi-oficial"
+    url, fuente = FUENTES[moneda]["dolarapi"]
     data = http_json(url)
     if not isinstance(data, dict):
         return None
@@ -132,10 +145,15 @@ def obtener(fecha: date, moneda: str = "usd"):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Cotización oficial BNA (dólar o euro)")
+    parser = argparse.ArgumentParser(description="Cotización oficial BNA (dólar, euro o peso chileno)")
     parser.add_argument("--json", action="store_true", help="Salida JSON para cotizacion:leeapi")
     parser.add_argument("--fecha", required=True, help="YYYY-MM-DD")
-    parser.add_argument("--moneda", default="usd", choices=("usd", "eur"), help="usd (default) o eur")
+    parser.add_argument(
+        "--moneda",
+        default="usd",
+        choices=("usd", "eur", "clp"),
+        help="usd (default), eur o clp",
+    )
     args = parser.parse_args()
     instalar_proxy()
 

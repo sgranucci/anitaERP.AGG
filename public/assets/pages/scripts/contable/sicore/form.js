@@ -1,6 +1,9 @@
 (function ($) {
     'use strict';
 
+    // Campos que se habilitan/deshabilitan según tipo (SAF, ingresos y compensaciones: solo DJ).
+    var SEL_SAF_COMP = '.js-sicore-saf, .js-sicore-ing-fecha, .js-sicore-ing-imp, .js-sicore-comp';
+
     function parseIsoDate(value) {
         if (!value || typeof value !== 'string') {
             return null;
@@ -174,12 +177,64 @@
 
         function setSafHabilitado(esDj) {
             $('#form-sicore-liquidacion')
-                .find('.js-sicore-saf, .js-sicore-ing-fecha, .js-sicore-ing-imp')
+                .find(SEL_SAF_COMP)
                 .prop('disabled', !esDj);
             $('.js-sicore-saf-badge')
                 .toggleClass('badge-secondary', !esDj)
                 .toggleClass('badge-warning', esDj)
                 .text(esDj ? 'DJ — editable' : 'solo DJ');
+            $('.js-sicore-comp-badge')
+                .toggleClass('badge-secondary', !esDj)
+                .toggleClass('badge-warning', esDj)
+                .text(esDj ? 'DJ — editable' : 'solo DJ');
+            $('.js-sicore-comp-agregar').prop('disabled', !esDj);
+        }
+
+        function esDjActual() {
+            return ($('input[name="tipo_liquidacion"]:checked').val() || '1q') === 'dj';
+        }
+
+        // Filas de compensación: origen → destino por importe. Una fila nueva copia el estado del tipo actual.
+        $(document).on('click', '.js-sicore-comp-agregar', function (e) {
+            e.preventDefault();
+            var tpl = document.getElementById('sicore-comp-row-tpl');
+            if (!tpl) {
+                return;
+            }
+            var $tr = $(tpl.content.querySelector('tr').cloneNode(true));
+            $tr.find('.js-sicore-comp').prop('disabled', !esDjActual());
+            $('#sicore-comp-body').append($tr);
+        });
+
+        $(document).on('click', '.js-sicore-comp-quitar', function (e) {
+            e.preventDefault();
+            $(this).closest('tr').remove();
+        });
+
+        // Validación rápida en cliente; el servidor vuelve a validar (topes de saldo).
+        function validarCompensacionesJs() {
+            if (!esDjActual()) {
+                return '';
+            }
+            var error = '';
+            $('#sicore-comp-body tr').each(function () {
+                var origen = $(this).find('select[name="comp_origen[]"]').val() || '';
+                var destino = $(this).find('select[name="comp_destino[]"]').val() || '';
+                var imp = parseFloat(String($(this).find('input[name="comp_importe[]"]').val() || '0').replace(',', '.')) || 0;
+                if (!origen || !destino) {
+                    error = 'En cada compensación, elegí código origen y código destino.';
+                    return false;
+                }
+                if (origen === destino) {
+                    error = 'El código origen y el destino de una compensación no pueden ser el mismo.';
+                    return false;
+                }
+                if (imp <= 0.0005) {
+                    error = 'El importe de cada compensación debe ser mayor a cero.';
+                    return false;
+                }
+            });
+            return error;
         }
 
         function onTipoLiquidacionChange() {
@@ -202,6 +257,11 @@
         $('#form-sicore-liquidacion').on('submit', function () {
             var form = this;
             var tipo = $('input[name="tipo_liquidacion"]:checked').val() || '1q';
+            var errorComp = validarCompensacionesJs();
+            if (errorComp) {
+                window.alert(errorComp);
+                return false;
+            }
             if (tipo === 'dj') {
                 var faltaFecha = false;
                 $(form).find('.js-sicore-ing-imp').each(function () {
@@ -224,7 +284,7 @@
                 return true;
             }
             // Campos disabled no viajan: habilitar SAF en 1Q con 0 para no romper parseo.
-            $(form).find('.js-sicore-saf, .js-sicore-ing-fecha, .js-sicore-ing-imp').prop('disabled', false);
+            $(form).find(SEL_SAF_COMP).prop('disabled', false);
 
             $('#modal-sicore-liquidacion').modal('hide');
             mostrarOverlay();
@@ -346,6 +406,11 @@
         function validarFormLiquidacionParaSp() {
             var $form = $('#form-sicore-liquidacion')[0];
             var tipo = $('input[name="tipo_liquidacion"]:checked').val() || '1q';
+            var errorComp = validarCompensacionesJs();
+            if (errorComp) {
+                window.alert(errorComp);
+                return false;
+            }
             if (tipo === 'dj') {
                 var faltaFecha = false;
                 $('#form-sicore-liquidacion').find('.js-sicore-ing-imp').each(function () {
@@ -398,7 +463,7 @@
 
             // Habilitar SAF disabled para que serialice (1Q con 0).
             $('#form-sicore-liquidacion')
-                .find('.js-sicore-saf, .js-sicore-ing-fecha, .js-sicore-ing-imp')
+                .find(SEL_SAF_COMP)
                 .prop('disabled', false);
 
             var params = paramsDesdeFormLiquidacion();

@@ -20,7 +20,7 @@ class LeeCotizacionApi extends Command
                             {--desde= : Con --backfill-vacias o --importar-rango, desde YYYY-MM-DD}
                             {--hasta= : Con --backfill-vacias o --importar-rango, hasta YYYY-MM-DD}';
 
-    protected $description = 'Lee cotización dólar y euro oficial BNA (ArgentinaDatos + fallback DolarApi) y la graba en cotizacion / cotizacion_moneda. En Interforming no escribe Anita; en el resto hace alta o actualización en shared, sin borrar el día.';
+    protected $description = 'Lee cotización dólar, euro y peso chileno (PCH) oficial BNA (ArgentinaDatos + fallback DolarApi) y la graba en cotizacion / cotizacion_moneda. En Interforming no escribe Anita; en el resto hace alta o actualización en shared, sin borrar el día.';
 
     public function __construct(
         private CotizacionRepositoryInterface $cotizacionRepository,
@@ -74,6 +74,11 @@ class LeeCotizacionApi extends Command
             $this->warn('No se pudo leer la serie del euro. El rango sigue solo con el dólar.');
             $serieEuro = [];
         }
+        $seriePch = $this->leerSerieOficialArgentinaDatos($desde, $hasta, 'clp', 'argentinadatos-clp-oficial');
+        if ($seriePch === null) {
+            $this->warn('No se pudo leer la serie del peso chileno. El rango sigue sin PCH.');
+            $seriePch = [];
+        }
 
         $diasRango = (int) $desde->diffInDays($hasta) + 1;
         $conDato = 0;
@@ -83,10 +88,13 @@ class LeeCotizacionApi extends Command
         $aActualizar = 0;
         $conEuro = 0;
         $sinEuro = 0;
+        $conPch = 0;
+        $sinPch = 0;
         $ok = 0;
         $fail = 0;
         $monedaId = $this->monedaIdDolar();
         $monedaEuroId = $this->monedaIdEuro();
+        $monedaPchId = $this->monedaIdPch();
         $cursor = $desde->copy();
 
         while ($cursor->lte($hasta)) {
@@ -107,8 +115,18 @@ class LeeCotizacionApi extends Command
                 $sinEuro++;
                 $payloadEuro = null;
             }
+            $payloadPch = $seriePch[$fechaSql] ?? null;
+            if (is_array($payloadPch) && (float) ($payloadPch['venta'] ?? 0) > 0) {
+                $conPch++;
+            } else {
+                $sinPch++;
+                $payloadPch = null;
+            }
             $estadoPre = $this->estadoFilaCotizacion($fechaSql, $monedaId);
             if ($estadoPre === 'ok' && $monedaEuroId > 0 && $this->estadoFilaCotizacion($fechaSql, $monedaEuroId) !== 'ok') {
+                $estadoPre = 'actualizar';
+            }
+            if ($estadoPre === 'ok' && $monedaPchId > 0 && $this->estadoFilaCotizacion($fechaSql, $monedaPchId) !== 'ok') {
                 $estadoPre = 'actualizar';
             }
             if ($estadoPre === 'ok') {
@@ -120,7 +138,7 @@ class LeeCotizacionApi extends Command
             }
 
             if (! $soloInforme) {
-                $resultado = $this->persistirCotizacion($cursor, $payload, $payloadEuro);
+                $resultado = $this->persistirCotizacion($cursor, $payload, $payloadEuro, $payloadPch);
                 if ($resultado) {
                     $ok++;
                 } else {
@@ -135,7 +153,9 @@ class LeeCotizacionApi extends Command
             ['Días del rango', (string) $diasRango],
             ['Con cotización BNA', (string) $conDato],
             ['Con cotización euro', (string) $conEuro],
+            ['Con cotización PCH', (string) $conPch],
             ['Dólar sin euro', (string) $sinEuro],
+            ['Dólar sin PCH', (string) $sinPch],
             ['Sin dato (finde/feriado)', (string) $sinDato],
             ['Ya cargadas (>0)', (string) $yaOk],
             ['A crear', (string) $aCrear],
@@ -241,13 +261,14 @@ class LeeCotizacionApi extends Command
             ?? $hasta->copy()->subDays(14);
 
         $fechas = $this->fechasConMonedaVacia($desde->toDateString(), $hasta->toDateString(), $this->monedaIdDolar());
-        $monedaEuroId = $this->monedaIdEuro();
-        if ($monedaEuroId > 0 && $monedaEuroId !== $this->monedaIdDolar()) {
-            $fechas = array_values(array_unique(array_merge(
-                $fechas,
-                $this->fechasConMonedaVacia($desde->toDateString(), $hasta->toDateString(), $monedaEuroId)
-            )));
-            sort($fechas);
+        foreach ([$this->monedaIdEuro(), $this->monedaIdPch()] as $monedaExtraId) {
+            if ($monedaExtraId > 0 && $monedaExtraId !== $this->monedaIdDolar()) {
+                $fechas = array_values(array_unique(array_merge(
+                    $fechas,
+                    $this->fechasConMonedaVacia($desde->toDateString(), $hasta->toDateString(), $monedaExtraId)
+                )));
+                sort($fechas);
+            }
         }
 
         if ($fechas === []) {
@@ -301,22 +322,34 @@ class LeeCotizacionApi extends Command
             $payloadEuro = null;
         }
 
-        return $this->persistirCotizacion($fecha, $payload, $payloadEuro) ? true : false;
+        $payloadPch = $this->leerCotizacionBna($fecha, 'clp', false);
+        if (! is_array($payloadPch) || ($payloadPch['sin_dato'] ?? false) === true || (float) ($payloadPch['venta'] ?? 0) <= 0) {
+            $this->warn('Sin cotización PCH/CLP para '.$fecha->toDateString().'.');
+            $payloadPch = null;
+        }
+
+        return $this->persistirCotizacion($fecha, $payload, $payloadEuro, $payloadPch) ? true : false;
     }
 
     /**
      * @param  array{venta: float|int|string, compra?: float|int|string, fuente?: string}  $payload
      * @param  array{venta: float|int|string, compra?: float|int|string, fuente?: string}|null  $payloadEuro
+     * @param  array{venta: float|int|string, compra?: float|int|string, fuente?: string}|null  $payloadPch
      */
-    private function persistirCotizacion(Carbon $fecha, array $payload, ?array $payloadEuro = null): bool
-    {
+    private function persistirCotizacion(
+        Carbon $fecha,
+        array $payload,
+        ?array $payloadEuro = null,
+        ?array $payloadPch = null,
+    ): bool {
         $venta = (float) $payload['venta'];
         $compra = (float) ($payload['compra'] ?? 0);
         $fuente = (string) ($payload['fuente'] ?? '');
         $monedaId = $this->monedaIdDolar();
         $usuario = (int) config('cotizacion.usuarioIdCommand');
         $fechaSql = $fecha->toDateString();
-        $euro = $this->normalizarEuro($payloadEuro);
+        $euro = $this->normalizarMonedaExtra($payloadEuro, $this->monedaIdEuro());
+        $pch = $this->normalizarMonedaExtra($payloadPch, $this->monedaIdPch());
 
         if ($venta <= 0) {
             return false;
@@ -343,6 +376,9 @@ class LeeCotizacionApi extends Command
             if ($euro !== null) {
                 $this->guardarMoneda($cotizacionId, $euro['moneda_id'], $euro['venta'], $euro['compra']);
             }
+            if ($pch !== null) {
+                $this->guardarMoneda($cotizacionId, $pch['moneda_id'], $pch['venta'], $pch['compra']);
+            }
 
             $porCodigo = [
                 $monedaId => ['venta' => $venta, 'compra' => $compra],
@@ -351,6 +387,12 @@ class LeeCotizacionApi extends Command
                 $porCodigo[$euro['moneda_id']] = [
                     'venta' => $euro['venta'],
                     'compra' => $euro['compra'],
+                ];
+            }
+            if ($pch !== null) {
+                $porCodigo[$pch['moneda_id']] = [
+                    'venta' => $pch['venta'],
+                    'compra' => $pch['compra'],
                 ];
             }
             $this->cotizacionRepository->grabarDiaApiEnAnita($fechaSql, $porCodigo);
@@ -364,9 +406,12 @@ class LeeCotizacionApi extends Command
                 'euro_venta' => $euro['venta'] ?? null,
                 'euro_compra' => $euro['compra'] ?? null,
                 'euro_fuente' => $euro['fuente'] ?? null,
+                'pch_venta' => $pch['venta'] ?? null,
+                'pch_compra' => $pch['compra'] ?? null,
+                'pch_fuente' => $pch['fuente'] ?? null,
             ];
             Log::info($alta ? 'grabo cotizacion diaria' : 'actualizo cotizacion diaria', $contexto);
-            $this->info($this->lineaResultado($alta ? 'Alta' : 'Update', $fechaSql, $venta, $compra, $fuente, $euro));
+            $this->info($this->lineaResultado($alta ? 'Alta' : 'Update', $fechaSql, $venta, $compra, $fuente, $euro, $pch));
 
             DB::commit();
 
@@ -381,25 +426,24 @@ class LeeCotizacionApi extends Command
     }
 
     /**
-     * @param  array{venta: float|int|string, compra?: float|int|string, fuente?: string}|null  $payloadEuro
+     * @param  array{venta: float|int|string, compra?: float|int|string, fuente?: string}|null  $payload
      * @return array{moneda_id: int, venta: float, compra: float, fuente: string}|null
      */
-    private function normalizarEuro(?array $payloadEuro): ?array
+    private function normalizarMonedaExtra(?array $payload, int $monedaId): ?array
     {
-        $monedaEuroId = $this->monedaIdEuro();
-        if ($monedaEuroId <= 0 || $monedaEuroId === $this->monedaIdDolar() || ! is_array($payloadEuro)) {
+        if ($monedaId <= 0 || $monedaId === $this->monedaIdDolar() || ! is_array($payload)) {
             return null;
         }
-        $venta = (float) ($payloadEuro['venta'] ?? 0);
+        $venta = (float) ($payload['venta'] ?? 0);
         if ($venta <= 0) {
             return null;
         }
 
         return [
-            'moneda_id' => $monedaEuroId,
+            'moneda_id' => $monedaId,
             'venta' => $venta,
-            'compra' => (float) ($payloadEuro['compra'] ?? 0),
-            'fuente' => (string) ($payloadEuro['fuente'] ?? ''),
+            'compra' => (float) ($payload['compra'] ?? 0),
+            'fuente' => (string) ($payload['fuente'] ?? ''),
         ];
     }
 
@@ -432,15 +476,26 @@ class LeeCotizacionApi extends Command
 
     /**
      * @param  array{moneda_id: int, venta: float, compra: float, fuente: string}|null  $euro
+     * @param  array{moneda_id: int, venta: float, compra: float, fuente: string}|null  $pch
      */
-    private function lineaResultado(string $accion, string $fechaSql, float $venta, float $compra, string $fuente, ?array $euro): string
-    {
+    private function lineaResultado(
+        string $accion,
+        string $fechaSql,
+        float $venta,
+        float $compra,
+        string $fuente,
+        ?array $euro,
+        ?array $pch = null,
+    ): string {
         $linea = "{$accion} {$fechaSql}: USD venta={$venta} compra={$compra} fuente={$fuente}";
-        if ($euro === null) {
-            return $linea.' EUR=sin dato';
-        }
+        $linea .= $euro === null
+            ? ' EUR=sin dato'
+            : " EUR venta={$euro['venta']} compra={$euro['compra']} fuente={$euro['fuente']}";
+        $linea .= $pch === null
+            ? ' PCH=sin dato'
+            : " PCH venta={$pch['venta']} compra={$pch['compra']} fuente={$pch['fuente']}";
 
-        return $linea." EUR venta={$euro['venta']} compra={$euro['compra']} fuente={$euro['fuente']}";
+        return $linea;
     }
 
     /**
@@ -477,12 +532,21 @@ class LeeCotizacionApi extends Command
         return (int) config('cotizacion.monedaIdEuroCommand', 3);
     }
 
+    private function monedaIdPch(): int
+    {
+        return (int) config('cotizacion.monedaIdPchCommand', 7);
+    }
+
     /**
      * @return array{venta?: float, compra?: float, fuente?: string, fecha?: string, sin_dato?: bool}|null
      */
     private function leerCotizacionBna(Carbon $fecha, string $moneda = 'usd', bool $avisar = true): ?array
     {
-        $moneda = $moneda === 'eur' ? 'eur' : 'usd';
+        $moneda = match ($moneda) {
+            'eur' => 'eur',
+            'clp' => 'clp',
+            default => 'usd',
+        };
         $script = $this->resolverScriptCotizacionBna();
         if ($script === null) {
             if ($avisar) {

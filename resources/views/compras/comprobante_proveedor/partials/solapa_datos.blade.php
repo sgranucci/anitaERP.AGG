@@ -548,6 +548,9 @@
                 <small id="cp-aviso-cotizacion-com" class="form-text text-muted">
                     En ME: si difiere de una recepción del período abierto, se actualiza esa recepción. Si el período de la recepción ya está cerrado, la diferencia de cambio se contabiliza en el mes de la factura. Por encima de la tolerancia de tipo de cambio de la configuración del comprobante de proveedor, queda en borrador para Mis aprobaciones.
                 </small>
+                <small id="cp-aviso-cotizacion-anticipo-me" class="form-text text-info d-none" role="status">
+                    Anticipo sin recepción: la cotización es ARS por 1 unidad de la moneda de la factura (del comprobante; si falta, la del día). Si el anticipo es una cuota de la OC, preferí la misma moneda que la OC (<strong id="cp-aviso-cotizacion-anticipo-me-oc">—</strong>).
+                </small>
             </div>
         </div>
     </div>

@@ -90,6 +90,114 @@ class SicoreLiquidacionTipoSupportTest extends TestCase
         );
     }
 
+    /**
+     * Maqueta de compensación (noviembre): 787 con saldo a favor de 338.251,74 pasa a 217.
+     */
+    public function test_dj_compensacion_787_a_217_maqueta_noviembre(): void
+    {
+        $porCodigo = [
+            '217' => ['q1' => 0.0, 'q2' => 5720065.64, 'total' => 5720065.64],
+            '767' => ['q1' => 0.0, 'q2' => 1235388.00, 'total' => 1235388.00],
+            '787' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 3508916.09],
+        ];
+        $saf = ['217' => 0.0, '767' => 0.0, '787' => 338251.74];
+        $ingresos = [
+            '217' => ['fecha' => '2026-11-24', 'importe' => 0.0],
+            '767' => ['fecha' => '', 'importe' => 0.0],
+            '787' => ['fecha' => '2026-11-24', 'importe' => 3508916.09],
+        ];
+        $compensaciones = [
+            ['origen' => '787', 'destino' => '217', 'importe' => 338251.74],
+        ];
+
+        $cuadro = SicoreLiquidacionTipoSupport::armarCuadro(
+            'dj',
+            $porCodigo,
+            $saf,
+            $ingresos,
+            '2026-11-01',
+            '2026-11-30',
+            '2026-10-01',
+            '2026-11-02',
+            $compensaciones,
+        );
+
+        $this->assertSame(5381813.90, $cuadro['saldo_pagar']['217']);
+        $this->assertSame(1235388.00, $cuadro['saldo_pagar']['767']);
+        $this->assertSame(0.0, $cuadro['saldo_pagar']['787']);
+        $this->assertSame(0.0, $cuadro['saldo_favor_siguiente']['787']);
+        $this->assertSame(6617201.90, $cuadro['total_a_pagar']);
+
+        $saldos = [];
+        foreach ($cuadro['saldos'] as $fila) {
+            $saldos[$fila['codigo']] = $fila;
+        }
+        $this->assertSame(5720065.64, $saldos['217']['pagar_antes']);
+        $this->assertSame(-338251.74, $saldos['217']['compensacion']);
+        $this->assertSame(338251.74, $saldos['787']['favor_antes']);
+        $this->assertSame(338251.74, $saldos['787']['compensacion']);
+        $this->assertSame(0.0, $cuadro['saldos_sumas']['compensacion']);
+        $this->assertSame(6955453.64, $cuadro['saldos_sumas']['pagar_antes']);
+    }
+
+    public function test_dj_compensacion_no_puede_superar_saldo_a_favor_del_origen(): void
+    {
+        $porCodigo = [
+            '217' => ['q1' => 0.0, 'q2' => 5720065.64, 'total' => 5720065.64],
+            '767' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 0.0],
+            '787' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 3508916.09],
+        ];
+        $saf = ['217' => 0.0, '767' => 0.0, '787' => 338251.74];
+        $ingresos = [
+            '217' => ['fecha' => '2026-11-24', 'importe' => 0.0],
+            '767' => ['fecha' => '', 'importe' => 0.0],
+            '787' => ['fecha' => '2026-11-24', 'importe' => 3508916.09],
+        ];
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('supera su saldo a favor');
+        SicoreLiquidacionTipoSupport::armarCuadro(
+            'dj',
+            $porCodigo,
+            $saf,
+            $ingresos,
+            '2026-11-01',
+            '2026-11-30',
+            '2026-10-01',
+            '2026-11-02',
+            [['origen' => '787', 'destino' => '217', 'importe' => 400000.0]],
+        );
+    }
+
+    public function test_dj_compensacion_no_puede_superar_saldo_a_pagar_del_destino(): void
+    {
+        $porCodigo = [
+            '217' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 0.0],
+            '767' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 100.0],
+            '787' => ['q1' => 0.0, 'q2' => 0.0, 'total' => 3508916.09],
+        ];
+        $saf = ['217' => 0.0, '767' => 0.0, '787' => 338251.74];
+        $ingresos = [
+            '217' => ['fecha' => '', 'importe' => 0.0],
+            '767' => ['fecha' => '', 'importe' => 0.0],
+            '787' => ['fecha' => '2026-11-24', 'importe' => 3508916.09],
+        ];
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('supera su saldo a pagar');
+        SicoreLiquidacionTipoSupport::armarCuadro(
+            'dj',
+            $porCodigo,
+            $saf,
+            $ingresos,
+            '2026-11-01',
+            '2026-11-30',
+            '2026-10-01',
+            '2026-11-02',
+            [['origen' => '787', 'destino' => '767', 'importe' => 338251.74]],
+        );
+    }
+
     public function test_dj_exige_fecha_si_hay_ingreso(): void
     {
         $this->expectException(\InvalidArgumentException::class);

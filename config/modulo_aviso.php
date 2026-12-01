@@ -209,6 +209,7 @@ return [
         'sueldos.empleado_baja_provisoria' => App\Services\Configuracion\Handlers\SueldosEmpleadoBajaProvisoriaAvisoHandler::class,
         'sueldos.libreta_sanitaria_pendiente' => App\Services\Configuracion\Handlers\SueldosLibretaSanitariaAvisoHandler::class,
         'caja.cheques_aging' => App\Services\Configuracion\Handlers\CajaChequesAgingAvisoHandler::class,
+        'caja.flash_validacion' => App\Services\Configuracion\Handlers\CajaFlashValidacionAvisoHandler::class,
         'ticket.alta_tecnologia' => App\Services\Configuracion\Handlers\TicketAltaTecnologiaAvisoHandler::class,
         'ticket.asignacion_tecnico' => App\Services\Configuracion\Handlers\TicketAsignacionTecnicoAvisoHandler::class,
         'seguridad.ingreso_proveedor_creado' => App\Services\Configuracion\Handlers\SeguridadIngresoProveedorAvisoHandler::class,

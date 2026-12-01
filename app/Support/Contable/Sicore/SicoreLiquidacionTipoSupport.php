@@ -126,6 +126,7 @@ final class SicoreLiquidacionTipoSupport
      * @param  array<string, array{q1: float, q2: float, total: float}>  $porCodigo
      * @param  array<string, float>  $saf
      * @param  array<string, array{fecha: string, importe: float}>  $ingresos
+     * @param  list<array{origen: string, destino: string, importe: float}>  $compensaciones  solo DJ
      * @return array<string, mixed>
      */
     public static function armarCuadro(
@@ -137,6 +138,7 @@ final class SicoreLiquidacionTipoSupport
         string $comprasHasta,
         string $sueldosDesde,
         string $sueldosHasta,
+        array $compensaciones = [],
     ): array {
         $tipo = self::normalizarTipo($tipo);
         $nombres = [
@@ -149,7 +151,7 @@ final class SicoreLiquidacionTipoSupport
             return self::armarCuadro1q($porCodigo, $nombres, $comprasDesde, $comprasHasta, $sueldosDesde, $sueldosHasta);
         }
 
-        return self::armarCuadroDj($porCodigo, $saf, $ingresos, $nombres);
+        return self::armarCuadroDj($porCodigo, $saf, $ingresos, $nombres, $compensaciones);
     }
 
     /**
@@ -204,14 +206,21 @@ final class SicoreLiquidacionTipoSupport
      * @param  array<string, float>  $saf
      * @param  array<string, array{fecha: string, importe: float}>  $ingresos
      * @param  array<string, string>  $nombres
+     * @param  list<array{origen: string, destino: string, importe: float}>  $compensaciones
      * @return array<string, mixed>
+     *
+     * @throws \RuntimeException si una compensación supera el saldo a favor del origen
+     *                           o el saldo a pagar del destino.
      */
     private static function armarCuadroDj(
         array $porCodigo,
         array $saf,
         array $ingresos,
         array $nombres,
+        array $compensaciones = [],
     ): array {
+        $comp = SicoreCompensacionSupport::totales($compensaciones);
+
         $totalesMes = [];
         $saldos = [];
         $ingresosDetalle = [];
@@ -223,6 +232,8 @@ final class SicoreLiquidacionTipoSupport
         $sumTotal = 0.0;
         $sumSaf = 0.0;
         $sumIng = 0.0;
+        $sumPagarAntes = 0.0;
+        $sumCompensacion = 0.0;
         $sumPagar = 0.0;
         $sumFavor = 0.0;
 
@@ -245,12 +256,36 @@ final class SicoreLiquidacionTipoSupport
             $ingImporte = round((float) ($ing['importe'] ?? 0), 2);
             $neto = round($total - $safCod - $ingImporte, 2);
             if ($neto >= -0.0005) {
-                $aPagar = max(0.0, $neto);
-                $aFavor = 0.0;
+                $aPagarAntes = max(0.0, $neto);
+                $aFavorAntes = 0.0;
             } else {
-                $aPagar = 0.0;
-                $aFavor = round(abs($neto), 2);
+                $aPagarAntes = 0.0;
+                $aFavorAntes = round(abs($neto), 2);
             }
+
+            $cedida = round((float) ($comp['cedida'][$cod] ?? 0), 2);
+            $recibida = round((float) ($comp['recibida'][$cod] ?? 0), 2);
+            if ($cedida > $aFavorAntes + 0.005) {
+                throw new \RuntimeException(sprintf(
+                    'La compensación desde %s (%s) supera su saldo a favor (%s).',
+                    $cod,
+                    self::fmtImporte($cedida),
+                    self::fmtImporte($aFavorAntes),
+                ));
+            }
+            if ($recibida > $aPagarAntes + 0.005) {
+                throw new \RuntimeException(sprintf(
+                    'La compensación hacia %s (%s) supera su saldo a pagar (%s).',
+                    $cod,
+                    self::fmtImporte($recibida),
+                    self::fmtImporte($aPagarAntes),
+                ));
+            }
+
+            // Compensación: lo cedido sube (consume saldo a favor), lo recibido baja (cancela saldo a pagar).
+            $compensacion = round($cedida - $recibida, 2);
+            $aPagar = round(max(0.0, $aPagarAntes - $recibida), 2);
+            $aFavor = round(max(0.0, $aFavorAntes - $cedida), 2);
 
             $totalesMes[] = [
                 'codigo' => $cod,
@@ -265,6 +300,9 @@ final class SicoreLiquidacionTipoSupport
                 'total' => $total,
                 'saf' => $safCod,
                 'ingresos' => $ingImporte,
+                'pagar_antes' => $aPagarAntes,
+                'favor_antes' => $aFavorAntes,
+                'compensacion' => $compensacion,
                 'a_pagar' => $aPagar,
                 'a_favor_sig' => $aFavor,
             ];
@@ -284,6 +322,8 @@ final class SicoreLiquidacionTipoSupport
             $sumTotal = round($sumTotal + $total, 2);
             $sumSaf = round($sumSaf + $safCod, 2);
             $sumIng = round($sumIng + $ingImporte, 2);
+            $sumPagarAntes = round($sumPagarAntes + $aPagarAntes, 2);
+            $sumCompensacion = round($sumCompensacion + $compensacion, 2);
             $sumPagar = round($sumPagar + $aPagar, 2);
             $sumFavor = round($sumFavor + $aFavor, 2);
         }
@@ -302,14 +342,22 @@ final class SicoreLiquidacionTipoSupport
                 'total' => $sumTotal,
                 'saf' => $sumSaf,
                 'ingresos' => $sumIng,
+                'pagar_antes' => $sumPagarAntes,
+                'compensacion' => $sumCompensacion,
                 'a_pagar' => $sumPagar,
                 'a_favor_sig' => $sumFavor,
             ],
             'ingresos_detalle' => $ingresosDetalle,
+            'compensaciones' => $compensaciones,
             'saldo_pagar' => $saldoPagar,
             'saldo_favor_siguiente' => $saldoFavorSig,
             'total_a_pagar' => $sumPagar,
         ];
+    }
+
+    private static function fmtImporte(float $importe): string
+    {
+        return number_format($importe, 2, ',', '.');
     }
 
     public static function etiquetaTipo(string $tipo): string

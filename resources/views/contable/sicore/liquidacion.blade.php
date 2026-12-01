@@ -143,6 +143,54 @@
             </tbody>
         </table>
     @endif
+
+    @if (! empty($cuadro['compensaciones']))
+        <div class="sec">3. Compensaciones entre códigos</div>
+        <table class="liq">
+            <thead>
+                <tr>
+                    <th style="width:10%;">Código</th>
+                    <th style="width:24%;" class="num">Saldo antes de compensar</th>
+                    <th style="width:18%;" class="num">Compensación</th>
+                    <th style="width:24%;" class="num">Saldo a pagar ARCA</th>
+                    <th style="width:24%;" class="num">Saldo a favor período sig.</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (($cuadro['saldos'] ?? []) as $i => $fila)
+                    @php $comp = (float) ($fila['compensacion'] ?? 0); @endphp
+                    <tr class="{{ ($i % 2) ? 'zebra' : '' }}">
+                        <td>{{ $fila['codigo'] }}</td>
+                        <td class="num">
+                            @if ((float) ($fila['favor_antes'] ?? 0) > 0.005)
+                                saldo a favor {{ $fmt($fila['favor_antes']) }}
+                            @else
+                                {{ $fmt($fila['pagar_antes'] ?? 0) }}
+                            @endif
+                        </td>
+                        <td class="num">{{ $comp > 0.005 ? '+' : '' }}{{ $fmt($comp) }}</td>
+                        <td class="num">{{ $fmt($fila['a_pagar'] ?? 0) }}</td>
+                        <td class="num">{{ $fmt($fila['a_favor_sig'] ?? 0) }}</td>
+                    </tr>
+                @endforeach
+                @php $ss = $cuadro['saldos_sumas'] ?? []; @endphp
+                <tr class="tot-cod">
+                    <td>Total</td>
+                    <td class="num">{{ $fmt($ss['pagar_antes'] ?? 0) }}</td>
+                    <td class="num">{{ $fmt($ss['compensacion'] ?? 0) }}</td>
+                    <td class="num">{{ $fmt($ss['a_pagar'] ?? 0) }}</td>
+                    <td class="num">{{ $fmt($ss['a_favor_sig'] ?? 0) }}</td>
+                </tr>
+            </tbody>
+        </table>
+        @foreach ($cuadro['compensaciones'] as $c)
+            <p class="nota">
+                Compensación: {{ $c['origen'] }} → {{ $c['destino'] }} por {{ $fmt($c['importe']) }}
+                (cancela saldo a pagar de {{ $c['destino'] }} y consume saldo a favor de {{ $c['origen'] }}).
+            </p>
+        @endforeach
+        <p class="nota">El total de compensaciones suma 0. El monto de la solicitud de pago es el saldo a pagar ARCA total.</p>
+    @endif
 @else
     <table class="liq">
         <thead>

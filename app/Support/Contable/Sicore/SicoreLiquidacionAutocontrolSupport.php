@@ -44,6 +44,7 @@ final class SicoreLiquidacionAutocontrolSupport
                 : round((float) $ing, 2);
         }
 
+        // Las compensaciones NO se restan: el mayor las registra el asiento de la solicitud de pago.
         return round($total - $safCod - $ingCod, 2);
     }
 
