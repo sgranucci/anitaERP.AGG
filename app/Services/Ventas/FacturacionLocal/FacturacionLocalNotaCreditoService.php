@@ -8,6 +8,7 @@ use App\Models\Ventas\Puntoventa;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
 use App\Services\Ventas\FacturacionService;
+use App\Support\Ventas\ArcaCaeaAnitaTipoAfipSupport;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalNotasCreditoFacturaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalPosContextoSupport;
@@ -557,6 +558,9 @@ final class FacturacionLocalNotaCreditoService
             'descuentoimportepie' => 0.,
             'vendedor_id' => Auth::id(),
             'leyendafactura' => $leyendaNc,
+            // Misma letra que la FAC asociada. Sin esto, el maestro CF (B) arma NC B
+            // contra FAC A y ARCA responde 10040 (CbtesAsoc tipo inválido).
+            'letra_forzada' => $letra,
             'venta_id' => (int) $ventaOrigen->id,
             'comprobanteasociado_id' => (int) $ventaOrigen->id,
             'venta_id_asociada' => (int) $ventaOrigen->id,
@@ -610,7 +614,18 @@ final class FacturacionLocalNotaCreditoService
 
     private function resolverLetraComprobante(Venta $venta): string
     {
+        $codigoAfip = (int) ($venta->codigo_afip ?? 0);
+        if ($codigoAfip > 0) {
+            $desdeAfip = ArcaCaeaAnitaTipoAfipSupport::letraDesdeTipoAfip($codigoAfip);
+            if ($desdeAfip !== '') {
+                return $desdeAfip;
+            }
+        }
+
         $codigo = trim((string) ($venta->codigo ?? ''));
+        if (preg_match('/^[A-Z]{3}\s+([A-Z])-/i', $codigo, $m)) {
+            return strtoupper($m[1]);
+        }
         if (preg_match('/\b([A-Z])\b/', $codigo, $m)) {
             return strtoupper($m[1]);
         }
