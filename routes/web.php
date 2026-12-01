@@ -3436,6 +3436,7 @@ Route::post('caja/cheque/importar', 'Caja\ChequeController@importar')->name('gua
 Route::post('caja/cheque/traer-anita', 'Caja\ChequeController@traerDesdeAnita')->name('traer_cheque_anita');
 Route::get('caja/cheque/crear', 'Caja\ChequeController@crear')->name('crear_cheque');
 Route::post('caja/cheque', 'Caja\ChequeController@guardar')->name('guardar_cheque');
+Route::post('caja/cheque/emitido/asiento', 'Caja\ChequeController@asientoEmitido')->name('asiento_cheque_emitido');
 Route::post('caja/cheque/consulta-cartera', 'Caja\ChequeController@consultaCartera')->name('consulta_cheque_cartera');
 Route::post('caja/cheque/resolver-cartera', 'Caja\ChequeController@resolverCartera')->name('resolver_cheque_cartera');
 Route::post('caja/cheque/depositar-masivo', 'Caja\ChequeController@depositarMasivo')->name('depositar_masivo_cheque');

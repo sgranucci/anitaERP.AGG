@@ -9,6 +9,7 @@ use App\Models\Admin\Rol;
 use App\Models\Listado\ListadoEnvioProgramado;
 use App\Models\Listado\ListadoVista;
 use App\Http\Requests\ValidacionPagoproveedor;
+use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
 use App\Models\Caja\Cheque;
 use App\Models\Compras\Pagoproveedor;
 use App\Models\Compras\Pagoproveedor_Comprobante;
@@ -910,6 +911,16 @@ class PagoproveedorController extends Controller
             ? (int) $request->input('empresa_id')
             : ((int) session('empresa_id') ?: null);
 
+        // OPA sin facturas con base informada: neto o tasa de IVA sobre el total de la OPA.
+        $opaBase = null;
+        if (PagoproveedorOpaRetencionBaseSupport::activa($request->all(), $aplicaciones)) {
+            try {
+                $opaBase = PagoproveedorOpaRetencionBaseSupport::bases($request->all());
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['error' => $e->getMessage()], 422);
+            }
+        }
+
         $ctx = $this->retencionesPagoContextoBuilder->armarInput(
             proveedor: $proveedor,
             aplicaciones: $aplicaciones,
@@ -925,8 +936,9 @@ class PagoproveedorController extends Controller
                 'iibb_provincia_id' => $request->input('iibb_provincia_id'),
                 'iibb_tasa' => $request->input('iibb_tasa'),
             ],
-            importeNetoFallback: (float) $request->input('importe_neto', 0),
-            importeIvaFallback: (float) $request->input('importe_iva', 0),
+            importeNetoFallback: $opaBase['neto_gravado'] ?? (float) $request->input('importe_neto', 0),
+            importeIvaFallback: $opaBase['importe_iva'] ?? (float) $request->input('importe_iva', 0),
+            iibbSobreNetoInformado: $opaBase !== null,
         );
 
         /** @var \App\Support\Compras\Retencion\RetencionesPagoInput $input */

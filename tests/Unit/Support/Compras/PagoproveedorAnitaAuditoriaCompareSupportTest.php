@@ -173,4 +173,33 @@ class PagoproveedorAnitaAuditoriaCompareSupportTest extends TestCase
         $this->assertFalse($hayEstado);
         $this->assertFalse($hayCotiz);
     }
+
+    public function test_ctamov_sin_identidad_de_comprobante_no_es_de_otro_documento(): void
+    {
+        // Pago de OP sistema B: ctav_tipo vacío y ctav_nro 0.
+        $filas = [
+            ['ctav_tipo' => ' ', 'ctav_nro' => '0', 'ctav_d_h' => 'H', 'ctav_importe' => '9101868.4'],
+            ['ctav_tipo' => ' ', 'ctav_nro' => '0', 'ctav_d_h' => 'D', 'ctav_importe' => '9253475.0'],
+        ];
+
+        $this->assertFalse(PagoproveedorAnitaAuditoriaCompareSupport::ctamovTieneOtroComprobante($filas, 'OPP', 220198));
+    }
+
+    public function test_ctamov_de_otro_comprobante_bajo_el_mismo_asiento_se_detecta(): void
+    {
+        $filas = [
+            ['ctav_tipo' => 'FAC', 'ctav_nro' => '63346', 'ctav_d_h' => 'D', 'ctav_importe' => '100'],
+        ];
+
+        $this->assertTrue(PagoproveedorAnitaAuditoriaCompareSupport::ctamovTieneOtroComprobante($filas, 'OPP', 220198));
+    }
+
+    public function test_ctamov_propio_del_comprobante_no_es_ajeno(): void
+    {
+        $filas = [
+            ['ctav_tipo' => 'OPP', 'ctav_nro' => '220198', 'ctav_d_h' => 'D', 'ctav_importe' => '100'],
+        ];
+
+        $this->assertFalse(PagoproveedorAnitaAuditoriaCompareSupport::ctamovTieneOtroComprobante($filas, 'OPP', 220198));
+    }
 }

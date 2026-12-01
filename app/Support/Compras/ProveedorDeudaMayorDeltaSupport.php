@@ -654,7 +654,7 @@ final class ProveedorDeudaMayorDeltaSupport
             ->with([
                 'comprobante_proveedores.ordencompras.ordencompra_articulos',
                 'proveedores',
-                'pagoproveedores:id,tipocomprobante',
+                'pagoproveedores:id,tipocomprobante,estado',
             ])
             ->whereDate('fecha', '<=', $fecha)
             ->addSelect([
@@ -671,6 +671,7 @@ final class ProveedorDeudaMayorDeltaSupport
                         'comprobante_proveedor_id' => (int) ($cc->comprobante_proveedor_id ?? 0),
                         'pagoproveedor_id' => (int) ($cc->pagoproveedor_id ?? 0),
                         'tipocomprobante' => (string) ($cc->pagoproveedores?->tipocomprobante ?? ''),
+                        'pagoproveedor_estado' => (string) ($cc->pagoproveedores?->estado ?? ''),
                     ];
                     if (! $cuadre->esDeudaAbierta($fila)) {
                         continue;

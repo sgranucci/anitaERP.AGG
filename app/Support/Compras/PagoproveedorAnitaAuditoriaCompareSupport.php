@@ -144,6 +144,35 @@ final class PagoproveedorAnitaAuditoriaCompareSupport
     }
 
     /**
+     * True si alguna línea de ctamov lleva la identidad de OTRO comprobante (tipo y/o nro).
+     * Líneas sin identidad (ctav_tipo vacío y ctav_nro 0, ej. movimientos sistema B de
+     * pago de OP) no prueban que sean de otro documento: el control de importes decide.
+     *
+     * @param  iterable<mixed>  $filas
+     */
+    public static function ctamovTieneOtroComprobante(iterable $filas, string $tipo, int $nro): bool
+    {
+        $tipo = strtoupper(substr(trim($tipo), 0, 3));
+
+        foreach ($filas as $fila) {
+            $row = is_array($fila) ? $fila : get_object_vars($fila);
+            $tipoFila = strtoupper(substr(trim((string) ($row['ctav_tipo'] ?? '')), 0, 3));
+            $nroFila = (int) ($row['ctav_nro'] ?? 0);
+
+            if ($tipoFila === '' && $nroFila === 0) {
+                continue;
+            }
+            if ($tipoFila === $tipo && $nroFila === $nro) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Líneas de caja con importe real. Monto ~0 (aplicación de anticipo neto 0)
      * no exige tesmov en Anita.
      *

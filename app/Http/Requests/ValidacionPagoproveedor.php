@@ -21,6 +21,8 @@ class ValidacionPagoproveedor extends FormRequest
             'cotizacion' => 'nullable|numeric|min:0',
             'monto' => 'nullable|numeric|min:0',
             'modo_cotizacion' => 'nullable|in:factura,dia',
+            'retencion_activa' => 'nullable',
+            'retencion_modo' => 'nullable|in:monto,tasa_iva',
             'estado' => 'nullable|in:PRE CARGA,CONFIRMADA',
             'caja_id' => 'nullable|integer|exists:caja,id',
             'detalle' => 'nullable|string|max:255',

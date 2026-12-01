@@ -42,6 +42,8 @@ class Pagoproveedor extends Model implements Auditable
         'bloqueado_banco',
         'proveedor_formapago_id',
         'cbu_pago',
+        'retencion_activa', 'retencion_modo', 'retencion_neto_gravado',
+        'retencion_tasa_iva', 'retencion_importe_iva',
     ];
 
     protected $casts = [
@@ -50,6 +52,10 @@ class Pagoproveedor extends Model implements Auditable
         'cotizacion' => 'float',
         'bloqueado_banco' => 'boolean',
         'anita_impresion_json' => 'array',
+        'retencion_activa' => 'boolean',
+        'retencion_neto_gravado' => 'float',
+        'retencion_tasa_iva' => 'float',
+        'retencion_importe_iva' => 'float',
     ];
 
     public function empresas()

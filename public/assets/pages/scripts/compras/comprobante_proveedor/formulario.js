@@ -48,6 +48,18 @@ $(function () {
     var debeGastoReintentoPendiente = false;
     /** true mientras se edita un importe de reparto (evita preview que tumba la grilla). */
     var editandoDebeGastoImporte = false;
+    /**
+     * Último reparto Debe gasto que estuvo en pantalla. Si un preview vuelve sin esas filas
+     * (cambio de solapa, error del servidor), se reenvía desde acá en vez de borrarse.
+     * @type {Array|null}
+     */
+    var repartoGastoRecordado = null;
+    /** Firma del reparto guardado (carga de la factura). null hasta el primer preview con asiento. */
+    var repartoGastoBase = null;
+    /** true si el reparto en pantalla difiere de lo guardado. */
+    var repartoGastoSinGuardar = false;
+    /** true cuando el envío del formulario sigue su curso (no es una salida sin guardar). */
+    var cpFormularioNavegando = false;
 
         try {
             conceptosMeta = JSON.parse($('#cp-conceptos-cuenta-meta').text() || '{}');
@@ -1563,15 +1575,68 @@ $(function () {
         }
         debeGastoActivo = false;
         debeGastoPendiente = null;
+        // Decisión explícita (COM, OC, anticipo, contrato o tipo sin asiento): el reparto ya no aplica.
+        repartoGastoRecordado = null;
         if (olvidarCuentas) {
             cuentasDebeGastoManualPorIdx = {};
         }
         $('#cp-debe-gasto-hidden').empty();
+        actualizarSinGuardarReparto([]);
+    }
+
+    function copiaRepartoGasto(lineas) {
+        return (lineas || []).map(function (l) {
+            return {
+                cuenta_id: l.cuenta_id || 0,
+                codigo: l.codigo || '',
+                nombre: l.nombre || '',
+                importe: l.importe || 0,
+                centrocosto_id: l.centrocosto_id || 0
+            };
+        });
+    }
+
+    /** Firma comparable del reparto (cuenta, importe y CC). */
+    function firmaRepartoGasto(lineas) {
+        return JSON.stringify((lineas || []).map(function (l) {
+            return [
+                l.cuenta_id || 0,
+                Math.round((parseFloat(l.importe) || 0) * 100),
+                l.centrocosto_id || 0
+            ];
+        }));
+    }
+
+    /** Compara el reparto que se enviaría con el guardado y prende/apaga el aviso de salida. */
+    function actualizarSinGuardarReparto(lineasAEnviar) {
+        if (repartoGastoBase === null) {
+            return;
+        }
+        repartoGastoSinGuardar = firmaRepartoGasto(lineasAEnviar) !== repartoGastoBase;
+    }
+
+    /**
+     * Reenvía el último reparto visto cuando el DOM ya no lo trae y el servidor no lo descartó
+     * (preview con error, o respuesta sin la tabla del asiento).
+     */
+    function reponerRepartoGastoRecordado() {
+        if (!repartoGastoRecordado || !repartoGastoRecordado.length) {
+            return false;
+        }
+        if (debeGastoPendiente || debeGastoPedidoAgregar) {
+            return false;
+        }
+        debeGastoPendiente = copiaRepartoGasto(repartoGastoRecordado);
+        debeGastoActivo = true;
+        escribirDebeGastoHidden(lineasDebeGastoParaEnviar());
+        actualizarSinGuardarReparto(lineasDebeGastoParaEnviar());
+        return true;
     }
 
     function appendDebeGastoParams(params) {
         // Factura con COM u OC: no mandar debe_gasto (no debe pisar la provisión ni las cuentas de artículos).
-        if (estadoRepartoGastoPantalla() !== 'si') {
+        var estadoEnvio = estadoRepartoGastoPantalla();
+        if (estadoEnvio === 'no' || (estadoEnvio !== 'si' && !tipoActualGeneraAsiento())) {
             return;
         }
         if (!debeGastoActivo && !debeGastoPendiente && !debeGastoPedidoAgregar) {
@@ -1618,16 +1683,34 @@ $(function () {
 
     function sincronizarDebeGastoHiddenDesdeTabla() {
         var estado = estadoRepartoGastoPantalla();
+        // Error de preview o respuesta sin la tabla del asiento, con tipo que sí genera asiento:
+        // no tirar el reparto cargado. Se reenvía lo último que se vio en pantalla.
+        if (estado === 'ausente' && tipoActualGeneraAsiento()) {
+            if (reponerRepartoGastoRecordado()) {
+                return;
+            }
+            // Sin nada que reponer: mismo criterio de antes, salvo un «Agregar» en vuelo.
+            if (debeGastoPendiente || debeGastoPedidoAgregar) {
+                return;
+            }
+            descartarRepartoGastoManual(false);
+            return;
+        }
         if (estado !== 'si') {
-            // COM / OC / anticipo / contrato: olvidar el reparto manual.
-            // Error de preview (sin tabla): no postear, pero conservar la cuenta elegida
-            // para reponerla cuando el asiento vuelva a pintarse en modo gasto.
+            // COM / OC / anticipo / contrato (o tipo sin asiento): olvidar el reparto manual.
             descartarRepartoGastoManual(estado === 'no');
             return;
         }
         var $wrap = $wrapAsientoTabla();
         var tieneRepartoPersistido = String($wrap.attr('data-tiene-reparto-gasto') || $wrap.data('tiene-reparto-gasto') || '') === '1';
         var vivas = leerDebeGastoDesdeTabla();
+        if (vivas.length) {
+            repartoGastoRecordado = copiaRepartoGasto(vivas);
+        } else if (repartoGastoRecordado && repartoGastoRecordado.length
+            && !debeGastoPendiente && !debeGastoPedidoAgregar) {
+            // El preview volvió sin las filas del reparto (al cambiar de solapa): reponerlas.
+            debeGastoPendiente = copiaRepartoGasto(repartoGastoRecordado);
+        }
         // Solo activar si el usuario partió cuentas (pendiente) o el backend ya devolvió
         // origen debe_gasto. Un neto_manual solo NO debe mandar debe_gasto.
         // Siempre reescribir el hidden desde los dos paneles: el pendiente de «Agregar»
@@ -1636,11 +1719,13 @@ $(function () {
             debeGastoActivo = true;
             escribirDebeGastoHidden(lineasDebeGastoParaEnviar());
             actualizarAvisoSumaDebeGasto();
+            actualizarSinGuardarReparto(lineasDebeGastoParaEnviar());
             return;
         }
         debeGastoActivo = false;
         escribirDebeGastoHidden([]);
         actualizarAvisoSumaDebeGasto();
+        actualizarSinGuardarReparto([]);
     }
 
     /**
@@ -2665,6 +2750,11 @@ $(function () {
         var cantPendiente = pendienteAntes ? pendienteAntes.length : 0;
         debeGastoPendiente = null;
         sincronizarDebeGastoHiddenDesdeTabla();
+        // Primer preview con tabla del asiento: lo que trae es lo guardado. Desde acá se mide «sin guardar».
+        if (repartoGastoBase === null && estadoRepartoGastoPantalla() === 'si') {
+            repartoGastoBase = firmaRepartoGasto(leerDebeGastoDesdeTabla());
+            repartoGastoSinGuardar = false;
+        }
         var cantVivas = leerDebeGastoDesdeTabla().length;
         // «Agregar cuenta» mandó N líneas pero el HTML volvió con menos: reenviar una vez.
         if (cantPendiente > cantVivas && pendienteAntes && pendienteAntes.length && debeGastoReintentoPendiente) {
@@ -5720,4 +5810,21 @@ $(function () {
         // Primera pasada si el form ya viene completo (precarga / edición / contabilizado).
         setTimeout(programar, 300);
     })();
+
+    // Aviso de salida: reparto de gasto cargado en el asiento y todavía sin guardar.
+    // Va después de todos los handlers de submit: si alguno canceló el envío, no es navegación.
+    $form.on('submit', function (e) {
+        if (!e.isDefaultPrevented()) {
+            cpFormularioNavegando = true;
+        }
+    });
+
+    window.addEventListener('beforeunload', function (e) {
+        if (!repartoGastoSinGuardar || cpFormularioNavegando || contabilizado) {
+            return;
+        }
+        e.preventDefault();
+        e.returnValue = '';
+        return '';
+    });
 });

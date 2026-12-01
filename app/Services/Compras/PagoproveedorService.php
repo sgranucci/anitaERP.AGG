@@ -42,7 +42,9 @@ use App\Support\Compras\PagoproveedorMedioCajaTesoreriaSupport;
 use App\Support\Compras\PagoproveedorOpaSobranteSupport;
 use App\Support\Compras\ProveedorAnticipoCuentaContableSupport;
 use App\Support\Compras\ProveedorCbuPagoSupport;
+use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
 use App\Support\Compras\Retencion\PagoproveedorRetencionPersistenciaSupport;
+use App\Support\Compras\Retencion\RetencionesPagoResultado;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Models\Compras\RetencionIIBB;
 use App\Support\Contable\AsientoBalanceSupport;
@@ -193,7 +195,7 @@ class PagoproveedorService
                     'moneda_id' => $monedaId,
                     'modo_cotizacion' => (string) ($data['modo_cotizacion'] ?? config('pagoproveedor.modo_cotizacion_default', 'factura')),
                     'usuario_id' => Auth::id(),
-                ]);
+                ] + $this->columnasRetencionOpaAlta($data));
 
                 $this->registrarEstado($pago, $estado, 'Alta de orden de pago');
                 $this->persistirDetalle($pago, $data, $request, true);
@@ -254,6 +256,10 @@ class PagoproveedorService
         try {
             $pagoCandado = $this->pagoproveedorRepository->findOrFail($id);
             PagoproveedorEdicionCandadoSupport::assertEditable($pagoCandado);
+            if (! empty($pagoCandado->caja_movimiento_id)) {
+                // OPA de solicitud de pago: no recalcular retenciones desde el formulario.
+                unset($data['retencion_activa']);
+            }
 
             $estado = (string) ($data['estado'] ?? 'CONFIRMADA');
             if (! in_array($estado, ['PRE CARGA', 'CONFIRMADA'], true)) {
@@ -298,7 +304,7 @@ class PagoproveedorService
                     'modo_cotizacion' => (string) ($data['modo_cotizacion'] ?? $pago->modo_cotizacion),
                     'tipotransaccion_caja_id' => $this->resolverTipoCajaActualizacion($data, $pago),
                     'tipocomprobante' => $this->resolverTipoComprobanteActualizacion($data, $pago),
-                ], $id);
+                ] + $this->columnasRetencionOpaActualizacion($data, $id), $id);
 
                 $pago = $this->pagoproveedorRepository->findOrFail($id);
                 $this->registrarEstado($pago, (string) $pago->estado, 'Actualización de orden de pago');
@@ -821,6 +827,9 @@ class PagoproveedorService
         }
 
         $aplicaciones = $this->aplicacionesDesdeData($data);
+        $opaBase = PagoproveedorOpaRetencionBaseSupport::activa($data, $aplicaciones)
+            ? PagoproveedorOpaRetencionBaseSupport::bases($data)
+            : null;
         $ctx = $this->retencionesPagoContextoBuilder->armarInput(
             proveedor: $proveedor,
             aplicaciones: $aplicaciones,
@@ -840,8 +849,9 @@ class PagoproveedorService
                 'calcular_suss' => $data['calcular_suss'] ?? true,
                 'calcular_iibb' => $data['calcular_iibb'] ?? true,
             ],
-            importeNetoFallback: (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $data['totalfinalpago'] ?? 0),
-            importeIvaFallback: (float) ($data['importe_iva_retencion'] ?? 0),
+            importeNetoFallback: $opaBase['neto_gravado'] ?? (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $data['totalfinalpago'] ?? 0),
+            importeIvaFallback: $opaBase['importe_iva'] ?? (float) ($data['importe_iva_retencion'] ?? 0),
+            iibbSobreNetoInformado: $opaBase !== null,
         );
         $resultado = $this->retencionesPagoCalculator->calcular($ctx['input']);
 
@@ -1384,6 +1394,11 @@ class PagoproveedorService
         }
 
         $aplicaciones = $this->aplicacionesDesdeData($data);
+        // OPA sin facturas con base informada (neto o tasa de IVA): la base es la de la OPA,
+        // no el importe del request.
+        $opaBase = PagoproveedorOpaRetencionBaseSupport::activa($data, $aplicaciones)
+            ? PagoproveedorOpaRetencionBaseSupport::bases($data)
+            : null;
         $ctx = $this->retencionesPagoContextoBuilder->armarInput(
             proveedor: $proveedor,
             aplicaciones: $aplicaciones,
@@ -1403,11 +1418,18 @@ class PagoproveedorService
                 'calcular_suss' => $data['calcular_suss'] ?? true,
                 'calcular_iibb' => $data['calcular_iibb'] ?? true,
             ],
-            importeNetoFallback: (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $pago->monto),
-            importeIvaFallback: (float) ($data['importe_iva_retencion'] ?? 0),
+            importeNetoFallback: $opaBase['neto_gravado']
+                ?? (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $pago->monto),
+            importeIvaFallback: $opaBase['importe_iva']
+                ?? (float) ($data['importe_iva_retencion'] ?? 0),
+            iibbSobreNetoInformado: $opaBase !== null,
         );
 
         $resultado = $this->retencionesPagoCalculator->calcular($ctx['input']);
+
+        if ($opaBase !== null) {
+            $this->assertRetencionesNoCubrenTotalOpa($resultado, $opaBase['total']);
+        }
 
         PagoproveedorRetencionPersistenciaSupport::reemplazarDesdeResultado(
             $pago,
@@ -1416,6 +1438,63 @@ class PagoproveedorService
             (float) $pago->cotizacion,
             $pago->estado !== 'PRE CARGA',
         );
+    }
+
+    /**
+     * Alta: base de retención de la OPA sin facturas (solo si está activa).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function columnasRetencionOpaAlta(array $data): array
+    {
+        if (! PagoproveedorOpaRetencionBaseSupport::activa($data, $this->aplicacionesDesdeData($data))) {
+            return [];
+        }
+
+        return PagoproveedorOpaRetencionBaseSupport::columnas($data);
+    }
+
+    /**
+     * Edición: si la base aplica se regraba; si ya no aplica (hay facturas o se desactivó)
+     * se apaga solo cuando estaba grabada.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function columnasRetencionOpaActualizacion(array $data, int $id): array
+    {
+        if (PagoproveedorOpaRetencionBaseSupport::activa($data, $this->aplicacionesDesdeData($data))) {
+            return PagoproveedorOpaRetencionBaseSupport::columnas($data);
+        }
+
+        $previo = $this->pagoproveedorRepository->findOrFail($id);
+        if ((bool) $previo->retencion_activa) {
+            return PagoproveedorOpaRetencionBaseSupport::columnasDesactivadas();
+        }
+
+        return [];
+    }
+
+    /**
+     * La OPA sin facturas queda por el total: si las retenciones lo cubren, no hay desembolso.
+     */
+    private function assertRetencionesNoCubrenTotalOpa(RetencionesPagoResultado $resultado, float $total): void
+    {
+        $retenido = 0.0;
+        foreach ([$resultado->ganancias, $resultado->iva, $resultado->suss, $resultado->iibb] as $tipo) {
+            if ($tipo->aplica && $tipo->importeRetencion > 0) {
+                $retenido += $tipo->importeRetencion;
+            }
+        }
+        $retenido = round($retenido, 2);
+
+        if ($retenido > 0.009 && $retenido >= round($total, 2) - 0.009) {
+            throw new Exception(
+                'Las retenciones ('.number_format($retenido, 2, ',', '.').') cubren el total de la OPA ('
+                .number_format($total, 2, ',', '.').'). Revise el neto gravado o la tasa de IVA.'
+            );
+        }
     }
 
     /**

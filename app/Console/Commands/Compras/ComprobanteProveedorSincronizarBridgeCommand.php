@@ -10,7 +10,8 @@ class ComprobanteProveedorSincronizarBridgeCommand extends Command
 {
     protected $signature = 'comprobante-proveedor:sincronizar-bridge
                             {--dry-run : Lista las facturas pendientes sin grabar en el bridge}
-                            {--limite= : Máximo de comprobantes a procesar}';
+                            {--limite= : Máximo de comprobantes a procesar}
+                            {--id= : Solo este comprobante_proveedor.id}';
 
     protected $description = 'Sincroniza al bridge Anita las facturas de proveedor contabilizadas en el ERP y todavía pendientes';
 
@@ -32,7 +33,10 @@ class ComprobanteProveedorSincronizarBridgeCommand extends Command
             $limiteInt !== null ? ' · límite '.$limiteInt : '',
         ));
 
-        $informe = $service->barrer($dryRun, $limiteInt);
+        $soloId = trim((string) ($this->option('id') ?? ''));
+        $soloIdInt = $soloId !== '' ? (int) $soloId : null;
+
+        $informe = $service->barrer($dryRun, $limiteInt, $soloIdInt);
 
         if ($informe['omitida']) {
             $this->warn((string) $informe['motivo']);

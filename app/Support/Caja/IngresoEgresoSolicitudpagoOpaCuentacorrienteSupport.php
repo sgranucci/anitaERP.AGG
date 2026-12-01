@@ -329,6 +329,22 @@ final class IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport
         return $abrev === 'OPA';
     }
 
+    /**
+     * El comprobante se originó en Ingresos/Egresos (OPA directa o de solicitud anticipada):
+     * ahí el monto se puede corregir porque se vuelve a persistir el crédito y el asiento.
+     * Cualquier otro pago ligado a una caja nació en Pago a proveedores y es su dueño.
+     */
+    public static function esPagoNacidoEnIngresoEgreso(Pagoproveedor $pago): bool
+    {
+        return Pagoproveedor_Estado::query()
+            ->where('pagoproveedor_id', (int) $pago->id)
+            ->where(function ($q) {
+                $q->where('observacion', self::OBSERVACION_OPA_INGRESO_EGRESO)
+                    ->orWhere('observacion', 'like', 'OPA desde solicitud de pago%');
+            })
+            ->exists();
+    }
+
     private static function esOpaNacidaEnIngresoEgreso(Pagoproveedor $pago): bool
     {
         return Pagoproveedor_Estado::query()

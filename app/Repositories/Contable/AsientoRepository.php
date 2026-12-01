@@ -1464,6 +1464,13 @@ class AsientoRepository implements AsientoRepositoryInterface
 		return $numeroasiento;
 	}
 
+	public function reservarNumeroAsientoAnitaParaErp(int $empresaId): int
+	{
+		return (int) AsientoAnitaNumeracionLock::conExclusividad($empresaId, function () use ($empresaId) {
+			return $this->reservarNumeroAsientoAnita($empresaId);
+		});
+	}
+
 	private function ultimoAsientoAnita($empresa_id) 
 	{
 		return AsientoAnitaNumeracionLock::conExclusividad((int) $empresa_id, function () use ($empresa_id) {

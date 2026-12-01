@@ -1,12 +1,94 @@
 @php
     $esEdicion = isset($data) && isset($data->id);
     $retenciones = ($data->pagoproveedor_retenciones ?? collect());
+    // OPA que nace de una solicitud de pago: sus retenciones son el snapshot de la SP.
+    $opaRetDisponible = ! (isset($data) && ! empty($data->caja_movimiento_id));
+    $opaRetActiva = $opaRetDisponible && (bool) old('retencion_activa', isset($data) ? ($data->retencion_activa ?? false) : false);
+    $opaRetModo = old('retencion_modo', isset($data) ? ($data->retencion_modo ?? 'monto') : 'monto');
+    if (! in_array($opaRetModo, ['monto', 'tasa_iva'], true)) {
+        $opaRetModo = 'monto';
+    }
+    $opaRetNeto = old('retencion_neto_gravado', isset($data) ? ($data->retencion_neto_gravado ?? '') : '');
+    $opaRetTasa = old('retencion_tasa_iva', isset($data) ? ($data->retencion_tasa_iva ?? '') : '');
+    $opaRetTasaNum = ($opaRetTasa !== null && $opaRetTasa !== '') ? (float) $opaRetTasa : null;
+    $opaRetTotal = isset($data) ? (float) ($data->monto ?? 0) : 0.0;
+    $tasasIvaOpa = \App\Models\Configuracion\Impuesto::soloNacionales()->orderBy('valor')->orderBy('nombre')->get();
 @endphp
 <div class="card form4" style="display: none">
     <h3>Retenciones
         <button type="button" class="btn btn-sm btn-outline-primary ml-2" id="btn-calcular-retenciones">Calcular</button>
     </h3>
     <div class="card-body">
+        @if ($opaRetDisponible)
+        <div id="pp-ret-opa-bloque" class="border rounded p-2 mb-3 d-none" style="background:#f8f9fa;">
+            <div class="custom-control custom-checkbox mb-2">
+                <input type="checkbox" class="custom-control-input" id="pp-ret-opa-activa" name="retencion_activa" value="1" @checked($opaRetActiva)>
+                <label class="custom-control-label" for="pp-ret-opa-activa">Retener sobre base sin IVA (OPA sin facturas)</label>
+            </div>
+            <div id="pp-ret-opa-cuerpo" class="{{ $opaRetActiva ? '' : 'd-none' }}">
+                <div class="form-row align-items-center mb-2">
+                    <label for="pp-ret-opa-total" class="col-md-3 text-right small mb-0">Total de la OPA</label>
+                    <div class="col-md-4">
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm text-right" id="pp-ret-opa-total"
+                               value="{{ $opaRetTotal > 0 ? number_format($opaRetTotal, 2, ',', '') : '' }}" placeholder="0,00">
+                    </div>
+                    <div class="col-md-5 small text-muted">
+                        La OPA sale por este total. Los medios de pago van por total menos retenciones.
+                    </div>
+                </div>
+
+                <div class="form-row mb-2">
+                    <div class="col-md-3 text-right small">Base de retención</div>
+                    <div class="col-md-9">
+                        <div class="custom-control custom-radio custom-control-inline">
+                            <input type="radio" class="custom-control-input" id="pp-ret-opa-modo-monto" name="retencion_modo" value="monto" @checked($opaRetModo === 'monto')>
+                            <label class="custom-control-label" for="pp-ret-opa-modo-monto">Por monto (neto gravado)</label>
+                        </div>
+                        <div class="custom-control custom-radio custom-control-inline">
+                            <input type="radio" class="custom-control-input" id="pp-ret-opa-modo-tasa" name="retencion_modo" value="tasa_iva" @checked($opaRetModo === 'tasa_iva')>
+                            <label class="custom-control-label" for="pp-ret-opa-modo-tasa">Por tasa de IVA, despejada del total</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-row align-items-center mb-2 {{ $opaRetModo === 'monto' ? '' : 'd-none' }}" id="pp-ret-opa-neto-wrap">
+                    <label for="pp-ret-opa-neto" class="col-md-3 text-right small mb-0">Neto gravado</label>
+                    <div class="col-md-4">
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm text-right" name="retencion_neto_gravado" id="pp-ret-opa-neto"
+                               value="{{ $opaRetNeto !== '' && $opaRetNeto !== null ? number_format((float) $opaRetNeto, 2, ',', '') : '' }}">
+                    </div>
+                </div>
+
+                <div class="form-row align-items-center mb-2 {{ $opaRetModo === 'tasa_iva' ? '' : 'd-none' }}" id="pp-ret-opa-tasa-wrap">
+                    <label for="pp-ret-opa-tasa" class="col-md-3 text-right small mb-0">Tasa de IVA</label>
+                    <div class="col-md-5">
+                        <select name="retencion_tasa_iva" id="pp-ret-opa-tasa" class="form-control form-control-sm">
+                            <option value="">Elegir del archivo de tasas</option>
+                            @foreach ($tasasIvaOpa as $tasaIva)
+                                @php
+                                    $valorTasaOpa = number_format((float) $tasaIva->valor, 4, '.', '');
+                                    $tasaOpaElegida = $opaRetTasaNum !== null && abs((float) $tasaIva->valor - $opaRetTasaNum) < 0.0001;
+                                @endphp
+                                <option value="{{ $valorTasaOpa }}" @selected($tasaOpaElegida)>{{ $tasaIva->nombre }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row mb-0 {{ $opaRetModo === 'tasa_iva' ? '' : 'd-none' }}" id="pp-ret-opa-calc-wrap">
+                    <div class="col-md-3 text-right small">Neto calculado</div>
+                    <div class="col-md-9 small pt-1">
+                        Neto gravado: <strong id="pp-ret-opa-neto-calc">—</strong>
+                        · IVA: <strong id="pp-ret-opa-iva-calc">—</strong>
+                    </div>
+                </div>
+            </div>
+            <p class="text-muted small mt-2 mb-0">
+                Solo aplica a la OPA sin facturas aplicadas. Con facturas, la base sale de los conceptos del comprobante.
+            </p>
+        </div>
+        @endif
+
         <div id="pp-retenciones-resumen" class="mb-2 text-muted">Sin calcular</div>
 
         <div class="table-responsive mb-2">

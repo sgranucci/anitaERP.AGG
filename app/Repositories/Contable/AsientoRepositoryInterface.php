@@ -40,5 +40,11 @@ interface AsientoRepositoryInterface extends RepositoryInterface
     ): void;
 
     public function leeAsientoPorClave($id, $clave);
+
+    /**
+     * Reserva el próximo número de asiento del numerador Anita (mismo que usan las OP),
+     * saltando los ocupados en ctamov. Serializado por empresa.
+     */
+    public function reservarNumeroAsientoAnitaParaErp(int $empresaId): int;
 }
 

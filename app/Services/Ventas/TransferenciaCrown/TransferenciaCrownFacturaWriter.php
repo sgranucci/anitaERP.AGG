@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ventas\TransferenciaCrown;
 
+use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Models\Configuracion\Impuesto;
 use App\Models\Configuracion\Moneda;
 use App\Models\Contable\Asiento;
@@ -30,13 +31,19 @@ use RuntimeException;
 /**
  * Graba la factura de una transferencia Crown: cabecera, renglón, impuestos y asiento.
  *
- * Solo ERP (MySQL). No pide CAE, no llama al bridge Anita y no escribe ctamov/subdiario/venta
- * en Informix: el comprobante ya existe en la sala o en ARCA.
+ * Solo ERP (MySQL) para el comprobante: no pide CAE y no escribe venta/ctamov/subdiario
+ * en Informix (el comprobante ya existe en la sala o en ARCA).
+ * El número de asiento sale del numerador Anita (`numabm`/numerador), el mismo que usan las OP,
+ * para que ambos flujos no se pisen (incidente 1/dic/2026: asientos 825760–825900 duplicados).
  *
  * Casino/gastronomía: asiento por fechajornada. ARCA: asiento por fecha física.
  */
 final class TransferenciaCrownFacturaWriter
 {
+    public function __construct(
+        private readonly AsientoRepositoryInterface $numeradorAsientos,
+    ) {}
+
     /** @var array<string, Tipotransaccion> */
     private array $tipos = [];
 
@@ -407,8 +414,7 @@ final class TransferenciaCrownFacturaWriter
         float $cotizacion,
         string $codigo,
     ): Asiento {
-        // Numeración solo en ERP (no reserva ni escribe en Anita).
-        $numeroAsiento = $this->reservarNumeroErp($empresaId);
+        $numeroAsiento = (string) $this->numeradorAsientos->reservarNumeroAsientoAnitaParaErp($empresaId);
         $tipoAnita = strtoupper((string) ($fila['tipo_anita'] ?? $fila['tipo'] ?? ''));
         $letraAnita = strtoupper((string) $fila['letra']);
         $sucursalAnita = (int) $fila['sucursal'];
@@ -646,14 +652,4 @@ final class TransferenciaCrownFacturaWriter
         return substr($ymd, 0, 4).'-'.substr($ymd, 4, 2).'-'.substr($ymd, 6, 2);
     }
 
-    private function reservarNumeroErp(int $empresaId): string
-    {
-        $ultimo = Asiento::query()
-            ->where('empresa_id', $empresaId)
-            ->lockForUpdate()
-            ->orderByDesc('id')
-            ->value('numeroasiento');
-
-        return (string) ((int) $ultimo + 1);
-    }
 }

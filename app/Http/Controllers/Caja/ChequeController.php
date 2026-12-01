@@ -21,6 +21,9 @@ use App\Repositories\Caja\CuentacajaRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Repositories\Configuracion\MonedaRepositoryInterface;
 use App\Services\Caja\ChequeCaucionService;
+use App\Services\Caja\ChequeEmitidoIngresoEgresoService;
+use App\Support\Caja\IngresoEgresoEmpresaSupport;
+use Illuminate\Support\Facades\Log;
 use App\Services\Caja\ChequeDepositoAnularService;
 use App\Services\Caja\ChequeDepositoService;
 use App\Services\Caja\ChequeEcheqService;
@@ -75,6 +78,7 @@ class ChequeController extends Controller
     private ChequeIngresoMasivoService $chequeIngresoMasivoService;
     private ChequeCaucionService $chequeCaucionService;
     private ChequeEcheqService $chequeEcheqService;
+    private ChequeEmitidoIngresoEgresoService $chequeEmitidoService;
 
     public function __construct(ChequeRepositoryInterface $repository,
                                 ChequeraRepositoryInterface $chequerarepository,
@@ -86,7 +90,8 @@ class ChequeController extends Controller
                                 ChequeDepositoAnularService $chequeDepositoAnularService,
                                 ChequeIngresoMasivoService $chequeIngresoMasivoService,
                                 ChequeCaucionService $chequeCaucionService,
-                                ChequeEcheqService $chequeEcheqService)
+                                ChequeEcheqService $chequeEcheqService,
+                                ChequeEmitidoIngresoEgresoService $chequeEmitidoService)
     {
         $this->repository = $repository;
         $this->cuentacajaRepository = $cuentacajarepository;
@@ -99,6 +104,7 @@ class ChequeController extends Controller
         $this->chequeIngresoMasivoService = $chequeIngresoMasivoService;
         $this->chequeCaucionService = $chequeCaucionService;
         $this->chequeEcheqService = $chequeEcheqService;
+        $this->chequeEmitidoService = $chequeEmitidoService;
     }
 
     /**
@@ -1350,39 +1356,83 @@ $catalogo = ChequeListadoColumnas::catalogoActivo();
     {
         can('crear-cheque');
 
-        $cuentacaja_query = $this->cuentacajaRepository->all();
-        $origen_enum = Cheque::$enumOrigen;
         $caracter_enum = Cheque::$enumCaracter;
-        $para_dep_enum = Cheque::$enumParaDep;
         $negociable_enum = Cheque::$enumNegociable;
-        $estado_enum = Cheque::$enumEstado;
-        $chequera_query = $this->chequeraRepository->all();
         $empresa_query = $this->empresaRepository->allFiltrado();
         $moneda_query = $this->monedaRepository->all();
-        $tipodocumento_enum = config('enums.tipodocumento', []);
-        $disponible = '';
+        $ieEmpresaSoloLectura = IngresoEgresoEmpresaSupport::soloLectura(false);
 
-        return view('caja.cheque.crear', compact('cuentacaja_query',
-                                                'origen_enum', 'caracter_enum',
-                                                'para_dep_enum', 'negociable_enum',
-                                                'estado_enum', 'chequera_query', 'empresa_query',
-                                                'moneda_query',
-                                                'tipodocumento_enum', 'disponible'));
+        return view('caja.cheque.crear', compact(
+            'caracter_enum',
+            'negociable_enum',
+            'empresa_query',
+            'moneda_query',
+            'ieEmpresaSoloLectura'
+        ));
     }
 
     /**
-     * Store a newly created resource in storage.
+     * Alta de cheque propio por conceptos varios.
      *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\Response
+     * Genera una operación de Ingresos/Egresos (EGR) con el cheque emitido y su asiento; no
+     * inserta un cheque suelto. Responde JSON para la pantalla de alta.
      */
-    public function guardar(ValidacionCheque $request)
+    public function guardar(Request $request)
     {
-		$this->repository->create($request->all());
+        can('crear-cheque');
 
-        return redirect('caja/cheque')->with('mensaje', 'cheque creado con éxito');
+        try {
+            IngresoEgresoEmpresaSupport::assertAlGuardar(
+                false,
+                (int) session('empresa_id'),
+                (int) $request->input('empresa_id')
+            );
+
+            $resultado = $this->chequeEmitidoService->grabar($request);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['errores' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Alta de cheque por conceptos varios', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+
+            return response()->json(['errores' => $e->getMessage()], 500);
+        }
+
+        if (isset($resultado['errores'])) {
+            return response()->json(['errores' => $resultado['errores']], 422);
+        }
+
+        $resultado['redirect_url'] = route('cheque');
+
+        $numero = $resultado['numerotransaccion'] ?? null;
+        session()->flash('mensaje', 'Cheque creado como operación de Ingresos/Egresos'.($numero ? ' N° '.$numero : '').'.');
+        $movimientoId = (int) ($resultado['caja_movimiento_id'] ?? 0);
+        if ($movimientoId > 0 && can('listar-ingresos-egresos-caja', false)) {
+            session()->flash('imprimir_comprobante_url', route('imprimir_ingresoegreso', $movimientoId));
+            session()->flash('imprimir_comprobante_label', 'Imprimir comprobante de caja');
+        }
+
+        return response()->json($resultado);
     }
 
+    /**
+     * Vista previa del asiento (concepto de gasto al debe, cheque al haber).
+     */
+    public function asientoEmitido(Request $request)
+    {
+        can('crear-cheque');
+
+        try {
+            $asiento = $this->chequeEmitidoService->generarAsiento($request->all());
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['errores' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Asiento previo de cheque por conceptos varios', ['error' => $e->getMessage()]);
+
+            return response()->json(['errores' => $e->getMessage()], 500);
+        }
+
+        return response()->json(['mensaje' => 'ok', 'asiento' => $asiento]);
+    }
 
     /**
      * Show the form for editing the specified resource.

@@ -124,6 +124,7 @@ final class ProveedorCuentacorrienteDeudaFichaCuadreSupport
                 'p.nombre as proveedor_nombre',
                 'e.nombre as empresa_nombre',
                 'pp.tipocomprobante',
+                'pp.estado as pagoproveedor_estado',
                 'apl.aplicado',
             ])
             ->orderBy('cc.id');
@@ -506,8 +507,26 @@ final class ProveedorCuentacorrienteDeudaFichaCuadreSupport
             return true;
         }
 
+        // OPA anulada: la reversa (AOP) asienta un crédito positivo en la CC y
+        // en el mayor. La fila original ya no es deuda; si quedara abierta, el
+        // mayor (con la reversa) y la deuda no coinciden y el delta se mueve.
+        if ($this->esOpaRevertida($fila, $total, $pagoId)) {
+            return false;
+        }
+
         return $pagoId > 0
             && $total < 0
+            && strtoupper(trim((string) ($fila->tipocomprobante ?? ''))) === 'OPA';
+    }
+
+    /**
+     * Crédito de una OPA cuyo pago fue revertido (estado REVERTIDA).
+     */
+    public function esOpaRevertida(object $fila, float $total, int $pagoId): bool
+    {
+        return $pagoId > 0
+            && $total < 0
+            && strtoupper(trim((string) ($fila->pagoproveedor_estado ?? ''))) === 'REVERTIDA'
             && strtoupper(trim((string) ($fila->tipocomprobante ?? ''))) === 'OPA';
     }
 

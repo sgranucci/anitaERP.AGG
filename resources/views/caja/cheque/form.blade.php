@@ -30,9 +30,9 @@
 		<option value="">-- Seleccionar chequera --</option>
 		@foreach($chequera_query as $key => $value)
 			@if( (int) $value->id == (int) old('chequera_id', $data->chequera_id ?? session('chequera_id')))
-				<option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>    
+				<option value="{{ $value->id }}" selected="select">{{ $value->codigo }}</option>    
 			@else
-				<option value="{{ $value->id }}">{{ $value->nombre }}</option>    
+				<option value="{{ $value->id }}">{{ $value->codigo }}</option>    
 			@endif
 		@endforeach
 	</select>

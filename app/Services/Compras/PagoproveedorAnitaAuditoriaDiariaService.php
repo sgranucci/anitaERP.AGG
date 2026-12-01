@@ -432,7 +432,8 @@ final class PagoproveedorAnitaAuditoriaDiariaService
         }
 
         // numeroasiento reutilizado por otro documento (ej. FAC): no comparar importes ajenos.
-        if ($filas !== [] && $nroAsiento > 0 && ! Compare::ctamovPerteneceAComprobante($filas, $tipo, $nro)) {
+        // Líneas sin identidad de comprobante (pago de OP sistema B) no cuentan como ajenas.
+        if ($filas !== [] && $nroAsiento > 0 && Compare::ctamovTieneOtroComprobante($filas, $tipo, $nro)) {
             $problemas[] = 'numeroasiento '.$nroAsiento.' ocupado en Anita por otro documento';
             $filas = [];
         }

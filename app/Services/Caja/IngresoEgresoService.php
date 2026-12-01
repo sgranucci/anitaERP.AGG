@@ -833,7 +833,8 @@ class IngresoEgresoService
 
 					foreach($conceptogasto->conceptogasto_cuentacontables as $cuenta)
 					{
-						if ($cuenta->empresa_id == $empresa_id)
+						// La empresa vive en la cuenta contable (el vínculo concepto-cuenta no la tiene).
+						if ($cuenta->cuentacontables && (int) $cuenta->cuentacontables->empresa_id == (int) $empresa_id)
 						{
 							$cuentacontable = $this->cuentacontableRepository->find($cuenta->cuentacontable_id);
 

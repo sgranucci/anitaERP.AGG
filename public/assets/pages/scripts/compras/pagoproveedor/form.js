@@ -351,7 +351,8 @@
             : Number(window.ppTotalMedios || 0);
         window.ppTotalMedios = medios;
         var retenciones = Number(window.ppTotalRetenciones || 0);
-        var desembolsar = Math.round((d.equiv - retenciones) * 100) / 100;
+        var base = opaRetencionActiva() ? totalOpaRetencion() : d.equiv;
+        var desembolsar = Math.round((base - retenciones) * 100) / 100;
         if (desembolsar < 0) {
             desembolsar = 0;
         }
@@ -590,7 +591,56 @@
         });
     }
 
+    // OPA sin facturas aplicadas con base de retención informada (solapa Retenciones).
+    function hayDeudaAplicada() {
+        var hay = false;
+        $('#tabla-deuda-proveedor tbody tr').each(function () {
+            var $tr = $(this);
+            var monto = parseFloat(String($tr.find('.pp-monto-aplicar').val() || '0').replace(',', '.')) || 0;
+            if ($tr.find('.pp-sel-deuda').is(':checked') && monto > 0) {
+                hay = true;
+                return false;
+            }
+        });
+        return hay;
+    }
+
+    function opaRetencionActiva() {
+        return $('#pp-ret-opa-activa').is(':checked') && !hayDeudaAplicada();
+    }
+
+    function totalOpaRetencion() {
+        var n = parseFloat(String($('#pp-ret-opa-total').val() || '0').replace(',', '.')) || 0;
+        return Math.round(n * 100) / 100;
+    }
+
+    function actualizarBloqueOpaRetencion() {
+        var $bloque = $('#pp-ret-opa-bloque');
+        if (!$bloque.length) {
+            return;
+        }
+        $bloque.toggleClass('d-none', hayDeudaAplicada());
+        var activa = $('#pp-ret-opa-activa').is(':checked');
+        $('#pp-ret-opa-cuerpo').toggleClass('d-none', !activa);
+        var porMonto = ($('input[name="retencion_modo"]:checked').val() || 'monto') === 'monto';
+        $('#pp-ret-opa-neto-wrap').toggleClass('d-none', !porMonto);
+        $('#pp-ret-opa-tasa-wrap, #pp-ret-opa-calc-wrap').toggleClass('d-none', porMonto);
+        $('#pp-ret-opa-neto').prop('disabled', !porMonto);
+        $('#pp-ret-opa-tasa').prop('disabled', porMonto);
+
+        var total = totalOpaRetencion();
+        var tasa = parseFloat($('#pp-ret-opa-tasa').val() || '');
+        if (!porMonto && !isNaN(tasa) && total > 0) {
+            var neto = Math.round((total / (1 + tasa / 100)) * 100) / 100;
+            $('#pp-ret-opa-neto-calc').text(fmt(neto));
+            $('#pp-ret-opa-iva-calc').text(fmt(Math.round((total - neto) * 100) / 100));
+        } else if (!porMonto) {
+            $('#pp-ret-opa-neto-calc, #pp-ret-opa-iva-calc').text('—');
+        }
+    }
+
     function sincronizarCamposAplicacion() {
+        actualizarBloqueOpaRetencion();
         $form.find('input[name="idcuentacorrientes[]"],input[name="montoaplicadocomprobantes[]"],input[name="monedacomprobante_ids[]"],input[name="cotizacioncomprobantes[]"],input[name="cotizacion_aplicada_dia[]"],input[name="diferencias_cambio[]"],input[name="anticipo"],input[name="totalanticipo"]').remove();
         var totalPago = 0;
         $('#tabla-deuda-proveedor tbody tr').each(function () {
@@ -621,17 +671,30 @@
             ? window.totalMediosPagoproveedor()
             : Number(window.ppTotalMedios || 0);
         var retenciones = Number(window.ppTotalRetenciones || 0);
+        var opaRet = opaRetencionActiva();
         var desembolsar = Math.round((totalPago - retenciones) * 100) / 100;
+        if (opaRet) {
+            // OPA sin facturas con base informada: lo que sale es el total menos retenciones.
+            desembolsar = Math.round((totalOpaRetencion() - retenciones) * 100) / 100;
+        }
         if (desembolsar < 0) {
             desembolsar = 0;
         }
         var residual = Math.round((medios - desembolsar) * 100) / 100;
-        if (residual > 0.01) {
-            $form.append($('<input type="hidden" name="anticipo">').val(residual.toFixed(2)));
-            $form.append($('<input type="hidden" name="totalanticipo">').val(residual.toFixed(2)));
+        var montoOp;
+        if (opaRet) {
+            // Sin facturas, todo el monto de la OPA es anticipo: el total informado más el medio extra.
+            montoOp = Math.round((totalOpaRetencion() + (residual > 0.01 ? residual : 0)) * 100) / 100;
+            $form.append($('<input type="hidden" name="anticipo">').val(montoOp.toFixed(2)));
+            $form.append($('<input type="hidden" name="totalanticipo">').val(montoOp.toFixed(2)));
+        } else {
+            if (residual > 0.01) {
+                $form.append($('<input type="hidden" name="anticipo">').val(residual.toFixed(2)));
+                $form.append($('<input type="hidden" name="totalanticipo">').val(residual.toFixed(2)));
+            }
+            // TOTAL OP: aplicaciones + residual de medios (aunque el asiento sea manual).
+            montoOp = totalPago + (residual > 0.01 ? residual : 0);
         }
-        // TOTAL OP: aplicaciones + residual de medios (aunque el asiento sea manual).
-        var montoOp = totalPago + (residual > 0.01 ? residual : 0);
         $('#monto').val(montoOp.toFixed(2));
         pintarResumenDesembolso();
     }
@@ -1087,6 +1150,12 @@
                 pagoproveedor_id: $('#pagoproveedor_id').val() || $('input[name="pagoproveedor_id"]').val() || '',
                 importe_neto: $('#importe_neto_retencion').val(),
                 importe_iva: $('#importe_iva_retencion').val(),
+                // OPA sin facturas: base informada (neto o tasa) sobre el total de la OPA.
+                retencion_activa: opaRetencionActiva() ? 1 : 0,
+                retencion_modo: $('input[name="retencion_modo"]:checked').val() || 'monto',
+                retencion_neto_gravado: $('#pp-ret-opa-neto').val() || '',
+                retencion_tasa_iva: $('#pp-ret-opa-tasa').val() || '',
+                monto: totalOpaRetencion(),
                 idcuentacorrientes: $form.find('input[name="idcuentacorrientes[]"]').map(function () { return $(this).val(); }).get(),
                 montoaplicadocomprobantes: $form.find('input[name="montoaplicadocomprobantes[]"]').map(function () { return $(this).val(); }).get(),
                 cotizacion_aplicada_dia: $form.find('input[name="cotizacion_aplicada_dia[]"]').map(function () { return $(this).val(); }).get(),
@@ -1147,6 +1216,13 @@
         sincronizarCamposAplicacion();
     });
 
+    $('#pp-ret-opa-activa, #pp-ret-opa-total, #pp-ret-opa-neto, #pp-ret-opa-tasa, input[name="retencion_modo"]')
+        .on('change input', function () {
+            sincronizarCamposAplicacion();
+            programarCalculoRetenciones();
+        });
+
+    actualizarBloqueOpaRetencion();
     actualizarCheckTodas();
     if ($('#proveedor_id').val()) {
         cargarDeuda();

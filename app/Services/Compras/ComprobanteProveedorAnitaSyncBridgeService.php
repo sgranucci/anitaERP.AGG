@@ -35,7 +35,7 @@ final class ComprobanteProveedorAnitaSyncBridgeService
      *     filas: list<array{id: int, etiqueta: string, estado: string}>
      * }
      */
-    public function barrer(bool $dryRun = false, ?int $limite = null): array
+    public function barrer(bool $dryRun = false, ?int $limite = null, ?int $soloId = null): array
     {
         $vacio = [
             'omitida' => false,
@@ -62,6 +62,10 @@ final class ComprobanteProveedorAnitaSyncBridgeService
                 ComprobanteProveedorAnitaSyncEstado::ERROR,
             ])
             ->orderBy('id');
+
+        if ($soloId !== null && $soloId > 0) {
+            $query->where('id', $soloId);
+        }
 
         if ($limite !== null && $limite > 0) {
             $query->limit($limite);

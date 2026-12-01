@@ -49,6 +49,8 @@
                     <strong>Solo lectura:</strong> este movimiento es una anulación compensatoria y no se puede editar.
                 @elseif (! empty($data->caja_movimiento_revertido_por_id))
                     <strong>Solo lectura:</strong> este movimiento ya fue revertido y no se puede editar.
+                @elseif (\App\Support\Caja\IngresoEgresoEdicionCandadoSupport::esGeneradoPorPagoProveedor($data))
+                    <strong>Solo lectura:</strong> este movimiento lo generó una orden de pago de Pago a proveedores y no se modifica desde acá. Si quedó mal, anulala desde ahí y volvé a cargarla.
                 @else
                     <strong>Solo lectura:</strong> un movimiento ya ingresado no se modifica. Si quedó mal, revertirlo y volver a cargarlo.
                 @endif
