@@ -12,6 +12,7 @@ Pedidos de Clientes
 @section("scripts")
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/pedido/filtro.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/configuracion/salida.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/configuracion/configurar_salida.js') }}" type="text/javascript"></script>
@@ -140,7 +141,27 @@ function eliminarPedido(event) {
                                 <td>{{ date('d-m-Y', strtotime($pedido['fecha'] ?? '')) }}</td>
                                 <td>{{ date('d-m-Y', strtotime($pedido['fechaentrega'] ?? '')) }}</td>
                                 <td>
-                                    <b>{{ $pedido['nombrecliente'] ?? '' }}</b>
+                                    @php
+                                        $clienteIdPedido = (int) ($pedido['cliente_id'] ?? $pedido->cliente_id ?? 0);
+                                        $nombreClientePedido = (string) ($pedido['nombrecliente'] ?? '');
+                                        $puedeAbrirCliente = $clienteIdPedido > 0
+                                            && (can('editar-clientes', false) || can('listar-clientes', false));
+                                    @endphp
+                                    @if ($puedeAbrirCliente)
+                                        <a href="{{ route('editar_cliente', [
+                                                'id' => $clienteIdPedido,
+                                                'origen' => 'modal_consulta',
+                                                'vista' => 'consulta',
+                                            ]) }}"
+                                           class="text-primary font-weight-bold"
+                                           target="_blank"
+                                           rel="noopener"
+                                           title="Abrir cliente (cambiar pol&iacute;tica / estado)">
+                                            {{ $nombreClientePedido }}
+                                        </a>
+                                    @else
+                                        <b>{{ $nombreClientePedido }}</b>
+                                    @endif
                                     @include('ventas.pedido.partials.cliente_politica_badge', ['pedido' => $pedido])
                                 </td>
                                 <td>{{ PedidoListadoSupport::formatearTotal($totales['caja']) }}</td>
@@ -148,7 +169,14 @@ function eliminarPedido(event) {
                                 <td>{{ PedidoListadoSupport::formatearTotal($totales['kilo']) }}</td>
                                 <td>{{ PedidoListadoSupport::formatearTotal($totales['pesada']) }}</td>
                                 <td>{{ $pedido->nombretransporte ?? '' }}</td>
-                                <td>{{ $pedido['estado'] }}</td>
+                                <td>
+                                    @php $estadoPedido = (string) ($pedido['estado'] ?? ''); @endphp
+                                    @if ($estadoPedido === 'Facturado')
+                                        <span class="badge badge-success font-weight-bold">Facturado</span>
+                                    @else
+                                        {{ $estadoPedido }}
+                                    @endif
+                                </td>
                                 <td>
                                     @if (can('editar-pedidos', false))
                                         <a href="{{ route('editar_pedido', ['id' => $pedido['id']] + $retornoListadoQuery) }}"
@@ -237,5 +265,6 @@ function eliminarPedido(event) {
 @if (\App\Services\Ventas\PedidoImportarDesdeAnitaService::esElBierzo() && can('ejecutar-importar-pedido-anita', false))
     @include('ventas.pedido.partials.modal_importar_anita')
 @endif
+@include('includes.ventas.modalconsultatransporte')
 
 @endsection

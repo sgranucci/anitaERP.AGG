@@ -28,11 +28,10 @@ final class FacturaCopiarItemsSupport
      */
     public function listar(string $consulta, int $clienteId, int $empresaId): array
     {
+        // Se listan también las notas de crédito (operación 'C'): sus renglones sirven de plantilla
+        // y los importes se copian en valor absoluto.
         $query = Venta::query()
             ->with(['tipotransacciones:id,abreviatura,operacion', 'puntoventas:id,codigo,empresa_id'])
-            ->whereHas('tipotransacciones', static function ($q) {
-                $q->where('operacion', '!=', 'C');
-            })
             ->whereExists(static function ($q) {
                 $q->selectRaw('1')
                     ->from('venta_emision as ve')

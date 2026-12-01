@@ -54,9 +54,9 @@
 		var html = '';
 		filas.forEach(function (f) {
 			html += '<tr class="factura-copiar-items-fila" style="cursor:pointer;" data-id="' + f.id + '">'
-				+ '<td>' + esc(f.codigo) + '</td>'
+				+ '<td class="text-nowrap">' + esc(f.codigo) + '</td>'
 				+ '<td class="text-nowrap">' + esc(f.fecha) + '</td>'
-				+ '<td>' + esc(f.cliente) + '</td>'
+				+ '<td title="' + esc(f.cliente) + '" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(f.cliente) + '</td>'
 				+ '<td class="text-right">' + esc(f.renglones) + '</td>'
 				+ '</tr>';
 		});

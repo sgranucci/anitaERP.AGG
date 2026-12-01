@@ -6,6 +6,7 @@ Remitos de Clientes
 @section("scripts")
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/remito/filtro.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/remito/filtro.js')) ?: time() }}" type="text/javascript"></script>
 @if (\App\Services\Ventas\RemitoImportarDesdeAnitaService::esElBierzo() && can('ejecutar-importar-remito-anita', false))
 <script src="{{ asset('assets/pages/scripts/ventas/remito/importar_anita_index.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/remito/importar_anita_index.js')) ?: time() }}" type="text/javascript"></script>
@@ -217,4 +218,5 @@ function eliminarRemito(event) {
 @if (\App\Services\Ventas\RemitoImportarDesdeAnitaService::esElBierzo() && can('ejecutar-importar-remito-anita', false))
     @include('ventas.remito.partials.modal_importar_anita')
 @endif
+@include('includes.ventas.modalconsultatransporte')
 @endsection

@@ -105,9 +105,11 @@ final class ComprobanteReferenciaConsultaSupport
 
         if ($consulta !== '') {
             $query->where(function ($q) use ($consulta) {
-                $q->where('codigo', 'like', '%'.$consulta.'%')
-                    ->orWhere('numerocomprobante', 'like', '%'.$consulta.'%')
-                    ->orWhere('id', 'like', '%'.$consulta.'%');
+                if (ctype_digit($consulta)) {
+                    $q->where('numerocomprobante', (int) $consulta);
+                } else {
+                    $q->where('codigo', 'like', '%'.$consulta.'%');
+                }
             });
         }
 
@@ -210,10 +212,7 @@ final class ComprobanteReferenciaConsultaSupport
         $this->aplicarFiltroEmpresa($query, $empresaId);
 
         if (ctype_digit($valor)) {
-            $query->where(function ($q) use ($valor) {
-                $q->where('id', (int) $valor)
-                    ->orWhere('numerocomprobante', (int) $valor);
-            });
+            $query->where('numerocomprobante', (int) $valor);
         } else {
             $query->where(function ($q) use ($valor) {
                 $q->where('codigo', $valor)
@@ -355,9 +354,7 @@ final class ComprobanteReferenciaConsultaSupport
         }
 
         if (ctype_digit($consulta)) {
-            $n = (int) $consulta;
-
-            return '(ven_nro = '.$n.' OR ven_sucursal = '.$n.')';
+            return 'ven_nro = '.(int) $consulta;
         }
 
         $digitos = (int) (preg_replace('/\D+/', '', $consulta) ?? '0');
@@ -365,7 +362,7 @@ final class ComprobanteReferenciaConsultaSupport
 
         return "(UPPER(ven_tipo) LIKE '%".$esc."%'"
             ." OR UPPER(ven_letra) LIKE '%".$esc."%'"
-            .($digitos > 0 ? (' OR ven_nro = '.$digitos.' OR ven_sucursal = '.$digitos) : '')
+            .($digitos > 0 ? (' OR ven_nro = '.$digitos) : '')
             .')';
     }
 

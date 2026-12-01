@@ -76,7 +76,7 @@ vista `contable/sircip_ddjj/index`). Elegís empresa y período, Consultar muest
 errores/controles y la grilla paginada; **Descargar ZIP** baja el archivo (solo si no hay errores). Menú y permisos
 (`listar-sircip-ddjj`, `exportar-sircip-ddjj`) creados el 30/11 por la migración `2026_11_30_100000_menu_permiso_sircip_ddjj_elbierzo`
 (solo El Bierzo; roles: los que tienen «Listar Libro IVA Digital»: administrador, Enc-admin, Enc-contaduría, Op-contaduria).
-La consola sigue sirviendo. Sin PDF/Excel del listado: el entregable es el ZIP.
+La consola sigue sirviendo. Pendiente: PDF y Excel de respaldo de la DDJJ (pedidos por Claudia; hoy solo ZIP + grilla).
 
 ## 5. Parámetros (Configuración general → «Ingresos Brutos / SIRCIP»)
 
@@ -109,16 +109,15 @@ Pruebas hechas el 30/11 (transacción con rollback, sin dejar datos): motor con 
 (`001A0001000007814`); DDJJ con factura + NC y ZIP. **No probado en vivo:** la opción exento y el flujo completo de facturación real.
 Regla del repo: no correr `php artisan test`, no escribir en BD ni en Anita sin dry-run + OK.
 
-## 9. Puntos abiertos (hablar con Claudia / COMARB)
+## 9. Puntos abiertos
 
-1. Vencimiento de la DDJJ (la guía no lo confirma).
-2. Códigos del tipo de comprobante de la DJ: asumidos 1 factura / 2 ND / 102 NC (ejemplos de la guía). Confirmar.
-3. Signo de las NC: la guía dice negativo, el ejemplo muestra positivo → parámetro `sircip_ddjj_nc_negativa` (hoy negativo).
-4. Exento en la base: parámetro `sircip_base_incluye_exento` (hoy no).
-5. Padrón definitivo 202612: resubir por `/var/www/padrones/sircip` cuando se publique; y el de enero antes del 1/1 (alerta automática desde el día configurado).
-6. Certificados de exclusión; clientes con DNI (sin CUIT) → régimen anterior.
-7. Otros circuitos (POS, etc.) no evalúan SIRCIP: si hay facturas a La Pampa por ahí, el aviso del control las lista.
-8. Confirmar con Contaduría si necesitan PDF/Excel de respaldo de la DDJJ (hoy solo ZIP + grilla en pantalla).
+El detalle de decisiones y pendientes está en `docs/sircip/pendientes_claudia.md` (informe del 1/12/2026).
+
+Para Claudia: vencimiento de la DDJJ; confirmar por escrito que no se percibe en jurisdicciones no adheridas;
+validar sobretasa con letra A y cuenta contable; confirmar que la NC parcial no reduce la percepción; exento (si lo pide).
+Para la dirección: impacto en La Pampa (2,5% fijo pasa a la alícuota del padrón); prioridad padrón/descarte en La Pampa.
+Para nosotros: PDF y Excel de la DDJJ; verificar NC parcial en el código; resubir padrón definitivo (diciembre y enero);
+revisar la primera factura real del 1/12.
 
 ## 10. Sumar otra provincia
 

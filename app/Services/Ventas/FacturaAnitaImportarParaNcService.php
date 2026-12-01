@@ -225,7 +225,7 @@ final class FacturaAnitaImportarParaNcService
                     'omitir_stkmov_anita' => true,
                     'omitir_solicitud_arca_cae' => true,
                     'omitir_numera_anita_fin' => true,
-                    'omitir_cuenta_corriente' => true,
+                    // La cuenta corriente de la factura se graba en el ERP (la NC después se aplica contra ella).
                     'omitir_movimiento_stock' => true,
                 ]
             );

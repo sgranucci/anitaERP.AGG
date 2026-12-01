@@ -5702,14 +5702,17 @@ class FacturacionService
 			if (! $omitirCuentaCorriente && $this->tipoImputaCuentaCorriente($tipotransaccion)) {
 			foreach($cuentacorriente as $cuota)
 			{
-				// NC/ND sobre FAC sin CC (POS Local / recuperación ARCA con omitir_cuenta_corriente):
-				// la origen se cobró por caja, no hay deuda que aplicar. No inventar CC huérfana.
+				// La NC/ND siempre graba su propia cuenta corriente en el ERP. Si la factura de origen
+				// tiene fila de CC, se aplica contra ella (abajo). Si no la tiene (p. ej. factura importada
+				// de Anita sin CC, o cobrada por caja), la fila de la nota queda sin aplicación.
 				$ccOrigen = null;
 				if ($venta_id > 0) {
-					$ccsFac = $this->cliente_cuentacorrienteRepository->findPorVenta($venta_id);
-					$ccOrigen = $ccsFac->first();
+					$ccOrigen = $this->cliente_cuentacorrienteRepository->findPorVenta($venta_id)->first();
 					if (! $ccOrigen) {
-						continue;
+						Log::info('facturacion.nc_sin_cc_origen', [
+							'venta_nc_id' => (int) $vta->id,
+							'venta_origen_id' => (int) $venta_id,
+						]);
 					}
 				}
 
