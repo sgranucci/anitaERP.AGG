@@ -300,7 +300,7 @@ final class ComprobanteReferenciaConsultaSupport
         ];
     }
 
-    private function codigoClienteAnita(int $clienteId): string
+    public function codigoClienteAnita(int $clienteId): string
     {
         $codigo = trim((string) (Cliente::query()->whereKey($clienteId)->value('codigo') ?? ''));
         if ($codigo === '') {

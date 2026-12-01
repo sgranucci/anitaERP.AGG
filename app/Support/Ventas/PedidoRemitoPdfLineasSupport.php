@@ -120,7 +120,7 @@ final class PedidoRemitoPdfLineasSupport
     /**
      * @param  object  $item
      */
-    private static function porcentajeBonificacion($item): float
+    public static function porcentajeBonificacion($item): float
     {
         $pct = (float) (optional($item->descuentoventa_ids)->porcentajedescuento ?? 0);
         if ($pct > 0) {

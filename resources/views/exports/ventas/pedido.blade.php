@@ -1,253 +1,272 @@
 @php
-	use App\Support\Configuracion\EntornoEmpresaSupport;
+	// Orden de pedido con el formato del Anita viejo. El formato anterior del ERP quedó en pedido_formato_erp_anterior.blade.php
 	use App\Support\Ventas\FacturaPdfPaginacionSupport;
+	use App\Support\Ventas\PedidoOrdenImpresaSupport;
+	use App\Support\Ventas\VillafrancaFacturacionSupport;
 
-	$montosDivision = \App\Support\Ventas\VillafrancaFacturacionSupport::montosPedidoDesdeFactura($pedido);
-	$codigoClientePedido = trim((string) ($pedido->clientes->codigo ?? ''));
-	$nombreClientePedido = trim((string) ($pedido->clientes->nombre ?? ''));
-	$clientePedidoDisplay = $nombreClientePedido !== '' ? $nombreClientePedido : $codigoClientePedido;
-	if (EntornoEmpresaSupport::esElBierzo() && $codigoClientePedido !== '' && $nombreClientePedido !== '') {
-		$clientePedidoDisplay = $nombreClientePedido.' - '.$codigoClientePedido;
-	}
-	$numeroPedido = trim((string) ($pedido->codigo ?? ''));
-	if ($numeroPedido === '') {
-		$numeroPedido = (string) ($pedido->id ?? '');
-	}
-	$repartoNombre = trim((string) ($pedido->transportes->nombre ?? ''));
+	$montosDivision = VillafrancaFacturacionSupport::montosPedidoDesdeFactura($pedido);
+	$o = PedidoOrdenImpresaSupport::armar($pedido);
 
 	$lineasPdf = \App\Support\Ventas\PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos);
 	$filas = $lineasPdf['filas'];
-	$totales = $lineasPdf['totales'];
-	$totalKilosPesadaBonificacion = (float) ($totales['pesada'] ?? 0) + (float) ($totales['bonificacion'] ?? 0);
 	$paginasPedido = FacturaPdfPaginacionSupport::paginas($filas, 'pedido');
+	$filasPorPagina = FacturaPdfPaginacionSupport::ITEMS_ANTERIOR_PEDIDO;
 
-	$logoPedidoPath = public_path('storage/imagenes/logos/logo-bierzo.png');
-	$logoPedidoDataUri = is_file($logoPedidoPath)
-		? 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPedidoPath))
-		: '';
+	$n1 = static fn ($v) => number_format((float) $v, 1, '.', '');
+	$n2 = static fn ($v) => number_format((float) $v, 2, '.', '');
 @endphp
 <!doctype html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-    <title>Pedido {{ $pedido->codigo ?? $pedido->id ?? '' }}</title>
+    <title>Pedido {{ $o['numero'] }}</title>
 	<style type="text/css">
-		@page { margin: 10mm 10mm 12mm 10mm; }
+		@page { margin: 8mm 10mm 8mm 10mm; }
 		html, body { height: auto; margin: 0; padding: 0; }
-		body {
-			font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
-			font-size: 13px;
-			color: #1a1a1a;
-		}
-		.pedido-pagina { page-break-inside: auto; }
+		body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 9px; color: #000; }
+		.hoja { padding: 0 6mm; }
 		.salto-pagina { page-break-before: always; }
-		table.pedido-header {
-			width: 100%;
-			border-collapse: collapse;
-			margin-bottom: 8px;
+		table { border-collapse: collapse; }
+		table.layout { width: 100%; }
+		table.layout td { vertical-align: top; padding: 0; }
+
+		.titulo-doc { font-size: 19px; font-weight: bold; padding-top: 6px; }
+		.marca-x {
+			display: block; width: 26px; margin: 0 auto; text-align: center;
+			font-size: 15px; font-weight: bold; border: 1px solid #000; border-radius: 6px; padding: 0 0 1px 0;
 		}
-		table.pedido-header td { border: none; vertical-align: top; padding: 0 4px 0 0; }
-		.pedido-logo { width: 50%; }
-		.pedido-meta {
-			width: 50%;
-			font-size: 13px;
-			text-align: right;
-			line-height: 1.4;
+		.leyenda-no-valido { text-align: center; font-size: 10px; margin-top: 3px; }
+		.caja-numero {
+			border: 1px solid #000; border-radius: 8px; font-size: 14px; text-align: center;
+			padding: 3px 0; margin-left: 12px;
 		}
-		.pedido-cliente { margin-top: 8px; font-size: 13px; line-height: 1.35; }
-		.pedido-totales-division {
-			font-size: 10px;
-			color: #555;
-			text-align: right;
-			line-height: 1.4;
-			margin-top: 8px;
-			font-variant-numeric: tabular-nums;
+		.fechas { text-align: right; font-size: 10px; font-weight: bold; margin-top: 4px; line-height: 1.4; }
+
+		.box { border: 1px solid #000; border-radius: 8px; }
+		.box-titulo {
+			font-weight: bold; text-align: center; font-size: 10px; padding: 1px 0;
+			border-bottom: 1px solid #000; background-color: #e6e6e6; border-radius: 7px 7px 0 0;
 		}
-		table.pedido-items {
-			border-collapse: collapse;
-			width: 100%;
-			font-size: 10px;
-			table-layout: fixed;
+		.box-cuerpo { padding: 3px 6px; }
+		.cliente-nombre { font-size: 13px; font-weight: bold; }
+		.chico { font-size: 8px; }
+		.valor-grande { font-size: 12px; }
+		table.resumen td { padding: 2px 3px; }
+		table.resumen td.num { text-align: right; font-size: 12px; }
+		table.resumen th { font-size: 10px; text-align: right; padding: 1px 3px; }
+		.carga { font-size: 8px; margin: 3px 0 0 6px; line-height: 1.15; width: 100%; }
+		.carga td { padding: 0 6px 0 0; vertical-align: top; }
+
+		table.items { width: 100%; table-layout: fixed; margin-top: 8px; border: 1px solid #000; }
+		table.items thead th {
+			background-color: #e6e6e6; font-size: 9px; font-weight: bold; text-align: center;
+			border-left: 1px solid #000; padding: 2px 1px; vertical-align: middle;
 		}
-		table.pedido-items td,
-		table.pedido-items th {
-			border: 1px solid #cccccc;
-			padding: 3px 2px;
-			vertical-align: middle;
-			word-wrap: break-word;
+		table.items thead th.sin-borde { border-left: none; }
+		table.items thead tr.anchos th { height: 0; padding: 0; border: none; font-size: 0; line-height: 0; background: none; }
+		table.items thead tr.grupo th { border-bottom: none; font-size: 9px; padding-bottom: 0; }
+		table.items thead tr.cols th { padding-top: 0; }
+		table.items tbody td {
+			border: 1px solid #000; height: 23px; padding: 0 2px; font-size: 11px; vertical-align: middle;
 		}
-		table.pedido-items thead { display: table-header-group; }
-		table.pedido-items thead tr.pedido-encabezado-doc td {
-			border: none;
-			padding: 0 0 8px 0;
-			vertical-align: top;
-		}
-		table.pedido-items thead tr.pedido-items-head { background-color: #e8e8e8; }
-		table.pedido-items thead tr.pedido-items-head th {
-			font-size: 10px;
-			font-weight: bold;
-		}
-		table.pedido-items tbody tr:nth-child(even) { background-color: #f5f5f5; }
-		.pedido-continua { font-size: 11px; text-align: right; margin: 4px 0 0 0; }
-		.pedido-leyenda { font-size: 12px; margin-top: 8px; }
-		.pedido-leyenda label { font-weight: bold; }
-		.pedido-espacio-superior { height: 16mm; width: 100%; }
-		table.pedido-kilos-cuadro {
-			border-collapse: collapse;
-			width: 42%;
-			margin: 8px 0 0 auto;
-			font-size: 11px;
-			page-break-inside: avoid;
-		}
-		table.pedido-kilos-cuadro td {
-			border: 1px solid #1a1a1a;
-			padding: 4px 6px;
-			vertical-align: middle;
-		}
-		table.pedido-kilos-cuadro td.pedido-kilos-cuadro-etiq {
-			width: 68%;
-			background-color: #e8e8e8;
-			font-weight: bold;
-		}
-		table.pedido-kilos-cuadro td.pedido-kilos-cuadro-valor {
-			width: 32%;
-			text-align: right;
-		}
-		table.pedido-kilos-cuadro tr.pedido-kilos-cuadro-total td {
-			background-color: #d6eaf8;
-			font-weight: bold;
-			font-size: 12px;
-		}
+		table.items tbody td.desc { font-size: 9px; }
+		table.items tbody td.der { text-align: right; }
+		table.items tbody td.cen { text-align: center; }
+		.pie-pedido { font-size: 9px; margin-top: 6px; }
+		.continua { text-align: right; font-size: 9px; margin-top: 3px; }
+		td.division { font-size: 8px; text-align: right; vertical-align: top; line-height: 1.3; }
 	</style>
 </head>
 <body>
-<div class="pedido-espacio-superior"></div>
+<div style="height: 4mm;"></div>
 @foreach ($paginasPedido as $pagIdx => $itemsPagina)
 	@php
 		$esUltima = $pagIdx === array_key_last($paginasPedido);
+		$vacias = max(0, $filasPorPagina - count($itemsPagina));
 	@endphp
-	<div class="pedido-pagina {{ $pagIdx > 0 ? 'salto-pagina' : '' }}">
-		<table class="pedido-items">
-			<thead>
-				<tr class="pedido-encabezado-doc">
-					<td colspan="10">
-						<table class="pedido-header">
+	<div class="hoja {{ $pagIdx > 0 ? 'salto-pagina' : '' }}">
+		<table class="layout">
+			<tr>
+				<td style="width: 38%;"><div class="titulo-doc">ORDEN DE PEDIDO</div></td>
+				<td style="width: 26%;">
+					<div style="height: 6px;"></div>
+					<span class="marca-x">X</span>
+					<div class="leyenda-no-valido">Comprobante no valido como factura</div>
+				</td>
+				<td style="width: 36%;">
+					<div class="caja-numero">{{ $o['numero'] }}</div>
+					<div class="fechas">
+						FECHA: &nbsp;{{ $o['fecha'] }}<br>
+						FECHA DE ENTREGA {{ $o['fecha_entrega'] }}
+					</div>
+				</td>
+			</tr>
+		</table>
+
+		<div style="height: 8px;"></div>
+
+		<table class="layout">
+			<tr>
+				<td style="width: 71%;">
+					<div class="box">
+						<table class="layout" style="margin: 0;">
 							<tr>
-								<td class="pedido-logo">
-									@if ($logoPedidoDataUri !== '')
-										<img style="margin: 4px 0;" width="160" height="70" src="{{ $logoPedidoDataUri }}">
-									@endif
-									<div class="pedido-cliente">
-										<strong>Cliente: {{ $clientePedidoDisplay }}</strong><br>
-										<strong>Zona de Vta.: {{ $pedido->zonavtas->nombre ?? '' }}</strong>
-									</div>
+								<td style="width: 52%; padding: 4px 0 4px 8px;">
+									<div class="cliente-nombre">{{ $o['cliente_nombre'] }}</div>
+									<div class="chico" style="margin-top: 3px;">{{ $o['domicilio'] }}</div>
+									<div class="chico">{{ $o['localidad_cp'] }}</div>
+									<div class="chico" style="margin-top: 2px;">I.V.A.: &nbsp;{{ $o['condicion_iva'] }}</div>
 								</td>
-								<td class="pedido-meta">
-									<strong>Pedido Nro.: {{ $numeroPedido }}</strong><br>
-									<strong>Fecha: {{ date('d/m/Y', strtotime($pedido->fecha ?? '')) }}</strong><br>
-									<strong>Fecha de Entrega: {{ date('d/m/Y', strtotime($pedido->fechaentrega ?? '')) }}</strong><br>
-									<strong>Reparto: {{ $repartoNombre }}</strong><br>
-									<strong>Lugar de entrega: {{ $pedido->lugarentrega ?? '' }}</strong>
-									@if ($montosDivision)
-										<div class="pedido-totales-division">
-											{{ number_format($montosDivision['neto'], 2, ',', '.') }}<br>
-											{{ number_format($montosDivision['recargo'], 2, ',', '.') }}<br>
-											{{ number_format($montosDivision['total'], 2, ',', '.') }}
-										</div>
-									@endif
+								<td style="width: 48%; padding: 4px 4px 4px 8px;">
+									<div style="font-size: 11px; font-weight: bold;">N.Cli.: {{ $o['cliente_codigo'] }}</div>
+									<div class="chico" style="margin-top: 3px;">Telefono: {{ $o['telefono'] }}</div>
+									<div class="chico">{{ $o['tipo_documento'] }}: &nbsp;&nbsp;&nbsp;{{ $o['numero_documento'] }}</div>
 								</td>
 							</tr>
 						</table>
-					</td>
+					</div>
+				</td>
+				<td style="width: 29%; padding-left: 14px;">
+					<div class="box">
+						<div class="box-titulo">ZONA DE VENTA</div>
+						<div class="box-cuerpo valor-grande" style="min-height: 30px;">{{ $o['zona_venta'] }}</div>
+					</div>
+				</td>
+			</tr>
+		</table>
+
+		<div style="height: 8px;"></div>
+
+		<table class="layout">
+			<tr>
+				<td style="width: 49%;">
+					<div class="box">
+						<div class="box-titulo">
+							<table style="width: 100%;">
+								<tr>
+									<td style="width: 44%;"></td>
+									<td style="width: 24%; text-align: right; font-size: 10px; font-weight: bold;">REAL</td>
+									<td style="width: 32%; text-align: right; font-size: 10px; font-weight: bold; padding-right: 3px;">TEORICO</td>
+								</tr>
+							</table>
+						</div>
+						<table class="resumen" style="width: 100%;">
+							<tr>
+								<td class="chico">Cajas Totales aprox.:</td>
+								<td class="num">{{ $o['real_cajas'] > 0 ? $n2($o['real_cajas']) : '' }}</td>
+								<td class="num">{{ $n2($o['teorico_cajas']) }}</td>
+							</tr>
+							<tr>
+								<td class="chico">Kg. Totales:</td>
+								<td class="num"></td>
+								<td class="num">{{ $n2($o['teorico_kilos']) }}</td>
+							</tr>
+							<tr>
+								<td class="chico">Unidades:</td>
+								<td class="num"></td>
+								<td class="num">{{ $n2($o['teorico_unidades']) }}</td>
+							</tr>
+							<tr>
+								<td class="chico">Peso Promedio de la Caja:</td>
+								<td class="num"></td>
+								<td class="num">{{ $n2($o['teorico_peso_caja']) }}</td>
+							</tr>
+						</table>
+					</div>
+				</td>
+				<td style="width: 21%; padding-left: 12px;">
+					<div class="box" style="text-align: center;">
+						<div class="box-titulo">BONIFICACIONES</div>
+						<div style="padding: 0 4px 4px 4px; font-size: 11px; line-height: 1.5;">
+							{{ $n2($o['bonif_cajas']) }} cajas<br>
+							{{ $n1($o['bonif_kilos']) }} kg<br>
+							{{ $n2($o['bonif_piezas']) }} piezas
+						</div>
+					</div>
+				</td>
+				<td style="width: 30%; padding-left: 14px;">
+					<div class="box">
+						<div class="box-titulo">REPARTO</div>
+						<div class="box-cuerpo valor-grande" style="min-height: 18px;">{{ $o['reparto'] }}</div>
+					</div>
+					<table class="carga">
+						<tr>
+							<td>
+								<table>
+									<tr><td>Fecha carga:</td><td><strong>{{ $o['fecha_carga'] }}</strong></td></tr>
+									<tr><td>Hora carga:</td><td><strong>{{ $o['hora_carga'] }}</strong></td></tr>
+									<tr><td>Hora impr.:</td><td><strong>{{ $o['hora_impresion'] }}</strong></td></tr>
+									<tr><td>Usu.carga:</td><td><strong>{{ $o['usuario_carga'] }}</strong></td></tr>
+								</table>
+							</td>
+							<td class="division">
+								@if ($montosDivision)
+									{{ number_format($montosDivision['neto'], 2, ',', '.') }}<br>
+									{{ number_format($montosDivision['recargo'], 2, ',', '.') }}<br>
+									{{ number_format($montosDivision['total'], 2, ',', '.') }}
+								@endif
+							</td>
+						</tr>
+					</table>
+				</td>
+			</tr>
+		</table>
+
+		<table class="items">
+			<thead>
+				<tr class="anchos">
+					<th style="width: 6%;"></th>
+					<th style="width: 6%;"></th>
+					<th style="width: 7%;"></th>
+					<th style="width: 11%;"></th>
+					<th style="width: 33%;"></th>
+					<th style="width: 7%;"></th>
+					<th style="width: 11%;"></th>
+					<th style="width: 10%;"></th>
+					<th style="width: 9%;"></th>
 				</tr>
-				<tr class="pedido-items-head">
-					<th style="width: 5%;">Sku</th>
-					<th style="width: 7%;">Unid.</th>
-					<th style="width: 7%;">Kg.</th>
-					<th style="width: 7%;">Descuento</th>
-					<th style="width: 32%;">Descripción</th>
-					<th style="width: 5%;">UMD</th>
-					<th style="width: 7%;">Cajas</th>
-					<th style="width: 9%;">Precio</th>
-					<th style="width: 8%;">Pesada</th>
-					<th style="width: 7%;">Bonificación</th>
+				<tr class="grupo">
+					<th colspan="3" class="sin-borde">PEDIDO</th>
+					<th rowspan="2">Descuento</th>
+					<th rowspan="2">DESCRIPCION</th>
+					<th rowspan="2">CAJAS</th>
+					<th rowspan="2">PRECIO</th>
+					<th rowspan="2">PESADA</th>
+					<th rowspan="2">P.BONIF.</th>
+				</tr>
+				<tr class="cols">
+					<th class="sin-borde">Cod</th>
+					<th>Unid</th>
+					<th>Kg.</th>
 				</tr>
 			</thead>
 			<tbody>
 			@foreach ($itemsPagina as $item)
 				<tr>
 					<td>{{ $item['sku'] }}</td>
-					<td>{{ number_format($item['pieza'], 2) }}</td>
-					<td>{{ number_format($item['kilo'], 2) }}</td>
-					<td>{{ $item['descuento'] }}</td>
-					<td>{{ $item['descripcion'] }}</td>
-					<td>{{ $item['umd'] }}</td>
-					<td>{{ number_format($item['caja'], 2) }}</td>
-					<td>{{ number_format($item['precio'], 2) }}</td>
-					<td>
-						@if ($item['pesada'] > 0)
-							{{ number_format($item['pesada'], 2) }}
-						@endif
-					</td>
-					<td>
-						@if ($item['bonificacion'] > 0)
-							{{ number_format($item['bonificacion'], 1) }}
-						@endif
-					</td>
+					<td>{{ $n1($item['pieza']) }}</td>
+					<td>{{ $n1($item['kilo']) }}</td>
+					<td class="cen">{{ $item['descuento'] }}</td>
+					<td class="desc">{{ $item['descripcion'] }}</td>
+					<td class="cen">{{ $n1($item['caja']) }}</td>
+					<td class="cen">{{ $n2($item['precio']) }}</td>
+					<td class="cen">{{ $item['pesada'] > 0 ? $n2($item['pesada']) : '' }}</td>
+					<td class="cen">{{ $item['bonificacion'] > 0 ? $n2($item['bonificacion']) : '' }}</td>
 				</tr>
 			@endforeach
-			@if ($esUltima)
+			@for ($v = 0; $v < $vacias; $v++)
 				<tr>
-					<td><strong>Totales</strong></td>
-					<td><strong>{{ number_format($totales['pieza'], 2) }}</strong></td>
-					<td><strong>{{ number_format($totales['kilo'], 2) }}</strong></td>
-					<td></td>
-					<td></td>
-					<td></td>
-					<td><strong>{{ number_format($totales['caja'], 2) }}</strong></td>
-					<td></td>
-					<td>
-						@if ($totales['pesada'] > 0)
-							<strong>{{ number_format($totales['pesada'], 2) }}</strong>
-						@endif
-					</td>
-					<td>
-						@if ($totales['bonificacion'] > 0)
-							<strong>{{ number_format($totales['bonificacion'], 1) }}</strong>
-						@endif
-					</td>
+					<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
 				</tr>
-			@endif
+			@endfor
 			</tbody>
 		</table>
-		@if ($esUltima)
-			<table class="pedido-kilos-cuadro">
-				<tr>
-					<td class="pedido-kilos-cuadro-etiq">Kilos pesada</td>
-					<td class="pedido-kilos-cuadro-valor">{{ number_format((float) ($totales['pesada'] ?? 0), 2) }}</td>
-				</tr>
-				<tr>
-					<td class="pedido-kilos-cuadro-etiq">Kilos bonificación</td>
-					<td class="pedido-kilos-cuadro-valor">{{ number_format((float) ($totales['bonificacion'] ?? 0), 1) }}</td>
-				</tr>
-				<tr class="pedido-kilos-cuadro-total">
-					<td class="pedido-kilos-cuadro-etiq">Total kilos (pesada + bonificación)</td>
-					<td class="pedido-kilos-cuadro-valor">{{ number_format($totalKilosPesadaBonificacion, 2) }}</td>
-				</tr>
-				<tr>
-					<td class="pedido-kilos-cuadro-etiq">Cajas</td>
-					<td class="pedido-kilos-cuadro-valor">{{ number_format((float) ($totales['caja'] ?? 0), 2) }}</td>
-				</tr>
-			</table>
-		@endif
+
 		@if (! $esUltima)
-			<p class="pedido-continua">Continúa en la página siguiente…</p>
+			<p class="continua">Continúa en la página siguiente…</p>
 		@elseif (trim((string) ($pedido->leyenda ?? '')) !== '')
-			<div class="pedido-leyenda">
-				<label>Leyendas</label>
-				<p>{{ $pedido->leyenda }}</p>
-			</div>
+			<div class="pie-pedido"><strong>Leyendas:</strong> {{ $pedido->leyenda }}</div>
 		@endif
 	</div>
 @endforeach

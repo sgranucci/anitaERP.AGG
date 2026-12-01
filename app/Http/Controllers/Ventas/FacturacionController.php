@@ -9,6 +9,7 @@ use App\Support\Ventas\UsuarioPreferenciaFacturacionSupport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use App\Services\Ventas\FacturacionService;
+use App\Services\Ventas\FacturaAnitaImportarParaNcService;
 use App\Services\Ventas\FacturacionServiceFerli;
 use App\Support\Stock\MovimientoStockFerliSupport;
 use App\Queries\Ventas\ClienteQueryInterface;
@@ -38,6 +39,7 @@ use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\ArcaApocClienteOperacionValidacionSupport;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\ComprobanteReferenciaConsultaSupport;
+use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
 use App\Support\Ventas\RinBorradoFisicoSupport;
@@ -931,7 +933,7 @@ class FacturacionController extends Controller
         foreach ($filas as $row) {
             $codigo = (string) ($row['codigo'] ?? '');
             $total = number_format((float) ($row['total'] ?? 0), 2, ',', '.');
-            $html .= '<tr>';
+            $html .= '<tr data-origen="'.e((string) ($row['origen'] ?? '')).'">';
             $html .= '<td class="venta_codigo">'.e($codigo).'</td>';
             $html .= '<td class="fecha_venta">'.e((string) ($row['fecha'] ?? '')).'</td>';
             $html .= '<td class="text-right">'.e($total).'</td>';
@@ -980,6 +982,82 @@ class FacturacionController extends Controller
                 'total' => (float) ($item['total'] ?? 0),
                 'origen' => (string) ($item['origen'] ?? ''),
             ],
+        ]);
+    }
+
+    /**
+     * «Copiar artículos de otro comprobante»: lista comprobantes de venta (de cualquier cliente).
+     */
+    public function copiarItemsListar(Request $request): JsonResponse
+    {
+        $this->assertPuedeConsultarReferenciaFactura();
+
+        $clienteId = $request->boolean('solo_cliente') ? (int) $request->input('cliente_id', 0) : 0;
+        $filas = app(FacturaCopiarItemsSupport::class)->listar(
+            (string) $request->input('consulta', ''),
+            $clienteId,
+            (int) $request->input('empresa_id', 0)
+        );
+
+        return response()->json(['ok' => true, 'filas' => $filas]);
+    }
+
+    /**
+     * Renglones de un comprobante para la vista previa de «Copiar artículos».
+     */
+    public function copiarItemsRenglones(Request $request, $id): JsonResponse
+    {
+        $this->assertPuedeConsultarReferenciaFactura();
+
+        $datos = app(FacturaCopiarItemsSupport::class)->renglones(
+            (int) $id,
+            (int) $request->input('empresa_id', 0)
+        );
+        if ($datos === null) {
+            return response()->json(['ok' => false, 'mensaje' => 'No se encontró el comprobante.']);
+        }
+
+        return response()->json(['ok' => true] + $datos);
+    }
+
+    /**
+     * NC de mostrador sobre una factura que solo está en Anita: la trae al ERP y devuelve la URL de la
+     * NC total (la misma que el botón «Generar nota de crédito» del index).
+     */
+    public function importarFacturaAnitaParaNc(Request $request): JsonResponse
+    {
+        if (! can('generar-nota-de-credito', false)) {
+            return response()->json(['ok' => false, 'mensaje' => 'Sin permiso para generar notas de crédito.'], 403);
+        }
+
+        $clienteId = (int) $request->input('cliente_id', 0);
+        $empresaId = (int) $request->input('empresa_id', 0);
+        $codigo = trim((string) $request->input('codigo', ''));
+        if ($clienteId <= 0 || $codigo === '') {
+            return response()->json(['ok' => false, 'mensaje' => 'Indique el cliente y el comprobante.']);
+        }
+
+        try {
+            $resultado = app(FacturaAnitaImportarParaNcService::class)->importar($clienteId, $empresaId, $codigo);
+        } catch (\RuntimeException $e) {
+            return response()->json(['ok' => false, 'mensaje' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            Log::error('facturacion.nc.importar_factura_anita_error', [
+                'codigo' => $codigo,
+                'cliente_id' => $clienteId,
+                'mensaje' => $e->getMessage(),
+                'origen' => basename($e->getFile()).':'.$e->getLine(),
+            ]);
+
+            return response()->json(['ok' => false, 'mensaje' => 'No se pudo traer la factura de Anita. Avise a sistemas.']);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'creada' => $resultado['creada'],
+            'codigo' => $resultado['codigo'],
+            'venta_id' => $resultado['venta_id'],
+            'url' => route('generar_notadecredito', ['id' => $resultado['venta_id']]),
         ]);
     }
 

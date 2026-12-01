@@ -2,10 +2,12 @@
 
 namespace App\Support\Ventas;
 
+use App\Models\Ventas\Venta;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 
 /**
- * El Bierzo: en el programa de impresión, el Pedido puede salir solo con cliente con coeficiente.
+ * El Bierzo: en el programa de impresión, el Pedido sale solo si la factura realmente se dividió
+ * (hay FAC Villafranca del pedido). El coeficiente del cliente no alcanza: la división la decide el transporte.
  * Una impresión explícita del pedido (solo formulario PEDIDO) no se filtra.
  */
 final class ComprobanteImpresionPedidoDivideSupport
@@ -13,7 +15,8 @@ final class ComprobanteImpresionPedidoDivideSupport
     public static function debeIncluirPedido(
         ?object $programa,
         ?object $cliente,
-        ?string $soloFormulario = null
+        ?string $soloFormulario = null,
+        ?int $pedidoId = null
     ): bool {
         if ($soloFormulario === ComprobanteImpresionFormulario::PEDIDO) {
             return true;
@@ -24,11 +27,8 @@ final class ComprobanteImpresionPedidoDivideSupport
         if ($programa === null || empty($programa->pedido_solo_si_cliente_divide)) {
             return true;
         }
-        if ($cliente === null) {
-            return false;
-        }
 
-        return ElBierzoDivisionFacturaSupport::clienteTieneCoeficiente($cliente);
+        return self::pedidoSeDividio($pedidoId);
     }
 
     /**
@@ -44,11 +44,27 @@ final class ComprobanteImpresionPedidoDivideSupport
         if (! isset($docs[ComprobanteImpresionFormulario::PEDIDO])) {
             return $docs;
         }
-        if (self::debeIncluirPedido($programa, $cliente, $soloFormulario)) {
+        $pedidoId = (int) ($docs[ComprobanteImpresionFormulario::PEDIDO]['id'] ?? 0) ?: null;
+        if (self::debeIncluirPedido($programa, $cliente, $soloFormulario, $pedidoId)) {
             return $docs;
         }
         unset($docs[ComprobanteImpresionFormulario::PEDIDO]);
 
         return $docs;
+    }
+
+    /**
+     * Se dividió si el pedido tiene una factura Villafranca (la que no se muestra al operador).
+     */
+    private static function pedidoSeDividio(?int $pedidoId): bool
+    {
+        if ($pedidoId === null || $pedidoId <= 0) {
+            return false;
+        }
+
+        return Venta::query()
+            ->where('pedido_id', $pedidoId)
+            ->pluck('id')
+            ->contains(static fn ($ventaId) => ! PedidoFacturaAnitaArchivosSupport::esVentaIdVisible((int) $ventaId));
     }
 }

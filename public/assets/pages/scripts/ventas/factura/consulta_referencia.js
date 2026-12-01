@@ -80,6 +80,69 @@ function aplicarFacturaReferencia(codigo) {
     $('#fce_anulacion').focus();
 }
 
+function ncMostradorVisibleFacturaReferencia() {
+    var $wrap = $('#fce-nc-mostrador-wrap');
+    return $wrap.length > 0 && !$wrap.hasClass('d-none');
+}
+
+/**
+ * Factura que solo está en Anita: se ofrece traerla al ERP y abrir la NC total (igual que el botón del index).
+ * Si el operador cancela, queda como referencia (comportamiento anterior, p. ej. NC parcial).
+ */
+function importarFacturaAnitaParaNc(codigo) {
+    var $campo = $('#fce_comprobante_referenciado');
+    $campo.prop('disabled', true);
+    $('body').css('cursor', 'wait');
+    $.ajax({
+        url: carpetaBase + '/ventas/factura/importar-anita-para-nc',
+        type: 'POST',
+        dataType: 'json',
+        headers: {
+            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+        },
+        data: {
+            codigo: codigo,
+            cliente_id: clienteIdFacturaReferencia(),
+            empresa_id: empresaIdFacturaReferencia()
+        }
+    })
+        .done(function (resp) {
+            if (resp && resp.ok && resp.url) {
+                window.location.href = resp.url;
+                return;
+            }
+            $('body').css('cursor', '');
+            $campo.prop('disabled', false);
+            setTimeout(function () {
+                alert((resp && resp.mensaje) || 'No se pudo traer la factura de Anita.');
+                $campo.focus();
+            }, 0);
+        })
+        .fail(function () {
+            $('body').css('cursor', '');
+            $campo.prop('disabled', false);
+            setTimeout(function () {
+                alert('Error al traer la factura de Anita.');
+                $campo.focus();
+            }, 0);
+        });
+}
+
+function elegirFacturaReferencia(codigo, origen) {
+    if (String(origen || '') === 'Anita' && ncMostradorVisibleFacturaReferencia()) {
+        var traer = confirm(
+            'La factura ' + codigo + ' está solo en Anita.\n\n' +
+            'Aceptar: traerla al ERP y generar la nota de crédito total.\n' +
+            'Cancelar: usarla solo como comprobante referenciado.'
+        );
+        if (traer) {
+            importarFacturaAnitaParaNc(codigo);
+            return;
+        }
+    }
+    aplicarFacturaReferencia(codigo);
+}
+
 function abrirModalFacturaReferencia() {
     var clienteId = clienteIdFacturaReferencia();
     if (clienteId <= 0) {
@@ -140,7 +203,7 @@ function resolverFacturaReferenciaPorCodigo(avisar) {
     })
         .done(function (resp) {
             if (resp && resp.ok && resp.item && resp.item.codigo) {
-                aplicarFacturaReferencia(resp.item.codigo);
+                elegirFacturaReferencia(resp.item.codigo, resp.item.origen);
                 return;
             }
             if (avisar) {
@@ -223,11 +286,12 @@ function activa_eventos_consultafacturareferencia() {
         e.preventDefault();
         var $tr = $(this).closest('tr');
         var codigo = $.trim($tr.find('.venta_codigo').first().text());
+        var origen = $.trim($tr.attr('data-origen') || '');
         if ($('#consultafacturareferenciaModal').hasClass('show')) {
             $('#consultafacturareferenciaModal').modal('hide');
         }
         setTimeout(function () {
-            aplicarFacturaReferencia(codigo);
+            elegirFacturaReferencia(codigo, origen);
         }, 0);
     });
 

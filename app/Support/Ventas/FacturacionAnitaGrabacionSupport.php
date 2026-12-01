@@ -40,8 +40,13 @@ final class FacturacionAnitaGrabacionSupport
     /**
      * Mensaje al fallar traeUltimoNumeroRemito (Anita off o numerador/bridge).
      */
-    public static function mensajeErrorNumeradorRemito(): string
+    public static function mensajeErrorNumeradorRemito(bool $bloqueadoEnAnita = false): string
     {
+        if ($bloqueadoEnAnita) {
+            return 'El numerador de remitos está en uso en Anita: alguien está cargando un remito '
+                .'en esa sucursal. Espere a que lo grabe o salga de la pantalla y vuelva a facturar.';
+        }
+
         if (EntornoEmpresaSupport::esElBierzo() && ! self::habilitada()) {
             return 'No se puede numerar el remito: la grabación Anita está apagada '
                 .'(BIERZO_FACTURACION_GRABA_ANITA=false). Reencendala y reinicie los workers '

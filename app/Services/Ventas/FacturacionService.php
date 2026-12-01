@@ -1304,7 +1304,7 @@ class FacturacionService
 				if ($numeroremito === 'error') {
 					return [
 						'error' => 'Error numerador remito',
-						'mensaje' => FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(),
+						'mensaje' => FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(method_exists($this->ventaRepository, 'numeradorAnitaQuedoBloqueado') && $this->ventaRepository->numeradorAnitaQuedoBloqueado()),
 					];
 				}
 
@@ -12594,7 +12594,7 @@ class FacturacionService
 						config('facturacion.LETRA_REMITO'), $puntoVentaRemito);
 		if ($numeroRemito === 'error') {
 			return [
-				'error' => FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(),
+				'error' => FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(method_exists($this->ventaRepository, 'numeradorAnitaQuedoBloqueado') && $this->ventaRepository->numeradorAnitaQuedoBloqueado()),
 			];
 		}
 

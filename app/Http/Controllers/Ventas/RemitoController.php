@@ -9,7 +9,9 @@ use App\Models\Configuracion\Moneda;
 use App\Models\Stock\Listaprecio;
 use App\Models\Stock\Unidadmedida;
 use App\Models\Ventas\Condicionventa;
+use App\Models\Ventas\Remito;
 use App\Models\Ventas\Vendedor;
+use App\Models\Ventas\Venta;
 use App\Queries\Ventas\ClienteQueryInterface;
 use App\Repositories\Configuracion\Actividad_ArcaRepositoryInterface;
 use App\Repositories\Stock\LoteRepositoryInterface;
@@ -23,6 +25,8 @@ use App\Repositories\Ventas\TiposuspensionclienteRepositoryInterface;
 use App\Repositories\Ventas\TipotransaccionRepositoryInterface;
 use App\Services\Ventas\RemitoListadoPdfService;
 use App\Services\Ventas\RemitoService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\RemitoListadoFiltros;
 use App\Support\Ventas\UsuarioPreferenciaFacturacionSupport;
 use App\Support\Ventas\ClienteDespachoSupport;
@@ -206,13 +210,30 @@ class RemitoController extends Controller
             'id' => $id,
             'auto' => 1,
         ];
-        if (request()->boolean('pack')) {
+        if (request()->boolean('pack') || $this->esRemitoBierzoSinFacturaVisible((int) $id)) {
             $params['pack'] = 1;
         } else {
             $params['solo_formulario'] = 'REMITO';
         }
 
         return redirect()->route('sesion_impresion_remito', $params);
+    }
+
+    /**
+     * Reparto 101 / Solo Remito: el pedido acompaña al remito porque no hay FAC Bierzo visible.
+     */
+    private function esRemitoBierzoSinFacturaVisible(int $remitoId): bool
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return false;
+        }
+        $remito = Remito::query()->find($remitoId);
+        if (! $remito || ! $remito->pedido_id) {
+            return false;
+        }
+        $ventaId = (int) ($remito->venta_id ?: Venta::query()->where('remito_id', $remitoId)->value('id'));
+
+        return $ventaId <= 0 || ! PedidoFacturaAnitaArchivosSupport::esVentaIdVisible($ventaId);
     }
 
     public function crear()

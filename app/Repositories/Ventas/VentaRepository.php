@@ -28,8 +28,11 @@ use RuntimeException;
 
 class VentaRepository implements VentaRepositoryInterface
 {
+    private const ESPERA_MAX_NUMERADOR_BLOQUEADO_MS = 20000;
+
     protected $model;
     protected $empresaRepository;
+    private bool $numeradorAnitaBloqueado = false;
 
     /**
      * PostRepository constructor.
@@ -430,75 +433,90 @@ class VentaRepository implements VentaRepositoryInterface
         ?string $path_sistema = null,
         string $logPrefijo = 'ventas.remito',
     ): int|string {
-            $maxIntentos = max(5, (int) config('anita.bridge_csv_faltante_reintentos', 3));
-            $ultimoError = null;
-            PedidoFacturacionProfiler::etapa('anita_compemis_numerador_inicio');
-            for ($intento = 1; $intento <= $maxIntentos; $intento++) {
-                try {
-                    $reservado = $this->numeraAnita($tipo, $letra, $sucursal, $path_sistema);
-                    if (is_int($reservado) && $reservado > 0) {
-                        if ($intento > 1) {
-                            Log::info($logPrefijo.'.numerador_anita_ok_reintento', [
-                                'tipo' => $tipo,
-                                'letra' => $letra,
-                                'sucursal' => $sucursal,
-                                'numero' => $reservado,
-                                'intento' => $intento,
-                            ]);
-                        }
-                        PedidoFacturacionProfiler::etapa('anita_compemis_numerador_fin');
-
-                        return $reservado;
+        $maxIntentos = max(5, (int) config('anita.bridge_csv_faltante_reintentos', 3));
+        $ultimoError = null;
+        $this->numeradorAnitaBloqueado = false;
+        $inicio = microtime(true);
+        PedidoFacturacionProfiler::etapa('anita_compemis_numerador_inicio');
+        for ($intento = 1; ; $intento++) {
+            try {
+                $reservado = $this->numeraAnita($tipo, $letra, $sucursal, $path_sistema);
+                if (is_int($reservado) && $reservado > 0) {
+                    if ($intento > 1) {
+                        Log::info($logPrefijo.'.numerador_anita_ok_reintento', [
+                            'tipo' => $tipo,
+                            'letra' => $letra,
+                            'sucursal' => $sucursal,
+                            'numero' => $reservado,
+                            'intento' => $intento,
+                        ]);
                     }
-
-                    $ultimoError = is_string($reservado) ? $reservado : 'reserva_invalida';
-                    $reintentar = $intento < $maxIntentos
-                        && $this->esErrorNumeradorAnitaReintentable($ultimoError);
-                    Log::error($logPrefijo.'.numerador_anita_reserva_fallida', [
-                        'tipo' => $tipo,
-                        'letra' => $letra,
-                        'sucursal' => $sucursal,
-                        'resultado' => $reservado,
-                        'intento' => $intento,
-                        'reintenta' => $reintentar,
-                    ]);
-                    if ($reintentar) {
-                        usleep(300000 * $intento);
-                        continue;
-                    }
-                    break;
-                } catch (\Throwable $e) {
-                    $ultimoError = $e->getMessage();
-                    $reintentar = $intento < $maxIntentos
-                        && $this->esErrorNumeradorAnitaReintentable($ultimoError);
-                    Log::error($logPrefijo.'.numerador_anita_no_disponible', [
-                        'tipo' => $tipo,
-                        'letra' => $letra,
-                        'sucursal' => $sucursal,
-                        'error' => $ultimoError,
-                        'intento' => $intento,
-                        'reintenta' => $reintentar,
-                    ]);
-                    if ($reintentar) {
-                        usleep(300000 * $intento);
-                        continue;
-                    }
-
+                    $this->numeradorAnitaBloqueado = false;
                     PedidoFacturacionProfiler::etapa('anita_compemis_numerador_fin');
 
-                    return 'error';
+                    return $reservado;
                 }
+                $ultimoError = is_string($reservado) ? $reservado : 'reserva_invalida';
+                $evento = '.numerador_anita_reserva_fallida';
+            } catch (\Throwable $e) {
+                $ultimoError = $e->getMessage();
+                $evento = '.numerador_anita_no_disponible';
             }
+
+            // Fila tomada en Anita (pantalla de remitos abierta): se espera más que un fallo del bridge.
+            $bloqueado = self::esErrorFilaBloqueadaAnita($ultimoError);
+            $this->numeradorAnitaBloqueado = $bloqueado;
+            $pausaMs = $bloqueado ? 1000 : 300 * $intento;
+            $reintentar = $bloqueado
+                ? ((microtime(true) - $inicio) * 1000 + $pausaMs) < self::ESPERA_MAX_NUMERADOR_BLOQUEADO_MS
+                : $intento < $maxIntentos && $this->esErrorNumeradorAnitaReintentable($ultimoError);
+
+            Log::error($logPrefijo.$evento, [
+                'tipo' => $tipo,
+                'letra' => $letra,
+                'sucursal' => $sucursal,
+                'error' => $ultimoError,
+                'intento' => $intento,
+                'bloqueado_en_anita' => $bloqueado,
+                'reintenta' => $reintentar,
+            ]);
+            if (! $reintentar) {
+                break;
+            }
+            usleep($pausaMs * 1000);
+        }
+
         PedidoFacturacionProfiler::etapa('anita_compemis_numerador_fin');
         Log::error($logPrefijo.'.numerador_anita_agotado', [
             'tipo' => $tipo,
             'letra' => $letra,
             'sucursal' => $sucursal,
             'error' => $ultimoError,
-            'intentos' => $maxIntentos,
+            'intentos' => $intento,
+            'bloqueado_en_anita' => $this->numeradorAnitaBloqueado,
         ]);
 
         return 'error';
+    }
+
+    /**
+     * True si la última reserva falló porque Anita tenía tomada la fila del numerador.
+     */
+    public function numeradorAnitaQuedoBloqueado(): bool
+    {
+        return $this->numeradorAnitaBloqueado;
+    }
+
+    public static function esErrorFilaBloqueadaAnita(?string $mensaje): bool
+    {
+        if ($mensaje === null || $mensaje === '') {
+            return false;
+        }
+        $m = mb_strtolower($mensaje);
+
+        return str_contains($m, 'could not lock row')
+            || str_contains($m, 'record is locked')
+            || preg_match('/(^|\D)(-?263|-?107):/', $m) === 1;
     }
 
     /**

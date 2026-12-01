@@ -3241,6 +3241,9 @@ Route::get('ventas/factura/generanotadecredito/{id}', 'Ventas\FacturacionControl
 Route::get('ventas/factura/generanotadebito/{id}', 'Ventas\FacturacionController@generaNotaDeDebito')->name('generar_notadebito');
 Route::post('ventas/factura/consulta-referencia', 'Ventas\FacturacionController@consultaComprobanteReferencia')->name('consulta_factura_referencia');
 Route::get('ventas/factura/resolver-referencia', 'Ventas\FacturacionController@resolverComprobanteReferencia')->name('resolver_factura_referencia');
+Route::get('ventas/factura/copiar-items/comprobantes', 'Ventas\FacturacionController@copiarItemsListar')->name('factura_copiar_items_listar');
+Route::get('ventas/factura/copiar-items/{id}/renglones', 'Ventas\FacturacionController@copiarItemsRenglones')->whereNumber('id')->name('factura_copiar_items_renglones');
+Route::post('ventas/factura/importar-anita-para-nc', 'Ventas\FacturacionController@importarFacturaAnitaParaNc')->name('importar_factura_anita_para_nc');
 Route::post('ventas/factura/consulta-facturas-por-articulo', 'Ventas\FacturacionController@consultaFacturasPorArticulo')->name('consulta_facturas_por_articulo');
 Route::post('ventas/calcula_factura_general', 'Ventas\FacturacionController@calculaFacturaGeneral')->name('calcula_factura_general');
 

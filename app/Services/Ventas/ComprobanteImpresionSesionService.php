@@ -1558,7 +1558,7 @@ class ComprobanteImpresionSesionService
             return $this->facturacionService->generarPdfFacturaArchivo($ventaId, $leyenda, false, true);
         }
 
-        return $this->remitoService->generarPdfRemitoArchivo($documentoId);
+        return $this->remitoService->generarPdfRemitoArchivo($documentoId, $leyenda);
     }
 
     private function orientacionPdf(string $ruta): string

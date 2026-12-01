@@ -130,7 +130,7 @@ class RemitoService
         return response()->download($this->generarPdfRemitoArchivo($id));
     }
 
-    public function generarPdfRemitoArchivo($id): string
+    public function generarPdfRemitoArchivo($id, string $copiaLeyenda = 'ORIGINAL'): string
     {
         ini_set('memory_limit', '512M');
 
@@ -150,7 +150,7 @@ class RemitoService
             && PedidoFacturaAnitaArchivosSupport::esVentaIdVisible($ventaId)) {
             return app(FacturacionService::class)->generarPdfFacturaArchivo(
                 $ventaId,
-                'ORIGINAL',
+                $copiaLeyenda,
                 false,
                 true
             );
@@ -159,7 +159,7 @@ class RemitoService
         // El Bierzo sin FAC visible (reparto 101 / Solo Remito): mismo formulario remito,
         // numeración REM R del PV Bierzo; no usar la FAC oculta de Villafranca.
         if (EntornoEmpresaSupport::esElBierzo()) {
-            return app(FacturacionService::class)->generarPdfRemitoDesdeRemitoArchivo((int) $id);
+            return app(FacturacionService::class)->generarPdfRemitoDesdeRemitoArchivo((int) $id, $copiaLeyenda);
         }
 
         $nombreCliente = preg_replace('/[^\w\-]+/', '_', (string) optional($remito->clientes)->nombre);
@@ -265,7 +265,7 @@ class RemitoService
                 $numero = $this->ventaRepository->traeUltimoNumeroRemito('REM', 'R', $puntoventa->codigo);
                 if ($numero === 'error') {
                     throw new \RuntimeException(
-                        \App\Support\Ventas\FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito()
+                        \App\Support\Ventas\FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(method_exists($this->ventaRepository, 'numeradorAnitaQuedoBloqueado') && $this->ventaRepository->numeradorAnitaQuedoBloqueado())
                     );
                 }
 
@@ -636,7 +636,7 @@ class RemitoService
 
         $numero = $this->ventaRepository->traeUltimoNumeroRemito('REM', 'R', $puntoventa->codigo);
         if ($numero === 'error') {
-            return ['error' => \App\Support\Ventas\FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito()];
+            return ['error' => \App\Support\Ventas\FacturacionAnitaGrabacionSupport::mensajeErrorNumeradorRemito(method_exists($this->ventaRepository, 'numeradorAnitaQuedoBloqueado') && $this->ventaRepository->numeradorAnitaQuedoBloqueado())];
         }
 
         $articulos_id = [];

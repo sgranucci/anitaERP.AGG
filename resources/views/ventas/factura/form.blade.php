@@ -989,6 +989,7 @@
 				<i class="fa fa-plus"></i> Agregar rengl&oacute;n
 			</button>
 			@endif
+			@include('ventas.factura.partials.boton_copiar_items')
 			<small class="form-text text-muted d-inline-block ml-2">
 				Mercader&iacute;a: lupa o F1 en el c&oacute;digo. Comentario de la l&iacute;nea: &iacute;cono de p&aacute;rrafo (como en OC). Sin art&iacute;culo: en cada rengl&oacute;n con precio eleg&iacute; la al&iacute;cuota (Exento, 10,5% o 21%). El &iacute;cono de documento, o F1 en el detalle, carga un concepto.
 				@if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli() && empty($flGeneraNotaDeCredito) && empty($flGeneraNotaDeDebito) && empty($modoNc))
@@ -1207,6 +1208,7 @@ window.ncPercepcionesOrigen = @json($ncPercepcionesOrigen);
 </div>
 @include('ventas.factura.partials.modal_ot_pedido')
 @include('ventas.factura.partials.modal_picking_pedido')
+@include('ventas.factura.partials.modal_copiar_items')
 @include('ventas.factura.partials.modal_nc_sin_factura')
 @if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli())
 @include('includes.stock.modalconsultacombinacion')

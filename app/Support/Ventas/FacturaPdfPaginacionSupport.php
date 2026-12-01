@@ -16,9 +16,9 @@ final class FacturaPdfPaginacionSupport
 
     public const ITEMS_ANTERIOR_REMITO = 26;
 
-    public const ITEMS_ULTIMA_PEDIDO = 18;
+    public const ITEMS_ULTIMA_PEDIDO = 28;
 
-    public const ITEMS_ANTERIOR_PEDIDO = 18;
+    public const ITEMS_ANTERIOR_PEDIDO = 28;
 
     public const ITEMS_ULTIMA_REMITO_HORIZONTAL = 16;
 
