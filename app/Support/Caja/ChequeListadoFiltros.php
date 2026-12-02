@@ -715,6 +715,7 @@ class ChequeListadoFiltros
 
     /**
      * CHT en cartera con fechapago ≤ fecha de corte (default hoy).
+     * Misma exclusión de endoso que cartera: sin OP y sin proveedor asignado.
      *
      * @param  Builder<\App\Models\Caja\Cheque>  $query
      */
@@ -726,6 +727,7 @@ class ChequeListadoFiltros
 
         $query->where('cheque.origen', 'R')
             ->whereNull('cheque.pagoproveedor_id')
+            ->whereNull('cheque.proveedor_id')
             ->whereNull('cheque.fecha_deposito')
             ->whereDate('cheque.fechapago', '<=', $hasta)
             ->where(function ($q) {
