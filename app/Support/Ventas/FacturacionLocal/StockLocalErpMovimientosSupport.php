@@ -15,17 +15,54 @@ final class StockLocalErpMovimientosSupport
     private static ?array $catalogoTiposComprobante = null;
 
     /**
-     * Depósitos de locales (no fábrica). Vacío en la consulta = solo estos códigos.
+     * Depósitos legacy de locales (no fábrica) usados antes de Pinamar y locales nuevos.
+     * El alcance real sale de {@see codigosDepositoLocal()} (esta lista ∪ depósitos de local_venta).
      *
      * @var list<string>
      */
     public const CODIGOS_DEPOSITO_LOCAL = ['10', '11', '12', '13', '27', '30'];
 
+    /** @var list<string>|null */
+    private static ?array $codigosDepositoLocalCache = null;
+
+    /**
+     * Códigos de depósito del alcance "locales": legacy + depósitos asignados a local_venta.
+     * Así un local nuevo (ej. Pinamar 28) aparece sin redeploy de la constante.
+     *
+     * @return list<string>
+     */
+    public static function codigosDepositoLocal(): array
+    {
+        if (self::$codigosDepositoLocalCache !== null) {
+            return self::$codigosDepositoLocalCache;
+        }
+
+        $desdeLocales = DB::table('local_venta as lv')
+            ->join('depmae as d', 'd.id', '=', 'lv.deposito_id')
+            ->whereNotNull('lv.deposito_id')
+            ->where('d.codigo', '!=', '')
+            ->distinct()
+            ->orderBy('d.codigo')
+            ->pluck('d.codigo')
+            ->map(static fn ($c) => trim((string) $c))
+            ->filter(static fn (string $c) => $c !== '')
+            ->values()
+            ->all();
+
+        $codigos = array_values(array_unique(array_merge(self::CODIGOS_DEPOSITO_LOCAL, $desdeLocales)));
+        usort($codigos, static fn (string $a, string $b): int => ((int) $a) <=> ((int) $b) ?: strcmp($a, $b));
+
+        return self::$codigosDepositoLocalCache = $codigos;
+    }
+
     public static function etiquetaCodigosDepositoLocal(): string
     {
-        $codigos = self::CODIGOS_DEPOSITO_LOCAL;
-        if (count($codigos) <= 1) {
-            return implode('', $codigos);
+        $codigos = self::codigosDepositoLocal();
+        if ($codigos === []) {
+            return '';
+        }
+        if (count($codigos) === 1) {
+            return $codigos[0];
         }
         $ultimo = array_pop($codigos);
 

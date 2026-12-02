@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Stock y precios salen de anitaERP (articulo_movimiento y listas).
  * Sin depósito elegido, el stock queda en los códigos de local
- * (StockLocalErpMovimientosSupport::CODIGOS_DEPOSITO_LOCAL).
+ * (StockLocalErpMovimientosSupport::codigosDepositoLocal()).
  * El bridge del local no se consulta.
  */
 final class StockLocalConsultaService
@@ -287,7 +287,7 @@ final class StockLocalConsultaService
             $depositoPuntual ? $depositoId : null,
             null,
             null,
-            $depositoPuntual ? null : StockLocalErpMovimientosSupport::CODIGOS_DEPOSITO_LOCAL,
+            $depositoPuntual ? null : StockLocalErpMovimientosSupport::codigosDepositoLocal(),
         );
 
         if (! $matriz) {
