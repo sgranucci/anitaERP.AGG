@@ -1299,10 +1299,16 @@ var saldoFinalCobranza = 0;
 		if (!Number.isFinite(disponibleSigned)) {
 			disponibleSigned = numeroSeguroCob($tr.find('.montocomprobante').val());
 		}
+		let tope = Math.abs(disponibleSigned);
 		let aplicadoRaw = $tr.find('.montoaplicadocomprobante').val();
 		let aplicado = 0;
 		if (aplicadoRaw !== '' && aplicadoRaw !== null && Number.isFinite(parseFloat(String(aplicadoRaw).replace(',', '.')))) {
 			aplicado = Math.abs(numeroSeguroCob(aplicadoRaw));
+		}
+		// No permitir aplicar más que el pendiente (misma regla que el backend).
+		if (tope >= 0 && aplicado - tope > 0.009) {
+			aplicado = tope;
+			$tr.find('.montoaplicadocomprobante').val(tope > 0.009 ? tope.toFixed(2) : '');
 		}
 		let saldo = esCreditoComprobante($tr)
 			? (disponibleSigned + aplicado)

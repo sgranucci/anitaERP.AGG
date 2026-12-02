@@ -19,6 +19,7 @@ use App\Support\Ventas\ClienteCuentacorrienteDeudaAlcanceSupport;
 use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
 use App\Support\Ventas\ClienteCuentacorrienteRemitoInternoSupport;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -1394,6 +1395,25 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
             return;
         }
 
+        // La deuda puede entrar ya neta del pago (saldo de apertura) o estar cobrada en el ERP:
+        // reaplicar el crédito de Anita la deja sobre-aplicada.
+        $pendiente = min(
+            $this->pendienteCc($deuda),
+            $this->pendienteCc($credito),
+        );
+        if ($pendiente + 0.009 < $monto) {
+            Log::warning('ventas.cc_import_anita.par_recortado_por_saldo', [
+                'deuda_cc_id' => (int) $deuda->id,
+                'credito_cc_id' => (int) $credito->id,
+                'monto_anita' => $monto,
+                'pendiente_erp' => $pendiente,
+            ]);
+            $monto = round($pendiente, 4);
+            if ($monto < 0.01) {
+                return;
+            }
+        }
+
         Cliente_Cuentacorriente_Aplicacion::query()->create([
             'fecha' => $fecha,
             'cliente_cuentacorriente_id' => $deuda->id,
@@ -1418,6 +1438,15 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
             'empresa_id' => $credito->empresa_id,
             'cliente_cuentacorriente_aplicado_id' => $deuda->id,
         ]);
+    }
+
+    private function pendienteCc(Cliente_Cuentacorriente $cc): float
+    {
+        $aplicado = (float) Cliente_Cuentacorriente_Aplicacion::query()
+            ->where('cliente_cuentacorriente_id', (int) $cc->id)
+            ->sum('total');
+
+        return ClienteCuentacorrienteGrillaSupport::saldoPendienteAbsoluto((float) $cc->total, $aplicado);
     }
 
     /**

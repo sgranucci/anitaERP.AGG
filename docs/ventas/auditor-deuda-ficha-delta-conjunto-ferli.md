@@ -12,8 +12,51 @@ El número que se controla es el **delta conjunto** = delta clientes + delta ant
 
 | Corte | Delta clientes | Delta anticipos | **Delta conjunto** |
 |---|---:|---:|---:|
+| **02/12/2026** (post-corrección Kantcheff) | — | — | **1.002.744.952,21** |
 | **21/11/2026** | 973.070.034,89 | 29.674.917,32 | **1.002.744.952,21** |
 | 20/11/2026 | 991.663.983,89 | 11.080.968,32 | **1.002.744.952,21** |
+
+---
+
+## Alerta 02/12/2026 — COB sobre FAC ya saldada (Kantcheff 2202)
+
+| | 01/12/2026 | 02/12 (antes) | 02/12 (después) |
+|---|---:|---:|---:|
+| Delta conjunto | 1.002.744.952,21 | 1.003.485.472,21 | **1.002.744.952,21** |
+| Variación | — | **+740.520,00** | **0,00** |
+| Ficha (dif. origen) | 0 (07:55) / 740.520 (post COB) | 740.520 (1 cliente) | **0** |
+
+### Causa
+
+Cliente **2202 KANTCHEFF HNOS. SCC**. **COB 78130** (id 110970, 01/12 08:27) imputó **740.520** a **FAC A-00012-00083115**, ya saldada en ERP (`pendiente = 0`). El crédito bajó la ficha y no la deuda (ni quedó como COA).
+
+Antecedente: NCD 9422 cerró la FAC; NCD 9423 la sobre-aplicó; NDB 951 revirtió la 9423 dejando apps huérfanas NCD→FAC (`71909`/`71910`, anteriores al fix 21/11).
+
+`Cobranza_ComprobanteRepository` confiaba el monto del formulario sin `montoAplicableSobreDeuda`.
+
+### Acción
+
+1. **Datos:** borradas apps `74001`/`74002` y `cobranza_comprobante` 1041; CC `26279` pasó a **COA 77794** (id 111149, hija de 110970), sin `venta_id`.
+2. **Código:** guarda en `Cobranza_ComprobanteRepository::assertMontoNoExcedePendiente`.
+3. Auditor `--sin-mail` al 02/12: **OK**, ficha 0, delta conjunto estable vs 01/12.
+
+### Anita (alineado)
+
+1. Borrados `aplmov` FAC←COB 78130 y `climov` COB-ref FAC 83115.
+2. Insertado **COA 77794** en `climov` (abierto).
+3. Espejadas apps ERP: FAC←NCD 9422 y NDB 951←NCD 9423 (`ClienteCuentacorrienteAplicacionAnitaSyncService`).
+4. Borradas apps huérfanas ERP `71909`/`71910`.
+
+FAC/NCD/NDB en Anita quedan **C**; COA abierta.
+
+### Prevención (código)
+
+- Backend cobranza: `assertMontoNoExcedePendiente`.
+- `consultarDeuda`: filtra `saldoPendiente` capeado (= 0 no se ofrece).
+- JS cobranza: topea el monto aplicado al pendiente de la fila.
+- Modelo `Cliente_Cuentacorriente_Aplicacion` (`saving`): `ClienteCuentacorrienteAplicacionTopeSupport` corta toda grabación que deje una FAC/ND bajo cero o un crédito consumido de más. Cubre pantalla, importadores y comandos. Lo ya sobre-aplicado no bloquea mientras no empeore.
+- Import CC Anita (`grabarParAplicacion`): recorta el par al pendiente ERP de deuda y crédito; si no queda pendiente, no graba (caso Benítez FAC 81528 / Pueblo FAC 81637, 31/10/2026).
+- ND que revierte NC: desaplica NC↔FAC antes de grabar ND↔NC.
 
 Detalle por cuenta al 21/11/2026 (post-saneamiento):
 

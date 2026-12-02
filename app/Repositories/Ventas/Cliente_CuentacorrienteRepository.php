@@ -430,7 +430,15 @@ class Cliente_CuentacorrienteRepository implements Cliente_CuentacorrienteReposi
         // reducen el saldo; no deben mostrarse en la columna "Aplicado" de la cobranza.
         // Devolver arrays con fechas Y-m-d: el cast date del modelo serializa ISO y
         // <input type="date"> no lo muestra.
+        // sqlSaldoPendienteClienteCc usa ABS(total+apps) sin tope: una FAC sobre-aplicada
+        // sigue saliendo aunque saldoPendiente (capeado) sea 0. Filtrar acá evita ofrecerla
+        // en cobranza / aplicación.
         return $cuentacorriente->map(static function ($fila) {
+            $saldo = ClienteCuentacorrienteGrillaSupport::saldoPendiente(
+                (float) $fila->total,
+                $fila->aplicado !== null ? (float) $fila->aplicado : null
+            );
+
             return [
                 'idventa' => $fila->idventa,
                 'idcuentacorriente' => $fila->idcuentacorriente,
@@ -447,12 +455,11 @@ class Cliente_CuentacorrienteRepository implements Cliente_CuentacorrienteReposi
                 'nombrecliente' => $fila->nombrecliente,
                 'codigocliente' => $fila->codigocliente,
                 'aplicado' => $fila->aplicado,
-                'saldo' => ClienteCuentacorrienteGrillaSupport::saldoPendiente(
-                    (float) $fila->total,
-                    $fila->aplicado !== null ? (float) $fila->aplicado : null
-                ),
+                'saldo' => $saldo,
                 'lado' => ((float) $fila->total) < 0 ? 'credito' : 'deuda',
             ];
+        })->filter(static function (array $fila) {
+            return abs((float) $fila['saldo']) >= 0.01;
         })->values();
     }
 

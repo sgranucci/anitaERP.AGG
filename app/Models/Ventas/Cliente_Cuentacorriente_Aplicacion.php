@@ -5,6 +5,7 @@ namespace App\Models\Ventas;
 use App\Models\Caja\Cobranza;
 use App\Models\Configuracion\Empresa;
 use App\Models\Configuracion\Moneda;
+use App\Support\Ventas\ClienteCuentacorrienteAplicacionTopeSupport;
 use Illuminate\Database\Eloquent\Model;
 use OwenIt\Auditing\Contracts\Auditable;
 
@@ -33,6 +34,13 @@ class Cliente_Cuentacorriente_Aplicacion extends Model implements Auditable
     protected $casts = [
         'fecha' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $aplicacion) {
+            ClienteCuentacorrienteAplicacionTopeSupport::assertNoSobreaplica($aplicacion);
+        });
+    }
 
     public function cliente_cuentacorrientes()
     {

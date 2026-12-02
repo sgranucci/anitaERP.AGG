@@ -5,6 +5,7 @@ namespace App\Models\Compras;
 use App\Models\Configuracion\Empresa;
 use App\Models\Configuracion\Moneda;
 use App\Support\Compras\ProveedorCuentacorrienteAplicacionBorradoSupport;
+use App\Support\Compras\ProveedorCuentacorrienteAplicacionTopeSupport;
 use Illuminate\Database\Eloquent\Model;
 use OwenIt\Auditing\Contracts\Auditable;
 use RuntimeException;
@@ -27,6 +28,10 @@ class Proveedor_Cuentacorriente_Aplicacion extends Model implements Auditable
 
     protected static function booted(): void
     {
+        static::saving(function (self $aplicacion) {
+            ProveedorCuentacorrienteAplicacionTopeSupport::assertNoSobreaplica($aplicacion);
+        });
+
         static::deleting(function (self $aplicacion) {
             if ((int) ($aplicacion->pagoproveedor_id ?? 0) > 0
                 && ! ProveedorCuentacorrienteAplicacionBorradoSupport::permitido()) {

@@ -13,6 +13,37 @@ Si imputan una cuenta controlada (p. ej. `211100002 PROVEEDORES DEL EXTERIOR`) s
 
 ---
 
+## Alerta 02/12/2026 — I/E Adriana contra exterior (MOULD); delta estable
+
+Mail: **ALERTA (I/E 2)**. Ficha deuda vs ficha: **cuadrada** (0). Delta conjunto: **estable** vs 01/12 (variación 0,00).
+
+| | 01/12/2026 | 02/12/2026 | Variación |
+|---|---:|---:|---:|
+| Delta proveedores | 301.616.983,41 | 301.616.983,41 | 0,00 |
+| Delta anticipos | 1.941.669,28 | 1.941.669,28 | 0,00 |
+| **Delta conjunto** | **303.558.652,69** | **303.558.652,69** | **0,00** |
+
+### I/E sobre cuentas controladas
+
+Usuario **adriana**, fecha contable **24/11**, alta **01/12** (~11:06 y 11:23). Tipo I/E (CIM) listado como OPP en el mail · **sin** `pagoproveedor_id` ni proveedor en cabecera · cuenta **211100002 PROVEEDORES DEL EXTERIOR**.
+
+| I/E | cm | Asiento | Detalle | Efecto mayor |
+|---|---|---|---|---:|
+| 46479 | 112405 | 187800 / 431953 | MOULD IND.DE MATRIZES LTDA | 24.464.435,60 |
+| 46480 | 112416 | 187813 / 431966 | MOULD IND DE MATRIZES LTA | 48.294.438,00 |
+| **Total** | | | | **72.758.873,60** |
+
+Asientos: 46479 = Haber exterior + Debe IVA/percepciones/retenciones/gastos importación; 46480 = Haber exterior + Debe `115000007 MERCADERIA DE REVENTA FERLI`.
+
+Quedan fuera del mayor del delta (I/E puros) y solo avisan a administración. Mismo patrón que la alerta 21/11.
+
+### Lectura
+
+- **No era descuadre de ficha ni salto de conjunto.**
+- Se **acepta** el delta conjunto **303.558.652,69** como base vigente al **02/12/2026** (igual al post-corrección del 25/11).
+
+---
+
 ## Alerta 25/11/2026 — aplicación OPA a FAS con Debe en gasto (no en proveedores)
 
 | | 24/11/2026 | 25/11/2026 | Variación |
@@ -79,19 +110,19 @@ Con el filtro de I/E: esos movimientos **salen del delta** y figuran en la secci
 
 | Corte | Delta proveedores | Delta anticipos | **Delta conjunto** |
 |---|---:|---:|---:|
-| **15/11/2026** | 312.720.614,72 | 1.941.669,28 | **314.662.284,00** |
+| **02/12/2026** | 301.616.983,41 | 1.941.669,28 | **303.558.652,69** |
 
-Detalle por cuenta al 15/11/2026 (mismo número que la base aceptada post-ANDINA del 14/11):
+Detalle por cuenta al 02/12/2026 (mismo número que post-corrección OPA→FAS del 25/11):
 
 | Cuenta | Deuda | Mayor | Delta |
 |---|---:|---:|---:|
-| 211100001 PROVEEDORES | 203.569.131,95 | 150.601.960,66 | −52.967.171,29 |
-| 211100002 PROVEEDORES DEL EXTERIOR | 0,00 | 365.687.786,01 | 365.687.786,01 |
-| 114110001 ANTICIPO PROVEEDORES | −1.633.853,71 | 307.815,57 | 1.941.669,28 |
+| 211100001 PROVEEDORES | 85.427.252,08 | 32.730.080,79 | −52.697.171,29 |
+| 211100002 PROVEEDORES DEL EXTERIOR | 0,00 | 354.314.154,70 | 354.314.154,70 |
+| 114110001 ANTICIPO PROVEEDORES | −7.655.223,83 | −5.713.554,55 | 1.941.669,28 |
 
-Si el conjunto no se mueve más de ±1,00, el mail queda en verde (ficha OK).
+Si el conjunto no se mueve más de ±1,00, el mail queda en verde (ficha OK). Un I/E puro sobre cuenta controlada sigue pintando ALERTA aunque el delta esté estable.
 
-Base anterior documentada: **14/11/2026** aceptada post-ANDINA = 314.662.284,00 (el cron del 14/11 a las 07:50 había grabado 314.396.084,00, antes de la corrección).
+Base anterior documentada: **15/11/2026** = 314.662.284,00 (post-ANDINA). Entre el 15/11 y el 25/11 el conjunto bajó por operaciones normales + corrección de aplicaciones OPA a FAS; el número estable desde el 25/11 es el que se reafirma acá.
 
 ---
 

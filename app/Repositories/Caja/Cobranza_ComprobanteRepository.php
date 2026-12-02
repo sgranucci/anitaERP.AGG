@@ -3,12 +3,15 @@
 namespace App\Repositories\Caja;
 
 use App\Models\Caja\Cobranza_Comprobante;
+use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Repositories\Caja\Tipotransaccion_CajaRepositoryInterface;
 use App\Repositories\Ventas\Cliente_CuentacorrienteRepositoryInterface;
 use App\Repositories\Ventas\Cliente_Cuentacorriente_AplicacionRepositoryInterface;
+use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Carbon\Carbon;
 use Auth;
+use RuntimeException;
 
 class Cobranza_ComprobanteRepository implements Cobranza_ComprobanteRepositoryInterface
 {
@@ -149,6 +152,13 @@ class Cobranza_ComprobanteRepository implements Cobranza_ComprobanteRepositoryIn
 						if ($montos[$i] != null && $montos[$i] != 0)
 							$monto = $this->montoAplicacionDocumento((float) $montos[$i], $signo, $cliente_cuentacorriente_ids[$i]);
 
+						$this->assertMontoNoExcedePendiente(
+							$cliente_cuentacorriente_ids[$i],
+							abs((float) $monto),
+							(int) $id,
+							(string) ($codigocomprobantes[$i] ?? '')
+						);
+
 						$cobranza_comprobante = $this->model->findOrFail($_id[$i])->update([
 									"cobranza_id" => $id,
 									"cliente_cuentacorriente_id" => $cliente_cuentacorriente_ids[$i],
@@ -234,6 +244,13 @@ class Cobranza_ComprobanteRepository implements Cobranza_ComprobanteRepositoryIn
 					$monto = 0;
 					if ($montos[$i_movimiento] != null && $montos[$i_movimiento] != 0)
 						$monto = $this->montoAplicacionDocumento((float) $montos[$i_movimiento], $signo, $cliente_cuentacorriente_ids[$i_movimiento]);
+
+					$this->assertMontoNoExcedePendiente(
+						$cliente_cuentacorriente_ids[$i_movimiento],
+						abs((float) $monto),
+						(int) $id,
+						(string) ($codigocomprobantes[$i_movimiento] ?? '')
+					);
 
 					$cobranza_comprobante = $this->model->create([
 						"cobranza_id" => $id,
@@ -334,6 +351,61 @@ class Cobranza_ComprobanteRepository implements Cobranza_ComprobanteRepositoryIn
 		}
 
 		return $monto;
+	}
+
+	/**
+	 * No aplica más de lo pendiente de una FAC/ND.
+	 * Sin este tope, un cobro sobre factura ya saldada baja la ficha y no la deuda
+	 * (el crédito “aplicado” no queda como COA) → descuadre deuda vs ficha.
+	 */
+	private function assertMontoNoExcedePendiente(
+		$clienteCuentacorrienteId,
+		float $montoAbs,
+		int $cobranzaIdExcluir,
+		string $codigoComprobante = '',
+	): void {
+		if ($clienteCuentacorrienteId === null || $clienteCuentacorrienteId === '' || $montoAbs < 0.01) {
+			return;
+		}
+
+		try {
+			$cc = $this->cliente_cuentacorrienteRepository->find($clienteCuentacorrienteId);
+		} catch (\Throwable) {
+			return;
+		}
+		if (! $cc || (float) $cc->total <= 0) {
+			return;
+		}
+
+		$query = Cliente_Cuentacorriente_Aplicacion::query()
+			->where('cliente_cuentacorriente_id', (int) $clienteCuentacorrienteId);
+		if ($cobranzaIdExcluir > 0) {
+			$query->where(function ($q) use ($cobranzaIdExcluir) {
+				$q->whereNull('cobranza_id')
+					->orWhere('cobranza_id', 0)
+					->orWhere('cobranza_id', '<>', $cobranzaIdExcluir);
+			});
+		}
+		$aplicado = (float) $query->sum('total');
+		$aplicable = ClienteCuentacorrienteGrillaSupport::montoAplicableSobreDeuda(
+			(float) $cc->total,
+			$aplicado,
+			$montoAbs
+		);
+		if ($aplicable + 0.009 >= $montoAbs) {
+			return;
+		}
+
+		$etiqueta = trim($codigoComprobante) !== ''
+			? $codigoComprobante
+			: ('CC '.(int) $clienteCuentacorrienteId);
+		throw new RuntimeException(
+			'El comprobante '.$etiqueta.' ya está saldado (pendiente '
+			.number_format($aplicable, 2, ',', '.')
+			.'). No se puede aplicar '
+			.number_format($montoAbs, 2, ',', '.')
+			.'. El excedente debe ir como pago de más (COA).'
+		);
 	}
 }
 
