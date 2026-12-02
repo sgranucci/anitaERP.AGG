@@ -20,8 +20,9 @@ use Throwable;
  * Cada cuenta se guarda por día. El mail avisa si se movió la suma de los dos
  * deltas. Una aplicación no la mueve: debita una cuenta y acredita la otra.
  * Anticipos solo mira OPA (sin factura anticipada / recepción: van a otro auditor).
- * Los I/E (`caja_movimiento`) no entran en el delta; si tocan una cuenta
- * controlada se listan aparte para avisar a administración.
+ * Los I/E puros (caja sin pago en asiento ni en el movimiento) no entran en el
+ * delta; si tocan una cuenta controlada se listan aparte. Si el CM ya tiene
+ * pagoproveedor_id, no se avisan como I/E puro.
  * No graba ajustes de ficha. La deuda es la verdad.
  */
 final class ProveedorCuentacorrienteDeudaFichaAuditorService

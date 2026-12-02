@@ -32,9 +32,12 @@ final class TesoreriaCrownMesaSupport
         'R' => 'Fichas que se agregan durante el juego. Suman al stock.',
         'C' => 'Fichas que salen de la mesa. Restan del stock.',
         'F' => 'Conteo al cerrar (fichas). La propina se carga solo con monto (neutro, sin billetaje): va al Anexo II y al reporte de propinas por casino. Queda como apertura del día siguiente.',
-        'D' => 'Drop de la mesa: monto de efectivo y/o vouchers. Nunca fichas. No mueve el stock de fichas.',
+        'D' => 'Drop de la mesa: billetes de 10.000 y 20.000 y/o vouchers. Nunca fichas. No mueve el stock de fichas.',
         'P' => 'Propina suelta (legado). Preferí cargar la propina en el Estado final.',
     ];
+
+    /** Únicas denominaciones ARS admitidas en el drop de mesa (billetaje). */
+    public const DROP_DENOMINACIONES_ARS = [20000.0, 10000.0];
 
     /** Habilitación y reposición suman fichas a la mesa. El crédito las saca. El estado final y el drop son conteos. */
     public const EFECTO = [
@@ -77,6 +80,141 @@ final class TesoreriaCrownMesaSupport
             ->where('slug', 'editar-tesoreria-crown-mesa')
             ->whereHas('roles', fn ($q) => $q->whereIn('rol.id', $roles->pluck('id')))
             ->exists();
+    }
+
+    /**
+     * Movimientos de mesa: se pueden cargar con la jornada abierta, o con la
+     * jornada cerrada si la inmediata siguiente (+1 día calendario) de la
+     * misma sala ya está abierta (máximo una jornada atrás).
+     */
+    public static function permiteCarga(?TesoreriaCrownJornada $jornada): bool
+    {
+        if ($jornada === null) {
+            return false;
+        }
+        if ($jornada->estaAbierta()) {
+            return true;
+        }
+        $fecha = $jornada->fecha?->format('Y-m-d');
+        if ($fecha === null) {
+            return false;
+        }
+        $siguiente = $jornada->fecha->copy()->addDay()->format('Y-m-d');
+
+        return TesoreriaCrownJornada::query()
+            ->where('sala_id', $jornada->sala_id)
+            ->whereDate('fecha', $siguiente)
+            ->where('estado', TesoreriaCrownJornada::ABIERTA)
+            ->exists();
+    }
+
+    public static function mensajeSinCarga(): string
+    {
+        return 'La jornada no admite carga. Solo la abierta o, como máximo, una jornada atrás si la siguiente ya está abierta.';
+    }
+
+    /**
+     * Destino preferido de «Nuevo movimiento»: prioriza el día anterior
+     * cuando la jornada abierta es la siguiente (carga lag +1).
+     */
+    public static function jornadaPreferidaParaAlta(int $salaId): ?TesoreriaCrownJornada
+    {
+        $abierta = TesoreriaCrownJornada::query()
+            ->where('sala_id', $salaId)
+            ->where('estado', TesoreriaCrownJornada::ABIERTA)
+            ->orderByDesc('fecha')
+            ->first();
+        if ($abierta === null) {
+            return null;
+        }
+        $fechaPrev = $abierta->fecha->copy()->subDay()->format('Y-m-d');
+        $anterior = TesoreriaCrownJornada::query()
+            ->where('sala_id', $salaId)
+            ->whereDate('fecha', $fechaPrev)
+            ->first();
+        if ($anterior !== null && self::permiteCarga($anterior)) {
+            return $anterior;
+        }
+
+        return $abierta;
+    }
+
+    /**
+     * Jornadas donde se puede dar de alta un movimiento de mesa (abierta y, si aplica, la anterior).
+     *
+     * @return Collection<int, TesoreriaCrownJornada>
+     */
+    public static function jornadasCargablesParaAlta(int $salaId): Collection
+    {
+        $abierta = TesoreriaCrownJornada::query()
+            ->where('sala_id', $salaId)
+            ->where('estado', TesoreriaCrownJornada::ABIERTA)
+            ->orderByDesc('fecha')
+            ->first();
+        if ($abierta === null) {
+            return collect();
+        }
+        $lista = collect([$abierta]);
+        $fechaPrev = $abierta->fecha->copy()->subDay()->format('Y-m-d');
+        $anterior = TesoreriaCrownJornada::query()
+            ->where('sala_id', $salaId)
+            ->whereDate('fecha', $fechaPrev)
+            ->first();
+        if ($anterior !== null && self::permiteCarga($anterior)) {
+            $lista->push($anterior);
+        }
+
+        return $lista->sortByDesc(fn (TesoreriaCrownJornada $j) => $j->fecha->format('Y-m-d'))->values();
+    }
+
+    /**
+     * Billetes ARS 10.000 / 20.000 para el drop de mesa.
+     *
+     * @return Collection<int, TesoreriaCrownValor>
+     */
+    public static function billetesDropPesos(int $salaId): Collection
+    {
+        $permitidas = array_map(
+            static fn ($d) => round((float) $d, 2),
+            self::DROP_DENOMINACIONES_ARS
+        );
+
+        return TesoreriaCrownValor::query()
+            ->with('tipoValor')
+            ->where('sala_id', $salaId)
+            ->where('activo', true)
+            ->whereHas('tipoValor', fn ($q) => $q->where('codigo', 'ARS'))
+            ->orderByDesc('denominacion')
+            ->get()
+            ->filter(fn (TesoreriaCrownValor $valor) => in_array(round((float) $valor->denominacion, 2), $permitidas, true))
+            ->values();
+    }
+
+    /**
+     * Normaliza billetaje del drop: solo 10k/20k, cantidades enteras > 0.
+     *
+     * @param  array<int|string, mixed>  $cantidades
+     * @return array{0: array<int, int>, 1: float} [lineas, total]
+     */
+    public static function normalizarDropBilletaje(int $salaId, array $cantidades): array
+    {
+        $idsOk = [];
+        foreach (self::billetesDropPesos($salaId) as $valor) {
+            $idsOk[(int) $valor->id] = (float) $valor->denominacion;
+        }
+        $lineas = [];
+        $total = 0.0;
+        foreach ($cantidades as $valorId => $cantidad) {
+            $valorId = (int) $valorId;
+            $cantidad = (int) $cantidad;
+            if ($cantidad <= 0 || ! isset($idsOk[$valorId])) {
+                continue;
+            }
+            $lineas[$valorId] = $cantidad;
+            $total += $cantidad * $idsOk[$valorId];
+        }
+
+        return [$lineas, round($total, 2)];
     }
 
     /**
@@ -290,9 +428,18 @@ final class TesoreriaCrownMesaSupport
      */
     public static function grupos(int $salaId, string $tipo): array
     {
-        // Drop: solo montos de efectivo/voucher (sin billetaje ni fichas).
+        // Drop: solo billetes 10k/20k (sin fichas ni otras denominaciones).
         if ($tipo === 'D') {
-            return [];
+            $filas = self::billetesDropPesos($salaId);
+            if ($filas->isEmpty()) {
+                return [];
+            }
+
+            return [[
+                'codigo' => 'ARS',
+                'titulo' => 'Efectivo (billetes 10.000 / 20.000)',
+                'filas' => $filas,
+            ]];
         }
         $grupos = TesoreriaCrownComprobanteSupport::gruposEdicion($salaId, TesoreriaCrownComprobanteSupport::RENDICION);
         if ($tipo === 'P') {

@@ -93,6 +93,8 @@ use App\Support\Ventas\TransporteDepositoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\ComprobanteImpresionResolverSupport;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
+use App\Support\Ventas\FacturaListadoSupport;
+use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\ElBierzoDivisionFacturaSupport;
 use App\Support\Ventas\VillafrancaFacturacionSupport;
 use App\Support\Ventas\PedidoFacturaAnitaDeferSupport;
@@ -183,6 +185,7 @@ use App\Support\Ventas\VentaNumeracionEmpresaSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
+use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
 use App\Support\Ventas\VentaPercepcionIibbAsientoSupport;
 use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
@@ -1925,6 +1928,12 @@ class FacturacionService
 		}
 
 		$retornoIndex = is_array($dataOrigen) ? (string) ($dataOrigen['retorno_index'] ?? '') : '';
+		// Sin retorno explícito: pedidos → index de pedidos; resto → index de facturas.
+		if ($retornoIndex === '') {
+			$retornoIndex = $pedidoId > 0
+				? PedidoListadoSupport::pathRetornoIndex()
+				: FacturaListadoSupport::pathRetornoIndex();
+		}
 		if (! ComprobanteImpresionResolverSupport::dispararProcesoImpresionAlFacturar($ventaId, $remitoId, $pedidoId)) {
 			return $retorno;
 		}
@@ -2858,6 +2867,7 @@ class FacturacionService
 	{
 		if ($this->esEmisionPos($data)) {
 			unset($data[NotaDebitoReversionNotaCreditoSupport::FLAG]);
+			unset($data[ComprobanteAjustePercepcionSupport::FLAG]);
 		}
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
@@ -3693,6 +3703,10 @@ class FacturacionService
 				(int) ($data['venta_id'] ?? 0)
 			);
 		}
+		// NC/ND solo percepción: flag aislado; no altera FAC/NC/ND normales.
+		if (! $this->esEmisionPos($data) && ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)) {
+			ComprobanteAjustePercepcionSupport::anexarEnDatosCliente($datosCliente, $data);
+		}
 		// POS gastro/estacionamiento/locales: dto pie queda en neto (no a-comprob sobre bruto).
 		if ($this->esEmisionPos($data)) {
 			$datosCliente[AnitaComprobDescuentoSupport::FLAG_OMITIR_CIRCUITO_POS] = true;
@@ -3733,6 +3747,7 @@ class FacturacionService
 
 		if ($this->esEmisionPos($data)) {
 			unset($data[NotaDebitoReversionNotaCreditoSupport::FLAG]);
+			unset($data[ComprobanteAjustePercepcionSupport::FLAG]);
 		}
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
@@ -3771,6 +3786,22 @@ class FacturacionService
 
 		$dataFactura = $calculoFactura['datosfactura'];
 		$dataFactura = $this->enriquecerDataFacturaParaAnita($dataFactura, $data);
+		// NC/ND solo percepción (ajuste dedicado o reversión de esa NC): MTXCA exige arrayItems
+		// aunque el renglón técnico vaya a $0 y el total esté en OtrosTributos.
+		$permitirItemCeroMtxca = ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)
+			|| NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data);
+		if ($permitirItemCeroMtxca) {
+			foreach ($dataFactura as $idxAjuste => $lineaAjuste) {
+				if (! is_array($lineaAjuste)) {
+					continue;
+				}
+				$precioLinea = abs((float) ($lineaAjuste['precio'] ?? 0));
+				if (! ComprobanteAjustePercepcionSupport::payloadEsAjuste($data) && $precioLinea >= 0.00001) {
+					continue;
+				}
+				$dataFactura[$idxAjuste]['ajuste_percepcion_permitir_cero'] = true;
+			}
+		}
 		$conceptosTotales = $calculoFactura['conceptostotales'];
 		$datosCliente = $calculoFactura['datoscliente'];
 		$totalComprobante = $calculoFactura['totalcomprobante'];
@@ -4174,6 +4205,19 @@ class FacturacionService
 						$dataFactura[$idxNcp]['cuentacontable_id'] = $cuentaNcpId;
 					}
 					$asientoContable = Self::armaContabilidad($dataFactura, $conceptosTotales, $empresa->id, $totalComprobante);
+					$this->assertAsientoIvaPrecioFerli($dataFactura, $conceptosTotales, $asientoContable);
+				}
+				// NC/ND solo percepción: nunca invertir el asiento completo de la factura.
+				elseif (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)
+					&& ($tipotransaccion->esNotaCredito() || $tipotransaccion->esNotaDebito()))
+				{
+					$asientoContable = $this->asientoContableMostrador(
+						$data,
+						$dataFactura,
+						$conceptosTotales,
+						(int) $empresa->id,
+						(float) $totalComprobante
+					);
 					$this->assertAsientoIvaPrecioFerli($dataFactura, $conceptosTotales, $asientoContable);
 				}
 				// NC con factura. Anulación completa: el asiento de la factura al revés.
@@ -11360,6 +11404,7 @@ class FacturacionService
 			'pathDir' => $pathDir,
 			'nombreBase' => 'REM-'.($remito->codigo ?: $remito->id).'-'.$nombreCliente,
 			'cliente' => $cliente,
+			'esRemitoZ' => \App\Support\Ventas\RemitoZSupport::esRemito($remito),
 		];
 	}
 
@@ -11556,7 +11601,10 @@ class FacturacionService
 			$kiloDescuento = 0;
 			$cantidad = $ventaItem->cantidad;
 			// Regalo / sin cargo (precio 0): kilos enteros en columna Bonificación.
+			// Solo artículos de mercadería. Un concepto técnico a $0 (ajuste de percepción,
+			// nota solo-tributos, etc.) no es regalo: no vaciar Cantidad ni inventar Bonificación.
 			if (EntornoEmpresaSupport::esElBierzo()
+				&& $articuloItem
 				&& (float) ($ventaItem->precio ?? 0) <= 0.00001
 				&& (float) $ventaItem->cantidad > 0.00001) {
 				$kiloDescuento = (float) $ventaItem->cantidad;
@@ -11804,6 +11852,11 @@ class FacturacionService
 			$omitirRemito = false;
 		}
 
+		$esRemitoZ = (bool) ($ctx['esRemitoZ'] ?? false);
+		if (! $esRemitoZ && isset($ctx['venta']->remitos)) {
+			$esRemitoZ = \App\Support\Ventas\RemitoZSupport::esRemito($ctx['venta']->remitos);
+		}
+
 		return view('exports.ventas.formulariofactura', [
 			'venta' => $ctx['venta'],
 			'conceptosTotales' => $ctx['conceptosTotales'],
@@ -11823,6 +11876,7 @@ class FacturacionService
 			'facturaPdfSinEnvelope' => $sinEnvelope,
 			'facturaPdfSaltoAntes' => $saltoAntes,
 			'facturaPdfChequeRechazado' => $ctx['facturaPdfChequeRechazado'] ?? null,
+			'esRemitoZ' => $esRemitoZ,
 		])->render();
 	}
 

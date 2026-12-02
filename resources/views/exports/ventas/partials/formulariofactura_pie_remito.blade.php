@@ -124,4 +124,7 @@
             Fecha vencimiento CAI: {{ $fechaVtoCai }}
         </p>
     @endif
+    @if (! empty($esRemitoZ))
+        <div style="text-align: right; font-size: 9px; color: #999999; margin-top: 2px; letter-spacing: 1px;">Z</div>
+    @endif
 </div>

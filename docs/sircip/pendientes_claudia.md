@@ -29,7 +29,7 @@ circuitos mostrador, facturación de pedidos y facturación de remitos.
 
 | # | Tema | Decisión |
 |---|---|---|
-| 15 | Anulación parcial | Según Claudia, la NC reduce la percepción solo en anulación total. La guía no lo limita. Falta verificar en el código. |
+| 15 | Anulación parcial | Solo anulación total. Implementado (2/12/2026): NC parcial / NCP no devuelven SIRCIP (`NotaCreditoPercepcionIibbSupport` + pie `nc_devolucion.js`). La guía COMARB no lo limita; decisión operativa. |
 | 16 | Plazo de la NC | Desde la fecha de la factura original. |
 | 17 | NC sobre factura anterior al 1/12 | No se informa por SIRCIP. |
 | 18 | Signo de las NC en la DDJJ | Negativo, como indica la guía. Si el portal da error, se revisa. |
@@ -55,7 +55,7 @@ circuitos mostrador, facturación de pedidos y facturación de remitos.
 | # | Tema | Qué falta |
 |---|---|---|
 | B | Sobretasa (punto 6) | Validar la regla y su alcance: aplica a 87% de los registros del padrón para La Pampa. Confirmar que es lo esperado. |
-| D | Anulación parcial (punto 15) | Confirmar que la NC parcial no reduce la percepción. |
+| D | Anulación parcial (punto 15) | Hecho: solo total. |
 | E | Vencimiento de la DDJJ | Fecha del primer vencimiento. Hoy no está definida. |
 | F | Exento (punto 10) | Si lo quiere incluir en la base. Hoy está apagado. |
 
@@ -72,7 +72,7 @@ circuitos mostrador, facturación de pedidos y facturación de remitos.
 |---|---|---|
 | I | PDF y Excel de la DDJJ | Pedidos. Falta implementarlos. |
 | J | Padrón de diciembre | Confirmar si el cargado (202612) es el definitivo. Si no, resubir cuando se publique. Mismo caso con el de enero, antes del 1/1. |
-| K | NC parcial en el código | Verificar que una NC parcial no reduzca la percepción SIRCIP (punto 15). |
+| K | NC parcial en el código | Hecho (punto 15). |
 | L | Primera factura real | Revisar la primera factura del 1/12 (pedidos, remitos y mostrador) junto con Claudia: renglón SIRCIP, libro IVA, asiento y `venta_sircip`. Todavía no se probó el flujo completo de emisión ni la impresión del PDF. |
 
 ## 3. Referencias

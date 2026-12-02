@@ -6,11 +6,17 @@
     <title>Problemas con cliente</title>
 </head>
 <body style="font-family: Arial, sans-serif; color:#222; font-size:14px;">
+@php
+    $esReg = ! empty($fila['regularizado']);
+@endphp
 <p style="margin:0 0 12px 0;">
     Se le informa que la cuenta del cliente Nro.
     <strong>{{ $fila['codigo'] ?? '' }}</strong>
     {{ $fila['nombre'] ?? '' }}
-    presenta problemas de AFIP / padrón ARCA.
+    presenta problemas de padrón ARCA.
+    @if ($esReg)
+        <strong>(cliente Regularizado: puede operar pese a ARCA)</strong>
+    @endif
 </p>
 <p style="margin:0 0 12px 0;">
     Motivo: <strong>{{ $fila['motivo'] ?? '' }}</strong>

@@ -160,5 +160,13 @@
                 $hasta.val(hoy);
             }
         });
+
+        // Chips huérfanos / remitos Z: al tildar, consultar
+        $('#solo_huerfanos, #solo_remitos_z').on('change', function () {
+            var form = document.getElementById('form-filtros-remito');
+            if (form) {
+                form.submit();
+            }
+        });
     });
 })(jQuery);

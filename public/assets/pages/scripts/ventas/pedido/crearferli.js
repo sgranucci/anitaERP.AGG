@@ -1706,6 +1706,30 @@
 		mostrarOverlayFacturarPedidoFerli('Generando factura…');
 		$('#facturarOrdenTrabajoModal').modal('hide');
 
+		function pathRetornoOrigenFerli() {
+			try {
+				return window.location.pathname + window.location.search;
+			} catch (e) {
+				return '';
+			}
+		}
+
+		function urlImpresionConRetornoFerli(url) {
+			var path = pathRetornoOrigenFerli();
+			if (!path || !url) {
+				return url;
+			}
+			try {
+				var abs = new URL(url, window.location.origin);
+				if (!abs.searchParams.get('retorno')) {
+					abs.searchParams.set('retorno', path);
+				}
+				return abs.toString();
+			} catch (e) {
+				return url;
+			}
+		}
+
 		$.post(carpetaBase+'/ventas/facturarItemOt',
 				{
 					pedido_combinacion_id: pedido_combinacion_ids,
@@ -1727,6 +1751,7 @@
 					cliente_id: window.clienteIdFacturaOt(),
 					cliente_entrega_id: lugarEntregaFerli.cliente_entrega_id || '',
 					lugarentrega: lugarEntregaFerli.lugarentrega || '',
+					retorno_index: pathRetornoOrigenFerli(),
 					_token: token
 				})
 				.done(function(data, status){
@@ -1742,7 +1767,7 @@
 							marcaItemFacturado();
 							var urlImpresionAnita = (data && data.impresion_url) ? String(data.impresion_url).trim() : '';
 							if (urlImpresionAnita) {
-								window.location = urlImpresionAnita;
+								window.location = urlImpresionConRetornoFerli(urlImpresionAnita);
 								return;
 							}
 						}
@@ -1760,7 +1785,7 @@
 						// Marca como facturados los items
 						marcaItemFacturado();
 						if (urlImpresion) {
-							window.location = urlImpresion;
+							window.location = urlImpresionConRetornoFerli(urlImpresion);
 							return;
 						}
 					}

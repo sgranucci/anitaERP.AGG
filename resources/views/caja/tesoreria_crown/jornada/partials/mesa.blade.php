@@ -31,7 +31,7 @@
                 <h3 class="card-title mb-0 mr-auto">
                     {{ $mesaActiva->codigo }} — {{ $mesaActiva->nombre }}
                 </h3>
-                @if ($jornada->estaAbierta() && can('crear-tesoreria-crown-mesa', false))
+                @if (\App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($jornada) && can('crear-tesoreria-crown-mesa', false))
                     <a href="{{ route('nueva_tesoreria_crown_mesa', ['jornada_id' => $jornada->id, 'deposito_id' => $mesaActiva->id]) }}" class="btn btn-primary btn-sm mr-2">
                         <i class="fa fa-plus-circle"></i> Nuevo movimiento
                     </a>

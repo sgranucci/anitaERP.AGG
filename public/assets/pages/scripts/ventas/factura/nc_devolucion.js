@@ -263,10 +263,15 @@ function ncDevolucionPercepcionesProrrateadas(netoNc) {
     var out = [];
     filasOrigen.forEach(function (fila) {
         var jur = Number(fila.jurisdiccion) || 0;
+        var concepto = String(fila.concepto || '');
         if (!completa && jur === jurBa) {
             return;
         }
         if (!cabaOk && jur === jurCaba) {
+            return;
+        }
+        // SIRCIP: solo anulación completa (igual que backend NotaCreditoPercepcionIibbSupport).
+        if (!completa && concepto.toUpperCase().indexOf('SIRCIP') !== -1) {
             return;
         }
         var importeOrigen = ncDevolucionRedondear(fila.importe);
@@ -275,7 +280,7 @@ function ncDevolucionPercepcionesProrrateadas(netoNc) {
             return;
         }
         out.push({
-            concepto: fila.concepto || 'Perc. IIBB',
+            concepto: concepto || 'Perc. IIBB',
             tasa: Number(fila.tasa) || 0,
             importe: importe
         });

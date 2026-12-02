@@ -95,6 +95,7 @@ class RemitoQuery implements RemitoQueryInterface
             'remito.estadoremito as estado',
             'remito.venta_id as venta_id',
             'remito.transporte_id as transporte_id',
+            'remito.origen as origen',
             'transporte.nombre as nombretransporte',
             'transporte.codigo as codigotransporte',
             DB::raw("'".addslashes((string) config('app.empresa'))."' as nombreempresa")

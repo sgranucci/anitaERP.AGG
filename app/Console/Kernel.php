@@ -752,8 +752,9 @@ class Kernel extends ConsoleKernel
         // $schedule->command('flash:distribuir-reportes')->everyFifteenMinutes();
         // $schedule->command('flash-crown:distribuir-reportes')->everyFifteenMinutes();
 
-        // El Bierzo: Anita → ERP pedidos del día (todos los repartos).
-        $schedule->command('ventas:importar-pedido-anita --ejecutar')
+        // El Bierzo 01:00: alta de pedidos Anita del día + pesada faltante.
+        // No pisa cabecera/líneas de pedidos que ya están en el ERP (bonificaciones, reparto, etc.).
+        $schedule->command('ventas:importar-pedido-anita --ejecutar --solo-nuevos')
             ->dailyAt((string) config('pedido.importar_anita_diaria.hora', '01:00'))
             ->runInBackground()
             ->withoutOverlapping(30)

@@ -303,12 +303,18 @@ final class ArcaWsfeEmisionResiliencia
             return self::CLASE_SIN_CLASIFICAR;
         }
 
-        $m = strtolower($mensaje);
+        $m = mb_strtolower($mensaje, 'UTF-8');
 
         foreach (self::patronesSistema() as $needle) {
             if (str_contains($m, $needle)) {
                 return self::CLASE_SISTEMA;
             }
+        }
+
+        // MTXCA valida ítems con códigos [500]/[503]/…; no son HTTP 5xx de transporte.
+        if (preg_match('/\[\d{3}\]\s*ítem\s+\d+/u', $m) === 1
+            || preg_match('/autorizarcomprobante:\s*\[\d{3}\]\s*ítem/u', $m) === 1) {
+            return self::CLASE_DATOS;
         }
 
         foreach (self::patronesErrorInternoArca() as $needle) {

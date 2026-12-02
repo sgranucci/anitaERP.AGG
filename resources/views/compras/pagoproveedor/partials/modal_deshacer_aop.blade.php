@@ -29,7 +29,8 @@
             <p class="mb-1"><strong>Se va a:</strong></p>
             <ul id="op-deshacer-aop-lista"></ul>
             <p class="text-muted small mb-0">
-              No se toca: el asiento original de la OPP, la cuenta corriente de la factura ni la OPP en Anita.
+              No se toca: el asiento ni el movimiento de caja original de la OPP, la cuenta corriente de la factura ni la OPP en Anita.
+              Si el AOP tiene caja compensatoria, se borra solo esa (y la tesorería Anita tipo AOP).
             </p>
           </div>
         </div>

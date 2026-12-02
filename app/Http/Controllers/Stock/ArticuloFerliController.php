@@ -658,23 +658,23 @@ class ArticuloFerliController extends Controller
                 $combNombreEpl = str_replace('"', "'", $combNombre);
                 $nombre2Epl = str_replace('"', "'", (string) $nombre2);
 
-                // Tipografía: descripción y combinación 1 punto más grandes (fuente 3)
+                // Tipografía original (fuente 2): la 3 se salía del rótulo (accesorios / etiqueta chica)
                 $etiqueta .= "\nN\n";
                 $etiqueta .= "q800\n";
                 $etiqueta .= "S4\n";
                 $etiqueta .= "D12\n";
-                $etiqueta .= 'A750,5,1,3,2,1,N,"'.$descripcion."\"\n";
+                $etiqueta .= 'A750,5,1,2,2,1,N,"'.$descripcion."\"\n";
                 $etiqueta .= 'A680,5,1,1,2,2,N,"'.$codSku."\"\n";
-                $etiqueta .= 'A630,5,1,3,1,1,N,"'.$combNombreEpl."\"\n";
-                $etiqueta .= 'A600,5,1,3,1,1,N,"'.$nombre2Epl."\"\n";
+                $etiqueta .= 'A630,5,1,2,1,1,N,"'.$combNombreEpl."\"\n";
+                $etiqueta .= 'A600,5,1,2,1,1,N,"'.$nombre2Epl."\"\n";
                 // Copia superior: módulos bajo la combinación + separadores
                 foreach (EtiquetaProductoFerliModuloSupport::comandosEpl($bloquesModulos, 560) as $cmd) {
                     $etiqueta .= $cmd."\n";
                 }
-                $etiqueta .= 'A330,5,1,3,2,1,N,"'.$descripcion."\"\n";
+                $etiqueta .= 'A330,5,1,2,2,1,N,"'.$descripcion."\"\n";
                 $etiqueta .= 'A260,5,1,1,2,2,N,"'.$codSku."\"\n";
-                $etiqueta .= 'A210,5,1,3,1,1,N,"'.$combNombreEpl."\"\n";
-                $etiqueta .= 'A180,5,1,3,1,1,N,"'.$nombre2Epl."\"\n";
+                $etiqueta .= 'A210,5,1,2,1,1,N,"'.$combNombreEpl."\"\n";
+                $etiqueta .= 'A180,5,1,2,1,1,N,"'.$nombre2Epl."\"\n";
                 // Copia inferior (misma etiqueta doble)
                 foreach (EtiquetaProductoFerliModuloSupport::comandosEpl($bloquesModulos, 145) as $cmd) {
                     $etiqueta .= $cmd."\n";

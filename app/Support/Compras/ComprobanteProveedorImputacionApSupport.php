@@ -629,14 +629,70 @@ final class ComprobanteProveedorImputacionApSupport
         return strtoupper(trim((string) $estado)) === ComprobanteProveedorEstados::BORRADOR;
     }
 
+    public static function esPendienteSyncAnita(?string $anitaSyncEstado): bool
+    {
+        return strtoupper(trim((string) $anitaSyncEstado)) === ComprobanteProveedorAnitaSyncEstado::PENDIENTE;
+    }
+
     /**
-     * El control diario no trata un BORRADOR como desvío: aún no se contabilizó.
+     * Alertas que solo reflejan ctamov todavía no grabado (barrido bridge pendiente).
+     *
+     * @param  list<string>  $alertas
+     */
+    public static function alertasSoloPorCtamovPendiente(array $alertas): bool
+    {
+        if ($alertas === []) {
+            return false;
+        }
+
+        $permitidas = [
+            'Sin ctamov Anita' => true,
+            'Asiento ≠ ctamov' => true,
+            'CC ≠ ctamov' => true,
+            'Anticipo asiento ≠ ctamov' => true,
+        ];
+
+        foreach ($alertas as $alerta) {
+            if (! isset($permitidas[(string) $alerta])) {
+                return false;
+            }
+        }
+
+        return in_array('Sin ctamov Anita', $alertas, true);
+    }
+
+    /**
+     * Contabilizada en ERP, esperando el barrido al bridge: no es desvío de cuadre.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    public static function esPendienteSyncSinCtamov(array $fila): bool
+    {
+        if (self::esBorrador((string) ($fila['estado'] ?? ''))) {
+            return false;
+        }
+        if (! empty($fila['ok'])) {
+            return false;
+        }
+        if (! self::esPendienteSyncAnita((string) ($fila['anita_sync_estado'] ?? ''))) {
+            return false;
+        }
+
+        return self::alertasSoloPorCtamovPendiente(array_values(array_map(
+            'strval',
+            (array) ($fila['alertas'] ?? [])
+        )));
+    }
+
+    /**
+     * El control diario no trata un BORRADOR ni un sync PENDIENTE (solo sin ctamov) como desvío.
      *
      * @param  list<array<string, mixed>>  $filas
      * @return array{
      *     ok: list<array<string, mixed>>,
      *     desvios: list<array<string, mixed>>,
-     *     borradores: list<array<string, mixed>>
+     *     borradores: list<array<string, mixed>>,
+     *     pendientes_sync: list<array<string, mixed>>
      * }
      */
     public static function particionarControlDiario(array $filas): array
@@ -644,10 +700,15 @@ final class ComprobanteProveedorImputacionApSupport
         $ok = [];
         $desvios = [];
         $borradores = [];
+        $pendientesSync = [];
 
         foreach ($filas as $fila) {
             if (self::esBorrador((string) ($fila['estado'] ?? ''))) {
                 $borradores[] = $fila;
+                continue;
+            }
+            if (self::esPendienteSyncSinCtamov($fila)) {
+                $pendientesSync[] = $fila;
                 continue;
             }
             if (! empty($fila['ok'])) {
@@ -661,6 +722,7 @@ final class ComprobanteProveedorImputacionApSupport
             'ok' => $ok,
             'desvios' => $desvios,
             'borradores' => $borradores,
+            'pendientes_sync' => $pendientesSync,
         ];
     }
 

@@ -75,6 +75,9 @@
             } else if (c.anita_filas_aop !== null && c.anita_filas_aop !== undefined) {
                 $lista.append(item('Borrar la cabecera AOP en Anita (' + plural(c.anita_filas_aop, 'fila encontrada', 'filas encontradas') + ').'));
             }
+            if (c.anita_tesoreria_aop) {
+                $lista.append(item('Borrar en Anita la tesorería del tipo AOP (mismo número; no toca OPP/OPA).'));
+            }
             $lista.append(item(
                 'Borrar ' + plural(c.cc_aplicaciones_aop || 0, 'aplicación', 'aplicaciones')
                 + ' y ' + plural(c.cc_filas_aop || 0, 'fila', 'filas') + ' de cuenta corriente del AOP.'
@@ -82,6 +85,19 @@
             var asientos = c.asientos_aop || [];
             if (asientos.length) {
                 $lista.append(item('Borrar ' + (asientos.length === 1 ? 'el asiento ' : 'los asientos ') + asientos.join(', ') + ' del AOP.'));
+            }
+            var asientosCaja = c.asientos_caja_aop || [];
+            if (asientosCaja.length) {
+                $lista.append(item(
+                    'Borrar ' + (asientosCaja.length === 1 ? 'el asiento ' : 'los asientos ')
+                    + asientosCaja.join(', ') + ' del movimiento de caja del AOP.'
+                ));
+            }
+            if (c.caja_movimiento_id) {
+                $lista.append(item(
+                    'Borrar el movimiento de caja compensatorio #' + c.caja_movimiento_id
+                    + ' y quitar el vínculo de reversión en el CM de la OP.'
+                ));
             }
             $lista.append(item(
                 'Borrar ' + plural(c.comprobantes_aop || 0, 'comprobante', 'comprobantes')

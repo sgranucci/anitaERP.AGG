@@ -29,7 +29,7 @@
                     @endif
                 </h3>
                 <div class="card-tools">
-                    @if ($jornada && $mesa && $jornada->estaAbierta() && can('crear-tesoreria-crown-mesa', false))
+                    @if ($jornada && $mesa && \App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($jornada) && can('crear-tesoreria-crown-mesa', false))
                         <a href="{{ route('nueva_tesoreria_crown_mesa', ['jornada_id' => $jornada->id, 'deposito_id' => $mesa->id]) }}" class="btn btn-primary btn-sm mr-1">
                             <i class="fa fa-plus-circle"></i> Nuevo movimiento
                         </a>

@@ -147,7 +147,7 @@ final class TesoreriaCrownAnexo8Calculo
         $slots = self::cantidadesSlots($jornada);
         $drops = self::cantidadesDropsMesa($jornada);
         $slotsMonto = self::montoPorCodigo($salaId, $slots, 'ARS');
-        // Drop: billetaje ARS legado + monto efectivo (columna) + voucher no entra al stock de billetes.
+        // Drop: billetaje por líneas + efectivo columna solo si no hay líneas (legado). Voucher no entra.
         $dropsMonto = round(
             self::montoPorCodigo($salaId, $drops, 'ARS') + self::efectivoDropsMesaColumna($jornada),
             2
@@ -546,7 +546,11 @@ final class TesoreriaCrownAnexo8Calculo
         return $out;
     }
 
-    /** Suma de tesoreria_crown_mesa.efectivo en drops confirmados (sin billetaje legado). */
+    /**
+     * Suma de tesoreria_crown_mesa.efectivo en drops confirmados sin líneas ARS.
+     * Drops con billetaje (10k/20k u otras líneas) entran por cantidadesDropsMesa;
+     * esta columna solo cubre el legado de monto libre sin líneas.
+     */
     private static function efectivoDropsMesaColumna(TesoreriaCrownJornada $jornada): float
     {
         if (! Schema::hasColumn('tesoreria_crown_mesa', 'efectivo')) {
@@ -562,6 +566,12 @@ final class TesoreriaCrownAnexo8Calculo
                 $q->select(DB::raw(1))
                     ->from('tesoreria_crown_mesa as r')
                     ->whereColumn('r.revierte_id', 'tesoreria_crown_mesa.id');
+            })
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_mesa_linea as l')
+                    ->whereColumn('l.mesa_id', 'tesoreria_crown_mesa.id')
+                    ->whereRaw('ABS(l.cantidad) >= 0.0001');
             })
             ->sum('efectivo'), 2);
     }

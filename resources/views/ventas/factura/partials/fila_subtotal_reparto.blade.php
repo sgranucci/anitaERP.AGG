@@ -37,6 +37,11 @@
                    title="Imprimir las facturas de este {{ $etiquetaTransporteLc }} (elige copia; respeta el filtro de fechas)">
                     <i class="fa fa-print"></i>
                 </a>
+                <a href="{{ route('sesion_impresion_reparto', FacturaListadoFiltros::paraImpresionReparto($filtrosImpresion, $transporteImpresionId, false, $retornoImpresion, true)) }}"
+                   class="btn-accion-tabla tooltipsC"
+                   title="Descargar PDF de las facturas de este {{ $etiquetaTransporteLc }} (originales juntos)">
+                    <i class="fas fa-file-pdf text-danger"></i>
+                </a>
                 <a href="{{ route('sesion_impresion_reparto', FacturaListadoFiltros::paraImpresionReparto($filtrosImpresion, $transporteImpresionId, true, $retornoImpresion)) }}"
                    class="btn-accion-tabla tooltipsC"
                    title="Imprimir solo copias de este {{ $etiquetaTransporteLc }}, sin original (elige copia; respeta el filtro de fechas)">

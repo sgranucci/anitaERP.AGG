@@ -19,6 +19,7 @@ use App\Support\Ventas\KiloPedidoListadoFiltros;
 use App\Support\Ventas\PedidoAnitaBonificacionSupport;
 use App\Support\Ventas\PedidoDespachoAnitaCierreSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
+use App\Support\Ventas\PedidoEstadosInterforming;
 use App\Support\Ventas\PedidoFacturacionExclusivaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -50,7 +51,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no pisa cabeceras; marca pesada pendiente si el ERP no la tiene.
+     * @param  bool  $soloNuevos  Si true, no marca “a actualizar” pedidos ya en ERP; solo nuevos y pesada faltante.
      * @return list<array<string, mixed>>
      */
     public function listarPreview(array $filtros, bool $soloNuevos = false): array
@@ -94,7 +95,9 @@ class PedidoImportarDesdeAnitaService
             $existe = $existente !== null;
             $esDespacho = ClienteDespachoSupport::esCodigoAnita($codigoCliente);
             $estadoErp = 'nuevo';
-            if ($esDespacho) {
+            if ($this->esSuspendidoAnita($cab)) {
+                $estadoErp = 'omitido_suspendido';
+            } elseif ($esDespacho) {
                 $estadoErp = 'omitido_despacho';
             } elseif ($existe && $this->motivoOmitirReimport($existente, $idsConFactura) !== null) {
                 $estadoErp = 'omitido_facturado';
@@ -128,7 +131,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no pisa cabeceras; crea faltantes y trae pesada solo si el ERP no la tiene.
+     * @param  bool  $soloNuevos  Si true, no pisa cabecera/líneas de pedidos ya en ERP; crea faltantes y trae pesada solo si el ERP no la tiene (cron 01:00 y refresco diurno).
      * @param  bool  $forzarPisar  Si true, pisa cabecera/líneas aunque el pedido esté facturado/transferido/anulado (no usar desde el index).
      * @return array{
      *   creados: int,
@@ -203,6 +206,14 @@ class PedidoImportarDesdeAnitaService
     private function importarUno(object $cab, int $usuarioId, bool $soloNuevos = false, bool $forzarPisar = false): array
     {
         $codigo = $this->codigoErpDesdeCabecera($cab);
+        if ($this->esSuspendidoAnita($cab)) {
+            return [
+                'estado' => 'omitido',
+                'mensaje' => 'Pedido suspendido en Anita (penm_estado=4): no se importa.',
+                'pedido_id' => null,
+            ];
+        }
+
         $fechaAnita = (int) ($cab->penm_fecha ?? 0);
         if ($fechaAnita > 0 && $fechaAnita < 20230100) {
             return ['estado' => 'error', 'mensaje' => 'Fecha de pedido anterior a 2023.', 'pedido_id' => null];
@@ -527,11 +538,16 @@ class PedidoImportarDesdeAnitaService
             ->where('pedido_id', $pedidoId)
             ->get();
         $porClave = [];
+        /** @var array<int, list<Pedido_Articulo>> */
+        $porArticulo = [];
         foreach ($existentes as $existente) {
             $porClave[$this->claveLinea((int) $existente->numeroitem, (int) $existente->articulo_id)] = $existente;
+            $artId = (int) $existente->articulo_id;
+            $porArticulo[$artId][] = $existente;
         }
 
         $idsConservar = [];
+        $idsUsados = [];
         $pesadaTotal = 0.0;
         $pendientes = $this->normalizarLineasAnitaConBonificacion($lineasAnita);
 
@@ -550,8 +566,15 @@ class PedidoImportarDesdeAnitaService
 
             $uxenv = (float) ($articulo->unidadesxenvase ?? 0);
             $caja = ($uxenv > 0 && $pieza > 0) ? round($pieza / $uxenv, 6) : 0.0;
-            $clave = $this->claveLinea($numeroitem, (int) $articulo->id);
-            $existente = $porClave[$clave] ?? null;
+            $articuloId = (int) $articulo->id;
+            $clave = $this->claveLinea($numeroitem, $articuloId);
+            $existente = $this->resolverLineaExistente(
+                $porClave[$clave] ?? null,
+                $porArticulo[$articuloId] ?? [],
+                $idsUsados
+            );
+
+            // Anita sin kilos reales: conservar pesada ERP (también si Anita renumeró el ítem).
             $pesada = $pesadaAnita;
             if ($pesada <= 0 && $conservarPesadaErp && $existente && (float) $existente->pesada > 0) {
                 $pesada = (float) $existente->pesada;
@@ -564,7 +587,7 @@ class PedidoImportarDesdeAnitaService
 
             $campos = [
                 'pedido_id' => $pedidoId,
-                'articulo_id' => (int) $articulo->id,
+                'articulo_id' => $articuloId,
                 'numeroitem' => $numeroitem,
                 'caja' => $caja,
                 'pieza' => $pieza,
@@ -587,10 +610,18 @@ class PedidoImportarDesdeAnitaService
                 $existente->fill($campos);
                 $existente->save();
                 $idsConservar[] = (int) $existente->id;
+                $idsUsados[(int) $existente->id] = true;
             } else {
                 $nuevo = Pedido_Articulo::query()->create($campos);
                 $idsConservar[] = (int) $nuevo->id;
+                $idsUsados[(int) $nuevo->id] = true;
             }
+        }
+
+        // Red de seguridad: si Anita renumeró y aún quedó una línea huérfana con pesada,
+        // pasarla a una línea nueva del mismo artículo sin pesar (antes de borrar).
+        if ($conservarPesadaErp) {
+            $this->transferirPesadasHuerfanas($existentes, $idsConservar);
         }
 
         $aBorrar = $existentes->filter(
@@ -610,6 +641,69 @@ class PedidoImportarDesdeAnitaService
         }
 
         return $pesadaTotal;
+    }
+
+    /**
+     * Preferir clave numeroitem+artículo; si Anita renumeró, reutilizar la línea ERP
+     * del mismo artículo aún no usada (conserva pesada, cajas y estado).
+     *
+     * @param  list<Pedido_Articulo>  $candidatosArticulo
+     * @param  array<int, true>  $idsUsados
+     */
+    private function resolverLineaExistente(
+        ?Pedido_Articulo $porClave,
+        array $candidatosArticulo,
+        array $idsUsados
+    ): ?Pedido_Articulo {
+        if ($porClave !== null && ! isset($idsUsados[(int) $porClave->id])) {
+            return $porClave;
+        }
+
+        foreach ($candidatosArticulo as $candidato) {
+            if (isset($idsUsados[(int) $candidato->id])) {
+                continue;
+            }
+
+            return $candidato;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, Pedido_Articulo>  $existentes
+     * @param  list<int>  $idsConservar
+     */
+    private function transferirPesadasHuerfanas($existentes, array $idsConservar): void
+    {
+        $huerfanas = $existentes->filter(
+            static fn (Pedido_Articulo $item): bool => ! in_array((int) $item->id, $idsConservar, true)
+                && (float) $item->pesada > 0
+        );
+        if ($huerfanas->isEmpty()) {
+            return;
+        }
+
+        $destinoPorArt = Pedido_Articulo::query()
+            ->whereIn('id', $idsConservar)
+            ->where(function ($q): void {
+                $q->whereNull('pesada')->orWhere('pesada', '<=', 0);
+            })
+            ->get()
+            ->groupBy(static fn (Pedido_Articulo $l): int => (int) $l->articulo_id);
+
+        foreach ($huerfanas as $huerfana) {
+            $artId = (int) $huerfana->articulo_id;
+            $cola = $destinoPorArt->get($artId);
+            if ($cola === null || $cola->isEmpty()) {
+                continue;
+            }
+            /** @var Pedido_Articulo $destino */
+            $destino = $cola->shift();
+            $destinoPorArt->put($artId, $cola);
+            $destino->pesada = (float) $huerfana->pesada;
+            $destino->save();
+        }
     }
 
     /**
@@ -741,6 +835,20 @@ class PedidoImportarDesdeAnitaService
     private function claveLinea(int $numeroitem, int $articuloId): string
     {
         return $numeroitem.':'.$articuloId;
+    }
+
+    /**
+     * Anita Suspendido (penm_estado=4 / S): no crear ni actualizar en ERP.
+     * Evita el doble pedido cuando el activo ya está cargado y el de Anita quedó suspendido.
+     */
+    private function esSuspendidoAnita(object $cab): bool
+    {
+        $raw = strtoupper(trim((string) ($cab->penm_estado ?? '')));
+        if ($raw === 'S') {
+            return true;
+        }
+
+        return PedidoEstadosInterforming::normalizarCodigoCabecera($raw) === PedidoEstadosInterforming::CAB_SUSPENDIDO;
     }
 
     /**

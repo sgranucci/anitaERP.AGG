@@ -12,6 +12,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Configuracion\PercepcionIibbJurisdiccionEntregaSupport;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
 use App\Support\Configuracion\RegimenPercepcionSupport;
+use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 
 /**
  * Percepciones IIBB en nota de crédito de mostrador administración:
@@ -23,6 +24,9 @@ use App\Support\Configuracion\RegimenPercepcionSupport;
  * CABA (901), AGIP RG 352/2022 arts. 20 y 21: solo anulación completa, y
  * solo si la nota cae en el período de la factura o en los dos períodos
  * mensuales siguientes. Parcial, descuento (NCP) o fuera de plazo: sin 901.
+ *
+ * SIRCIP (texto «SIRCIP» en el concepto): solo anulación completa.
+ * Parcial / ajuste / NCP: sin devolución SIRCIP (decisión operativa El Bierzo).
  * El resto de las jurisdicciones se prorratea.
  *
  * NC = tipotransaccion.operacion = C (NCG/NCE pueden tener signo S en AGG).
@@ -170,8 +174,9 @@ final class NotaCreditoPercepcionIibbSupport
     }
 
     /**
-     * Quita Buenos Aires si la NC no es anulación completa, y CABA si no
-     * cumple AGIP (anulación completa dentro de los dos períodos siguientes).
+     * Quita Buenos Aires si la NC no es anulación completa, CABA si no
+     * cumple AGIP (anulación completa dentro de los dos períodos siguientes)
+     * y SIRCIP si no es anulación completa (ni NCP).
      *
      * @param  list<array<string, mixed>>  $filas
      * @param  array<string, mixed>  $dataCliente
@@ -185,7 +190,8 @@ final class NotaCreditoPercepcionIibbSupport
 
         $incluirBa = self::esAnulacionCompleta($dataCliente, $factor);
         $incluirCaba = self::incluirCaba($dataCliente, $factor);
-        if ($incluirBa && $incluirCaba) {
+        $incluirSircip = self::incluirSircip($dataCliente, $factor);
+        if ($incluirBa && $incluirCaba && $incluirSircip) {
             return $filas;
         }
 
@@ -196,6 +202,9 @@ final class NotaCreditoPercepcionIibbSupport
                 continue;
             }
             if (! $incluirCaba && self::esFilaCaba($arr)) {
+                continue;
+            }
+            if (! $incluirSircip && self::esFilaSircip($arr)) {
                 continue;
             }
             $out[] = $arr;
@@ -254,12 +263,16 @@ final class NotaCreditoPercepcionIibbSupport
         $esTotal = $factor >= 0.999;
         $incluirBa = self::esAnulacionCompleta($dataCliente, $factor);
         $incluirCaba = self::incluirCaba($dataCliente, $factor);
+        $incluirSircip = self::incluirSircip($dataCliente, $factor);
         $out = [];
         foreach ($filasOrigen as $fila) {
             if (! $incluirBa && self::esFilaBuenosAires($fila)) {
                 continue;
             }
             if (! $incluirCaba && self::esFilaCaba($fila)) {
+                continue;
+            }
+            if (! $incluirSircip && self::esFilaSircip($fila)) {
                 continue;
             }
             $importeOrigen = round((float) ($fila['importe'] ?? 0), 2);
@@ -406,6 +419,18 @@ final class NotaCreditoPercepcionIibbSupport
     {
         return (int) ($fila['jurisdiccion'] ?? 0)
             === PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_CABA;
+    }
+
+    /**
+     * Renglón SIRCIP: se reconoce por el texto del concepto (misma regla que
+     * libro IVA / asiento / DDJJ). No por jurisdicción: La Pampa puede tener
+     * filas del régimen anterior sin «SIRCIP».
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    public static function esFilaSircip(array $fila): bool
+    {
+        return SircipConceptoSupport::esConcepto((string) ($fila['concepto'] ?? ''));
     }
 
     /**
@@ -590,6 +615,20 @@ final class NotaCreditoPercepcionIibbSupport
             $dataCliente['fecha_origen'] ?? null,
             $dataCliente['fechafactura'] ?? null
         );
+    }
+
+    /**
+     * SIRCIP solo vuelve en anulación completa. Parcial / ajuste / NCP: no.
+     *
+     * @param  array<string, mixed>  $dataCliente
+     */
+    private static function incluirSircip(array $dataCliente, float $factor): bool
+    {
+        if (! empty($dataCliente[self::FLAG_NCP])) {
+            return false;
+        }
+
+        return self::esAnulacionCompleta($dataCliente, $factor);
     }
 
     public static function fechaTexto(mixed $fecha): ?string

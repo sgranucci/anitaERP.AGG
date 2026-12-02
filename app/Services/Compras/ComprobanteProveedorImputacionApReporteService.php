@@ -293,6 +293,7 @@ class ComprobanteProveedorImputacionApReporteService
                 $cubetaEsperada
             );
             $fila['origen_entrada'] = (string) ($comp->origen_entrada ?? '');
+            $fila['anita_sync_estado'] = (string) ($comp->anita_sync_estado ?? '');
             $fila['caja_movimiento_id'] = (int) ($comp->caja_movimiento_id ?? 0);
             $fila['es_nota_credito'] = $esNc;
             $fila['cuenta_proveedor_id'] = $cuentaEsperadaId;

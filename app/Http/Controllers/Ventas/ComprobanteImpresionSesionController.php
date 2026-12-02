@@ -9,6 +9,7 @@ use App\Models\Ventas\Venta;
 use App\Repositories\Configuracion\SalidaRepositoryInterface;
 use App\Services\Ventas\ComprobanteImpresionSesionService;
 use App\Support\Ventas\ComprobanteImpresionFormulario;
+use App\Support\Ventas\ComprobanteImpresionPackSupport;
 use App\Support\Ventas\ComprobanteImpresionSalidaUsuarioSupport;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\FacturaListadoFiltros;
@@ -68,18 +69,29 @@ class ComprobanteImpresionSesionController extends Controller
         can('listar-factura');
 
         $filtros = FacturaListadoFiltros::resolverDesdeRequest($request);
+        $pdfDirecto = $request->boolean('pdf');
 
         try {
             $sesion = $this->sesionService->armarDesdeRepartoPorFiltros(
                 $filtros,
                 $transporteId,
                 $this->modo($request),
-                $request->boolean('solo_copias')
+                // PDF del index: originales juntos, sin pantalla de copias.
+                $pdfDirecto ? false : $request->boolean('solo_copias')
             );
         } catch (\InvalidArgumentException $e) {
             return redirect()
                 ->route('factura', FacturaListadoFiltros::paraQueryString($filtros))
                 ->with('errores', [$e->getMessage()]);
+        }
+
+        if ($pdfDirecto) {
+            $sesion = $this->sesionSoloOriginalesPapelParaPdf($sesion);
+            if (empty($sesion['pack'])) {
+                return redirect()
+                    ->route('factura', FacturaListadoFiltros::paraQueryString($filtros))
+                    ->with('errores', ['No hay originales de papel para armar el PDF de este reparto.']);
+            }
         }
 
         return $this->mostrar($request, $sesion);
@@ -345,7 +357,15 @@ class ComprobanteImpresionSesionController extends Controller
         $request->session()->put('comprobante_impresion_sesion', $sesion);
         $request->session()->put('comprobante_impresion_sesion_resultado', $resultado);
 
-        return $this->redirectSesion($sesion)->with('mensaje', 'Papel y NAS se envían en segundo plano. La pantalla ya puede usarse.');
+        $mensaje = 'Papel y NAS se envían en segundo plano. La pantalla ya puede usarse.';
+        // Impresión automática al facturar: vuelve al index/origen (pedidos, factura, remito, …).
+        if ($request->boolean('auto')) {
+            return redirect()
+                ->to($this->urlVolver($sesion, $request))
+                ->with('mensaje', $mensaje);
+        }
+
+        return $this->redirectSesion($sesion)->with('mensaje', $mensaje);
     }
 
     public function descargar(Request $request)
@@ -406,14 +426,16 @@ class ComprobanteImpresionSesionController extends Controller
             $request->session()->forget('comprobante_impresion_sesion_resultado');
         }
         $faltanteImpresora = ! empty($sesion['faltante_impresora_papel']);
+        // PDF directo del reparto (index): auto=1+pdf=1 aunque el lote no sea pack completo.
         $autoPedido = $request->boolean('auto')
-            && (! $esLote || $lotePackCompleto)
+            && (! $esLote || $lotePackCompleto || $autoPdf)
             && ! empty($sesion['pack']);
         $autoEjecutar = $autoPedido
             && $enviarImpresora
-            && ! $faltanteImpresora;
-        // Sin impresora de papel: al venir con auto=1 abrir PDF (no alert de error).
-        $autoDescargarPdf = $autoPedido && ($faltanteImpresora || $request->boolean('pdf'));
+            && ! $faltanteImpresora
+            && ! $autoPdf;
+        // Sin impresora de papel, o PDF del index de facturas: abrir descarga (no alert / no elegir copia).
+        $autoDescargarPdf = $autoPedido && ($faltanteImpresora || $autoPdf);
         $impresora = $sesion['impresora_usuario'] ?? [];
         $programaSeteo = ComprobanteImpresionSalidaUsuarioSupport::programaUnificado();
 
@@ -703,6 +725,34 @@ class ComprobanteImpresionSesionController extends Controller
             $sesion['retorno'] = $retorno;
         }
         $request->session()->put('comprobante_impresion_sesion', $sesion);
+
+        return $sesion;
+    }
+
+    /**
+     * Cabecera de lote solo con ORIGINAL de papel (PDF del index de facturas por reparto).
+     *
+     * @param  array<string, mixed>  $sesion
+     * @return array<string, mixed>
+     */
+    private function sesionSoloOriginalesPapelParaPdf(array $sesion): array
+    {
+        $pack = [];
+        foreach ($sesion['pack'] ?? [] as $linea) {
+            if (! is_array($linea)) {
+                continue;
+            }
+            if (ComprobanteImpresionPackSupport::esNas($linea)) {
+                continue;
+            }
+            if (! ComprobanteImpresionPackSupport::esOriginal($linea)) {
+                continue;
+            }
+            $pack[] = $linea;
+        }
+        $sesion['pack'] = $pack;
+        $sesion['solo_copias'] = false;
+        $sesion['motivo'] = 'PDF de las facturas del reparto (originales juntos, sin elegir copia)';
 
         return $sesion;
     }

@@ -904,7 +904,10 @@ class ClienteController extends Controller
             ], 422);
         }
 
-        return response()->json(['ok' => true]);
+        return response()->json([
+            'ok' => true,
+            'regularizado' => (string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO,
+        ]);
     }
 
     /**

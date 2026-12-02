@@ -13,8 +13,11 @@ use App\Models\Compras\Proveedor_Cuentacorriente_Aplicacion;
 use App\Models\Contable\Asiento;
 use App\Repositories\Compras\PagoproveedorRepositoryInterface;
 use App\Repositories\Contable\AsientoRepositoryInterface;
+use App\Support\Caja\CajaMovimientoEloquentDeleteSupport;
+use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Compras\ProveedorCuentacorrienteAplicacionBorradoSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
+use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use Auth;
 use DB;
@@ -23,11 +26,15 @@ use RuntimeException;
 /**
  * Deshace un AOP (compensatorio de una OP revertida por error).
  *
- * Alcance deliberadamente acotado: solo AOP sin caja, sin cheques y sin retenciones, cuya OPP
- * original sigue apuntando a ese AOP. Cualquier otro caso se bloquea con un motivo legible.
+ * Alcance: AOP sin cheques y sin retenciones, cuya OP original sigue apuntando a ese AOP.
+ * Si el AOP tiene movimiento de caja compensatorio (espejo del de la OP), también lo borra
+ * y limpia el vínculo de reversión en el CM original. Cheques / retenciones se bloquean.
  *
- * Orden: Anita primero (borrado por clave, idempotente) y después ERP en una transacción con
- * bloqueo. Si ERP falla, el AOP sigue vivo acá y reintentar la acción es seguro.
+ * Orden: Anita primero (promov AOP + tesorería AOP por clave; idempotente) y después ERP
+ * en una transacción con bloqueo. Si ERP falla, el AOP sigue vivo acá y reintentar es seguro.
+ *
+ * No usar eliminarDesdeMovimiento del CM del AOP: el tipo de caja suele ser OPP/OPA y
+ * eliminarTesoreriaPorClave expandiría a borrar también la tesorería de la OP original.
  */
 class PagoproveedorDeshacerAopService
 {
@@ -101,11 +108,6 @@ class PagoproveedorDeshacerAopService
             $errores[] = 'No se pudo determinar el estado anterior de la OPP original ('.($estadoRestaurar ?? 'sin historial').').';
         }
 
-        // Lo que el AOP dejó fuera de la cuenta corriente, caja o retenciones no se deshace solo.
-        if (Caja_Movimiento::query()->where('pagoproveedor_id', (int) $aop->id)->exists()
-            || (int) ($aop->caja_movimiento_id ?? 0) > 0) {
-            $errores[] = 'El AOP tiene movimiento de caja asociado. Este caso no se deshace desde la pantalla.';
-        }
         if (Cheque::query()->where('pagoproveedor_id', (int) $aop->id)->exists()
             || Cheque::query()->where('pagoproveedor_id', (int) $origen->id)->exists()) {
             $errores[] = 'La OP tiene cheques asociados. Este caso no se deshace desde la pantalla.';
@@ -114,10 +116,31 @@ class PagoproveedorDeshacerAopService
             $errores[] = 'La OP tiene retenciones. Este caso no se deshace desde la pantalla.';
         }
 
+        $cajaPlan = $this->planCajaCompensatoria($aop, $origen);
+        foreach ($cajaPlan['errores'] as $errorCaja) {
+            $errores[] = $errorCaja;
+        }
+
         $asientos = Asiento::query()->where('pagoproveedor_id', (int) $aop->id)->get(['id', 'numeroasiento', 'anita_origen']);
         foreach ($asientos as $asiento) {
             if (trim((string) ($asiento->anita_origen ?? '')) !== '') {
                 $errores[] = 'El asiento '.$asiento->numeroasiento.' del AOP viene de Anita y no se borra desde la pantalla.';
+            }
+        }
+
+        $cajaId = (int) ($cajaPlan['caja_id'] ?? 0);
+        if ($cajaId > 0) {
+            $asientosCaja = Asiento::query()
+                ->where('caja_movimiento_id', $cajaId)
+                ->where(function ($q) use ($aop) {
+                    $q->whereNull('pagoproveedor_id')
+                        ->orWhere('pagoproveedor_id', '!=', (int) $aop->id);
+                })
+                ->get(['numeroasiento', 'anita_origen']);
+            foreach ($asientosCaja as $asientoCaja) {
+                if (trim((string) ($asientoCaja->anita_origen ?? '')) !== '') {
+                    $errores[] = 'El asiento '.$asientoCaja->numeroasiento.' del movimiento de caja del AOP viene de Anita y no se borra desde la pantalla.';
+                }
             }
         }
 
@@ -144,12 +167,26 @@ class PagoproveedorDeshacerAopService
             $errores[] = 'En Anita hay '.$anitaFilas.' cabeceras AOP con la misma clave; se esperaba una. No se borra.';
         }
 
+        $asientosCajaNros = [];
+        if ($cajaId > 0) {
+            $asientosCajaNros = Asiento::query()
+                ->where('caja_movimiento_id', $cajaId)
+                ->pluck('numeroasiento')
+                ->map(fn ($n) => (string) $n)
+                ->values()
+                ->all();
+        }
+
         $cambios = [
             'anita_filas_aop' => $anitaFilas,
+            'anita_tesoreria_aop' => $cajaId > 0,
             'cc_aplicaciones_aop' => Proveedor_Cuentacorriente_Aplicacion::query()->where('pagoproveedor_id', (int) $aop->id)->count(),
             'cc_filas_aop' => Proveedor_Cuentacorriente::query()->where('pagoproveedor_id', (int) $aop->id)->count(),
             'comprobantes_aop' => Pagoproveedor_Comprobante::query()->where('pagoproveedor_id', (int) $aop->id)->count(),
             'asientos_aop' => $asientos->map(fn ($a) => (string) $a->numeroasiento)->values()->all(),
+            'asientos_caja_aop' => $asientosCajaNros,
+            'caja_movimiento_id' => $cajaId > 0 ? $cajaId : null,
+            'caja_origen_id' => $cajaPlan['caja_origen_id'] ?? null,
             'estados_aop' => Pagoproveedor_Estado::query()->where('pagoproveedor_id', (int) $aop->id)->count(),
             'restaurar_estado' => $estadoRestaurar,
             'restaurar_detalle' => $this->detalleRestaurado((string) $origen->detalle),
@@ -170,16 +207,27 @@ class PagoproveedorDeshacerAopService
 
         $aop = Pagoproveedor::query()->findOrFail($aopId);
         $origenId = (int) $aop->pagoproveedor_origen_id;
+        $cajaId = (int) ($plan['cambios']['caja_movimiento_id'] ?? 0);
+        $cajaOrigenId = (int) ($plan['cambios']['caja_origen_id'] ?? 0);
 
-        // 1) Anita: solo la cabecera promov de tipo AOP (incluirAop=false → tipo de la fila, AOP).
-        //    Si falla, se corta acá y el ERP no cambió.
+        // 1) Anita: cabecera promov AOP + tesorería AOP (solo tipo AOP; no tocar OPP/OPA).
         $this->cuentacorrienteAnitaSyncService->eliminarPromovCabeceraPorPago($aop, false);
+        if ($cajaId > 0) {
+            $this->eliminarTesoreriaAnitaSoloAop($aop);
+        }
 
         // 2) ERP: todo en una transacción, revalidando sobre filas bloqueadas.
         $estadoRestaurado = (string) $plan['cambios']['restaurar_estado'];
         $detalleRestaurado = (string) $plan['cambios']['restaurar_detalle'];
 
-        DB::transaction(function () use ($aopId, $origenId, $estadoRestaurado, $detalleRestaurado) {
+        DB::transaction(function () use (
+            $aopId,
+            $origenId,
+            $cajaId,
+            $cajaOrigenId,
+            $estadoRestaurado,
+            $detalleRestaurado
+        ) {
             $aopBloqueado = Pagoproveedor::query()->whereKey($aopId)->lockForUpdate()->first();
             $origenBloqueado = Pagoproveedor::query()->whereKey($origenId)->lockForUpdate()->first();
             if ($aopBloqueado === null || $origenBloqueado === null) {
@@ -204,11 +252,29 @@ class PagoproveedorDeshacerAopService
                 Pagoproveedor_Comprobante::query()->where('pagoproveedor_id', (int) $aopBloqueado->id)
             );
 
-            // Quitar la referencia al asiento antes de borrarlo (la FK del AOP apunta a él).
-            $this->pagoproveedorRepository->update(['asiento_id' => null], (int) $aopBloqueado->id);
+            // Quitar FKs a asiento / caja antes de borrar.
+            $this->pagoproveedorRepository->update([
+                'asiento_id' => null,
+                'caja_movimiento_id' => null,
+            ], (int) $aopBloqueado->id);
 
             foreach (Asiento::query()->where('pagoproveedor_id', (int) $aopBloqueado->id)->get() as $asiento) {
                 $this->asientoRepository->delete((int) $asiento->id);
+            }
+
+            if ($cajaId > 0) {
+                foreach (Asiento::query()->where('caja_movimiento_id', $cajaId)->get() as $asientoCaja) {
+                    $this->asientoRepository->delete((int) $asientoCaja->id);
+                }
+
+                if ($cajaOrigenId > 0) {
+                    Caja_Movimiento::query()
+                        ->whereKey($cajaOrigenId)
+                        ->where('caja_movimiento_revertido_por_id', $cajaId)
+                        ->update(['caja_movimiento_revertido_por_id' => null]);
+                }
+
+                CajaMovimientoEloquentDeleteSupport::eliminarPorId($cajaId);
             }
 
             EloquentAuditDeleteSupport::each(
@@ -241,6 +307,94 @@ class PagoproveedorDeshacerAopService
             'pagoproveedor_id' => $origenId,
             'estado_restaurado' => $estadoRestaurado,
         ];
+    }
+
+    /**
+     * CM del AOP: debe ser el compensatorio del CM de la OP (origen → revertido_por).
+     *
+     * @return array{errores: list<string>, caja_id: int|null, caja_origen_id: int|null}
+     */
+    private function planCajaCompensatoria(Pagoproveedor $aop, Pagoproveedor $origen): array
+    {
+        $errores = [];
+        $cajaAopId = (int) ($aop->caja_movimiento_id ?? 0);
+        $cmsPorPago = Caja_Movimiento::query()
+            ->where('pagoproveedor_id', (int) $aop->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($cajaAopId <= 0 && $cmsPorPago === []) {
+            return ['errores' => [], 'caja_id' => null, 'caja_origen_id' => null];
+        }
+
+        if ($cajaAopId > 0 && $cmsPorPago !== [] && ! in_array($cajaAopId, $cmsPorPago, true)) {
+            $errores[] = 'El AOP tiene más de un movimiento de caja asociado. Este caso no se deshace desde la pantalla.';
+        }
+        if (count($cmsPorPago) > 1) {
+            $errores[] = 'El AOP tiene más de un movimiento de caja asociado. Este caso no se deshace desde la pantalla.';
+        }
+
+        if ($cajaAopId <= 0 && count($cmsPorPago) === 1) {
+            $cajaAopId = (int) $cmsPorPago[0];
+        }
+
+        $cajaAop = $cajaAopId > 0 ? Caja_Movimiento::query()->find($cajaAopId) : null;
+        if ($cajaAop === null) {
+            $errores[] = 'El AOP referencia un movimiento de caja que no existe.';
+
+            return ['errores' => $errores, 'caja_id' => null, 'caja_origen_id' => null];
+        }
+
+        if (Cheque::query()->where('caja_movimiento_id', $cajaAopId)->exists()) {
+            $errores[] = 'El movimiento de caja del AOP tiene cheques. Este caso no se deshace desde la pantalla.';
+        }
+
+        $cajaOrigenId = (int) ($origen->caja_movimiento_id ?? 0);
+        $origenCm = $cajaOrigenId > 0 ? Caja_Movimiento::query()->find($cajaOrigenId) : null;
+
+        if ($cajaOrigenId <= 0 || $origenCm === null) {
+            $errores[] = 'La OP original no tiene movimiento de caja; el CM del AOP no se puede validar como compensatorio.';
+        } else {
+            if ((int) ($cajaAop->caja_movimiento_origen_id ?? 0) !== $cajaOrigenId) {
+                $errores[] = 'El movimiento de caja del AOP no es el compensatorio del CM de la OP original.';
+            }
+            if ((int) ($origenCm->caja_movimiento_revertido_por_id ?? 0) !== $cajaAopId) {
+                $errores[] = 'El movimiento de caja de la OP original no apunta a este AOP como reversión.';
+            }
+        }
+
+        return [
+            'errores' => $errores,
+            'caja_id' => $cajaAopId,
+            'caja_origen_id' => $cajaOrigenId > 0 ? $cajaOrigenId : null,
+        ];
+    }
+
+    /**
+     * Solo tesorería Anita del tipo AOP (mismo nro). No pasa por eliminarDesdeMovimiento
+     * para no expandir OPP/OPA del mismo número.
+     */
+    private function eliminarTesoreriaAnitaSoloAop(Pagoproveedor $aop): void
+    {
+        $nro = (int) ($aop->numerotransaccion ?? 0);
+        if ($nro <= 0) {
+            return;
+        }
+
+        $empresa = SicoreEmpresaAnitaSupport::codigoEmpresaAnita((int) $aop->empresa_id);
+        if ($empresa <= 0) {
+            $empresa = (int) $aop->empresa_id;
+        }
+
+        IngresoEgresoAnitaTesmovSupport::eliminarTesoreriaPorClave(
+            'AOP',
+            $nro,
+            $empresa,
+            'pagoproveedor deshacer AOP '.$aop->id
+        );
     }
 
     /**

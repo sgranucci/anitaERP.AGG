@@ -26,6 +26,7 @@ use App\Repositories\Ventas\TipotransaccionRepositoryInterface;
 use App\Services\Ventas\RemitoListadoPdfService;
 use App\Services\Ventas\RemitoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\RemitoListadoFiltros;
 use App\Support\Ventas\UsuarioPreferenciaFacturacionSupport;
@@ -308,8 +309,29 @@ class RemitoController extends Controller
         }
 
         $mensaje = 'Remito '.$resultado['id'].' '.$resultado['codigo'].' creado con exito';
+        $remitoId = (int) ($resultado['id'] ?? 0);
+        if ($remitoId <= 0) {
+            return redirect()->route('remito')->with('mensaje', $mensaje);
+        }
 
-        return redirect('ventas/remito')->with('mensaje', $mensaje);
+        // Imprime automático (misma sesión que «Listar Remito») y vuelve al listado.
+        $params = [
+            'id' => $remitoId,
+            'auto' => 1,
+            'enviar_impresora' => 1,
+        ];
+        if ($this->esRemitoBierzoSinFacturaVisible($remitoId)) {
+            $params['pack'] = 1;
+        } else {
+            $params['solo_formulario'] = 'REMITO';
+        }
+
+        $url = ComprobanteImpresionSesionUrlSupport::anexarRetorno(
+            route('sesion_impresion_remito', $params),
+            urlAppDesdeRoute('remito')
+        );
+
+        return redirect()->to($url)->with('mensaje', $mensaje);
     }
 
     public function editar($id)

@@ -202,8 +202,11 @@ function eliminarPedido(event) {
                                            data-pedido-id="{{ $pedido['id'] }}">
                                             <i class="fa fa-print"></i>
                                         </a>
-                                        <a href="{{ route('listar_pedido_pdf', array_filter(['id' => $pedido['id'], 'retorno' => $retornoImpresionPath])) }}"
-                                           class="btn-accion-tabla tooltipsC" title="Listar el pedido en PDF">
+                                        <a href="{{ route('listar_pedido_pdf', ['id' => $pedido['id']]) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Descargar pedido en PDF"
+                                           target="_blank"
+                                           rel="noopener">
                                             <i class="fas fa-file-pdf text-danger"></i>
                                         </a>
                                     @endif

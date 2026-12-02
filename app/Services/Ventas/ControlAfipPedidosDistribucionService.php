@@ -56,7 +56,7 @@ class ControlAfipPedidosDistribucionService
         if (! (bool) config('pedido.control_afip_pedidos_mail.habilitado', true)) {
             return array_merge($base, [
                 'omitido' => true,
-                'motivo' => 'Mail control AFIP pedidos deshabilitado (pedido.control_afip_pedidos_mail.habilitado).',
+                'motivo' => 'Mail control ARCA pedidos deshabilitado (pedido.control_afip_pedidos_mail.habilitado).',
             ]);
         }
 
@@ -124,11 +124,11 @@ class ControlAfipPedidosDistribucionService
                     continue;
                 }
                 try {
-                    $motivo = trim((string) ($fila['motivo'] ?? 'Problemas de AFIP / padrón ARCA'));
+                    $motivo = trim((string) ($fila['motivo'] ?? 'Problemas de padrón ARCA'));
                     $detalles = $fila['detalles'] ?? [];
                     $detalle = is_array($detalles) ? implode(' ', array_map('strval', $detalles)) : (string) $detalles;
                     $avisoRetenido->despachar($clienteId, [
-                        'motivo' => $motivo !== '' ? $motivo : 'Problemas de AFIP / padrón ARCA',
+                        'motivo' => $motivo !== '' ? $motivo : 'Problemas de padrón ARCA',
                         'detalle' => $detalle,
                     ]);
                     $base['mails_vendedor_enviados']++;
@@ -159,7 +159,7 @@ class ControlAfipPedidosDistribucionService
         $tmp = storage_path('pdf/listados/control_afip_pedidos_'.uniqid('', true).'.pdf');
         @mkdir(dirname($tmp), 0775, true);
         DompdfListadoSupport::guardarLegalLandscape($html, $tmp, [
-            'titulo_corto' => 'Control AFIP pedidos',
+            'titulo_corto' => 'Control ARCA pedidos',
         ]);
         $bin = is_file($tmp) ? (string) file_get_contents($tmp) : '';
         @unlink($tmp);

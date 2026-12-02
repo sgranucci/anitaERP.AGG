@@ -113,7 +113,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 				isset($data['coeficienteextra']) ? (float) $data['coeficienteextra'] : null
 			);
 			$data['porcentajelogistica'] = $data['porcentajelogistica'] ?? 0;
-			$data['emitecertificado'] = Cliente::normalizarEmiteCertificado($data['emitecertificado'] ?? 'N');
+			$data['emitecertificado'] = Cliente::normalizarEmiteCertificado($data['emitecertificado'] ?? 'S');
 		}
 
 		$cuentaIdAlta = ClienteCuentacontableDefaultSupport::idParaGrabadoAbm(
@@ -2701,7 +2701,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 
 		if (config("app.empresa") == "EL BIERZO")
 		{
-			$emitecertificado = Cliente::normalizarEmiteCertificado($request['emitecertificado'] ?? 'N');
+			$emitecertificado = Cliente::normalizarEmiteCertificado($request['emitecertificado'] ?? 'S');
 
 			if (($request['emitenotadecredito'] ?? 'No Emite Nota de Credito') === 'Emite Nota de Credito')
 				$emitenotadecredito = 'S';

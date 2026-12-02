@@ -207,12 +207,15 @@ final class ClienteFacturasApocrifasSupport
         }
 
         $esApocrifo = (bool) ($ws['es_apocrifo'] ?? false);
+        $esRegularizado = (string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO;
         $detalles = $this->detallesDesdePublicaciones($ws['publicaciones'] ?? []);
         $mensaje = $esApocrifo
             ? $this->mensajeApocrifo($cliente, $ws)
             : 'El cliente no figura en la base de facturas apócrifas de ARCA (consulta '.now()->format('d/m/Y H:i').').';
 
+        // Regularizado (R): se registra el hallazgo APOC pero no se vuelve a suspender.
         $debeSuspender = $esApocrifo
+            && ! $esRegularizado
             && filter_var(config('arca_wsapoc.suspender_automatico', true), FILTER_VALIDATE_BOOLEAN);
 
         $suspendido = false;
@@ -230,6 +233,7 @@ final class ClienteFacturasApocrifasSupport
             'es_apocrifo' => $esApocrifo,
             'debe_suspender' => $debeSuspender,
             'suspendido' => $suspendido,
+            'regularizado' => $esRegularizado,
             'tiposuspension_id' => $debeSuspender ? $this->resolverTiposuspensionId() : null,
             'ws' => $ws,
         ];

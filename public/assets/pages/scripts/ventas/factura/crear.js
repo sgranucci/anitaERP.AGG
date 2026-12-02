@@ -399,6 +399,42 @@
 		};
 	}
 
+	function pathRetornoOrigenFactura() {
+		var form = document.getElementById('formgeneral');
+		var redirect = form ? String(form.getAttribute('data-factura-redirect') || '').trim() : '';
+		if (redirect) {
+			try {
+				var parsed = new URL(redirect, window.location.origin);
+				return parsed.pathname + parsed.search;
+			} catch (e) {
+				if (redirect.indexOf('/') === 0) {
+					return redirect;
+				}
+			}
+		}
+		try {
+			return window.location.pathname + window.location.search;
+		} catch (e2) {
+			return '';
+		}
+	}
+
+	function urlImpresionConRetornoFactura(url) {
+		var path = pathRetornoOrigenFactura();
+		if (!path || !url) {
+			return url;
+		}
+		try {
+			var abs = new URL(url, window.location.origin);
+			if (!abs.searchParams.get('retorno')) {
+				abs.searchParams.set('retorno', path);
+			}
+			return abs.toString();
+		} catch (e) {
+			return url;
+		}
+	}
+
 	function mostrarResultadoFacturaMostrador(resumen) {
 		if (resumen.exito && resumen.impresionUrl) {
 			if (window.FacturaProcesoOverlay && typeof window.FacturaProcesoOverlay.mostrarResultado === 'function') {
@@ -411,7 +447,7 @@
 					boton: 'Imprimiendo…',
 				});
 			}
-			window.location.href = resumen.impresionUrl;
+			window.location.href = urlImpresionConRetornoFactura(resumen.impresionUrl);
 			return;
 		}
 		if (!window.FacturaProcesoOverlay || typeof window.FacturaProcesoOverlay.mostrarResultado !== 'function') {
@@ -506,6 +542,10 @@
 
 		var fd = new FormData(form);
 		fd.append('ajax_overlay', '1');
+		var retornoFactura = pathRetornoOrigenFactura();
+		if (retornoFactura && !fd.has('retorno_index')) {
+			fd.append('retorno_index', retornoFactura);
+		}
 
 		$.ajax({
 			url: form.getAttribute('action'),

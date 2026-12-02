@@ -359,6 +359,30 @@ $('#aceptaFacturarOrdenTrabajoModal').on('click', function () {
     pedido_combinacion_ids.push(pedido_combinacion_id);
     ordentrabajo_ids.push(ordentrabajo_id);
 
+    function pathRetornoOrigenOt() {
+        try {
+            return window.location.pathname + window.location.search;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function urlImpresionConRetornoOt(url) {
+        var path = pathRetornoOrigenOt();
+        if (!path || !url) {
+            return url;
+        }
+        try {
+            var abs = new URL(url, window.location.origin);
+            if (!abs.searchParams.get('retorno')) {
+                abs.searchParams.set('retorno', path);
+            }
+            return abs.toString();
+        } catch (e) {
+            return url;
+        }
+    }
+
     $.post("/anitaERP/public/ventas/facturarItemOt",
             {
                 pedido_combinacion_id: pedido_combinacion_ids,
@@ -376,6 +400,7 @@ $('#aceptaFacturarOrdenTrabajoModal').on('click', function () {
                 incoterm_id: incoterm_id,
                 mercaderia: mercaderia,
                 leyendaexportacion: leyendaexportacion,
+                retorno_index: pathRetornoOrigenOt(),
                 _token: token
             },
             function(data, status){
@@ -390,7 +415,7 @@ $('#aceptaFacturarOrdenTrabajoModal').on('click', function () {
                         completarTareas(ordentrabajo_id);
                         var urlImpresionAnita = (data && data.impresion_url) ? String(data.impresion_url).trim() : '';
                         if (urlImpresionAnita) {
-                            window.location = urlImpresionAnita;
+                            window.location = urlImpresionConRetornoOt(urlImpresionAnita);
                         }
                     }
                 } else {
@@ -400,7 +425,7 @@ $('#aceptaFacturarOrdenTrabajoModal').on('click', function () {
                     completarTareas(ordentrabajo_id);
                     var urlImpresionOk = (data && data.impresion_url) ? String(data.impresion_url).trim() : '';
                     if (urlImpresionOk) {
-                        window.location = urlImpresionOk;
+                        window.location = urlImpresionConRetornoOt(urlImpresionOk);
                     }
                 }
             });

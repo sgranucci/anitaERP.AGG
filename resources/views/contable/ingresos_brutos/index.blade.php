@@ -33,6 +33,7 @@
                         o Rentas Río Negro (916, retenciones de compras).
                         Cada fisco aparece solo si la empresa tiene tildado Percibe o Retiene en
                         Configuración general → Agentes IIBB.
+                        CABA (e-ARCIBA): un archivo con retenciones y percepciones; las notas de crédito van en otro.
                         AGIP y Rentas RN son declaración mensual.
                         Los datos salen de Anita (<code>retibrmov</code> / <code>venibr</code>) y, si no hay, del ERP.
                         Las percepciones de IIBB de gastos bancarios (ICO/IDO) no entran en esta liquidación.
@@ -253,8 +254,15 @@
                 </div>
                 <div class="card-body p-0 table-responsive">
                     <table class="table table-sm table-striped mb-0" id="tabla-paginada">
+                        @php
+                            $mostrarTipoAgip = ! empty($es_agip);
+                            $colspanDetalle = $mostrarTipoAgip ? 9 : 8;
+                        @endphp
                         <thead style="background-color:#85C1E9;color:#17202A;">
                             <tr>
+                                @if ($mostrarTipoAgip)
+                                    <th>Tipo</th>
+                                @endif
                                 <th>Cert/Nro</th>
                                 <th>Documento</th>
                                 <th>Razón</th>
@@ -268,6 +276,9 @@
                         <tbody>
                             @forelse ($resultado['registros'] ?? [] as $reg)
                                 <tr>
+                                    @if ($mostrarTipoAgip)
+                                        <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                                    @endif
                                     <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
                                     <td>{{ $reg['nro_documento'] ?? '' }}</td>
                                     <td>{{ $reg['razon_social'] ?? '' }}</td>
@@ -279,14 +290,14 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted py-4">Sin registros en el período.</td>
+                                    <td colspan="{{ $colspanDetalle }}" class="text-center text-muted py-4">Sin registros en el período.</td>
                                 </tr>
                             @endforelse
                         </tbody>
                         @if (($resultado['totales']['registros'] ?? 0) > 0)
                             <tfoot>
                                 <tr class="font-weight-bold">
-                                    <td colspan="5">Totales</td>
+                                    <td colspan="{{ $mostrarTipoAgip ? 6 : 5 }}">Totales</td>
                                     <td class="text-right">{{ number_format((float) ($resultado['totales']['base_calculo'] ?? 0), 2, ',', '.') }}</td>
                                     <td class="text-right">{{ number_format((float) ($resultado['totales']['importe'] ?? 0), 2, ',', '.') }}</td>
                                     <td></td>

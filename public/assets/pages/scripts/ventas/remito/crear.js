@@ -122,10 +122,34 @@
 		return null;
 	}
 
+	function pathRetornoOrigenRemito() {
+		try {
+			return window.location.pathname + window.location.search;
+		} catch (e) {
+			return '';
+		}
+	}
+
+	function urlImpresionConRetornoRemito(url) {
+		var path = pathRetornoOrigenRemito();
+		if (!path || !url) {
+			return url;
+		}
+		try {
+			var abs = new URL(url, window.location.origin);
+			if (!abs.searchParams.get('retorno')) {
+				abs.searchParams.set('retorno', path);
+			}
+			return abs.toString();
+		} catch (e) {
+			return url;
+		}
+	}
+
 	function irASesionImpresionORecargar(data) {
 		var url = extraerUrlImpresionSesion(data);
 		if (url) {
-			window.location = url;
+			window.location = urlImpresionConRetornoRemito(url);
 			return;
 		}
 		window.history.go(0);
@@ -408,6 +432,10 @@
 
 	function avanzarCampoPedidoConEnter(event) {
 		if (event.key !== 'Enter' && event.which !== 13) {
+			return;
+		}
+		// Modal F5: no robar Enter (lo maneja el listener del modal)
+		if (event.target && event.target.closest && event.target.closest('#asignarKilosRemitoModal')) {
 			return;
 		}
 		if (!esCampoPedidoEnfocable(event.target)) {
@@ -2625,9 +2653,13 @@
 			if (flCambioCliente)
 			{
 				aplicarVendedorPedidoDesdeCliente(data);
-				$('#transporte_id').val(transporte_id);
-				$('#codigotransporte').val(codigotransporte);
-				$('#nombretransporte').val(nombretransporte);
+				// Si el cliente no tiene reparto, no pisar el ya cargado (ej. F5 con 95)
+				if (parseInt(transporte_id, 10) > 0) {
+					$('#transporte_id').val(transporte_id);
+					$('#codigotransporte').val(codigotransporte);
+					$('#nombretransporte, input[name="nombretransporte"]').val(nombretransporte);
+					$('.nombretransporte').not('#asigna_kilos_nombretransporte').val(nombretransporte);
+				}
 				$('#condicionventa_id').val(condicionventa_id);
 				$('#descuento').val(descuento);
 				if ($('#fl_cliente_tiene_entrega').val() !== '1') {
@@ -2995,9 +3027,11 @@
 
 
 	// F5 Anita: asignar kilos por reparto / porcentaje (solo remitos Bierzo)
-	function enfocarRepartoAsignaKilosRemito()
+	function enfocarCampoAsignaKilosRemito()
 	{
-		var el = document.getElementById('asigna_kilos_codigotransporte');
+		var tieneReparto = parseInt($('#asigna_kilos_transporte_id').val() || '0', 10) > 0
+			&& $.trim($('#asigna_kilos_codigotransporte').val() || '') !== '';
+		var el = document.getElementById(tieneReparto ? 'asigna_kilos_porcentaje' : 'asigna_kilos_codigotransporte');
 		if (!el) {
 			return;
 		}
@@ -3007,14 +3041,91 @@
 		}
 	}
 
+	function limpiarTotalesAsignaKilosRemito()
+	{
+		$('#asigna_kilos_totales').addClass('d-none');
+		$('#asigna_kilos_base_texto').text('—');
+		$('#asigna_kilos_asignados_texto').text('—');
+	}
+
+	function formatearKilosAsigna(kilos, piezas)
+	{
+		var k = (typeof kilos === 'number' && !isNaN(kilos)) ? kilos : parseFloat(kilos || 0);
+		var p = (typeof piezas === 'number' && !isNaN(piezas)) ? piezas : parseFloat(piezas || 0);
+		if (isNaN(k)) {
+			k = 0;
+		}
+		if (isNaN(p)) {
+			p = 0;
+		}
+		var txt = k.toFixed(1) + ' kg';
+		if (Math.abs(p) > 0.0001) {
+			txt += ' / ' + p.toFixed(1) + ' pz';
+		}
+		return txt;
+	}
+
+	function mostrarTotalesAsignaKilosRemito(data)
+	{
+		$('#asigna_kilos_base_texto').text(formatearKilosAsigna(data.kilos_base, data.piezas_base));
+		$('#asigna_kilos_asignados_texto').text(formatearKilosAsigna(data.kilos_asignados, data.piezas_asignadas));
+		$('#asigna_kilos_totales').removeClass('d-none');
+	}
+
+	function mostrarOverlayAsignaKilosRemito(titulo)
+	{
+		var overlay = document.getElementById('asignar-kilos-remito-overlay');
+		if (!overlay) {
+			return;
+		}
+		if (titulo) {
+			var tit = document.getElementById('asignar-kilos-remito-overlay-titulo');
+			if (tit) {
+				tit.textContent = titulo;
+			}
+		}
+		overlay.classList.remove('d-none');
+		overlay.style.display = 'flex';
+		overlay.setAttribute('aria-hidden', 'false');
+	}
+
+	function ocultarOverlayAsignaKilosRemito()
+	{
+		var overlay = document.getElementById('asignar-kilos-remito-overlay');
+		if (!overlay) {
+			return;
+		}
+		overlay.classList.add('d-none');
+		overlay.style.display = '';
+		overlay.setAttribute('aria-hidden', 'true');
+	}
+
+	function copiarRepartoModalAlRemito(data)
+	{
+		var tid = (data && data.transporte_id) ? data.transporte_id : $('#asigna_kilos_transporte_id').val();
+		var codigo = (data && data.transporte_codigo)
+			? data.transporte_codigo
+			: ($('#asigna_kilos_codigotransporte').val() || '');
+		var nombre = (data && data.transporte_nombre)
+			? data.transporte_nombre
+			: ($('#asigna_kilos_nombretransporte').val() || '');
+
+		$('#transporte_id').val(tid || '');
+		$('#codigotransporte').val(codigo);
+		// Hay dos #nombretransporte en el form (visible + hidden): setear ambos
+		$('#nombretransporte, input[name="nombretransporte"]').val(nombre);
+		$('.nombretransporte').not('#asigna_kilos_nombretransporte').val(nombre);
+	}
+
 	function abrirAsignarKilosRemito()
 	{
 		var tid = $('#transporte_id').val();
 		$('#asigna_kilos_transporte_id').val(tid || '');
 		$('#asigna_kilos_codigotransporte').val($('#codigotransporte').val() || '');
 		$('#asigna_kilos_nombretransporte').val($('#nombretransporte').val() || '');
-		$('#asigna_kilos_porcentaje').val('0');
+		$('#asigna_kilos_porcentaje').val('');
 		$('#asigna_kilos_aviso').addClass('d-none').text('');
+		limpiarTotalesAsignaKilosRemito();
 		$('#asignarKilosRemitoModal').modal('show');
 	}
 	window.abrirAsignarKilosRemito = abrirAsignarKilosRemito;
@@ -3025,9 +3136,26 @@
 			if (typeof activa_eventos_consultatransporte === 'function') {
 				activa_eventos_consultatransporte();
 			}
-			// Bootstrap reenfoca el modal; deferimos al campo Reparto
-			setTimeout(enfocarRepartoAsignaKilosRemito, 50);
-			setTimeout(enfocarRepartoAsignaKilosRemito, 200);
+			// Bootstrap reenfoca el modal; deferimos al reparto o al % si ya hay reparto
+			setTimeout(enfocarCampoAsignaKilosRemito, 50);
+			setTimeout(enfocarCampoAsignaKilosRemito, 200);
+		})
+		.off('hidden.bs.modal.asignaKilos', '#asignarKilosRemitoModal')
+		.on('hidden.bs.modal.asignaKilos', '#asignarKilosRemitoModal', function () {
+			// Tras F5: foco en cliente para completar la carga
+			if (typeof enfocarCodigoClientePedidoAlCargar === 'function') {
+				enfocarCodigoClientePedidoAlCargar();
+			} else {
+				setTimeout(function () {
+					var el = document.getElementById('codigocliente');
+					if (el) {
+						el.focus();
+						if (typeof el.select === 'function') {
+							el.select();
+						}
+					}
+				}, 150);
+			}
 		});
 
 	function esF5SinModificadoresRemito(e) {
@@ -3074,15 +3202,74 @@
 		}, true);
 	}
 
+	window.addEventListener('pageshow', ocultarOverlayAsignaKilosRemito);
+
+	// Enter en % o en Acepta del modal F5 → Acepta (capture: gana al Enter del form)
+	if (!window._remitoAsignaKilosEnterBound) {
+		window._remitoAsignaKilosEnterBound = true;
+		document.addEventListener('keydown', function (e) {
+			var esEnter = e.key === 'Enter' || e.keyCode === 13 || e.which === 13;
+			if (!esEnter) {
+				return;
+			}
+			var modal = document.getElementById('asignarKilosRemitoModal');
+			if (!modal || !(modal.classList.contains('show') || modal.classList.contains('in'))) {
+				return;
+			}
+			var t = e.target;
+			if (!t || !modal.contains(t)) {
+				return;
+			}
+			// Reparto: Enter valida código (consulta.js). No aceptar acá.
+			if (t.id === 'asigna_kilos_codigotransporte' || (t.classList && t.classList.contains('codigotransporte') && t.closest('#asignarKilosRemitoModal'))) {
+				return;
+			}
+			var enPct = t.id === 'asigna_kilos_porcentaje';
+			var enAcepta = t.id === 'aceptaAsignarKilosRemito';
+			var enFooter = !!(t.closest && t.closest('.modal-footer') && modal.contains(t.closest('.modal-footer')));
+			if (!enPct && !enAcepta && !enFooter) {
+				return;
+			}
+			e.preventDefault();
+			e.stopPropagation();
+			if (typeof e.stopImmediatePropagation === 'function') {
+				e.stopImmediatePropagation();
+			}
+			var btn = document.getElementById('aceptaAsignarKilosRemito');
+			if (btn && !btn.disabled) {
+				btn.click();
+			}
+		}, true);
+	}
+
 	$('#aceptaAsignarKilosRemito').on('click', function () {
 		var transporteId = $('#asigna_kilos_transporte_id').val() || $('#transporte_id').val();
-		var porcentaje = parseFloat($('#asigna_kilos_porcentaje').val() || '0');
+		var pctRaw = $.trim($('#asigna_kilos_porcentaje').val() || '');
+		var porcentaje = parseFloat(pctRaw);
 		var token = $('#csrf_token').val();
 
 		if (!transporteId || parseInt(transporteId, 10) < 1) {
 			alert('Debe indicar un reparto');
+			enfocarCampoAsignaKilosRemito();
 			return;
 		}
+		if (pctRaw === '' || isNaN(porcentaje)) {
+			alert('Debe indicar el porcentaje');
+			var pctEl = document.getElementById('asigna_kilos_porcentaje');
+			if (pctEl) {
+				pctEl.focus();
+			}
+			return;
+		}
+		if (porcentaje < 0 || porcentaje > 100) {
+			alert('Porcentaje inválido (0 a 100)');
+			return;
+		}
+
+		$('#asigna_kilos_aviso').addClass('d-none').text('');
+		limpiarTotalesAsignaKilosRemito();
+		mostrarOverlayAsignaKilosRemito('Calculando remito Z…');
+		$('#aceptaAsignarKilosRemito').prop('disabled', true);
 
 		$.post(carpetaBase + '/ventas/remito/asignarkilos', {
 			transporte_id: transporteId,
@@ -3091,15 +3278,16 @@
 			_token: token
 		}, function (data) {
 			if (data.error) {
+				ocultarOverlayAsignaKilosRemito();
+				$('#aceptaAsignarKilosRemito').prop('disabled', false);
 				$('#asigna_kilos_aviso').removeClass('d-none').text(data.error);
 				return;
 			}
 
-			$('#asignarKilosRemitoModal').modal('hide');
+			mostrarTotalesAsignaKilosRemito(data);
+			ocultarOverlayAsignaKilosRemito();
 
-			if ($('#transporte_id').val() === '' || $('#transporte_id').val() === '0') {
-				$('#transporte_id').val(data.transporte_id);
-			}
+			copiarRepartoModalAlRemito(data);
 
 			if (data.fecha) {
 				$('#fecha').val(data.fecha);
@@ -3127,7 +3315,9 @@
 					$tr.find('.moneda_id').val(item.moneda_id);
 				}
 				if (item.listaprecio_id) {
-					$tr.find('.listaprecio_id, .listaprecios_id').val(item.listaprecio_id);
+					$tr.find('.listaprecio_id').val(item.listaprecio_id);
+				} else if (typeof window.resolverListaprecioLineaVentas === 'function') {
+					window.resolverListaprecioLineaVentas($tr);
 				}
 				if (item.unidadmedida_id) {
 					$tr.find('.unidadmedida_id').val(item.unidadmedida_id);
@@ -3144,16 +3334,26 @@
 			var nItems = (data.items || []).length;
 			var nComp = data.comprobantes || 0;
 			var omitidos = data.omitidos || [];
-			var msg = 'Kilos de Villafranca (' + nItems + ' ítems, ' + nComp + ' comprobantes). Revise y guarde el remito.';
+			var msg = 'Base Villafranca: ' + formatearKilosAsigna(data.kilos_base, data.piezas_base)
+				+ '. Al remito: ' + formatearKilosAsigna(data.kilos_asignados, data.piezas_asignadas)
+				+ ' (' + nItems + ' ítems, ' + nComp + ' comprobantes). Revise y guarde.';
 			if (omitidos.length) {
 				msg += ' Sin artículo ERP: ' + omitidos.join(', ');
 			}
-			if (window.toastr) {
-				toastr.success(msg, 'F5');
-			} else {
-				alert(msg);
-			}
+
+			// Deja ver los kilos totales en el modal un momento antes de cerrar
+			setTimeout(function () {
+				$('#aceptaAsignarKilosRemito').prop('disabled', false);
+				$('#asignarKilosRemitoModal').modal('hide');
+				if (window.toastr) {
+					toastr.success(msg, 'F5');
+				} else {
+					alert(msg);
+				}
+			}, 1200);
 		}).fail(function (xhr) {
+			ocultarOverlayAsignaKilosRemito();
+			$('#aceptaAsignarKilosRemito').prop('disabled', false);
 			var msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Error asignando kilos';
 			$('#asigna_kilos_aviso').removeClass('d-none').text(msg);
 		});

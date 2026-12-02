@@ -12,8 +12,16 @@ final class IngresosBrutosListadoFiltros
 
     public const TIPO_PERCEPCIONES = 'percepciones';
 
+    /**
+     * e-ARCIBA: un solo archivo con retenciones (tipo 1) y percepciones (tipo 2);
+     * las notas de crédito van en archivo aparte (diseño AGIP vigente 01/2022).
+     */
+    public const TIPO_CABA = 'caba_agip';
+
+    /** @deprecated Usar TIPO_CABA; se normaliza en resolverDesdeRequest. */
     public const TIPO_RETENCIONES_CABA = 'retenciones_caba';
 
+    /** @deprecated Usar TIPO_CABA; se normaliza en resolverDesdeRequest. */
     public const TIPO_PERCEPCIONES_CABA = 'percepciones_caba';
 
     /** Retenciones compras — aplicativo Rentas Río Negro (p-ingbruto Crown). */
@@ -23,9 +31,14 @@ final class IngresosBrutosListadoFiltros
     public const TIPOS = [
         self::TIPO_RETENCIONES => 'Retenciones ARBA',
         self::TIPO_PERCEPCIONES => 'Percepciones ARBA',
-        self::TIPO_RETENCIONES_CABA => 'Retenciones CABA (AGIP)',
-        self::TIPO_PERCEPCIONES_CABA => 'Percepciones CABA (AGIP)',
+        self::TIPO_CABA => 'CABA (AGIP) — Retenciones y percepciones',
         self::TIPO_RETENCIONES_RIO_NEGRO => 'Retenciones Río Negro (Rentas)',
+    ];
+
+    /** Preferencias / bookmarks viejos → tipo unificado. */
+    private const TIPOS_CABA_LEGADO = [
+        self::TIPO_RETENCIONES_CABA,
+        self::TIPO_PERCEPCIONES_CABA,
     ];
 
     /** Liquidación: 0=rango libre, 1=1ra quincena, 2=2da quincena, 3=mes completo. */
@@ -41,7 +54,7 @@ final class IngresosBrutosListadoFiltros
      */
     public static function resolverDesdeRequest(Request $request): array
     {
-        $tipo = (string) $request->input('tipo', self::TIPO_RETENCIONES);
+        $tipo = self::normalizarTipo((string) $request->input('tipo', self::TIPO_RETENCIONES));
         if (! array_key_exists($tipo, self::TIPOS)) {
             $tipo = self::TIPO_RETENCIONES;
         }
@@ -121,7 +134,10 @@ final class IngresosBrutosListadoFiltros
 
     public static function esPresentacionAgip(string $tipo): bool
     {
-        return in_array($tipo, [self::TIPO_RETENCIONES_CABA, self::TIPO_PERCEPCIONES_CABA], true);
+        $tipo = self::normalizarTipo($tipo);
+
+        return $tipo === self::TIPO_CABA
+            || in_array($tipo, self::TIPOS_CABA_LEGADO, true);
     }
 
     public static function esPresentacionRioNegro(string $tipo): bool
@@ -131,19 +147,34 @@ final class IngresosBrutosListadoFiltros
 
     public static function esRetencion(string $tipo): bool
     {
+        $tipo = self::normalizarTipo($tipo);
+
         return in_array($tipo, [
             self::TIPO_RETENCIONES,
-            self::TIPO_RETENCIONES_CABA,
             self::TIPO_RETENCIONES_RIO_NEGRO,
         ], true);
     }
 
     /**
      * Tipo guardado en iibb_presentacion_config (la provincia define el fisco).
+     * CABA unificado no usa un solo config: el reporte carga retenciones y percepciones.
      */
     public static function tipoConfig(string $tipo): string
     {
+        if (self::esPresentacionAgip($tipo)) {
+            return self::TIPO_RETENCIONES;
+        }
+
         return self::esRetencion($tipo) ? self::TIPO_RETENCIONES : self::TIPO_PERCEPCIONES;
+    }
+
+    public static function normalizarTipo(string $tipo): string
+    {
+        if (in_array($tipo, self::TIPOS_CABA_LEGADO, true)) {
+            return self::TIPO_CABA;
+        }
+
+        return $tipo;
     }
 
     /**

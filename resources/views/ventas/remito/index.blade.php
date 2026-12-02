@@ -93,6 +93,20 @@ function eliminarRemito(event) {
                                         </label>
                                     </div>
                                 </div>
+                                <div class="form-group col-md-auto mb-0 ml-3">
+                                    <div class="custom-control custom-checkbox">
+                                        <input type="checkbox"
+                                               class="custom-control-input"
+                                               name="solo_remitos_z"
+                                               id="solo_remitos_z"
+                                               value="1"
+                                               form="form-filtros-remito"
+                                               {{ !empty($filtros['solo_remitos_z']) ? 'checked' : '' }}>
+                                        <label class="custom-control-label" for="solo_remitos_z">
+                                            Solo remitos Z (F5)
+                                        </label>
+                                    </div>
+                                </div>
                                 @if (can('listar-asignacion-remito-factura', false))
                                     <div class="form-group col-md-auto mb-0 ml-auto">
                                         <a href="{{ route('asignacion_remito_factura') }}" class="btn btn-outline-primary btn-sm">
@@ -172,6 +186,9 @@ function eliminarRemito(event) {
                                 <td>{{ $remito->nombretransporte ?? '' }}</td>
                                 <td>
                                     {{ $remito['estado'] }}
+                                    @if (\App\Support\Ventas\RemitoZSupport::esOrigen($remito['origen'] ?? null))
+                                        <span class="badge badge-secondary" title="Remito Z (asignar kilos F5)">Z</span>
+                                    @endif
                                     @if (empty($remito['venta_id']))
                                         <span class="badge badge-warning">Sin factura</span>
                                     @endif

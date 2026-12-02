@@ -90,6 +90,19 @@
         return String(estado || '').toUpperCase() === 'R';
     }
 
+    function estadoClienteActual(opts) {
+        opts = opts || {};
+        return opts.estadoCliente
+            || estadoPadron.estadoCliente
+            || $('#estadocliente').val()
+            || $('#estado').val()
+            || null;
+    }
+
+    function clienteActualEsRegularizado(opts) {
+        return esClienteRegularizado(estadoClienteActual(opts));
+    }
+
     function actualizarAvisoPadronOperacion(texto, tipo) {
         var $aviso = $(SELECTOR_AVISO_PADRON);
         if (!$aviso.length) {
@@ -118,6 +131,11 @@
     function aplicarBloqueoCargaVentas(bloquear, motivo) {
         if (!requiereValidacionPadronPostCarga()) {
             return;
+        }
+
+        // Regularizado: no bloquear carga aunque APOC/padrón tengan observaciones.
+        if (bloquear && clienteActualEsRegularizado()) {
+            bloquear = false;
         }
 
         var $form = $('#formgeneral');
@@ -153,10 +171,11 @@
         }
 
         var id = clienteIdDesdeFormulario();
-        var bloqueadoPadron = id > 0 && estadoPadron.clienteId === id && estadoPadron.ok === false;
-        var bloqueadoApoc = id > 0 && estadoApoc.clienteId === id && estadoApoc.ok === false;
+        var esRegularizado = clienteActualEsRegularizado();
+        var bloqueadoPadron = !esRegularizado && id > 0 && estadoPadron.clienteId === id && estadoPadron.ok === false;
+        var bloqueadoApoc = !esRegularizado && id > 0 && estadoApoc.clienteId === id && estadoApoc.ok === false;
         var bloqueado = bloqueadoPadron || bloqueadoApoc;
-        var pendiente = id > 0 && (
+        var pendiente = !esRegularizado && id > 0 && (
             (estadoPadron.clienteId !== id || estadoPadron.ok === null)
             || (requiereValidacionApocOperacion() && (estadoApoc.clienteId !== id || estadoApoc.ok === null))
         );
@@ -222,15 +241,15 @@
             return false;
         }
 
+        if (clienteActualEsRegularizado()) {
+            return true;
+        }
+
         if (requiereValidacionApocOperacion() && (estadoApoc.clienteId !== id || estadoApoc.ok !== true)) {
             return false;
         }
 
         if (!requiereValidacionPadronSeleccion() && !requiereValidacionPadronPostCarga()) {
-            return true;
-        }
-
-        if (esClienteRegularizado(estadoPadron.estadoCliente)) {
             return true;
         }
 
@@ -256,11 +275,27 @@
         var id = parseInt(clienteId, 10);
         var postCarga = opts.postCarga === true;
 
+        if (opts.estadoCliente) {
+            estadoPadron.estadoCliente = opts.estadoCliente;
+        }
+
         if (!requiereValidacionApocOperacion() || !id) {
             estadoApoc.clienteId = id || null;
             estadoApoc.ok = true;
             estadoApoc.mensaje = null;
             return $.Deferred().resolve({ ok: true, skipped: true }).promise();
+        }
+
+        // Regularizado: mismo bypass que padrón (permite pedir/facturar pese a APOC).
+        if (clienteActualEsRegularizado(opts)) {
+            estadoApoc.clienteId = id;
+            estadoApoc.ok = true;
+            estadoApoc.mensaje = null;
+            if (postCarga) {
+                aplicarBloqueoCargaVentas(false);
+            }
+            actualizarBotonesFacturaSegunPadron();
+            return $.Deferred().resolve({ ok: true, regularizado: true }).promise();
         }
 
         if (!opts.forzar
@@ -526,32 +561,24 @@
         }
 
         var id = clienteIdDesdeFormulario();
+        var esRegularizado = clienteActualEsRegularizado();
+
+        if (esRegularizado) {
+            $(form).data('padron-omitir-validacion', true).trigger('submit');
+            return false;
+        }
 
         if (estadoApoc.clienteId === id && estadoApoc.ok === false) {
             window.notificarBloqueoPadronCliente(estadoApoc.mensaje || 'El cliente figura en facturas apócrifas ARCA.');
             return false;
         }
 
-        var esRegularizado = esClienteRegularizado(estadoPadron.estadoCliente)
-            || esClienteRegularizado($('#estadocliente').val());
-
-        if (esRegularizado && !requiereValidacionApocOperacion()) {
-            $(form).data('padron-omitir-validacion', true).trigger('submit');
-            return false;
-        }
-
-        if (esRegularizado && requiereValidacionApocOperacion()
-            && estadoApoc.clienteId === id && estadoApoc.ok === true) {
-            $(form).data('padron-omitir-validacion', true).trigger('submit');
-            return false;
-        }
-
-        if (!esRegularizado && estadoPadron.clienteId === id && estadoPadron.ok === false) {
+        if (estadoPadron.clienteId === id && estadoPadron.ok === false) {
             window.notificarBloqueoPadronCliente(estadoPadron.mensaje || 'Problemas en ARCA: no se puede operar con este cliente.');
             return false;
         }
 
-        if (!esRegularizado && estadoPadron.clienteId === id && estadoPadron.ok === true
+        if (estadoPadron.clienteId === id && estadoPadron.ok === true
             && (!requiereValidacionApocOperacion() || (estadoApoc.clienteId === id && estadoApoc.ok === true))) {
             $(form).data('padron-omitir-validacion', true).trigger('submit');
             return false;
@@ -559,7 +586,7 @@
 
         window.ejecutarValidacionPadronOperacion(id, {
             condicionivaId: $('#condicioniva_id').val() || '',
-            estadoCliente: $('#estadocliente').val() || estadoPadron.estadoCliente,
+            estadoCliente: estadoClienteActual(),
             forzar: true,
         }).done(function () {
             $(form).data('padron-omitir-validacion', true).trigger('submit');

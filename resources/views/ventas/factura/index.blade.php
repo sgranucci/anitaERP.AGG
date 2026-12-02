@@ -212,6 +212,13 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                                    		<i class="fa fa-undo text-danger"></i>
                                 		</a>
 										@endif
+										@if (\App\Support\Ventas\ComprobanteAjustePercepcionSupport::esFacturaAjustable($comprobante))
+											<a href="{{ route('ajuste_percepcion_factura', ['id' => $comprobante->id]) }}"
+											   class="btn-accion-tabla tooltipsC"
+											   title="Ajuste fiscal de percepción (NC/ND)">
+												<i class="fa fa-percent text-info"></i>
+											</a>
+										@endif
 									@endif
 								@endif
 								@if ($puedeBorrarRin)

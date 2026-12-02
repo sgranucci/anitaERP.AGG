@@ -283,7 +283,9 @@ class IngresosBrutosReporteController extends Controller
                     $filtros['provincia_id'] = $provPref;
                 }
             }
-            $tipoPref = ReportePreferenciasUsuario::leerString(self::PREFERENCIAS_CLAVE, 'tipo', '');
+            $tipoPref = IngresosBrutosListadoFiltros::normalizarTipo(
+                ReportePreferenciasUsuario::leerString(self::PREFERENCIAS_CLAVE, 'tipo', '')
+            );
             if ($tipoPref !== '' && array_key_exists($tipoPref, IngresosBrutosListadoFiltros::TIPOS)) {
                 if (! $request->filled('tipo')) {
                     $filtros['tipo'] = $tipoPref;
@@ -322,8 +324,9 @@ class IngresosBrutosReporteController extends Controller
         }
 
         $permitidos = IngresosBrutosAgenteOpcionesSupport::tiposParaEmpresa((int) ($filtros['empresa_id'] ?? 0));
-        $tipo = (string) ($filtros['tipo'] ?? '');
-        if (! array_key_exists($tipo, $permitidos)) {
+        $tipo = IngresosBrutosListadoFiltros::normalizarTipo((string) ($filtros['tipo'] ?? ''));
+        $filtros['tipo'] = $tipo;
+        if ($tipo !== '' && ! array_key_exists($tipo, $permitidos)) {
             $filtros['tipo'] = (string) (array_key_first($permitidos) ?? '');
         }
 
@@ -346,7 +349,11 @@ class IngresosBrutosReporteController extends Controller
         $zip->addFromString($nombreNc, $notas);
         $zip->close();
 
-        $nombreZip = preg_replace('/-(retenciones|percepciones)\.txt$/', '.zip', $nombre) ?: 'AGIP.zip';
+        $nombreZip = preg_replace(
+            '/-(retenciones-percepciones|retenciones|percepciones)\.txt$/',
+            '.zip',
+            $nombre
+        ) ?: 'AGIP.zip';
 
         return response()->download($zipPath, $nombreZip)->deleteFileAfterSend(true);
     }

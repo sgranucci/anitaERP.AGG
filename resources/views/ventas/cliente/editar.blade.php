@@ -120,7 +120,7 @@
                         </button>
                     @endif
                     @if (! $soloLecturaConsulta && \App\Support\Ventas\ClienteRegularizacionAbmSupport::usuarioPuedeRegularizar())
-                        <button type="button" id="btn-regularizar-cliente" class="btn btn-warning btn-sm js-btn-regularizar-cliente" title="Regularizado: facturaci&oacute;n permitida pese a ARCA" style="display: {{ $data->estado === 'R' ? 'none' : 'inline-block' }};">
+                        <button type="button" id="btn-regularizar-cliente" class="btn btn-warning btn-sm js-btn-regularizar-cliente" title="Regularizado: pedido y facturaci&oacute;n permitidos pese a ARCA/APOC" style="display: {{ $data->estado === 'R' ? 'none' : 'inline-block' }};">
                             <i class="fa fa-check-circle"></i> Regularizar
                         </button>
                     @endif

@@ -347,10 +347,45 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
         $this->assertCount(1, $partes['ok']);
         $this->assertCount(1, $partes['desvios']);
         $this->assertCount(1, $partes['borradores']);
+        $this->assertSame([], $partes['pendientes_sync']);
         $this->assertSame('FGA A 0006-481', $partes['borradores'][0]['comprobante_etiqueta']);
         $this->assertSame('DESVIO-1', $partes['desvios'][0]['comprobante_etiqueta']);
         $this->assertTrue(ComprobanteProveedorImputacionApSupport::esBorrador('borrador'));
         $this->assertFalse(ComprobanteProveedorImputacionApSupport::esBorrador('CONTABILIZADO'));
+    }
+
+    public function test_pendiente_sync_solo_sin_ctamov_no_cuenta_como_desvio(): void
+    {
+        $partes = ComprobanteProveedorImputacionApSupport::particionarControlDiario([
+            [
+                'estado' => 'CONTABILIZADO',
+                'ok' => false,
+                'anita_sync_estado' => 'PENDIENTE',
+                'alertas' => ['Sin ctamov Anita'],
+                'comprobante_etiqueta' => 'FIS A 0008-40939',
+            ],
+            [
+                'estado' => 'CONTABILIZADO',
+                'ok' => false,
+                'anita_sync_estado' => 'PENDIENTE',
+                'alertas' => ['Sin ctamov Anita', 'CC ≠ asiento'],
+                'comprobante_etiqueta' => 'FIS A 0001-99',
+            ],
+            [
+                'estado' => 'CONTABILIZADO',
+                'ok' => false,
+                'anita_sync_estado' => 'ERROR',
+                'alertas' => ['Sin ctamov Anita'],
+                'comprobante_etiqueta' => 'FIS A 0001-100',
+            ],
+        ]);
+
+        $this->assertCount(1, $partes['pendientes_sync']);
+        $this->assertSame('FIS A 0008-40939', $partes['pendientes_sync'][0]['comprobante_etiqueta']);
+        $this->assertCount(2, $partes['desvios']);
+        $this->assertSame(['FIS A 0001-99', 'FIS A 0001-100'], array_column($partes['desvios'], 'comprobante_etiqueta'));
+        $this->assertTrue(ComprobanteProveedorImputacionApSupport::esPendienteSyncAnita('pendiente'));
+        $this->assertFalse(ComprobanteProveedorImputacionApSupport::esPendienteSyncAnita('SYNC_OK'));
     }
 
     public function test_tres_patas_cc_debe_coincidir_con_factura(): void

@@ -72,12 +72,14 @@ final class ComprobanteProveedorImputacionApDiariaService
         $partes = ComprobanteProveedorImputacionApSupport::particionarControlDiario($filas);
         $desvios = $partes['desvios'];
         $borradores = $partes['borradores'];
+        $pendientesSync = $partes['pendientes_sync'] ?? [];
 
         $totales = [
             'total_filas' => count($filas),
             'ok' => count($partes['ok']),
             'con_desvio' => count($desvios),
             'en_borrador' => count($borradores),
+            'pendiente_sync' => count($pendientesSync),
             'sin_cc' => 0,
             'sin_asiento' => 0,
             'sin_ctamov' => 0,
@@ -101,6 +103,9 @@ final class ComprobanteProveedorImputacionApDiariaService
             }
         }
         foreach ($filas as $fila) {
+            if (ComprobanteProveedorImputacionApSupport::esPendienteSyncSinCtamov($fila)) {
+                continue;
+            }
             if (! empty($fila['es_ingreso_egreso'])) {
                 if (ComprobanteProveedorImputacionApSupport::esBorrador((string) ($fila['estado'] ?? ''))) {
                     continue;
@@ -140,6 +145,9 @@ final class ComprobanteProveedorImputacionApDiariaService
             'borradores' => $borradores,
             'borradores_mail' => array_slice($borradores, 0, $maxFilasMail),
             'borradores_omitidos' => max(0, count($borradores) - $maxFilasMail),
+            'pendientes_sync' => $pendientesSync,
+            'pendientes_sync_mail' => array_slice($pendientesSync, 0, $maxFilasMail),
+            'pendientes_sync_omitidos' => max(0, count($pendientesSync) - $maxFilasMail),
             'errores' => $errores,
             'requiere_alerta' => $errores !== [] || $totales['con_desvio'] > 0,
             'mail_enviado' => false,
@@ -153,6 +161,7 @@ final class ComprobanteProveedorImputacionApDiariaService
                 'Solo facturas de origen ERP (excluye importación desde Anita).',
                 'Los comprobantes de ingresos y egresos no tienen cuenta corriente: se comparan con el debe del asiento del movimiento. Su ctamov lo controla el mail de I/E.',
                 'Los comprobantes en BORRADOR se listan aparte: todavía no se contabilizaron, no son un desvío de cuadre.',
+                'Los comprobantes con sync Anita PENDIENTE (solo falta ctamov) se listan aparte: esperan el barrido al bridge, no son un desvío.',
                 'Tipos con Asiento contable = No (p. ej. NCI/NDI) se omiten: no llevan asiento ni ctamov.',
                 'El debe a anticipo de una factura anticipada no se netea contra la CC; se controla aparte vs ctamov.',
                 'Importes en $ con la cotización de la operación. Haber suma, Debe resta.',

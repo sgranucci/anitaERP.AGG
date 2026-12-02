@@ -285,7 +285,7 @@ class ConstanciaInscripcionService
         $dg = $personaReturn->datosGenerales ?? null;
 
         if ($dg === null) {
-            $err = $personaReturn->errorConstancia ?? null;
+            $erroresWs = $this->extraerErroresPadronWs($personaReturn);
 
             return [
                 'idPersona' => null,
@@ -313,7 +313,9 @@ class ConstanciaInscripcionService
                 'datosMonotributo' => $this->normalizarDatosMonotributo($personaReturn->datosMonotributo ?? null),
                 'actividades' => $this->extraerActividadesRegimenGeneral($personaReturn),
                 'actividadPrincipal' => $this->resolverActividadPrincipal($personaReturn),
-                'error' => $this->extraerMensajeErrorConstancia($err),
+                'error' => $erroresWs['error'],
+                'error_regimen_general' => $erroresWs['error_regimen_general'],
+                'error_monotributo' => $erroresWs['error_monotributo'],
                 'raw' => $personaReturn,
             ];
         }
@@ -355,9 +357,8 @@ class ConstanciaInscripcionService
             (! $razonSocial && $nombre) ? (string) $nombre : null,
         ])));
 
-        // Errores por CUIT inexistente u otras validaciones pueden venir en errorConstancia
-        $err = $personaReturn->errorConstancia ?? null;
-        $errorMsg = $this->extraerMensajeErrorConstancia($err);
+        // errorConstancia (CUIT inexistente / requerimientos) + errorRegimenGeneral / errorMonotributo
+        $erroresWs = $this->extraerErroresPadronWs($personaReturn);
 
         return [
             'idPersona' => isset($dg->idPersona) ? (string) $dg->idPersona : null,
@@ -385,9 +386,78 @@ class ConstanciaInscripcionService
             'datosMonotributo' => $this->normalizarDatosMonotributo($personaReturn->datosMonotributo ?? null),
             'actividades' => $this->extraerActividadesRegimenGeneral($personaReturn),
             'actividadPrincipal' => $this->resolverActividadPrincipal($personaReturn),
-            'error' => $errorMsg,
+            'error' => $erroresWs['error'],
+            'error_regimen_general' => $erroresWs['error_regimen_general'],
+            'error_monotributo' => $erroresWs['error_monotributo'],
             'raw' => $personaReturn,
         ];
+    }
+
+    /**
+     * Mensajes del WS de padrón: errorConstancia, errorRegimenGeneral, errorMonotributo.
+     * `error` = constancia (si hay); los bloques de régimen/mono van aparte para no mezclar
+     * un incumplimiento fiscal con un fallo de consulta.
+     *
+     * @return array{error: ?string, error_regimen_general: ?string, error_monotributo: ?string}
+     */
+    private function extraerErroresPadronWs(object $personaReturn): array
+    {
+        return [
+            'error' => $this->extraerMensajeErrorConstancia($personaReturn->errorConstancia ?? null),
+            'error_regimen_general' => $this->extraerMensajeErrorBloquePadron($personaReturn->errorRegimenGeneral ?? null),
+            'error_monotributo' => $this->extraerMensajeErrorBloquePadron($personaReturn->errorMonotributo ?? null),
+        ];
+    }
+
+    /**
+     * Bloques tipo errorRegimenGeneral / errorMonotributo: prioriza `error` (detalle) sobre `mensaje`.
+     */
+    private function extraerMensajeErrorBloquePadron(mixed $err): ?string
+    {
+        if ($err === null) {
+            return null;
+        }
+
+        if (is_object($err)) {
+            foreach (['error', 'mensaje'] as $prop) {
+                if (! isset($err->{$prop})) {
+                    continue;
+                }
+                $valor = $err->{$prop};
+                if (is_array($valor)) {
+                    $partes = array_filter(array_map(static fn ($v) => trim((string) $v), $valor));
+                    if ($partes !== []) {
+                        return implode('; ', $partes);
+                    }
+
+                    continue;
+                }
+                $texto = trim((string) $valor);
+                if ($texto !== '') {
+                    return $texto;
+                }
+            }
+
+            return null;
+        }
+
+        if (is_array($err)) {
+            foreach (['error', 'mensaje'] as $prop) {
+                if (! isset($err[$prop])) {
+                    continue;
+                }
+                $texto = trim((string) $err[$prop]);
+                if ($texto !== '') {
+                    return $texto;
+                }
+            }
+
+            return null;
+        }
+
+        $texto = trim((string) $err);
+
+        return $texto !== '' ? $texto : null;
     }
 
     /**

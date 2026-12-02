@@ -3,7 +3,6 @@
 namespace App\Services\Ventas;
 
 use App\Models\Stock\Articulo;
-use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Transporte;
 use App\Queries\Ventas\ClienteQueryInterface;
@@ -26,7 +25,9 @@ use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\RemitoValorAseguradoSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
+use App\Support\Ventas\ArticuloListaprecioLineaVentasSupport;
 use App\Support\Ventas\RemitoKilosVillafrancaSupport;
+use App\Support\Ventas\RemitoZSupport;
 use App\Support\Ventas\UsuarioPreferenciaFacturacionSupport;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -204,7 +205,8 @@ class RemitoService
             return $errorEntrega;
         }
 
-        $errorListaprecio = \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::validarLineas(
+        $data = $this->completarListapreciosLineasRemito($data);
+        $errorListaprecio = ArticuloListaprecioLineaVentasSupport::validarLineas(
             $data['articulo_ids'] ?? null,
             $data['listasprecios_id'] ?? null,
             $data['codigoarticulos'] ?? null,
@@ -277,7 +279,8 @@ class RemitoService
                 $data['estado'] = 'P';
                 $data['estadoremito'] = 'Pendiente';
                 $data['origen'] = $data['origen'] ?? 'manual';
-                if (($data['origen'] ?? '') === 'asignakilos') {
+                if (RemitoZSupport::esOrigen($data['origen'] ?? null)) {
+                    $data['origen'] = RemitoZSupport::ORIGEN;
                     $data['fecha'] = RemitoKilosVillafrancaSupport::fechaHoy()->toDateString();
                 }
 
@@ -832,11 +835,9 @@ class RemitoService
             return ['error' => (string) ($leido['error'] ?? 'No se pudieron leer los kilos de Villafranca')];
         }
 
-        $listaprecioId = null;
-        if ($clienteId > 0) {
-            $listaprecioId = Cliente::query()->whereKey($clienteId)->value('listaprecio_id');
-            $listaprecioId = (int) $listaprecioId > 0 ? (int) $listaprecioId : null;
-        }
+        $clienteIdOpcional = $clienteId > 0 ? $clienteId : null;
+        $fechaKilos = $leido['fecha'] ?? null;
+        $listaCabecera = ArticuloListaprecioLineaVentasSupport::resolverListaCabecera($clienteIdOpcional);
 
         $articulos = $this->resolverArticulosPorSku(
             array_map(static fn (array $row): string => (string) $row['sku'], $leido['items'])
@@ -852,8 +853,17 @@ class RemitoService
 
                 continue;
             }
+            $articuloId = (int) $articulo->id;
+            $listaprecioId = ArticuloListaprecioLineaVentasSupport::resolverFallback(
+                $articuloId,
+                $clienteIdOpcional,
+                $fechaKilos
+            );
+            if ($listaprecioId <= 0) {
+                $listaprecioId = $listaCabecera;
+            }
             $items[] = [
-                'articulo_id' => (int) $articulo->id,
+                'articulo_id' => $articuloId,
                 'sku' => (string) ($articulo->sku ?? $sku),
                 'descripcion' => (string) ($articulo->descripcion ?? $row['descripcion'] ?? ''),
                 'kilo' => (float) $row['kilo'],
@@ -862,7 +872,7 @@ class RemitoService
                 'precio' => (float) ($row['precio'] ?? 0),
                 'incluyeimpuesto' => $row['incluyeimpuesto'] ?? 'N',
                 'moneda_id' => 1,
-                'listaprecio_id' => $listaprecioId,
+                'listaprecio_id' => $listaprecioId > 0 ? $listaprecioId : null,
                 'descuento' => 0.0,
                 'unidadmedida_id' => $articulo->unidadmedida_id ?? null,
             ];
@@ -876,10 +886,28 @@ class RemitoService
             return ['error' => $detalle];
         }
 
+        $kilosBase = round(array_sum(array_map(
+            static fn (array $row): float => (float) ($row['kilo'] ?? 0),
+            $items
+        )), 1);
+        $piezasBase = round(array_sum(array_map(
+            static fn (array $row): float => (float) ($row['pieza'] ?? 0),
+            $items
+        )), 1);
+
         $items = RemitoKilosVillafrancaSupport::aplicarPorcentaje($items, $porcentaje);
         if ($items === []) {
             return ['error' => 'Sin kilos resultantes tras aplicar el porcentaje'];
         }
+
+        $kilosAsignados = round(array_sum(array_map(
+            static fn (array $row): float => (float) ($row['kilo'] ?? 0),
+            $items
+        )), 1);
+        $piezasAsignadas = round(array_sum(array_map(
+            static fn (array $row): float => (float) ($row['pieza'] ?? 0),
+            $items
+        )), 1);
 
         usort($items, static function ($a, $b) {
             return strcmp((string) $a['sku'], (string) $b['sku']);
@@ -887,14 +915,73 @@ class RemitoService
 
         return [
             'transporte_id' => $transporteId,
+            'transporte_codigo' => (string) ($transporte->codigo ?? ''),
+            'transporte_nombre' => (string) ($transporte->nombre ?? ''),
             'porcentaje' => $porcentaje,
             'fecha' => $leido['fecha'],
-            'origen' => 'asignakilos',
+            'origen' => RemitoZSupport::ORIGEN,
             'fuente' => 'villafranca_comprob',
             'comprobantes' => (int) ($leido['comprobantes'] ?? 0),
+            'kilos_base' => $kilosBase,
+            'piezas_base' => $piezasBase,
+            'kilos_asignados' => $kilosAsignados,
+            'piezas_asignadas' => $piezasAsignadas,
             'omitidos' => $omitidos,
             'items' => $items,
         ];
+    }
+
+    /**
+     * Completa listaprecio_id vacío en líneas (F5 u otros precargados) antes de validar.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function completarListapreciosLineasRemito(array $data): array
+    {
+        $articuloIds = $data['articulo_ids'] ?? null;
+        if (! is_array($articuloIds) || $articuloIds === []) {
+            return $data;
+        }
+
+        $listas = is_array($data['listasprecios_id'] ?? null) ? $data['listasprecios_id'] : [];
+        $clienteId = (int) ($data['cliente_id'] ?? 0);
+        $clienteIdOpcional = $clienteId > 0 ? $clienteId : null;
+        $fecha = $data['fecha'] ?? null;
+        $listaCabecera = null;
+        $cambio = false;
+
+        foreach ($articuloIds as $i => $articuloId) {
+            $articuloId = (int) $articuloId;
+            if ($articuloId <= 0) {
+                continue;
+            }
+            $listaActual = $listas[$i] ?? null;
+            if (ArticuloListaprecioLineaVentasSupport::listaprecioIdValido($listaActual)) {
+                continue;
+            }
+            $listaId = ArticuloListaprecioLineaVentasSupport::resolverFallback(
+                $articuloId,
+                $clienteIdOpcional,
+                $fecha
+            );
+            if ($listaId <= 0) {
+                if ($listaCabecera === null) {
+                    $listaCabecera = ArticuloListaprecioLineaVentasSupport::resolverListaCabecera($clienteIdOpcional);
+                }
+                $listaId = $listaCabecera;
+            }
+            if ($listaId > 0) {
+                $listas[$i] = $listaId;
+                $cambio = true;
+            }
+        }
+
+        if ($cambio) {
+            $data['listasprecios_id'] = $listas;
+        }
+
+        return $data;
     }
 
     /**
