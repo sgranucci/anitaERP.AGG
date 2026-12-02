@@ -25,8 +25,6 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
 {
     use Exportable;
 
-    private const COL_ULTIMA = 'G';
-
     private bool $hayFilaLogos = false;
 
     private int $filaTituloExcel = 1;
@@ -35,11 +33,13 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
 
     private int $filaPrimeraDatosExcel = 3;
 
-    /** Última fila de metadatos (título/generado/subtítulo/contador) fusionable A:G. */
+    /** Última fila de metadatos (título/generado/subtítulo/contador) fusionable. */
     private int $filaUltimaMetaExcel = 2;
 
     /** @var list<string> */
     private array $rutasLogosExcel = [];
+
+    private bool $conTipoAgip = false;
 
     /**
      * @param  list<object>  $filasParaLogo
@@ -55,6 +55,13 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
         private string $titulo,
         private string $subtitulo = '',
     ) {
+        $this->conTipoAgip = $this->registros !== []
+            && array_key_exists('es_retencion', $this->registros[0] ?? []);
+    }
+
+    private function colUltima(): string
+    {
+        return $this->conTipoAgip ? 'H' : 'G';
     }
 
     public function view(): View
@@ -97,6 +104,20 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
 
     public function columnFormats(): array
     {
+        if ($this->conTipoAgip) {
+            // A Tipo | B Cert. | C Documento | D Razón | E Fecha | F Alícuota | G Base | H Importe
+            return [
+                'A' => NumberFormat::FORMAT_TEXT,
+                'B' => NumberFormat::FORMAT_TEXT,
+                'C' => NumberFormat::FORMAT_TEXT,
+                'D' => NumberFormat::FORMAT_TEXT,
+                'E' => NumberFormat::FORMAT_TEXT,
+                'F' => '#,##0.00',
+                'G' => '#,##0.00',
+                'H' => '#,##0.00',
+            ];
+        }
+
         // A Cert. | B Documento | C Razón | D Fecha | E Alícuota | F Base | G Importe
         return [
             'A' => NumberFormat::FORMAT_TEXT,
@@ -116,10 +137,20 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
 
     public function columnWidths(): array
     {
-        // Detalle: Cert | Documento | Razón | Fecha | Alícuota | Base | Importe
-        // Conciliación reutiliza las mismas columnas: Cód | Concepto | Total IIBB |
-        // Total mayor | Diferencia | Saldo | Dif. vs saldo.
-        // D/F/G deben alcanzar para montos tipo -19.537.010,57 (si no, Excel muestra ####).
+        // Conciliación reutiliza A–G: Cód | Concepto | Total IIBB | mayor | dif. | …
+        if ($this->conTipoAgip) {
+            return [
+                'A' => 12,
+                'B' => 10,
+                'C' => 24,
+                'D' => 28,
+                'E' => 16,
+                'F' => 14,
+                'G' => 16,
+                'H' => 16,
+            ];
+        }
+
         return [
             'A' => 10,
             'B' => 24,
@@ -141,7 +172,7 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
         return [
             AfterSheet::class => function (AfterSheet $event): void {
                 $sheet = $event->sheet->getDelegate();
-                $colUltima = self::COL_ULTIMA;
+                $colUltima = $this->colUltima();
 
                 $filaCabDetalle = $this->localizarFilaCabeceraDetalle($sheet) ?? $this->filaCabecerasExcel;
                 $this->filaCabecerasExcel = $filaCabDetalle;
@@ -284,14 +315,16 @@ class IngresosBrutosListadoExport implements FromView, WithColumnFormatting, Wit
     }
 
     /**
-     * Fila de la cabecera del detalle IIBB (primer campo "Cert.").
+     * Fila de la cabecera del detalle IIBB ("Tipo" en CABA o "Cert." en el resto).
      */
     private function localizarFilaCabeceraDetalle(Worksheet $sheet): ?int
     {
         $highestRow = min($sheet->getHighestRow(), 500);
+        $esperados = $this->conTipoAgip ? ['Tipo', 'Cert.'] : ['Cert.'];
 
         for ($row = 1; $row <= $highestRow; $row++) {
-            if (trim((string) ($sheet->getCell('A'.$row)->getValue() ?? '')) === 'Cert.') {
+            $valor = trim((string) ($sheet->getCell('A'.$row)->getValue() ?? ''));
+            if (in_array($valor, $esperados, true)) {
                 return $row;
             }
         }

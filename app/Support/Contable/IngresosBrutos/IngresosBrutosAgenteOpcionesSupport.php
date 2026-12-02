@@ -42,11 +42,12 @@ final class IngresosBrutosAgenteOpcionesSupport
         if (in_array(self::JURISDICCION_BUENOS_AIRES, $percibe, true)) {
             $out[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES];
         }
-        if (in_array(self::JURISDICCION_CABA, $retiene, true)) {
-            $out[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_CABA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_CABA];
-        }
-        if (in_array(self::JURISDICCION_CABA, $percibe, true)) {
-            $out[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES_CABA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES_CABA];
+        // e-ARCIBA: un archivo con retenciones + percepciones (y NC aparte).
+        if (
+            in_array(self::JURISDICCION_CABA, $retiene, true)
+            || in_array(self::JURISDICCION_CABA, $percibe, true)
+        ) {
+            $out[IngresosBrutosListadoFiltros::TIPO_CABA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_CABA];
         }
         if (in_array(self::JURISDICCION_RIO_NEGRO, $retiene, true)) {
             $out[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_RIO_NEGRO] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_RIO_NEGRO];

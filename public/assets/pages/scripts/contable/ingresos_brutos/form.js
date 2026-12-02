@@ -44,7 +44,9 @@
     }
 
     function esCaba(tipo) {
-        return tipo === 'retenciones_caba' || tipo === 'percepciones_caba';
+        return tipo === 'caba_agip'
+            || tipo === 'retenciones_caba'
+            || tipo === 'percepciones_caba';
     }
 
     function esRioNegro(tipo) {

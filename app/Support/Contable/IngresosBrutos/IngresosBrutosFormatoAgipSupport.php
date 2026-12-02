@@ -8,6 +8,7 @@ namespace App\Support\Contable\IngresosBrutos;
  * Archivo e-ARCIBA (AGIP), diseño vigente desde el período 01/2022.
  *
  * Documento técnico de importación de retenciones/percepciones: 23 campos, 226 caracteres.
+ * Campo 1 = tipo de operación (1 retención / 2 percepción): van en el mismo TXT.
  * Notas de crédito: diseño aparte, 119 caracteres (el C las escribía en credito.dat).
  *
  * Contraste con p-ingbruto.c (opción ARCIBA):
@@ -36,16 +37,19 @@ final class IngresosBrutosFormatoAgipSupport
     public const LARGO_NOTA_CREDITO = 119;
 
     /**
-     * @param  list<array<string, mixed>>  $registros
+     * @param  list<array<string, mixed>>  $registros  cada fila puede traer es_retencion (bool)
      * @return array{principal: string, notas_credito: string, cantidad_nc: int}
      */
-    public static function generar(array $registros, bool $esRetencion): array
+    public static function generar(array $registros, bool $esRetencionDefault = false): array
     {
         $principal = '';
         $notas = '';
         $cantidadNc = 0;
 
         foreach ($registros as $reg) {
+            $esRetencion = array_key_exists('es_retencion', $reg)
+                ? (bool) $reg['es_retencion']
+                : $esRetencionDefault;
             if (self::esNotaCredito($reg)) {
                 $notas .= self::formatearNotaCredito($reg, $esRetencion);
                 $cantidadNc++;
@@ -61,12 +65,23 @@ final class IngresosBrutosFormatoAgipSupport
         ];
     }
 
-    public static function nombreArchivo(string $cuitAgente, string $periodoYm, bool $esRetencion, bool $notaCredito = false): string
-    {
+    /**
+     * @param  bool|null  $esRetencion  null = archivo mixto retenciones+percepciones (e-ARCIBA)
+     */
+    public static function nombreArchivo(
+        string $cuitAgente,
+        string $periodoYm,
+        ?bool $esRetencion = null,
+        bool $notaCredito = false,
+    ): string {
         $cuit = IngresosBrutosFormatoArbaSupport::normalizarCuit($cuitAgente);
-        $que = $notaCredito
-            ? 'notas-credito'
-            : ($esRetencion ? 'retenciones' : 'percepciones');
+        if ($notaCredito) {
+            $que = 'notas-credito';
+        } elseif ($esRetencion === null) {
+            $que = 'retenciones-percepciones';
+        } else {
+            $que = $esRetencion ? 'retenciones' : 'percepciones';
+        }
 
         return sprintf('AGIP-%s-%s-%s.txt', $cuit, preg_replace('/\D/', '', $periodoYm) ?: date('Ym'), $que);
     }
