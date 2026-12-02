@@ -7,6 +7,7 @@ use App\Models\Ventas\FacturacionLocalEmision;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\Venta_Emision;
+use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\VentaNotaCreditoPrecioLiteralSupport;
 
 /**
@@ -32,6 +33,10 @@ final class FacturacionLocalNcPrecioSupport
         }
         $opciones = is_array($data['opciones_emision'] ?? null) ? $data['opciones_emision'] : [];
         if (! empty($opciones['canje_pos'])) {
+            return;
+        }
+        if (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)
+            || ! empty($opciones['respetar_precios_enviados'])) {
             return;
         }
 

@@ -44,7 +44,9 @@ use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
 use App\Support\Ventas\RinBorradoFisicoSupport;
+use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
+use App\Services\Ventas\AjustePercepcionComprobanteService;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
@@ -624,6 +626,79 @@ class FacturacionController extends Controller
         }
 
         return $this->facturacionService->editaUnaFactura((int) $id, null, 0, true);
+    }
+
+    /**
+     * Pantalla dedicada: NC/ND fiscal de solo percepción sobre una factura.
+     * No modifica el formulario normal de alta/NC/ND.
+     */
+    public function ajustePercepcion($id)
+    {
+        can('generar-nota-de-credito');
+
+        try {
+            $datos = app(AjustePercepcionComprobanteService::class)->datosParaPantalla((int) $id);
+        } catch (\InvalidArgumentException $e) {
+            return redirect()->route('factura')->with('errores', [$e->getMessage()]);
+        }
+
+        return view('ventas.factura.ajuste_percepcion', [
+            'datos' => $datos,
+            'ventaId' => (int) $id,
+        ]);
+    }
+
+    public function emitirAjustePercepcion(Request $request, $id)
+    {
+        can('generar-nota-de-credito');
+
+        $filas = $request->input('filas', []);
+        if (! is_array($filas)) {
+            $filas = [];
+        }
+
+        try {
+            $resultado = app(AjustePercepcionComprobanteService::class)->emitir((int) $id, [
+                'accion' => (string) $request->input('accion', ''),
+                'tipotransaccion_id' => (int) $request->input('tipotransaccion_id', 0),
+                'fechafactura' => (string) $request->input('fechafactura', date('Y-m-d')),
+                'leyenda' => (string) $request->input('leyenda', ''),
+                'filas' => $filas,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return redirect()
+                ->route('ajuste_percepcion_factura', ['id' => (int) $id])
+                ->withInput()
+                ->with('errores', [$e->getMessage()]);
+        } catch (\Throwable $e) {
+            return redirect()
+                ->route('ajuste_percepcion_factura', ['id' => (int) $id])
+                ->withInput()
+                ->with('errores', [$e->getMessage()]);
+        }
+
+        $verbo = ($resultado['accion'] ?? '') === ComprobanteAjustePercepcionSupport::ACCION_COBRAR
+            ? 'cobro'
+            : 'devolución';
+        $mensaje = 'Ajuste de percepción ('.$verbo.') emitido: '.$resultado['codigo']
+            .' por $'.number_format((float) $resultado['total'], 2, ',', '.');
+
+        $impresionUrl = trim((string) ($resultado['impresion_url'] ?? ''));
+        if ($impresionUrl !== '') {
+            // Misma regla que mostrador: Configura salida / programa con «Disparar al grabar».
+            if (! str_contains($impresionUrl, 'retorno=')) {
+                $impresionUrl = ComprobanteImpresionSesionUrlSupport::anexarRetorno(
+                    $impresionUrl,
+                    FacturaListadoSupport::pathRetornoIndex()
+                );
+            }
+
+            return redirect($impresionUrl)->with('mensaje', $mensaje);
+        }
+
+        return redirect()
+            ->route('factura')
+            ->with('mensaje', $mensaje);
     }
 
     /**

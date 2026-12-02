@@ -601,8 +601,14 @@ final class PedidoFacturaAnitaArchivosSupport
             if (! is_array($linea)) {
                 continue;
             }
-            $sku = ltrim(trim((string) ($linea['sku'] ?? '')), '0');
-            if ($sku === '' || strcasecmp((string) ($linea['sku'] ?? ''), 'texto') === 0) {
+            $skuRaw = trim((string) ($linea['sku'] ?? ''));
+            $sku = ltrim($skuRaw, '0');
+            if ($sku === '' || strcasecmp($skuRaw, 'texto') === 0) {
+                continue;
+            }
+            // Concepto / renglón técnico sin artículo: Anita graba "texto", no el código del concepto.
+            // Si lo esperamos como SKU (ej. "1"), el chequeo de colisión da falso positivo.
+            if (empty($linea['articulo_id'])) {
                 continue;
             }
             $skus[$sku] = $sku;

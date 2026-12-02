@@ -93,33 +93,46 @@ final class PedidoOrdenImpresaSupport
         $cajas = 0.;
         $kilos = 0.;
         $piezas = 0.;
+        $kilosPesados = 0.;
+        $bonifKilos = 0.;
         $bonifPiezas = 0.;
+        $bonifCajas = 0.;
 
         foreach ($pedido->pedido_articulos as $item) {
             // Cajas y kilos se suman como se imprimen (1 decimal): el cuadro cierra con la grilla.
             $kilo = round((float) ($item->kilo ?? 0), 1);
+            $caja = round((float) ($item->caja ?? 0), 1);
             $pieza = (float) ($item->pieza ?? 0);
+            $pesada = round((float) ($item->pesada ?? 0), 1);
 
-            $cajas += round((float) ($item->caja ?? 0), 1);
+            $cajas += $caja;
             $kilos += $kilo;
             $piezas += $pieza;
-
-            if ((float) ($item->precio ?? 0) <= 0.00001) {
-                // Renglón sin cargo: sus piezas ya están en el total de unidades.
-                $bonifPiezas += $pieza;
+            if ($pesada > 0.00001) {
+                $kilosPesados += $pesada;
             }
+
+            // Cuadro BONIFICACIONES: siempre teórico sobre lo pedido (no espera pesada).
+            // Regalo a precio 0 = renglón entero; descuento NxM / % = esa fracción.
+            if ((float) ($item->precio ?? 0) <= 0.00001) {
+                $bonifKilos += $kilo;
+                $bonifPiezas += $pieza;
+                $bonifCajas += $caja;
+                continue;
+            }
+
+            $pct = PedidoRemitoPdfLineasSupport::porcentajeBonificacion($item);
+            if ($pct <= 0) {
+                continue;
+            }
+
+            $bonifKilos += round($kilo * $pct / 100, 1);
+            $bonifPiezas += round($pieza * $pct / 100, 2);
+            $bonifCajas += round($caja * $pct / 100, 2);
         }
 
-        $totales = PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos, [
-            'mostrar_p_bonif' => false,
-            'regalo_renglon_propio' => true,
-        ])['totales'];
-
-        // Kg. Totales = kilos pesados (columna PESADA del propio PDF) + bonificados (P.BONIF.).
-        // Si el pedido todavía no se pesó, se parte del kilo pedido.
-        $kilosPesados = round((float) ($totales['pesada'] ?? 0), 1);
-        $bonifKilos = (float) ($totales['bonificacion'] ?? 0);
-        $kilosTotales = ($kilosPesados > 0.00001 ? $kilosPesados : $kilos) + $bonifKilos;
+        // Kg. Totales = brutos (pesada si hay; si no, kilo pedido). La bonificación es parte de ese total.
+        $kilosTotales = $kilosPesados > 0.00001 ? $kilosPesados : $kilos;
         $pesoPromedio = $cajas > 0.00001 ? $kilosTotales / $cajas : 0.;
 
         return [
@@ -130,7 +143,7 @@ final class PedidoOrdenImpresaSupport
             'real_cajas' => (float) ($pedido->caja_reales ?? 0),
             'bonif_kilos' => $bonifKilos,
             'bonif_piezas' => $bonifPiezas,
-            'bonif_cajas' => $pesoPromedio > 0.00001 ? $bonifKilos / $pesoPromedio : 0.,
+            'bonif_cajas' => $bonifCajas,
         ];
     }
 

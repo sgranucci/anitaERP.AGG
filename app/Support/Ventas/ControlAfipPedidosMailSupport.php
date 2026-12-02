@@ -26,9 +26,9 @@ final class ControlAfipPedidosMailSupport
         'claudiam@elbierzo.com.ar',
     ];
 
-    public const NOMBRE_AVISO = 'Control AFIP pedidos (clientes con problemas)';
+    public const NOMBRE_AVISO = 'Control ARCA pedidos (clientes con problemas)';
 
     public const DESCRIPCION_AVISO = 'Batch semanal: clientes con pedidos en los últimos 180 días '
-        .'que fallan validación del padrón ARCA. Reemplaza l-pedrem -b. '
+        .'que fallan validación del padrón ARCA (incluye regularizados marcados). Reemplaza l-pedrem -b. '
         .'Envía resumen a estos destinatarios y un mail por cliente al vendedor.';
 }

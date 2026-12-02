@@ -57,7 +57,7 @@ final class ArcaPadronImpuestosClienteValidacion
                 'aplica' => true,
                 'ok' => false,
                 'mensaje' => 'Problemas en ARCA: '.(string) $padronData['error'],
-                'detalles' => [],
+                'detalles' => self::mensajesWsBloques($padronData),
                 // Un fallo de consulta no es un hallazgo fiscal: no suspende.
                 'debe_suspender' => false,
                 'condicioniva_id' => $condicionivaId,
@@ -66,19 +66,72 @@ final class ArcaPadronImpuestosClienteValidacion
 
         $impuestos = is_array($padronData['impuestos'] ?? null) ? $padronData['impuestos'] : [];
         $datosMonotributo = is_array($padronData['datosMonotributo'] ?? null) ? $padronData['datosMonotributo'] : null;
+        $mensajesWs = self::mensajesWsBloques($padronData);
 
         $riId = (int) config('arca.padron_validacion_cliente.condicioniva_responsable_inscripto_id', 1);
         $bajaId = (int) config('arca.padron_validacion_cliente.condicioniva_baja_impuestos_id', 7);
 
         if ($condicionivaId === $riId) {
-            return self::validarResponsableInscripto($impuestos, $condicionivaId);
+            return self::validarResponsableInscripto($impuestos, $condicionivaId, $mensajesWs);
         }
 
         if ($condicionivaId === $bajaId) {
-            return self::validarBajaImpuestos($impuestos, $datosMonotributo, $condicionivaId);
+            return self::validarBajaImpuestos($impuestos, $datosMonotributo, $condicionivaId, $mensajesWs);
         }
 
-        return self::validarMonotributo($impuestos, $datosMonotributo, $condicionivaId);
+        return self::validarMonotributo($impuestos, $datosMonotributo, $condicionivaId, $mensajesWs);
+    }
+
+    /**
+     * Mensajes del WS en bloques régimen general / monotributo (ej. incumplimientos DDJJ).
+     *
+     * @param  array<string, mixed>  $padronData
+     * @return list<string>
+     */
+    public static function mensajesWsBloques(array $padronData): array
+    {
+        $out = [];
+        foreach (['error_regimen_general', 'error_monotributo'] as $clave) {
+            $texto = trim((string) ($padronData[$clave] ?? ''));
+            if ($texto !== '') {
+                $out[] = $texto;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Motivo principal: mensaje del WS si existe; si no, el texto interno de validación.
+     *
+     * @param  list<string>  $mensajesWs
+     */
+    private static function mensajeProblema(string $fallbackInterno, array $mensajesWs): string
+    {
+        if ($mensajesWs !== []) {
+            return 'Problemas en ARCA: '.$mensajesWs[0];
+        }
+
+        return $fallbackInterno;
+    }
+
+    /**
+     * @param  list<string>  $detalles
+     * @param  list<string>  $mensajesWs
+     * @return list<string>
+     */
+    private static function detallesConWs(array $detalles, array $mensajesWs): array
+    {
+        if ($mensajesWs === []) {
+            return $detalles;
+        }
+
+        $prefijados = [];
+        foreach ($mensajesWs as $msg) {
+            $prefijados[] = 'ARCA WS: '.$msg;
+        }
+
+        return array_values(array_unique(array_merge($prefijados, $detalles)));
     }
 
     /**
@@ -88,8 +141,15 @@ final class ArcaPadronImpuestosClienteValidacion
      * @param  array<string, mixed>|null  $datosMonotributo
      * @return array{aplica: bool, ok: bool, mensaje: string|null, detalles: list<string>, debe_suspender: bool, condicioniva_id: int}
      */
-    private static function validarBajaImpuestos(array $impuestos, ?array $datosMonotributo, int $condicionivaId): array
-    {
+    /**
+     * @param  list<string>  $mensajesWs
+     */
+    private static function validarBajaImpuestos(
+        array $impuestos,
+        ?array $datosMonotributo,
+        int $condicionivaId,
+        array $mensajesWs = [],
+    ): array {
         $ivaId = (int) config('arca.padron_validacion_cliente.impuesto_iva_id', 30);
         $monoId = (int) config('arca.padron_validacion_cliente.impuesto_monotributo_id', 20);
         $detalles = [];
@@ -120,21 +180,29 @@ final class ArcaPadronImpuestosClienteValidacion
             return [
                 'aplica' => true,
                 'ok' => false,
-                'mensaje' => 'Problemas en ARCA: el cliente figura con condición IVA Baja de Impuestos, pero el padrón muestra impuestos activos.',
-                'detalles' => $detalles,
+                'mensaje' => self::mensajeProblema(
+                    'Problemas en ARCA: el cliente figura con condición IVA Baja de Impuestos, pero el padrón muestra impuestos activos.',
+                    $mensajesWs
+                ),
+                'detalles' => self::detallesConWs($detalles, $mensajesWs),
                 'debe_suspender' => false,
                 'condicioniva_id' => $condicionivaId,
             ];
         }
 
+        $detallesBaja = [
+            'No figura IVA (id '.$ivaId.') ni Monotributo (id '.$monoId.') activos (estado '
+            .self::ESTADO_IMPUESTO_ACTIVO.') en el padrón.',
+        ];
+
         return [
             'aplica' => true,
             'ok' => false,
-            'mensaje' => 'Padrón ARCA: el contribuyente no tiene impuestos activos (baja de impuestos en AFIP/ARCA).',
-            'detalles' => [
-                'No figura IVA (id '.$ivaId.') ni Monotributo (id '.$monoId.') activos (estado '
-                .self::ESTADO_IMPUESTO_ACTIVO.') en el padrón.',
-            ],
+            'mensaje' => self::mensajeProblema(
+                'Padrón ARCA: el contribuyente no tiene impuestos activos (baja de impuestos en AFIP/ARCA).',
+                $mensajesWs
+            ),
+            'detalles' => self::detallesConWs($detallesBaja, $mensajesWs),
             'debe_suspender' => true,
             'condicioniva_id' => $condicionivaId,
         ];
@@ -144,8 +212,14 @@ final class ArcaPadronImpuestosClienteValidacion
      * @param  list<array<string, mixed>>  $impuestos
      * @return array{aplica: bool, ok: bool, mensaje: string|null, detalles: list<string>, debe_suspender: bool, condicioniva_id: int}
      */
-    private static function validarResponsableInscripto(array $impuestos, int $condicionivaId): array
-    {
+    /**
+     * @param  list<string>  $mensajesWs
+     */
+    private static function validarResponsableInscripto(
+        array $impuestos,
+        int $condicionivaId,
+        array $mensajesWs = [],
+    ): array {
         $ivaId = (int) config('arca.padron_validacion_cliente.impuesto_iva_id', 30);
         $detalles = [];
 
@@ -155,9 +229,12 @@ final class ArcaPadronImpuestosClienteValidacion
             return [
                 'aplica' => true,
                 'ok' => false,
-                'mensaje' => 'Problemas en ARCA: el cliente no tiene impuestos activos. Falta el impuesto IVA (id '.$ivaId.') con estado '
+                'mensaje' => self::mensajeProblema(
+                    'Problemas en ARCA: el cliente no tiene impuestos activos. Falta el impuesto IVA (id '.$ivaId.') con estado '
                     .self::ESTADO_IMPUESTO_ACTIVO.' en el padrón.',
-                'detalles' => $detalles,
+                    $mensajesWs
+                ),
+                'detalles' => self::detallesConWs($detalles, $mensajesWs),
                 'debe_suspender' => true,
                 'condicioniva_id' => $condicionivaId,
             ];
@@ -180,8 +257,15 @@ final class ArcaPadronImpuestosClienteValidacion
      * @param  array<string, mixed>|null  $datosMonotributo
      * @return array{aplica: bool, ok: bool, mensaje: string|null, detalles: list<string>, debe_suspender: bool, condicioniva_id: int}
      */
-    private static function validarMonotributo(array $impuestos, ?array $datosMonotributo, int $condicionivaId): array
-    {
+    /**
+     * @param  list<string>  $mensajesWs
+     */
+    private static function validarMonotributo(
+        array $impuestos,
+        ?array $datosMonotributo,
+        int $condicionivaId,
+        array $mensajesWs = [],
+    ): array {
         $monoId = (int) config('arca.padron_validacion_cliente.impuesto_monotributo_id', 20);
         $detalles = [];
 
@@ -191,8 +275,11 @@ final class ArcaPadronImpuestosClienteValidacion
             return [
                 'aplica' => true,
                 'ok' => false,
-                'mensaje' => 'Problemas en ARCA: el cliente no tiene impuestos activos. No se encontró el bloque Monotributo en el padrón.',
-                'detalles' => $detalles,
+                'mensaje' => self::mensajeProblema(
+                    'Problemas en ARCA: el cliente no tiene impuestos activos. No se encontró el bloque Monotributo en el padrón.',
+                    $mensajesWs
+                ),
+                'detalles' => self::detallesConWs($detalles, $mensajesWs),
                 'debe_suspender' => true,
                 'condicioniva_id' => $condicionivaId,
             ];
@@ -214,10 +301,13 @@ final class ArcaPadronImpuestosClienteValidacion
             return [
                 'aplica' => true,
                 'ok' => false,
-                'mensaje' => 'Problemas en ARCA: el cliente no tiene impuestos activos. Para Monotributo debe figurar '
+                'mensaje' => self::mensajeProblema(
+                    'Problemas en ARCA: el cliente no tiene impuestos activos. Para Monotributo debe figurar '
                     .'el impuesto Monotributo (id '.$monoId.') activo (estado '.self::ESTADO_IMPUESTO_ACTIVO
                     .') en el bloque Monotributo y además en régimen general o con categoría monotributo registrada.',
-                'detalles' => $detalles,
+                    $mensajesWs
+                ),
+                'detalles' => self::detallesConWs($detalles, $mensajesWs),
                 'debe_suspender' => true,
                 'condicioniva_id' => $condicionivaId,
             ];

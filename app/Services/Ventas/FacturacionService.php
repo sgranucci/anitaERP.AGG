@@ -185,6 +185,7 @@ use App\Support\Ventas\VentaNumeracionEmpresaSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
+use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
 use App\Support\Ventas\VentaPercepcionIibbAsientoSupport;
 use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
@@ -2866,6 +2867,7 @@ class FacturacionService
 	{
 		if ($this->esEmisionPos($data)) {
 			unset($data[NotaDebitoReversionNotaCreditoSupport::FLAG]);
+			unset($data[ComprobanteAjustePercepcionSupport::FLAG]);
 		}
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
@@ -3701,6 +3703,10 @@ class FacturacionService
 				(int) ($data['venta_id'] ?? 0)
 			);
 		}
+		// NC/ND solo percepción: flag aislado; no altera FAC/NC/ND normales.
+		if (! $this->esEmisionPos($data) && ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)) {
+			ComprobanteAjustePercepcionSupport::anexarEnDatosCliente($datosCliente, $data);
+		}
 		// POS gastro/estacionamiento/locales: dto pie queda en neto (no a-comprob sobre bruto).
 		if ($this->esEmisionPos($data)) {
 			$datosCliente[AnitaComprobDescuentoSupport::FLAG_OMITIR_CIRCUITO_POS] = true;
@@ -3741,6 +3747,7 @@ class FacturacionService
 
 		if ($this->esEmisionPos($data)) {
 			unset($data[NotaDebitoReversionNotaCreditoSupport::FLAG]);
+			unset($data[ComprobanteAjustePercepcionSupport::FLAG]);
 		}
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
@@ -3779,6 +3786,22 @@ class FacturacionService
 
 		$dataFactura = $calculoFactura['datosfactura'];
 		$dataFactura = $this->enriquecerDataFacturaParaAnita($dataFactura, $data);
+		// NC/ND solo percepción (ajuste dedicado o reversión de esa NC): MTXCA exige arrayItems
+		// aunque el renglón técnico vaya a $0 y el total esté en OtrosTributos.
+		$permitirItemCeroMtxca = ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)
+			|| NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data);
+		if ($permitirItemCeroMtxca) {
+			foreach ($dataFactura as $idxAjuste => $lineaAjuste) {
+				if (! is_array($lineaAjuste)) {
+					continue;
+				}
+				$precioLinea = abs((float) ($lineaAjuste['precio'] ?? 0));
+				if (! ComprobanteAjustePercepcionSupport::payloadEsAjuste($data) && $precioLinea >= 0.00001) {
+					continue;
+				}
+				$dataFactura[$idxAjuste]['ajuste_percepcion_permitir_cero'] = true;
+			}
+		}
 		$conceptosTotales = $calculoFactura['conceptostotales'];
 		$datosCliente = $calculoFactura['datoscliente'];
 		$totalComprobante = $calculoFactura['totalcomprobante'];
@@ -4182,6 +4205,19 @@ class FacturacionService
 						$dataFactura[$idxNcp]['cuentacontable_id'] = $cuentaNcpId;
 					}
 					$asientoContable = Self::armaContabilidad($dataFactura, $conceptosTotales, $empresa->id, $totalComprobante);
+					$this->assertAsientoIvaPrecioFerli($dataFactura, $conceptosTotales, $asientoContable);
+				}
+				// NC/ND solo percepción: nunca invertir el asiento completo de la factura.
+				elseif (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)
+					&& ($tipotransaccion->esNotaCredito() || $tipotransaccion->esNotaDebito()))
+				{
+					$asientoContable = $this->asientoContableMostrador(
+						$data,
+						$dataFactura,
+						$conceptosTotales,
+						(int) $empresa->id,
+						(float) $totalComprobante
+					);
 					$this->assertAsientoIvaPrecioFerli($dataFactura, $conceptosTotales, $asientoContable);
 				}
 				// NC con factura. Anulación completa: el asiento de la factura al revés.
@@ -11565,7 +11601,10 @@ class FacturacionService
 			$kiloDescuento = 0;
 			$cantidad = $ventaItem->cantidad;
 			// Regalo / sin cargo (precio 0): kilos enteros en columna Bonificación.
+			// Solo artículos de mercadería. Un concepto técnico a $0 (ajuste de percepción,
+			// nota solo-tributos, etc.) no es regalo: no vaciar Cantidad ni inventar Bonificación.
 			if (EntornoEmpresaSupport::esElBierzo()
+				&& $articuloItem
 				&& (float) ($ventaItem->precio ?? 0) <= 0.00001
 				&& (float) $ventaItem->cantidad > 0.00001) {
 				$kiloDescuento = (float) $ventaItem->cantidad;

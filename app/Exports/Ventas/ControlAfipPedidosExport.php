@@ -50,9 +50,9 @@ class ControlAfipPedidosExport implements FromView, ShouldAutoSize, WithEvents
                 $filaTitulo = $logos !== [] ? 2 : 1;
                 $filaCabecera = $logos !== [] ? 3 : 2;
 
-                $sheet->mergeCells('A'.$filaTitulo.':J'.$filaTitulo);
+                $sheet->mergeCells('A'.$filaTitulo.':K'.$filaTitulo);
                 $sheet->getStyle('A'.$filaTitulo)->getFont()->setBold(true)->setSize(14);
-                $sheet->getStyle('A'.$filaCabecera.':J'.$filaCabecera)->applyFromArray([
+                $sheet->getStyle('A'.$filaCabecera.':K'.$filaCabecera)->applyFromArray([
                     'font' => ['bold' => true, 'name' => 'Arial', 'size' => 11, 'color' => ['rgb' => '17202A']],
                     'fill' => [
                         'fillType' => Fill::FILL_SOLID,
@@ -60,6 +60,22 @@ class ControlAfipPedidosExport implements FromView, ShouldAutoSize, WithEvents
                     ],
                     'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT, 'wrapText' => true],
                 ]);
+
+                // Resaltar filas regularizadas (columna Marca = E).
+                $filas = $this->informe['filas'] ?? [];
+                $filaDatos = $filaCabecera + 1;
+                foreach ($filas as $fila) {
+                    if (! empty($fila['regularizado'])) {
+                        $sheet->getStyle('A'.$filaDatos.':K'.$filaDatos)->applyFromArray([
+                            'fill' => [
+                                'fillType' => Fill::FILL_SOLID,
+                                'startColor' => ['rgb' => 'FCF3CF'],
+                            ],
+                        ]);
+                    }
+                    $filaDatos++;
+                }
+
                 $sheet->freezePane('A'.($filaCabecera + 1));
             },
         ];

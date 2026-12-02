@@ -39,6 +39,10 @@ final class VentaNotaCreditoPrecioLiteralSupport
         if ($ventaId <= 0 || (! $reversionNd && ! self::esNotaCreditoTipotransaccionId($tipoId))) {
             return;
         }
+        // NC/ND solo percepción: renglón técnico a $0; no heredar precio de mercadería de la FAC.
+        if (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)) {
+            return;
+        }
         // Canje POS (+1/−1): el renglón que entra ya trae su precio. La NC total sigue copiando la FAC.
         $opciones = is_array($data['opciones_emision'] ?? null) ? $data['opciones_emision'] : [];
         if (! empty($opciones['canje_pos']) || ! empty($opciones['respetar_precios_enviados'])) {
@@ -83,6 +87,10 @@ final class VentaNotaCreditoPrecioLiteralSupport
         $tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
         $reversionNd = NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data);
         if ($ventaId <= 0 || (! $reversionNd && ! self::esNotaCreditoTipotransaccionId($tipoId))) {
+            return;
+        }
+        // NC/ND solo percepción: conserva el IVA 0 / exento del renglón técnico.
+        if (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)) {
             return;
         }
         $opciones = is_array($data['opciones_emision'] ?? null) ? $data['opciones_emision'] : [];

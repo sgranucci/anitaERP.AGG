@@ -110,4 +110,27 @@ class PedidoFacturaAnitaArchivosSupportTest extends TestCase
             $skus,
         ));
     }
+
+    public function test_skus_esperados_omite_concepto_sin_articulo(): void
+    {
+        $skus = PedidoFacturaAnitaArchivosSupport::skusEsperadosDetalle([
+            'data_factura' => [
+                ['sku' => '1', 'articulo_id' => null, 'cantidad' => 1],
+                ['sku' => '117', 'articulo_id' => 20, 'cantidad' => 2.1],
+                ['sku' => 'texto', 'articulo_id' => null, 'cantidad' => 1],
+            ],
+        ]);
+
+        $this->assertSame(['117'], $skus);
+    }
+
+    public function test_lectura_detalle_no_marca_corrupta_renglon_concepto_como_texto(): void
+    {
+        // NC/ND de solo percepción: ERP manda sku concepto "1"; Anita graba "texto".
+        $this->assertFalse(PedidoFacturaAnitaArchivosSupport::lecturaDetalleCorrupta(
+            ['lineas' => 1, 'kilos' => 1.0, 'skus' => ['texto']],
+            ['lineas' => 1, 'kilos' => 1.0],
+            [],
+        ));
+    }
 }

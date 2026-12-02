@@ -836,8 +836,21 @@ class ArcaMtxcaFacturaElectronicaService
 
             $precioLista = $this->precioNetoUnitarioItem($linea, (float) ($linea['precio'] ?? 0), $alicuota);
             $neto = $this->importeNetoItem($linea, $cantidad, $precioLista);
+            // NC/ND solo percepción (ajuste o reversión): renglón técnico a $0 + OtrosTributos.
+            // Sin esto MTXCA arma el request sin arrayItems y el SOAP encoder corta.
+            // Facturas / NC / ND con mercadería: neto <= 0 sigue descartándose.
+            $permitirCero = ! empty($linea['ajuste_percepcion_permitir_cero']);
             if ($neto <= 0) {
-                continue;
+                if (! $permitirCero) {
+                    continue;
+                }
+                $neto = 0.0;
+                $precioLista = 0.0;
+            }
+
+            $codigoMtx = $this->codigoMtxDeLinea($linea, $articulos);
+            if ($permitirCero && $codigoMtx === '') {
+                $codigoMtx = ConceptoVentaMostradorSupport::codigoMtxSintetico('ajuste');
             }
 
             $filas[] = [
@@ -851,7 +864,7 @@ class ArcaMtxcaFacturaElectronicaService
                 'alicuota' => $alicuota,
                 'neto' => $neto,
                 'iva' => $this->importeIvaDesdeNeto($linea, $neto, $alicuota, $codigoCondicionIva) ?? 0.0,
-                'codigo_mtx' => $this->codigoMtxDeLinea($linea, $articulos),
+                'codigo_mtx' => $codigoMtx,
                 'unidades_mtx' => $this->unidadesMtxDeLinea($linea, $articulos),
             ];
         }

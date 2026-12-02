@@ -44,10 +44,10 @@ Columnas: venta_id, venta_impuesto_id, jurisdiccion, tipo_registro (1/2/4/5), pe
 alicuota, base, importe, comprobante_original (17 car., solo NC).
 
 - Factura: `VentaSircipSupport::grabar($ventaId, $conceptosTotales)` se llama tras crear los `venta_impuesto` en los 4 puntos de `FacturacionService`.
-- **Nota de crédito (F4):** la NC prorratea los renglones de la factura origen (`NotaCreditoPercepcionIibbSupport`). Si el origen
-  tiene filas `venta_sircip` (tipo 1/4/5), la NC graba las suyas copiando tipo/CRC/letra/período y guarda
-  `comprobante_original = tipo(3)+letra+PV(5)+nro(8)` del original. Montos **positivos**; el signo lo aplica la DDJJ.
-  Origen anterior al 1/12 (sin SIRCIP) → no se informa por SIRCIP.
+- **Nota de crédito (F4):** la NC hereda IIBB del origen (`NotaCreditoPercepcionIibbSupport`). **SIRCIP solo en anulación
+  completa** (parcial / NCP no lo devuelven). Si el origen tiene filas `venta_sircip` (tipo 1/4/5) y la NC trajo el renglón,
+  graba las suyas copiando tipo/CRC/letra/período y guarda `comprobante_original = tipo(3)+letra+PV(5)+nro(8)` del original.
+  Montos **positivos**; el signo lo aplica la DDJJ. Origen anterior al 1/12 (sin SIRCIP) → no se informa por SIRCIP.
 
 ## 3. Padrón
 
@@ -114,9 +114,9 @@ Regla del repo: no correr `php artisan test`, no escribir en BD ni en Anita sin 
 El detalle de decisiones y pendientes está en `docs/sircip/pendientes_claudia.md` (informe del 1/12/2026).
 
 Para Claudia: vencimiento de la DDJJ; confirmar por escrito que no se percibe en jurisdicciones no adheridas;
-validar sobretasa con letra A y cuenta contable; confirmar que la NC parcial no reduce la percepción; exento (si lo pide).
+validar sobretasa con letra A y cuenta contable; exento (si lo pide).
 Para la dirección: impacto en La Pampa (2,5% fijo pasa a la alícuota del padrón); prioridad padrón/descarte en La Pampa.
-Para nosotros: PDF y Excel de la DDJJ; verificar NC parcial en el código; resubir padrón definitivo (diciembre y enero);
+Para nosotros: PDF y Excel de la DDJJ; resubir padrón definitivo (diciembre y enero);
 revisar la primera factura real del 1/12.
 
 ## 10. Sumar otra provincia

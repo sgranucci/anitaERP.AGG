@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Control AFIP pedidos</title>
+    <title>Control ARCA pedidos</title>
 </head>
 <body style="font-family: Arial, sans-serif; color:#222; font-size:14px;">
 @php
@@ -11,10 +11,11 @@
     $desde = (string) ($informe['fecha_desde'] ?? '');
     $hasta = (string) ($informe['fecha_hasta'] ?? '');
     $problemas = (int) ($informe['problemas'] ?? 0);
+    $problemasReg = (int) ($informe['problemas_regularizados'] ?? 0);
 @endphp
-<h2 style="margin:0 0 8px 0;">Clientes con problemas de AFIP</h2>
+<h2 style="margin:0 0 8px 0;">Clientes con problemas de ARCA</h2>
 <p style="margin:0 0 12px 0;">
-    Se informan los clientes con problemas de AFIP en control fecha
+    Se informan los clientes con problemas de ARCA en control fecha
     <strong>{{ $fechaControl !== '' ? \Carbon\Carbon::parse($fechaControl)->format('d/m/Y') : '—' }}</strong>
     y movimientos de pedidos entre el
     <strong>{{ $desde !== '' ? \Carbon\Carbon::parse($desde)->format('d/m/Y') : '—' }}</strong>
@@ -23,6 +24,9 @@
 </p>
 <p style="margin:0 0 12px 0;">
     Clientes con problemas: <strong>{{ $problemas }}</strong>
+    @if ($problemasReg > 0)
+        (de los cuales <strong>{{ $problemasReg }}</strong> regularizados — pueden operar; figuran marcados en amarillo)
+    @endif
 </p>
 @if (! ($informe['anita_ok'] ?? true))
     <p style="margin:0 0 12px 0; color:#c0392b;">
@@ -36,7 +40,7 @@
     </p>
 @endif
 <p style="margin:0 0 16px 0;">
-    Adjunto PDF y Excel con el detalle (código, cliente, CUIT, vendedor, motivo).
+    Adjunto PDF y Excel con el detalle (código, cliente, CUIT, vendedor, marca, motivo del web service ARCA).
     Además se envió un aviso individual a cada vendedor con clientes afectados (si tiene email).
 </p>
 <p style="margin-top:20px; font-size:12px; color:#666;">

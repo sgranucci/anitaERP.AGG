@@ -24,6 +24,7 @@ use App\Support\Ventas\AnitaComprobDescuentoSupport;
 use App\Support\Ventas\AnitaVengravCodigoTasaSupport;
 use App\Support\Ventas\ElBierzoFacturaBPercepcionCabaSupport;
 use App\Support\Ventas\FacturaLineaPrecioImpresionSupport;
+use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
 use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
 use App\Support\Ventas\AbastoBierzoSupport;
@@ -118,7 +119,9 @@ class ImpuestoService extends FacturacionService
 		}
 
 		$omitirPercepciones = ! empty($dataCliente['omitir_percepciones']);
+		$ajustePercepcion = ComprobanteAjustePercepcionSupport::activa($dataCliente);
 		$aplicarPercNoCategorizado = ! NotaDebitoReversionNotaCreditoSupport::activa($dataCliente)
+			&& ! $ajustePercepcion
 			&& (! $omitirPercepciones
 			|| ! empty($dataCliente['aplicar_percepcion_no_categorizado']));
 
@@ -204,6 +207,7 @@ class ImpuestoService extends FacturacionService
 		$minimoImportePiva = (float) $paramPiva['minimo_importe'];
 		$reversionNd = NotaDebitoReversionNotaCreditoSupport::activa($dataCliente);
 		$aplicaPercepcionIva = ! $reversionNd
+			&& ! $ajustePercepcion
 			&& ! $omitirPercepciones
 			&& $paramPiva['habilitado']
 			&& $retieneIva != 'S'
@@ -659,6 +663,13 @@ class ImpuestoService extends FacturacionService
 				$totalFinal += (float) $filaNacional['importe'];
 			}
 		}
+		// NC/ND de solo percepción: inyección literal (no padrón). No afecta FAC/NC/ND normales.
+		if ($ajustePercepcion) {
+			foreach (ComprobanteAjustePercepcionSupport::filasPercepcionNacional($dataCliente) as $filaNacional) {
+				$conceptosTotales[] = $filaNacional;
+				$totalFinal += (float) $filaNacional['importe'];
+			}
+		}
 
 		if ($aplicarPercNoCategorizado && ! $flGrabaComprobanteDividido
 			&& PercepcionNoCategorizadoSupport::habilitada()
@@ -889,6 +900,10 @@ class ImpuestoService extends FacturacionService
 
 		if (NotaDebitoReversionNotaCreditoSupport::activa($dataCliente)) {
 			return NotaDebitoReversionNotaCreditoSupport::filasIibb($dataCliente);
+		}
+
+		if (ComprobanteAjustePercepcionSupport::activa($dataCliente)) {
+			return ComprobanteAjustePercepcionSupport::filasIibb($dataCliente);
 		}
 
 		$desdeNc = NotaCreditoPercepcionIibbSupport::paraNotaCredito($dataCliente, (float) $baseNeto);

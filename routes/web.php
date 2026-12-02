@@ -3239,6 +3239,8 @@ Route::post('ventas/impresion-sesion/ejecutar', 'Ventas\ComprobanteImpresionSesi
 Route::get('ventas/impresion-sesion/descargar', 'Ventas\ComprobanteImpresionSesionController@descargar')->name('descargar_impresion_sesion');
 Route::get('ventas/factura/generanotadecredito/{id}', 'Ventas\FacturacionController@generaNotaDeCredito')->name('generar_notadecredito');
 Route::get('ventas/factura/generanotadebito/{id}', 'Ventas\FacturacionController@generaNotaDeDebito')->name('generar_notadebito');
+Route::get('ventas/factura/ajuste-percepcion/{id}', 'Ventas\FacturacionController@ajustePercepcion')->name('ajuste_percepcion_factura')->whereNumber('id');
+Route::post('ventas/factura/ajuste-percepcion/{id}', 'Ventas\FacturacionController@emitirAjustePercepcion')->name('emitir_ajuste_percepcion_factura')->whereNumber('id');
 Route::post('ventas/factura/consulta-referencia', 'Ventas\FacturacionController@consultaComprobanteReferencia')->name('consulta_factura_referencia');
 Route::get('ventas/factura/resolver-referencia', 'Ventas\FacturacionController@resolverComprobanteReferencia')->name('resolver_factura_referencia');
 Route::get('ventas/factura/copiar-items/comprobantes', 'Ventas\FacturacionController@copiarItemsListar')->name('factura_copiar_items_listar');

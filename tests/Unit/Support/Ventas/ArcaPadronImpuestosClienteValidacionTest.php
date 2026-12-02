@@ -95,4 +95,23 @@ class ArcaPadronImpuestosClienteValidacionTest extends TestCase
 
         $this->assertTrue($resultado['ok']);
     }
+
+    public function test_responsable_inscripto_usa_mensaje_ws_regimen_general(): void
+    {
+        $resultado = ArcaPadronImpuestosClienteValidacion::validar(1, [
+            'impuestos' => [],
+            'error' => null,
+            'error_regimen_general' => 'El contribuyente posee incumplimientos notificados por falta de presentación de DDJJ.',
+            'error_monotributo' => null,
+        ]);
+
+        $this->assertTrue($resultado['aplica']);
+        $this->assertFalse($resultado['ok']);
+        $this->assertStringContainsString(
+            'incumplimientos notificados por falta de presentación de DDJJ',
+            (string) $resultado['mensaje']
+        );
+        $this->assertNotEmpty($resultado['detalles']);
+        $this->assertStringContainsString('ARCA WS:', (string) $resultado['detalles'][0]);
+    }
 }

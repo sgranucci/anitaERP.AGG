@@ -27,7 +27,7 @@ class ControlAfipPedidosResumenMail extends Mailable
         $fecha = (string) ($this->informe['fecha_control'] ?? '');
         $fechaTxt = $fecha !== '' ? (date('d/m/Y', strtotime($fecha)) ?: $fecha) : '';
         $n = (int) ($this->informe['problemas'] ?? 0);
-        $asunto = sprintf('Clientes con problemas de AFIP %s (%d)', $fechaTxt, $n);
+        $asunto = sprintf('Clientes con problemas de ARCA %s (%d)', $fechaTxt, $n);
 
         $mail = $this->subject($asunto)
             ->view('mails.ventas.control_afip_pedidos_resumen');

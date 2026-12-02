@@ -258,11 +258,21 @@ class FacturaListadoFiltros
      * @param  array<string, mixed>  $filtros
      * @return array<string, mixed>
      */
-    public static function paraImpresionReparto(array $filtros, int $transporteId, bool $soloCopias = false, string $retornoPath = ''): array
-    {
+    public static function paraImpresionReparto(
+        array $filtros,
+        int $transporteId,
+        bool $soloCopias = false,
+        string $retornoPath = '',
+        bool $pdf = false
+    ): array {
         $params = ['transporteId' => $transporteId] + self::paraQueryString($filtros);
         if ($soloCopias) {
             $params['solo_copias'] = 1;
+        }
+        if ($pdf) {
+            // Misma idea que lista_una_factura_pdf: descarga directa sin elegir copias.
+            $params['pdf'] = 1;
+            $params['auto'] = 1;
         }
         if ($retornoPath !== '') {
             $params['retorno'] = $retornoPath;

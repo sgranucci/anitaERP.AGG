@@ -13,7 +13,7 @@ class DistribuirControlAfipPedidosMailCommand extends Command
                             {--sin-mail : Alias de dry-run}
                             {--sin-vendedores : No envía mails individuales a vendedores}';
 
-    protected $description = 'El Bierzo: control AFIP clientes con pedidos (merge ERP+Anita + padrón ARCA) — reemplazo l-pedrem -b';
+    protected $description = 'El Bierzo: control ARCA clientes con pedidos (merge ERP+Anita + padrón ARCA) — reemplazo l-pedrem -b';
 
     public function handle(ControlAfipPedidosDistribucionService $service): int
     {
@@ -22,7 +22,7 @@ class DistribuirControlAfipPedidosMailCommand extends Command
         $enviarVendedores = ! (bool) $this->option('sin-vendedores');
 
         $this->line(sprintf(
-            'Control AFIP pedidos%s%s',
+            'Control ARCA pedidos%s%s',
             $dryRun ? ' | MODO SIMULACIÓN (sin mail)' : '',
             $enviarVendedores ? '' : ' | sin mails a vendedores',
         ));
@@ -54,8 +54,8 @@ class DistribuirControlAfipPedidosMailCommand extends Command
                 ['Fecha control', (string) ($informe['fecha_control'] ?? '')],
                 ['Ventana', ($informe['fecha_desde'] ?? '').' → '.($informe['fecha_hasta'] ?? '')],
                 ['Candidatos (códigos)', (string) ($informe['candidatos'] ?? 0)],
-                ['Problemas AFIP', (string) ($informe['problemas'] ?? 0)],
-                ['Omitidos regularizados', (string) ($informe['omitidos_regularizados'] ?? 0)],
+                ['Problemas ARCA', (string) ($informe['problemas'] ?? 0)],
+                ['Problemas regularizados', (string) ($informe['problemas_regularizados'] ?? 0)],
                 ['Omitidos sin FAC reciente', (string) ($informe['omitidos_sin_fac'] ?? 0)],
                 ['Omitidos condición IVA', (string) ($informe['omitidos_condicion'] ?? 0)],
                 ['Anita OK', ! empty($informe['anita_ok']) ? 'SÍ' : ('NO: '.($informe['anita_error'] ?? ''))],

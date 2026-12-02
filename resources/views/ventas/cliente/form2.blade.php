@@ -82,7 +82,7 @@
 			@if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
 				@php
 					$emitecertificadoActual = \App\Models\Ventas\Cliente::normalizarEmiteCertificado(
-						old('emitecertificado', $data->emitecertificado ?? 'N')
+						old('emitecertificado', $data->emitecertificado ?? 'S')
 					);
 				@endphp
 				<div class="form-group row">

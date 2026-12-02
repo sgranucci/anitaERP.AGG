@@ -72,8 +72,9 @@ final class VentaSircipSupport
      * Nota de crédito sobre una factura que ya declaró SIRCIP: guarda la devolución con los datos
      * del registro original (tipo, CRC, letra, período) y la referencia al comprobante original
      * (campo 15 de la DJ). Los montos quedan positivos; la DDJJ los niega según el parámetro.
-     * Si el original no tiene SIRCIP (anterior a la vigencia) no graba nada: va por el aplicativo
-     * de la jurisdicción.
+     * Solo corre si la NC trajo renglones SIRCIP en venta_impuesto (anulación completa);
+     * parcial / NCP no los generan. Si el original no tiene SIRCIP (anterior a la vigencia)
+     * no graba nada: va por el aplicativo de la jurisdicción.
      */
     private static function grabarNotaCredito(int $ventaId): int
     {

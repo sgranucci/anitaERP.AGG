@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Arma el control AFIP de clientes con pedidos (merge ERP + Anita) y valida padrón ARCA.
+ * Arma el control ARCA de clientes con pedidos (merge ERP + Anita) y valida padrón ARCA.
  * Reemplazo de la lógica batch de l-pedrem -b / controla_contribuyente (sin leer contribuyente Anita).
  */
 class ControlAfipPedidosService
@@ -33,7 +33,7 @@ class ControlAfipPedidosService
      *     filas: list<array<string, mixed>>,
      *     candidatos: int,
      *     problemas: int,
-     *     omitidos_regularizados: int,
+     *     problemas_regularizados: int,
      *     omitidos_sin_fac: int,
      *     omitidos_condicion: int,
      *     anita_ok: bool,
@@ -93,10 +93,10 @@ class ControlAfipPedidosService
         );
 
         $filas = [];
-        $omitidosRegularizados = 0;
         $omitidosSinFac = 0;
         $omitidosCondicion = 0;
         $arcaErroresServicio = 0;
+        $problemasRegularizados = 0;
 
         foreach ($codigos as $codigo) {
             /** @var Cliente|null $cliente */
@@ -113,11 +113,7 @@ class ControlAfipPedidosService
                 default => 'Anita',
             };
 
-            if ((string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO) {
-                $omitidosRegularizados++;
-
-                continue;
-            }
+            $esRegularizado = (string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO;
 
             $condicionId = (int) ($cliente->condicioniva_id ?? 0);
             if (! ArcaPadronImpuestosClienteValidacion::aplicaParaCondicionIva($condicionId > 0 ? $condicionId : null)) {
@@ -146,7 +142,12 @@ class ControlAfipPedidosService
                     $ultimaFac,
                     'CUIT inválida (11 dígitos) para consultar padrón ARCA.',
                     false,
+                    [],
+                    $esRegularizado,
                 );
+                if ($esRegularizado) {
+                    $problemasRegularizados++;
+                }
 
                 continue;
             }
@@ -179,10 +180,20 @@ class ControlAfipPedidosService
                 (string) ($validacion['mensaje'] ?? 'Problemas en ARCA.'),
                 (bool) ($validacion['debe_suspender'] ?? false),
                 $validacion['detalles'] ?? [],
+                $esRegularizado,
             );
+            if ($esRegularizado) {
+                $problemasRegularizados++;
+            }
         }
 
         usort($filas, static function (array $a, array $b): int {
+            // Bloqueados primero; regularizados al final (marcados distinto).
+            $ra = ! empty($a['regularizado']) ? 1 : 0;
+            $rb = ! empty($b['regularizado']) ? 1 : 0;
+            if ($ra !== $rb) {
+                return $ra <=> $rb;
+            }
             $cmp = strcmp((string) ($a['vendedor_nombre'] ?? ''), (string) ($b['vendedor_nombre'] ?? ''));
             if ($cmp !== 0) {
                 return $cmp;
@@ -198,7 +209,8 @@ class ControlAfipPedidosService
             'filas' => $filas,
             'candidatos' => count($codigos),
             'problemas' => count($filas),
-            'omitidos_regularizados' => $omitidosRegularizados,
+            'problemas_regularizados' => $problemasRegularizados,
+            'omitidos_regularizados' => 0,
             'omitidos_sin_fac' => $omitidosSinFac,
             'omitidos_condicion' => $omitidosCondicion,
             'anita_ok' => $anitaOk,
@@ -274,8 +286,13 @@ class ControlAfipPedidosService
         string $motivo,
         bool $debeSuspender,
         array $detalles = [],
+        bool $regularizado = false,
     ): array {
         $vendedor = $cliente->vendedores;
+        $motivoMostrar = $motivo;
+        if ($regularizado && $motivoMostrar !== '' && ! str_contains($motivoMostrar, 'REGULARIZADO')) {
+            $motivoMostrar = '[REGULARIZADO — puede operar] '.$motivoMostrar;
+        }
 
         return [
             'cliente_id' => (int) $cliente->id,
@@ -284,13 +301,15 @@ class ControlAfipPedidosService
             'cuit' => (string) ($cliente->numerodocumento ?? ''),
             'condicioniva' => (string) (optional($cliente->condicionivas)->nombre ?? ''),
             'estado' => (string) ($cliente->estado ?? ''),
+            'regularizado' => $regularizado,
+            'marca' => $regularizado ? 'Regularizado' : 'Bloqueado',
             'vendedor_id' => $vendedor ? (int) $vendedor->id : null,
             'vendedor_codigo' => $vendedor ? (string) $vendedor->codigo : '',
             'vendedor_nombre' => $vendedor ? (string) $vendedor->nombre : '',
             'vendedor_email' => $vendedor ? trim((string) ($vendedor->email ?? '')) : '',
             'ultima_fac' => $ultimaFac,
             'fuente' => $fuente,
-            'motivo' => $motivo,
+            'motivo' => $motivoMostrar,
             'debe_suspender' => $debeSuspender,
             'detalles' => $detalles,
         ];
