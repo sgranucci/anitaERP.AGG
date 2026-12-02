@@ -93,6 +93,8 @@ use App\Support\Ventas\TransporteDepositoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\ComprobanteImpresionResolverSupport;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
+use App\Support\Ventas\FacturaListadoSupport;
+use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\ElBierzoDivisionFacturaSupport;
 use App\Support\Ventas\VillafrancaFacturacionSupport;
 use App\Support\Ventas\PedidoFacturaAnitaDeferSupport;
@@ -1925,6 +1927,12 @@ class FacturacionService
 		}
 
 		$retornoIndex = is_array($dataOrigen) ? (string) ($dataOrigen['retorno_index'] ?? '') : '';
+		// Sin retorno explícito: pedidos → index de pedidos; resto → index de facturas.
+		if ($retornoIndex === '') {
+			$retornoIndex = $pedidoId > 0
+				? PedidoListadoSupport::pathRetornoIndex()
+				: FacturaListadoSupport::pathRetornoIndex();
+		}
 		if (! ComprobanteImpresionResolverSupport::dispararProcesoImpresionAlFacturar($ventaId, $remitoId, $pedidoId)) {
 			return $retorno;
 		}
@@ -11360,6 +11368,7 @@ class FacturacionService
 			'pathDir' => $pathDir,
 			'nombreBase' => 'REM-'.($remito->codigo ?: $remito->id).'-'.$nombreCliente,
 			'cliente' => $cliente,
+			'esRemitoZ' => \App\Support\Ventas\RemitoZSupport::esRemito($remito),
 		];
 	}
 
@@ -11804,6 +11813,11 @@ class FacturacionService
 			$omitirRemito = false;
 		}
 
+		$esRemitoZ = (bool) ($ctx['esRemitoZ'] ?? false);
+		if (! $esRemitoZ && isset($ctx['venta']->remitos)) {
+			$esRemitoZ = \App\Support\Ventas\RemitoZSupport::esRemito($ctx['venta']->remitos);
+		}
+
 		return view('exports.ventas.formulariofactura', [
 			'venta' => $ctx['venta'],
 			'conceptosTotales' => $ctx['conceptosTotales'],
@@ -11823,6 +11837,7 @@ class FacturacionService
 			'facturaPdfSinEnvelope' => $sinEnvelope,
 			'facturaPdfSaltoAntes' => $saltoAntes,
 			'facturaPdfChequeRechazado' => $ctx['facturaPdfChequeRechazado'] ?? null,
+			'esRemitoZ' => $esRemitoZ,
 		])->render();
 	}
 

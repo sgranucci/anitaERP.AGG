@@ -297,6 +297,9 @@
 					Fecha Vencimiento CAI: {{ optional($caiRemito->fecha_vencimiento)->format('d/m/Y') }}
 				</div>
 			@endif
+			@if (\App\Support\Ventas\RemitoZSupport::esRemito($remito))
+				<div style="text-align: right; font-size: 9px; color: #999999; margin-top: 2px; letter-spacing: 1px;">Z</div>
+			@endif
 		@else
 			<div class="remito-valor-asegurado">
 				Valor asegurado: {{ number_format($valorAsegurado, 2) }}
@@ -312,6 +315,9 @@
 					CAI: {{ $caiRemito->numero_cai }}<br>
 					Fecha Vencimiento CAI: {{ optional($caiRemito->fecha_vencimiento)->format('d/m/Y') }}
 				</div>
+			@endif
+			@if (\App\Support\Ventas\RemitoZSupport::esRemito($remito))
+				<div style="text-align: right; font-size: 9px; color: #999999; margin-top: 2px; letter-spacing: 1px;">Z</div>
 			@endif
 		@endif
 	</div>

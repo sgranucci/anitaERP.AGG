@@ -119,8 +119,12 @@ function eliminarPedido(event) {
                                 	<a href="{{route('listar_pedido', ['id' => $pedido['id']])}}" class="btn-accion-tabla tooltipsC" title="Listar el pedido por impresora">
                                    	<i class="fa fa-print"></i>
                                 	</a>
-                                	<a href="{{route('listar_pedido_pdf', ['id' => $pedido['id']])}}" class="btn-accion-tabla tooltipsC" title="Listar el pedido en PDF">
-                                   	<i class="fas fa-file-pdf"></i>
+                                	<a href="{{route('listar_pedido_pdf', ['id' => $pedido['id']])}}"
+                                       class="btn-accion-tabla tooltipsC"
+                                       title="Descargar pedido en PDF"
+                                       target="_blank"
+                                       rel="noopener">
+                                   	<i class="fas fa-file-pdf text-danger"></i>
                                 	</a>
 								@endif		
                             	</td>

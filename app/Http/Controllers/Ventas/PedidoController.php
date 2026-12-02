@@ -913,20 +913,12 @@ class PedidoController extends Controller
 		return $this->pedidoService->listarPedido($id);
 	}
 
-	/* Lista el pedido en PDF */
+	/* Lista el pedido en PDF (descarga; la impresora física va por el ícono de imprimir) */
 	public function listarPedidoPdf(Request $request, $id, $cliente_id = null)
 	{
-		$params = [
-			'id' => $id,
-			'auto' => 1,
-			'solo_formulario' => 'PEDIDO',
-		];
-		$retorno = (string) $request->query('retorno', '');
-		if ($retorno !== '') {
-			$params['retorno'] = $retorno;
-		}
+		can('listar-pedidos');
 
-		return redirect()->route('sesion_impresion_pedido', $params);
+		return $this->pedidoService->listarPedidoPdf($id);
 	}
 
 	/* Lista el prefactura */

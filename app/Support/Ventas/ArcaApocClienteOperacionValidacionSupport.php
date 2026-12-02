@@ -8,7 +8,7 @@ use Throwable;
 
 /**
  * Bloqueo WSAPOC en operaciones de venta administrativas (pedido / factura clásica).
- * No aplica bypass por cliente regularizado: APOC es bloqueo absoluto.
+ * Clientes regularizados (estado R) pueden operar aunque figuren en APOC (mismo criterio que el padrón).
  * Si el servicio ARCA no responde, no bloquea (aviso suave en ABM; la operación sigue).
  */
 final class ArcaApocClienteOperacionValidacionSupport
@@ -18,6 +18,11 @@ final class ArcaApocClienteOperacionValidacionSupport
      */
     public static function bloqueoOperacion(object $cliente, bool $consultarWs = true): ?array
     {
+        // Regularizado (R): permite operar pese a APOC (mismo criterio que el padrón).
+        if ((string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO) {
+            return null;
+        }
+
         $support = app(ClienteFacturasApocrifasSupport::class);
         if (! $support->habilitadoParaFactura()) {
             return null;
@@ -52,6 +57,12 @@ final class ArcaApocClienteOperacionValidacionSupport
             $validacion = $support->evaluarCliente($cliente instanceof Cliente ? $cliente : Cliente::query()->find($cliente->id), suspenderSiApocrifo: true);
 
             if ($validacion['es_apocrifo'] ?? false) {
+                // Si la consulta dejó al cliente en R (no debería), no bloquear.
+                if ((string) ($cliente->estado ?? '') === Cliente::ESTADO_REGULARIZADO
+                    || ($validacion['regularizado'] ?? false)) {
+                    return null;
+                }
+
                 return [
                     'error' => (string) ($validacion['mensaje'] ?? 'El cliente figura en la base de facturas apócrifas de ARCA (WSAPOC).'),
                     'validacion' => $validacion,

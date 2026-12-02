@@ -110,7 +110,10 @@ final class PedidoOrdenImpresaSupport
             }
         }
 
-        $totales = PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos)['totales'];
+        $totales = PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos, [
+            'mostrar_p_bonif' => false,
+            'regalo_renglon_propio' => true,
+        ])['totales'];
 
         // Kg. Totales = kilos pesados (columna PESADA del propio PDF) + bonificados (P.BONIF.).
         // Si el pedido todavía no se pesó, se parte del kilo pedido.

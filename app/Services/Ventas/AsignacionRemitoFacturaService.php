@@ -535,7 +535,7 @@ class AsignacionRemitoFacturaService
     private function etiquetaOrigen(string $origen): string
     {
         return match ($origen) {
-            'asignakilos' => 'F5 kilos',
+            \App\Support\Ventas\RemitoZSupport::ORIGEN => 'Remito Z (F5)',
             'pedido' => 'Pedido',
             'factura' => 'Factura',
             'manual' => 'Manual',

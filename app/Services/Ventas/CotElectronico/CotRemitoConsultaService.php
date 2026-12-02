@@ -15,6 +15,7 @@ use App\Support\Ventas\CotGuiaFacturaIdentidadSupport;
 use App\Support\Ventas\CotImporteRemitoSupport;
 use App\Support\Ventas\IvaVentas\IvaVentasDesgloseSupport;
 use App\Support\Ventas\RemitoEstadosSupport;
+use App\Support\Ventas\RemitoZSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -22,10 +23,10 @@ use Illuminate\Support\Facades\Log;
 /**
  * Listado COT alineado a p-cot.c, con cruce por número (no por sucursal 1):
  * 1) Anita pendmae tipo REM del día (penm_expreso = reparto), excluye penm_ref_tipo = 'Z  '.
- * 2) Remitos anitaERP del día / reparto que no estén ya en pendmae.
+ * 2) Remitos anitaERP del día / reparto que no estén ya en pendmae (excluye origen asignakilos / remito Z).
  * 3) Anita comprob (comp_remito > 0 + comp_transporte = reparto) solo si no hay REM físico
  *    ni remito ERP con el mismo tipo+letra+número (p-cot buscaba solo sucursal 1; acá
- *    REM R 99 N cubre la factura con comp_remito = N).
+ *    REM R 99 N cubre la factura con comp_remito = N). Tampoco si el número es remito Z.
  */
 class CotRemitoConsultaService
 {
@@ -63,7 +64,9 @@ class CotRemitoConsultaService
             fn ($r) => (int) preg_replace('/\D+/', '', (string) ($r['codigo'] ?? ''))
         );
 
-        $anita = $this->listarDesdeAnita($fecha, $codigosReparto, $repartosPorCodigo);
+        $numerosRemitoZ = $this->numerosRemitoZExcluidos($fecha, $transporteIds, $codigosReparto);
+
+        $anita = $this->listarDesdeAnita($fecha, $codigosReparto, $repartosPorCodigo, $numerosRemitoZ);
         $pendmae = [];
         $comprob = [];
         foreach ($anita as $fila) {
@@ -79,6 +82,7 @@ class CotRemitoConsultaService
         // Físico primero: pendmae > ERP > factura Anita (sucursal 1 no debe tapar REM R 99 N).
         // Luego una sola fila por factura (ERP gana si el remito se regeneró).
         $filas = $this->fusionarRemitosSinDuplicar([$pendmae, $erp, $comprob]);
+        $filas = $this->excluirRemitosZPorNumero($filas, $numerosRemitoZ);
         $filas = $this->fusionarPorFactura($filas);
         $filas = $this->aplicarImportesVentaAnita($filas);
         $filas = $this->completarImportesDesdeVentaErp($filas);
@@ -99,10 +103,15 @@ class CotRemitoConsultaService
     /**
      * @param  list<int>  $codigosReparto
      * @param  Collection<int|string, array<string, mixed>>  $repartosPorCodigo
+     * @param  array<int, true>  $numerosRemitoZ
      * @return list<array<string, mixed>>
      */
-    private function listarDesdeAnita(Carbon $fecha, array $codigosReparto, Collection $repartosPorCodigo): array
-    {
+    private function listarDesdeAnita(
+        Carbon $fecha,
+        array $codigosReparto,
+        Collection $repartosPorCodigo,
+        array $numerosRemitoZ = [],
+    ): array {
         if ($codigosReparto === []) {
             return [];
         }
@@ -126,14 +135,14 @@ class CotRemitoConsultaService
         );
 
         // Facturas con remito en comprob: solo si no hay REM físico con ese número
-        // (cualquier sucursal; p-cot buscaba solo sucursal 1).
+        // (cualquier sucursal; p-cot buscaba solo sucursal 1). Nunca remito Z.
         foreach ($comprobs as $comp) {
             $numeroRemito = (int) ($comp->comp_remito ?? 0);
             if ($numeroRemito <= 0) {
                 continue;
             }
 
-            if (isset($numerosPendmae[$numeroRemito])) {
+            if (isset($numerosPendmae[$numeroRemito]) || isset($numerosRemitoZ[$numeroRemito])) {
                 continue;
             }
 
@@ -217,7 +226,7 @@ class CotRemitoConsultaService
             ',
             'whereArmado' => " WHERE penm_tipo = 'REM' AND penm_fecha = ".$fechaAnita
                 .' AND penm_expreso IN ('.$codigosSql.') '
-                ." AND penm_ref_tipo <> 'Z  ' ",
+                .RemitoZSupport::sqlExcluyeRefTipoAnita(),
         ];
 
         $parseado = ApiAnita::parsearRespuestaLista($api->apiCall($data));
@@ -227,7 +236,101 @@ class CotRemitoConsultaService
             return [];
         }
 
-        return $parseado['filas'];
+        return array_values(array_filter(
+            $parseado['filas'],
+            static fn ($row) => ! RemitoZSupport::esRefTipoAnita($row->penm_ref_tipo ?? null)
+        ));
+    }
+
+    /**
+     * Números de remito Z del día (ERP origen asignakilos + Anita penm_ref_tipo Z).
+     * Se usan para que comprob no reintroduzca el remito excluido de pendmae.
+     *
+     * @param  list<int>  $transporteIds
+     * @param  list<int>  $codigosReparto
+     * @return array<int, true>
+     */
+    private function numerosRemitoZExcluidos(Carbon $fecha, array $transporteIds, array $codigosReparto): array
+    {
+        $excluidos = [];
+
+        if ($transporteIds !== []) {
+            $numerosErp = Remito::query()
+                ->whereDate('fecha', $fecha->toDateString())
+                ->whereIn('transporte_id', $transporteIds)
+                ->where('origen', RemitoZSupport::ORIGEN)
+                ->where('numero', '>', 0)
+                ->pluck('numero');
+            foreach ($numerosErp as $numero) {
+                $n = (int) $numero;
+                if ($n > 0) {
+                    $excluidos[$n] = true;
+                }
+            }
+        }
+
+        if ($codigosReparto !== []) {
+            foreach ($this->cargarPendmaeRemZDelDia((int) $fecha->format('Ymd'), $codigosReparto) as $penm) {
+                $n = (int) ($penm->penm_nro ?? 0);
+                if ($n > 0) {
+                    $excluidos[$n] = true;
+                }
+            }
+        }
+
+        return $excluidos;
+    }
+
+    /**
+     * @param  list<int>  $codigosReparto
+     * @return list<object>
+     */
+    private function cargarPendmaeRemZDelDia(int $fechaAnita, array $codigosReparto): array
+    {
+        $codigosSql = implode(',', array_map('intval', $codigosReparto));
+        $api = new ApiAnita();
+        $data = [
+            'acc' => 'list',
+            'sistema' => 'ventas',
+            'tabla' => 'pendmae',
+            'campos' => 'penm_nro, penm_ref_tipo',
+            'whereArmado' => " WHERE penm_tipo = 'REM' AND penm_fecha = ".$fechaAnita
+                .' AND penm_expreso IN ('.$codigosSql.') '
+                ." AND penm_ref_tipo = '".RemitoZSupport::REF_TIPO_ANITA_PAD."' ",
+        ];
+
+        $parseado = ApiAnita::parsearRespuestaLista($api->apiCall($data));
+        if ($parseado['error_lectura'] !== null) {
+            Log::warning('cot_electronico.anita_pendmae_z', ['mensaje' => $parseado['error_lectura']]);
+
+            return [];
+        }
+
+        return array_values(array_filter(
+            $parseado['filas'],
+            static fn ($row) => RemitoZSupport::esRefTipoAnita($row->penm_ref_tipo ?? null)
+        ));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $filas
+     * @param  array<int, true>  $numerosRemitoZ
+     * @return list<array<string, mixed>>
+     */
+    private function excluirRemitosZPorNumero(array $filas, array $numerosRemitoZ): array
+    {
+        if ($numerosRemitoZ === []) {
+            return $filas;
+        }
+
+        return array_values(array_filter(
+            $filas,
+            static function (array $fila) use ($numerosRemitoZ): bool {
+                $numero = (int) ($fila['numero_remito'] ?? 0);
+
+                return $numero <= 0 || ! isset($numerosRemitoZ[$numero]);
+            }
+        ));
     }
 
     /**
@@ -243,6 +346,10 @@ class CotRemitoConsultaService
             ->whereDate('fecha', $fechaSql)
             ->whereIn('transporte_id', $transporteIds)
             ->where('numero', '>', 0)
+            ->where(function ($q) {
+                $q->whereNull('origen')
+                    ->orWhere('origen', '!=', RemitoZSupport::ORIGEN);
+            })
             ->where(function ($q) {
                 $q->whereNull('estadoremito')
                     ->orWhere('estadoremito', '!=', RemitoEstadosSupport::ESTADOREMITO_ANULADO);
@@ -264,6 +371,9 @@ class CotRemitoConsultaService
 
         $filas = [];
         foreach ($remitos as $remito) {
+            if (RemitoZSupport::esRemito($remito)) {
+                continue;
+            }
             $filas[] = $this->mapearFilaDesdeRemito($remito, $repartosPorId, $fecha);
         }
 
@@ -373,6 +483,10 @@ class CotRemitoConsultaService
      */
     private function mapearFilaDesdeAnitaPendmae(object $row, Collection $repartosPorCodigo, Carbon $fecha): ?array
     {
+        if (RemitoZSupport::esRefTipoAnita($row->penm_ref_tipo ?? null)) {
+            return null;
+        }
+
         $numeroRemito = (int) ($row->penm_nro ?? 0);
         if ($numeroRemito <= 0) {
             return null;

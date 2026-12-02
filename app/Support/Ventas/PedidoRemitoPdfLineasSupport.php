@@ -5,22 +5,27 @@ namespace App\Support\Ventas;
 /**
  * Filas de PDF de pedido / remito de depósito.
  *
- * - Renglón sin cargo (precio 0) del mismo artículo: no se imprime; su pesada
- *   va a la columna Bonificación del renglón con cargo.
- * - Renglón sin cargo de otro artículo (regalo): se imprime el SKU con los kilos
- *   en Bonificación y Cantidad/Pesada en 0.
- * - Pedido: usa pesada + % de descuentoventa.
- * - Remito: no tiene pesada; el kilo grabado es la pesada bruta y el % puede
- *   venir en descuentoventa_id o en remito_articulo.descuento.
+ * Modo remito / default (`mostrar_p_bonif` true):
+ * - Renglón sin cargo del mismo artículo: no se imprime; su pesada/kilo va a P.BONIF.
+ * - Renglón sin cargo de otro artículo: se imprime con kilos en Bonificación.
+ * - Con % de descuento: parte pesada neta y P.BONIF.
+ *
+ * Modo orden de pedido (`mostrar_p_bonif` false, `regalo_renglon_propio` true):
+ * - Todo renglón (también precio 0) se imprime igual: Unid / Kg / Cajas / Precio.
+ * - P.BONIF. siempre en blanco (los regalos van como segundo renglón a precio 0).
  */
 final class PedidoRemitoPdfLineasSupport
 {
     /**
      * @param  iterable<int, object>  $articulos
+     * @param  array{mostrar_p_bonif?: bool, regalo_renglon_propio?: bool}  $opciones
      * @return array{filas: list<array<string, mixed>>, totales: array<string, float>}
      */
-    public static function armar($articulos): array
+    public static function armar($articulos, array $opciones = []): array
     {
+        $mostrarPBonif = (bool) ($opciones['mostrar_p_bonif'] ?? true);
+        $regaloRenglonPropio = (bool) ($opciones['regalo_renglon_propio'] ?? false);
+
         $filas = [];
         $totales = ['pieza' => 0., 'kilo' => 0., 'caja' => 0., 'pesada' => 0., 'bonificacion' => 0.];
 
@@ -33,70 +38,102 @@ final class PedidoRemitoPdfLineasSupport
             $caja = (float) ($item->caja ?? 0);
 
             if ($precio <= 0.00001) {
+                if ($regaloRenglonPropio) {
+                    // Pedido: renglón propio a precio 0 (mismo u otro SKU), P.BONIF. vacío.
+                    $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, $pesadaBruta, 0.0);
+                    $totales['pieza'] += $pieza;
+                    $totales['kilo'] += $kilo;
+                    $totales['caja'] += $caja;
+                    if ($pesadaBruta > 0.00001) {
+                        $totales['pesada'] += $pesadaBruta;
+                    }
+                    continue;
+                }
+
                 $extra = $pesadaBruta > 0 ? $pesadaBruta : $kilo;
                 if ($filas !== []) {
                     $ultimo = count($filas) - 1;
                     if ((int) $filas[$ultimo]['articulo_id'] === $articuloId) {
-                        $filas[$ultimo]['bonificacion'] += $extra;
-                        $totales['bonificacion'] += $extra;
+                        if ($mostrarPBonif && $extra > 0.00001) {
+                            $filas[$ultimo]['bonificacion'] += $extra;
+                            $totales['bonificacion'] += $extra;
+                        }
                         continue;
                     }
                 }
 
-                // Regalo de otro artículo: muestra el SKU con kilos en Bonificación.
-                $filas[] = [
-                    'articulo_id' => $articuloId,
-                    'sku' => $item->articulos->sku ?? '',
-                    'pieza' => $pieza,
-                    'kilo' => $kilo,
-                    'descuento' => $item->descuentoventa_ids->nombre ?? '',
-                    'descripcion' => $item->articulos->descripcion ?? '',
-                    'umd' => optional($item->unidadesdemedidas)->abreviatura
-                        ?? optional(optional($item->articulos)->unidadesdemedidas)->abreviatura
-                        ?? '',
-                    'caja' => $caja,
-                    'precio' => 0.0,
-                    'pesada' => 0.0,
-                    'bonificacion' => $extra,
-                ];
+                // Regalo de otro artículo (remito): kilos en Bonificación.
+                $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, 0.0, $mostrarPBonif ? $extra : 0.0);
                 $totales['pieza'] += $pieza;
                 $totales['kilo'] += $kilo;
                 $totales['caja'] += $caja;
-                $totales['bonificacion'] += $extra;
+                if ($mostrarPBonif) {
+                    $totales['bonificacion'] += $extra;
+                }
                 continue;
             }
 
-            $pctBonificacion = self::porcentajeBonificacion($item);
             $bonificacion = 0.;
             $pesadaNeta = $pesadaBruta;
-            if ($pctBonificacion > 0 && $pesadaBruta > 0) {
-                $bonificacion = round($pesadaBruta * $pctBonificacion / 100, 1);
-                $pesadaNeta = $pesadaBruta - $bonificacion;
+            if ($mostrarPBonif) {
+                $pctBonificacion = self::porcentajeBonificacion($item);
+                if ($pctBonificacion > 0 && $pesadaBruta > 0) {
+                    $bonificacion = round($pesadaBruta * $pctBonificacion / 100, 1);
+                    $pesadaNeta = $pesadaBruta - $bonificacion;
+                }
             }
 
-            $filas[] = [
-                'articulo_id' => $articuloId,
-                'sku' => $item->articulos->sku ?? '',
-                'pieza' => $pieza,
-                'kilo' => $kilo,
-                'descuento' => $item->descuentoventa_ids->nombre ?? '',
-                'descripcion' => $item->articulos->descripcion ?? '',
-                'umd' => optional($item->unidadesdemedidas)->abreviatura
-                    ?? optional(optional($item->articulos)->unidadesdemedidas)->abreviatura
-                    ?? '',
-                'caja' => $caja,
-                'precio' => $precio,
-                'pesada' => $pesadaNeta,
-                'bonificacion' => $bonificacion,
-            ];
+            $filas[] = self::filaBase(
+                $item,
+                $articuloId,
+                $pieza,
+                $kilo,
+                $caja,
+                $precio,
+                $pesadaNeta,
+                $mostrarPBonif ? $bonificacion : 0.0
+            );
             $totales['pieza'] += $pieza;
             $totales['kilo'] += $kilo;
             $totales['caja'] += $caja;
             $totales['pesada'] += $pesadaNeta;
-            $totales['bonificacion'] += $bonificacion;
+            if ($mostrarPBonif) {
+                $totales['bonificacion'] += $bonificacion;
+            }
         }
 
         return ['filas' => $filas, 'totales' => $totales];
+    }
+
+    /**
+     * @param  object  $item
+     * @return array<string, mixed>
+     */
+    private static function filaBase(
+        $item,
+        int $articuloId,
+        float $pieza,
+        float $kilo,
+        float $caja,
+        float $precio,
+        float $pesada,
+        float $bonificacion
+    ): array {
+        return [
+            'articulo_id' => $articuloId,
+            'sku' => $item->articulos->sku ?? '',
+            'pieza' => $pieza,
+            'kilo' => $kilo,
+            'descuento' => $item->descuentoventa_ids->nombre ?? '',
+            'descripcion' => $item->articulos->descripcion ?? '',
+            'umd' => optional($item->unidadesdemedidas)->abreviatura
+                ?? optional(optional($item->articulos)->unidadesdemedidas)->abreviatura
+                ?? '',
+            'caja' => $caja,
+            'precio' => $precio,
+            'pesada' => $pesada,
+            'bonificacion' => $bonificacion,
+        ];
     }
 
     /**

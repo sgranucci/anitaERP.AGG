@@ -19,6 +19,7 @@ use App\Support\Ventas\KiloPedidoListadoFiltros;
 use App\Support\Ventas\PedidoAnitaBonificacionSupport;
 use App\Support\Ventas\PedidoDespachoAnitaCierreSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
+use App\Support\Ventas\PedidoEstadosInterforming;
 use App\Support\Ventas\PedidoFacturacionExclusivaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -50,7 +51,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no pisa cabeceras; marca pesada pendiente si el ERP no la tiene.
+     * @param  bool  $soloNuevos  Si true, no marca “a actualizar” pedidos ya en ERP; solo nuevos y pesada faltante.
      * @return list<array<string, mixed>>
      */
     public function listarPreview(array $filtros, bool $soloNuevos = false): array
@@ -94,7 +95,9 @@ class PedidoImportarDesdeAnitaService
             $existe = $existente !== null;
             $esDespacho = ClienteDespachoSupport::esCodigoAnita($codigoCliente);
             $estadoErp = 'nuevo';
-            if ($esDespacho) {
+            if ($this->esSuspendidoAnita($cab)) {
+                $estadoErp = 'omitido_suspendido';
+            } elseif ($esDespacho) {
                 $estadoErp = 'omitido_despacho';
             } elseif ($existe && $this->motivoOmitirReimport($existente, $idsConFactura) !== null) {
                 $estadoErp = 'omitido_facturado';
@@ -128,7 +131,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no pisa cabeceras; crea faltantes y trae pesada solo si el ERP no la tiene.
+     * @param  bool  $soloNuevos  Si true, no pisa cabecera/líneas de pedidos ya en ERP; crea faltantes y trae pesada solo si el ERP no la tiene (cron 01:00 y refresco diurno).
      * @param  bool  $forzarPisar  Si true, pisa cabecera/líneas aunque el pedido esté facturado/transferido/anulado (no usar desde el index).
      * @return array{
      *   creados: int,
@@ -203,6 +206,14 @@ class PedidoImportarDesdeAnitaService
     private function importarUno(object $cab, int $usuarioId, bool $soloNuevos = false, bool $forzarPisar = false): array
     {
         $codigo = $this->codigoErpDesdeCabecera($cab);
+        if ($this->esSuspendidoAnita($cab)) {
+            return [
+                'estado' => 'omitido',
+                'mensaje' => 'Pedido suspendido en Anita (penm_estado=4): no se importa.',
+                'pedido_id' => null,
+            ];
+        }
+
         $fechaAnita = (int) ($cab->penm_fecha ?? 0);
         if ($fechaAnita > 0 && $fechaAnita < 20230100) {
             return ['estado' => 'error', 'mensaje' => 'Fecha de pedido anterior a 2023.', 'pedido_id' => null];
@@ -741,6 +752,20 @@ class PedidoImportarDesdeAnitaService
     private function claveLinea(int $numeroitem, int $articuloId): string
     {
         return $numeroitem.':'.$articuloId;
+    }
+
+    /**
+     * Anita Suspendido (penm_estado=4 / S): no crear ni actualizar en ERP.
+     * Evita el doble pedido cuando el activo ya está cargado y el de Anita quedó suspendido.
+     */
+    private function esSuspendidoAnita(object $cab): bool
+    {
+        $raw = strtoupper(trim((string) ($cab->penm_estado ?? '')));
+        if ($raw === 'S') {
+            return true;
+        }
+
+        return PedidoEstadosInterforming::normalizarCodigoCabecera($raw) === PedidoEstadosInterforming::CAB_SUSPENDIDO;
     }
 
     /**

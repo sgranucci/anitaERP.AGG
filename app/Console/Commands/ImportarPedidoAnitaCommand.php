@@ -17,7 +17,7 @@ class ImportarPedidoAnitaCommand extends Command
                             {--dry-run : Solo lista qué se importaría, sin grabar}
                             {--ejecutar : Persiste altas y actualizaciones}';
 
-    protected $description = 'Importa pedidos Anita (pendmae/pendmov) al ERP por fecha de entrega y reparto. El cron de las 01:00 crea y puede actualizar; el refresco diurno (--solo-nuevos) solo da de alta pedidos nuevos y completa pesada si el ERP todavía no la tiene, sin tocar cabecera.';
+    protected $description = 'Importa pedidos Anita (pendmae/pendmov) al ERP por fecha de entrega y reparto. El cron de las 01:00 y el refresco diurno usan --solo-nuevos: alta de faltantes y pesada si el ERP aún no la tiene; no pisan cabecera ni líneas de pedidos ya existentes. El pisado completo queda para el import manual (pantalla / index).';
 
     public function handle(PedidoImportarDesdeAnitaService $service): int
     {
@@ -102,6 +102,7 @@ class ImportarPedidoAnitaCommand extends Command
             'omitido_facturado' => 0,
             'omitido_existente' => 0,
             'omitido_despacho' => 0,
+            'omitido_suspendido' => 0,
         ];
         foreach ($filas as $fila) {
             $estado = (string) ($fila['estado_erp'] ?? '');
@@ -111,7 +112,7 @@ class ImportarPedidoAnitaCommand extends Command
         }
 
         $this->table(
-            ['En Anita', 'Nuevos', 'A actualizar', 'A pesar', 'Omitidos (ya en ERP)', 'Omitidos (facturados)', 'DESPACHO'],
+            ['En Anita', 'Nuevos', 'A actualizar', 'A pesar', 'Omitidos (ya en ERP)', 'Omitidos (facturados)', 'Omitidos (suspendidos)', 'DESPACHO'],
             [[
                 count($filas),
                 $conteos['nuevo'],
@@ -119,6 +120,7 @@ class ImportarPedidoAnitaCommand extends Command
                 $conteos['pesada'],
                 $conteos['omitido_existente'],
                 $conteos['omitido_facturado'],
+                $conteos['omitido_suspendido'],
                 $conteos['omitido_despacho'],
             ]]
         );
@@ -151,6 +153,7 @@ class ImportarPedidoAnitaCommand extends Command
             'pesadas' => $conteos['pesada'],
             'omitidos_existentes' => $conteos['omitido_existente'],
             'omitidos_facturados' => $conteos['omitido_facturado'],
+            'omitidos_suspendidos' => $conteos['omitido_suspendido'],
             'despacho' => $conteos['omitido_despacho'],
         ]);
 

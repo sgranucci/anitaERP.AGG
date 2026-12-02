@@ -345,7 +345,15 @@ class ComprobanteImpresionSesionController extends Controller
         $request->session()->put('comprobante_impresion_sesion', $sesion);
         $request->session()->put('comprobante_impresion_sesion_resultado', $resultado);
 
-        return $this->redirectSesion($sesion)->with('mensaje', 'Papel y NAS se envían en segundo plano. La pantalla ya puede usarse.');
+        $mensaje = 'Papel y NAS se envían en segundo plano. La pantalla ya puede usarse.';
+        // Impresión automática al facturar: vuelve al index/origen (pedidos, factura, remito, …).
+        if ($request->boolean('auto')) {
+            return redirect()
+                ->to($this->urlVolver($sesion, $request))
+                ->with('mensaje', $mensaje);
+        }
+
+        return $this->redirectSesion($sesion)->with('mensaje', $mensaje);
     }
 
     public function descargar(Request $request)

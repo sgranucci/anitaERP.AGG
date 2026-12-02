@@ -118,6 +118,9 @@ window.impresionSesionFaltaImpresora = @json(! empty($sesion['faltante_impresora
                     <input type="hidden" name="modo" value="{{ $sesion['modo'] ?? 'OPERATIVO' }}">
                     <input type="hidden" name="solo_copia" id="input-solo-copia" value="0">
                     <input type="hidden" name="enviar_impresora" id="input-enviar-impresora" value="{{ ! empty($enviarImpresora) ? '1' : '0' }}">
+                    @if (! empty($autoEjecutar))
+                        <input type="hidden" name="auto" value="1">
+                    @endif
                     @if (($sesion['origen_tipo'] ?? '') === 'COT' && ! empty($sesion['pack'][0]['remito_envio_id']))
                         <input type="hidden" name="remito_envio_id" value="{{ (int) $sesion['pack'][0]['remito_envio_id'] }}">
                     @endif

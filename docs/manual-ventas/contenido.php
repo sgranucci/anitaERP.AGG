@@ -190,7 +190,7 @@ return [
                 'Historia de anulaciones (libro): muestra movimientos del ítem.',
             ],
             'parrafos2' => [
-                'Al importar un pedido desde Anita, un renglón de bonificación (flag o precio 0) con el mismo artículo y ratio del catálogo (10×1, 15×2, etc.) se fusiona en la línea paga como descuento por cantidad. Si es otro artículo o no matchea el catálogo, queda como regalo a precio 0. En el PDF del pedido y del remito esos kilos van a la columna Bonificación.',
+                'Al importar un pedido desde Anita, un renglón de bonificación (flag o precio 0) con el mismo artículo y ratio del catálogo (10×1, 15×2, etc.) se fusiona en la línea paga como descuento por cantidad (unid/kg acumulados en PEDIDO). Si es otro artículo o no matchea el catálogo, queda como regalo a precio 0; en el PDF del mismo SKU sin fusionar también se acumula en PEDIDO, y si es otro SKU los kilos van a Bonificación.',
             ],
         ],
         [
@@ -242,7 +242,7 @@ return [
                     ['Pto. venta del remito', 'PV para el remito de traslado (predeterminado: PV 1).'],
                     ['Actividad ARCA', 'Actividad fiscal; se completa desde el PV seleccionado.'],
                     ['Cantidad de bultos', 'Entero, no obligatorio. Prioridad: Total cajas editado en el pie del pedido; si no, cajas reales importadas de Anita (penm_caja_reales / caja_reales).'],
-                    ['Bonificación', 'Kilos sin cargo (descuento por cantidad o renglón regalo precio 0). En el PDF del remito van a la columna Bonificación.'],
+                    ['Bonificación', 'Kilos sin cargo. Mismo SKU: se acumulan en PEDIDO; la pesada del regalo va a P.BONIF. Otro SKU: van a la columna Bonificación de esa línea.'],
                     ['Leyendas', 'Texto adicional en la factura.'],
                 ],
             ],
@@ -349,7 +349,7 @@ return [
                     ['Impresión física no sale', 'Configure salida en el listado (impresora/comando del usuario).'],
                     ['Pedido no sale en la sesión al facturar (El Bierzo)', 'El programa tiene «Solo imprimir el pedido con cliente con coeficiente» y el cliente no tiene coeficiente. Use Listar Pedido / Mi impresora para forzar solo el Pedido.'],
                     ['No se puede numerar el remito / grabación Anita apagada', 'Sistemas: BIERZO_FACTURACION_GRABA_ANITA=true, config:clear y queue:restart. Detalle en el manual de facturación El Bierzo.'],
-                    ['Regalo / bonificación Anita en otro SKU', 'Es correcto: queda precio 0. En el PDF los kilos van a Bonificación (Pesada 0 en esa línea).'],
+                    ['Regalo / bonificación Anita en otro SKU', 'Es correcto: queda precio 0. En el PDF los kilos van a Bonificación (Pesada 0 en esa línea). Mismo SKU: unid/kg quedan acumulados en PEDIDO.'],
                 ],
             ],
             'tabla2' => [

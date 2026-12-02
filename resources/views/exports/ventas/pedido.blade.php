@@ -7,7 +7,10 @@
 	$montosDivision = VillafrancaFacturacionSupport::montosPedidoDesdeFactura($pedido);
 	$o = PedidoOrdenImpresaSupport::armar($pedido);
 
-	$lineasPdf = \App\Support\Ventas\PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos);
+	$lineasPdf = \App\Support\Ventas\PedidoRemitoPdfLineasSupport::armar($pedido->pedido_articulos, [
+		'mostrar_p_bonif' => false,
+		'regalo_renglon_propio' => true,
+	]);
 	$filas = $lineasPdf['filas'];
 	$paginasPedido = FacturaPdfPaginacionSupport::paginas($filas, 'pedido');
 	$filasPorPagina = FacturaPdfPaginacionSupport::ITEMS_ANTERIOR_PEDIDO;

@@ -197,7 +197,7 @@
                 alert('No se puede regularizar un cliente con condición IVA Baja de impuestos.');
                 return;
             }
-            if (!confirm('¿Regularizar el cliente (estado R)? Podrá facturarse pese a observaciones ARCA. Debe grabar para persistir.')) {
+            if (!confirm('¿Regularizar el cliente (estado R)? Podrá pedirse y facturarse pese a observaciones ARCA/APOC. Debe grabar para persistir.')) {
                 return;
             }
             aplicarEstadoClienteEnFormulario('R');

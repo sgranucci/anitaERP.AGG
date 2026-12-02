@@ -37,6 +37,7 @@ use App\Models\Ventas\Venta;
 use App\Support\Ventas\ComprobanteImpresionFormulario;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\ArcaApocClienteOperacionValidacionSupport;
+use App\Support\Ventas\FacturaListadoSupport;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\ComprobanteReferenciaConsultaSupport;
 use App\Support\Ventas\FacturaCopiarItemsSupport;
@@ -808,6 +809,7 @@ class FacturacionController extends Controller
 
     /**
      * Red de seguridad server-side: bloquea facturación admin si el cliente está en APOC.
+     * Clientes regularizados (estado R) no se bloquean (mismo criterio que el padrón).
      * No afecta gastronomía ni estacionamiento (no pasan por este controller).
      */
     private function bloqueoClienteApocOperacion(Request $request)
@@ -836,9 +838,16 @@ class FacturacionController extends Controller
     private function redirectPostFacturaMostrador(array $comprobante): string
     {
         $url = trim((string) ($comprobante['impresion_url'] ?? ''));
-        $retorno = (string) (parse_url(url('ventas/factura'), PHP_URL_PATH) ?: '');
         if ($url !== '') {
-            return ComprobanteImpresionSesionUrlSupport::anexarRetorno($url, $retorno);
+            // impresion_url ya puede traer retorno (pedido / factura / origen).
+            if (str_contains($url, 'retorno=')) {
+                return $url;
+            }
+
+            return ComprobanteImpresionSesionUrlSupport::anexarRetorno(
+                $url,
+                FacturaListadoSupport::pathRetornoIndex()
+            );
         }
 
         return url('ventas/factura');

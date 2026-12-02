@@ -87,6 +87,7 @@ class RemitoListadoFiltros
                 'numero_remito' => $numeroRemito,
                 'solo_numero' => true,
                 'solo_huerfanos' => false,
+                'solo_remitos_z' => false,
             ]);
         }
 
@@ -121,6 +122,7 @@ class RemitoListadoFiltros
             'busqueda' => $valor,
             'busqueda_rapida' => $busquedaRapida,
             'solo_huerfanos' => $request->boolean('solo_huerfanos'),
+            'solo_remitos_z' => $request->boolean('solo_remitos_z'),
             'numero_remito' => '',
             'solo_numero' => false,
         ], ListadoRepartoFechaEntregaSupport::resolverDesdeRequest($request));
@@ -133,6 +135,10 @@ class RemitoListadoFiltros
         }
 
         if (! empty($filtros['solo_huerfanos'])) {
+            return true;
+        }
+
+        if (! empty($filtros['solo_remitos_z'])) {
             return true;
         }
 
@@ -176,6 +182,7 @@ class RemitoListadoFiltros
             'valor_hasta' => '',
             'busqueda' => '',
             'solo_huerfanos' => false,
+            'solo_remitos_z' => false,
             'numero_remito' => '',
             'solo_numero' => false,
         ], ListadoRepartoFechaEntregaSupport::vaciosConHoy());
@@ -209,6 +216,9 @@ class RemitoListadoFiltros
         if (! empty($filtros['solo_huerfanos'])) {
             $params['solo_huerfanos'] = 1;
         }
+        if (! empty($filtros['solo_remitos_z'])) {
+            $params['solo_remitos_z'] = 1;
+        }
 
         return array_merge($params, ListadoRepartoFechaEntregaSupport::paraQueryString($filtros));
     }
@@ -225,6 +235,10 @@ class RemitoListadoFiltros
         }
 
         ListadoRepartoFechaEntregaSupport::aplicar($query, $filtros, 'remito.fechaentrega');
+
+        if (! empty($filtros['solo_remitos_z'])) {
+            $query->where('remito.origen', RemitoZSupport::ORIGEN);
+        }
 
         if (! empty($filtros['solo_huerfanos'])) {
             $query->whereNull('remito.venta_id')

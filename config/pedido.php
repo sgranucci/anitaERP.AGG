@@ -5,11 +5,12 @@ $base = [
     'imprimir_timeout_segundos' => (int) env('PEDIDO_IMPRIMIR_TIMEOUT_SEGUNDOS', 60),
     'imprimir_esperar_job_segundos' => (int) env('PEDIDO_IMPRIMIR_ESPERAR_JOB_SEGUNDOS', 60),
     'imprimir_fallback_habilitado' => filter_var(env('PEDIDO_IMPRIMIR_FALLBACK', true), FILTER_VALIDATE_BOOLEAN),
-    // Cron El Bierzo: ventas:importar-pedido-anita --ejecutar (fecha entrega del día, todos los repartos)
+    // Cron El Bierzo: ventas:importar-pedido-anita --ejecutar --solo-nuevos (entrega del día).
+    // No reescribe pedidos ya en ERP (solo alta + pesada faltante). Pisado completo = import manual.
     'importar_anita_diaria' => [
         'habilitado' => filter_var(env('PEDIDO_IMPORTAR_ANITA_DIARIA_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
         'hora' => env('PEDIDO_IMPORTAR_ANITA_DIARIA_HORA', '01:00'),
-        // Tras el alta de la 01:00: cada 30 min solo pedidos nuevos y pesada faltante (--solo-nuevos).
+        // Cada 30 min: mismos criterios que la 01:00 (nuevos + pesada; no pisa cabecera/líneas).
         'refresco_habilitado' => filter_var(env('PEDIDO_IMPORTAR_ANITA_REFRESCO_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
         'refresco_desde' => env('PEDIDO_IMPORTAR_ANITA_REFRESCO_DESDE', '05:00'),
         'refresco_hasta' => env('PEDIDO_IMPORTAR_ANITA_REFRESCO_HASTA', '18:00'),
