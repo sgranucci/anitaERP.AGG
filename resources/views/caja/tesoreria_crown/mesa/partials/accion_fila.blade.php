@@ -1,7 +1,7 @@
 <a href="{{ route('editar_tesoreria_crown_mesa', $mov->id) }}" class="btn-accion-tabla tooltipsC" title="{{ $mov->esBorrador() ? 'Editar' : 'Consultar' }}">
     <i class="fa fa-edit"></i>
 </a>
-@if ($mov->esBorrador() && $jornada->estaAbierta() && can('eliminar-borrador-tesoreria-crown-mesa', false))
+@if ($mov->esBorrador() && \App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($jornada) && can('eliminar-borrador-tesoreria-crown-mesa', false))
     <form method="POST" action="{{ route('eliminar_tesoreria_crown_mesa', $mov->id) }}" class="d-inline" onsubmit="return confirm('¿Eliminar este borrador? No queda una reversa.');">
         @csrf
         @method('DELETE')
@@ -10,7 +10,7 @@
         </button>
     </form>
 @endif
-@if ($mov->puedeRevertir() && $jornada->estaAbierta() && can('editar-tesoreria-crown-mesa', false))
+@if ($mov->puedeRevertir() && \App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($jornada) && can('editar-tesoreria-crown-mesa', false))
     <button type="button" class="btn-accion-tabla tooltipsC js-revertir-mesa"
             title="Revertir"
             data-url="{{ route('revertir_tesoreria_crown_mesa', $mov->id) }}"

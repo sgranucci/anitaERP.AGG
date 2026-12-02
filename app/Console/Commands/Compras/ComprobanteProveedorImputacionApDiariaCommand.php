@@ -52,6 +52,7 @@ class ComprobanteProveedorImputacionApDiariaCommand extends Command
                 ['Facturas', (string) ($totales['total_filas'] ?? 0)],
                 ['OK', (string) ($totales['ok'] ?? 0)],
                 ['En borrador', (string) ($totales['en_borrador'] ?? 0)],
+                ['Pendiente sync', (string) ($totales['pendiente_sync'] ?? 0)],
                 ['Con desvío', (string) ($totales['con_desvio'] ?? 0)],
                 ['I/E ok', (string) ($totales['ie_ok'] ?? 0)],
                 ['I/E desvío', (string) ($totales['ie_desvio'] ?? 0)],
@@ -70,6 +71,16 @@ class ComprobanteProveedorImputacionApDiariaCommand extends Command
                 (string) ($fila['nombreempresa'] ?? ''),
                 (string) ($fila['comprobante_etiqueta'] ?? '#' . ($fila['id'] ?? '')),
                 number_format((float) ($fila['total_ars'] ?? $fila['total_origen'] ?? 0), 2, ',', '.'),
+            ));
+        }
+
+        foreach (array_slice($informe['pendientes_sync'] ?? [], 0, 20) as $fila) {
+            $this->comment(sprintf(
+                'Pendiente sync · %s %s | CC %s | asiento %s',
+                (string) ($fila['nombreempresa'] ?? ''),
+                (string) ($fila['comprobante_etiqueta'] ?? '#' . ($fila['id'] ?? '')),
+                number_format((float) ($fila['cc_ars'] ?? 0), 2, ',', '.'),
+                number_format((float) ($fila['asiento_ars'] ?? 0), 2, ',', '.'),
             ));
         }
 

@@ -74,25 +74,32 @@ class TesoreriaCrownMesaController extends Controller
 
         $jornada = $this->jornadaEnAlcance((int) $request->input('jornada_id'));
         $volver = route('ver_tesoreria_crown_jornada', $jornada->id).'?panel=mesas';
-        if (! $jornada->estaAbierta()) {
-            return redirect()->to($volver)->with('mensaje-error', 'La jornada está cerrada.');
+        if (! TesoreriaCrownMesaSupport::permiteCarga($jornada)) {
+            return redirect()->to($volver)->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
         }
         $mesa = TesoreriaCrownMesaSupport::mesas((int) $jornada->sala_id)
             ->firstWhere('id', (int) $request->input('deposito_id'));
         if ($mesa === null) {
             return redirect()->to($volver.'#piso')->with('mensaje-error', 'Esa mesa no es de esta sala.');
         }
+        $jornadasCarga = TesoreriaCrownMesaSupport::jornadasCargablesParaAlta((int) $jornada->sala_id);
+        if ($jornadasCarga->isEmpty()) {
+            return redirect()->to($volver)->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
+        }
+        $preferida = TesoreriaCrownMesaSupport::jornadaPreferidaParaAlta((int) $jornada->sala_id);
+        $jornadaSeleccion = $jornadasCarga->firstWhere('id', (int) $jornada->id) ?? $preferida ?? $jornadasCarga->first();
         $stock = TesoreriaCrownMesaSupport::stock(
             (int) $mesa->id,
-            (int) $jornada->sala_id,
-            $jornada->fecha->format('Y-m-d')
+            (int) $jornadaSeleccion->sala_id,
+            $jornadaSeleccion->fecha->format('Y-m-d')
         );
 
         return view('caja.tesoreria_crown.mesa.crear', [
-            'jornada' => $jornada,
+            'jornada' => $jornadaSeleccion,
+            'jornadasCarga' => $jornadasCarga,
             'mesa' => $mesa,
             'banca' => $stock['banca'] ?? null,
-            'escritorio' => TesoreriaCrownEscritorioNav::armar($jornada),
+            'escritorio' => TesoreriaCrownEscritorioNav::armar($jornadaSeleccion),
         ]);
     }
 
@@ -102,8 +109,8 @@ class TesoreriaCrownMesaController extends Controller
         can('crear-tesoreria-crown-mesa');
 
         $jornada = $this->jornadaEnAlcance((int) $request->input('jornada_id'));
-        if (! $jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'La jornada está cerrada.');
+        if (! TesoreriaCrownMesaSupport::permiteCarga($jornada)) {
+            return back()->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
         }
         $tipo = (string) $request->input('tipo');
         if (! isset(TesoreriaCrownMesaSupport::TIPOS[$tipo])) {
@@ -165,7 +172,7 @@ class TesoreriaCrownMesaController extends Controller
         $borradorGuardado = $movimiento->esBorrador()
             && TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento);
         $editable = $movimiento->esBorrador()
-            && $movimiento->jornada->estaAbierta()
+            && TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)
             && ! $borradorGuardado;
         $cantidades = $movimiento->lineas->pluck('cantidad', 'valor_id');
         if ($editable && $movimiento->tipo === 'A' && $cantidades->filter(fn ($c) => abs((float) $c) >= 0.0001)->isEmpty()) {
@@ -200,7 +207,7 @@ class TesoreriaCrownMesaController extends Controller
         can('crear-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->esBorrador() || ! $movimiento->jornada->estaAbierta()) {
+        if (! $movimiento->esBorrador() || ! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
             return back()->with('mensaje-error', 'Este movimiento ya no se puede modificar.');
         }
         if (TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento)) {
@@ -223,15 +230,15 @@ class TesoreriaCrownMesaController extends Controller
         can('editar-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'La jornada está cerrada.');
+        if (! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
+            return back()->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
         }
         if (! $movimiento->esBorrador()) {
             return back()->with('mensaje-error', 'Este movimiento ya no está en borrador.');
         }
         if (! TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento)
             && ($request->exists('cantidad') || $request->exists('propina')
-                || $request->exists('voucher') || $request->exists('efectivo'))) {
+                || $request->exists('voucher'))) {
             $datos = $this->datosBorrador($request);
             if ($error = $this->persistirBorrador($movimiento, $datos)) {
                 return back()->withInput()->with('mensaje-error', $error);
@@ -241,10 +248,11 @@ class TesoreriaCrownMesaController extends Controller
         }
         $tieneDropMontos = $movimiento->tipo === 'D'
             && (abs((float) ($movimiento->voucher ?? 0)) >= 0.0001
-                || abs((float) ($movimiento->efectivo ?? 0)) >= 0.0001);
+                || abs((float) TesoreriaCrownMesaSupport::efectivoDrop($movimiento)) >= 0.0001
+                || $movimiento->lineas()->exists());
         if ($movimiento->lineas()->doesntExist() && ! $tieneDropMontos) {
             $mensajeVacio = $movimiento->tipo === 'D'
-                ? 'Cargá un monto de efectivo y/o vouchers antes de confirmar.'
+                ? 'Cargá billetes de 10.000 / 20.000 y/o vouchers antes de confirmar.'
                 : 'Cargá al menos una cantidad antes de confirmar.';
 
             return back()->withInput()->with('mensaje-error', $mensajeVacio);
@@ -309,8 +317,8 @@ class TesoreriaCrownMesaController extends Controller
         can('editar-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'La jornada está cerrada.');
+        if (! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
+            return back()->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
         }
         if ($movimiento->estado !== TesoreriaCrownMesa::CONFIRMADO) {
             return back()->with('mensaje-error', 'Solo se anula un movimiento confirmado.');
@@ -350,8 +358,8 @@ class TesoreriaCrownMesaController extends Controller
         can('editar-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'La jornada está cerrada.');
+        if (! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
+            return back()->with('mensaje-error', TesoreriaCrownMesaSupport::mensajeSinCarga());
         }
         if (! $movimiento->puedeRevertir()) {
             return back()->with('mensaje-error', 'Solo se revierte un movimiento confirmado, y una sola vez.');
@@ -376,18 +384,21 @@ class TesoreriaCrownMesaController extends Controller
         RateLimiter::clear($limite);
 
         $lineas = $movimiento->lineas->filter(fn ($linea) => abs((float) $linea->cantidad) >= 0.0001);
-        if ($lineas->isEmpty()) {
+        $esDrop = $movimiento->tipo === 'D';
+        $voucherOrig = $esDrop ? round((float) ($movimiento->voucher ?? 0), 2) : 0.0;
+        $efectivoOrig = $esDrop ? round((float) TesoreriaCrownMesaSupport::efectivoDrop($movimiento), 2) : 0.0;
+        if ($lineas->isEmpty() && abs($voucherOrig) < 0.0001 && abs($efectivoOrig) < 0.0001) {
             return back()->with('mensaje-error', 'Este movimiento no tiene cantidades para revertir.');
         }
 
         try {
-            $nuevo = DB::transaction(function () use ($movimiento, $usuario, $motivo, $lineas) {
+            $nuevo = DB::transaction(function () use ($movimiento, $usuario, $motivo, $lineas, $esDrop, $voucherOrig, $efectivoOrig) {
                 $original = TesoreriaCrownMesa::query()->whereKey($movimiento->id)->lockForUpdate()->first();
                 if ($original === null || ! $original->puedeRevertir()) {
                     throw new \RuntimeException('Solo se revierte un movimiento confirmado, y una sola vez.');
                 }
 
-                $nuevo = TesoreriaCrownMesa::query()->create([
+                $attrs = [
                     'sala_id' => $original->sala_id,
                     'empresa_id' => $original->empresa_id,
                     'jornada_id' => $original->jornada_id,
@@ -403,7 +414,14 @@ class TesoreriaCrownMesaController extends Controller
                     'motivo' => $motivo,
                     'usuario_id' => $usuario->id,
                     'confirmado_at' => now(),
-                ]);
+                ];
+                if ($esDrop) {
+                    $attrs['voucher'] = round($voucherOrig * -1, 2);
+                    if (Schema::hasColumn('tesoreria_crown_mesa', 'efectivo')) {
+                        $attrs['efectivo'] = round($efectivoOrig * -1, 2);
+                    }
+                }
+                $nuevo = TesoreriaCrownMesa::query()->create($attrs);
                 foreach ($lineas as $linea) {
                     TesoreriaCrownMesaLinea::query()->create([
                         'mesa_id' => $nuevo->id,
@@ -444,8 +462,8 @@ class TesoreriaCrownMesaController extends Controller
         can('crear-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->esBorrador() || ! $movimiento->jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'Solo se revierte un borrador de una jornada abierta.');
+        if (! $movimiento->esBorrador() || ! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
+            return back()->with('mensaje-error', 'Solo se revierte un borrador de una jornada que admite carga.');
         }
         if (! TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento)) {
             return back()->with('mensaje-error', 'Este borrador todavía no tiene composición guardada.');
@@ -461,8 +479,8 @@ class TesoreriaCrownMesaController extends Controller
         can('eliminar-borrador-tesoreria-crown-mesa');
 
         $movimiento = $this->movimientoEnAlcance($id);
-        if (! $movimiento->esBorrador() || ! $movimiento->jornada->estaAbierta()) {
-            return back()->with('mensaje-error', 'Solo se borra un borrador de una jornada abierta.');
+        if (! $movimiento->esBorrador() || ! TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada)) {
+            return back()->with('mensaje-error', 'Solo se borra un borrador de una jornada que admite carga.');
         }
         if (TesoreriaCrownBorradorSupport::mesaTieneComposicion($movimiento)) {
             return back()->with(
@@ -578,8 +596,7 @@ class TesoreriaCrownMesaController extends Controller
      *     cajero_numero: ?string,
      *     cantidad: array<int|string, mixed>,
      *     propina?: mixed,
-     *     voucher?: mixed,
-     *     efectivo?: mixed
+     *     voucher?: mixed
      * }
      */
     private function datosBorrador(Request $request): array
@@ -591,7 +608,6 @@ class TesoreriaCrownMesaController extends Controller
             'cantidad.*' => ['nullable', 'integer', 'min:0'],
             'propina' => ['nullable', 'numeric', 'min:0'],
             'voucher' => ['nullable', 'numeric', 'min:0'],
-            'efectivo' => ['nullable', 'numeric', 'min:0'],
         ]);
     }
 
@@ -601,8 +617,7 @@ class TesoreriaCrownMesaController extends Controller
      *     cajero_numero?: ?string,
      *     cantidad?: array<int|string, mixed>,
      *     propina?: mixed,
-     *     voucher?: mixed,
-     *     efectivo?: mixed
+     *     voucher?: mixed
      * }  $datos
      */
     private function persistirBorrador(TesoreriaCrownMesa $movimiento, array $datos): ?string
@@ -617,26 +632,40 @@ class TesoreriaCrownMesaController extends Controller
             ? round((float) ($datos['propina'] ?? 0), 2)
             : 0.0;
         $voucher = $esDrop ? round((float) ($datos['voucher'] ?? 0), 2) : 0.0;
-        $efectivo = $esDrop ? round((float) ($datos['efectivo'] ?? 0), 2) : 0.0;
-        if ($esDrop && $voucher < 0.0001 && $efectivo < 0.0001) {
-            return 'En un drop cargá un monto de efectivo y/o vouchers.';
+        $lineasDrop = [];
+        $efectivo = 0.0;
+        if ($esDrop) {
+            [$lineasDrop, $efectivo] = TesoreriaCrownMesaSupport::normalizarDropBilletaje(
+                (int) $movimiento->sala_id,
+                (array) ($datos['cantidad'] ?? [])
+            );
+            if ($voucher < 0.0001 && $efectivo < 0.0001) {
+                return 'En un drop cargá billetes de 10.000 / 20.000 y/o vouchers.';
+            }
         }
 
-        DB::transaction(function () use ($movimiento, $datos, $cajero, $valoresSala, $propina, $esDrop, $voucher, $efectivo) {
+        DB::transaction(function () use ($movimiento, $datos, $cajero, $valoresSala, $propina, $esDrop, $voucher, $efectivo, $lineasDrop) {
             $movimiento->comentario = $this->comentario($datos['comentario'] ?? null);
             $movimiento->cajero_crown_id = $cajero?->id;
             $movimiento->propina = $propina;
             $movimiento->voucher = $voucher;
             if (Schema::hasColumn('tesoreria_crown_mesa', 'efectivo')) {
-                $movimiento->efectivo = $efectivo;
+                $movimiento->efectivo = $esDrop ? $efectivo : 0.0;
             }
             if (Schema::hasColumn('tesoreria_crown_mesa', 'propina_billetes')) {
                 $movimiento->propina_billetes = null;
             }
             $movimiento->save();
             EloquentAuditDeleteSupport::each($movimiento->lineas()->getQuery());
-            // Drop nuevo: solo montos; no se cargan fichas ni billetaje.
             if ($esDrop) {
+                foreach ($lineasDrop as $valorId => $cantidad) {
+                    TesoreriaCrownMesaLinea::query()->create([
+                        'mesa_id' => $movimiento->id,
+                        'valor_id' => (int) $valorId,
+                        'cantidad' => (int) $cantidad,
+                    ]);
+                }
+
                 return;
             }
             foreach ((array) ($datos['cantidad'] ?? []) as $valorId => $cantidad) {

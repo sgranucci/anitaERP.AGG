@@ -37,6 +37,10 @@
         <td>En borrador (sin contabilizar)</td>
         <td align="right">{{ (int) ($informe['totales']['en_borrador'] ?? 0) }}</td>
     </tr>
+    <tr style="background:{{ ((int) ($informe['totales']['pendiente_sync'] ?? 0)) > 0 ? '#fcf3cf' : '#fff' }};">
+        <td>Pendiente sync Anita (esperan barrido)</td>
+        <td align="right">{{ (int) ($informe['totales']['pendiente_sync'] ?? 0) }}</td>
+    </tr>
     <tr style="background:{{ ((int) ($informe['totales']['con_desvio'] ?? 0)) > 0 ? '#fadbd8' : '#d5f5e3' }};">
         <td><strong>Con desvío</strong></td>
         <td align="right"><strong>{{ (int) ($informe['totales']['con_desvio'] ?? 0) }}</strong></td>
@@ -99,6 +103,40 @@
     @if ((int) ($informe['borradores_omitidos'] ?? 0) > 0)
         <p style="margin:8px 0; color:#555; font-size:12px;">
             Y {{ (int) $informe['borradores_omitidos'] }} factura(s) más en borrador (no caben en el mail).
+        </p>
+    @endif
+@endif
+
+@if (! empty($informe['pendientes_sync_mail']))
+    <h3 style="margin:18px 0 6px 0;">Facturas pendiente sync Anita</h3>
+    <p style="margin:0 0 8px 0; color:#555; font-size:12px;">
+        Contabilizadas en el ERP; el ctamov lo graba el barrido al bridge. No son un error de cuadre.
+    </p>
+    <table cellpadding="5" cellspacing="0" border="1" style="border-collapse:collapse; font-size:12px; width:100%;">
+        <tr style="background:#f9e79f; color:#17202A;">
+            <th align="left">Empresa</th>
+            <th align="left">Comprobante</th>
+            <th align="left">Proveedor</th>
+            <th align="left">Fecha</th>
+            <th align="right">CC $</th>
+            <th align="right">Asiento $</th>
+            <th align="left">Estado sync</th>
+        </tr>
+        @foreach ($informe['pendientes_sync_mail'] as $fila)
+            <tr>
+                <td>{{ $fila['nombreempresa'] ?? '' }}</td>
+                <td>{{ $fila['comprobante_etiqueta'] ?? '' }}</td>
+                <td>{{ $fila['nombre_proveedor'] ?? '' }}</td>
+                <td>{{ $fila['fecha'] ?? '' }}</td>
+                <td align="right">{{ number_format((float) ($fila['cc_ars'] ?? 0), 2, ',', '.') }}</td>
+                <td align="right">{{ number_format((float) ($fila['asiento_ars'] ?? 0), 2, ',', '.') }}</td>
+                <td>{{ $fila['anita_sync_estado'] ?? 'PENDIENTE' }}</td>
+            </tr>
+        @endforeach
+    </table>
+    @if ((int) ($informe['pendientes_sync_omitidos'] ?? 0) > 0)
+        <p style="margin:8px 0; color:#555; font-size:12px;">
+            Y {{ (int) $informe['pendientes_sync_omitidos'] }} factura(s) más pendiente sync (no caben en el mail).
         </p>
     @endif
 @endif

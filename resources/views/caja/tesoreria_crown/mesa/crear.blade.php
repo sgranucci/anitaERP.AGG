@@ -40,10 +40,42 @@
             </div>
             <form method="POST" action="{{ route('crear_tesoreria_crown_mesa') }}" class="form-horizontal" data-enter-campos="1" autocomplete="off">
                 @csrf
-                <input type="hidden" name="jornada_id" value="{{ $jornada->id }}">
                 <input type="hidden" name="deposito_id" value="{{ $mesa->id }}">
                 <div class="card-body">
                     @include('includes.form-error')
+                    @php
+                        $jornadasCarga = $jornadasCarga ?? collect([$jornada]);
+                        $jornadaIdOld = (int) old('jornada_id', $jornada->id);
+                    @endphp
+                    @if ($jornadasCarga->count() > 1)
+                        <div class="form-group mb-3">
+                            <label class="d-block mb-1">Fecha del movimiento</label>
+                            <small class="form-text text-muted mb-2">
+                                Podés cargar en la jornada abierta o, como máximo, una jornada atrás.
+                            </small>
+                            @foreach ($jornadasCarga as $jCarga)
+                                <div class="custom-control custom-radio">
+                                    <input type="radio"
+                                           id="jornada_carga_{{ $jCarga->id }}"
+                                           name="jornada_id"
+                                           class="custom-control-input"
+                                           value="{{ $jCarga->id }}"
+                                           @if ((int) $jCarga->id === $jornadaIdOld) checked @endif
+                                           required>
+                                    <label class="custom-control-label" for="jornada_carga_{{ $jCarga->id }}">
+                                        {{ $jCarga->fecha->format('d/m/Y') }}
+                                        @if ($jCarga->estaAbierta())
+                                            (abierta)
+                                        @else
+                                            (cerrada · carga con jornada siguiente abierta)
+                                        @endif
+                                    </label>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <input type="hidden" name="jornada_id" value="{{ $jornada->id }}">
+                    @endif
                     @if ($banca)
                         <p class="mb-3">
                             Banca tipo {{ $banca->codigo }} {{ $banca->nombre }}, vigente desde {{ $banca->vigencia_desde->format('d/m/Y') }}.

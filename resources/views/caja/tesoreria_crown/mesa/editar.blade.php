@@ -39,10 +39,10 @@
         }, 0);
         return;
     }
-    var efectivoDrop = document.getElementById('efectivo_drop');
-    if (efectivoDrop && !efectivoDrop.disabled) {
+    var voucherDrop = document.getElementById('voucher_drop');
+    if (voucherDrop && !voucherDrop.disabled) {
         window.setTimeout(function () {
-            efectivoDrop.focus();
+            voucherDrop.focus();
         }, 0);
         return;
     }
@@ -126,15 +126,11 @@
                             @endif
                             @if ($movimiento->tipo === 'D')
                                 <div class="form-group col-md-3 mb-2">
-                                    <label for="efectivo_drop">Efectivo ($)</label>
-                                    <input type="number" name="efectivo" id="efectivo_drop" class="form-control text-right" min="0" step="0.01" inputmode="decimal" value="{{ old('efectivo', $movimiento->efectivo ?: \App\Support\Caja\TesoreriaCrownMesaSupport::efectivoDrop($movimiento)) }}">
-                                </div>
-                                <div class="form-group col-md-3 mb-2">
                                     <label for="voucher_drop">Vouchers ($)</label>
                                     <input type="number" name="voucher" id="voucher_drop" class="form-control text-right" min="0" step="0.01" inputmode="decimal" value="{{ old('voucher', $movimiento->voucher) }}">
                                 </div>
                                 <div class="form-group col-md-12 mb-2">
-                                    <small class="form-text text-muted">Drop: solo efectivo y/o vouchers. Nunca fichas.</small>
+                                    <small class="form-text text-muted">Drop: billetes de 10.000 y 20.000 y/o vouchers. Nunca fichas.</small>
                                 </div>
                             @endif
                         </div>
@@ -153,9 +149,6 @@
                             @endif
                         </p>
                     @endif
-                    @if ($movimiento->tipo === 'D')
-                        {{-- Drop sin grilla de fichas/billetes --}}
-                    @else
                     <div class="row">
                         @foreach ($grupos as $grupo)
                             <div class="col-lg-4 col-md-6 mb-3">
@@ -189,7 +182,6 @@
                             </div>
                         @endforeach
                     </div>
-                    @endif
                     @if ($editable && can('crear-tesoreria-crown-mesa', false))
                         <button type="submit" class="btn btn-primary" id="btn-guardar-mesa">Guardar borrador</button>
                     @endif
@@ -197,7 +189,7 @@
                         <div class="border rounded p-3 mt-3">
                             <p class="mb-2">
                                 @if ($movimiento->tipo === 'D')
-                                    Confirmar guarda los montos de efectivo y vouchers y fija la banca de esta fecha.
+                                    Confirmar guarda el billetaje (10.000 / 20.000) y vouchers y fija la banca de esta fecha.
                                 @else
                                     Confirmar guarda estas cantidades y fija la banca de esta fecha.
                                 @endif
@@ -216,7 +208,7 @@
                         </div>
                     @endif
                 </form>
-                @if (! empty($borradorGuardado) && $movimiento->jornada->estaAbierta())
+                @if (! empty($borradorGuardado) && \App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada))
                     <div class="border rounded p-3 mt-3">
                         <p class="text-muted small mb-2">Composición guardada: no se puede editar ni eliminar. Confirmá o revertí el borrador para vaciarlo.</p>
                         @if (can('editar-tesoreria-crown-mesa', false))
@@ -263,7 +255,7 @@
                             <p class="mb-0">Motivo: {{ $movimiento->motivo }}</p>
                         @endif
                     </div>
-                @elseif ($movimiento->puedeRevertir() && $movimiento->jornada->estaAbierta() && can('editar-tesoreria-crown-mesa', false))
+                @elseif ($movimiento->puedeRevertir() && \App\Support\Caja\TesoreriaCrownMesaSupport::permiteCarga($movimiento->jornada) && can('editar-tesoreria-crown-mesa', false))
                     <form method="POST" action="{{ route('revertir_tesoreria_crown_mesa', $movimiento->id) }}" class="border rounded p-3 mt-3" autocomplete="off" data-enter-campos="1">
                         @csrf
                         <p class="mb-2">Se graba otro movimiento, con el número siguiente y las cantidades al revés. El original queda.</p>

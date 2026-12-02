@@ -33,12 +33,11 @@ use Throwable;
  * y recepciones: eso va al auditor aparte de factura anticipada vs recepción.
  * Sin cuenta de anticipos, la OPA sigue en proveedores.
  *
- * Ingresos/egresos puros (`asiento.caja_movimiento_id` sin `asiento.pagoproveedor_id`):
- * no entran en el mayor del delta. Si tocan una cuenta controlada se listan aparte
- * para avisar a administración (no mueven el conjunto).
- * Un I/E que genera un pago a proveedor (OPA/OPP, con `pagoproveedor_id`) sí entra
- * al mayor: crea deuda en cuenta corriente, así que el mayor tiene que tener su
- * contrapartida. Si no, el conjunto se mueve sin que haya descalce real.
+ * Ingresos/egresos puros: asiento de caja sin pago a proveedor en el asiento ni en
+ * el `caja_movimiento`. No entran en el mayor del delta. Si tocan una cuenta
+ * controlada se listan aparte para avisar a administración (no mueven el conjunto).
+ * Si el movimiento de caja ya tiene `pagoproveedor_id` (OPA/OPP), aunque el asiento
+ * no lo copie, no es I/E puro: entra al mayor (deuda en CC) y no dispara el aviso.
  */
 final class ProveedorDeudaMayorDeltaSupport
 {
@@ -743,8 +742,9 @@ final class ProveedorDeudaMayorDeltaSupport
      * No corta por fecha: un asiento con fecha futura no hace saltar el delta el
      * día en que esa fecha llega. En cuentas de anticipos se excluyen facturas
      * anticipadas y recepciones (van al auditor de FA vs recepción).
-     * Los I/E puros (`caja_movimiento_id` sin `pagoproveedor_id`) no entran: se
-     * informan aparte si tocan una cuenta controlada. Los pagos de I/E sí entran.
+     * Los I/E puros (caja sin pago en asiento ni en el movimiento) no entran: se
+     * informan aparte si tocan una cuenta controlada. Si el CM ya tiene
+     * `pagoproveedor_id`, el asiento entra al mayor aunque no copie esa FK.
      *
      * @param  array<int, true>  $cuentaIds
      * @return array<string, float>
@@ -858,14 +858,20 @@ final class ProveedorDeudaMayorDeltaSupport
             $query->whereNull('a.comprobante_proveedor_id')
                 ->whereNull('a.recepcionproveedor_id');
         }
-        // I/E puro = caja sin pago a proveedor. Un I/E con pagoproveedor_id genera CC y entra al mayor.
+        // I/E puro = caja sin pago en asiento ni en caja_movimiento.
+        // Si el CM ya tiene pagoproveedor_id, el asiento entra al mayor (deuda CC).
+        if ($soloCajaMovimiento !== null) {
+            $query->leftJoin('caja_movimiento as cm_ie', 'cm_ie.id', '=', 'a.caja_movimiento_id');
+        }
         if ($soloCajaMovimiento === true) {
             $query->whereNotNull('a.caja_movimiento_id')
-                ->whereNull('a.pagoproveedor_id');
+                ->whereNull('a.pagoproveedor_id')
+                ->whereNull('cm_ie.pagoproveedor_id');
         } elseif ($soloCajaMovimiento === false) {
             $query->where(function ($q) {
                 $q->whereNull('a.caja_movimiento_id')
-                    ->orWhereNotNull('a.pagoproveedor_id');
+                    ->orWhereNotNull('a.pagoproveedor_id')
+                    ->orWhereNotNull('cm_ie.pagoproveedor_id');
             });
         }
         if ($creadoDesde !== null && $creadoDesde !== '') {
@@ -929,6 +935,8 @@ final class ProveedorDeudaMayorDeltaSupport
             ->whereIn('m.cuentacontable_id', $cuentaIds)
             ->whereNotNull('a.caja_movimiento_id')
             ->whereNull('a.pagoproveedor_id')
+            // CM con pago = ligado a OPA/OPP, no es I/E puro a avisar.
+            ->whereNull('cm.pagoproveedor_id')
             ->where(function ($q) {
                 $q->whereNull('a.estado_aprobacion')
                     ->orWhere('a.estado_aprobacion', '!=', Asiento::ESTADO_APROBACION_RECHAZADO);
