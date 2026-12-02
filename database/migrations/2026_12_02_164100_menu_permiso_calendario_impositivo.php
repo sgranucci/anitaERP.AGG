@@ -210,8 +210,9 @@ return new class extends Migration
             return;
         }
 
-        $antonella = $ids['agodino'] ?? null;
-        $marisol = $ids['mgonzalez'] ?? null;
+        // En entornos sin esos logins (ej. Ferli) el id queda 0: FK exige null, no 0.
+        $antonella = (($ids['agodino'] ?? 0) > 0) ? (int) $ids['agodino'] : null;
+        $marisol = (($ids['mgonzalez'] ?? 0) > 0) ? (int) $ids['mgonzalez'] : null;
 
         $params = [
             // Excepciones (no cuentan en SP día del vto) — con responsable o sin
@@ -248,10 +249,11 @@ return new class extends Migration
         ];
 
         foreach ($params as [$patron, $exc, $uid, $orden]) {
+            $usuarioId = ($uid !== null && (int) $uid > 0) ? (int) $uid : null;
             DB::table('calendario_impositivo_sp_parametro')->insert([
                 'concepto_patron' => $patron,
                 'es_excepcion' => $exc ? 1 : 0,
-                'usuario_id' => $uid,
+                'usuario_id' => $usuarioId,
                 'orden' => $orden,
                 'activo' => 1,
                 'created_at' => $now,
