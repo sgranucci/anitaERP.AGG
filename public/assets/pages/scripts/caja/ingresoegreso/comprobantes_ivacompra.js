@@ -838,6 +838,7 @@
         $('#ie-cp-conceptos-tipo-aviso').addClass('d-none').empty();
         $('#ie-cp-fecha-iva').data('seguir-comprobante', '1');
         $('#ie-cp-pdf-temp-id').val('');
+        aplicarMonedaOperacionAlModal();
         actualizarSumaConceptos();
     }
 
@@ -1146,7 +1147,8 @@
             $('#ie-cp-fecha-iva').val(c.fechaiva || '');
             aplicarTopeFechaIvaIe(c.id ? (c.fechaiva || '') : '');
             $('#ie-cp-total').val(c.total || 0);
-            $('#ie-cp-moneda-id').val(c.moneda_id || 1);
+            // La moneda del I/E es la de la caja; no reabrir con un default en pesos.
+            aplicarMonedaOperacionAlModal();
             $('#ie-cp-detalle').val(pideDetalleComprobante() ? detalleLibreLeyenda(c.leyenda) : '');
             $('#ie-cp-cae').val(c.numerocae || '');
             $('#ie-cp-tipo-autorizacion').val(c.tipo_autorizacion || (c.numerocae ? 'CAE' : ''));
@@ -1902,23 +1904,53 @@
         return cot > 1.0001 ? cot : 1;
     }
 
+    /**
+     * Moneda de la operación = la de la cuenta de caja con importe.
+     * Si hay dólares con monto, manda esa; si no, la primera con monto.
+     */
+    function monedaOperacionDesdeCaja() {
+        var primera = null;
+        var me = null;
+        $('#tbody-cuenta-table .item-cuenta').each(function () {
+            var monto = Math.abs(parseMontoCajaIe($(this).find('.monto').val()));
+            if (monto < 0.000001) {
+                return;
+            }
+            var monedaId = parseInt($(this).find('.moneda').val() || '1', 10) || 1;
+            var cot = monedaId > 1 ? cotizacionDeCajaParaMoneda(monedaId) : 1;
+            if (monedaId > 1 && cot <= 1.0001) {
+                return;
+            }
+            var op = { moneda_id: monedaId, cotizacion: cot };
+            if (!primera) {
+                primera = op;
+            }
+            if (monedaId > 1 && !me) {
+                me = op;
+            }
+        });
+        return me || primera || { moneda_id: 1, cotizacion: 1 };
+    }
+
+    function aplicarMonedaOperacionAlModal() {
+        var op = monedaOperacionDesdeCaja();
+        $('#ie-cp-moneda-id').val(String(op.moneda_id));
+        return op;
+    }
+
     function cotizacionComprobanteDesdeCaja() {
-        return cotizacionDeCajaParaMoneda($('#ie-cp-moneda-id').val());
+        var op = monedaOperacionDesdeCaja();
+        return op.cotizacion;
     }
 
     function refrescarCotizacionesIvaDesdeCaja() {
+        var op = monedaOperacionDesdeCaja();
         comprobantesIva.forEach(function (c) {
             if (!c) {
                 return;
             }
-            var monedaId = parseInt(c.moneda_id || '1', 10) || 1;
-            if (monedaId <= 1) {
-                return;
-            }
-            var cot = cotizacionDeCajaParaMoneda(monedaId);
-            if (cot > 1.0001) {
-                c.cotizacion = cot;
-            }
+            c.moneda_id = op.moneda_id;
+            c.cotizacion = op.cotizacion;
         });
     }
 
@@ -1992,7 +2024,10 @@
             fechacomprobante: $('#ie-cp-fecha-comprobante').val(),
             fechaiva: $('#ie-cp-fecha-iva').val(),
             total: parseFloat($('#ie-cp-total').val() || '0'),
-            moneda_id: parseInt($('#ie-cp-moneda-id').val() || '1', 10),
+            moneda_id: (function () {
+                var op = aplicarMonedaOperacionAlModal();
+                return op.moneda_id;
+            })(),
             cotizacion: cotizacionComprobanteDesdeCaja(),
             leyenda: pideDetalleComprobante() ? $.trim($('#ie-cp-detalle').val() || '') : '',
             numerocae: $('#ie-cp-cae').val() || null,

@@ -2144,7 +2144,8 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 		case '2': // Exento
 			$condicioniva = 3;
 			break;
-		case '4': // Monotributo
+		case '4': // Monotributo A Clientes
+		case '8': // Monotributo C Proveedores → Anita prom_cond_iva = 4
 			$condicioniva = 4;
 			break;
 		}

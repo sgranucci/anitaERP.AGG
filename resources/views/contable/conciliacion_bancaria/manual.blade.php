@@ -108,12 +108,12 @@
                     </a>
                     <button type="button" class="btn btn-outline-success btn-sm" id="btn-exportar-sin-conciliar"
                             data-toggle="modal" data-target="#modal-sin-conciliar-hasta"
-                            title="Excel con los movimientos que siguen sin conciliar de esta cuenta y período, hasta la fecha que elijas, recalculado con lo conciliado hasta ahora">
+                            title="Excel de movimientos pendientes a la fecha hasta: f. movimiento ≤ esa fecha y sin marca de conciliación ese día o antes">
                         <i class="fa fa-file-excel"></i> Excel sin conciliar
                     </button>
                     <button type="button" class="btn btn-outline-success btn-sm" id="btn-exportar-sin-conciliar-interbanking"
                             data-toggle="modal" data-target="#modal-sin-conciliar-interbanking-hasta"
-                            title="Excel de los movimientos del extracto de Interbanking que no se emparejaron con el mayor, hasta la fecha que elijas">
+                            title="Excel de movimientos del extracto Interbanking pendientes a la fecha hasta">
                         <i class="fa fa-file-excel"></i> Excel sin conciliar Interbanking
                     </button>
                     <button type="button" class="btn btn-outline-success btn-sm" id="btn-reporte-conciliado"
@@ -253,8 +253,9 @@
                 </div>
                 <div class="modal-body">
                     <p class="small text-muted mb-2">
-                        Movimientos de {{ $cuentacaja ? $cuentacaja->codigo.' '.$cuentacaja->nombre : 'la cuenta' }} que siguen sin conciliar.
-                        La fecha hasta deja afuera lo que se cargó después.
+                        Movimientos de {{ $cuentacaja ? $cuentacaja->codigo.' '.$cuentacaja->nombre : 'la cuenta' }}
+                        pendientes a esa fecha (f. movimiento ≤ hasta y sin marca de conciliación ese día o antes).
+                        Si después se conciliaron, igual figuran y F.Conc muestra esa fecha posterior.
                     </p>
                     <div class="form-group mb-0">
                         <label class="mb-0 small" for="sin-conciliar-hasta">Fecha hasta</label>
@@ -294,7 +295,7 @@
                 <div class="modal-body">
                     <p class="small text-muted mb-2">
                         Movimientos del extracto de Interbanking de {{ $cuentacaja ? $cuentacaja->codigo.' '.$cuentacaja->nombre : 'la cuenta' }} que no se emparejaron con el mayor.
-                        La fecha hasta deja afuera lo que se cargó después.
+                        Pendientes a esa fecha (sin marca ese día o antes).
                     </p>
                     <div class="form-group mb-0">
                         <label class="mb-0 small" for="sin-conciliar-interbanking-hasta">Fecha hasta</label>

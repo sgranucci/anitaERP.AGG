@@ -3,11 +3,13 @@
 namespace App\Support\Caja;
 
 use App\Models\Caja\Caja_Movimiento;
+use App\Models\Caja\Tipotransaccion_Caja;
 use App\Models\Compras\Pagoproveedor;
 use App\Models\Compras\Pagoproveedor_Estado;
 use App\Models\Compras\Proveedor_Cuentacorriente;
 use App\Models\Compras\Proveedor_Cuentacorriente_Aplicacion;
 use App\Models\Contable\Asiento;
+use App\Models\Solicitudpago\Solicitudpago;
 use App\Services\Compras\ProveedorCuentacorrienteAplicacionAnitaSyncService;
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaNumeracionSupport;
 use App\Support\Compras\PagoproveedorAplicacionCuentacorrienteSupport;
@@ -26,10 +28,80 @@ use Throwable;
  * Cubre la solicitud ANTICIPADA y también la OPA cargada directo en esa pantalla
  * (tipo de transacción OPA, con proveedor). Una OPA nacida en Pago a proveedores
  * no se toca: ese módulo ya graba su propio crédito.
+ *
+ * El resto de I/E (gastos bancarios, fondo fijo, OPP, etc.) no graba CC de proveedor:
+ * el período de Cuentas a pagar no debe bloquearlos.
  */
 final class IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport
 {
     public const OBSERVACION_OPA_INGRESO_EGRESO = 'OPA desde ingreso/egreso';
+
+    /**
+     * True si este I/E crea, actualiza o retira crédito en cuenta corriente de proveedor.
+     * Solo la OPA (directa o por solicitud anticipada) lo hace; editar o dejar de ser OPA
+     * también toca la CC.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function grabaOModificaCuentacorrienteProveedor(
+        array $data,
+        ?Caja_Movimiento $existente = null
+    ): bool {
+        if (self::requestGeneraOpa($data)) {
+            return true;
+        }
+
+        return $existente !== null && self::movimientoGrabaCuentacorrienteProveedor($existente);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function requestGeneraOpa(array $data): bool
+    {
+        $spId = IngresoEgresoSolicitudpagoSupport::solicitudpagoIdDesdeData($data);
+        if ($spId > 0) {
+            $sp = Solicitudpago::query()->find($spId);
+
+            return IngresoEgresoSolicitudpagoSupport::esPagoOpa($sp);
+        }
+
+        if ((int) ($data['caja_movimiento_origen_id'] ?? 0) > 0) {
+            return false;
+        }
+
+        return self::abreviaturaDesdeData($data) === 'OPA';
+    }
+
+    public static function movimientoGrabaCuentacorrienteProveedor(Caja_Movimiento $movimiento): bool
+    {
+        $movimiento->loadMissing(['solicitudpagos', 'tipotransaccioncajas']);
+        if (IngresoEgresoSolicitudpagoSupport::esPagoOpa($movimiento->solicitudpagos)) {
+            return true;
+        }
+
+        return self::esOpaDirectaEnIngresosEgresos($movimiento);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function abreviaturaDesdeData(array $data): string
+    {
+        $abrev = strtoupper(trim((string) ($data['tipo_abreviatura'] ?? '')));
+        if ($abrev !== '') {
+            return $abrev;
+        }
+
+        $tipoId = (int) ($data['tipotransaccion_caja_id'] ?? 0);
+        if ($tipoId <= 0) {
+            return '';
+        }
+
+        return strtoupper(trim((string) Tipotransaccion_Caja::query()
+            ->whereKey($tipoId)
+            ->value('abreviatura')));
+    }
 
     /**
      * OPA tipeada en ingresos y egresos, sin solicitud y sin ser un movimiento de anulación.

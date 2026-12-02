@@ -23,6 +23,7 @@ use App\Repositories\Compras\Precarga_Comprobante_ProveedorRepositoryInterface;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorEscrituraLock;
 use App\Support\Compras\ComprobanteProveedorFacturaAnticipadaSupport;
+use App\Support\Compras\ComprobanteProveedorLegajoRetornoCxpSupport;
 use App\Support\Compras\ComprobanteProveedorPagoSupport;
 use App\Support\Compras\PrecargaComprobanteEstados;
 use App\Support\Contable\AsientoEloquentDeleteSupport;
@@ -78,6 +79,7 @@ class ComprobanteProveedorEliminarService
         $this->assertPuedeBorrar($comprobante);
 
         $precargaId = (int) ($comprobante->precarga_comprobante_proveedor_id ?? 0);
+        $ordencompraId = (int) ($comprobante->ordencompra_id ?? 0);
         $asientoId = (int) ($comprobante->asiento_id ?? 0);
         $numeroAsiento = $comprobante->asientos
             ? (string) ($comprobante->asientos->numeroasiento ?? '')
@@ -199,6 +201,15 @@ class ComprobanteProveedorEliminarService
                 ->where('estado', PrecargaComprobanteEstados::GENERADA)
                 ->update(['estado' => PrecargaComprobanteEstados::PENDIENTE]);
         }
+
+        // Si el envío automático a Pagos ya había corrido y esta era la última FC,
+        // al borrar hay que devolver el legajo a CxP (no deja el sector huérfano).
+        ComprobanteProveedorLegajoRetornoCxpSupport::devolverSiCorresponde(
+            $ordencompraId,
+            $comprobanteId,
+            'Devolución automática a Cuentas a pagar tras eliminar el comprobante #'.$comprobanteId
+                .' (el legajo ya no tiene esa factura contabilizada).',
+        );
 
         $mensaje = 'Comprobante #'.$comprobanteId.' borrado físicamente en anitaERP'
             .($anitaNro > 0 || $asientoId > 0 ? ' y Anita' : '')

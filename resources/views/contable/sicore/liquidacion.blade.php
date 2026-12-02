@@ -189,7 +189,7 @@
                 (cancela saldo a pagar de {{ $c['destino'] }} y consume saldo a favor de {{ $c['origen'] }}).
             </p>
         @endforeach
-        <p class="nota">El total de compensaciones suma 0. El monto de la solicitud de pago es el saldo a pagar ARCA total.</p>
+        <p class="nota">Entre códigos distintos el neto de compensaciones suma 0. Mismo código baja el a pagar (período anterior). El monto de la solicitud es el saldo a pagar ARCA total.</p>
     @endif
 @else
     <table class="liq">

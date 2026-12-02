@@ -21,6 +21,7 @@ use App\Support\Compras\ComprobanteProveedorEscrituraLock;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorIngresoEgresoEdicionSupport;
+use App\Support\Compras\ComprobanteProveedorLegajoRetornoCxpSupport;
 use App\Support\Compras\ComprobanteProveedorNetoCuentaIvaSupport;
 use App\Support\Compras\ComprobanteProveedorPagoSupport;
 use App\Support\Compras\ComprobanteProveedorPrecargaTotalSupport;
@@ -814,6 +815,13 @@ class ComprobanteProveedorContabilizarService
             'usuario_id' => Auth::id(),
             'observacion' => 'Descontabilizado para reedición (sin pagos aplicados).',
         ]);
+
+        ComprobanteProveedorLegajoRetornoCxpSupport::devolverSiCorresponde(
+            (int) ($comprobante->ordencompra_id ?? 0),
+            (int) $comprobante->id,
+            'Devolución automática a Cuentas a pagar tras descontabilizar el comprobante #'.$comprobante->id
+                .' (el legajo ya no tiene esa factura lista para pagar).',
+        );
 
         return $comprobante->fresh();
     }

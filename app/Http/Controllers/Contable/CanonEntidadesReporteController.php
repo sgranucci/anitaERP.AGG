@@ -6,10 +6,12 @@ namespace App\Http\Controllers\Contable;
 
 use App\Exports\Contable\CanonEntidadesListadoExport;
 use App\Http\Controllers\Controller;
+use App\Models\Contable\Canon_Entidades_Config;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Contable\CanonEntidades\CanonEntidadesReporteService;
 use App\Services\Contable\CanonEntidades\CanonEntidadesSolicitudpagoService;
 use App\Support\Contable\CanonEntidades\CanonEntidadesListadoFiltros;
+use App\Support\Contable\CanonEntidades\CanonEntidadesNotaSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -245,6 +247,70 @@ class CanonEntidadesReporteController extends Controller
             mkdir($path, 0755, true);
         }
         $nombrePdf = 'formulario_canon_entidades_'.$slug.'_'.$periodo;
+        $pdf = \App::make('dompdf.wrapper');
+        $pdf->setPaper('A4', 'portrait');
+        $pdf->loadHTML($view)->save($path.'/'.$nombrePdf.'.pdf');
+
+        return response()->download($path.'/'.$nombrePdf.'.pdf');
+    }
+
+    /**
+     * Nota de liquidación para presentar ante Lotería (layout diario máquinas/bingo).
+     */
+    public function exportarNota(Request $request)
+    {
+        can('exportar-canon-entidades');
+
+        ini_set('memory_limit', '-1');
+        ini_set('max_execution_time', '0');
+
+        $filtros = CanonEntidadesListadoFiltros::resolverDesdeRequest($request);
+        if (! CanonEntidadesListadoFiltros::tieneCriteriosAplicados($filtros)) {
+            return redirect()->route('canon_entidades');
+        }
+
+        $resultado = $this->reporteService->generar($filtros);
+        if ((int) ($resultado['totales']['dias_rango'] ?? 0) <= 0) {
+            return redirect()
+                ->route('canon_entidades', array_merge(
+                    CanonEntidadesListadoFiltros::paraQueryString($filtros),
+                    ['consultar' => 1]
+                ))
+                ->with('mensaje_error', 'No hay días en el período para armar la nota.');
+        }
+
+        $identidad = $resultado['identidad'] ?? [];
+        $codigo = (string) ($identidad['codigo'] ?? '');
+        $empresaId = (int) ($filtros['empresa_id'] ?? 0);
+        $config = $empresaId > 0
+            ? Canon_Entidades_Config::query()->where('empresa_id', $empresaId)->first()
+            : null;
+
+        $meta = CanonEntidadesNotaSupport::metaPresentacion($codigo, $config);
+        $tarifas = $resultado['tarifas'] ?? [];
+        $bingoEscalonado = ! empty($identidad['bingo_escalonado']);
+        $resumen = CanonEntidadesNotaSupport::armarResumen(
+            $resultado['totales'] ?? [],
+            is_array($tarifas) ? $tarifas : [],
+            $bingoEscalonado
+        );
+        $filasNota = CanonEntidadesNotaSupport::filasParaNota($resultado['filas'] ?? []);
+
+        $view = \View::make('contable.canon_entidades.nota', [
+            'identidad' => $identidad,
+            'meta' => $meta,
+            'resumen' => $resumen,
+            'filas_nota' => $filasNota,
+            'periodo_texto' => CanonEntidadesListadoFiltros::formatearPeriodoTexto($filtros),
+        ])->render();
+
+        $path = storage_path('pdf/listados');
+        if (! is_dir($path)) {
+            mkdir($path, 0755, true);
+        }
+        $periodo = (string) ($filtros['periodo'] ?? date('Ym'));
+        $slugCodigo = preg_replace('/\W+/', '', $codigo !== '' ? $codigo : 'ENT') ?: 'ENT';
+        $nombrePdf = 'nota_loteria_canon_entidades_'.$slugCodigo.'_'.$periodo;
         $pdf = \App::make('dompdf.wrapper');
         $pdf->setPaper('A4', 'portrait');
         $pdf->loadHTML($view)->save($path.'/'.$nombrePdf.'.pdf');

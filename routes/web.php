@@ -1557,6 +1557,7 @@ Route::get('contable/canon-entidades-config/{id}/editar', 'Contable\CanonEntidad
 Route::put('contable/canon-entidades-config/{id}', 'Contable\CanonEntidadesConfigController@actualizar')->name('actualizar_canon_entidades_config');
 Route::delete('contable/canon-entidades-config/{id}', 'Contable\CanonEntidadesConfigController@eliminar')->name('eliminar_canon_entidades_config');
 Route::get('contable/exportar-canon-entidades-formulario', 'Contable\CanonEntidadesReporteController@exportarFormulario')->name('exportar_canon_entidades_formulario');
+Route::get('contable/exportar-canon-entidades-nota', 'Contable\CanonEntidadesReporteController@exportarNota')->name('exportar_canon_entidades_nota');
 Route::get('contable/listar-canon-entidades/{formato?}', 'Contable\CanonEntidadesReporteController@listar')->name('listar_canon_entidades');
 
 Route::get('contable/efe-mensual', 'Contable\EfeMensualController@index')->name('efe_mensual');
@@ -1565,12 +1566,31 @@ Route::get('contable/listar-efe-mensual/{formato}', 'Contable\EfeMensualControll
 Route::get('contable/flash-contable', 'Contable\FlashContableController@index')->name('flash_contable');
 Route::get('contable/listar-flash-contable/{formato?}', 'Contable\FlashContableController@exportar')->name('listar_flash_contable');
 
+Route::get('contable/calendario-impositivo', 'Contable\CalendarioImpositivoController@index')->name('calendario_impositivo');
+Route::get('contable/calendario-impositivo/mis-tareas', 'Contable\CalendarioImpositivoController@misTareas')->name('calendario_impositivo_mis_tareas');
+Route::post('contable/calendario-impositivo/tareas/{id}/cerrar', 'Contable\CalendarioImpositivoController@cerrarTarea')->name('calendario_impositivo_cerrar_tarea');
+Route::post('contable/calendario-impositivo/tareas/{id}/reabrir', 'Contable\CalendarioImpositivoController@reabrirTarea')->name('calendario_impositivo_reabrir_tarea');
+Route::get('contable/calendario-impositivo/cargar', 'Contable\CalendarioImpositivoController@cargar')->name('calendario_impositivo_cargar');
+Route::post('contable/calendario-impositivo/importar', 'Contable\CalendarioImpositivoController@importar')->name('calendario_impositivo_importar');
+Route::delete('contable/calendario-impositivo/cargas/{id}', 'Contable\CalendarioImpositivoController@borrarCarga')->name('calendario_impositivo_borrar_carga');
+Route::post('contable/calendario-impositivo/dias', 'Contable\CalendarioImpositivoController@guardarDias')->name('calendario_impositivo_guardar_dias');
+Route::post('contable/calendario-impositivo/sp-parametro', 'Contable\CalendarioImpositivoController@guardarSpParametro')->name('calendario_impositivo_guardar_sp');
+Route::delete('contable/calendario-impositivo/sp-parametro/{id}', 'Contable\CalendarioImpositivoController@eliminarSpParametro')->name('calendario_impositivo_eliminar_sp');
+Route::post('contable/calendario-impositivo/colaboradora', 'Contable\CalendarioImpositivoController@guardarColaboradora')->name('calendario_impositivo_guardar_colaboradora');
+Route::get('contable/calendario-impositivo/tablero', 'Contable\CalendarioImpositivoController@tablero')->name('calendario_impositivo_tablero');
+Route::post('contable/calendario-impositivo/motivo', 'Contable\CalendarioImpositivoController@guardarMotivo')->name('calendario_impositivo_guardar_motivo');
+Route::get('contable/calendario-impositivo/exportar', 'Contable\CalendarioImpositivoController@exportar')->name('calendario_impositivo_exportar');
+
 Route::get('contable/mayor-plano-cuenta', 'Contable\MayorPlanoCuentaController@index')->name('mayor_plano_cuenta')->middleware('modo.consulta');
 Route::get('contable/listar-mayor-plano-cuenta/{formato}', 'Contable\MayorPlanoCuentaController@exportar')->name('listar_mayor_plano_cuenta')->middleware('modo.consulta');
 Route::get('contable/cc-vs-mayor-anita', 'Contable\CcVsMayorAnitaController@index')->name('cc_vs_mayor_anita');
 Route::get('contable/listar-cc-vs-mayor-anita/{formato}', 'Contable\CcVsMayorAnitaController@exportar')->name('listar_cc_vs_mayor_anita');
 Route::get('contable/sumas-saldos', 'Contable\SumasSaldosController@index')->name('sumas_saldos');
 Route::get('contable/listar-sumas-saldos/{formato}', 'Contable\SumasSaldosController@exportar')->name('listar_sumas_saldos');
+Route::get('contable/libro-diario', 'Contable\LibroDiarioController@index')->name('libro_diario');
+Route::get('contable/listar-libro-diario/{formato}', 'Contable\LibroDiarioController@exportar')->name('listar_libro_diario');
+Route::get('contable/libro-diario-agrupacion', 'Contable\LibroDiarioAgrupacionConfigController@index')->name('libro_diario_agrupacion');
+Route::put('contable/libro-diario-agrupacion', 'Contable\LibroDiarioAgrupacionConfigController@actualizar')->name('actualizar_libro_diario_agrupacion');
 Route::get('contable/movimientos-centro-costo', 'Contable\MovCcostoController@index')->name('movccosto');
 Route::get('contable/listar-movimientos-centro-costo/{formato}', 'Contable\MovCcostoController@exportar')->name('listar_movccosto');
 Route::get('contable/movimientos-centro-costo/conciliacion', 'Contable\MovCcostoController@conciliacion')->name('movccosto_conciliacion');
@@ -4952,6 +4972,18 @@ Route::get('compras/comprobantes-pdf-lote/servicios', 'Compras\ComprobantesPdfLo
 Route::get('compras/comprobantes-pdf-lote/anita-pdf/{documento}', 'Compras\ComprobantesPdfLoteReporteController@verPdfAnita')->whereNumber('documento')->name('comprobantes_pdf_lote_anita_pdf');
 Route::get('compras/proveedor-control-ganancias-reporte', 'Compras\ProveedorControlGananciasReporteController@index')->name('proveedor_control_ganancias_reporte');
 Route::get('compras/listar-proveedor-control-ganancias-reporte/{formato}', 'Compras\ProveedorControlGananciasReporteController@exportar')->name('listar_proveedor_control_ganancias_reporte');
+Route::get('compras/actividad-arca-retencion-ganancia', 'Compras\ActividadArcaRetencionGananciaController@index')->name('actividad_arca_retencion_ganancia');
+Route::get('compras/listaactividad-arca-retencion-ganancia/{formato?}/{busqueda?}', 'Compras\ActividadArcaRetencionGananciaController@listar')->name('lista_actividad_arca_retencion_ganancia');
+Route::post('compras/actividad-arca-retencion-ganancia/workbench/preview', 'Compras\ActividadArcaRetencionGananciaController@previewWorkbench')->name('preview_workbench_actividad_arca_retencion_ganancia');
+Route::post('compras/actividad-arca-retencion-ganancia/workbench/vista', 'Compras\ActividadArcaRetencionGananciaController@guardarVistaListado')->name('guardar_vista_listado_actividad_arca_retencion_ganancia');
+Route::delete('compras/actividad-arca-retencion-ganancia/workbench/vista/{id}', 'Compras\ActividadArcaRetencionGananciaController@eliminarVistaListado')->name('eliminar_vista_listado_actividad_arca_retencion_ganancia');
+Route::post('compras/actividad-arca-retencion-ganancia/workbench/columnas', 'Compras\ActividadArcaRetencionGananciaController@guardarColumnasListado')->name('guardar_columnas_listado_actividad_arca_retencion_ganancia');
+Route::post('compras/actividad-arca-retencion-ganancia/workbench/etiquetas', 'Compras\ActividadArcaRetencionGananciaController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_actividad_arca_retencion_ganancia');
+Route::get('compras/actividad-arca-retencion-ganancia/crear', 'Compras\ActividadArcaRetencionGananciaController@crear')->name('crear_actividad_arca_retencion_ganancia');
+Route::post('compras/actividad-arca-retencion-ganancia', 'Compras\ActividadArcaRetencionGananciaController@guardar')->name('guardar_actividad_arca_retencion_ganancia');
+Route::get('compras/actividad-arca-retencion-ganancia/{id}/editar', 'Compras\ActividadArcaRetencionGananciaController@editar')->name('editar_actividad_arca_retencion_ganancia');
+Route::put('compras/actividad-arca-retencion-ganancia/{id}', 'Compras\ActividadArcaRetencionGananciaController@actualizar')->name('actualizar_actividad_arca_retencion_ganancia');
+Route::delete('compras/actividad-arca-retencion-ganancia/{id}', 'Compras\ActividadArcaRetencionGananciaController@eliminar')->name('eliminar_actividad_arca_retencion_ganancia');
 Route::get('compras/kpi', 'Compras\KpiComprasController@index')->name('consultar_kpi_compras');
 Route::get('compras/tablero-compras', 'Compras\ComprasTableroOcController@index')->name('consultar_tablero_compras');
 Route::get('compras/listar-tablero-compras/{formato?}', 'Compras\ComprasTableroOcController@exportar')->name('listar_tablero_compras');

@@ -34,14 +34,17 @@ class SicoreCompensacionSupportTest extends TestCase
         ], $filas);
     }
 
-    public function test_rechaza_origen_igual_a_destino(): void
+    public function test_admite_origen_igual_a_destino(): void
     {
-        $this->expectException(\RuntimeException::class);
-        SicoreCompensacionSupport::parsear('dj', [
+        $filas = SicoreCompensacionSupport::parsear('dj', [
             'comp_origen' => ['217'],
             'comp_destino' => ['217'],
             'comp_importe' => ['100'],
         ]);
+
+        $this->assertSame([
+            ['origen' => '217', 'destino' => '217', 'importe' => 100.0],
+        ], $filas);
     }
 
     public function test_rechaza_importe_cero_o_codigo_faltante(): void

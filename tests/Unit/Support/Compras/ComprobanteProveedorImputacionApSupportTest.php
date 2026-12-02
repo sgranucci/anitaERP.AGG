@@ -475,6 +475,45 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
         $this->assertSame([], $eval['alertas']);
     }
 
+    /**
+     * ICO A 0000-15503: cabecera grabada como pesos (moneda_id=1, cotización 1) con
+     * total en USD, y DEBE del asiento en USD×1580. Sin tomar la cotización del asiento
+     * el control marca falso "Factura ≠ asiento I/E" (31,39 vs 49.596,20).
+     */
+    public function test_ingreso_egreso_cabecera_mn_con_asiento_me_usa_cotizacion_propia(): void
+    {
+        $lineas = [
+            ['monto' => 24.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 5.04, 'codigo' => '114010002', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 1.44, 'codigo' => '214010004', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.72, 'codigo' => '114010009', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.13, 'codigo' => '532050001', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.06, 'codigo' => '214010005', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 999.0, 'codigo' => '111050010', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1580],
+        ];
+
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(36136, $lineas, []);
+        $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(31.39, 31.39, 1, $lineas, 36136);
+
+        $this->assertEqualsWithDelta(49596.20, $asiento, 0.001);
+        $this->assertEqualsWithDelta(49596.20, $factura, 0.001);
+
+        $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso($factura, $asiento, true);
+        $this->assertTrue($eval['ok']);
+        $this->assertSame([], $eval['alertas']);
+    }
+
+    public function test_ingreso_egreso_cabecera_mn_no_toma_cotizacion_de_linea_ajena(): void
+    {
+        $lineas = [
+            ['monto' => 100.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 1, 'moneda_id' => 1, 'cotizacion' => 1],
+            ['monto' => 50.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 2, 'moneda_id' => 2, 'cotizacion' => 1580],
+        ];
+
+        $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(100.0, 100.0, 1, $lineas, 1);
+        $this->assertEqualsWithDelta(100.0, $factura, 0.001);
+    }
+
     public function test_ingreso_egreso_sin_asiento_del_movimiento(): void
     {
         $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso(100.0, 0.0, false);

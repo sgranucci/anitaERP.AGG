@@ -112,11 +112,50 @@
                             <span class="text-muted small flex-grow-1">— PDF de la liquidaci&oacute;n SICORE</span>
                         </div>
 
-                        <div class="form-group mb-3">
-                            <label for="sicore-sp-adjuntos" class="font-weight-bold">Adjuntos del usuario (F.744 / VEP)</label>
-                            <input type="file" name="adjuntos[]" id="sicore-sp-adjuntos" class="form-control form-control-sm" multiple
-                                   accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
-                            <small class="form-text text-muted">Opcional. Pod&eacute;s subir el acuse F.744 y el VEP.</small>
+                        <div class="font-weight-bold mb-1">Adjuntos del usuario (F.744 / VEP)</div>
+                        <p class="text-muted small mb-2">
+                            Opcional. Un archivo por rengl&oacute;n (por ejemplo acuse F.744 y VEP). Us&aacute; <strong>+ Agrega rengl&oacute;n</strong> para sumar m&aacute;s.
+                        </p>
+                        <div class="table-responsive mb-1">
+                            <table class="table table-sm table-bordered mb-2" id="sicore-sp-archivo-table">
+                                <thead style="background:#85C1E9;color:#17202A;">
+                                    <tr>
+                                        <th>Archivo</th>
+                                        <th style="width: 90px;" class="text-center">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sicore-sp-tbody-tabla-archivo">
+                                    <tr class="sicore-sp-item-archivo">
+                                        <td>
+                                            <input type="file" name="adjuntos[]" class="form-control form-control-sm sicore-sp-adjunto"
+                                                   accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <button type="button" title="Elimina esta l&iacute;nea" class="btn-accion-tabla sicore-sp-eliminararchivo tooltipsC">
+                                                <i class="fa fa-times-circle text-danger"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <template id="sicore-sp-template-renglon-archivo">
+                            <tr class="sicore-sp-item-archivo">
+                                <td>
+                                    <input type="file" name="adjuntos[]" class="form-control form-control-sm sicore-sp-adjunto"
+                                           accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
+                                </td>
+                                <td class="text-center align-middle">
+                                    <button type="button" title="Elimina esta l&iacute;nea" class="btn-accion-tabla sicore-sp-eliminararchivo tooltipsC">
+                                        <i class="fa fa-times-circle text-danger"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        </template>
+                        <div class="text-right mb-3">
+                            <button type="button" id="sicore-sp-agrega-renglon-archivo" class="btn btn-outline-primary btn-sm">
+                                <i class="fa fa-plus"></i> Agrega rengl&oacute;n
+                            </button>
                         </div>
 
                         <div id="sicore-sp-aviso-duplicado" class="alert alert-warning d-none mb-0">

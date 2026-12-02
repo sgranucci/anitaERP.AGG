@@ -182,4 +182,46 @@ class ConciliacionBancariaChequeErpEnrichSupportTest extends TestCase
         $this->assertSame('655', $out[0]['proveedor_codigo']);
         $this->assertSame('125906', $out[0]['nro_op']);
     }
+
+    public function test_tablero_completa_f_dev_posdatado_desde_cheque(): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('cheque')) {
+            $this->markTestSkipped('Sin tabla cheque');
+        }
+
+        $ch = \Illuminate\Support\Facades\DB::table('cheque')
+            ->where('numerocheque', '79030633')
+            ->where('empresa_id', 1)
+            ->where('cuentacaja_id', 52)
+            ->first(['fechapago', 'fechaemision']);
+        if ($ch === null || substr((string) $ch->fechapago, 0, 10) !== '2026-12-04') {
+            $this->markTestSkipped('Cheque 79030633 posdatado 04/12/26 no está en este entorno');
+        }
+
+        $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarDesdeTablero(
+            [[
+                'tipo_comp' => 'OPP',
+                'nro' => '79030633',
+                'fecha' => '2026-10-08',
+                'descripcion' => 'LACTEOS PUERTO Ch: 79030633',
+                'debe' => 0,
+                'haber' => 640000.94,
+                'hash' => 'opp-79030633',
+            ]],
+            [
+                'empresa_id' => 1,
+                'cuentacaja' => (object) ['id' => 52, 'codigo' => '127', 'nombre' => 'MACRO GERLI'],
+                'fecha_desde' => '2026-12-01',
+                'fecha_hasta' => '2026-12-01',
+                'mes' => 12,
+                'anio' => 2026,
+            ],
+        );
+
+        $this->assertCount(1, $reporte['filas']);
+        $fila = $reporte['filas'][0];
+        $this->assertSame('CHP', $fila['tip']);
+        $this->assertSame('08/10/26', $fila['f_mov']);
+        $this->assertSame('04/12/26', $fila['f_dev']);
+    }
 }

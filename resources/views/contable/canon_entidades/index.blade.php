@@ -113,6 +113,13 @@
                         <i class="fa fa-search"></i> Consultar
                     </button>
                     @if ($consultado && can('exportar-canon-entidades', false) && (($resultado['totales']['dias_rango'] ?? 0) > 0))
+                        <a href="{{ route('exportar_canon_entidades_nota', $filtrosQuery) }}"
+                           class="btn btn-outline-success"
+                           target="canon_entidades_dl"
+                           rel="noopener"
+                           title="Nota de liquidación para presentar ante Lotería">
+                            <i class="fa fa-file-text-o"></i> Nota Lotería
+                        </a>
                         <a href="{{ route('exportar_canon_entidades_formulario', $filtrosQuery) }}"
                            class="btn btn-success"
                            target="canon_entidades_dl"

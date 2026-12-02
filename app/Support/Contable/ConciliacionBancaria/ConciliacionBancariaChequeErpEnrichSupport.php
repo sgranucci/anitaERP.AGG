@@ -116,9 +116,19 @@ final class ConciliacionBancariaChequeErpEnrichSupport
             }
             if (($f['f_entr'] ?? '---') === '---' && $src['fecha_entrega'] !== null) {
                 try {
-                    $f['f_entr'] = \Carbon\Carbon::parse($src['fecha_entrega'])->format('m/d/Y');
+                    $f['f_entr'] = \Carbon\Carbon::parse($src['fecha_entrega'])
+                        ->format(ConciliacionBancariaSinConciliarReporteSupport::FORMATO_FECHA_TXT);
                 } catch (\Throwable) {
                     // keep ---
+                }
+            }
+            // F.Dev = fecha de pago del cheque (posdatado); el mayor suele traer solo la emisión.
+            if (! empty($src['fecha_cheque'])) {
+                try {
+                    $f['f_dev'] = \Carbon\Carbon::parse($src['fecha_cheque'])
+                        ->format(ConciliacionBancariaSinConciliarReporteSupport::FORMATO_FECHA_TXT);
+                } catch (\Throwable) {
+                    // keep actual
                 }
             }
             $sinImporte = abs((float) ($f['debito'] ?? 0)) < 0.005
@@ -170,13 +180,18 @@ final class ConciliacionBancariaChequeErpEnrichSupport
     {
         $sinImporte = abs((float) ($f['debito'] ?? 0)) < 0.005
             && abs((float) ($f['credito'] ?? 0)) < 0.005;
+        $fDev = (string) ($f['f_dev'] ?? '');
+        $fMov = (string) ($f['f_mov'] ?? '');
+        // Sin fecha de pago, o F.Dev copiada de F.Mov (típico del mayor): hay que buscar fechapago.
+        $fDevPendiente = $fDev === '' || $fDev === '---' || ($fMov !== '' && $fDev === $fMov);
 
         return trim((string) ($f['detalle'] ?? '')) === ''
             || trim((string) ($f['n_orig'] ?? '')) === ''
             || empty($f['cheque_id'])
             || empty($f['pagoproveedor_id'])
             || ($f['f_entr'] ?? '---') === '---'
-            || $sinImporte;
+            || $sinImporte
+            || $fDevPendiente;
     }
 
     /**
@@ -203,6 +218,7 @@ final class ConciliacionBancariaChequeErpEnrichSupport
      *   proveedor_codigo: string,
      *   nro_op: string,
      *   fecha_entrega: ?string,
+     *   fecha_cheque: ?string,
      *   cheque_id: int,
      *   pagoproveedor_id: int,
      *   importe: float
@@ -232,6 +248,7 @@ final class ConciliacionBancariaChequeErpEnrichSupport
             'proveedor_id',
             'pagoproveedor_id',
             'fecha_entrega',
+            'fechapago',
             'monto',
         ]) as $ch) {
             $key = self::nroNorm((string) $ch->numerocheque);
@@ -252,6 +269,12 @@ final class ConciliacionBancariaChequeErpEnrichSupport
                     ? $ch->fecha_entrega->format('Y-m-d')
                     : substr((string) $ch->fecha_entrega, 0, 10);
             }
+            $fechaCheque = null;
+            if ($ch->fechapago) {
+                $fechaCheque = $ch->fechapago instanceof \DateTimeInterface
+                    ? $ch->fechapago->format('Y-m-d')
+                    : substr((string) $ch->fechapago, 0, 10);
+            }
 
             // Preferir fila con más datos si hay duplicados de número.
             $cand = [
@@ -259,6 +282,7 @@ final class ConciliacionBancariaChequeErpEnrichSupport
                 'proveedor_codigo' => $codigo,
                 'nro_op' => $nroOp,
                 'fecha_entrega' => $fechaEntrega,
+                'fecha_cheque' => $fechaCheque,
                 'cheque_id' => (int) $ch->id,
                 'pagoproveedor_id' => (int) ($ch->pagoproveedor_id ?? 0),
                 'importe' => abs((float) ($ch->monto ?? 0)),
@@ -280,6 +304,7 @@ final class ConciliacionBancariaChequeErpEnrichSupport
             + (trim((string) ($row['nro_op'] ?? '')) !== '' ? 2 : 0)
             + (trim((string) ($row['proveedor_codigo'] ?? '')) !== '' ? 1 : 0)
             + (! empty($row['fecha_entrega']) ? 1 : 0)
+            + (! empty($row['fecha_cheque']) ? 1 : 0)
             + (abs((float) ($row['importe'] ?? 0)) > 0.005 ? 2 : 0);
     }
 

@@ -111,8 +111,10 @@
     function blobTipo(mov, lado) {
         if (lado === 'c') {
             var b = texto(mov.tipo_comp + ' ' + mov.descripcion + ' ' + mov.nro_asiento_fmt + ' ' + mov.nro);
-            // El mayor graba la anulación como "ANULA OPP" o "ANULA TRA". En pantalla se busca como AOP.
-            if (/\banula\s+(opp|tra)\b/.test(b)) b += ' aop';
+            // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como AOP.
+            if (/\banula\s+(opp|tra)\b/.test(b) || (/\banula\s+(egr|ing)\b/.test(b) && /trf|transf|transfer/.test(b))) {
+                b += ' aop';
+            }
             return b;
         }
         return texto(mov.code_description_ib + ' ' + mov.code_description_bank + ' ' + mov.voucher_number);
@@ -246,25 +248,37 @@
         return q === 'aop';
     }
 
-    var RE_ANULA = /\banula\s+(opp|tra)\b/i;
+    var RE_ANULA = /\banula\s+(opp|tra|egr|ing)\b/i;
 
     function esAnulacion(mov) {
-        return RE_ANULA.test(String(mov.descripcion || ''));
+        var d = String(mov.descripcion || '');
+        if (!RE_ANULA.test(d)) return false;
+        // ANULA EGR/ING solo cuenta si es transferencia ("Trf …"); el resto no es AOP de conciliación.
+        if (/\banula\s+(egr|ing)\b/i.test(d) && !/trf|transf|transfer/i.test(d)) return false;
+        return true;
     }
 
-    /** "ANULA TRA 4079 …" → 'tra4079'. Vacío si no es una anulación de transferencia. */
+    /** "ANULA TRA 4079 …" / "ANULA EGR|ING N Trf …" → 'traN'. Vacío si no es anulación de transferencia. */
     function refTransferenciaAnulada(mov) {
-        var m = String(mov.descripcion || '').match(/\banula\s+tra\s+0*(\d+)\b/i);
-        return m ? 'tra' + m[1] : '';
+        var d = String(mov.descripcion || '');
+        var m = d.match(/\banula\s+tra\s+0*(\d+)\b/i);
+        if (m) return 'tra' + m[1];
+        m = d.match(/\banula\s+(?:egr|ing)\s+0*(\d+)\b/i);
+        if (m && /trf|transf|transfer/i.test(d)) return 'tra' + m[1];
+        return '';
     }
 
-    /** Referencia común de una anulación y de su original: cheque (Ch: N) o transferencia (TRA n). */
+    /** Referencia común de una anulación y de su original: cheque (Ch: N) o transferencia (TRA/EGR/ING Trf). */
     function refAnulacion(mov) {
         var ch = refCheque(mov, 'c');
         if (ch && !/^0+$/.test(ch)) return ch;
         var anulada = refTransferenciaAnulada(mov);
         if (anulada) return anulada;
-        if (String(mov.tipo_comp || '').toUpperCase() === 'TRA' && mov.nro) {
+        var tipo = String(mov.tipo_comp || '').toUpperCase();
+        var d = String(mov.descripcion || '');
+        var esTra = tipo === 'TRA'
+            || ((tipo === 'EGR' || tipo === 'ING') && /trf|transf|transfer/i.test(d));
+        if (esTra && mov.nro) {
             return 'tra' + String(mov.nro).replace(/^0+/, '');
         }
         return '';
@@ -598,7 +612,7 @@
         var sugerido = mov._sugerido ? ' cm-sugerido' : '';
         var marca = '';
         if (lado === 'c' && esAnulacion(mov)) {
-            var esTra = /\banula\s+tra\b/i.test(String(mov.descripcion || ''));
+            var esTra = !!refTransferenciaAnulada(mov);
             marca += ' <span class="badge badge-danger">' + (esTra ? 'ANULA TRA' : 'AOP') + '</span>';
         }
         if (lado === 'c' && mapHashesC[mov.hash]) {

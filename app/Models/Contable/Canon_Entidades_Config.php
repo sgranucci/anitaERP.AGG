@@ -40,6 +40,9 @@ class Canon_Entidades_Config extends Model implements Auditable
         'cuentacontable_haber_id',
         'plantilla_maquinas',
         'plantilla_bingo',
+        'titulo_nota',
+        'etiqueta_canon',
+        'cheque_a_la_orden',
         'activo',
     ];
 

@@ -35,6 +35,19 @@ class ComprobanteProveedorCentrocostoSupportTest extends TestCase
         $this->assertSame(11, ComprobanteProveedorCentrocostoSupport::resolverDesdeOc($oc));
     }
 
+    public function test_primer_destino_desde_lineas_ignora_nulos_y_cero(): void
+    {
+        $this->assertSame(0, ComprobanteProveedorCentrocostoSupport::primerDestinoDesdeLineas(null));
+        $this->assertSame(0, ComprobanteProveedorCentrocostoSupport::primerDestinoDesdeLineas([
+            (object) ['centrocostodestino_id' => null],
+            (object) ['centrocostodestino_id' => 0],
+        ]));
+        $this->assertSame(89, ComprobanteProveedorCentrocostoSupport::primerDestinoDesdeLineas([
+            (object) ['centrocostodestino_id' => 0],
+            (object) ['centrocostodestino_id' => 89],
+        ]));
+    }
+
     public function test_cae_a_cabecera_si_las_lineas_no_tienen_destino(): void
     {
         $oc = (object) [

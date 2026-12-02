@@ -207,10 +207,9 @@ class ProveedorControlGananciasReporteService
             } else {
                 $query->whereRaw('1=0');
             }
-        } else {
-            $ids = array_values(array_unique(array_merge([$riId], $monoIds)));
-            $query->whereIn('condicioniva_id', $ids);
         }
+        // SEGMENTO_TODOS: todos los proveedores (RI, mono, exento, no inscripto, suspendidos).
+        // El filtro de estado (Activo/Suspendido/…) sigue aplicándose arriba si viene en $filtros.
 
         if ($limite > 0) {
             $query->limit($limite);

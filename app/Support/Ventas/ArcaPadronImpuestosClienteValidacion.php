@@ -2,6 +2,9 @@
 
 namespace App\Support\Ventas;
 
+use App\Models\Configuracion\Condicioniva;
+use App\Support\Configuracion\CondicionivaLetraComprasSupport;
+
 /**
  * Valida impuestos del padrón ARCA (constancia de inscripción) según condición IVA del cliente.
  */
@@ -11,6 +14,7 @@ final class ArcaPadronImpuestosClienteValidacion
 
     /**
      * Condiciones IVA que exigen consulta padrón (RI, Monotributo, Baja de impuestos).
+     * Monotributo: cualquier condición cuyo nombre/id sea mono (clientes id 4 o proveedores id 8).
      */
     public static function aplicaParaCondicionIva(?int $condicionivaId): bool
     {
@@ -20,10 +24,13 @@ final class ArcaPadronImpuestosClienteValidacion
         }
 
         $riId = (int) config('arca.padron_validacion_cliente.condicioniva_responsable_inscripto_id', 1);
-        $monoId = (int) config('arca.padron_validacion_cliente.condicioniva_monotributo_id', 4);
         $bajaId = (int) config('arca.padron_validacion_cliente.condicioniva_baja_impuestos_id', 7);
 
-        return in_array($condicionivaId, [$riId, $monoId, $bajaId], true);
+        if (in_array($condicionivaId, [$riId, $bajaId], true)) {
+            return true;
+        }
+
+        return self::esCondicionMonotributo($condicionivaId);
     }
 
     /**
@@ -79,6 +86,19 @@ final class ArcaPadronImpuestosClienteValidacion
         }
 
         return self::validarMonotributo($impuestos, $datosMonotributo, $condicionivaId);
+    }
+
+    private static function esCondicionMonotributo(int $condicionivaId): bool
+    {
+        $monoClienteId = (int) config('arca.padron_validacion_cliente.condicioniva_monotributo_id', 4);
+        $monoProveedorId = (int) config('arca.padron_validacion_proveedor.condicioniva_monotributo_id', 4);
+        if (in_array($condicionivaId, [$monoClienteId, $monoProveedorId], true)) {
+            return true;
+        }
+
+        $condicion = Condicioniva::query()->find($condicionivaId);
+
+        return CondicionivaLetraComprasSupport::esMonotributo($condicion);
     }
 
     /**

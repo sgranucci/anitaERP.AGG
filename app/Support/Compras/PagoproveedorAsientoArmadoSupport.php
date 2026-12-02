@@ -28,7 +28,8 @@ use RuntimeException;
  * (importes convertidos). Cotización única del pago en todas las líneas (también MN, para
  * poder expresar el movimiento en ME). La diferencia vs cotización de factura va a
  * diferencia de cambio (P&L), no a otra TC por línea. Si esa cuenta maneja centro
- * de costo, cada tramo toma el de la orden de compra del comprobante aplicado.
+ * de costo, cada tramo toma el destino de la OC del comprobante aplicado (nunca el
+ * origen de cabecera si hay destino en líneas).
  *
  * Cruzada (ej. factura DOL / pago PES): proveedor al valor libro en PES (monto × cot_factura);
  * DC = valor_libro − valor_liquidación asienta la pérdida/ganancia sin “anticipo” parche.
@@ -116,6 +117,12 @@ final class PagoproveedorAsientoArmadoSupport
                     'observacion' => $obs !== '' ? $obs : $conceptoPago,
                     'carga_cuentacontable_manual' => $linea->carga_cuentacontable_manuales ?? 'N',
                 ];
+            }
+
+            // El form puede traer el CC de origen de cabecera: reaplicar destino desde las
+            // aplicaciones para que la DC no quede mal imputada al grabar.
+            if ($datosComprobantes !== []) {
+                $asiento = self::reaplicarCcDcDesdeComprobantes($asiento, $datosComprobantes);
             }
 
             return $asiento;
@@ -382,13 +389,9 @@ final class PagoproveedorAsientoArmadoSupport
             $totalesPorCuenta[$key]['monto'] += $signo * $montoEnMonedaPago;
             $dcFirmada = $signo * $dcLinea;
             if (abs($dcFirmada) >= 0.0001) {
-                $ccDc = 0;
-                if ($cc?->comprobante_proveedores) {
-                    $ccDc = ComprobanteProveedorCentrocostoSupport::resolverDesdeComprobante(
-                        $cc->comprobante_proveedores
-                    );
+                foreach (self::repartirDcPorCentroDestino($dcFirmada, $cc?->comprobante_proveedores) as $ccDc => $importeCc) {
+                    $dcPorCentro[$ccDc] = ($dcPorCentro[$ccDc] ?? 0.0) + $importeCc;
                 }
-                $dcPorCentro[$ccDc] = ($dcPorCentro[$ccDc] ?? 0.0) + $dcFirmada;
             }
             if ($signo > 0) {
                 $cuentaApRef = $cuentaId;
@@ -828,7 +831,131 @@ final class PagoproveedorAsientoArmadoSupport
     }
 
     /**
-     * @param  array<int, float>  $dcPorCentro  centrocosto_id de la OC (0 si no hay) => diferencia firmada
+     * Parte la DC firmada en centros destino de la OC (mismo criterio que impuestos).
+     * Si no hay destino usable, cae a resolverDesdeComprobante (cabecera / proveedor).
+     *
+     * @return array<int, float> centrocosto_id => importe firmado
+     */
+    public static function repartirDcPorCentroDestino(float $dcFirmada, ?object $comprobante): array
+    {
+        $dcFirmada = round($dcFirmada, 4);
+        if (abs($dcFirmada) < 0.0001) {
+            return [];
+        }
+
+        $oc = is_object($comprobante) ? ($comprobante->ordencompras ?? null) : null;
+        $pesos = ComprobanteProveedorCentrocostoSupport::pesosDestinoOc(is_object($oc) ? $oc : null);
+        if ($pesos !== []) {
+            $signo = $dcFirmada < 0 ? -1.0 : 1.0;
+            $out = [];
+            foreach (ComprobanteProveedorCentrocostoSupport::repartirImporte(abs($dcFirmada), $pesos) as $trozo) {
+                $ccId = (int) ($trozo['centrocosto_id'] ?? 0);
+                $importe = round($signo * (float) ($trozo['importe'] ?? 0), 4);
+                if (abs($importe) < 0.0001) {
+                    continue;
+                }
+                $out[$ccId] = ($out[$ccId] ?? 0.0) + $importe;
+            }
+            if ($out !== []) {
+                return $out;
+            }
+        }
+
+        $ccDc = is_object($comprobante)
+            ? ComprobanteProveedorCentrocostoSupport::resolverDesdeComprobante($comprobante)
+            : 0;
+
+        return [$ccDc => $dcFirmada];
+    }
+
+    /**
+     * Corrige el CC de líneas de diferencia de cambio armadas desde el form.
+     * El preview puede haber dejado el origen de cabecera; al grabar se reaplica el destino.
+     *
+     * @param  list<array<string, mixed>>  $asiento
+     * @param  list<object|array<string, mixed>>  $datosComprobantes
+     * @return list<array<string, mixed>>
+     */
+    public static function reaplicarCcDcDesdeComprobantes(array $asiento, array $datosComprobantes): array
+    {
+        $dcPorCentro = [];
+        foreach ($datosComprobantes as $comp) {
+            $comp = self::asObject($comp);
+            $dcLinea = isset($comp->diferencias_cambio)
+                ? (float) $comp->diferencias_cambio
+                : (isset($comp->diferencia_cambio) ? (float) $comp->diferencia_cambio : 0.0);
+            if (abs($dcLinea) < 0.0001) {
+                continue;
+            }
+
+            $ccId = (int) ($comp->proveedor_cuentacorriente_ids ?? $comp->idcuentacorrientes ?? 0);
+            $cc = $ccId > 0
+                ? Proveedor_Cuentacorriente::query()
+                    ->with([
+                        'comprobante_proveedores.ordencompras.ordencompra_articulos',
+                        'comprobante_proveedores.proveedores',
+                    ])
+                    ->find($ccId)
+                : null;
+            $signo = $cc !== null ? PagoproveedorAplicacionLadoSupport::signo($cc) : 1;
+            $dcFirmada = $signo * $dcLinea;
+            foreach (self::repartirDcPorCentroDestino($dcFirmada, $cc?->comprobante_proveedores) as $ccDc => $importeCc) {
+                $dcPorCentro[$ccDc] = ($dcPorCentro[$ccDc] ?? 0.0) + $importeCc;
+            }
+        }
+
+        if ($dcPorCentro === []) {
+            return $asiento;
+        }
+
+        $codigoDc = ComprobanteProveedorDiferenciaCambioSupport::CODIGO_CUENTA;
+        $idxsDc = [];
+        foreach ($asiento as $i => $linea) {
+            $codigo = preg_replace('/\D+/', '', (string) ($linea['codigo'] ?? '')) ?: '';
+            if ($codigo === $codigoDc || (int) ($linea['codigo'] ?? 0) === (int) $codigoDc) {
+                $idxsDc[] = $i;
+            }
+        }
+        if ($idxsDc === []) {
+            return $asiento;
+        }
+
+        // Un solo tramo de destino: pisa el CC de todas las líneas DC del form.
+        if (count($dcPorCentro) === 1) {
+            $ccDestino = (int) array_key_first($dcPorCentro);
+            foreach ($idxsDc as $i) {
+                $asiento[$i]['centrocosto_id'] = $ccDestino;
+            }
+
+            return $asiento;
+        }
+
+        // Varios destinos: consolidar líneas DC del form en un tramo por centro.
+        $plantilla = $asiento[$idxsDc[0]];
+        $asiento = array_values(array_filter(
+            $asiento,
+            static fn ($linea, $i) => ! in_array($i, $idxsDc, true),
+            ARRAY_FILTER_USE_BOTH
+        ));
+
+        foreach ($dcPorCentro as $ccId => $dcTramo) {
+            $importe = abs(round((float) $dcTramo, 2));
+            if ($importe < 0.01) {
+                continue;
+            }
+            $perdida = $dcTramo < 0;
+            $asiento[] = array_merge($plantilla, [
+                'centrocosto_id' => (int) $ccId,
+                'debe' => $perdida ? $importe : '',
+                'haber' => $perdida ? '' : $importe,
+            ]);
+        }
+
+        return $asiento;
+    }
+
+    /**
+     * @param  array<int, float>  $dcPorCentro  centrocosto_id destino de la OC (0 si no hay) => diferencia firmada
      * @param  list<array<string, mixed>>  $asiento
      */
     private static function agregarDcSiCorresponde(

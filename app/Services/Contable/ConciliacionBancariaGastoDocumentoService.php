@@ -24,6 +24,7 @@ class ConciliacionBancariaGastoDocumentoService
 {
     public function __construct(
         private readonly IngresoEgresoService $ingresoEgresoService,
+        private readonly ConciliacionBancariaService $conciliacionBancariaService,
     ) {
     }
 
@@ -64,6 +65,7 @@ class ConciliacionBancariaGastoDocumentoService
 
         if (($borrador['ya_generado']['id'] ?? 0) > 0) {
             $id = (int) $borrador['ya_generado']['id'];
+            $this->marcarEgresoConciliado($empresaId, $cuentacajaId, $id, $mes, $anio);
 
             return [
                 'ok' => true,
@@ -116,15 +118,28 @@ class ConciliacionBancariaGastoDocumentoService
         $numero = '';
         if ($id > 0) {
             $numero = (string) (Caja_Movimiento::query()->whereKey($id)->value('numerotransaccion') ?? '');
+            $this->marcarEgresoConciliado($empresaId, $cuentacajaId, $id, $mes, $anio);
         }
 
         return [
             'ok' => true,
-            'mensaje' => 'Egreso '.$numero.' e ICO generados.',
+            'mensaje' => 'Egreso '.$numero.' e ICO generados y marcados conciliados.',
             'caja_movimiento_id' => $id,
             'numero' => $numero,
             'url' => $id > 0 ? route('editar_ingresoegreso', ['id' => $id, 'origen' => 'ingresoegreso']) : route('ingresoegreso'),
         ];
+    }
+
+    private function marcarEgresoConciliado(int $empresaId, int $cuentacajaId, int $cajaMovimientoId, int $mes, int $anio): void
+    {
+        $this->conciliacionBancariaService->marcarEgresoGastosBancarios(
+            $empresaId,
+            $cuentacajaId,
+            $cajaMovimientoId,
+            $mes,
+            $anio,
+            Auth::id() ? (int) Auth::id() : null,
+        );
     }
 
     /**

@@ -89,6 +89,7 @@ final class CanonEntidadesReporteService
             'identidad' => $identidad,
             'filas' => $calculo['filas'],
             'totales' => $totales,
+            'tarifas' => $calculo['tarifas'] ?? [],
             'conciliacion' => $conciliacion,
             'periodo_texto' => CanonEntidadesListadoFiltros::formatearPeriodoTexto($filtros),
             'fecha_desde' => $desde,

@@ -16,6 +16,7 @@ use App\Repositories\Contable\CuentacontableRepositoryInterface;
 use App\Services\Ai\AiDecisionLogger;
 use App\Support\Caja\IngresoEgresoAsientoComprobanteRefSupport;
 use App\Support\Caja\IngresoEgresoComprobanteIvaAiHashSupport;
+use App\Support\Caja\IngresoEgresoCotizacionMonedaSupport;
 use App\Support\Caja\IngresoEgresoDtcNumeracionSupport;
 use App\Support\Caja\IngresoEgresoConfiguracionSupport;
 use App\Support\Caja\IngresoEgresoComprobanteIvaAsientoSupport;
@@ -27,6 +28,7 @@ use App\Support\Caja\IngresoEgresoOperacionVariaSupport;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorMonedaMotor;
+use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
@@ -263,12 +265,10 @@ class IngresoEgresoComprobanteIvaService
     }
 
     /**
-     * Cierre de cuentas a pagar sobre los comprobantes del I/E, con el mismo criterio que
-     * Compras: la fecha de contabilización es fechaiva. Se valida lo que se graba (alta o
-     * edición) y la fecha ya grabada, porque sacar un comprobante de un período cerrado
-     * también lo modifica. Los que salen del movimiento se validan con su fecha grabada.
-     *
-     * Se llama antes de cualquier escritura (también desde Anita) para no dejar nada a medias.
+     * Cierre de Caja sobre los comprobantes IVA del I/E. No usan Cuentas a pagar: el I/E
+     * no graba cuenta corriente de proveedores (salvo OPA, que se valida aparte).
+     * fechaiva es la de contabilización y debe alinearse con la del movimiento.
+     * Se valida lo que se graba y la fecha ya grabada al sacar un comprobante.
      *
      * @param  list<mixed>  $comprobantesJson
      */
@@ -292,25 +292,38 @@ class IngresoEgresoComprobanteIvaService
             $fechaNueva = ComprobanteProveedorFechaContableSupport::fechaYmdDesdePayload([
                 'fechaiva' => $payload['fechaiva'] ?? $payload['fechacomprobante'] ?? null,
             ]);
-            ComprobanteProveedorFechaContableSupport::assertPeriodoContablePermitido($empresaId, $fechaNueva);
+            $this->assertPeriodoCajaComprobante($empresaId, $fechaNueva);
 
             if ($id > 0 && $grabadosPorId->has($id)) {
                 $conservados[] = $id;
                 $fechaGrabada = ComprobanteProveedorFechaContableSupport::fechaYmd($grabadosPorId->get($id));
                 if ($fechaGrabada !== $fechaNueva) {
-                    ComprobanteProveedorFechaContableSupport::assertPeriodoContablePermitido($empresaId, $fechaGrabada);
+                    $this->assertPeriodoCajaComprobante($empresaId, $fechaGrabada);
                 }
             }
         }
 
         foreach ($grabados as $grabado) {
             if (! in_array((int) $grabado->id, $conservados, true)) {
-                ComprobanteProveedorFechaContableSupport::assertPeriodoContablePermitido(
+                $this->assertPeriodoCajaComprobante(
                     $empresaId,
                     ComprobanteProveedorFechaContableSupport::fechaYmd($grabado)
                 );
             }
         }
+    }
+
+    private function assertPeriodoCajaComprobante(int $empresaId, string $fechaContabilizacion): void
+    {
+        if ($empresaId <= 0) {
+            return;
+        }
+
+        PeriodoContableCierreSupport::assertOperacionPermitida(
+            $empresaId,
+            $fechaContabilizacion,
+            PeriodoContableCierreSupport::ALCANCE_CAJA
+        );
     }
 
     /**
@@ -500,16 +513,28 @@ class IngresoEgresoComprobanteIvaService
     }
 
     /**
-     * En dólares el comprobante tiene que llevar la cotización del movimiento.
-     * Un 1 no es cotización: la contabilidad queda en pesos con la tasa del asiento.
+     * Moneda/cotización de la cabecera = las de la cuenta de caja del movimiento.
+     * El payload puede traer pesos por default del modal; la caja manda.
+     *
+     * @return array{moneda_id: int, cotizacion: float}
      */
-    private function cotizacionParaCabecera(int $cajaMovimientoId, int $monedaId, float $cotizacionPayload): float
+    private function monedaCotizacionParaCabecera(int $cajaMovimientoId, array $payload): array
     {
+        $op = IngresoEgresoCotizacionMonedaSupport::monedaOperacionDesdeCajaMovimiento($cajaMovimientoId);
+        if ($op !== null) {
+            return $op;
+        }
+
+        $monedaId = (int) ($payload['moneda_id'] ?? 1);
+        if ($monedaId <= 0) {
+            $monedaId = 1;
+        }
+        $cotizacionPayload = (float) ($payload['cotizacion'] ?? 1);
         if (! ComprobanteProveedorMonedaMotor::esMonedaExtranjera($monedaId)) {
-            return $cotizacionPayload > 0 ? $cotizacionPayload : 1.0;
+            return ['moneda_id' => $monedaId, 'cotizacion' => $cotizacionPayload > 0 ? $cotizacionPayload : 1.0];
         }
         if ($cotizacionPayload > ComprobanteProveedorMonedaMotor::COTIZACION_MINIMA) {
-            return $cotizacionPayload;
+            return ['moneda_id' => $monedaId, 'cotizacion' => $cotizacionPayload];
         }
 
         $cotizacion = Caja_Movimiento_Cuentacaja::query()
@@ -519,7 +544,10 @@ class IngresoEgresoComprobanteIvaService
             ->orderByDesc('id')
             ->value('cotizacion');
 
-        return $cotizacion !== null ? (float) $cotizacion : $cotizacionPayload;
+        return [
+            'moneda_id' => $monedaId,
+            'cotizacion' => $cotizacion !== null ? (float) $cotizacion : $cotizacionPayload,
+        ];
     }
 
     /**
@@ -561,6 +589,8 @@ class IngresoEgresoComprobanteIvaService
             ? null
             : (trim((string) ($payload['proveedor_nombre_eventual'] ?? '')) ?: null);
 
+        $monedaCabecera = $this->monedaCotizacionParaCabecera($cajaMovimientoId, $payload);
+
         return [
             'empresa_id' => $empresaId,
             'proveedor_id' => $proveedorId > 0 ? $proveedorId : null,
@@ -578,12 +608,8 @@ class IngresoEgresoComprobanteIvaService
             'fechaiva' => $payload['fechaiva'] ?? ($payload['fechacomprobante'] ?? now()->format('Y-m-d')),
             'subtotal' => (float) ($payload['subtotal'] ?? $payload['total'] ?? 0),
             'total' => (float) ($payload['total'] ?? 0),
-            'moneda_id' => (int) ($payload['moneda_id'] ?? 1),
-            'cotizacion' => $this->cotizacionParaCabecera(
-                $cajaMovimientoId,
-                (int) ($payload['moneda_id'] ?? 1),
-                (float) ($payload['cotizacion'] ?? 1),
-            ),
+            'moneda_id' => $monedaCabecera['moneda_id'],
+            'cotizacion' => $monedaCabecera['cotizacion'],
             'numerocae' => $payload['numerocae'] ?? null,
             'tipo_autorizacion' => ComprobanteProveedorTipoAutorizacion::resolverAlGrabar(
                 $payload['tipo_autorizacion'] ?? null,

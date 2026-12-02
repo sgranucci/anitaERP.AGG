@@ -43,17 +43,21 @@ final class ProveedorControlGananciasValidacionSupport
         if ($segmento === self::SEGMENTO_MONO) {
             $propuesta = ProveedorActividadRetencionGananciasSupport::proponerSinRetencion();
         } elseif ($padronData === null && ($errorArca === null || $errorArca === '')) {
-            // Sin consulta ARCA: no inventar propuesta ni marcar “sin actividad”.
+            // Sin consulta ARCA: fallback a lo cargado en el ABM (sin inventar desde mapa).
             $propuesta = [
-                'codigo' => null,
-                'nombre' => null,
-                'retencionganancia_id' => null,
-                'origen' => 'sin_consulta_arca',
-                'mensaje' => null,
+                'codigo' => $retActual ? trim((string) $retActual->codigo) : null,
+                'nombre' => $retActual ? (string) $retActual->nombre : null,
+                'retencionganancia_id' => $retActual ? (int) $retActual->id : null,
+                'origen' => 'fallback_abm',
+                'mensaje' => 'Sin padrón ARCA activo: se muestra lo cargado en el ABM.',
+                'retiene' => (string) ($proveedor->retieneganancia ?? ''),
+                'condicion_ganancia' => (string) ($proveedor->condicionganancia ?? ''),
+                'accion' => null,
             ];
         } else {
             $propuesta = ProveedorActividadRetencionGananciasSupport::proponerDesdeActividad(
-                $idActividad > 0 ? $idActividad : null
+                $idActividad > 0 ? $idActividad : null,
+                $cuit
             );
         }
 
@@ -85,7 +89,8 @@ final class ProveedorControlGananciasValidacionSupport
             $propuesta,
             $padronOk,
             $padronMensaje,
-            $errorArca
+            $errorArca,
+            $padronData
         );
 
         $codigoActual = $retActual ? trim((string) $retActual->codigo) : '';
@@ -327,6 +332,7 @@ final class ProveedorControlGananciasValidacionSupport
 
     /**
      * @param  array<string, mixed>  $propuesta
+     * @param  array<string, mixed>|null  $padronData
      * @return list<string>
      */
     private static function observaciones(
@@ -336,7 +342,8 @@ final class ProveedorControlGananciasValidacionSupport
         array $propuesta,
         ?bool $padronOk,
         ?string $padronMensaje,
-        ?string $errorArca
+        ?string $errorArca,
+        ?array $padronData = null
     ): array {
         $obs = [];
 
@@ -344,6 +351,11 @@ final class ProveedorControlGananciasValidacionSupport
             $obs[] = 'ARCA: '.$errorArca;
         } elseif ($padronOk === false && $padronMensaje) {
             $obs[] = $padronMensaje;
+        }
+
+        if (($propuesta['accion'] ?? null) === 'alta_pendiente') {
+            $obs[] = (string) ($propuesta['mensaje']
+                ?: 'Actividad sin actividad económica: Estado Alta pendiente (bloquear pagos).');
         }
 
         if ($segmento === self::SEGMENTO_MONO) {
@@ -359,6 +371,16 @@ final class ProveedorControlGananciasValidacionSupport
             if ($codigoProp !== '' && $codigoActual !== $codigoProp) {
                 $obs[] = 'Debería tener retención "No aplica" (código '.$codigoProp.').';
             }
+            // Cruce ABM mono vs impuestos del padrón.
+            if (is_array($padronData) && empty($padronData['error'])) {
+                $monoArca = self::padronTieneMonotributoActivo($padronData);
+                $ivaArca = self::padronTieneIvaActivo($padronData);
+                if ($ivaArca && ! $monoArca) {
+                    $obs[] = 'ABM monotributo pero ARCA figura con IVA activo (no mono).';
+                } elseif (! $monoArca && ! $ivaArca && empty($errorArca)) {
+                    $obs[] = 'ABM monotributo pero ARCA no muestra monotributo activo.';
+                }
+            }
         }
 
         if ($segmento === self::SEGMENTO_RI) {
@@ -370,13 +392,63 @@ final class ProveedorControlGananciasValidacionSupport
             if ($codigoProp !== '' && $codigoActual !== $codigoProp) {
                 $obs[] = 'Código actual ('.$codigoActual.') ≠ propuesto ('.$codigoProp.').';
             }
+            if (is_array($padronData) && empty($padronData['error']) && self::padronTieneMonotributoActivo($padronData)) {
+                $obs[] = 'ABM RI pero ARCA figura como monotributista.';
+            }
         }
 
         if ($segmento === self::SEGMENTO_OTRO) {
-            $obs[] = 'Condición IVA fuera de RI/Monotributo; solo informativo.';
+            $obs[] = 'Condición IVA fuera de RI/Monotributo; se incluye en el control.';
         }
 
         return $obs;
+    }
+
+    /**
+     * @param  array<string, mixed>  $padronData
+     */
+    private static function padronTieneMonotributoActivo(array $padronData): bool
+    {
+        $monoImpId = (int) config('arca.padron_validacion_proveedor.impuesto_monotributo_id', 20);
+        foreach (is_array($padronData['impuestos'] ?? null) ? $padronData['impuestos'] : [] as $imp) {
+            if (! is_array($imp)) {
+                continue;
+            }
+            if ((int) ($imp['idImpuesto'] ?? 0) !== $monoImpId) {
+                continue;
+            }
+            if (strtoupper((string) ($imp['estadoImpuesto'] ?? '')) === 'AC') {
+                return true;
+            }
+        }
+
+        $mono = $padronData['datosMonotributo'] ?? null;
+        if (is_array($mono) && ! empty($mono['categoriaMonotributo']['idCategoria'])) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $padronData
+     */
+    private static function padronTieneIvaActivo(array $padronData): bool
+    {
+        $ivaId = (int) config('arca.padron_validacion_proveedor.impuesto_iva_id', 30);
+        foreach (is_array($padronData['impuestos'] ?? null) ? $padronData['impuestos'] : [] as $imp) {
+            if (! is_array($imp)) {
+                continue;
+            }
+            if ((int) ($imp['idImpuesto'] ?? 0) !== $ivaId) {
+                continue;
+            }
+            if (strtoupper((string) ($imp['estadoImpuesto'] ?? '')) === 'AC') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function condicionivaIdParaValidacionPadron(string $segmento, ?Condicioniva $condicion): ?int

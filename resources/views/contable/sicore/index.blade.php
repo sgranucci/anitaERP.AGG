@@ -308,7 +308,7 @@
                                     <i class="fa fa-plus"></i> Agregar compensación
                                 </button>
                                 <p class="small text-muted mb-0 mt-2 js-sicore-comp-ayuda">
-                                    En 1ra quincena queda deshabilitado. El importe compensado desde un código no puede superar su saldo a favor, ni lo recibido por el destino su saldo a pagar. Si no hay filas, no se compensa nada.
+                                    En 1ra quincena queda deshabilitado. Entre códigos distintos: el origen no puede ceder más que su saldo a favor, ni el destino recibir más que su saldo a pagar. Mismo código (p. ej. 767→767): baja el a pagar (operaciones de un período anterior) sin exigir saldo a favor. Si no hay filas, no se compensa nada.
                                 </p>
                             </div>
                         </div>

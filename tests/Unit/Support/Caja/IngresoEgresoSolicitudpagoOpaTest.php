@@ -71,6 +71,45 @@ class IngresoEgresoSolicitudpagoOpaTest extends TestCase
         $this->assertFalse(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::esOpaDirectaEnIngresosEgresos($anulacion));
     }
 
+    public function test_gasto_banco_o_egr_no_graba_cuentacorriente_proveedor(): void
+    {
+        $this->assertFalse(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::grabaOModificaCuentacorrienteProveedor([
+            'tipo_abreviatura' => 'EGR',
+            'solicitudpago_id' => 0,
+        ]));
+        $this->assertFalse(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::requestGeneraOpa([
+            'tipo_abreviatura' => 'EGR',
+        ]));
+    }
+
+    public function test_opa_directa_si_graba_cuentacorriente_proveedor(): void
+    {
+        $this->assertTrue(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::grabaOModificaCuentacorrienteProveedor([
+            'tipo_abreviatura' => 'OPA',
+            'proveedor_id' => 5,
+        ]));
+        $this->assertTrue(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::movimientoGrabaCuentacorrienteProveedor(
+            $this->movimientoCaja('OPA')
+        ));
+    }
+
+    public function test_editar_opa_existente_sigue_tocando_cuentacorriente(): void
+    {
+        $opa = $this->movimientoCaja('OPA');
+        // Cambiar a EGR retira el crédito: también modifica CC.
+        $this->assertTrue(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::grabaOModificaCuentacorrienteProveedor([
+            'tipo_abreviatura' => 'EGR',
+        ], $opa));
+    }
+
+    public function test_anulacion_opa_en_request_no_genera_opa_nueva(): void
+    {
+        $this->assertFalse(IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::requestGeneraOpa([
+            'tipo_abreviatura' => 'OPA',
+            'caja_movimiento_origen_id' => 99,
+        ]));
+    }
+
     /**
      * @param  array<string, mixed>  $attrs
      */

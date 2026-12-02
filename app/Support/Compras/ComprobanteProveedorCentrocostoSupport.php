@@ -49,17 +49,66 @@ final class ComprobanteProveedorCentrocostoSupport
             return 0;
         }
 
-        $lineas = $oc->ordencompra_articulos ?? null;
-        if ($lineas !== null) {
-            foreach ($lineas as $linea) {
-                $ccLinea = (int) ($linea->centrocostodestino_id ?? 0);
-                if ($ccLinea > 0) {
-                    return $ccLinea;
+        $desdeLineas = self::primerDestinoDesdeLineas($oc->ordencompra_articulos ?? null);
+        if ($desdeLineas > 0) {
+            return $desdeLineas;
+        }
+
+        $ocId = (int) ($oc->id ?? 0);
+        if ($ocId > 0) {
+            // Relación no cargada, colección vacía o destinos en 0 en memoria:
+            // no caer al origen sin releer las líneas / la BD.
+            if ($oc instanceof Ordencompra) {
+                $oc->loadMissing('ordencompra_articulos');
+                $desdeLineas = self::primerDestinoDesdeLineas($oc->ordencompra_articulos);
+                if ($desdeLineas > 0) {
+                    return $desdeLineas;
                 }
+            }
+
+            $desdeDb = self::primerDestinoDesdeOcId($ocId);
+            if ($desdeDb > 0) {
+                return $desdeDb;
             }
         }
 
         return (int) ($oc->centrocosto_id ?? 0);
+    }
+
+    /**
+     * Primer centrocostodestino_id > 0 de las líneas (en el orden de aparición).
+     *
+     * @param  iterable<mixed>|null  $lineas
+     */
+    public static function primerDestinoDesdeLineas(mixed $lineas): int
+    {
+        if ($lineas === null) {
+            return 0;
+        }
+
+        foreach ($lineas as $linea) {
+            $ccLinea = (int) (is_object($linea)
+                ? ($linea->centrocostodestino_id ?? 0)
+                : ($linea['centrocostodestino_id'] ?? 0));
+            if ($ccLinea > 0) {
+                return $ccLinea;
+            }
+        }
+
+        return 0;
+    }
+
+    public static function primerDestinoDesdeOcId(int $ordencompraId): int
+    {
+        if ($ordencompraId <= 0) {
+            return 0;
+        }
+
+        return (int) (\App\Models\Compras\Ordencompra_Articulo::query()
+            ->where('ordencompra_id', $ordencompraId)
+            ->where('centrocostodestino_id', '>', 0)
+            ->orderBy('id')
+            ->value('centrocostodestino_id') ?? 0);
     }
 
     /**
@@ -413,18 +462,52 @@ final class ComprobanteProveedorCentrocostoSupport
             return [];
         }
 
-        $lineas = $oc->ordencompra_articulos ?? null;
+        $pesos = self::pesosDesdeLineas($oc->ordencompra_articulos ?? null);
+        if ($pesos !== []) {
+            return $pesos;
+        }
+
+        $ocId = (int) ($oc->id ?? 0);
+        if ($ocId <= 0) {
+            return [];
+        }
+
+        if ($oc instanceof Ordencompra) {
+            $oc->loadMissing('ordencompra_articulos');
+            $pesos = self::pesosDesdeLineas($oc->ordencompra_articulos);
+            if ($pesos !== []) {
+                return $pesos;
+            }
+        }
+
+        $fresh = Ordencompra::query()
+            ->with('ordencompra_articulos')
+            ->find($ocId);
+
+        return $fresh ? self::pesosDesdeLineas($fresh->ordencompra_articulos) : [];
+    }
+
+    /**
+     * @param  iterable<mixed>|null  $lineas
+     * @return array<int, float>
+     */
+    public static function pesosDesdeLineas(mixed $lineas): array
+    {
         if ($lineas === null) {
             return [];
         }
 
         $pesos = [];
         foreach ($lineas as $linea) {
-            $ccId = (int) ($linea->centrocostodestino_id ?? 0);
+            $ccId = (int) (is_object($linea)
+                ? ($linea->centrocostodestino_id ?? 0)
+                : ($linea['centrocostodestino_id'] ?? 0));
             if ($ccId <= 0) {
                 continue;
             }
-            $peso = max(0.0, (float) ($linea->cantidad ?? 0) * (float) ($linea->precio ?? 0));
+            $cantidad = (float) (is_object($linea) ? ($linea->cantidad ?? 0) : ($linea['cantidad'] ?? 0));
+            $precio = (float) (is_object($linea) ? ($linea->precio ?? 0) : ($linea['precio'] ?? 0));
+            $peso = max(0.0, $cantidad * $precio);
             if (! array_key_exists($ccId, $pesos)) {
                 $pesos[$ccId] = 0.0;
             }

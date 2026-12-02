@@ -265,11 +265,14 @@ final class SicoreLiquidacionTipoSupport
 
             $cedida = round((float) ($comp['cedida'][$cod] ?? 0), 2);
             $recibida = round((float) ($comp['recibida'][$cod] ?? 0), 2);
-            if ($cedida > $aFavorAntes + 0.005) {
+            // Neto cedido (tras restar lo recibido en el mismo código). Así 767→767
+            // (operaciones de un período anterior) baja el a pagar sin exigir saldo a favor.
+            $consumeFavor = max(0.0, round($cedida - $recibida, 2));
+            if ($consumeFavor > $aFavorAntes + 0.005) {
                 throw new \RuntimeException(sprintf(
                     'La compensación desde %s (%s) supera su saldo a favor (%s).',
                     $cod,
-                    self::fmtImporte($cedida),
+                    self::fmtImporte($consumeFavor),
                     self::fmtImporte($aFavorAntes),
                 ));
             }
@@ -282,10 +285,10 @@ final class SicoreLiquidacionTipoSupport
                 ));
             }
 
-            // Compensación: lo cedido sube (consume saldo a favor), lo recibido baja (cancela saldo a pagar).
-            $compensacion = round($cedida - $recibida, 2);
+            // Compensación: neto cedido consume favor; lo recibido cancela saldo a pagar.
+            $compensacion = round($consumeFavor - $recibida, 2);
             $aPagar = round(max(0.0, $aPagarAntes - $recibida), 2);
-            $aFavor = round(max(0.0, $aFavorAntes - $cedida), 2);
+            $aFavor = round(max(0.0, $aFavorAntes - $consumeFavor), 2);
 
             $totalesMes[] = [
                 'codigo' => $cod,

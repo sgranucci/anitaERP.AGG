@@ -103,7 +103,8 @@ return [
         'impuesto_iva_id' => 30,
         'impuesto_monotributo_id' => 20,
         'condicioniva_responsable_inscripto_id' => 1,
-        'condicioniva_monotributo_id' => 4,
+        // Id canónico en config; la validación también acepta Monotributo C Proveedores (id 8) por nombre.
+        'condicioniva_monotributo_id' => (int) env('ARCA_PADRON_PROVEEDOR_CONDICIONIVA_MONOTRIBUTO_ID', 8),
         'condicioniva_baja_impuestos_id' => (int) env(
             'ARCA_PADRON_PROVEEDOR_CONDICIONIVA_BAJA_IMPUESTOS_ID',
             env('ARCA_PADRON_CONDICIONIVA_BAJA_IMPUESTOS_ID', 7)

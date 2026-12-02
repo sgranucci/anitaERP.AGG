@@ -3,6 +3,7 @@
 namespace App\Support\Contable\ReporteDefinible;
 
 use App\Models\Contable\Centrocosto;
+use App\Support\Contable\ReporteDefinibleListadoFiltros;
 use App\Support\Contable\SumasSaldosListadoFiltros;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;

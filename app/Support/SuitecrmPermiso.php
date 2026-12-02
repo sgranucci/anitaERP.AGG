@@ -81,5 +81,15 @@ final class SuitecrmPermiso
     public static function flushCachePermisos(): void
     {
         PermisoCacheSupport::flush();
+
+        // Redis tags a veces dejan claves forever sin tag: invalidar por rol.
+        try {
+            $rolIds = \Illuminate\Support\Facades\DB::table('rol')->pluck('id');
+            foreach ($rolIds as $rolId) {
+                PermisoCacheSupport::forgetRol($rolId);
+            }
+        } catch (\Throwable $e) {
+            // Migraciones tempranas sin tabla rol: alcanza con flush().
+        }
     }
 }

@@ -150,6 +150,39 @@
     </div>
 </div>
 
+<hr class="my-3">
+<h5 class="mb-3">Nota Loter&iacute;a (liquidaci&oacute;n)</h5>
+<p class="text-muted small mb-3">
+    Textos del PDF &laquo;Nota Loter&iacute;a&raquo; en F2015. Si quedan vac&iacute;os se usan los defaults por empresa (Hospital / Revivir / Bomberos).
+</p>
+
+<div class="form-group row">
+    <label for="titulo_nota" class="{{ $colLabel }}">T&iacute;tulo de la nota</label>
+    <div class="{{ $colInput }}">
+        <input type="text" name="titulo_nota" id="titulo_nota" class="form-control"
+               value="{{ old('titulo_nota', $data->titulo_nota ?? '') }}"
+               maxlength="120" placeholder="HOSPITAL / FUNDACION REVIVIR / BOMBEROS">
+    </div>
+</div>
+
+<div class="form-group row">
+    <label for="etiqueta_canon" class="{{ $colLabel }}">Etiqueta del canon</label>
+    <div class="{{ $colInput }}">
+        <input type="text" name="etiqueta_canon" id="etiqueta_canon" class="form-control"
+               value="{{ old('etiqueta_canon', $data->etiqueta_canon ?? '') }}"
+               maxlength="40" placeholder="HOSP. / REVIVIR. / BOMB.">
+    </div>
+</div>
+
+<div class="form-group row">
+    <label for="cheque_a_la_orden" class="{{ $colLabel }}">Cheque a la orden de</label>
+    <div class="{{ $colInput }}">
+        <input type="text" name="cheque_a_la_orden" id="cheque_a_la_orden" class="form-control"
+               value="{{ old('cheque_a_la_orden', $data->cheque_a_la_orden ?? '') }}"
+               maxlength="180" placeholder="Vac&iacute;o = no se imprime (p. ej. Hospital)">
+    </div>
+</div>
+
 <div class="form-group row">
     <div class="{{ $colLabel }}"></div>
     <div class="{{ $colInput }}">

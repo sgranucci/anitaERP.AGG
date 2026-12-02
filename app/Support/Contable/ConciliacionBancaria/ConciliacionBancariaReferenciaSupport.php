@@ -21,8 +21,9 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
-     * Anulación de transferencia: "ANULA TRA 4079 Trf …" o "ANULA EGR 15267 Trf …" (transferencia
-     * registrada como egreso). Devuelve el número anulado (4079 / 15267). Null si no es una anulación de transferencia.
+     * Anulación de transferencia: "ANULA TRA 4079 Trf …", "ANULA EGR 15267 Trf …" o
+     * "ANULA ING 54559 Trf …" (lado ingreso de la misma transferencia entre cuentas).
+     * Devuelve el número anulado. Null si no es una anulación de transferencia.
      *
      * @param  array<string, mixed>  $contable
      */
@@ -33,16 +34,16 @@ final class ConciliacionBancariaReferenciaSupport
             return $m[1];
         }
 
-        if (preg_match('/\bANULA\s+EGR\s+0*(\d+)\b/i', $desc, $m) && self::esDescripcionTransferencia($desc)) {
-            return $m[1];
+        if (preg_match('/\bANULA\s+(EGR|ING)\s+0*(\d+)\b/i', $desc, $m) && self::esDescripcionTransferencia($desc)) {
+            return $m[2];
         }
 
         return null;
     }
 
     /**
-     * Referencia común de una transferencia y su anulación: la TRA original (4079), el EGR "Trf …"
-     * original (su nro) o, en la anulación, el número que dice anular. Null si no es una transferencia.
+     * Referencia común de una transferencia y su anulación: la TRA original (4079), el EGR/ING
+     * "Trf …" original (su nro) o, en la anulación, el número que dice anular. Null si no es transferencia.
      *
      * @param  array<string, mixed>  $contable
      */
@@ -54,8 +55,9 @@ final class ConciliacionBancariaReferenciaSupport
         }
 
         $tipo = strtoupper(trim((string) ($contable['tipo_comp'] ?? '')));
+        $desc = (string) ($contable['descripcion'] ?? '');
         $esTransferencia = $tipo === 'TRA'
-            || ($tipo === 'EGR' && self::esDescripcionTransferencia((string) ($contable['descripcion'] ?? '')));
+            || (in_array($tipo, ['EGR', 'ING'], true) && self::esDescripcionTransferencia($desc));
         if (! $esTransferencia) {
             return null;
         }

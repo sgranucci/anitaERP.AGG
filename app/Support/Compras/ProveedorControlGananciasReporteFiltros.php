@@ -15,7 +15,7 @@ final class ProveedorControlGananciasReporteFiltros
     public const SEGMENTO_MONO = 'mono';
 
     public const SEGMENTOS = [
-        self::SEGMENTO_TODOS => 'RI y Monotributistas',
+        self::SEGMENTO_TODOS => 'Todos (cualquier condición IVA)',
         self::SEGMENTO_RI => 'Solo Responsables Inscriptos',
         self::SEGMENTO_MONO => 'Solo Monotributistas',
     ];
@@ -27,7 +27,8 @@ final class ProveedorControlGananciasReporteFiltros
     {
         return [
             'empresa_id' => 0,
-            'estado' => 'Activo',
+            // Vacío = todos los estados (Activo, Alta Pendiente, Regularizado, Suspendido).
+            'estado' => '',
             'segmento' => self::SEGMENTO_TODOS,
             'proveedor_id' => 0,
             'proveedor_codigo' => '',

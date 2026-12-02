@@ -306,6 +306,10 @@ final class SicoreSolicitudpagoService
         }
         foreach ($ctx['compensaciones'] ?? [] as $fila) {
             $importe = round((float) $fila['importe'], 2);
+            // Mismo código: ya bajó el saldo a pagar; Debe/Haber en la misma cuenta sería no-op.
+            if ((string) $fila['origen'] === (string) $fila['destino']) {
+                continue;
+            }
             $cuentaDestino = $mapaRel[$fila['destino']] ?? null;
             $cuentaOrigen = $mapaRel[$fila['origen']] ?? null;
             $asiento[] = [

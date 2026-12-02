@@ -8,6 +8,9 @@ use App\Models\Compras\Retencionganancia;
 
 /**
  * Propone código de retención de ganancias según actividad principal ARCA.
+ *
+ * Fuente primaria: tabla actividad_arca_retencion_ganancia.
+ * Fallback legado: config compras_control_ganancias.actividad_retencion_codigo.
  */
 final class ProveedorActividadRetencionGananciasSupport
 {
@@ -20,10 +23,13 @@ final class ProveedorActividadRetencionGananciasSupport
      *     nombre: string|null,
      *     retencionganancia_id: int|null,
      *     origen: string,
-     *     mensaje: string|null
+     *     mensaje: string|null,
+     *     retiene: string|null,
+     *     condicion_ganancia: string|null,
+     *     accion: string|null
      * }
      */
-    public static function proponerDesdeActividad(?int $idActividad): array
+    public static function proponerDesdeActividad(?int $idActividad, ?string $cuit = null): array
     {
         if ($idActividad === null || $idActividad <= 0) {
             return [
@@ -32,17 +38,39 @@ final class ProveedorActividadRetencionGananciasSupport
                 'retencionganancia_id' => null,
                 'origen' => 'sin_actividad',
                 'mensaje' => 'Sin actividad principal en constancia ARCA.',
+                'retiene' => null,
+                'condicion_ganancia' => null,
+                'accion' => null,
             ];
         }
 
+        $desdeTabla = ActividadArcaRetencionGananciasSupport::resolver($idActividad, $cuit);
+        if ($desdeTabla['encontrado']) {
+            return [
+                'codigo' => $desdeTabla['codigo'],
+                'nombre' => $desdeTabla['nombre'],
+                'retencionganancia_id' => $desdeTabla['retencionganancia_id'],
+                'origen' => $desdeTabla['origen'],
+                'mensaje' => $desdeTabla['mensaje'],
+                'retiene' => $desdeTabla['retiene'],
+                'condicion_ganancia' => $desdeTabla['condicion_ganancia'],
+                'accion' => $desdeTabla['accion'],
+            ];
+        }
+
+        // Fallback legado (config) mientras no se importe el Excel.
         $mapa = config('compras_control_ganancias.actividad_retencion_codigo', []);
         if (! is_array($mapa) || $mapa === []) {
             return [
                 'codigo' => null,
                 'nombre' => null,
                 'retencionganancia_id' => null,
-                'origen' => 'sin_mapeo',
-                'mensaje' => 'No hay mapeo actividad→retención (config/compras_control_ganancias.php).',
+                'origen' => $desdeTabla['origen'] ?: 'sin_mapeo',
+                'mensaje' => $desdeTabla['mensaje']
+                    ?: 'No hay mapeo actividad→retención (tabla actividad_arca_retencion_ganancia).',
+                'retiene' => null,
+                'condicion_ganancia' => null,
+                'accion' => null,
             ];
         }
 
@@ -60,6 +88,9 @@ final class ProveedorActividadRetencionGananciasSupport
                 'retencionganancia_id' => null,
                 'origen' => 'actividad_sin_mapeo',
                 'mensaje' => 'Actividad '.$idActividad.' sin código de retención mapeado.',
+                'retiene' => null,
+                'condicion_ganancia' => null,
+                'accion' => null,
             ];
         }
 
@@ -72,6 +103,9 @@ final class ProveedorActividadRetencionGananciasSupport
                 'retencionganancia_id' => null,
                 'origen' => 'codigo_inexistente',
                 'mensaje' => 'Código propuesto '.$codigo.' no existe en maestro retencionganancia.',
+                'retiene' => null,
+                'condicion_ganancia' => null,
+                'accion' => null,
             ];
         }
 
@@ -79,8 +113,11 @@ final class ProveedorActividadRetencionGananciasSupport
             'codigo' => $fila['codigo'],
             'nombre' => $fila['nombre'],
             'retencionganancia_id' => $fila['id'],
-            'origen' => 'mapeo',
+            'origen' => 'mapeo_config',
             'mensaje' => null,
+            'retiene' => null,
+            'condicion_ganancia' => null,
+            'accion' => null,
         ];
     }
 
@@ -92,7 +129,10 @@ final class ProveedorActividadRetencionGananciasSupport
      *     nombre: string|null,
      *     retencionganancia_id: int|null,
      *     origen: string,
-     *     mensaje: string|null
+     *     mensaje: string|null,
+     *     retiene: string,
+     *     condicion_ganancia: string,
+     *     accion: string|null
      * }
      */
     public static function proponerSinRetencion(): array
@@ -106,6 +146,9 @@ final class ProveedorActividadRetencionGananciasSupport
                 'retencionganancia_id' => null,
                 'origen' => 'sin_retencion',
                 'mensaje' => 'No se encontró maestro "sin retención" (código 0).',
+                'retiene' => 'N',
+                'condicion_ganancia' => 'N',
+                'accion' => null,
             ];
         }
 
@@ -117,6 +160,9 @@ final class ProveedorActividadRetencionGananciasSupport
             'retencionganancia_id' => (int) $id,
             'origen' => 'sin_retencion',
             'mensaje' => null,
+            'retiene' => 'N',
+            'condicion_ganancia' => 'N',
+            'accion' => null,
         ];
     }
 
@@ -149,5 +195,6 @@ final class ProveedorActividadRetencionGananciasSupport
     public static function resetCatalogoCache(): void
     {
         self::$catalogoPorCodigo = null;
+        ActividadArcaRetencionGananciasSupport::resetCache();
     }
 }

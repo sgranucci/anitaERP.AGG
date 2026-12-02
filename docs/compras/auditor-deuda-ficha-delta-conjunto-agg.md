@@ -69,6 +69,92 @@ Coincide con la base del 17/11. Las variaciones a partir de esta base se miden c
 
 ---
 
+## Base aceptada 02/12/2026 — Biyemas (OPA revertida fuera de deuda + baja ajuste CC)
+
+Corte **02/12/2026** · **aceptada como base verdadera** para Biyemas.  
+Mail 07:50: Biyemas **ALERTA** (ficha 1, delta **−272.139.321,00**, I/E 1).
+
+### Qué se corrigió en ficha
+
+Proveedor **1308 INST. PROV. DE LOTERIA Y CASIN**: OPA **27916** (−272.139.321, REVERTIDA por AOP **27918**) y ajuste huérfano CC **26280** `Ajuste saldo CC 19/10/2026` (−272.139.321).  
+El 01/12 entró `esOpaRevertida`: la OPA ya no suma a deuda. El ajuste quedó de más. Se **borró CC 26280** → ficha Biyemas **0**.
+
+### Delta conjunto
+
+El −272.139.321 del mail es el mismo importe: al dejar de contar la OPA revertida en deuda, se mueve el delta de **211010001** vs el snapshot del 01/12. No es descuadre operativo; es salto de regla. Se acepta el conjunto de hoy como base.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Biyemas | 125.535.222,31 | 438.304.309,21 | **563.839.531,52** |
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 159.539.305,67 | 157.854.528,06 | −1.684.777,61 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 4.065.234.698,53 | 3.727.343.712,79 | −337.890.985,74 |
+| 216010003 DS. FINANC. REBISCO SA. | 583.254,23 | 513.877,69 | −69.376,54 |
+| 216030002 DS. COMER. INTERCO KAN CTE | 494.396,08 | 465.674.758,28 | 465.180.362,20 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −86.472.128,49 | 351.832.180,72 | 438.304.309,21 |
+
+Snapshot guardado 02/12 (~09:50). A partir del 03/12 el auditor compara contra este número.
+
+### I/E pendiente (no mueve el conjunto)
+
+Asiento **179469** / caja **182679** (30/11, creado 01/12 16:03): “Opa por pago duplicado…” Telefonica **1.683.639,59** a 114040001, cargado por I/E **sin** `pagoproveedor_id` ni CC. Queda como aviso; no es parte de esta base.
+
+---
+
+## Base aceptada 02/12/2026 — Kandiko (reclasif. anticipos → FC a recibir)
+
+Corte **02/12/2026** · **aceptada como base verdadera** para Kandiko.  
+Mail 07:50: Kandiko **ALERTA**, delta conjunto **+124.000,00**. Ficha cuadrada (0). Sin I/E.
+
+### Origen
+
+Asiento **CONT 179411** (nro **234289**), fecha 01/11, creado 01/12 12:49:
+- **114040001** Anticipos −124.000,00  
+- **211010004** Prov. automática FC a recibir +124.000,00  
+- Obs: `168283 ROLDAN GABRIELA VERONIC`
+
+Deuda OPA sin cambio. **211010004** no entra en el control → el conjunto se mueve. Se acepta el asiento y la base nueva.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Kandiko | −161.877.377,18 | 6.804.138,63 | **−155.073.238,55** |
+
+Proveedores: 211010001 −494.284,43 · 211010011 −161.383.093,05 · 221010004 0,30.  
+Anticipos: 114040001 deuda −2.060.550,00, mayor 4.743.588,63.
+
+Snapshot 02/12 07:50. A partir del 03/12 el auditor compara contra este número.
+
+---
+
+## Base aceptada 02/12/2026 — Rebisco (ajuste CC Zitro + delta ME)
+
+Corte **02/12/2026** · **aceptada como base verdadera** para Rebisco.  
+Mail 07:50: Rebisco **ALERTA** (ficha 1, delta **−30.578,16**).
+
+### Ficha
+
+Proveedor **3968 ZITRO ARGENTINA SA**: ajuste huérfano CC **28110** `Ajuste saldo CC 04/11/2026` (−30.578,16), sin comprobante ni pago. El día de alta el control pedía `borrar`. Se **borró CC 28110** → ficha Rebisco **0**.
+
+### Delta conjunto
+
+El −30.578,16 del mail coincide con el movimiento de **211010011** (ME). Se acepta el conjunto de hoy como base.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Rebisco | −297.971.512,90 | 39.347.439,91 | **−258.624.072,99** |
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 12.515.970,21 | 3.565.510,96 | −8.950.459,25 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.523.226.219,99 | 1.234.205.166,34 | −289.021.053,65 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.250.650,23 | −41.903.210,32 | 39.347.439,91 |
+
+Snapshot 02/12 07:50. A partir del 03/12 el auditor compara contra este número.
+
+---
+
 ## Alerta 01/12/2026 — Kandiko: OPA por I/E fuera del mayor (cambio de criterio)
 
 Mail 07:50: Kandiko **ALERTA**, delta conjunto **+200.000,00**, I/E sobre cuenta controlada: 1. Ficha cuadrada (0 diferencias). Biyemas y Rebisco sin movimiento.

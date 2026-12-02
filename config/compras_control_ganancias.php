@@ -26,12 +26,12 @@ return [
     ),
 
     /**
-     * Mapa idActividad AFIP → código retención ganancias del maestro.
-     * Ejemplo: 620100 => '78'
+     * Fallback legado. Fuente primaria: tabla actividad_arca_retencion_ganancia
+     * (import: compras:importar-actividad-arca-retencion-ganancia).
      *
      * @var array<int|string, string>
      */
     'actividad_retencion_codigo' => [
-        // Completar con el nomenclador de Impuestos.
+        // Vacío a propósito: el mapeo vive en BD.
     ],
 ];

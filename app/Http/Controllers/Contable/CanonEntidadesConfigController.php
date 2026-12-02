@@ -149,6 +149,9 @@ class CanonEntidadesConfigController extends Controller
             'cuentacontable_haber_id' => ['nullable', 'integer', 'exists:cuentacontable,id'],
             'plantilla_maquinas' => ['nullable', 'string', 'max:180'],
             'plantilla_bingo' => ['nullable', 'string', 'max:180'],
+            'titulo_nota' => ['nullable', 'string', 'max:120'],
+            'etiqueta_canon' => ['nullable', 'string', 'max:40'],
+            'cheque_a_la_orden' => ['nullable', 'string', 'max:180'],
         ], [], [
             'empresa_id' => 'empresa',
             'proveedor_id' => 'proveedor',
@@ -162,6 +165,9 @@ class CanonEntidadesConfigController extends Controller
             'cuentacontable_haber_id' => 'cuenta Haber',
             'plantilla_maquinas' => 'plantilla detalle máquinas',
             'plantilla_bingo' => 'plantilla detalle bingo',
+            'titulo_nota' => 'título de la nota',
+            'etiqueta_canon' => 'etiqueta del canon',
+            'cheque_a_la_orden' => 'cheque a la orden de',
         ]);
 
         $validated['activo'] = $request->boolean('activo', true);
@@ -169,6 +175,9 @@ class CanonEntidadesConfigController extends Controller
             ?: Canon_Entidades_Config::PLANTILLA_MAQUINAS_DEFAULT;
         $validated['plantilla_bingo'] = trim((string) ($validated['plantilla_bingo'] ?? ''))
             ?: Canon_Entidades_Config::PLANTILLA_BINGO_DEFAULT;
+        $validated['titulo_nota'] = trim((string) ($validated['titulo_nota'] ?? '')) ?: null;
+        $validated['etiqueta_canon'] = trim((string) ($validated['etiqueta_canon'] ?? '')) ?: null;
+        $validated['cheque_a_la_orden'] = trim((string) ($validated['cheque_a_la_orden'] ?? '')) ?: null;
 
         foreach ([
             'proveedor_id',

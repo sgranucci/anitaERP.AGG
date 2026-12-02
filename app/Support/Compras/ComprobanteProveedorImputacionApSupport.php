@@ -505,6 +505,8 @@ final class ComprobanteProveedorImputacionApSupport
     /**
      * Pesos del I/E. Si el asiento está en moneda extranjera, manda su cotización
      * (la de la operación), no la del día que reemplaza un 1 guardado en la factura.
+     * También cubre cabeceras grabadas como MN (moneda_id=1 / cotización 1) cuando
+     * las líneas DEBE propias del comprobante están en ME (falso desvío tipo ICO 15503).
      *
      * @param  list<array{monto?: float, moneda_id?: int, cotizacion?: mixed, comprobante_proveedor_id?: int}>  $lineasDebe
      */
@@ -524,18 +526,23 @@ final class ComprobanteProveedorImputacionApSupport
     }
 
     /**
+     * Cotización ME del asiento para expresar la factura en pesos.
+     * 1) Si la cabecera es ME: líneas de esa moneda (propias, o sueltas sin FK).
+     * 2) Si la cabecera dice MN pero el DEBE propio está en ME: cotización de esas líneas.
+     *    No usa líneas sueltas ajenas (evita convertir un I/E en pesos por un renglón ME de otro).
+     *
      * @param  list<array{moneda_id?: int, cotizacion?: mixed, comprobante_proveedor_id?: int}>  $lineasDebe
      */
     public static function cotizacionAsientoEnMoneda(array $lineasDebe, int $comprobanteId, int $monedaId): ?float
     {
-        if (! ComprobanteProveedorMonedaMotor::esMonedaExtranjera($monedaId)) {
-            return null;
-        }
-
+        $cabeceraMe = ComprobanteProveedorMonedaMotor::esMonedaExtranjera($monedaId);
         $propia = null;
         $comun = null;
+        $propiaMeCualquiera = null;
+
         foreach ($lineasDebe as $linea) {
-            if ((int) ($linea['moneda_id'] ?? 1) !== $monedaId) {
+            $lineaMoneda = (int) ($linea['moneda_id'] ?? 1);
+            if (! ComprobanteProveedorMonedaMotor::esMonedaExtranjera($lineaMoneda)) {
                 continue;
             }
             $tasa = (float) ($linea['cotizacion'] ?? 0);
@@ -543,14 +550,31 @@ final class ComprobanteProveedorImputacionApSupport
                 continue;
             }
             $dueno = (int) ($linea['comprobante_proveedor_id'] ?? 0);
-            if ($comprobanteId > 0 && $dueno === $comprobanteId) {
-                $propia = $tasa;
-            } elseif ($dueno <= 0) {
-                $comun = $tasa;
+            $esPropia = $comprobanteId > 0 && $dueno === $comprobanteId;
+
+            if ($cabeceraMe) {
+                if ($lineaMoneda !== $monedaId) {
+                    continue;
+                }
+                if ($esPropia) {
+                    $propia = $tasa;
+                } elseif ($dueno <= 0) {
+                    $comun = $tasa;
+                }
+                continue;
+            }
+
+            // Cabecera MN + DEBE propio en ME: el total de la factura está en esa ME.
+            if ($esPropia) {
+                $propiaMeCualquiera = $tasa;
             }
         }
 
-        return $propia ?? $comun;
+        if ($cabeceraMe) {
+            return $propia ?? $comun;
+        }
+
+        return $propiaMeCualquiera;
     }
 
     /**

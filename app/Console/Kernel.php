@@ -183,6 +183,13 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/padron-sircip-alertar-faltante.log'))
             ->when(fn () => (bool) config('padrones_iibb.alertar_vencidos', true));
 
+        // Calendario impositivo: mail diario 9 h a cada colaboradora (solo días hábiles).
+        $schedule->command('contable:avisar-calendario-impositivo')
+            ->dailyAt('09:00')
+            ->weekdays()
+            ->withoutOverlapping(30)
+            ->appendOutputTo(storage_path('logs/calendario-impositivo-alertas.log'));
+
         // CABA y provincias: archivos pegados en la bandeja Samba. ARBA no entra acá.
         $cadaBandeja = max(5, min(60, (int) config('padrones_iibb.bandeja.cada_minutos', 15)));
         $schedule->command('padron-iibb:vigilar-bandeja')

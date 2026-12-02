@@ -33,13 +33,30 @@ class ConciliacionBancariaMarcaSupportTest extends TestCase
         $this->assertNull(ConciliacionBancariaMarcaSupport::hashIdentidadCheque($anula));
     }
 
-    public function test_movimiento_que_no_es_cheque_no_tiene_identidad_de_cheque(): void
+    public function test_opp_sin_cheque_tiene_identidad_de_op(): void
+    {
+        $opp = [
+            'tipo_comp' => 'OPP',
+            'nro' => '69128',
+            'descripcion' => 'Pago: INTERBANKING S. #69128',
+        ];
+
+        $this->assertSame('CHEQ|OPP|69128', ConciliacionBancariaMarcaSupport::hashIdentidadCheque($opp));
+        $this->assertSame(
+            'CHEQ|OPP|69128',
+            ConciliacionBancariaMarcaSupport::hashIdentidadDesdeTipoNumero('OPP', '069128'),
+        );
+    }
+
+    public function test_movimiento_que_no_va_al_stock_no_tiene_identidad(): void
     {
         $tra = ['tipo_comp' => 'TRA', 'nro' => '4091', 'descripcion' => 'Trf mp a macro'];
         $egr = ['tipo_comp' => 'EGR', 'nro' => '15267', 'descripcion' => 'Trf bsa a rsa'];
+        $asi = ['tipo_comp' => 'ASI', 'nro' => '370164', 'descripcion' => 'Cierre'];
 
         $this->assertNull(ConciliacionBancariaMarcaSupport::hashIdentidadCheque($tra));
         $this->assertNull(ConciliacionBancariaMarcaSupport::hashIdentidadCheque($egr));
+        $this->assertNull(ConciliacionBancariaMarcaSupport::hashIdentidadCheque($asi));
     }
 
     public function test_hash_de_cheque_ignora_ceros_a_la_izquierda_y_mayusculas(): void

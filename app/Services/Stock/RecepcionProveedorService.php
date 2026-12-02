@@ -42,6 +42,7 @@ use App\Support\Stock\RecepcionProveedorLineaEstados;
 use App\Support\Stock\RecepcionProveedorParteUnicaSupport;
 use App\Support\Stock\RecepcionProveedorPrecioPendienteSupport;
 use App\Services\Configuracion\ModuloAvisoService;
+use App\Services\Compras\ComprobanteProveedorReligarComVigenteService;
 use App\Services\Compras\OrdencompraRecepcionCumplimientoService;
 use App\Services\Compras\OrdencompraRecepcionPrecioSyncService;
 use App\Services\Ai\AiDecisionLogger;
@@ -69,6 +70,7 @@ class RecepcionProveedorService
         private readonly RecepcionProveedorPrecioPendienteService $precioPendienteService,
         private readonly AiDecisionLogger $aiDecisionLogger,
         private readonly ContratoValidacionAbonoService $contratoValidacionAbonoService,
+        private readonly ComprobanteProveedorReligarComVigenteService $religarComVigenteService,
     ) {
     }
 
@@ -507,8 +509,25 @@ class RecepcionProveedorService
 
         $this->encolarVerificacionAnitaTrasConfirmacion((int) $recepcion->id);
         $this->enviarAvisosConfirmacion($recepcion);
+        $this->religarFacturasAComVigenteTrasConfirmacion($recepcion);
 
         return $recepcion;
+    }
+
+    /**
+     * Si la FAC del legajo quedó atada a COM ya devueltas, religá a la última vigente
+     * y genera Dif. complementario cuando la FAC ya está contabilizada.
+     */
+    private function religarFacturasAComVigenteTrasConfirmacion(Recepcion_Proveedor $recepcion): void
+    {
+        try {
+            $this->religarComVigenteService->trasConfirmarRecepcion($recepcion->fresh());
+        } catch (\Throwable $e) {
+            Log::warning('RecepcionProveedor: fallo religue FAC→COM vigente tras confirmar', [
+                'recepcion_id' => (int) $recepcion->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

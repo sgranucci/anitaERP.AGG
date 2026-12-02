@@ -225,6 +225,9 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         ];
     }
 
+    /** Formato de fechas del Excel Anita: dd/mm/aa. */
+    public const FORMATO_FECHA_TXT = 'd/m/y';
+
     /**
      * @param  array<string, mixed>  $resultado
      * @return array<string, mixed>
@@ -264,7 +267,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $c = Carbon::parse((string) $raw)->setTimezone((string) config('app.timezone'))->startOfDay();
 
             return [
-                'txt' => $c->format('m/d/Y'),
+                'txt' => $c->format(self::FORMATO_FECHA_TXT),
                 'ord' => $c->format('Ymd'),
             ];
         } catch (\Throwable) {
@@ -301,6 +304,12 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $fila['detalle'] = (string) ($mov['descripcion'] ?? $mov['emisor'] ?? '');
             $filas[] = $fila;
         }
+        // F.Dev del mayor es la fecha del asiento; en CHP posdatado la fecha de pago viene del cheque.
+        $filas = ConciliacionBancariaChequeErpEnrichSupport::enriquecerFilasReporte(
+            $filas,
+            (int) ($resultado['empresa_id'] ?? 0),
+            self::cuentacajaIdDesdeResultado($resultado),
+        );
         $filas = self::enriquecerLinks($filas, $resultado);
 
         usort($filas, static function (array $a, array $b): int {
@@ -343,10 +352,57 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         ?string $ventanaDesde,
         array $hashesConciliados,
         array $clavesMayor = [],
+        ?string $hastaYmd = null,
     ): array {
-        $reporte = self::sumarChequesDeSnapshot($reporte, $empresaId, $cuentacajaId, $ventanaDesde, $hashesConciliados, $clavesMayor);
+        $reporte = self::sumarChequesDeSnapshot(
+            $reporte,
+            $empresaId,
+            $cuentacajaId,
+            $ventanaDesde,
+            $hashesConciliados,
+            $clavesMayor,
+            $hastaYmd,
+        );
 
-        return self::sumarChequesVivosPosicion($reporte, $empresaId, $cuentacajaId, $ventanaDesde, $hashesConciliados, $clavesMayor);
+        return self::sumarChequesVivosPosicion(
+            $reporte,
+            $empresaId,
+            $cuentacajaId,
+            $ventanaDesde,
+            $hashesConciliados,
+            $clavesMayor,
+            $hastaYmd,
+        );
+    }
+
+    /**
+     * Si el movimiento se concilió después del corte del reporte, deja esa fecha en F.Conc.
+     *
+     * @param  array<string, mixed>  $reporte
+     * @param  array<string, string>  $fechasPorHash  hash => Y-m-d
+     * @return array<string, mixed>
+     */
+    public static function completarFConcPosteriores(array $reporte, array $fechasPorHash): array
+    {
+        if ($fechasPorHash === []) {
+            return $reporte;
+        }
+        foreach ($reporte['filas'] as &$f) {
+            $hash = (string) ($f['hash'] ?? '');
+            $tip = strtoupper((string) ($f['tip'] ?? ''));
+            $nro = ltrim((string) ($f['numero'] ?? ''), '0') ?: (string) ($f['numero'] ?? '');
+            $fecha = $fechasPorHash[$hash]
+                ?? $fechasPorHash[ConciliacionBancariaMarcaSupport::hashChequeStock($tip, $nro)]
+                ?? null;
+            if ($fecha === null || $fecha === '') {
+                continue;
+            }
+            $fmt = self::fmtFecha($fecha);
+            $f['f_conc'] = $fmt['txt'];
+        }
+        unset($f);
+
+        return $reporte;
     }
 
     /**
@@ -370,6 +426,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         ?string $ventanaDesde,
         array $hashesConciliados,
         array $clavesMayor,
+        ?string $hastaYmd = null,
     ): array {
         if ($ventanaDesde === null || $clavesMayor === [] || ! Schema::hasTable('posicion_bancaria_cheque')) {
             return $reporte;
@@ -380,15 +437,22 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $presentes[$claveFila((string) ($f['tip'] ?? ''), (string) ($f['numero'] ?? ''))] = true;
         }
         $tope = preg_replace('/\D/', '', (string) ($reporte['meta']['fecha_hasta'] ?? ''));
+        $corteHistorico = is_string($hastaYmd) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $hastaYmd) === 1;
+        // Al corte, un cheque dado de baja vuelve solo si lo bajó una conciliación con banco posterior.
+        $posteriores = $corteHistorico
+            ? ConciliacionBancariaMarcaSupport::fechasPosterioresAlCorte($empresaId, $cuentacajaId, $hastaYmd)
+            : [];
 
         $agregadas = 0;
         $vivos = DB::table('posicion_bancaria_cheque')
             ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
-            ->where('activo', true)->where('tip', 'CHP')
+            ->where('tip', 'CHP')
             ->whereDate('fecha_emision', '>=', $ventanaDesde)
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id')->get();
         foreach ($vivos as $r) {
+            if (! $r->activo && ! isset($posteriores[ConciliacionBancariaMarcaSupport::hashChequeStock('CHP', (string) $r->numero_cheque)])) {
+                continue;
+            }
             $emision = substr((string) $r->fecha_emision, 0, 10);
             if ($tope !== null && strlen($tope) === 8 && str_replace('-', '', $emision) > $tope) {
                 continue;
@@ -451,6 +515,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         ?string $ventanaDesde,
         array $hashesConciliados,
         array $clavesMayor = [],
+        ?string $hastaYmd = null,
     ): array {
         if (! Schema::hasTable('conciliacion_bancaria_cheque_pendiente')) {
             return $reporte;
@@ -469,14 +534,21 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $presentes[$claveFila((string) ($f['tip'] ?? ''), (string) ($f['numero'] ?? ''))] = true;
         }
         $tope = preg_replace('/\D/', '', (string) ($reporte['meta']['fecha_hasta'] ?? ''));
+        $corteHistorico = is_string($hastaYmd) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $hastaYmd) === 1;
 
         $agregadas = 0;
-        $filas = DB::table('conciliacion_bancaria_cheque_pendiente')
+        $filasQ = DB::table('conciliacion_bancaria_cheque_pendiente')
             ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
-            ->where('ejecucion_id', $ejecucionId)
-            ->whereNull('fecha_conciliacion')
-            ->orderBy('id')
-            ->get();
+            ->where('ejecucion_id', $ejecucionId);
+        if ($corteHistorico) {
+            $filasQ->where(function ($q) use ($hastaYmd): void {
+                $q->whereNull('fecha_conciliacion')
+                    ->orWhereDate('fecha_conciliacion', '>', $hastaYmd);
+            });
+        } else {
+            $filasQ->whereNull('fecha_conciliacion');
+        }
+        $filas = $filasQ->orderBy('id')->get();
         foreach ($filas as $r) {
             $origen = json_decode((string) $r->origen_json, true);
             $origen = is_array($origen) ? $origen : [];
@@ -1299,7 +1371,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             }
 
             return [
-                'txt' => $c->format('m/d/Y'),
+                'txt' => $c->format(self::FORMATO_FECHA_TXT),
                 'ord' => $c->format('Ymd'),
             ];
         } catch (\Throwable) {

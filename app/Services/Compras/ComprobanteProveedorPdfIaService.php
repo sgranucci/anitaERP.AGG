@@ -29,6 +29,8 @@ use App\Support\Compras\PrecargaProveedor\FacturaPdfIa\FacturaProveedorNumeroCom
 use App\Support\Compras\PrecargaProveedor\PrecargaProveedorConceptosListaSupport;
 use App\Support\Compras\PrecargaProveedor\PrecargaProveedorCuitCoincidenciaSupport;
 use App\Support\Compras\PrecargaComprobanteOrigenEntrada;
+use App\Models\Configuracion\Condicioniva;
+use App\Support\Configuracion\CondicionivaLetraComprasSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Compras\PrecargaProveedor\PrecargaProveedorNumeroOcSupport;
 use App\Support\Compras\PrecargaProveedor\PrecargaProveedorProrrateoMultiCcSupport;
@@ -1420,9 +1422,13 @@ final class ComprobanteProveedorPdfIaService
         }
 
         $condicionId = (int) Proveedor::query()->whereKey($proveedorId)->value('condicioniva_id');
-        $monotributoId = (int) config('arca.padron_validacion_proveedor.condicioniva_monotributo_id', 4);
+        if ($condicionId <= 0) {
+            return false;
+        }
 
-        return $monotributoId > 0 && $condicionId === $monotributoId;
+        return CondicionivaLetraComprasSupport::esMonotributo(
+            Condicioniva::query()->find($condicionId)
+        );
     }
 
     /**

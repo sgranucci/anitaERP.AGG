@@ -77,4 +77,31 @@ class IngresoEgresoCotizacionMonedaSupportTest extends TestCase
             $this->assertTrue(true, $nombre);
         }
     }
+
+    public function test_alinea_comprobante_en_pesos_a_caja_en_dolares(): void
+    {
+        $alineados = IngresoEgresoCotizacionMonedaSupport::alinearComprobantesConCaja(
+            [
+                ['total' => 31.39, 'moneda_id' => 1, 'cotizacion' => 1],
+            ],
+            [
+                ['monto' => -31.39, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ]
+        );
+
+        $this->assertSame(2, $alineados[0]['moneda_id']);
+        $this->assertEqualsWithDelta(1580.0, $alineados[0]['cotizacion'], 0.0001);
+    }
+
+    public function test_moneda_operacion_prioriza_me_con_importe(): void
+    {
+        $op = IngresoEgresoCotizacionMonedaSupport::monedaOperacionDesdeLineasCaja([
+            ['monto' => 10, 'moneda_id' => 1, 'cotizacion' => 1],
+            ['monto' => -31.39, 'moneda_id' => 2, 'cotizacion' => 1580],
+        ]);
+
+        $this->assertNotNull($op);
+        $this->assertSame(2, $op['moneda_id']);
+        $this->assertEqualsWithDelta(1580.0, $op['cotizacion'], 0.0001);
+    }
 }

@@ -8,8 +8,10 @@ namespace App\Support\Contable\Sicore;
  * Compensaciones entre códigos SICORE (solo DJ mensual).
  *
  * Una fila transfiere un importe del saldo a favor de un código origen
- * al saldo a pagar de un código destino. Se cargan por formulario (como SAF
- * e ingresos a cuenta), con campos planos: comp_origen[], comp_destino[], comp_importe[].
+ * al saldo a pagar de un código destino. Si origen = destino, baja el a pagar
+ * de ese código (operaciones de un período anterior a compensar) sin exigir
+ * saldo a favor. Se cargan por formulario (como SAF e ingresos a cuenta),
+ * con campos planos: comp_origen[], comp_destino[], comp_importe[].
  */
 final class SicoreCompensacionSupport
 {
@@ -53,9 +55,6 @@ final class SicoreCompensacionSupport
             if (! in_array($origen, SicoreLiquidacionTipoSupport::CODIGOS, true)
                 || ! in_array($destino, SicoreLiquidacionTipoSupport::CODIGOS, true)) {
                 throw new \RuntimeException('En la compensación, elegí código origen y código destino.');
-            }
-            if ($origen === $destino) {
-                throw new \RuntimeException('En la compensación, el código origen y el destino no pueden ser el mismo ('.$origen.').');
             }
             if ($importe < 0.005) {
                 throw new \RuntimeException('En la compensación desde '.$origen.' hacia '.$destino.', el importe debe ser mayor a cero.');

@@ -33,6 +33,7 @@ use App\Support\Caja\IngresoEgresoAsientoDescripcionSupport;
 use App\Support\Caja\IngresoEgresoAsientoFacturasSupport;
 use App\Support\Caja\IngresoEgresoChequeAsientoSupport;
 use App\Support\Caja\IngresoEgresoCajaMontoSignoSupport;
+use App\Support\Caja\IngresoEgresoCotizacionMonedaSupport;
 use App\Support\Caja\IngresoEgresoComprobanteIvaAsientoSupport;
 use App\Support\Caja\IngresoEgresoCentroCajaHerenciaSupport;
 use App\Support\Caja\IngresoEgresoLiquidacionTarjetaSupport;
@@ -786,6 +787,10 @@ class IngresoEgresoService
 
 		// Comprobantes IVA (pueden ser menores que el pago) y el resto al concepto de gasto.
 		$comprobantesIva = $this->decodificarComprobantesIvaJson($data['comprobantes_ivacompra_json'] ?? null);
+		$comprobantesIva = IngresoEgresoCotizacionMonedaSupport::alinearComprobantesConCaja(
+			$comprobantesIva,
+			IngresoEgresoCotizacionMonedaSupport::lineasCajaDesdeData($data)
+		);
 
 		// Rango de líneas del gasto/IVA de los comprobantes: de ahí sale el centro de la contrapartida.
 		$desdeGastoIva = count($asiento);
@@ -906,13 +911,9 @@ class IngresoEgresoService
 				if (! is_array($comprobante)) {
 					continue;
 				}
-				$monedaComp = (int) ($comprobante['moneda_id'] ?? 0) ?: (int) $monedaAsientoId;
-				$cotComp = NumeroDecimalLocalSupport::aFloat($comprobante['cotizacion'] ?? 0);
-				if ($monedaComp === (int) $monedaAsientoId || $monedaComp === 1) {
-					$cotComp = NumeroDecimalLocalSupport::aFloat($cotizacion, 1.0);
-				} elseif ($cotComp <= 1.0001) {
-					throw new Exception('El comprobante de IVA en moneda extranjera no tiene cotización.');
-				}
+				// Misma moneda/cotización que caja y asiento (alineada antes de armar el DEBE).
+				$monedaComp = (int) $monedaAsientoId;
+				$cotComp = NumeroDecimalLocalSupport::aFloat($cotizacion, 1.0);
 
 				// La liquidación de tarjeta es un ingreso de caja por el neto, pero
 				// los gastos del DTC van al DEBE. El bruto acredita la cuenta de la tarjeta.
@@ -1006,8 +1007,8 @@ class IngresoEgresoService
 
 	/**
 	 * Cierres antes de grabar nada (ni caja ni Anita): fecha del movimiento vieja y nueva,
-	 * y los comprobantes IVA. Si el I/E queda con comprobantes de compras, su fecha también
-	 * define el asiento, así que se valida contra cuentas a pagar.
+	 * y los comprobantes IVA bajo el período de Caja. Cuentas a pagar solo corta si el I/E
+	 * graba o modifica cuenta corriente de proveedores (OPA directa o por SP anticipada).
 	 *
 	 * @param  int|null  $cajaMovimientoId  null en alta
 	 */
@@ -1032,10 +1033,10 @@ class IngresoEgresoService
 			$this->comprobanteIvaService->assertPeriodoComprobantesJson($comprobantes, $empresaId, $cajaId);
 		}
 
-		$quedanComprobantes = $comprobantes !== null
-			? $comprobantes !== []
-			: $this->comprobanteIvaService->tieneComprobantesIngresoEgreso($cajaId);
-		if (! $quedanComprobantes) {
+		if (! IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport::grabaOModificaCuentacorrienteProveedor(
+			$request->all(),
+			$movAnterior
+		)) {
 			return;
 		}
 
@@ -1108,6 +1109,10 @@ class IngresoEgresoService
 		$comprobantes = $this->comprobanteIvaService->completarGastosBancarios(
 			$comprobantes,
 			$this->lineasCajaParaGastoBanco($request)
+		);
+		$comprobantes = IngresoEgresoCotizacionMonedaSupport::alinearComprobantesConCaja(
+			$comprobantes,
+			IngresoEgresoCotizacionMonedaSupport::lineasCajaDesdeData($request->all())
 		);
 		$this->comprobanteIvaService->sincronizarDesdeJson(
 			$cajaMovimientoId,
@@ -1393,6 +1398,8 @@ class IngresoEgresoService
 				];
 			}
 		}
+
+		$comprobantes = IngresoEgresoCotizacionMonedaSupport::alinearComprobantesConCaja($comprobantes, $lineasCaja);
 
 		$monedaRef = (int) ($monedaIds[0] ?? 1);
 		$this->comprobanteIvaService->validarTotalesContraCaja(

@@ -225,10 +225,6 @@
                     error = 'En cada compensación, elegí código origen y código destino.';
                     return false;
                 }
-                if (origen === destino) {
-                    error = 'El código origen y el destino de una compensación no pueden ser el mismo.';
-                    return false;
-                }
                 if (imp <= 0.0005) {
                     error = 'El importe de cada compensación debe ser mayor a cero.';
                     return false;
@@ -452,6 +448,33 @@
             }
         }
 
+        function resetAdjuntosSp() {
+            var $tbody = $('#sicore-sp-tbody-tabla-archivo');
+            var renglon = $('#sicore-sp-template-renglon-archivo').html();
+            $tbody.empty().append(renglon);
+        }
+
+        function agregarRenglonAdjuntoSp(e) {
+            if (e) {
+                e.preventDefault();
+            }
+            var renglon = $('#sicore-sp-template-renglon-archivo').html();
+            $('#sicore-sp-tbody-tabla-archivo').append(renglon);
+        }
+
+        function eliminarRenglonAdjuntoSp(e) {
+            if (e) {
+                e.preventDefault();
+            }
+            var $tbody = $('#sicore-sp-tbody-tabla-archivo');
+            var $fila = $(this).closest('tr.sicore-sp-item-archivo');
+            if ($tbody.find('tr.sicore-sp-item-archivo').length <= 1) {
+                $fila.find('input[type=file]').val('');
+                return;
+            }
+            $fila.remove();
+        }
+
         function abrirModalSolicitudSp() {
             var cfg = window.SICORE || {};
             if (!cfg.urlPreviewSolicitud || !cfg.puedeCrearSolicitud) {
@@ -477,7 +500,7 @@
             $('#sicore-sp-generar-igual').prop('checked', false);
             $('#sicore-sp-vencimiento').val('');
             $('#sicore-sp-observacion').val('');
-            $('#sicore-sp-adjuntos').val('');
+            resetAdjuntosSp();
             $('#modal-sicore-liquidacion').modal('hide');
             $modal.modal('show');
 
@@ -533,6 +556,9 @@
             e.preventDefault();
             abrirModalSolicitudSp();
         });
+
+        $('#sicore-sp-agrega-renglon-archivo').on('click', agregarRenglonAdjuntoSp);
+        $(document).on('click', '.sicore-sp-eliminararchivo', eliminarRenglonAdjuntoSp);
 
         $('#sicore-sp-vencimiento, #sicore-sp-generar-igual').on('change input', actualizarBotonConfirmarSp);
 

@@ -21,9 +21,10 @@ use Illuminate\Support\Facades\Schema;
  * Las marcas de un cruce las escriben los observers de ConciliacionBancariaPar y
  * ConciliacionBancariaGrupoLinea: crear el cruce marca, desconciliar borra la marca.
  *
- * Un cheque tiene una sola identidad (CHEQ|TIP|número, ver {@see hashChequeStock}) además del hash del
- * movimiento del mayor: se marcan las dos, así la cartera y el stock de cheques lo ven conciliado.
- */
+     * Un movimiento de stock (cheque, cobranza u OPP/OPA) tiene identidad CHEQ|TIP|número
+     * (ver {@see hashChequeStock}) además del hash del mayor: se marcan las dos, así el stock
+     * y la cartera lo ven conciliado y no lo reinyectan como pendiente.
+     */
 final class ConciliacionBancariaMarcaSupport
 {
     public const LADO_ERP = ConciliacionBancariaMarca::LADO_ERP;
@@ -32,8 +33,12 @@ final class ConciliacionBancariaMarcaSupport
 
     public const ORIGEN_ANITA = 'anita';
 
-    /** Tipos del reporte cuya identidad estable es CHEQ|TIP|número (cheques y cobranzas). */
-    private const TIPS_IDENTIDAD_CHEQUE = ['CHP', 'COB', 'COA', 'COC'];
+    /**
+     * Tips con identidad estable CHEQ|TIP|número (stock/cartera y semillas Excel).
+     * Incluye OPP/OPA: el stock las guarda así y, sin esta marca, el reporte las reinyecta
+     * aunque el mayor ya esté conciliado con otro hash.
+     */
+    private const TIPS_IDENTIDAD_STOCK = ['CHP', 'COB', 'COA', 'COC', 'OPP', 'OPA'];
 
     private static ?bool $tabla = null;
 
@@ -48,18 +53,23 @@ final class ConciliacionBancariaMarcaSupport
     /**
      * Hashes conciliados de la cuenta (todos los períodos), leídos de las marcas.
      *
+     * Con $hastaYmd (Y-m-d): solo cuentan las marcas cuyo movimiento de banco es ≤ esa fecha
+     * (ver fechaEfectivaSql). Lo que el banco registró después del corte sigue pendiente a esa fecha,
+     * aunque se haya marcado antes; y lo que el banco registró antes no reaparece aunque se marque después.
+     *
      * @return array{C: array<string, true>, B: array<string, true>}
      */
-    public static function hashes(int $empresaId, int $cuentacajaId): array
+    public static function hashes(int $empresaId, int $cuentacajaId, ?string $hastaYmd = null): array
     {
         $out = [self::LADO_ERP => [], self::LADO_BANCO => []];
+        $hasta = self::normalizarHasta($hastaYmd);
         if (self::existeTabla()) {
-            DB::table('conciliacion_bancaria_marca')
-                ->where('empresa_id', $empresaId)
-                ->where('cuentacaja_id', $cuentacajaId)
-                ->select(['id', 'lado', 'hash', 'par_id', 'grupo_id'])
-                ->orderBy('id')
-                ->chunkById(5000, function ($chunk) use (&$out): void {
+            $q = self::marcasConFechaEfectiva($empresaId, $cuentacajaId)
+                ->addSelect(['m.lado', 'm.hash', 'm.tipo', 'm.numero', 'm.par_id', 'm.grupo_id', 'm.detalle']);
+            if ($hasta !== null) {
+                $q->whereRaw(self::fechaEfectivaSql().' <= ?', [$hasta]);
+            }
+            $q->chunkById(5000, function ($chunk) use (&$out): void {
                     foreach ($chunk as $m) {
                         if (! isset($out[$m->lado])) {
                             continue;
@@ -69,13 +79,107 @@ final class ConciliacionBancariaMarcaSupport
                             continue;
                         }
                         $out[$m->lado][(string) $m->hash] = true;
+                        // Marca del mayor con tipo+número: también cubre la identidad del stock
+                        // (CHEQ|TIP|n), aunque esa fila extra aún no se haya escrito.
+                        if ($m->lado === self::LADO_ERP) {
+                            foreach (self::identidadesStock($m) as $identidad) {
+                                $out[self::LADO_ERP][$identidad] = true;
+                            }
+                        }
                     }
-                });
+                }, 'm.id', 'id');
         }
         if (self::$simulacion !== null) {
             $out[self::LADO_ERP] += self::$simulacion['marcas'][self::LADO_ERP];
             $out[self::LADO_BANCO] += self::$simulacion['marcas'][self::LADO_BANCO];
         }
+
+        return $out;
+    }
+
+    private static function normalizarHasta(?string $hastaYmd): ?string
+    {
+        $hastaYmd = trim((string) $hastaYmd);
+        if ($hastaYmd === '' || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $hastaYmd)) {
+            return null;
+        }
+
+        return $hastaYmd;
+    }
+
+    /**
+     * Fecha en que el movimiento quedó conciliado a efectos del corte: la del movimiento de banco
+     * con que se cruzó (par: fecha_banco; grupo: la mayor fecha de sus líneas de banco, o de sus líneas si no tiene de banco).
+     * Las marcas sin cruce (importadas de Anita) usan su fecha_conciliacion.
+     */
+    private static function fechaEfectivaSql(): string
+    {
+        return 'COALESCE(p.fecha_banco, g.fecha_banco, DATE(m.fecha_conciliacion))';
+    }
+
+    private static function marcasConFechaEfectiva(int $empresaId, int $cuentacajaId): \Illuminate\Database\Query\Builder
+    {
+        // Un grupo sin líneas de banco (movimiento y su anulación) se cierra con la fecha de sus movimientos.
+        $grupos = DB::table('conciliacion_bancaria_grupo_linea')
+            ->groupBy('grupo_id')
+            ->select(['grupo_id', DB::raw("COALESCE(MAX(CASE WHEN lado = 'B' THEN fecha END), MAX(fecha)) AS fecha_banco")]);
+
+        return DB::table('conciliacion_bancaria_marca as m')
+            ->leftJoin('conciliacion_bancaria_par as p', 'p.id', '=', 'm.par_id')
+            ->leftJoinSub($grupos, 'g', 'g.grupo_id', '=', 'm.grupo_id')
+            ->where('m.empresa_id', $empresaId)
+            ->where('m.cuentacaja_id', $cuentacajaId)
+            ->select(['m.id', DB::raw(self::fechaEfectivaSql().' AS fecha_efectiva')]);
+    }
+
+    /**
+     * Claves de stock (CHEQ|TIP|n) que cubre una marca del mayor: por tipo+número y por "Ch: N" del detalle.
+     *
+     * @return list<string>
+     */
+    private static function identidadesStock(object $m): array
+    {
+        $out = [];
+        $identidad = self::hashIdentidadDesdeTipoNumero((string) ($m->tipo ?? ''), (string) ($m->numero ?? ''));
+        if ($identidad !== null) {
+            $out[] = $identidad;
+        }
+        if (preg_match('/\bCh:\s*(\d+)/i', (string) ($m->detalle ?? ''), $ch) === 1) {
+            $out[] = self::hashChequeStock('CHP', $ch[1]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Marcas del mayor cuyo movimiento de banco es posterior al corte, indexadas por hash (y por CHEQ|TIP|n).
+     * Sirve para completar F.Conc en el reporte “al día” y para recuperar esos cheques de la cartera.
+     *
+     * @return array<string, string> hash => Y-m-d
+     */
+    public static function fechasPosterioresAlCorte(int $empresaId, int $cuentacajaId, string $hastaYmd): array
+    {
+        $hasta = self::normalizarHasta($hastaYmd);
+        if ($hasta === null || ! self::existeTabla()) {
+            return [];
+        }
+        $out = [];
+        self::marcasConFechaEfectiva($empresaId, $cuentacajaId)
+            ->where('m.lado', self::LADO_ERP)
+            ->whereRaw(self::fechaEfectivaSql().' > ?', [$hasta])
+            ->addSelect(['m.hash', 'm.tipo', 'm.numero', 'm.detalle'])
+            ->chunkById(5000, function ($chunk) use (&$out): void {
+                foreach ($chunk as $m) {
+                    $fecha = substr((string) $m->fecha_efectiva, 0, 10);
+                    if ($fecha === '') {
+                        continue;
+                    }
+                    $out[(string) $m->hash] = $fecha;
+                    foreach (self::identidadesStock($m) as $identidad) {
+                        $out[$identidad] = $fecha;
+                    }
+                }
+            }, 'm.id', 'id');
 
         return $out;
     }
@@ -121,8 +225,8 @@ final class ConciliacionBancariaMarcaSupport
     }
 
     /**
-     * Identidad estable (CHEQ|TIP|número) de un movimiento del mayor que es un cheque o una cobranza.
-     * Null si no lo es, o si es una anulación (la marca del cheque la pone el movimiento original).
+     * Identidad estable (CHEQ|TIP|número) de un movimiento del mayor que el stock también puede listar
+     * (cheque, cobranza, OPP/OPA). Null si no aplica, o si es una anulación (la marca la pone el original).
      *
      * @param  array<string, mixed>  $contable
      */
@@ -132,9 +236,16 @@ final class ConciliacionBancariaMarcaSupport
             return null;
         }
         $i = ConciliacionBancariaSinConciliarReporteSupport::identidadContable($contable);
-        $tip = strtoupper(trim($i['tip']));
-        $numero = ltrim(trim($i['numero']), '0');
-        if (! in_array($tip, self::TIPS_IDENTIDAD_CHEQUE, true) || $numero === '') {
+
+        return self::hashIdentidadDesdeTipoNumero($i['tip'], $i['numero']);
+    }
+
+    /** Identidad de stock a partir de tipo y número ya normalizados (o crudos). */
+    public static function hashIdentidadDesdeTipoNumero(string $tip, string $numero): ?string
+    {
+        $tip = strtoupper(trim($tip));
+        $numero = ltrim(trim($numero), '0');
+        if (! in_array($tip, self::TIPS_IDENTIDAD_STOCK, true) || $numero === '') {
             return null;
         }
 
@@ -252,7 +363,17 @@ final class ConciliacionBancariaMarcaSupport
         $n = 0;
         // Uno por uno: dispara la auditoría del modelo.
         foreach ($query->get() as $marca) {
+            $snap = [
+                'empresa_id' => (int) $marca->empresa_id,
+                'cuentacaja_id' => (int) $marca->cuentacaja_id,
+                'lado' => (string) $marca->lado,
+                'hash' => (string) $marca->hash,
+                'tipo' => (string) ($marca->tipo ?? ''),
+                'numero' => (string) ($marca->numero ?? ''),
+                'fecha_conciliacion' => $marca->fecha_conciliacion,
+            ];
             $marca->delete();
+            self::sincronizarStockYCartera($snap, false);
             $n++;
         }
 
@@ -320,7 +441,162 @@ final class ConciliacionBancariaMarcaSupport
             'updated_at' => $ahora,
         ];
 
-        return DB::table('conciliacion_bancaria_marca')->insertOrIgnore([$fila]);
+        $inserted = DB::table('conciliacion_bancaria_marca')->insertOrIgnore([$fila]);
+        // Siempre alinea stock/cartera: si la marca ya existía, igual puede estar desfasada.
+        self::sincronizarStockYCartera($fila, true);
+
+        return $inserted;
+    }
+
+    /**
+     * La marca manda: el stock y la cartera tienen que reflejar conciliado/pendiente.
+     * Así el reporte no puede reinyectar un cheque ya marcado.
+     *
+     * @param  array<string, mixed>  $marca
+     */
+    public static function sincronizarStockYCartera(array $marca, bool $conciliado): void
+    {
+        if ((string) ($marca['lado'] ?? '') !== self::LADO_ERP) {
+            return;
+        }
+        $empresaId = (int) ($marca['empresa_id'] ?? 0);
+        $cuentacajaId = (int) ($marca['cuentacaja_id'] ?? 0);
+        if ($empresaId <= 0 || $cuentacajaId <= 0) {
+            return;
+        }
+
+        $pares = [];
+        $hash = (string) ($marca['hash'] ?? '');
+        if (preg_match('/^CHEQ\|([A-Z0-9]+)\|(\d+)$/', $hash, $m) === 1) {
+            $pares[] = [$m[1], $m[2]];
+        }
+        $desdeTipo = self::hashIdentidadDesdeTipoNumero(
+            (string) ($marca['tipo'] ?? ''),
+            (string) ($marca['numero'] ?? ''),
+        );
+        if ($desdeTipo !== null && preg_match('/^CHEQ\|([A-Z0-9]+)\|(\d+)$/', $desdeTipo, $m) === 1) {
+            $pares[] = [$m[1], $m[2]];
+        }
+        // OPP/OPA con "Ch: N" en el detalle: la identidad estable es el cheque.
+        if (preg_match('/\bCh:\s*(\d+)/i', (string) ($marca['detalle'] ?? ''), $m) === 1) {
+            $pares[] = ['CHP', ltrim($m[1], '0') ?: '0'];
+        }
+        if ($pares === []) {
+            return;
+        }
+
+        $fecha = null;
+        if ($conciliado) {
+            $raw = $marca['fecha_conciliacion'] ?? null;
+            if ($raw instanceof \DateTimeInterface) {
+                $fecha = Carbon::instance($raw)->toDateString();
+            } elseif (is_string($raw) && $raw !== '') {
+                $fecha = substr($raw, 0, 10);
+            } else {
+                $fecha = now()->toDateString();
+            }
+        }
+
+        $vistos = [];
+        foreach ($pares as [$tip, $numero]) {
+            $clave = $tip.'|'.$numero;
+            if (isset($vistos[$clave])) {
+                continue;
+            }
+            $vistos[$clave] = true;
+            if (! $conciliado) {
+                // Si queda otra marca de esa identidad, no se reabre.
+                if (isset(self::hashes($empresaId, $cuentacajaId)[self::LADO_ERP][self::hashChequeStock($tip, $numero)])) {
+                    continue;
+                }
+            }
+            self::aplicarStockYCartera($empresaId, $cuentacajaId, $tip, $numero, $conciliado, $fecha);
+        }
+    }
+
+    private static function aplicarStockYCartera(
+        int $empresaId,
+        int $cuentacajaId,
+        string $tip,
+        string $numero,
+        bool $conciliado,
+        ?string $fechaConc,
+    ): void {
+        $numero = ltrim($numero, '0') ?: '0';
+        $nums = array_values(array_unique(array_filter([$numero, str_pad($numero, 8, '0', STR_PAD_LEFT)])));
+
+        if (Schema::hasTable('conciliacion_bancaria_cheque_pendiente')) {
+            $q = DB::table('conciliacion_bancaria_cheque_pendiente')
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('tip', $tip)
+                ->whereIn('numero_cheque', $nums);
+            if ($conciliado) {
+                $q->whereNull('fecha_conciliacion')->update(['fecha_conciliacion' => $fechaConc]);
+            } else {
+                $q->whereNotNull('fecha_conciliacion')->update(['fecha_conciliacion' => null]);
+            }
+        }
+
+        if (Schema::hasTable('posicion_bancaria_cheque')) {
+            $q = DB::table('posicion_bancaria_cheque')
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('tip', $tip)
+                ->whereIn('numero_cheque', $nums);
+            if ($conciliado) {
+                $q->where('activo', true)->update(['activo' => false, 'updated_at' => now()]);
+            } else {
+                $q->where('activo', false)->update(['activo' => true, 'updated_at' => now()]);
+            }
+        }
+    }
+
+    /**
+     * Alinea stock y cartera de una cuenta con las marcas CHEQ ya existentes (reparación).
+     *
+     * @return array{stock: int, cartera: int}
+     */
+    public static function realinearStockYCarteraCuenta(int $empresaId, int $cuentacajaId): array
+    {
+        $stock = 0;
+        $cartera = 0;
+        if (! self::existeTabla()) {
+            return ['stock' => 0, 'cartera' => 0];
+        }
+        $fechas = [];
+        self::marcasConFechaEfectiva($empresaId, $cuentacajaId)
+            ->where('m.lado', self::LADO_ERP)
+            ->where('m.hash', 'like', 'CHEQ|%')
+            ->addSelect(['m.hash'])
+            ->chunkById(5000, function ($chunk) use (&$fechas): void {
+                foreach ($chunk as $r) {
+                    $f = substr((string) $r->fecha_efectiva, 0, 10);
+                    $fechas[(string) $r->hash] = min($fechas[(string) $r->hash] ?? $f, $f);
+                }
+            }, 'm.id', 'id');
+        foreach ($fechas as $hash => $fecha) {
+            if (preg_match('/^CHEQ\|([A-Z0-9]+)\|(\d+)$/', $hash, $m) !== 1) {
+                continue;
+            }
+            $antesStock = 0;
+            $antesCartera = 0;
+            if (Schema::hasTable('conciliacion_bancaria_cheque_pendiente')) {
+                $antesStock = (int) DB::table('conciliacion_bancaria_cheque_pendiente')
+                    ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
+                    ->where('tip', $m[1])->where('numero_cheque', $m[2])->whereNull('fecha_conciliacion')->count();
+            }
+            if (Schema::hasTable('posicion_bancaria_cheque')) {
+                $antesCartera = (int) DB::table('posicion_bancaria_cheque')
+                    ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
+                    ->where('tip', $m[1])->where('numero_cheque', $m[2])->where('activo', true)->count();
+            }
+            self::aplicarStockYCartera($empresaId, $cuentacajaId, $m[1], $m[2], true, $fecha !== '' ? $fecha : now()->toDateString());
+            $stock += $antesStock;
+            $cartera += $antesCartera;
+        }
+
+        return ['stock' => $stock, 'cartera' => $cartera];
     }
 
     private static function cuando(mixed $valor): Carbon

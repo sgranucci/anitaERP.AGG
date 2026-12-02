@@ -18,6 +18,11 @@
             <div class="card-header">
                 <h3 class="card-title">Control de ganancias — proveedores</h3>
                 <div class="card-tools">
+                    @if (can('listar-actividad-arca-retencion-ganancia', false))
+                        <a href="{{ route('actividad_arca_retencion_ganancia') }}" class="btn btn-outline-light btn-sm" title="Mapeo actividad ARCA → retención">
+                            <i class="fa fa-list"></i> Actividades ARCA
+                        </a>
+                    @endif
                     <a href="{{ route('proveedor_control_ganancias_reporte') }}" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros">
                         <i class="fa fa-eraser"></i> Limpiar
                     </a>
@@ -30,7 +35,8 @@
                         de ganancias según la actividad principal (RI) o “No aplica retención” (Monotributistas).
                         El listado muestra todas las actividades declaradas en la constancia; la propuesta sigue la principal.
                         <strong>Solo genera el reporte</strong>; no actualiza el maestro.
-                        El mapeo actividad→código se configura en <code>config/compras_control_ganancias.php</code>.
+                        El mapeo actividad→código se administra en
+                        <a href="{{ route('actividad_arca_retencion_ganancia') }}">Actividades ARCA → Ganancias</a>.
                     </p>
 
                     @php

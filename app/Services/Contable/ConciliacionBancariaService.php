@@ -917,7 +917,7 @@ class ConciliacionBancariaService
             if ($cheque !== null) {
                 $cheques['CH:'.ltrim($cheque, '0')] = true;
             } else {
-                // Transferencia anulada: la TRA original (o el EGR "Trf") y su "ANULA TRA n" / "ANULA EGR n Trf".
+                // Transferencia anulada: TRA / EGR|ING "Trf" y su "ANULA TRA|EGR|ING n Trf".
                 $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
                 if ($transferencia === null) {
                     throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N) o de una transferencia (TRA).');
@@ -946,7 +946,7 @@ class ConciliacionBancariaService
             throw new RuntimeException('El movimiento y su anulación tienen que ser del mismo cheque o de la misma transferencia.');
         }
         if (! $hayAnula) {
-            throw new RuntimeException('Falta el movimiento de anulación ("ANULA OPP" o "ANULA TRA").');
+            throw new RuntimeException('Falta el movimiento de anulación ("ANULA OPP", "ANULA TRA", "ANULA EGR" o "ANULA ING").');
         }
         if (count($lineas) === 1) {
             // Anulación sola: vale cuando el original ya está conciliado en otro cruce (no queda nada que compensar).
@@ -1006,12 +1006,18 @@ class ConciliacionBancariaService
 
         $condicion = function (string $col) use ($tipo, $nro): array {
             $desc = "JSON_UNQUOTE(JSON_EXTRACT({$col}, '\$.descripcion'))";
+            $tipoComp = "UPPER(JSON_UNQUOTE(JSON_EXTRACT({$col}, '\$.tipo_comp')))";
+            $nroComp = "TRIM(LEADING '0' FROM JSON_UNQUOTE(JSON_EXTRACT({$col}, '\$.nro')))";
             if ($tipo === 'TRA') {
+                // TRA nativa, o EGR/ING con "Trf" (transferencia entre cuentas vista desde un lado).
                 return [
-                    "UPPER(JSON_UNQUOTE(JSON_EXTRACT({$col}, '\$.tipo_comp'))) = 'TRA'"
-                    ." AND TRIM(LEADING '0' FROM JSON_UNQUOTE(JSON_EXTRACT({$col}, '\$.nro'))) = ?"
-                    ." AND {$desc} NOT LIKE '%ANULA%'",
-                    [$nro],
+                    "{$nroComp} = ?"
+                    ." AND {$desc} NOT LIKE '%ANULA%'"
+                    ." AND ("
+                        ."{$tipoComp} = 'TRA'"
+                        ." OR ({$tipoComp} IN ('EGR','ING') AND {$desc} REGEXP ?)"
+                    .")",
+                    [$nro, '(TRF|TRANSF|TRANSFERENCIA)'],
                 ];
             }
 
@@ -1742,15 +1748,30 @@ class ConciliacionBancariaService
         int $anio,
         ?string $hasta = null,
     ): array {
-        $usados = array_fill_keys($tablero['hashes_contables'], true);
+        // Con "hasta": estado a esa fecha. Solo se excluye lo marcado ese día o antes.
+        // Lo conciliado después sigue en el listado (F.Conc muestra esa fecha posterior).
+        $hastaNorm = is_string($hasta) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $hasta) === 1 ? $hasta : null;
+        if ($hastaNorm !== null) {
+            $usados = ConciliacionBancariaMarcaSupport::hashes(
+                $empresaId,
+                $cuentacajaId,
+                $hastaNorm,
+            )[ConciliacionBancariaMarcaSupport::LADO_ERP];
+        } else {
+            $usados = array_fill_keys($tablero['hashes_contables'], true);
+        }
         $pendientes = array_values(array_filter(
             $tablero['contables'],
             static fn (array $mov): bool => ! isset($usados[(string) ($mov['hash'] ?? '')]),
         ));
 
+        $cabecera = $this->cabeceraReporteSinConciliar($empresaId, $cuentacajaId, $mes, $anio);
+        if ($hastaNorm !== null) {
+            $cabecera['fecha_hasta'] = $hastaNorm;
+        }
         $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarDesdeTablero(
             $pendientes,
-            $this->cabeceraReporteSinConciliar($empresaId, $cuentacajaId, $mes, $anio),
+            $cabecera,
         );
         // Cheques y cobranzas que el mayor no trae (anteriores a su ventana o sin asiento): salen del stock de cheques.
         $clavesMayor = [];
@@ -1767,9 +1788,14 @@ class ConciliacionBancariaService
             $tablero['ventana_hist_desde'] ?? null,
             $usados,
             $clavesMayor,
+            $hastaNorm,
         );
-        if ($hasta !== null && $hasta !== '') {
-            $reporte = ConciliacionBancariaSinConciliarReporteSupport::limitarHasta($reporte, $hasta);
+        if ($hastaNorm !== null) {
+            $reporte = ConciliacionBancariaSinConciliarReporteSupport::limitarHasta($reporte, $hastaNorm);
+            $reporte = ConciliacionBancariaSinConciliarReporteSupport::completarFConcPosteriores(
+                $reporte,
+                ConciliacionBancariaMarcaSupport::fechasPosterioresAlCorte($empresaId, $cuentacajaId, $hastaNorm),
+            );
         }
 
         return $reporte;
@@ -1789,17 +1815,29 @@ class ConciliacionBancariaService
         ?string $hasta = null,
     ): array {
         $tablero = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, true, null, true);
-        $usados = array_fill_keys($tablero['hashes_banco'], true);
+        $hastaNorm = is_string($hasta) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $hasta) === 1 ? $hasta : null;
+        if ($hastaNorm !== null) {
+            $usados = ConciliacionBancariaMarcaSupport::hashes(
+                $empresaId,
+                $cuentacajaId,
+                $hastaNorm,
+            )[ConciliacionBancariaMarcaSupport::LADO_BANCO];
+        } else {
+            $usados = array_fill_keys($tablero['hashes_banco'], true);
+        }
         $pendientes = array_values(array_filter(
             $tablero['banco'],
             static fn (array $mov): bool => ! isset($usados[(string) ($mov['hash'] ?? '')]),
         ));
 
         $cabecera = $this->cabeceraReporteSinConciliar($empresaId, $cuentacajaId, $mes, $anio);
+        if ($hastaNorm !== null) {
+            $cabecera['fecha_hasta'] = $hastaNorm;
+        }
         $cabecera['pendientes_banco'] = $pendientes;
         $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarInterbanking($cabecera);
-        if ($hasta !== null && $hasta !== '') {
-            $reporte = ConciliacionBancariaSinConciliarReporteSupport::limitarHasta($reporte, $hasta);
+        if ($hastaNorm !== null) {
+            $reporte = ConciliacionBancariaSinConciliarReporteSupport::limitarHasta($reporte, $hastaNorm);
         }
 
         return $reporte;
@@ -2032,7 +2070,7 @@ class ConciliacionBancariaService
     }
 
     /**
-     * Acepta `Ymd` (orden) o el texto `m/d/Y` del reporte; devuelve `Y-m-d` o null.
+     * Acepta `Ymd` (orden) o el texto `d/m/y` / `d/m/Y` del reporte; devuelve `Y-m-d` o null.
      */
     private function isoDesdeOrdenOTexto(mixed $raw): ?string
     {
@@ -2044,8 +2082,11 @@ class ConciliacionBancariaService
             if (preg_match('/^\d{8}$/', $s)) {
                 return Carbon::createFromFormat('Ymd', $s)->toDateString();
             }
-            if (preg_match('#^\d{2}/\d{2}/\d{4}$#', $s)) {
-                return Carbon::createFromFormat('m/d/Y', $s)->toDateString();
+            if (preg_match('#^\d{1,2}/\d{1,2}/\d{2}$#', $s)) {
+                return Carbon::createFromFormat('d/m/y', $s)->toDateString();
+            }
+            if (preg_match('#^\d{1,2}/\d{1,2}/\d{4}$#', $s)) {
+                return Carbon::createFromFormat('d/m/Y', $s)->toDateString();
             }
         } catch (\Throwable) {
             return null;
@@ -2400,6 +2441,171 @@ class ConciliacionBancariaService
             'contables' => $marcas[ConciliacionBancariaMarcaSupport::LADO_ERP],
             'banco' => $marcas[ConciliacionBancariaMarcaSupport::LADO_BANCO],
         ];
+    }
+
+    /**
+     * Marca el egreso de gastos bancarios generado por el proceso de conciliación.
+     * El extracto ya se concilió; el EGR es el documento contable y queda con marca (fecha + usuario).
+     * Idempotente: si ya tiene marca, no hace nada.
+     */
+    public function marcarEgresoGastosBancarios(
+        int $empresaId,
+        int $cuentacajaId,
+        int $cajaMovimientoId,
+        int $mes,
+        int $anio,
+        ?int $usuarioId,
+    ): ?ConciliacionBancariaPar {
+        if ($cajaMovimientoId <= 0) {
+            return null;
+        }
+
+        $contable = $this->buscarContablePorCajaMovimiento($empresaId, $cuentacajaId, $cajaMovimientoId, $mes, $anio);
+        if ($contable === null) {
+            throw new RuntimeException(
+                'Se generó el egreso de gastos, pero no aparece en el mayor para marcarlo conciliado.'
+            );
+        }
+
+        $hashC = (string) ($contable['hash'] ?? '');
+        $hashes = $this->hashesConciliadosCuenta($empresaId, $cuentacajaId);
+        if ($hashC !== '' && isset($hashes['contables'][$hashC])) {
+            return ConciliacionBancariaPar::query()
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('hash_contable', $hashC)
+                ->first();
+        }
+
+        return $this->marcarContableConParSintetico($empresaId, $cuentacajaId, $contable, $usuarioId, 'gasto_doc');
+    }
+
+    /**
+     * Cierre de un movimiento contable sin línea real de banco (documento de gastos / cierre Contaduría).
+     * Escribe el par sintético; el observer deja la marca (fecha + usuario).
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public function marcarContableConParSintetico(
+        int $empresaId,
+        int $cuentacajaId,
+        array $contable,
+        ?int $usuarioId,
+        string $origen = 'gasto_doc',
+    ): ConciliacionBancariaPar {
+        $hashC = (string) ($contable['hash'] ?? '');
+        if ($hashC === '') {
+            throw new RuntimeException('El movimiento contable no tiene identificador para conciliar.');
+        }
+        if (ConciliacionBancariaPar::query()->where('cuentacaja_id', $cuentacajaId)->where('hash_contable', $hashC)->exists()) {
+            return ConciliacionBancariaPar::query()
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('hash_contable', $hashC)
+                ->firstOrFail();
+        }
+
+        $parSint = $this->parSinteticoDesdeContable($contable);
+        $fechaCont = self::fechaDesdeYmdOString($contable['fecha'] ?? $contable['fecha_fmt'] ?? null);
+        $this->assertEditableDesdeFechas($empresaId, $cuentacajaId, $fechaCont, $fechaCont, $usuarioId);
+
+        $cuando = $fechaCont !== null
+            ? Carbon::parse($fechaCont)->endOfDay()
+            : now();
+        if ($cuando->isFuture()) {
+            $cuando = now();
+        }
+
+        try {
+            $par = ConciliacionBancariaPar::query()->create([
+                'empresa_id' => $empresaId,
+                'cuentacaja_id' => $cuentacajaId,
+                'hash_contable' => $hashC,
+                'hash_banco' => (string) $parSint['banco']['hash'],
+                'contable_json' => $parSint['contable'],
+                'banco_json' => $parSint['banco'],
+                'fecha_contable' => $fechaCont,
+                'fecha_banco' => $fechaCont,
+                'importe' => ConciliacionBancariaHashSupport::importeFirmadoContable($contable),
+                'origen' => mb_substr($origen !== '' ? $origen : 'gasto_doc', 0, 20),
+                'score' => null,
+                'conciliado_por_usuario_id' => $usuarioId,
+                'conciliado_at' => $cuando,
+            ]);
+
+            return $par->fresh() ?? $par;
+        } catch (QueryException $e) {
+            throw new RuntimeException('No se pudo marcar el egreso de gastos como conciliado.', 0, $e);
+        }
+    }
+
+    /**
+     * @return array{contable: array<string,mixed>, banco: array<string,mixed>}
+     */
+    private function parSinteticoDesdeContable(array $mov): array
+    {
+        $hashC = (string) ($mov['hash'] ?? '');
+        $imp = ConciliacionBancariaHashSupport::importeFirmadoContable($mov);
+        $mov['conciliacion_modo'] = 'gasto_documento';
+        $hashB = hash('sha256', 'cierre_excel|banco|'.$hashC);
+
+        return [
+            'contable' => $mov,
+            'banco' => [
+                'hash' => $hashB,
+                'process_date' => (string) ($mov['fecha'] ?? ''),
+                'code_description_ib' => 'GASTO DOCUMENTO',
+                'code_description_bank' => 'Egreso de gastos bancarios',
+                'voucher_number' => 0,
+                'amount' => abs($imp),
+                'debit_credit_type' => $imp < 0 ? 'D' : 'C',
+                'conciliacion_modo' => 'gasto_documento',
+                'dedupe_hash' => 'cierre_excel|banco|'.$hashC,
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function buscarContablePorCajaMovimiento(
+        int $empresaId,
+        int $cuentacajaId,
+        int $cajaMovimientoId,
+        int $mes,
+        int $anio,
+    ): ?array {
+        $tablero = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, true, null);
+        foreach ($tablero['contables'] as $mov) {
+            if (! is_array($mov)) {
+                continue;
+            }
+            $id = (int) ($mov['caja_movimiento_id'] ?? 0);
+            if ($id <= 0) {
+                $id = (int) (($mov['asiento_fks']['caja_movimiento_id'] ?? 0));
+            }
+            if ($id === $cajaMovimientoId) {
+                return $mov;
+            }
+        }
+
+        $nro = (string) (DB::table('caja_movimiento')->where('id', $cajaMovimientoId)->value('numerotransaccion') ?? '');
+        $nro = ltrim($nro, '0') ?: $nro;
+        if ($nro === '') {
+            return null;
+        }
+        foreach ($tablero['contables'] as $mov) {
+            if (! is_array($mov)) {
+                continue;
+            }
+            if (strtoupper(trim((string) ($mov['tipo_comp'] ?? ''))) !== 'EGR') {
+                continue;
+            }
+            $nroMov = ltrim((string) ($mov['nro'] ?? ''), '0') ?: (string) ($mov['nro'] ?? '');
+            if ($nroMov === $nro) {
+                return $mov;
+            }
+        }
+
+        return null;
     }
 
     /**
