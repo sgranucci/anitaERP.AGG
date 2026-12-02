@@ -53,3 +53,5 @@ composer.lock
 binlog.*
 deploy/backup/backup.local.conf
 package-lock.json
+__pycache__/
+*.pyc
