@@ -1167,6 +1167,10 @@
 
 		activa_eventos(true);
 		TotalPedido();
+
+		if (window.abrirFacturaRemitoAlCargar && typeof generaFactura === 'function') {
+			setTimeout(generaFactura, 500);
+		}
 	});
 
 	function activa_eventos(flInicio)
@@ -2028,6 +2032,10 @@
 		modal.find('.modal-title').text('Factura REMITO '+numeroPedido);
 		modal.find('#facturarMedidasModal').empty();
 		modal.find('#descuentopie').val(descuentoCliente);
+		var leyendaRemito = String($('#leyenda').val() || '').trim();
+		if (!String(modal.find('#leyendafactura').val() || '').trim() && leyendaRemito !== '') {
+			modal.find('#leyendafactura').val(leyendaRemito);
+		}
 
     	// Lee punto de venta si es de exportacion
     	leePuntoVenta(puntoVentaDefault);

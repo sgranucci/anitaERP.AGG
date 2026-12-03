@@ -5,6 +5,7 @@
 
 @section("scripts")
 <script>window.VALIDACION_PADRON_POST_CARGA = true;</script>
+<script>window.abrirFacturaRemitoAlCargar = @json(!empty($abrirFacturaRemitoAlCargar));</script>
 @php
     $requiereValidacionApocOperacion = filter_var(config('arca_wsapoc.validar_factura_cliente', true), FILTER_VALIDATE_BOOLEAN)
         && filter_var(config('arca_wsapoc.habilitado', true), FILTER_VALIDATE_BOOLEAN);
@@ -93,16 +94,14 @@
     <div class="col-lg-12">
         @include('includes.form-error')
         @include('includes.mensaje')
-        <div class="card card-danger">
+        <div class="card card-primary">
             <div class="card-header">
-                <h3 class="card-title">Editar Remito</h3>
-				&nbsp;- ID: {{ $remito->id }} - Remito: {{ $remito->codigo }}
-                <div class="card-tools">
+                <h3 class="card-title">Editar remito · ID {{ $remito->id }} · {{ $remito->codigo }}</h3>
+                <div class="card-tools d-flex flex-wrap align-items-center" style="gap: 4px;">
                     @include('includes.ventas.link_mi_impresora')
                     @if (!empty($mostrarFacturarRemito))
-                        <button type="button" onclick="generaFactura()" class="btn btn-primary" data-padron-accion-factura="1">
-                            <i class="fa fa-fw fa-print"></i>
-                            Factura
+                        <button type="button" onclick="generaFactura()" class="btn btn-success btn-sm" data-padron-accion-factura="1">
+                            <i class="fa fa-fw fa-file-invoice"></i> Facturar
                         </button>
                     @endif
                     @php
@@ -111,26 +110,39 @@
                             && \App\Support\Ventas\PedidoFacturaAnitaArchivosSupport::esVentaVisible($remito->ventas);
                     @endphp
                     @if ($ventaRemitoVisible && can('listar-factura', false))
-                        <a href="{{route('lista_una_factura', ['id' => $remito->venta_id])}}" class="btn btn-primary" title="Listar la factura">
-                            <i class="fas fa-file-pdf"> Listar Factura</i>
+                        <a href="{{ route('lista_una_factura', array_filter([
+                                'id' => $remito->venta_id,
+                                'retorno' => \App\Support\Ventas\RemitoListadoSupport::pathRetornoIndex($filtrosQuery ?? []),
+                            ])) }}"
+                           class="btn btn-outline-primary btn-sm"
+                           title="Listar la factura"
+                           target="_blank"
+                           rel="noopener">
+                            <i class="fas fa-file-invoice"></i> Factura
                         </a>
                     @endif
-                    <a href="{{route('listar_remito_pdf', ['id' => $remito->id])}}" class="btn btn-primary" title="Listar el remito en PDF">
-                        <i class="fas fa-file-pdf"> Listar Remito</i>
+                    <a href="{{ route('listar_remito_pdf', ['id' => $remito->id]) }}"
+                       class="btn btn-outline-primary btn-sm"
+                       title="Listar el remito en PDF">
+                        <i class="fas fa-file-pdf"></i> Remito
                     </a>
                     @if (can('listar-cuentacorriente-cliente', false))
-                        <a href="{{route('listar_cuentacorriente_cliente', ['id' => $remito->cliente_id])}}" target="_blank" class="btn btn-primary" title="Cuenta Corriente">
-                        <i class="fa fa-folder-open"> Listar Cuenta Corriente</i>
+                        <a href="{{ route('listar_cuentacorriente_cliente', ['id' => $remito->cliente_id]) }}"
+                           target="_blank"
+                           rel="noopener"
+                           class="btn btn-outline-secondary btn-sm"
+                           title="Cuenta Corriente">
+                            <i class="fa fa-folder-open"></i> Cta. cte.
                         </a>
                     @endif
                     @if (empty($ocultarVolver))
-                    <a href="{{route('remito')}}" class="btn btn-outline-info btn-sm">
+                    <a href="{{ route('remito', $filtrosQuery ?? []) }}" class="btn btn-outline-info btn-sm">
                         <i class="fa fa-fw fa-reply-all"></i> Volver al listado
                     </a>
                     @endif
                 </div>
             </div>
-            <form action="{{route('actualizar_remito', ['id' => $remito->id])}}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando remito…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
+            <form action="{{ route('actualizar_remito', ['id' => $remito->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando remito…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
                 @csrf @method("put")
                 @if (!empty($soloConsulta))
                     <input type="hidden" name="origen" value="modal_consulta">
@@ -147,16 +159,18 @@
                         <div class="row">
                             <div class="col-lg-6">
                                 @if (!empty($puedeActualizarRemito))
-                                    <button type="submit" onclick="return sub()" class="btn btn-success remito-carga-bloqueable">Guardar</button>
+                                    <button type="submit" onclick="return sub()" class="btn btn-success btn-sm remito-carga-bloqueable">
+                                        <i class="fa fa-save"></i> Guardar
+                                    </button>
                                 @endif
                                 @if (!empty($soloConsulta))
-                                    <button type="button" class="btn btn-secondary @if(!empty($puedeActualizarRemito)) ml-2 @endif" onclick="window.close()">Cerrar solapa</button>
+                                    <button type="button" class="btn btn-secondary btn-sm @if(!empty($puedeActualizarRemito)) ml-2 @endif" onclick="window.close()">Cerrar solapa</button>
                                 @endif
                             </div>
                         </div>
                     @elseif (!empty($soloConsulta))
                         <div class="text-center">
-                            <button type="button" class="btn btn-secondary" onclick="window.close()">Cerrar solapa</button>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="window.close()">Cerrar solapa</button>
                         </div>
                     @endif
                 </div>

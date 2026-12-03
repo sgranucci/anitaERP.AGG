@@ -247,6 +247,15 @@ var saldoFinalCobranza = 0;
 
 		$( "#botonform0" ).click(function() {
 			let flError = false;
+
+			if ($('#transporte_id').length) {
+				var transporteIdCob = String($('#transporte_id').val() || '').trim();
+				if (!transporteIdCob || transporteIdCob === '0') {
+					alert('Debe indicar el reparto');
+					$('#codigotransporte').trigger('focus');
+					flError = true;
+				}
+			}
 	
 			$("#tbody-cuenta-table tr").each(function() {
 				var $tr = $(this);
@@ -332,6 +341,9 @@ var saldoFinalCobranza = 0;
 
 		aplicarUltimaTipoTransaccionCobranzaSiCorresponde();
 		activarTecladoCobranza();
+		if ($('#transporte_id').length && typeof activa_eventos_consultatransporte === 'function') {
+			activa_eventos_consultatransporte();
+		}
     });
 
 	function fmtCob(n) {

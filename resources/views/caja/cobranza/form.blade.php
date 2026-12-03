@@ -4,6 +4,21 @@
     $clienteIdVal = old('cliente_id', $data->cliente_id ?? '');
     $ncExigeAprobacionCliente = \App\Support\Ventas\NotaCreditoClienteAprobacionSupport::exigeAprobacionDelCliente();
     $ncClienteAutoriza = \App\Support\Ventas\NotaCreditoClienteAprobacionSupport::clienteAutoriza($data->clientes->emitenotadecredito ?? null);
+    $esBierzoCobranza = \App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo();
+    $etiquetaRepartoCob = \App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransporte();
+    $transporteGrabado = isset($data) ? ($data->transportes ?? null) : null;
+    $transporteIdCob = old(
+        'transporte_id',
+        (isset($data) ? ($data->transporte_id ?? null) : null) ?: ($transportePrefill['id'] ?? '')
+    );
+    $transporteCodigoCob = old(
+        'codigotransporte',
+        ($transporteGrabado->codigo ?? null) ?: ($transportePrefill['codigo'] ?? '')
+    );
+    $transporteNombreCob = old(
+        'nombretransporte',
+        ($transporteGrabado->nombre ?? null) ?: ($transportePrefill['nombre'] ?? '')
+    );
 @endphp
 <script>
 window.NC_EXIGE_APROBACION_CLIENTE = @json($ncExigeAprobacionCliente);
@@ -86,6 +101,27 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                 <div id="cliente-avisos-banner" class="alert alert-warning py-1 px-2 mt-1 mb-0" role="status" style="display:none;"></div>
             </div>
         </div>
+        @if ($esBierzoCobranza)
+        <div class="form-group row tm-transporte-campo">
+            <label for="codigotransporte" class="col-lg-2 control-label text-right pr-2 requerido">{{ $etiquetaRepartoCob }}</label>
+            <div class="col-lg-7">
+                <div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
+                    <input type="hidden" class="transporte_id" id="transporte_id" name="transporte_id" value="{{ $transporteIdCob }}" required>
+                    <button type="button" title="Consulta {{ mb_strtolower(\App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransportePlural()) }} (F1)" class="btn-accion-tabla consultatransporte tooltipsC flex-shrink-0">
+                        <i class="fa fa-search text-primary"></i>
+                    </button>
+                    <input type="text" class="form-control codigotransporte flex-shrink-0" id="codigotransporte" name="codigotransporte"
+                        value="{{ $transporteCodigoCob }}"
+                        placeholder="C&oacute;d." title="C&oacute;digo; Enter valida; F1 consulta" autocomplete="off" style="width: 5.5rem;" required>
+                    <input type="text" class="form-control nombretransporte text-truncate" id="nombretransporte" name="nombretransporte"
+                        value="{{ $transporteNombreCob }}"
+                        placeholder="Descripci&oacute;n" readonly style="min-width: 0; flex: 1 1 auto;">
+                </div>
+                <small class="form-text text-muted">F1 o lupa consulta; Enter resuelve por c&oacute;digo. Se recuerda el &uacute;ltimo {{ mb_strtolower($etiquetaRepartoCob) }} hasta que lo cambie.</small>
+            </div>
+        </div>
+        @include('includes.ventas.modalconsultatransporte')
+        @endif
         <div class="form-group row">
             <label for="detalle" class="col-lg-2 control-label text-right pr-2">Detalle</label>
             <div class="col-lg-8">

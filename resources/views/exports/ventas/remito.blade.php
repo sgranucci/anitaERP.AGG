@@ -52,8 +52,9 @@
 		table.remito-items tr.remito-items-head { background-color: #e8e8e8; }
 		table.remito-items tr.remito-items-head td { font-size: 12px; font-weight: bold; }
 		.remito-continua { font-size: 11px; text-align: right; margin: 4px 0 0 0; }
-		.remito-leyenda { font-size: 12px; margin-top: 8px; }
-		.remito-leyenda label { font-weight: bold; }
+		.remito-leyenda { font-size: 16px; line-height: 1.3; margin: 4px 0 0 0; }
+		.remito-leyenda label,
+		.remito-leyenda strong { font-weight: bold; }
 		.remito-cai { font-size: 13px; text-align: right; margin-top: 8px; line-height: 1.35; }
 		.remito-valor-asegurado {
 			font-size: 13px;
@@ -67,10 +68,11 @@
 			border: 1px solid #000;
 			min-height: 78px;
 			padding: 4px 8px;
-			font-size: 12px;
+			font-size: 16px;
+			line-height: 1.3;
 			margin-right: 12px;
 		}
-		.remito-obs .etiq { font-size: 11px; font-weight: bold; }
+		.remito-obs .etiq { font-size: 16px; font-weight: bold; }
 		.remito-caja-total {
 			border: 1px solid #000;
 			margin: 0 0 6px auto;
@@ -306,8 +308,7 @@
 			</div>
 			@if (trim((string) ($remito->leyenda ?? '')) !== '')
 				<div class="remito-leyenda">
-					<label>Leyendas</label>
-					<p>{{ $remito->leyenda }}</p>
+					<strong>Leyendas</strong> {{ $remito->leyenda }}
 				</div>
 			@endif
 			@if ($caiRemito && $caiRemito->numero_cai)

@@ -9,6 +9,7 @@ use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Pedido;
 use App\Models\Ventas\Transporte;
 use App\Models\Ventas\Zonavta;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -199,6 +200,9 @@ final class PedidoCertificadoSource
                 if ($sku === '' || stripos($sku, 'texto') === 0) {
                     continue;
                 }
+                if (! ArticuloSumaKilosSupport::articuloSuma($art)) {
+                    continue;
+                }
                 $cods = $art->codigosenasas;
                 if (! $this->tieneCodigoSenasa($cods)) {
                     $this->registrarOmitidoSinSenasa(
@@ -375,6 +379,9 @@ final class PedidoCertificadoSource
                 if ($sku === '' || stripos($sku, 'texto') === 0) {
                     continue;
                 }
+                if (ArticuloSumaKilosSupport::excluyeSkuDeKilos($sku)) {
+                    continue;
+                }
                 $skuAlt = ltrim($sku, '0');
                 $art = Articulo::query()
                     ->with(['codigosenasas.envasesenasas', 'lineas', 'mventas'])
@@ -385,6 +392,9 @@ final class PedidoCertificadoSource
                         }
                     })
                     ->first();
+                if ($art && ! ArticuloSumaKilosSupport::articuloSuma($art)) {
+                    continue;
+                }
                 $cods = $art?->codigosenasas;
                 if (! $this->tieneCodigoSenasa($cods)) {
                     $this->registrarOmitidoSinSenasa(

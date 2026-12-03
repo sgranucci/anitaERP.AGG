@@ -24,6 +24,9 @@ use App\Support\Caja\CobranzaListadoPreferenciasUsuario;
 use App\Support\Caja\CobranzaListadoVisual;
 use App\Support\Caja\CobranzaOrigenFerliSupport;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
+use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Models\Ventas\Transporte;
 use App\Support\Listado\ListadoFiltrosMemoriaSupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoColumnaEtiquetaSupport;
@@ -844,12 +847,30 @@ class CobranzaController extends Controller
         $puede_nd_cheque = can('generar-nota-de-debito-cheque', false)
             && (bool) config('cheque.nd_habilitado', true);
 
+        $transportePrefill = ['id' => '', 'codigo' => '', 'nombre' => ''];
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            $transportePrefillId = CobranzaRepartoPreferenciasUsuario::leer();
+            if ($transportePrefillId) {
+                $transportePref = Transporte::query()
+                    ->select(['id', 'codigo', 'nombre'])
+                    ->find($transportePrefillId);
+                if ($transportePref) {
+                    $transportePrefill = [
+                        'id' => (int) $transportePref->id,
+                        'codigo' => (string) $transportePref->codigo,
+                        'nombre' => (string) $transportePref->nombre,
+                    ];
+                }
+            }
+        }
+
         return view('caja.cobranza.crear', compact('tipotransaccion_caja_query', 'moneda_query', 
                                                 'tipotransaccion_caja_id', 'empresa_id',
                                                 'empresa_query',  'retencion_cobranza_query', 
                                                 'venta_id', 'referer', 'ordenventa_id',
                                                 'centrocosto_query', 'caja_id', 'nombreCaja', 'origen',
-                                                'puede_descuento_cobranza', 'puede_nd_cheque'));
+                                                'puede_descuento_cobranza', 'puede_nd_cheque',
+                                                'transportePrefill'));
     }
 
     /**

@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\VentasListadoEtiquetasSupport;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ValidacionCobranza extends FormRequest
@@ -25,7 +27,17 @@ class ValidacionCobranza extends FormRequest
     {
         return [
             'empresa_id' => 'required',
-            'tipotransaccion_caja_id' => 'required'
+            'tipotransaccion_caja_id' => 'required',
+            'transporte_id' => EntornoEmpresaSupport::esElBierzo()
+                ? 'required|integer|exists:transporte,id'
+                : 'nullable',
+        ];
+    }
+
+    public function attributes()
+    {
+        return [
+            'transporte_id' => mb_strtolower(VentasListadoEtiquetasSupport::etiquetaTransporte()),
         ];
     }
 }

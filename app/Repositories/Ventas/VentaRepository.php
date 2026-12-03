@@ -10,6 +10,8 @@ use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\SqlDialectSupport;
+use App\Support\Listado\ListadoOrdenamientoSupport;
+use App\Support\Ventas\FacturaListadoColumnas;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\FacturacionAnitaGrabacionSupport;
 use App\Support\Ventas\PedidoFacturacionProfiler;
@@ -63,8 +65,8 @@ class VentaRepository implements VentaRepositoryInterface
 
     /**
      * Totales de kilos/cajas/unidades y cantidad por reparto (mismos filtros que el index).
-     * `ultimo_venta_id` es el último del grupo en el orden por reparto (código DESC, id DESC).
-     * Los subtotales solo se muestran cuando el listado está en orden por reparto.
+     * `ultimo_venta_id` es el último del grupo en el mismo orden visual del listado
+     * (reparto + sort de columna secundario), para ubicar la fila amarilla de cierre.
      *
      * @param  array<string, mixed>|string|null  $filtros
      * @return Collection<string, object>
@@ -77,13 +79,15 @@ class VentaRepository implements VentaRepositoryInterface
             ->leftJoin('transporte', 'transporte.id', '=', 'venta.transporte_id')
             ->leftJoin('venta_emision', 'venta_emision.venta_id', '=', 'venta.id');
 
+        $this->aplicarJoinsOrdenIndex($query, $filtros);
+
         $select = [
             'venta.transporte_id',
             'transporte.codigo as codigotransporte',
             'transporte.nombre as nombretransporte',
             DB::raw('COUNT(DISTINCT venta.id) as cantidad_comprobantes'),
             DB::raw('COALESCE(SUM(venta_emision.cantidad), 0) as kilo'),
-            DB::raw('MIN(venta.id) as ultimo_venta_id'),
+            DB::raw($this->sqlUltimoVentaIdPorReparto($filtros).' as ultimo_venta_id'),
         ];
 
         if (VentaEmisionCajaPiezaSupport::columnasDisponibles()) {
@@ -194,11 +198,60 @@ class VentaRepository implements VentaRepositoryInterface
                 'venta_emisiones',
             ]);
 
-        if (FacturaListadoFiltros::esOrdenReparto($filtros)) {
-            $query->leftJoin('transporte', 'transporte.id', '=', 'venta.transporte_id');
-        }
+        $this->aplicarJoinsOrdenIndex($query, $filtros);
 
         return $this->aplicarOrdenIndex($query, $filtros);
+    }
+
+    /**
+     * @param  Builder<Venta>  $query
+     * @param  array<string, mixed>  $filtros
+     */
+    private function aplicarJoinsOrdenIndex(Builder $query, array $filtros): void
+    {
+        $necesitaTransporte = FacturaListadoFiltros::esOrdenReparto($filtros);
+        $joinsSort = FacturaListadoColumnas::joinsParaOrden(
+            is_array($filtros['sort'] ?? null) ? $filtros['sort'] : []
+        );
+        foreach ($joinsSort as $join) {
+            if ($join === 'transporte') {
+                $necesitaTransporte = true;
+            }
+        }
+
+        if ($necesitaTransporte && ! $this->queryYaTieneJoin($query, 'transporte')) {
+            $query->leftJoin('transporte', 'transporte.id', '=', 'venta.transporte_id');
+        }
+        if (in_array('cliente', $joinsSort, true) && ! $this->queryYaTieneJoin($query, 'cliente')) {
+            $query->leftJoin('cliente', 'cliente.id', '=', 'venta.cliente_id');
+        }
+        if (in_array('puntoventa', $joinsSort, true) && ! $this->queryYaTieneJoin($query, 'puntoventa')) {
+            $query->leftJoin('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id');
+        }
+        if (in_array('empresa', $joinsSort, true) && ! $this->queryYaTieneJoin($query, 'empresa')) {
+            if (! $this->queryYaTieneJoin($query, 'puntoventa')) {
+                $query->leftJoin('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id');
+            }
+            $query->leftJoin('empresa', 'empresa.id', '=', 'puntoventa.empresa_id');
+        }
+        if (in_array('moneda', $joinsSort, true) && ! $this->queryYaTieneJoin($query, 'moneda')) {
+            $query->leftJoin('moneda', 'moneda.id', '=', 'venta.moneda_id');
+        }
+    }
+
+    /**
+     * @param  Builder<*>  $query
+     */
+    private function queryYaTieneJoin(Builder $query, string $table): bool
+    {
+        $joins = $query->getQuery()->joins ?? [];
+        foreach ($joins as $join) {
+            if (($join->table ?? '') === $table) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -258,11 +311,82 @@ class VentaRepository implements VentaRepositoryInterface
      */
     private function aplicarOrdenIndex(Builder $query, array $filtros): Builder
     {
-        if (FacturaListadoFiltros::esOrdenId($filtros)) {
+        $sort = is_array($filtros['sort'] ?? null) ? $filtros['sort'] : [];
+
+        // Por reparto manda como primario para mantener grupos contiguos y subtotales amarillos.
+        if (FacturaListadoFiltros::esOrdenReparto($filtros)) {
+            $query->orderByRaw(SqlDialectSupport::coalesce(
+                SqlDialectSupport::castEntero('transporte.codigo'),
+                '0'
+            ).' DESC');
+            if ($sort !== []) {
+                ListadoOrdenamientoSupport::aplicar(
+                    $query,
+                    $sort,
+                    FacturaListadoColumnas::camposOrdenables(),
+                    null
+                );
+            }
+
             return $query->orderBy('venta.id', 'desc');
         }
 
-        return $this->aplicarOrdenIndexPorReparto($query);
+        if ($sort !== []) {
+            ListadoOrdenamientoSupport::aplicar(
+                $query,
+                $sort,
+                FacturaListadoColumnas::camposOrdenables(),
+                ['campo' => 'id', 'dir' => 'desc']
+            );
+
+            return $query;
+        }
+
+        return $query->orderBy('venta.id', 'desc');
+    }
+
+    /**
+     * Expresión SQL del último venta.id de cada reparto en el orden visual del listado.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    private function sqlUltimoVentaIdPorReparto(array $filtros): string
+    {
+        $ordenSql = $this->ordenSqlDentroDeReparto($filtros);
+        $listaIds = SqlDialectSupport::textosEnOrden('venta.id', $ordenSql, ',');
+
+        if (SqlDialectSupport::esPostgres()) {
+            return '(ARRAY_AGG(venta.id ORDER BY '.$ordenSql.'))[COUNT(venta.id)]';
+        }
+
+        return 'CAST(SUBSTRING_INDEX('.$listaIds.", ',', -1) AS UNSIGNED)";
+    }
+
+    /**
+     * ORDER BY dentro del grupo de reparto (sort secundario + id).
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    private function ordenSqlDentroDeReparto(array $filtros): string
+    {
+        $sort = is_array($filtros['sort'] ?? null) ? $filtros['sort'] : [];
+        $campos = FacturaListadoColumnas::camposOrdenables();
+        $partes = [];
+        foreach ($sort as $criterio) {
+            $campo = (string) ($criterio['campo'] ?? '');
+            if (! isset($campos[$campo])) {
+                continue;
+            }
+            $column = (string) ($campos[$campo]['column'] ?? '');
+            if (! ListadoOrdenamientoSupport::esColumnaSqlSegura($column)) {
+                continue;
+            }
+            $dir = ListadoOrdenamientoSupport::normalizarDir((string) ($criterio['dir'] ?? 'asc'));
+            $partes[] = $column.' '.$dir;
+        }
+        $partes[] = 'venta.id DESC';
+
+        return implode(', ', $partes);
     }
 
     public function create(array $data)

@@ -213,6 +213,22 @@
                         'col_label' => 'col-lg-4 col-form-label text-right pr-2',
                         'col_input' => 'col-lg-8',
                     ])
+                    @if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
+                        <div class="form-group row">
+                            <div class="col-lg-4 col-form-label text-right pr-2"></div>
+                            <div class="col-lg-8">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" name="suma_kilos"
+                                        id="suma_kilos" value="1"
+                                        @if (old('suma_kilos', $producto->suma_kilos ?? true)) checked @endif>
+                                    <label class="form-check-label" for="suma_kilos">
+                                        Suma en kilos (remito / COT / certificado)
+                                    </label>
+                                </div>
+                                <small class="text-muted">Destildar en flete u otros &iacute;tems que no son mercader&iacute;a (p. ej. 903).</small>
+                            </div>
+                        </div>
+                    @endif
                 @endif
             </div>
             <div class="col-sm-6">

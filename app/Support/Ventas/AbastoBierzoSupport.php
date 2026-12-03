@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Ventas;
 
 use App\Models\Stock\Articulo;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 
 /**
  * Abasto El Bierzo: mismo criterio que a-comprob.c calcula() (~4174 y ~4270).
@@ -12,13 +13,11 @@ use App\Models\Stock\Articulo;
  * tot_abasto = tot_kilo * tasa_abasto
  *
  * tot_kilo suma cant_kilo de cada renglón, incluso bonificados (precio 0).
- * No entra el SKU 903 (cajas / flete) ni la unidad CAJ.
+ * No entra lo marcado sin suma_kilos (flete), SKU texto ni la unidad CAJ.
  * En ERP y en la FAC Anita la cantidad del renglón ya está en kilos.
  */
 final class AbastoBierzoSupport
 {
-    public const SKU_EXCLUIDO = '903';
-
     /**
      * @param  list<array<string, mixed>>  $items
      */
@@ -54,7 +53,18 @@ final class AbastoBierzoSupport
         if ($sku === '' && $articulo) {
             $sku = self::skuNormalizado((string) $articulo->sku);
         }
-        if ($sku === self::SKU_EXCLUIDO || strcasecmp($sku, 'texto') === 0) {
+        if (strcasecmp($sku, 'texto') === 0) {
+            return 0.0;
+        }
+        if (array_key_exists('suma_kilos', $item)) {
+            if (! (bool) $item['suma_kilos']) {
+                return 0.0;
+            }
+        } elseif ($articulo !== null) {
+            if (! ArticuloSumaKilosSupport::articuloSuma($articulo)) {
+                return 0.0;
+            }
+        } elseif ($sku !== '' && ArticuloSumaKilosSupport::excluyeSkuDeKilos($sku)) {
             return 0.0;
         }
 
@@ -78,11 +88,14 @@ final class AbastoBierzoSupport
     {
         foreach ($items as $item) {
             $sku = self::skuNormalizado((string) ($item['sku'] ?? ''));
-            if ($sku === self::SKU_EXCLUIDO || strcasecmp($sku, 'texto') === 0) {
+            if (strcasecmp($sku, 'texto') === 0) {
+                continue;
+            }
+            if (array_key_exists('suma_kilos', $item) && ! (bool) $item['suma_kilos']) {
                 continue;
             }
             $um = strtoupper(trim((string) ($item['unidad_medida'] ?? $item['unidadmedida'] ?? '')));
-            if ($um === '') {
+            if ($um === '' || ! array_key_exists('suma_kilos', $item)) {
                 return true;
             }
         }
@@ -104,7 +117,7 @@ final class AbastoBierzoSupport
                 $ids[$id] = true;
             }
             $sku = self::skuNormalizado((string) ($item['sku'] ?? ''));
-            if ($sku !== '' && $sku !== self::SKU_EXCLUIDO && strcasecmp($sku, 'texto') !== 0) {
+            if ($sku !== '' && strcasecmp($sku, 'texto') !== 0) {
                 $skus[$sku] = true;
                 $skus[str_pad($sku, 13, '0', STR_PAD_LEFT)] = true;
             }

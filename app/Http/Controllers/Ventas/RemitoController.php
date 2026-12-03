@@ -26,9 +26,11 @@ use App\Repositories\Ventas\TipotransaccionRepositoryInterface;
 use App\Services\Ventas\RemitoListadoPdfService;
 use App\Services\Ventas\RemitoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Listado\QueryRetornoListado;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\RemitoListadoFiltros;
+use App\Support\Ventas\RemitoListadoSupport;
 use App\Support\Ventas\UsuarioPreferenciaFacturacionSupport;
 use App\Support\Ventas\ClienteDespachoSupport;
 use App\Support\Ventas\RemitoEstadosSupport;
@@ -237,7 +239,7 @@ class RemitoController extends Controller
         return $ventaId <= 0 || ! PedidoFacturaAnitaArchivosSupport::esVentaIdVisible($ventaId);
     }
 
-    public function crear()
+    public function crear(Request $request)
     {
         can('crear-remitos');
 
@@ -268,6 +270,7 @@ class RemitoController extends Controller
         $puedeModificarPrecioRemito = \App\Support\Ventas\RemitoPrecioEditableSupport::puedeModificarPrecio(
             (int) ($puntoventaremitodefault_id ?? 0) ?: null
         );
+        $filtrosQuery = QueryRetornoListado::desdeRequestSiIndex($request, RemitoListadoFiltros::class);
 
         return view('ventas.remito.crear', compact(
             'cliente_query',
@@ -288,7 +291,8 @@ class RemitoController extends Controller
             'descuentoventa_query',
             'unidadmedida_query',
             'actividad_arca_query',
-            'puedeModificarPrecioRemito'
+            'puedeModificarPrecioRemito',
+            'filtrosQuery'
         ));
     }
 
@@ -310,8 +314,9 @@ class RemitoController extends Controller
 
         $mensaje = 'Remito '.$resultado['id'].' '.$resultado['codigo'].' creado con exito';
         $remitoId = (int) ($resultado['id'] ?? 0);
+        $retornoIndex = QueryRetornoListado::desdeRequest($request, RemitoListadoFiltros::class);
         if ($remitoId <= 0) {
-            return redirect()->route('remito')->with('mensaje', $mensaje);
+            return redirect()->route('remito', $retornoIndex)->with('mensaje', $mensaje);
         }
 
         // Imprime automático (misma sesión que «Listar Remito») y vuelve al listado.
@@ -328,7 +333,7 @@ class RemitoController extends Controller
 
         $url = ComprobanteImpresionSesionUrlSupport::anexarRetorno(
             route('sesion_impresion_remito', $params),
-            urlAppDesdeRoute('remito')
+            RemitoListadoSupport::pathRetornoIndex($retornoIndex)
         );
 
         return redirect()->to($url)->with('mensaje', $mensaje);
@@ -386,9 +391,11 @@ class RemitoController extends Controller
         $puedeActualizarRemito = can('actualizar-remitos', false);
         $mostrarFacturarRemito = RemitoEstadosSupport::puedeFacturarCabecera($remito)
             && ! ClienteDespachoSupport::esPedidoDespacho((int) ($remito->cliente_id ?? 0));
+        $abrirFacturaRemitoAlCargar = request()->boolean('facturar') && $mostrarFacturarRemito;
         $puedeModificarPrecioRemito = \App\Support\Ventas\RemitoPrecioEditableSupport::puedeModificarPrecio(
             (int) ($remito->puntoventa_id ?? 0) ?: null
         );
+        $filtrosQuery = QueryRetornoListado::desdeRequestSiIndex(request(), RemitoListadoFiltros::class);
 
         return view('ventas.remito.editar', compact(
             'remito',
@@ -414,7 +421,9 @@ class RemitoController extends Controller
             'ocultarVolver',
             'puedeActualizarRemito',
             'mostrarFacturarRemito',
-            'puedeModificarPrecioRemito'
+            'abrirFacturaRemitoAlCargar',
+            'puedeModificarPrecioRemito',
+            'filtrosQuery'
         ));
     }
 
@@ -451,7 +460,9 @@ class RemitoController extends Controller
                 ->with('mensaje', $mensaje);
         }
 
-        return redirect('ventas/remito')->with('mensaje', $mensaje);
+        $retorno = QueryRetornoListado::desdeRequest($request, RemitoListadoFiltros::class);
+
+        return redirect()->route('remito', $retorno)->with('mensaje', $mensaje);
     }
 
     public function eliminar(Request $request, $id)
@@ -468,7 +479,9 @@ class RemitoController extends Controller
             return response()->json(['mensaje' => $mensaje]);
         }
 
-        return redirect('ventas/remito')->with('mensaje', $mensaje);
+        $retorno = QueryRetornoListado::desdeRequest($request, RemitoListadoFiltros::class);
+
+        return redirect()->route('remito', $retorno)->with('mensaje', $mensaje);
     }
 
     private function armarTablasVista(

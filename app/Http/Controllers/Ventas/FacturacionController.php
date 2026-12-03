@@ -39,6 +39,10 @@ use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\ArcaApocClienteOperacionValidacionSupport;
 use App\Support\Ventas\FacturaListadoSupport;
 use App\Support\Ventas\FacturaListadoFiltros;
+use App\Support\Ventas\FacturaListadoColumnas;
+use App\Support\Ventas\FacturaListadoPreferenciasUsuario;
+use App\Support\Listado\ListadoColumnaEtiquetaSupport;
+use App\Support\Listado\ListadoGrillaConfigSupport;
 use App\Support\Ventas\ComprobanteReferenciaConsultaSupport;
 use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
@@ -158,6 +162,16 @@ class FacturacionController extends Controller
         $anitaReplicaSemaforo = EntornoEmpresaSupport::esElBierzo()
             && PedidoFacturaAnitaSemaforoSupport::levantado();
 
+        $catalogo = FacturaListadoColumnas::catalogoActivo();
+        $grillaLayout = FacturaListadoPreferenciasUsuario::grillaEstandar();
+        $columnasVisibles = ListadoGrillaConfigSupport::keysVisibles($grillaLayout);
+        $etiquetas = ListadoGrillaConfigSupport::etiquetasDesdeLayout($grillaLayout);
+        $etiquetasInstalacion = ListadoColumnaEtiquetaSupport::etiquetasEfectivas(
+            FacturaListadoColumnas::RECURSO,
+            $catalogo
+        );
+        $filtrosQuery['columnas'] = implode(',', $columnasVisibles);
+
         $datas = [
             'ventas' => $ventas,
             'totalesPorReparto' => $totalesPorReparto,
@@ -172,9 +186,32 @@ class FacturacionController extends Controller
             'idsNcPos' => NotaDebitoReversionNotaCreditoSupport::idsEmisionPos($idsPagina),
             'anitaReplicaPorVenta' => $anitaReplicaPorVenta,
             'anitaReplicaSemaforo' => $anitaReplicaSemaforo,
+            'grillaLayout' => $grillaLayout,
+            'columnasVisibles' => $columnasVisibles,
+            'catalogoColumnas' => $catalogo,
+            'etiquetasColumnas' => $etiquetas,
+            'etiquetasInstalacion' => $etiquetasInstalacion,
         ];
 
         return view('ventas.factura.index', $datas);
+    }
+
+    public function guardarColumnasListado(Request $request)
+    {
+        can('listar-factura');
+        $layout = FacturaListadoPreferenciasUsuario::normalizarLayout($request->input('grilla'));
+        FacturaListadoPreferenciasUsuario::persistirGrillaEstandar($layout);
+
+        $qs = FacturaListadoFiltros::paraQueryString(
+            FacturaListadoFiltros::resolverDesdeRequest(
+                $request,
+                null,
+                $this->empresaDefaultListado()
+            )
+        );
+        $qs['columnas'] = implode(',', ListadoGrillaConfigSupport::keysVisibles($layout));
+
+        return redirect()->route('factura', $qs)->with('mensaje', 'Grilla actualizada.');
     }
 
     public function listar(Request $request, $formato = null, $busqueda = null)

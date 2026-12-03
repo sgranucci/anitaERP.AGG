@@ -9,6 +9,7 @@ use App\Models\Ventas\ComprobanteImpresionRegla;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Ventas\ComprobanteImpresionFormulario;
 use App\Support\Ventas\ComprobanteImpresionReglaClave;
 use App\Support\Ventas\ProgramaImpresionListadoFiltros;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -137,6 +138,13 @@ class ComprobanteImpresionProgramaRepository implements ComprobanteImpresionProg
             $cabecera['pedido_solo_si_cliente_divide'] = array_key_exists('pedido_solo_si_cliente_divide', $data)
                 ? ! empty($data['pedido_solo_si_cliente_divide'])
                 : true;
+        }
+
+        if (Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable')) {
+            $origen = strtoupper(trim((string) ($data['origen_aplicable'] ?? '')));
+            $cabecera['origen_aplicable'] = $origen === ComprobanteImpresionFormulario::REMITO
+                ? ComprobanteImpresionFormulario::REMITO
+                : null;
         }
 
         return $cabecera;

@@ -10410,15 +10410,36 @@ class FacturacionService
 				$total = $conc['importe'];
 				$cuenta = '';
 
-				// Ingresos brutos
-				if ((strpos($conc['concepto'], 'Perc.') !== false
-						|| \App\Support\Configuracion\Sircip\SircipConceptoSupport::esConcepto((string) $conc['concepto'])) &&
-					array_key_exists('provincia_id', $conc))
+				// Ingresos brutos / SIRCIP: sin cuenta en provincia_cuentacontableiibb no se puede omitir
+				// (rompe deuda vs mayor: climov lleva el total y el asiento/ctamov quedan cortos).
+				$conceptoTxt = (string) ($conc['concepto'] ?? '');
+				$esPercepcionIibb = (strpos($conceptoTxt, 'Perc.') !== false
+						|| \App\Support\Configuracion\Sircip\SircipConceptoSupport::esConcepto($conceptoTxt))
+					&& array_key_exists('provincia_id', $conc)
+					&& ! PercepcionNoCategorizadoSupport::esConcepto($conceptoTxt)
+					&& ! RegimenPercepcionSupport::esConceptoPiva($conceptoTxt);
+				if ($esPercepcionIibb)
 				{
-					$cuentacontable = $this->provincia_cuentacontableiibbRepository->leePorProvincia($conc['provincia_id'], $empresa_id);
+					$provinciaIibbId = (int) ($conc['provincia_id'] ?? 0);
+					$cuentacontable = $this->provincia_cuentacontableiibbRepository->leePorProvincia($provinciaIibbId, $empresa_id);
 
-					if (isset($cuentacontable[0]))
+					if (isset($cuentacontable[0])) {
 						$cuenta = $cuentacontable[0]->cuentacontable_id;
+					} else {
+						$nombreProv = $provinciaIibbId > 0
+							? (string) (DB::table('provincia')->where('id', $provinciaIibbId)->value('nombre') ?? ('id '.$provinciaIibbId))
+							: '(sin provincia)';
+						if ($netosSinArticuloPendientes) {
+							$asientoContable[] = $this->lineaConceptoPendienteMostrador($empresa_id, $total, $conceptoTxt);
+							continue;
+						}
+						throw new Exception(
+							'Falta la cuenta contable de percepción IIBB para '.$nombreProv
+							.' (empresa '.$empresa_id.', concepto «'.$conceptoTxt.'»).'
+							.' Configurarla en Configuración → Provincias → cuentas IIBB'
+							.' (ej. 211283000 Percepc.IIBB San Luis).'
+						);
+					}
 				}
 				
 				// RG 2126: no usar el bloque IVA (el concepto no dice "IVA").
@@ -11421,7 +11442,7 @@ class FacturacionService
 			'gastronomiaEmision',
 			'facturacionLocalEmision.localVenta',
 			'facturacionLocalEmisionComoNc.localVenta',
-			'venta_emisiones.articulos',
+			'venta_emisiones.articulos.unidadesdemedidas',
 			'venta_emisiones.conceptoVenta',
 			'venta_emisiones.combinaciones.coloresfondos',
 			'venta_emisiones.combinaciones.coloresforros',
@@ -11431,7 +11452,7 @@ class FacturacionService
 			'transportes.localidades',
 			'transportes.condicionivas',
 			'remitos.puntoventas',
-			'remitos.remito_articulos',
+			'remitos.remito_articulos.articulos.unidadesdemedidas',
 			'puntoventaremito',
 			'puntoventas.empresas.localidad',
 			'puntoventas.empresas.provincia',
@@ -12770,6 +12791,10 @@ class FacturacionService
 		// El número ya quedó reservado en Anita vía traeUltimoNumeroRemito (no re-avanzar).
 
 		// Remito ERP solo (flujo pedido Bierzo / reparto 101). No gastronomía ni estacionamiento.
+		$leyendaRemito = trim((string) ($data['leyendafactura'] ?? $data['leyenda'] ?? ''));
+		if ($leyendaRemito === '') {
+			$leyendaRemito = trim((string) ($pedido->leyenda ?? ''));
+		}
 		$persistRemito = app(\App\Services\Ventas\RemitoService::class)->persistirDesdeFactura([
 			'venta' => (object) [
 				'id' => null,
@@ -12780,7 +12805,7 @@ class FacturacionService
 				'transporte_id' => $pedido->transporte_id,
 				'cliente_entrega_id' => $pedido->cliente_entrega_id,
 				'lugarentrega' => $pedido->lugarentrega,
-				'leyenda' => $pedido->leyenda,
+				'leyenda' => $leyendaRemito !== '' ? $leyendaRemito : ' ',
 				'descuento' => $pedido->descuento,
 				'moneda_id' => $monedas_id[0] ?? 1,
 			],
@@ -12793,6 +12818,7 @@ class FacturacionService
 			'estado' => 'P',
 			'venta_id' => null,
 			'pedido_id' => $pedido->id,
+			'leyenda' => $leyendaRemito !== '' ? $leyendaRemito : ' ',
 			'sin_transaction' => true,
 		]);
 		if (! empty($persistRemito['error'])) {

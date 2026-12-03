@@ -130,6 +130,33 @@
     </div>
 </div>
 @endif
+@if (\Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable'))
+<div class="form-group row">
+    <label class="col-lg-3 control-label text-right pr-2">Origen</label>
+    <div class="col-lg-6">
+        @php
+            $origenSoloRemito = (string) old(
+                'origen_aplicable',
+                $data->origen_aplicable ?? ''
+            ) === \App\Support\Ventas\ComprobanteImpresionFormulario::REMITO;
+        @endphp
+        <div class="form-check">
+            <input type="hidden" name="origen_aplicable" value="">
+            <input type="checkbox" name="origen_aplicable" id="origen_aplicable" class="form-check-input"
+                value="{{ \App\Support\Ventas\ComprobanteImpresionFormulario::REMITO }}"
+                {{ $origenSoloRemito ? 'checked' : '' }}>
+            <label class="form-check-label" for="origen_aplicable">
+                Aplica solo a sesiones de Remito
+            </label>
+        </div>
+        <p class="text-muted small mb-0">
+            Tildado: este programa no interviene al facturar ni al imprimir desde el pedido;
+            esas sesiones siguen por el programa siguiente (por ejemplo DEFAULT, con Factura).
+            Destildado: aplica a cualquier origen (factura, remito o pedido).
+        </p>
+    </div>
+</div>
+@endif
 
 <div class="card card-outline card-info mb-3">
     <div class="card-header">

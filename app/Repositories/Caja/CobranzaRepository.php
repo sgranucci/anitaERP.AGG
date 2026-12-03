@@ -103,6 +103,7 @@ class CobranzaRepository implements CobranzaRepositoryInterface
 									->with("cheques")
 									->with("cliente_cuentacorrientes")
 									->with("tipotransaccioncajas")
+									->with('transportes')
 									->find($id)) {
             throw new ModelNotFoundException("Registro no encontrado");
         }

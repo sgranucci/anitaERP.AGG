@@ -29,21 +29,18 @@
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
                         Consulta pedidos de Anita (<code>pendmae</code>) por fecha de entrega y reparto (transporte <code>penm_expreso</code>).
-                        Luego puede importarlos al ERP: crea los faltantes y actualiza cabecera y líneas de los existentes
-                        que aún no estén facturados, transferidos o anulados.
+                        Al importar: <strong>crea</strong> los faltantes; los nacidos en Anita se
+                        <strong>actualizan</strong> (líneas, bonificaciones y pesada);
+                        los nacidos en el ERP solo reciben pesada faltante (no se pisan bonificaciones).
                         El cliente interno DESPACHO no se importa: el circuito vive solo en ERP y el pedido Anita se cierra.
-                        Trae la pesada de Anita (<code>penv_kilos_reales</code> / <code>penm_kg_reales</code>);
-                        si Anita aún no pesó, no pisa una pesada ya cargada en el ERP.
                         @if (config('pedido.importar_anita_diaria.habilitado', true))
                             Cada día a las {{ config('pedido.importar_anita_diaria.hora', '01:00') }}
-                            se importan solos los pedidos con fecha de entrega de ese día y todos los repartos.
+                            corre el mismo criterio para la entrega del día.
                         @endif
                         @if (config('pedido.importar_anita_diaria.refresco_habilitado', true))
                             Entre las {{ config('pedido.importar_anita_diaria.refresco_desde', '05:00') }}
                             y las {{ config('pedido.importar_anita_diaria.refresco_hasta', '18:00') }}
-                            corre cada 30 minutos: importa pedidos nuevos y, en los ya importados,
-                            trae la pesada de Anita solo si el ERP todavía no la tiene.
-                            No pisa cabecera, reparto ni kilos de las líneas.
+                            corre cada 30 minutos con el mismo blindaje.
                         @endif
                     </p>
 
@@ -106,7 +103,7 @@
                           action="{{ route('ejecutar_importar_pedido_anita') }}"
                           id="form-importar-pedido-anita-ejecutar"
                           class="d-inline"
-                          onsubmit="return confirm('Se importarán/actualizarán todos los pedidos del filtro. ¿Continuar?');">
+                          onsubmit="return confirm('Se crearán los faltantes y se actualizarán los nacidos en Anita (líneas/bonificaciones/pesada). Los nacidos en el ERP solo reciben pesada faltante. ¿Continuar?');">
                         @csrf
                         <input type="hidden" name="fecha_entrega_desde" value="{{ $filtros['fecha_entrega_desde'] ?? date('Y-m-d') }}">
                         <input type="hidden" name="fecha_entrega_hasta" value="{{ $filtros['fecha_entrega_hasta'] ?? date('Y-m-d') }}">
@@ -168,12 +165,18 @@
                                         </td>
                                         <td>{{ $fila['estado_anita'] }}</td>
                                         <td>
-                                            @if (($fila['estado_erp'] ?? '') === 'existe')
-                                                <span class="badge badge-warning">Existe (actualizar)</span>
+                                            @if (($fila['estado_erp'] ?? '') === 'pesada')
+                                                <span class="badge badge-warning">ERP: traer pesada faltante</span>
+                                            @elseif (($fila['estado_erp'] ?? '') === 'omitido_existente')
+                                                <span class="badge badge-secondary">ERP: ya tiene pesada (no se pisa)</span>
+                                            @elseif (($fila['estado_erp'] ?? '') === 'omitido_suspendido')
+                                                <span class="badge badge-secondary">Suspendido en Anita</span>
                                             @elseif (($fila['estado_erp'] ?? '') === 'omitido_despacho')
                                                 <span class="badge badge-info">DESPACHO: cierra Anita, no importa</span>
                                             @elseif (($fila['estado_erp'] ?? '') === 'omitido_facturado')
                                                 <span class="badge badge-secondary">Facturado / procesado: no se pisa</span>
+                                            @elseif (($fila['estado_erp'] ?? '') === 'existe')
+                                                <span class="badge badge-warning">Anita: actualizar (líneas/bonif)</span>
                                             @else
                                                 <span class="badge badge-success">Nuevo</span>
                                             @endif
