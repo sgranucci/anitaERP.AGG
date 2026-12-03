@@ -9,12 +9,14 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * FKs de asiento que apuntan a la operación de un subsistema.
- * Esos asientos no deben revertirse/borrarse desde el ABM de asientos:
- * la anulación corresponde al proceso origen (remesa, IE, cobranza, etc.).
+ * Esos asientos no deben editarse, revertirse ni borrarse desde el ABM de
+ * asientos: el cambio corresponde al proceso origen (pago, I/E, remesa, etc.).
+ * Incidente Crown 02/12/2026: edición del asiento OPA 6798 (+90.000) sin
+ * tocar pago/CC → alerta de delta conjunto.
  *
  * ordencompra_id es una referencia (también acompaña recepción o comprobante).
  * Un asiento contable puede quedar asociado a una OC anterior sin que la OC
- * lo haya generado: en ese caso se revierte y se borra desde Contable.
+ * lo haya generado: en ese caso se edita/revierte/borra desde Contable.
  */
 final class AsientoOrigenProcesoSupport
 {
@@ -201,13 +203,58 @@ final class AsientoOrigenProcesoSupport
         $etiquetas = [];
         foreach ($activas as $fk => $id) {
             $meta = self::FKS[$fk];
-            $etiquetas[] = $meta['label'].' #'.$id;
+            $etiquetas[] = self::etiqueta($fk, $id).' #'.$id;
         }
 
         $lista = implode(', ', $etiquetas);
+        $accion = strtolower(trim($accion));
+        if ($accion === 'editar' || $accion === 'modificar' || $accion === 'actualizar') {
+            return 'No se puede editar este asiento desde Contable porque está asociado a: '.$lista
+                .'. Abrí la operación de origen (pago, I/E, factura, etc.) y hacé el cambio ahí.';
+        }
 
         return 'No se puede '.$accion.' este asiento desde Contable porque está asociado a: '.$lista
             .'. Debe '.$accion.'lo desde la operación del subsistema que lo generó.';
+    }
+
+    /**
+     * Enlaces al comprobante origen (solo con permiso y ruta existentes).
+     *
+     * @param  object|array<string, mixed>  $asiento
+     * @return list<array{fk: string, id: int, label: string, url: ?string}>
+     */
+    public static function enlacesOrigen(object|array $asiento): array
+    {
+        $out = [];
+        foreach (self::fksOrigenProceso($asiento) as $fk => $id) {
+            $meta = self::FKS[$fk] ?? null;
+            if ($meta === null) {
+                continue;
+            }
+            $puede = false;
+            foreach ($meta['permiso'] as $slug) {
+                if (function_exists('can') && can($slug, false)) {
+                    $puede = true;
+                    break;
+                }
+            }
+            $url = null;
+            if ($puede && ! empty($meta['route']) && \Illuminate\Support\Facades\Route::has($meta['route'])) {
+                $params = ['id' => $id, 'origen' => 'modal_consulta'];
+                if (! in_array($fk, ['caja_movimiento_id', 'cobranza_id'], true)) {
+                    $params['vista'] = 'consulta';
+                }
+                $url = route($meta['route'], $params);
+            }
+            $out[] = [
+                'fk' => $fk,
+                'id' => $id,
+                'label' => self::etiqueta($fk, $id).' #'.$id,
+                'url' => $url,
+            ];
+        }
+
+        return $out;
     }
 
     /**

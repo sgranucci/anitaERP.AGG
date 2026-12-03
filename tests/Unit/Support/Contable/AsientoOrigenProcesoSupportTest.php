@@ -41,4 +41,18 @@ class AsientoOrigenProcesoSupportTest extends TestCase
             AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'revertir')
         );
     }
+
+    public function test_pago_a_proveedor_bloquea_edicion_desde_contable(): void
+    {
+        $asiento = (object) [
+            'pagoproveedor_id' => 7242,
+            'caja_movimiento_id' => null,
+        ];
+
+        $this->assertTrue(AsientoOrigenProcesoSupport::tieneOrigenProceso($asiento));
+        $mensaje = AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'editar');
+        $this->assertStringContainsString('No se puede editar', $mensaje);
+        $this->assertStringContainsString('Pago a proveedor #7242', $mensaje);
+        $this->assertStringContainsString('operación de origen', $mensaje);
+    }
 }

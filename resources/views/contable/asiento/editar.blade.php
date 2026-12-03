@@ -119,6 +119,12 @@
 @php
     $volverListadoUrl = route('asiento', $filtrosQuery ?? []);
     $asientoConOrigenProceso = \App\Support\Contable\AsientoOrigenProcesoSupport::tieneOrigenProceso($data ?? []);
+    $mensajeBloqueoEdicion = $asientoConOrigenProceso
+        ? \App\Support\Contable\AsientoOrigenProcesoSupport::mensajeBloqueo($data ?? [], 'editar')
+        : '';
+    $enlacesOrigenAsiento = $asientoConOrigenProceso
+        ? \App\Support\Contable\AsientoOrigenProcesoSupport::enlacesOrigen($data ?? [])
+        : [];
 @endphp
 <div class="row">
     <div class="col-lg-12">
@@ -127,7 +133,11 @@
         <div class="card card-primary">
             <div class="card-header">
                 <h3 class="card-title">
-                    Editar Asiento — {{ $data->tipoasientos->nombre ?? '' }} N° {{ $data->numeroasiento }}
+                    @if ($asientoConOrigenProceso)
+                        Consultar Asiento — {{ $data->tipoasientos->nombre ?? '' }} N° {{ $data->numeroasiento }}
+                    @else
+                        Editar Asiento — {{ $data->tipoasientos->nombre ?? '' }} N° {{ $data->numeroasiento }}
+                    @endif
                     @if (! empty($data->copia_de_numeroasiento))
                         <span class="ml-2" style="font-size: 0.75rem; font-weight: normal; opacity: .75;" title="Copiado del asiento {{ $data->copia_de_numeroasiento }}">
                             <i class="fa fa-copy"></i> {{ $data->copia_de_numeroasiento }}
@@ -195,7 +205,7 @@
                             </li>
                         </ul>
                     </div>
-                    <div class="tab-content pt-3">
+                    <div class="tab-content pt-3 {{ $asientoConOrigenProceso ? 'pe-none' : '' }}" @if ($asientoConOrigenProceso) aria-disabled="true" @endif>
                         <div class="tab-pane fade show active" id="tab-asiento-datos" role="tabpanel">
                             @include('contable.asiento.form')
                         </div>
@@ -208,7 +218,18 @@
                     <div class="row">
                         <div class="col-lg-3"></div>
                         <div class="col-lg-6">
-                            @if (can('actualizar-asiento', false))
+                            @if ($asientoConOrigenProceso)
+                                <p class="mb-2 text-danger">
+                                    <i class="fa fa-lock mr-1"></i>{{ $mensajeBloqueoEdicion }}
+                                </p>
+                                @foreach ($enlacesOrigenAsiento as $enlaceOrigen)
+                                    @if (! empty($enlaceOrigen['url']))
+                                        <a href="{{ $enlaceOrigen['url'] }}" class="btn btn-primary btn-sm mr-1 mb-1" target="_blank" rel="noopener">
+                                            <i class="fa fa-external-link-alt mr-1"></i> Ir a {{ $enlaceOrigen['label'] }}
+                                        </a>
+                                    @endif
+                                @endforeach
+                            @elseif (can('actualizar-asiento', false))
                         	<button type="button" id="botonform0" class="btn btn-success">
                                 <i class="fa fa-save"></i> Actualizar
                             </button>

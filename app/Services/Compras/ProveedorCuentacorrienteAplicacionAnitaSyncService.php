@@ -7,6 +7,8 @@ use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Pagoproveedor;
 use App\Models\Compras\Proveedor_Cuentacorriente;
 use App\Models\Compras\Proveedor_Cuentacorriente_Aplicacion;
+use App\Models\Contable\Asiento;
+use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Compras\AnitaImport\ComprobanteProveedorAnitaImportClaveSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
@@ -787,6 +789,11 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
      * Si la CC apunta a una factura ERP que aún no está en promov Anita (PENDIENTE
      * o SYNC_OK desfasado), la sincroniza y deja la cuota lista para t_pagado.
      *
+     * En Crown el contabilizar deja PENDIENTE (compra/ctamov van al barrido). Si el pago
+     * adelanta syncCreate/Update, hay que completar ctamov acá: syncCreate marca SYNC_OK
+     * sin ctamov y el barrido ya no la toma; dejarla PENDIENTE tampoco sirve porque el
+     * barrido reescribe promov y borra el t_pagado que este flujo acaba de preparar.
+     *
      * @param  Lado  $lado
      */
     private function asegurarPromovDesdeComprobanteErp(Proveedor_Cuentacorriente $cc, array $lado): bool
@@ -818,10 +825,18 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
             } else {
                 $sync->syncUpdate($comprobante->fresh());
             }
+
+            $ctamovEscrito = false;
+            if ($this->debeCompletarCtamovTrasAsegurarPromov($estado)) {
+                $this->completarCtamovTrasAsegurarPromov($comprobante->fresh());
+                $ctamovEscrito = true;
+            }
+
             Log::info('anita_bridge.promov_asegurado_desde_erp', [
                 'etiqueta' => $lado['etiqueta'] ?? '',
                 'comprobante_proveedor_id' => (int) $comprobante->id,
                 'anita_sync_estado_previo' => $estado,
+                'ctamov_completado' => $ctamovEscrito,
             ]);
 
             return true;
@@ -832,6 +847,66 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
             ]);
 
             return false;
+        }
+    }
+
+    private function debeCompletarCtamovTrasAsegurarPromov(string $estadoPrevio): bool
+    {
+        return in_array($estadoPrevio, [
+            ComprobanteProveedorAnitaSyncEstado::PENDIENTE,
+            ComprobanteProveedorAnitaSyncEstado::ERROR,
+            '',
+        ], true);
+    }
+
+    /**
+     * Completa ctamov Anita del asiento ERP tras asegurar compra/promov.
+     * No usa el barrido: syncUpdate del barrido regeneraría promov y perdería t_pagado.
+     */
+    private function completarCtamovTrasAsegurarPromov(Comprobante_Proveedor $comprobante): void
+    {
+        $asientoId = (int) ($comprobante->asiento_id ?? 0);
+        if ($asientoId <= 0) {
+            $comprobante->forceFill([
+                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::PENDIENTE,
+                'anita_sync_error' => 'Promov asegurado desde pago sin asiento ERP para ctamov.',
+                'anita_sync_at' => now(),
+            ])->save();
+
+            throw new RuntimeException(
+                'Comprobante #'.$comprobante->id.' sin asiento ERP: no se puede completar ctamov Anita.'
+            );
+        }
+
+        $asiento = Asiento::query()->with('asiento_movimientos')->find($asientoId);
+        if ($asiento === null) {
+            $comprobante->forceFill([
+                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::ERROR,
+                'anita_sync_error' => 'Asiento ERP #'.$asientoId.' inexistente al completar ctamov.',
+                'anita_sync_at' => now(),
+            ])->save();
+
+            throw new RuntimeException(
+                'Comprobante #'.$comprobante->id.': asiento ERP #'.$asientoId.' no encontrado.'
+            );
+        }
+
+        try {
+            $payload = app(AsientoRepositoryInterface::class)->armarPayloadAnitaDesdeModelo($asiento);
+            app(ComprobanteProveedorAsientoService::class)->sincronizarCtamovAnita($comprobante, $payload);
+            $comprobante->forceFill([
+                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK,
+                'anita_sync_error' => null,
+                'anita_sync_at' => now(),
+            ])->save();
+        } catch (Throwable $e) {
+            $comprobante->forceFill([
+                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::ERROR,
+                'anita_sync_error' => mb_substr($e->getMessage(), 0, 2000),
+                'anita_sync_at' => now(),
+            ])->save();
+
+            throw $e;
         }
     }
 

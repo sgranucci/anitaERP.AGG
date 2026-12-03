@@ -405,6 +405,16 @@ class AsientoController extends Controller
         session(['empresa_id' => $request->empresa_id]);
         session(['tipoasiento_id' => $request->tipoasiento_id]);
 
+        $existente = $this->asientoRepository->find($id);
+        if (! $existente) {
+            return ['errores' => 'Asiento no encontrado.'];
+        }
+        if (AsientoOrigenProcesoSupport::tieneOrigenProceso($existente)) {
+            return [
+                'errores' => AsientoOrigenProcesoSupport::mensajeBloqueo($existente, 'editar'),
+            ];
+        }
+
         $dataRequest = $request->all();
         try {
             AsientoBalanceSupport::assertValidoParaCrudAsiento($dataRequest);
@@ -418,7 +428,7 @@ class AsientoController extends Controller
                 is_array($dataRequest['cuentacontable_ids'] ?? null) ? $dataRequest['cuentacontable_ids'] : [],
                 $idsPrevios
             );
-            AsientoIntegridadIeSupport::assertPuedeGuardar($this->asientoRepository->find($id), $dataRequest);
+            AsientoIntegridadIeSupport::assertPuedeGuardar($existente, $dataRequest);
         } catch (\InvalidArgumentException $e) {
             return ['errores' => $e->getMessage()];
         }
@@ -426,8 +436,6 @@ class AsientoController extends Controller
         DB::beginTransaction();
         try
         {
-            $existente = $this->asientoRepository->find($id);
-
             // El mayor muestra el detalle de la línea: si cambió la cabecera, las líneas que la
             // seguían (vacías o iguales a la observación anterior) deben seguir el cambio.
             if (array_key_exists('observacion', $dataRequest) && is_array($dataRequest['cuentacontable_ids'] ?? null)) {

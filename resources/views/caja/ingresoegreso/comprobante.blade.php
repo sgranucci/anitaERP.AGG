@@ -3,14 +3,15 @@
 <head>
     <meta charset="utf-8">
     <style>
-        @include('includes.reportes.estilos_pdf_pagina', [
-            'pdf_size' => 'a4 portrait',
-            'pdf_margin' => '14mm 16mm',
-        ])
+        {{-- Sin table.marco-pdf: DomPDF parte mal el total/firmas cuando el asiento pasa de hoja. --}}
+        @page { size: a4 portrait; margin: 14mm 16mm; }
+        html, body { margin: 0; padding: 0; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #17202A; }
         h1 { font-size: 16px; margin: 0 0 8px; }
         h3 { font-size: 12px; margin: 14px 0 6px; }
         table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
         th { background: #85C1E9; color: #17202A; padding: 4px; border: 1px solid #ccc; text-align: left; }
         td { padding: 4px; border: 1px solid #ccc; }
         .meta td { border: none; padding: 2px 4px; }
@@ -26,18 +27,16 @@
             font-size: 13px;
             font-weight: bold;
             text-align: right;
+            page-break-inside: avoid;
         }
         .importe-letras { margin-top: 8px; font-size: 11px; }
-        .firma-box { margin-top: 48px; }
+        .firma-box { margin-top: 48px; page-break-inside: avoid; }
         .firma-box td { border: none; text-align: center; padding-top: 8px; vertical-align: top; }
         .firma-linea { border-top: 1px solid #333; width: 80%; margin: 40px auto 6px auto; }
         .muted { color: #555; font-size: 9px; }
     </style>
 </head>
 <body>
-<table class="marco-pdf"><tr>
-    <td class="marco-lat"></td>
-    <td class="marco-centro">
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
     use App\Support\Sueldos\NumeroALetrasEs;
@@ -414,8 +413,5 @@
         </td>
     </tr>
 </table>
-    </td>
-    <td class="marco-lat"></td>
-</tr></table>
 </body>
 </html>
