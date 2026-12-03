@@ -201,12 +201,13 @@ class DepmaeController extends Controller
         if (EntornoEmpresaSupport::esCrown()) {
             $campos[] = 'sala_id';
         }
+        $tieneDisponibleVenta = false;
         if (EntornoEmpresaSupport::esFerli()) {
             $campos[] = 'canal';
-        }
-        $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
-        if ($tieneDisponibleVenta) {
-            $campos[] = 'disponible_venta';
+            $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
+            if ($tieneDisponibleVenta) {
+                $campos[] = 'disponible_venta';
+            }
         }
         $datos = $request->only($campos);
         if ($tieneDisponibleVenta) {
@@ -500,12 +501,13 @@ class DepmaeController extends Controller
         if (EntornoEmpresaSupport::esCrown()) {
             $campos[] = 'sala_id';
         }
+        $tieneDisponibleVenta = false;
         if (EntornoEmpresaSupport::esFerli()) {
             $campos[] = 'canal';
-        }
-        $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
-        if ($tieneDisponibleVenta) {
-            $campos[] = 'disponible_venta';
+            $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
+            if ($tieneDisponibleVenta) {
+                $campos[] = 'disponible_venta';
+            }
         }
         $datos = $request->only($campos);
         if ($tieneDisponibleVenta) {

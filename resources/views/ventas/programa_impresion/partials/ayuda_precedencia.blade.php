@@ -5,6 +5,7 @@
         (y los de &laquo;todas las empresas&raquo;). Entre esos, gana la regla m&aacute;s espec&iacute;fica:
     </p>
     <ol class="mb-2 small pl-3">
+        <li><strong>Cliente</strong> (c&oacute;digos de cliente particulares)</li>
         <li><strong>Vendedor</strong> (vendedores particulares)</li>
         <li><strong>Provincia de entrega</strong></li>
         <li><strong>Transporte / reparto</strong></li>
@@ -15,10 +16,12 @@
         El de <em>Tucum&aacute;n</em> lleva la misma empresa + provincia Tucum&aacute;n.
         Un recorrete especial lleva la misma empresa + ese reparto.
         Un vendedor puntual lleva la misma empresa + ese vendedor (modal de consulta).
+        Un cliente puntual lleva la misma empresa + ese cliente (modal de consulta por c&oacute;digo).
         No hace falta listar todos los repartos en el est&aacute;ndar: Default cubre &laquo;todo lo que no matche&oacute; otra regla&raquo;.
     </p>
     <p class="mb-2 small">
-        Si el comprobante es de un vendedor con regla propia, gana el vendedor.
+        Si el comprobante es de un cliente con regla propia, gana el cliente (antes que el vendedor).
+        Si no, y es de un vendedor con regla propia, gana el vendedor.
         Si no, y un reparto especial entrega en Tucum&aacute;n, gana la provincia.
         En AGG o en la nube, cada empresa (Biyemas, Kandiko, etc.) tiene sus propios programas.
     </p>

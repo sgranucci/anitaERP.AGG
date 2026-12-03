@@ -5,6 +5,7 @@ namespace App\Exports\Ventas;
 use App\Models\Ventas\MotivoDevolucion;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionListadoFiltros;
+use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -55,7 +56,8 @@ class MotivoDevolucionListadoExport implements FromView, WithColumnFormatting, W
     public function view(): View
     {
         $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
-        if (\Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+        if (NotaCreditoMotivoFabricaSupport::habilitado()
+            && \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
             $query->with('deposito:id,codigo,nombre');
         }
         $datas = $this->flDesdeIndex

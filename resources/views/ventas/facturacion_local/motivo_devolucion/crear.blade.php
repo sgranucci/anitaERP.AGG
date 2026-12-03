@@ -2,8 +2,12 @@
 @section('titulo')
     Nuevo motivo de devolución
 @endsection
+@php
+    $muestraNcMotivo = \App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport::habilitado();
+@endphp
 @section('scripts')
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
+@if ($muestraNcMotivo)
 <script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}"></script>
 <script>
 $(function () {
@@ -12,6 +16,7 @@ $(function () {
     }
 });
 </script>
+@endif
 @endsection
 @section('contenido')
 <div class="row">
@@ -40,5 +45,7 @@ $(function () {
         </div>
     </div>
 </div>
+@if ($muestraNcMotivo)
 @include('includes.stock.modalconsultadeposito')
+@endif
 @endsection

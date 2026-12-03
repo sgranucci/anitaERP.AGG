@@ -59,13 +59,15 @@
             id = $row.find('.provincia_id').val();
         } else if (clave === 'VENDEDOR') {
             id = $row.find('.vendedor_id').val();
+        } else if (clave === 'CLIENTE') {
+            id = $row.find('.cliente_id').val();
         }
         $row.find('.regla-valor-id').val(id || '');
     }
 
     function limpiarValorRegla($row) {
-        $row.find('.empresa_id, .transporte_id, .provincia_id, .vendedor_id, .regla-valor-id').val('');
-        $row.find('.codigoempresa, .nombreempresa, .codigotransporte, .nombretransporte, .codigoprovincia, .nombreprovincia, .codigovendedor, .nombrevendedor').val('');
+        $row.find('.empresa_id, .transporte_id, .provincia_id, .vendedor_id, .cliente_id, .regla-valor-id').val('');
+        $row.find('.codigoempresa, .nombreempresa, .codigotransporte, .nombretransporte, .codigoprovincia, .nombreprovincia, .codigovendedor, .nombrevendedor, .codigocliente, .nombrecliente').val('');
     }
 
     function filtrarValorRegla($row) {
@@ -75,6 +77,7 @@
         $row.find('.regla-valor-transporte').toggle(clave === 'TRANSPORTE');
         $row.find('.regla-valor-provincia').toggle(clave === 'PROVINCIA_ENTREGA');
         $row.find('.regla-valor-vendedor').toggle(clave === 'VENDEDOR');
+        $row.find('.regla-valor-cliente').toggle(clave === 'CLIENTE');
         if (clave === 'DEFAULT') {
             limpiarValorRegla($row);
         } else {
@@ -191,8 +194,12 @@
         if (typeof activa_eventos_consultavendedor === 'function') {
             activa_eventos_consultavendedor();
         }
+        if (typeof activa_eventos_consultacliente === 'function') {
+            activa_eventos_consultacliente();
+        }
         activaConsultaEmpresaPrograma();
         activaConsultaVendedorPrograma();
+        activaConsultaClientePrograma();
     }
 
     function activaConsultaVendedorPrograma() {
@@ -236,6 +243,85 @@
             setTimeout(function () {
                 syncValorRegla($row);
             }, 200);
+        });
+    }
+
+    function aplicarClienteRegla($ctx, data) {
+        if (!$ctx || !$ctx.length) {
+            return;
+        }
+        $ctx.find('.cliente_id').val(data && data.id ? data.id : '');
+        $ctx.find('.codigocliente').val(data && data.codigo ? data.codigo : '');
+        $ctx.find('.nombrecliente').val(data && data.nombre ? data.nombre : '');
+        syncValorRegla($ctx.closest('tr'));
+    }
+
+    function resolverClienteRegla($ctx, codigo, avisar) {
+        var cod = $.trim(codigo || '');
+        if (cod === '') {
+            aplicarClienteRegla($ctx, {});
+            return;
+        }
+        var base = (typeof carpetaBase !== 'undefined' ? carpetaBase : '');
+        $.get(base + '/ventas/leerunclienteporcodigo/' + encodeURIComponent(cod))
+            .done(function (data) {
+                if (data && data.id) {
+                    aplicarClienteRegla($ctx, data);
+                    return;
+                }
+                aplicarClienteRegla($ctx, {});
+                $ctx.find('.codigocliente').val(cod);
+                if (avisar) {
+                    $('#consultaclienteModal').modal('hide');
+                    setTimeout(function () {
+                        alert('No existe un cliente con el código ' + cod + '.');
+                        $ctx.find('.codigocliente').trigger('focus').trigger('select');
+                    }, 0);
+                }
+            })
+            .fail(function () {
+                aplicarClienteRegla($ctx, {});
+                $ctx.find('.codigocliente').val(cod);
+                if (avisar) {
+                    setTimeout(function () {
+                        alert('No existe un cliente con el código ' + cod + '.');
+                        $ctx.find('.codigocliente').trigger('focus').trigger('select');
+                    }, 0);
+                }
+            });
+    }
+
+    function activaConsultaClientePrograma() {
+        window.onClienteElegidoEnConsulta = function (data) {
+            if (typeof ptrcliente_id === 'undefined' || !ptrcliente_id || !ptrcliente_id.length) {
+                return false;
+            }
+            var $ctx = ptrcliente_id.closest('.tm-cliente-campo');
+            if (!$ctx.length || !$ctx.closest('#tabla-reglas').length) {
+                return false;
+            }
+            aplicarClienteRegla($ctx, data || {});
+            return true;
+        };
+
+        $(document).off('keydown.progCliF1').on('keydown.progCliF1', '#tabla-reglas .codigocliente', function (e) {
+            if (e.key !== 'F1' && e.keyCode !== 112) {
+                return;
+            }
+            e.preventDefault();
+            $(this).closest('.tm-cliente-campo').find('.consultacliente').trigger('click');
+        });
+
+        $(document).off('keydown.progCliEnter').on('keydown.progCliEnter', '#tabla-reglas .codigocliente', function (e) {
+            if (e.key !== 'Enter' && e.keyCode !== 13) {
+                return;
+            }
+            e.preventDefault();
+            resolverClienteRegla($(this).closest('.tm-cliente-campo'), $(this).val(), true);
+        });
+
+        $(document).off('change.progCliSync', '#tabla-reglas .codigocliente').on('change.progCliSync', '#tabla-reglas .codigocliente', function () {
+            resolverClienteRegla($(this).closest('.tm-cliente-campo'), $(this).val(), false);
         });
     }
 
@@ -518,7 +604,7 @@
             filtrarValorRegla($row);
         });
 
-        $(document).on('click', '.eligeconsultatransporte, .eligeconsultaprovincia, .eligeconsultavendedor', function () {
+        $(document).on('click', '.eligeconsultatransporte, .eligeconsultaprovincia, .eligeconsultavendedor, .eligeconsultacliente', function () {
             setTimeout(syncTodasLasReglas, 0);
         });
 

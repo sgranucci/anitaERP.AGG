@@ -795,6 +795,19 @@ class Kernel extends ConsoleKernel
             ->when(fn () => EntornoEmpresaSupport::esElBierzo()
                 && (bool) config('pedido.batch_mails_anita_erp_control.habilitado', true));
 
+        // El Bierzo: cada hora 09:00–01:00, altas sin impresión → reimprime en seteo del usuario.
+        $schedule->command('ventas:control-impresion-pedidos-alta')
+            ->hourly()
+            ->unlessBetween(
+                (string) config('pedido.control_impresion_alta.pausa_desde', '01:00'),
+                (string) config('pedido.control_impresion_alta.pausa_hasta', '09:00')
+            )
+            ->runInBackground()
+            ->withoutOverlapping(20)
+            ->appendOutputTo(storage_path('logs/pedido-control-impresion-alta.log'))
+            ->when(fn () => EntornoEmpresaSupport::esElBierzo()
+                && (bool) config('pedido.control_impresion_alta.habilitado', true));
+
         // Flash AGG 14:30 de la jornada de ayer (cerrada). Omite empresa si un usuario ya la cargó.
         $schedule->command('flash:calcular-diario')
             ->dailyAt((string) config('caja.flash_calculo_diario.hora', '14:30'))

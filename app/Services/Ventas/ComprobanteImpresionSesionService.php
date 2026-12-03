@@ -99,6 +99,7 @@ class ComprobanteImpresionSesionService
                 'transporte_id' => null,
                 'provincia_entrega_id' => null,
                 'vendedor_id' => null,
+                'cliente_id' => null,
             ],
             $pack,
             'COT',
@@ -1014,6 +1015,7 @@ class ComprobanteImpresionSesionService
             'transporte_id' => $contexto['transporte_id'] ?? null,
             'provincia_entrega_id' => $contexto['provincia_entrega_id'] ?? null,
             'vendedor_id' => $contexto['vendedor_id'] ?? null,
+            'cliente_id' => $contexto['cliente_id'] ?? null,
             'programa' => $programa ? [
                 'id' => $programa->id,
                 'codigo' => $programa->codigo,

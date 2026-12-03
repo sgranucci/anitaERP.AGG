@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Stock;
 
 use App\Models\Stock\Depmae;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -14,7 +15,9 @@ final class DepmaeDisponibleVentaSupport
 {
     public static function columnaDisponible(): bool
     {
-        return Schema::hasTable('depmae') && Schema::hasColumn('depmae', 'disponible_venta');
+        return EntornoEmpresaSupport::esFerli()
+            && Schema::hasTable('depmae')
+            && Schema::hasColumn('depmae', 'disponible_venta');
     }
 
     /**

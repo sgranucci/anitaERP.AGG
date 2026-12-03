@@ -1,8 +1,10 @@
 @php
+    use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
     $presentacion = $presentacion ?? 'pantalla';
     $filas = $datas ?? [];
-    $tieneAplicaNc = \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica');
-    $tieneDepositoNc = \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id');
+    $muestraNcMotivo = NotaCreditoMotivoFabricaSupport::habilitado();
+    $tieneAplicaNc = $muestraNcMotivo && \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica');
+    $tieneDepositoNc = $muestraNcMotivo && \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id');
     $colspanBase = 5 + ($tieneAplicaNc ? 1 : 0) + ($tieneDepositoNc ? 1 : 0);
     $colspan = $colspanBase + ($presentacion === 'pantalla' ? 1 : 0);
 @endphp

@@ -12,6 +12,7 @@ use App\Models\Ventas\Venta;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionListadoFiltros;
+use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
@@ -25,7 +26,7 @@ class MotivoDevolucionController extends Controller
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
         $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
-        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+        if (NotaCreditoMotivoFabricaSupport::habilitado() && Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
             $query->with('deposito:id,codigo,nombre');
         }
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
@@ -49,7 +50,7 @@ class MotivoDevolucionController extends Controller
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
         $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
-        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+        if (NotaCreditoMotivoFabricaSupport::habilitado() && Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
             $query->with('deposito:id,codigo,nombre');
         }
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
@@ -115,7 +116,7 @@ class MotivoDevolucionController extends Controller
         $this->asegurarTabla();
         can('editar-motivo-devolucion-facturacion-local');
         $query = MotivoDevolucion::query();
-        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+        if (NotaCreditoMotivoFabricaSupport::habilitado() && Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
             $query->with('deposito:id,codigo,nombre,empresa_id');
         }
         $data = $query->findOrFail($id);
