@@ -245,6 +245,7 @@ class FacturacionCobranzasReporteService
             ->with([
                 'clientes:id,codigo,nombre',
                 'tipotransaccioncajas:id,abreviatura,nombre',
+                'transportes:id,codigo,nombre',
                 'cheques',
                 'caja_movimientos.caja_movimiento_cuentacajas.cuentacajas',
                 'cobranza_retenciones',
@@ -296,9 +297,9 @@ class FacturacionCobranzasReporteService
                 'varios_cobro' => $medios['varios'],
                 'total_cobro' => $medios['total'],
                 'cobranza_id' => (int) $cobranza->id,
-                'transporte_codigo' => '',
-                'transporte_nombre' => '',
-                'transporte_orden' => 0,
+                'transporte_codigo' => (string) ($cobranza->transportes?->codigo ?? ''),
+                'transporte_nombre' => (string) ($cobranza->transportes?->nombre ?? ''),
+                'transporte_orden' => (int) ($cobranza->transportes?->codigo ?? 0),
                 'clave' => $clave,
                 'fuente' => 'erp',
             ]);

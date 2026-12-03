@@ -60,7 +60,10 @@ class RemitoQuery implements RemitoQueryInterface
         ini_set('max_execution_time', '0');
 
         $query = $this->queryRemitoIndexFiltros($filtros)
-            ->with('remito_articulos')
+            ->with([
+                'remito_articulos.articulos',
+                'clientes',
+            ])
             ->orderBy('remito.id', 'desc');
 
         return $flPaginando ? $query->paginate(10) : $query->get();
@@ -90,9 +93,11 @@ class RemitoQuery implements RemitoQueryInterface
             'remito.id as id',
             'remito.fecha as fecha',
             'remito.fechaentrega as fechaentrega',
+            'remito.cliente_id as cliente_id',
             'cliente.nombre as nombrecliente',
             'remito.codigo as codigo',
             'remito.estadoremito as estado',
+            'remito.estadoremito as estadoremito',
             'remito.venta_id as venta_id',
             'remito.transporte_id as transporte_id',
             'remito.origen as origen',

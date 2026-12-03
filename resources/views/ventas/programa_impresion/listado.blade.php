@@ -55,6 +55,9 @@
 				@if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
 				<th>Pedido c/coef.</th>
 				@endif
+				@if (\Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable'))
+				<th>Solo remito</th>
+				@endif
 			</tr>
 		</thead>
 		<tbody>
@@ -71,6 +74,9 @@
 				<td>{{ ($data->plan_con_envios ?? false) ? 'Sí' : 'No' }}</td>
 				@if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
 				<td>{{ ($data->pedido_solo_si_cliente_divide ?? true) ? 'Sí' : 'No' }}</td>
+				@endif
+				@if (\Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable'))
+				<td>{{ ($data->origen_aplicable ?? '') === \App\Support\Ventas\ComprobanteImpresionFormulario::REMITO ? 'Sí' : 'No' }}</td>
 				@endif
 			</tr>
 			@endforeach

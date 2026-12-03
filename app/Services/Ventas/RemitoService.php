@@ -19,9 +19,13 @@ use App\Repositories\Stock\Tipotransaccion_StockRepositoryInterface;
 use App\Services\Stock\MovimientoStockService;
 use App\Models\Ventas\Venta;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\ClienteEntregaPedidoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
+use App\Support\Ventas\ComprobanteImpresionResolverSupport;
+use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
 use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
+use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\RemitoValorAseguradoSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
@@ -682,7 +686,8 @@ class RemitoService
 
             $totalCaja += (float) $pa->caja;
             $totalPieza += (float) $pa->pieza;
-            $totalKilo += $kilo;
+            // Flete / ítems sin suma_kilos: van en el remito (importe) pero no en totalkilo.
+            $totalKilo += ArticuloSumaKilosSupport::kilosSiSuma($pa->articulos ?? null, $kilo);
             $totalNeto += $kilo * (float) $pa->precio;
 
             $lineasRemito[] = [
@@ -706,6 +711,11 @@ class RemitoService
             return ['error' => self::ERROR_SIN_PESADA];
         }
 
+        $leyendaRemito = trim((string) ($data['leyendafactura'] ?? $data['leyenda'] ?? ''));
+        if ($leyendaRemito === '') {
+            $leyendaRemito = trim((string) ($pedido->leyenda ?? ''));
+        }
+
         DB::beginTransaction();
         try {
             $dummyVenta = (object) [
@@ -717,7 +727,7 @@ class RemitoService
                 'transporte_id' => $pedido->transporte_id,
                 'cliente_entrega_id' => $pedido->cliente_entrega_id,
                 'lugarentrega' => $pedido->lugarentrega,
-                'leyenda' => $pedido->leyenda,
+                'leyenda' => $leyendaRemito !== '' ? $leyendaRemito : ' ',
                 'descuento' => $pedido->descuento,
                 'moneda_id' => $lineasRemito[0]['moneda_id'] ?? 1,
             ];
@@ -733,6 +743,7 @@ class RemitoService
                 'estado' => 'P',
                 'venta_id' => null,
                 'pedido_id' => $pedido->id,
+                'leyenda' => $leyendaRemito !== '' ? $leyendaRemito : ' ',
                 'sin_transaction' => true,
             ]);
             if (! empty($persist['error'])) {
@@ -804,12 +815,50 @@ class RemitoService
 
             DB::commit();
 
-            return $persist;
+            return $this->anexarImpresionRemitoDesdePedido($persist, $pedido->id, $data);
         } catch (\Exception $e) {
             DB::rollBack();
 
             return ['error' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Misma ruta que facturar: sesión de impresión y retorno al index de pedidos.
+     *
+     * @param  array<string, mixed>  $persist
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function anexarImpresionRemitoDesdePedido(array $persist, int $pedidoId, array $data): array
+    {
+        $remitoId = (int) ($persist['id'] ?? 0);
+        if ($remitoId <= 0) {
+            return $persist;
+        }
+
+        $retornoIndex = trim((string) ($data['retorno_index'] ?? ''));
+        if ($retornoIndex === '') {
+            $retornoIndex = PedidoListadoSupport::pathRetornoIndex();
+        }
+
+        if (! ComprobanteImpresionResolverSupport::dispararProcesoImpresionAlFacturar(0, $remitoId, $pedidoId)) {
+            return $persist;
+        }
+
+        $autoEnviar = ComprobanteImpresionResolverSupport::enviarAutomaticoAlFacturar(0, $remitoId, $pedidoId);
+        $url = ComprobanteImpresionSesionUrlSupport::postFacturacion(
+            0,
+            $remitoId,
+            $pedidoId,
+            $retornoIndex,
+            $autoEnviar
+        );
+        if ($url !== null && $url !== '') {
+            $persist['impresion_url'] = $url;
+        }
+
+        return $persist;
     }
 
     /**

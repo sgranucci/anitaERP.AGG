@@ -1,4 +1,16 @@
 @php $remito = $remito ?? null; @endphp
+<style>
+	#itemsremito-table thead th {
+		background: #85C1E9;
+		color: #17202A;
+		font-size: 0.85rem;
+		white-space: nowrap;
+		vertical-align: middle;
+	}
+	#itemsremito-table td {
+		vertical-align: middle;
+	}
+</style>
 <div class="row">
 	<div class="col-sm-6" id="datosfactura" data-puntoventa="{{$puntoventa_query}}" data-tipotransaccion="{{$tipotransaccion_query}}" data-incoterm="{{$incoterm_query}}" data-formapago="{{$formapago_query}}">
         <input type="hidden" id="codigoremito" class="form-control" value="{{old('codigoremito', $remito->codigo ?? '')}}" />
@@ -8,7 +20,7 @@
 		<input type="hidden" id="subcategoria_maquina_id" class="form-control" value="{{config('cliente.SUBCATEGORIA_MAQUINA_ID')}}" />
 		<input type="hidden" id="subcategoria_tira_id" class="form-control" value="{{config('cliente.SUBCATEGORIA_TIRA_ID')}}" />
 		<div class="form-group row" id="div-cliente">
-			<label for="cliente" class="col-lg-3 col-form-label">Cliente</label>
+			<label for="cliente" class="col-lg-3 control-label text-right pr-2">Cliente</label>
 			<input type="hidden" class="col-lg-2" id="cliente_id" name="cliente_id" value="{{$remito->cliente_id??''}}" >
 			@php
 				$codigoClientePedidoForm = trim((string) ($remito->clientes->codigo ?? ''));
@@ -37,7 +49,7 @@
 		<div id="aviso-padron-operacion-pedido" class="alert d-none col-12 mb-2" role="alert"></div>
 		@include('ventas.cliente.partials.arca_apoc_operacion_support')
 		<div class="form-group row">
-   			<label for="vendedor" class="col-lg-3 col-form-label requerido">Vendedor</label>
+   			<label for="vendedor" class="col-lg-3 control-label text-right pr-2 requerido">Vendedor</label>
         	<select name="vendedor_id" id="vendedor_id" data-placeholder="Vendedor" class="col-lg-8 form-control remito-carga-bloqueable" data-fouc required>
         		<option value="">-- Seleccionar vendedor --</option>
         		@foreach($vendedor_query as $key => $value)
@@ -50,7 +62,7 @@
         	</select>
 		</div>
 		<div class="form-group row">
-			<label for="transporte" class="col-lg-3 col-form-label requerido">Reparto</label>
+			<label for="transporte" class="col-lg-3 control-label text-right pr-2 requerido">Reparto</label>
 			<input type="hidden" class="col-form-label transporte_id" id="transporte_id" name="transporte_id" value="{{$remito->transporte_id ?? ''}}" >
 			<input type="text" class="col-lg-2 codigotransporte remito-carga-bloqueable" id="codigotransporte" name="codigotransporte" value="{{$remito->transportes->codigo ?? ''}}" required>
 			<input type="text" class="col-lg-5 form-control nombretransporte" id="nombretransporte" name="nombretransporte" value="{{$remito->transportes->nombre ?? ''}}" readonly>
@@ -60,7 +72,7 @@
 			<input type="hidden" name="nombretransporte" id="nombretransporte" class="form-control" value="{{old('nombretransporte', $remito->transportes->nombre ?? '')}}">
 		</div>		
 		<div class="form-group row" id="divlugar">
-    		<label for="lugarentrega" id="label-lugarentrega" class="col-lg-3 col-form-label">Lugar de Entrega</label>
+    		<label for="lugarentrega" id="label-lugarentrega" class="col-lg-3 control-label text-right pr-2">Lugar de Entrega</label>
     		<div class="col-lg-8">
     			<div class="input-group">
     				<input type="text" name="lugarentrega" id="lugarentrega" class="form-control remito-carga-bloqueable" value="{{old('lugarentrega', $remito->lugarentrega ?? '')}}" placeholder="Seleccione un lugar de entrega del cliente">
@@ -82,21 +94,21 @@
 	</div>
 	<div class="col-sm-6">
 		<div class="form-group row">
-    		<label for="fecha" class="col-lg-3 col-form-label">Fecha</label>
+    		<label for="fecha" class="col-lg-3 control-label text-right pr-2">Fecha</label>
     		<div class="col-lg-3">
     			<input type="date" name="fecha" id="fecha" class="form-control" value="{{substr(old('fecha', $remito->fecha ?? date('Y-m-d')),0,10)}}" readonly>
     		</div>
-			<label for="estado" class="col-lg-3 col-form-label">Estado</label>
+			<label for="estado" class="col-lg-3 control-label text-right pr-2">Estado</label>
 			<input type="text" id="estadoremito" name="estadoremito" class="col-lg-3 form-control" readonly value="{{ $remito->estadoremito ?? '' }}">
 			<input type="hidden" id="caja_reales" value="{{ $remito->pedidos?->caja_reales ?? '' }}">
 		</div>
 		<div class="form-group row">
-    		<label for="fechaentrega" class="col-lg-3 col-form-label required">Entrega</label>
+    		<label for="fechaentrega" class="col-lg-3 control-label text-right pr-2 required">Entrega</label>
     		<div class="col-lg-3 row">
     			<input type="date" name="fechaentrega" id="fechaentrega" class="form-control remito-carga-bloqueable" value="{{substr(old('fechaentrega', $remito->fechaentrega ?? date('Y-m-d')),0,10)}}" requerido>
     		</div>
 			<div class="col-lg-6 row" id="divlote">
-				<label for="lote" class="col-lg-2 col-form-label">Lote</label>
+				<label for="lote" class="col-lg-2 control-label text-right pr-2">Lote</label>
 				<select name="lote_id" id="lote_id" data-placeholder="Lote de stock" class="col-lg-5 form-control" data-fouc>
 					<option value="">-- Seleccionar lote --</option>
 					@foreach($lote_query as $key => $value)
@@ -110,7 +122,7 @@
 			</div>
 		</div>
 		<div class="form-group row">
-			<label for="zonavta" class="col-lg-3 col-form-label">Zona de venta</label>
+			<label for="zonavta" class="col-lg-3 control-label text-right pr-2">Zona de venta</label>
 				<input type="hidden" id="zonavta_id_previa" name="zonavta_id_previa" value="{{old('zonavta_id', $remito->zonavta_id ?? '')}}" >
 				<input type="hidden" id="desc_zonavta" name="desc_zonavta" value="{{old('desc_zonavta', $remito->desc_zonavta ?? '')}}" >
 				<input type="hidden" class="col-form-label zonavta_id" id="zonavta_id" name="zonavta_id" value="{{$remito->zonavta_id ?? ''}}" >
@@ -238,24 +250,33 @@
        		</tbody>
        	</table>
 		@include('ventas.remito.template')
-        <div class="row col-md-12">
-        	<div class="col-md-2">
-        		<button id="agrega_renglon" class="pull-right btn btn-danger remito-carga-bloqueable">+ Agrega rengl&oacute;n</button>
+        <div class="row align-items-start">
+        	<div class="col-md-2 mb-2">
+        		<button type="button" id="agrega_renglon" class="btn btn-sm btn-outline-primary remito-carga-bloqueable">
+					<i class="fa fa-plus"></i> Agrega rengl&oacute;n
+				</button>
         	</div>
-			<div class="col-md-6">
-               	<!-- textarea -->
-               	<div class="form-group">
-               		<label>Leyendas</label>
-               		<textarea name="leyenda" class="form-control remito-carga-bloqueable" rows="3" placeholder="Leyendas ...">{{old('leyenda', $remito->leyenda ?? '')}}</textarea>
+			<div class="col-md-5 mb-2">
+               	<div class="form-group mb-0">
+               		<label class="mb-1" for="leyenda">Leyendas</label>
+               		<textarea name="leyenda" id="leyenda" class="form-control remito-carga-bloqueable" rows="3" placeholder="Leyendas ...">{{old('leyenda', $remito->leyenda ?? '')}}</textarea>
                	</div>
             </div>
-        	<div class="col-md-4 row">
-				<label style="margin-top: 6px;">Total cajas:&nbsp</label>
-                <input type="text" id="totalcajasremito" name="totalcajasremito" class="form-control col-sm-3" readonly value="" />
-                <label style="margin-top: 6px;">Total piezas:&nbsp</label>
-                <input type="text" id="totalpiezasremito" name="totalpiezasremito" class="form-control col-sm-3" readonly value="" />
-				<label style="margin-top: 6px;">Total kilos:&nbsp</label>
-                <input type="text" id="totalkilosremito" name="totalkilosremito" class="form-control col-sm-3" readonly value="" />
+        	<div class="col-md-5 mb-2">
+				<div class="form-row">
+					<div class="form-group col-4 mb-1">
+						<label class="mb-0 small" for="totalcajasremito">Total cajas</label>
+						<input type="text" id="totalcajasremito" name="totalcajasremito" class="form-control form-control-sm" readonly value="" />
+					</div>
+					<div class="form-group col-4 mb-1">
+						<label class="mb-0 small" for="totalpiezasremito">Total piezas</label>
+						<input type="text" id="totalpiezasremito" name="totalpiezasremito" class="form-control form-control-sm" readonly value="" />
+					</div>
+					<div class="form-group col-4 mb-1">
+						<label class="mb-0 small" for="totalkilosremito">Total kilos</label>
+						<input type="text" id="totalkilosremito" name="totalkilosremito" class="form-control form-control-sm" readonly value="" />
+					</div>
+				</div>
             </div>
         </div>
         <div class="row col-md-12 mt-2">

@@ -7,7 +7,7 @@
     $salidaUbicacionHintClase = $salidaSeleccionada ? '' : 'd-none';
 @endphp
 <div class="form-group row">
-    <label for="salida_seleccionada_texto" class="col-lg-3 col-form-label requerido">Salida</label>
+    <label for="salida_seleccionada_texto" class="col-lg-3 col-form-label text-right pr-2 requerido">Salida</label>
     <div class="col-lg-6">
         <input type="hidden" name="salida_id" id="salida_id" value="{{ $salidaSeleccionadaId }}" required>
         <div class="input-group">
@@ -38,7 +38,7 @@
     \App\Support\Configuracion\SeteoSalidaProgramaSupport::VENTAS_COMPROBANTES,
 ], true))
 <div class="form-group row">
-    <label class="col-lg-3 col-form-label">Al grabar factura</label>
+    <label class="col-lg-3 col-form-label text-right pr-2">Al grabar factura</label>
     <div class="col-lg-6">
         <div class="form-check">
             <input type="checkbox" name="disparar_al_grabar" id="disparar_al_grabar" class="form-check-input" value="1"

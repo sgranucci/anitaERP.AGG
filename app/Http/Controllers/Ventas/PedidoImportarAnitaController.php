@@ -37,7 +37,8 @@ class PedidoImportarAnitaController extends Controller
         if ($consultar) {
             ini_set('max_execution_time', '300');
             ini_set('memory_limit', '512M');
-            $filas = $this->service->listarPreview($filtros);
+            // Misma política que el cron / botón del index: no pisa pedidos ya en ERP.
+            $filas = $this->service->listarPreview($filtros, true);
         }
 
         return view('ventas.pedido_importar_anita.index', [
@@ -62,12 +63,14 @@ class PedidoImportarAnitaController extends Controller
         }
 
         $filtros = ListadoRepartoFechaEntregaSupport::resolverDesdeRequest($request);
-        $resumen = $this->service->importar($filtros);
+        // soloNuevos: protege nacidos en ERP (solo pesada); Anita-origin sí se actualiza (bonif/líneas).
+        $resumen = $this->service->importar($filtros, (int) (auth()->id() ?: 0), true, false);
 
         $mensaje = sprintf(
-            'Importación finalizada: %d creados, %d actualizados, %d omitidos (ya facturados/procesados), %d DESPACHO cerrados en Anita (sin importar), %d con error (total %d).',
+            'Importación finalizada: %d creados, %d actualizados (Anita), %d pesadas (ERP), %d omitidos, %d DESPACHO cerrados, %d con error (total %d).',
             $resumen['creados'],
-            $resumen['actualizados'],
+            $resumen['actualizados'] ?? 0,
+            $resumen['pesadas'] ?? 0,
             $resumen['omitidos'] ?? 0,
             $resumen['cerrados'] ?? 0,
             $resumen['errores'],
@@ -123,13 +126,15 @@ class PedidoImportarAnitaController extends Controller
         ]);
 
         $filtros = ListadoRepartoFechaEntregaSupport::resolverDesdeRequest($request);
-        // Botón del index: crea faltantes y actualiza pendientes; omite facturados/transferidos/anulados.
-        $resumen = $this->service->importar($filtros, (int) (auth()->id() ?: 0), false, false);
+        // Botón del index: crea faltantes; actualiza nacidos en Anita (bonif/líneas/pesada);
+        // nacidos en ERP solo pesada faltante.
+        $resumen = $this->service->importar($filtros, (int) (auth()->id() ?: 0), true, false);
 
         $mensaje = sprintf(
-            'Importación Anita (desde index): %d creados, %d actualizados, %d omitidos, %d DESPACHO cerrados en Anita (sin importar), %d con error (total %d).',
+            'Importación Anita (desde index): %d creados, %d actualizados (Anita), %d pesadas (ERP), %d omitidos, %d DESPACHO cerrados, %d con error (total %d).',
             $resumen['creados'],
-            $resumen['actualizados'],
+            $resumen['actualizados'] ?? 0,
+            $resumen['pesadas'] ?? 0,
             $resumen['omitidos'] ?? 0,
             $resumen['cerrados'] ?? 0,
             $resumen['errores'],

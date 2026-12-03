@@ -32,9 +32,11 @@ use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Models\Caja\Tipotransaccion_Caja;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
+use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
 use App\Support\Caja\IngresoEgresoAnitaNumeracionSupport;
 use App\Support\Caja\ChequePropioInstrumentoSupport;
 use App\Support\Caja\AnitaSync\CobranzaAnitaCheBanEsquemaSupport;
+use App\Models\Ventas\Transporte;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Contable\CuentacontableEmpresaHomologacionSupport;
 use App\Support\Contable\CuentaAutomaticaClaves;
@@ -161,6 +163,7 @@ class CobranzaService
 		try {
 			session(['empresa_id' => $request->empresa_id]);
 			$data = $request->all();
+			$this->aplicarRepartoBierzoEnData($data);
 
 			PeriodoContableCierreSupport::assertOperacionPermitida(
 				(int) ($data['empresa_id'] ?? 0),
@@ -498,6 +501,7 @@ class CobranzaService
     {
         session(['empresa_id' => $request->empresa_id]);
 		$data = $request->all();
+		$this->aplicarRepartoBierzoEnData($data);
 
 		try {
 			PeriodoContableCierreSupport::assertOperacionPermitida(
@@ -1087,6 +1091,17 @@ class CobranzaService
 		$codigoCliente = $cliente->codigo;
 		$numerodocumento = $cliente->numerodocumento;
 
+		$codigoTransporte = '0';
+		if (EntornoEmpresaSupport::esElBierzo()) {
+			$transporteId = (int) ($data['transporte_id'] ?? 0);
+			if ($transporteId > 0) {
+				$transporte = Transporte::query()->select(['id', 'codigo'])->find($transporteId);
+				if ($transporte && $transporte->codigo !== null && $transporte->codigo !== '') {
+					$codigoTransporte = (string) $transporte->codigo;
+				}
+			}
+		}
+
 		$ctxBase = [
 			'codigoCliente' => $codigoCliente,
 			'fecha' => $fecha,
@@ -1098,6 +1113,7 @@ class CobranzaService
 			'letra' => $letra,
 			'puntoVenta' => $puntoVenta,
 			'empresa' => $empresa,
+			'codigoTransporte' => $codigoTransporte,
 		];
 
 		$apiAnita = new ApiAnita();
@@ -1682,6 +1698,29 @@ class CobranzaService
 			." AND cliv_sucursal = '".$sucursal."'"
 			." AND cliv_nro = '".$numero."'"
 			." AND cliv_cliente = '".$cliente."'";
+	}
+
+	/**
+	 * Solo El Bierzo: exige/conserva transporte_id y recuerda el último por usuario.
+	 * En otros entornos no se persiste reparto en cobranza.
+	 *
+	 * @param  array<string, mixed>  $data
+	 */
+	private function aplicarRepartoBierzoEnData(array &$data): void
+	{
+		if (! EntornoEmpresaSupport::esElBierzo()) {
+			unset($data['transporte_id']);
+
+			return;
+		}
+
+		$transporteId = (int) ($data['transporte_id'] ?? 0);
+		if ($transporteId <= 0) {
+			throw new Exception('Debe indicar el reparto de la cobranza.');
+		}
+
+		$data['transporte_id'] = $transporteId;
+		CobranzaRepartoPreferenciasUsuario::persistir($transporteId);
 	}
 
 	// Borra cobranza en Anita

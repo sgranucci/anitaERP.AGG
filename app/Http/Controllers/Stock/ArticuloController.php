@@ -1230,6 +1230,11 @@ class ArticuloController extends Controller
         $data = ArticuloListadoFiltros::normalizarEmpresaIdEnData($request->all());
         $data['fl_precio_promedio_transferencia'] = $request->boolean('fl_precio_promedio_transferencia');
         $data['sin_percepcion_sircip'] = $request->boolean('sin_percepcion_sircip');
+        if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo()) {
+            $data['suma_kilos'] = $request->boolean('suma_kilos', true);
+        } else {
+            unset($data['suma_kilos']);
+        }
 
         $circuitoAlta = \App\Support\Stock\ArticuloAprobacionAltaSupport::habilitado();
         if ($circuitoAlta) {
@@ -1431,6 +1436,11 @@ class ArticuloController extends Controller
         $data = ArticuloListadoFiltros::normalizarEmpresaIdEnData($request->all());
         $data['fl_precio_promedio_transferencia'] = $request->boolean('fl_precio_promedio_transferencia');
         $data['sin_percepcion_sircip'] = $request->boolean('sin_percepcion_sircip');
+        if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo()) {
+            $data['suma_kilos'] = $request->boolean('suma_kilos', true);
+        } else {
+            unset($data['suma_kilos']);
+        }
         $data = ArticuloEstadoCanalSupport::normalizarDataFormularioFerli($data);
 
         $articuloPrevio = Articulo::query()

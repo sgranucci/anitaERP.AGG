@@ -22,6 +22,7 @@ class ComprobanteImpresionPrograma extends Model implements Auditable
         'enviar_automatico_al_facturar',
         'plan_con_envios',
         'pedido_solo_si_cliente_divide',
+        'origen_aplicable',
     ];
 
     protected $casts = [

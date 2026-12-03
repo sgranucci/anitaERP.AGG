@@ -9,7 +9,9 @@ use App\Models\Ventas\Cliente;
 use App\Models\Ventas\CotRemitoEnvio;
 use App\Models\Ventas\Remito;
 use App\Models\Ventas\Venta;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\ArbaCotProvinciaSupport;
+use App\Support\Ventas\ArticuloCantidadAKilosSupport;
 use App\Support\Ventas\CotFacturaEmitidaSupport;
 use App\Support\Ventas\CotGuiaFacturaIdentidadSupport;
 use App\Support\Ventas\CotImporteRemitoSupport;
@@ -714,14 +716,7 @@ class CotRemitoConsultaService
             }
 
             $articulo = $this->resolverArticuloPorSku($sku);
-            $um = strtoupper((string) optional($articulo?->unidadesdemedidas)->abreviatura);
-            $peso = (float) ($articulo->peso ?? $articulo->coeficienteconversion ?? 0);
-
-            if (str_starts_with($um, 'UN') && $peso > 0) {
-                $total += $cantidad * $peso;
-            } else {
-                $total += $cantidad;
-            }
+            $total += ArticuloCantidadAKilosSupport::aKilos($cantidad, $articulo);
         }
 
         return $total;
@@ -1211,20 +1206,11 @@ class CotRemitoConsultaService
                 continue;
             }
 
-            $kilo = (float) ($item->kilo ?? 0);
-            if ($kilo > 0) {
-                $total += $kilo;
-                continue;
+            $cantidad = (float) ($item->kilo ?? 0);
+            if ($cantidad <= 0.00001) {
+                $cantidad = (float) ($item->pieza ?? 0);
             }
-
-            $um = strtoupper((string) optional($articulo->unidadesdemedidas)->abreviatura);
-            $cantidad = (float) ($item->pieza ?? 0);
-            $peso = (float) ($articulo->peso ?? $articulo->coeficienteconversion ?? 0);
-            if (str_starts_with($um, 'UN') && $peso > 0) {
-                $total += $cantidad * $peso;
-            } else {
-                $total += $cantidad;
-            }
+            $total += ArticuloCantidadAKilosSupport::aKilos($cantidad, $articulo);
         }
 
         return $total;
@@ -1306,11 +1292,7 @@ class CotRemitoConsultaService
 
     private function esLineaExcluida(string $sku): bool
     {
-        $sku = trim($sku);
-
-        return $sku === ''
-            || str_starts_with(strtolower($sku), 'texto')
-            || $sku === '0000000000903';
+        return ArticuloSumaKilosSupport::excluyeSkuDeKilos($sku);
     }
 
     /**
@@ -1438,16 +1420,12 @@ class CotRemitoConsultaService
                 continue;
             }
 
-            $um = strtoupper((string) optional($articulo->unidadesdemedidas)->abreviatura);
             $cantidad = (float) ($item->kilo ?? 0);
-            if ($cantidad <= 0) {
+            if ($cantidad <= 0.00001) {
                 $cantidad = (float) ($item->pieza ?? 0);
-                $peso = (float) ($articulo->peso ?? $articulo->coeficienteconversion ?? 0);
-                if (str_starts_with($um, 'UN') && $peso > 0) {
-                    $cantidad *= $peso;
-                }
             }
-            if ($cantidad <= 0) {
+            $cantidad = ArticuloCantidadAKilosSupport::aKilos($cantidad, $articulo);
+            if ($cantidad <= 0.00001) {
                 continue;
             }
 
@@ -1527,12 +1505,7 @@ class CotRemitoConsultaService
                 continue;
             }
 
-            $um = strtoupper((string) optional($articulo->unidadesdemedidas)->abreviatura);
-            $peso = (float) ($articulo->peso ?? $articulo->coeficienteconversion ?? 0);
-            if (str_starts_with($um, 'UN') && $peso > 0) {
-                $cantidad *= $peso;
-            }
-
+            $cantidad = ArticuloCantidadAKilosSupport::aKilos($cantidad, $articulo);
             $this->acumularProducto($productos, $articulo, (string) $articulo->sku, $cantidad);
         }
 

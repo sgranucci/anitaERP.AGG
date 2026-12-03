@@ -16,6 +16,16 @@ class ValidacionProgramaImpresion extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $origen = strtoupper(trim((string) $this->input('origen_aplicable', '')));
+        $this->merge([
+            'origen_aplicable' => $origen === ComprobanteImpresionFormulario::REMITO
+                ? ComprobanteImpresionFormulario::REMITO
+                : null,
+        ]);
+    }
+
     public function rules(): array
     {
         $id = $this->route('id');
@@ -41,6 +51,7 @@ class ValidacionProgramaImpresion extends FormRequest
             'enviar_automatico_al_facturar' => 'nullable|boolean',
             'plan_con_envios' => 'nullable|boolean',
             'pedido_solo_si_cliente_divide' => 'nullable|boolean',
+            'origen_aplicable' => ['nullable', Rule::in([ComprobanteImpresionFormulario::REMITO])],
             'formularios' => 'required|array|min:1',
             'formularios.*.id' => 'nullable|integer',
             'formularios.*.orden' => 'nullable|integer|min:1',

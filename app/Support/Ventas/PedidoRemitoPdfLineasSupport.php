@@ -2,6 +2,8 @@
 
 namespace App\Support\Ventas;
 
+use App\Support\Stock\ArticuloSumaKilosSupport;
+
 /**
  * Filas de PDF de pedido / remito de depósito.
  *
@@ -36,27 +38,43 @@ final class PedidoRemitoPdfLineasSupport
             $articuloId = (int) ($item->articulo_id ?? 0);
             $pieza = (float) ($item->pieza ?? 0);
             $caja = (float) ($item->caja ?? 0);
+            // Pedido: kilo ya está en kg. Remito: kilo/pesada vienen en unidad de venta (UN/CAJ).
+            $esPedidoConPesada = self::tieneAtributoPesada($item);
+            $articuloModelo = $item->articulos ?? null;
+            $sumaEnTotales = ArticuloSumaKilosSupport::articuloSuma($articuloModelo);
+            $kiloParaTotal = $esPedidoConPesada
+                ? $kilo
+                : ArticuloCantidadAKilosSupport::aKilos($kilo, $articuloModelo);
 
             if ($precio <= 0.00001) {
                 if ($regaloRenglonPropio) {
                     // Pedido: renglón propio a precio 0 (mismo u otro SKU), P.BONIF. vacío.
                     $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, $pesadaBruta, 0.0);
-                    $totales['pieza'] += $pieza;
-                    $totales['kilo'] += $kilo;
-                    $totales['caja'] += $caja;
-                    if ($pesadaBruta > 0.00001) {
-                        $totales['pesada'] += $pesadaBruta;
+                    if ($sumaEnTotales) {
+                        $totales['pieza'] += $pieza;
+                        $totales['kilo'] += $kiloParaTotal;
+                        $totales['caja'] += $caja;
+                        if ($pesadaBruta > 0.00001) {
+                            $totales['pesada'] += $esPedidoConPesada
+                                ? $pesadaBruta
+                                : ArticuloCantidadAKilosSupport::aKilos($pesadaBruta, $articuloModelo);
+                        }
                     }
                     continue;
                 }
 
                 $extra = $pesadaBruta > 0 ? $pesadaBruta : $kilo;
+                $extraParaTotal = $esPedidoConPesada
+                    ? $extra
+                    : ArticuloCantidadAKilosSupport::aKilos($extra, $articuloModelo);
                 if ($filas !== []) {
                     $ultimo = count($filas) - 1;
                     if ((int) $filas[$ultimo]['articulo_id'] === $articuloId) {
                         if ($mostrarPBonif && $extra > 0.00001) {
                             $filas[$ultimo]['bonificacion'] += $extra;
-                            $totales['bonificacion'] += $extra;
+                            if ($sumaEnTotales) {
+                                $totales['bonificacion'] += $extraParaTotal;
+                            }
                         }
                         continue;
                     }
@@ -64,11 +82,13 @@ final class PedidoRemitoPdfLineasSupport
 
                 // Regalo de otro artículo (remito): kilos en Bonificación.
                 $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, 0.0, $mostrarPBonif ? $extra : 0.0);
-                $totales['pieza'] += $pieza;
-                $totales['kilo'] += $kilo;
-                $totales['caja'] += $caja;
-                if ($mostrarPBonif) {
-                    $totales['bonificacion'] += $extra;
+                if ($sumaEnTotales) {
+                    $totales['pieza'] += $pieza;
+                    $totales['kilo'] += $kiloParaTotal;
+                    $totales['caja'] += $caja;
+                    if ($mostrarPBonif) {
+                        $totales['bonificacion'] += $extraParaTotal;
+                    }
                 }
                 continue;
             }
@@ -93,12 +113,18 @@ final class PedidoRemitoPdfLineasSupport
                 $pesadaNeta,
                 $mostrarPBonif ? $bonificacion : 0.0
             );
-            $totales['pieza'] += $pieza;
-            $totales['kilo'] += $kilo;
-            $totales['caja'] += $caja;
-            $totales['pesada'] += $pesadaNeta;
-            if ($mostrarPBonif) {
-                $totales['bonificacion'] += $bonificacion;
+            if ($sumaEnTotales) {
+                $totales['pieza'] += $pieza;
+                $totales['kilo'] += $kiloParaTotal;
+                $totales['caja'] += $caja;
+                $totales['pesada'] += $esPedidoConPesada
+                    ? $pesadaNeta
+                    : ArticuloCantidadAKilosSupport::aKilos($pesadaNeta, $articuloModelo);
+                if ($mostrarPBonif) {
+                    $totales['bonificacion'] += $esPedidoConPesada
+                        ? $bonificacion
+                        : ArticuloCantidadAKilosSupport::aKilos($bonificacion, $articuloModelo);
+                }
             }
         }
 
@@ -141,17 +167,29 @@ final class PedidoRemitoPdfLineasSupport
      */
     private static function pesadaBruta($item, float $kilo): float
     {
-        if ($item instanceof \Illuminate\Database\Eloquent\Model
-            && array_key_exists('pesada', $item->getAttributes())) {
-            return (float) $item->getAttribute('pesada');
-        }
+        if (self::tieneAtributoPesada($item)) {
+            if ($item instanceof \Illuminate\Database\Eloquent\Model) {
+                return (float) $item->getAttribute('pesada');
+            }
 
-        if (is_object($item) && property_exists($item, 'pesada')) {
             return (float) $item->pesada;
         }
 
-        // Remito: el kilo es la pesada bruta.
+        // Remito: el kilo es la pesada bruta (en unidad de venta).
         return $kilo;
+    }
+
+    /**
+     * @param  object  $item
+     */
+    private static function tieneAtributoPesada($item): bool
+    {
+        if ($item instanceof \Illuminate\Database\Eloquent\Model
+            && array_key_exists('pesada', $item->getAttributes())) {
+            return true;
+        }
+
+        return is_object($item) && property_exists($item, 'pesada');
     }
 
     /**

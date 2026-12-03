@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Test puro (sin BD). Contrasta a-comprob.c: tot_abasto = tot_kilo * tasa.
- * tot_kilo incluye renglones a precio 0; excluye SKU 903 y unidad CAJ.
+ * tot_kilo incluye renglones a precio 0; excluye suma_kilos=false y unidad CAJ.
  */
 final class AbastoBierzoSupportTest extends TestCase
 {
@@ -18,7 +18,7 @@ final class AbastoBierzoSupportTest extends TestCase
         $items = [
             ['sku' => '331', 'cantidad' => 163.2, 'unidad_medida' => 'KG', 'precio' => 9556.01],
             ['sku' => '331', 'cantidad' => 32.6, 'unidad_medida' => 'KG', 'precio' => 0],
-            ['sku' => '903', 'cantidad' => 10, 'precio' => 100],
+            ['sku' => '903', 'cantidad' => 10, 'precio' => 100, 'suma_kilos' => false],
             ['sku' => '430', 'cantidad' => 5, 'unidad_medida' => 'CAJ', 'precio' => 10],
         ];
 

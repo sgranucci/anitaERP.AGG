@@ -1,7 +1,7 @@
 @php
+    use App\Support\Ventas\FacturaListadoColumnas;
     use App\Support\Ventas\FacturaListadoFiltros;
     use App\Support\Ventas\FacturaListadoSupport;
-    use App\Support\Ventas\PedidoListadoSupport;
     use App\Support\Ventas\VentasListadoEtiquetasSupport;
     $conAcciones = $conAcciones ?? false;
     $metaReparto = $metaReparto ?? null;
@@ -9,23 +9,40 @@
     $transporteImpresionId = (int) ($metaReparto->transporte_id ?? 0);
     $filtrosImpresion = $filtros ?? [];
     $etiquetaTransporteLc = mb_strtolower(VentasListadoEtiquetasSupport::etiquetaTransporte());
-    $claseNum = $claseNum ?? 'text-right';
-    $fmt = $fmt ?? static fn ($v) => PedidoListadoSupport::formatearTotal($v);
+    $cols = $columnasVisibles ?? FacturaListadoColumnas::defaultsVisibles();
+    $colspanEtiqueta = 0;
+    foreach ($cols as $keyCol) {
+        if (FacturaListadoColumnas::esColumnaEtiquetaResumen($keyCol)) {
+            $colspanEtiqueta++;
+        } else {
+            break;
+        }
+    }
+    if ($colspanEtiqueta < 1) {
+        $colspanEtiqueta = 1;
+    }
+    $saltadas = 0;
 @endphp
 @if ($metaReparto)
 <tr class="factura-subtotal-reparto" bgcolor="#F9E79F"
     style="background-color:#F9E79F !important;font-weight:bold;color:#17202A;">
-    <td colspan="{{ VentasListadoEtiquetasSupport::colspanAntesMercaderia() }}">{{ $etiqueta }}</td>
-    @include('ventas.factura.partials.celdas_cantidades', [
-        'totales' => $metaReparto,
-        'claseNum' => $claseNum,
-        'fmt' => $fmt,
-    ])
-    <td>{{ $metaReparto->nombretransporte ?? '' }}</td>
-    <td></td>
-    <td></td>
+    @foreach ($cols as $keyColumna)
+        @if ($saltadas < $colspanEtiqueta && FacturaListadoColumnas::esColumnaEtiquetaResumen($keyColumna))
+            @if ($saltadas === 0)
+                <td colspan="{{ $colspanEtiqueta }}">{{ $etiqueta }}</td>
+            @endif
+            @php $saltadas++; @endphp
+            @continue
+        @endif
+        @include('ventas.factura.partials.workbench_celda_resumen', [
+            'key' => $keyColumna,
+            'totalesResumen' => $metaReparto,
+            'etiquetaResumen' => '',
+            'mostrarEtiquetaResumen' => false,
+        ])
+    @endforeach
     @if ($conAcciones)
-        <td class="text-nowrap">
+        <td class="lw-col-acciones text-nowrap">
             @if (can('listar-factura', false))
                 @php
                     $retornoImpresion = FacturaListadoSupport::pathRetornoIndex(

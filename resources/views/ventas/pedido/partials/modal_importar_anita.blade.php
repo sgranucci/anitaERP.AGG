@@ -24,9 +24,12 @@
                 <div class="modal-body">
                     <p class="text-muted small mb-3">
                         Trae pedidos de Anita (<code>pendmae</code>/<code>pendmov</code>) a anitaERP
-                        por fecha de entrega y repartos. Crea los faltantes y actualiza los pendientes
-                        del filtro (cabecera y líneas desde Anita). Si Anita aún no tiene kilos reales,
-                        se conserva la pesada ya cargada en ERP.
+                        por fecha de entrega y repartos.
+                        <strong>Crea</strong> los que faltan.
+                        Los nacidos en Anita se <strong>actualizan</strong> (líneas, bonificaciones
+                        <code>fl_bonif</code> y pesada).
+                        Los nacidos en el ERP solo reciben <strong>pesada</strong> faltante: no se
+                        pisan sus bonificaciones ni cantidades.
                         Los ya <strong>facturados</strong>, transferidos o anulados no se tocan.
                     </p>
                     <div class="form-group">

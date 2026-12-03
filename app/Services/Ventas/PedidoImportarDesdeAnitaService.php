@@ -51,7 +51,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no marca “a actualizar” pedidos ya en ERP; solo nuevos y pesada faltante.
+     * @param  bool  $soloNuevos  Si true: protege nacidos en ERP (solo pesada); Anita-origin se marca a actualizar.
      * @return list<array<string, mixed>>
      */
     public function listarPreview(array $filtros, bool $soloNuevos = false): array
@@ -73,15 +73,14 @@ class PedidoImportarDesdeAnitaService
             ->get(['id', 'codigo', 'estado', 'estadopedido'])
             ->keyBy('codigo');
 
-        $idsConFactura = $this->idsConFacturaEmitida(
-            $existentes->pluck('id')->map(static fn ($id) => (int) $id)->all()
-        );
+        $idsExistentes = $existentes->pluck('id')->map(static fn ($id) => (int) $id)->all();
+        $idsConFactura = $this->idsConFacturaEmitida($idsExistentes);
 
         $idsSinPesada = [];
+        $idsNacidosErp = [];
         if ($soloNuevos && $existentes->isNotEmpty()) {
-            $idsSinPesada = array_flip($this->idsPedidosConLineaSinPesada(
-                $existentes->pluck('id')->map(static fn ($id) => (int) $id)->all()
-            ));
+            $idsSinPesada = array_flip($this->idsPedidosConLineaSinPesada($idsExistentes));
+            $idsNacidosErp = $this->idsPedidosNacidosEnErp($idsExistentes);
         }
 
         $clientesCache = [];
@@ -101,9 +100,11 @@ class PedidoImportarDesdeAnitaService
                 $estadoErp = 'omitido_despacho';
             } elseif ($existe && $this->motivoOmitirReimport($existente, $idsConFactura) !== null) {
                 $estadoErp = 'omitido_facturado';
-            } elseif ($existe && $soloNuevos) {
+            } elseif ($existe && $soloNuevos && isset($idsNacidosErp[(int) $existente->id])) {
+                // Nacido en ERP: no se reescriben líneas/bonificaciones.
                 $estadoErp = isset($idsSinPesada[(int) $existente->id]) ? 'pesada' : 'omitido_existente';
             } elseif ($existe) {
+                // Anita-origin (o modo completo): actualizará cabecera/líneas/bonificaciones.
                 $estadoErp = 'existe';
             }
 
@@ -131,7 +132,7 @@ class PedidoImportarDesdeAnitaService
 
     /**
      * @param  array{filtro_reparto: string, fecha_entrega_desde: string, fecha_entrega_hasta: string}  $filtros
-     * @param  bool  $soloNuevos  Si true, no pisa cabecera/líneas de pedidos ya en ERP; crea faltantes y trae pesada solo si el ERP no la tiene (cron 01:00 y refresco diurno).
+     * @param  bool  $soloNuevos  Si true (cron/botón/pantalla): no pisa pedidos nacidos en el ERP (solo pesada faltante). Los nacidos en Anita sí se actualizan (líneas + bonificaciones). Crea faltantes.
      * @param  bool  $forzarPisar  Si true, pisa cabecera/líneas aunque el pedido esté facturado/transferido/anulado (no usar desde el index).
      * @return array{
      *   creados: int,
@@ -264,7 +265,9 @@ class PedidoImportarDesdeAnitaService
                     'pedido_id' => (int) $pedidoExistente->id,
                 ];
             }
-            if ($soloNuevos) {
+            // Blindaje: pedidos cargados en el ABM del ERP no se reescriben (bonificaciones, etc.).
+            // Solo se completa pesada faltante. Los nacidos en Anita sí se actualizan con fl_bonif.
+            if ($soloNuevos && $this->esPedidoNacidoEnErp($pedidoExistente)) {
                 return $this->aplicarPesadaFaltante($pedidoExistente, $cab);
             }
         }
@@ -305,7 +308,6 @@ class PedidoImportarDesdeAnitaService
             'mventa_id' => $mventaId,
             'estado' => $mapeoEstado['estado'],
             'estadopedido' => $mapeoEstado['estadopedido'],
-            'usuario_id' => $usuarioId > 0 ? $usuarioId : null,
             'leyenda' => trim((string) ($cab->penm_leyenda ?? '')) ?: ' ',
             'descuento' => (float) ($cab->penm_dto ?? 0),
             'descuentointegrado' => (string) ($cab->penm_dto_integrado ?? ' '),
@@ -313,6 +315,10 @@ class PedidoImportarDesdeAnitaService
             'codigo' => $codigo,
             'zonavta_id' => $zonavtaId,
         ];
+        // Solo en alta: no pisar el usuario del pedido al reimportar desde el botón.
+        if ($pedidoExistente === null) {
+            $campos['usuario_id'] = $usuarioId > 0 ? $usuarioId : null;
+        }
 
         $cajaRealesAnita = self::enteroDesdeAnita($cab->penm_caja_reales ?? null);
         if ($cajaRealesAnita > 0 || $pedidoExistente === null || $forzarPisar) {
@@ -409,8 +415,9 @@ class PedidoImportarDesdeAnitaService
     }
 
     /**
-     * Pedido ya importado: solo completa `pesada` en líneas que el ERP tiene en 0.
-     * No toca cabecera (reparto, cliente, zona) ni kilos/cajas/piezas de las líneas.
+     * Pedido ya en ERP: solo completa `pesada` en líneas que el ERP tiene en 0.
+     * No toca cabecera (reparto, cliente, zona), bonificaciones ni kilos/cajas/piezas.
+     * Si Anita renumeró ítems, matchea por artículo la primera línea ERP sin pesar.
      *
      * @return array{estado: string, mensaje: string|null, pedido_id: int|null}
      */
@@ -433,14 +440,21 @@ class PedidoImportarDesdeAnitaService
             (int) ($cab->penm_sucursal ?? 0),
             (int) ($cab->penm_nro ?? 0)
         );
-        $pesadaPorClave = $this->pesadasAnitaPorClave($lineasAnita);
+        $pesadasAnita = $this->pesadasAnitaPorLinea($lineasAnita);
+        if ($pesadasAnita === []) {
+            return [
+                'estado' => 'omitido',
+                'mensaje' => 'Ya existe en ERP; Anita aún no tiene pesada en las líneas sin pesar.',
+                'pedido_id' => $pedidoId,
+            ];
+        }
 
         $aplicadas = 0;
         $kg = 0.0;
-        DB::transaction(function () use ($faltan, $pesadaPorClave, &$aplicadas, &$kg): void {
+        DB::transaction(function () use ($faltan, $pesadasAnita, &$aplicadas, &$kg): void {
+            $usadas = [];
             foreach ($faltan as $linea) {
-                $clave = $this->claveLinea((int) $linea->numeroitem, (int) $linea->articulo_id);
-                $pesadaAnita = (float) ($pesadaPorClave[$clave] ?? 0);
+                $pesadaAnita = $this->tomarPesadaAnitaParaLineaErp($linea, $pesadasAnita, $usadas);
                 if ($pesadaAnita <= 0) {
                     continue;
                 }
@@ -467,7 +481,7 @@ class PedidoImportarDesdeAnitaService
 
         return [
             'estado' => 'pesada',
-            'mensaje' => 'Pesada Anita '.number_format($kg, 2, ',', '.').' kg ('.$aplicadas.' líneas; cabecera sin cambios)',
+            'mensaje' => 'Pesada Anita '.number_format($kg, 2, ',', '.').' kg ('.$aplicadas.' líneas; cabecera/bonificaciones sin cambios)',
             'pedido_id' => $pedidoId,
         ];
     }
@@ -494,10 +508,12 @@ class PedidoImportarDesdeAnitaService
     }
 
     /**
+     * Pesadas Anita por renglón (orden + artículo), solo con kilos reales > 0.
+     *
      * @param  list<object>  $lineasAnita
-     * @return array<string, float>
+     * @return list<array{clave: string, articulo_id: int, pesada: float}>
      */
-    private function pesadasAnitaPorClave(array $lineasAnita): array
+    private function pesadasAnitaPorLinea(array $lineasAnita): array
     {
         $out = [];
         $i = 0;
@@ -522,11 +538,54 @@ class PedidoImportarDesdeAnitaService
                 $i++;
             }
             if ($pesadaAnita > 0) {
-                $out[$this->claveLinea($numeroitem, (int) $articulo->id)] = $pesadaAnita;
+                $articuloId = (int) $articulo->id;
+                $out[] = [
+                    'clave' => $this->claveLinea($numeroitem, $articuloId),
+                    'articulo_id' => $articuloId,
+                    'pesada' => $pesadaAnita,
+                ];
             }
         }
 
         return $out;
+    }
+
+    /**
+     * Preferir clave numeroitem+artículo; si Anita renumeró, primera pesada del mismo artículo no usada.
+     *
+     * @param  list<array{clave: string, articulo_id: int, pesada: float}>  $pesadasAnita
+     * @param  array<int, true>  $usadas
+     */
+    private function tomarPesadaAnitaParaLineaErp(
+        Pedido_Articulo $linea,
+        array $pesadasAnita,
+        array &$usadas
+    ): float {
+        $clave = $this->claveLinea((int) $linea->numeroitem, (int) $linea->articulo_id);
+        foreach ($pesadasAnita as $idx => $fila) {
+            if (isset($usadas[$idx])) {
+                continue;
+            }
+            if ($fila['clave'] === $clave) {
+                $usadas[$idx] = true;
+
+                return (float) $fila['pesada'];
+            }
+        }
+
+        $articuloId = (int) $linea->articulo_id;
+        foreach ($pesadasAnita as $idx => $fila) {
+            if (isset($usadas[$idx])) {
+                continue;
+            }
+            if ((int) $fila['articulo_id'] === $articuloId) {
+                $usadas[$idx] = true;
+
+                return (float) $fila['pesada'];
+            }
+        }
+
+        return 0.0;
     }
 
     /**
@@ -967,6 +1026,59 @@ class PedidoImportarDesdeAnitaService
         });
 
         return $rows;
+    }
+
+    /**
+     * Pedido dado de alta desde el ABM del ERP (POST /ventas/pedido), no importado desde Anita.
+     * Sin audit de created (p. ej. cron) = origen Anita / bridge.
+     */
+    private function esPedidoNacidoEnErp(Pedido $pedido): bool
+    {
+        $ids = $this->idsPedidosNacidosEnErp([(int) $pedido->id]);
+
+        return isset($ids[(int) $pedido->id]);
+    }
+
+    /**
+     * @param  list<int>  $pedidoIds
+     * @return array<int, true> pedido_id => true
+     */
+    private function idsPedidosNacidosEnErp(array $pedidoIds): array
+    {
+        if ($pedidoIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('audits')
+            ->where('auditable_type', Pedido::class)
+            ->whereIn('auditable_id', $pedidoIds)
+            ->where('event', 'created')
+            ->orderBy('id')
+            ->get(['auditable_id', 'url']);
+
+        $primeraUrl = [];
+        foreach ($rows as $row) {
+            $id = (int) $row->auditable_id;
+            if (isset($primeraUrl[$id])) {
+                continue;
+            }
+            $primeraUrl[$id] = (string) ($row->url ?? '');
+        }
+
+        $out = [];
+        foreach ($primeraUrl as $id => $url) {
+            if ($url === '') {
+                continue;
+            }
+            if (str_contains($url, 'importar')) {
+                continue;
+            }
+            if (str_contains($url, '/ventas/pedido')) {
+                $out[$id] = true;
+            }
+        }
+
+        return $out;
     }
 
     /**

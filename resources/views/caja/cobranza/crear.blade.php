@@ -11,6 +11,9 @@
 <script src="{{ asset('assets/pages/scripts/contable/asiento/asiento_externo.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/asiento/asiento_externo.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/cliente/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cliente/consulta.js')) ?: time() }}" type="text/javascript"></script>
 @include('includes.ventas.cliente_politica_contexto', ['contextoPoliticaCliente' => 'cobranza'])
+@if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
+<script src="{{ asset('assets/pages/scripts/ventas/transporte/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/transporte/consulta.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 <script src="{{ asset('assets/pages/scripts/caja/banco/consulta.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/caja/cobranza/crear.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cobranza/crear.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/caja/cobranza/descuento_comprobante.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cobranza/descuento_comprobante.js')) ?: time() }}" type="text/javascript"></script>

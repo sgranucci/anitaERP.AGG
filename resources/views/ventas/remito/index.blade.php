@@ -20,11 +20,15 @@ function eliminarRemito(event) {
 </script>
 @endsection
 
-<?php use App\Support\Ventas\RemitoListadoFiltros; ?>
+<?php
+use App\Support\Ventas\RemitoListadoFiltros;
+use App\Support\Ventas\RemitoListadoSupport;
+?>
 
 @section('contenido')
 @php
     $retornoListadoQuery = \App\Support\Listado\QueryRetornoListado::retornoLinksDesdeFiltrosQuery($filtrosQuery ?? []);
+    $retornoImpresionPath = RemitoListadoSupport::pathRetornoIndex($filtrosQuery ?? []);
 @endphp
 <meta name="csrf-token" content="{{ csrf_token() }}" />
 <div class="row">
@@ -139,7 +143,7 @@ function eliminarRemito(event) {
                     'queryparams' => $filtrosQuery ?? [],
                 ])
                 <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
-                    <thead>
+                    <thead style="background:#85C1E9;color:#17202A;">
                         <tr>
                             <th class="width20">ID</th>
                             <th>Código</th>
@@ -151,41 +155,53 @@ function eliminarRemito(event) {
                             <th>Kilos</th>
                             <th>Reparto</th>
                             <th class="width60">Estado</th>
-                            <th class="width40" data-orderable="false"></th>
+                            <th class="width40" data-orderable="false">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($remitos as $remito)
+                            @php
+                                $totales = RemitoListadoSupport::totalesRemito($remito);
+                                $clienteIdRemito = (int) ($remito['cliente_id'] ?? $remito->cliente_id ?? 0);
+                                $nombreClienteRemito = (string) ($remito['nombrecliente'] ?? '');
+                                $puedeAbrirCliente = $clienteIdRemito > 0
+                                    && (can('editar-clientes', false) || can('listar-clientes', false));
+                                $estadoRemito = (string) ($remito['estado'] ?? '');
+                                $ventaIdVisible = RemitoListadoSupport::ventaIdVisibleParaIndex($remito);
+                            @endphp
                             <tr data-entry-id="{{ $remito['id'] }}">
                                 <td>{{ $remito['id'] ?? '' }}</td>
                                 <td>{{ $remito['codigo'] ?? '' }}</td>
                                 <td>{{ date('d-m-Y', strtotime($remito['fecha'] ?? '')) }}</td>
                                 <td>{{ date('d-m-Y', strtotime($remito['fechaentrega'] ?? '')) }}</td>
-                                <td><b>{{ $remito['nombrecliente'] ?? '' }}</b></td>
                                 <td>
-                                    @php $caja = 0; @endphp
-                                    @foreach ($remito->remito_articulos as $item)
-                                        @php $caja += $item->caja @endphp
-                                    @endforeach
-                                    {{ $caja }}
+                                    @if ($puedeAbrirCliente)
+                                        <a href="{{ route('editar_cliente', [
+                                                'id' => $clienteIdRemito,
+                                                'origen' => 'modal_consulta',
+                                                'vista' => 'consulta',
+                                            ]) }}"
+                                           class="text-primary font-weight-bold"
+                                           target="_blank"
+                                           rel="noopener"
+                                           title="Abrir cliente (cambiar pol&iacute;tica / estado)">
+                                            {{ $nombreClienteRemito }}
+                                        </a>
+                                    @else
+                                        <b>{{ $nombreClienteRemito }}</b>
+                                    @endif
+                                    @include('ventas.remito.partials.cliente_politica_badge', ['remito' => $remito])
                                 </td>
-                                <td>
-                                    @php $pieza = 0; @endphp
-                                    @foreach ($remito->remito_articulos as $item)
-                                        @php $pieza += $item->pieza @endphp
-                                    @endforeach
-                                    {{ $pieza }}
-                                </td>
-                                <td>
-                                    @php $kilo = 0; @endphp
-                                    @foreach ($remito->remito_articulos as $item)
-                                        @php $kilo += $item->kilo @endphp
-                                    @endforeach
-                                    {{ $kilo }}
-                                </td>
+                                <td>{{ RemitoListadoSupport::formatearTotal($totales['caja']) }}</td>
+                                <td>{{ RemitoListadoSupport::formatearTotal($totales['pieza']) }}</td>
+                                <td>{{ RemitoListadoSupport::formatearTotal($totales['kilo']) }}</td>
                                 <td>{{ $remito->nombretransporte ?? '' }}</td>
                                 <td>
-                                    {{ $remito['estado'] }}
+                                    @if ($estadoRemito === 'Facturado')
+                                        <span class="badge badge-success font-weight-bold">Facturado</span>
+                                    @else
+                                        {{ $estadoRemito }}
+                                    @endif
                                     @if (\App\Support\Ventas\RemitoZSupport::esOrigen($remito['origen'] ?? null))
                                         <span class="badge badge-secondary" title="Remito Z (asignar kilos F5)">Z</span>
                                     @endif
@@ -200,7 +216,28 @@ function eliminarRemito(event) {
                                             <i class="fa fa-edit"></i>
                                         </a>
                                     @endif
-                                    @if (can('borrar-remitos', false) && $remito['estado'] == 'Pendiente')
+                                    @if (RemitoListadoSupport::puedeFacturarDesdeIndex($remito))
+                                        <a href="{{ route('editar_remito', ['id' => $remito['id'], 'facturar' => 1] + $retornoListadoQuery) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Facturar remito">
+                                            <i class="fas fa-file-invoice text-success"></i>
+                                        </a>
+                                    @elseif ($avisoFacturar = RemitoListadoSupport::avisoNoFacturableDesdeIndex($remito))
+                                        <span class="btn-accion-tabla tooltipsC text-muted"
+                                              title="{{ $avisoFacturar }}">
+                                            <i class="fas fa-file-invoice text-warning"></i>
+                                        </span>
+                                    @endif
+                                    @if ($ventaIdVisible)
+                                        <a href="{{ route('lista_una_factura', array_filter(['id' => $ventaIdVisible, 'retorno' => $retornoImpresionPath])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Imprimir factura"
+                                           target="_blank"
+                                           rel="noopener">
+                                            <i class="fas fa-file-invoice text-primary"></i>
+                                        </a>
+                                    @endif
+                                    @if (can('borrar-remitos', false) && $estadoRemito === 'Pendiente')
                                         <form action="{{ route('eliminar_remito', ['id' => $remito['id']]) }}"
                                               class="d-inline form-eliminar" method="POST">
                                             @csrf @method('delete')

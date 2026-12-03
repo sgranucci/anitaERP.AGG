@@ -4,17 +4,21 @@ Comprobantes de Venta
 @endsection
 
 @section("scripts")
+<link rel="stylesheet" href="{{ asset('assets/css/listado-workbench.css') }}?v={{ @filemtime(public_path('assets/css/listado-workbench.css')) ?: time() }}">
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/includes/listado-filtros.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/factura/filtro.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-columnas-dnd.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/listado/workbench-columnas-dnd.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/factura/workbench.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/workbench.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}" type="text/javascript"></script>
 @endsection
 
 <?php
-use App\Helpers\biblioteca;
-use App\Models\Ventas\VentaAnitaReplica;
+use App\Support\Ventas\FacturaListadoColumnas;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\FacturaListadoSupport;
-use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\VentasListadoEtiquetasSupport;
 ?>
 
@@ -23,15 +27,30 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
     $periodoTexto = FacturaListadoFiltros::formatearPeriodoTexto($filtros ?? []);
     $repartoTexto = FacturaListadoFiltros::formatearRepartoTexto($filtros ?? []);
     $ordenActual = FacturaListadoFiltros::normalizarOrden($filtros['orden'] ?? null);
+    $tieneSortColumna = FacturaListadoFiltros::tieneSortColumna($filtros ?? []);
     $qsOrdenReparto = FacturaListadoFiltros::paraQueryString(
         FacturaListadoFiltros::conOrden($filtros ?? [], FacturaListadoFiltros::ORDEN_REPARTO)
     );
     $qsOrdenId = FacturaListadoFiltros::paraQueryString(
         FacturaListadoFiltros::conOrden($filtros ?? [], FacturaListadoFiltros::ORDEN_ID)
     );
+    $qsQuitarOrden = FacturaListadoFiltros::paraQueryString(
+        FacturaListadoFiltros::sinSortColumna($filtros ?? [])
+    );
     $etiqTransporte = VentasListadoEtiquetasSupport::etiquetaTransporte();
-    $etiqCantidad = VentasListadoEtiquetasSupport::etiquetaCantidad();
     $etiqTransporteLc = mb_strtolower($etiqTransporte);
+    $columnasVisibles = $columnasVisibles ?? FacturaListadoColumnas::defaultsVisibles();
+    $catalogoColumnas = $catalogoColumnas ?? FacturaListadoColumnas::catalogoActivo();
+    $camposOrdenablesThead = FacturaListadoColumnas::camposOrdenables();
+    $ordenActualThead = is_array($filtros['sort'] ?? null) ? $filtros['sort'] : [];
+    $layoutPorKey = [];
+    foreach (($grillaLayout ?? []) as $filaLayout) {
+        $layoutPorKey[$filaLayout['key']] = $filaLayout;
+    }
+    $colspanGrilla = count($columnasVisibles) + 1;
+    $puedeVerCliente = can('editar-clientes', false) || can('listar-clientes', false);
+    $puedeVerFactura = can('editar-factura', false) || can('listar-factura', false);
+    $puedeVerTransporte = can('editar-transportes', false) || can('listar-transportes', false);
 @endphp
 <div class="row">
     <div class="col-lg-12">
@@ -43,22 +62,14 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                 El cron de regrabado reintenta peri&oacute;dicamente; revis&aacute; el badge en la columna Comprobante.
             </div>
         @endif
-        <div class="card card-info">
+        <div class="card card-info lw-workbench factura-index-grilla">
             <div class="card-header">
                 <h3 class="card-title">Comprobantes de venta</h3>
                 <div class="card-tools d-flex flex-wrap align-items-center justify-content-end">
-                    <div class="btn-group btn-group-sm mr-2 mb-1" role="group" aria-label="Orden del listado">
-                        <a href="{{ route('factura', $qsOrdenReparto) }}"
-                           class="btn {{ $ordenActual === FacturaListadoFiltros::ORDEN_REPARTO ? 'btn-warning' : 'btn-outline-light' }}"
-                           title="Agrupar por código de {{ $etiqTransporteLc }} (mayor a menor)">
-                            <i class="fa fa-truck"></i> {{ VentasListadoEtiquetasSupport::porTransporte() }}
-                        </a>
-                        <a href="{{ route('factura', $qsOrdenId) }}"
-                           class="btn {{ $ordenActual === FacturaListadoFiltros::ORDEN_ID ? 'btn-warning' : 'btn-outline-light' }}"
-                           title="Últimas facturas primero (ID mayor a menor)">
-                            <i class="fa fa-sort-numeric-down"></i> Por ID
-                        </a>
-                    </div>
+                    <button type="button" class="btn btn-outline-light btn-sm mr-1 mb-1" data-toggle="modal" data-target="#modal-lw-grilla"
+                            title="Ordenar, mostrar u ocultar columnas (se recuerda por usuario)">
+                        <i class="fa fa-th"></i> Diseñar vista
+                    </button>
                     @include('includes.ventas.link_mi_impresora', ['claseBtnMiImpresora' => 'btn btn-outline-secondary btn-sm mr-1'])
                     @if (can('listar-asignacion-remito-factura', false))
                         <a href="{{ route('asignacion_remito_factura') }}" class="btn btn-outline-secondary btn-sm mr-1" style="color:#fff;">
@@ -89,11 +100,42 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                 </div>
             </div>
             <form method="get" action="{{ route('factura') }}" id="form-filtros-factura" class="mb-0">
+                <input type="hidden" name="columnas" id="lw_columnas_csv" value="{{ implode(',', $columnasVisibles) }}">
                 @include('ventas.factura.partials.filtros_listado')
             </form>
             @include('ventas.factura.partials.filtros_externos')
-            <div class="card-body table-responsive p-0">
-                @if ($repartoTexto !== '' || $periodoTexto !== '')
+            <div class="card-body p-0">
+                <div class="px-3 py-2 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between">
+                    <div class="d-flex flex-wrap align-items-center mb-1 mb-md-0" style="gap:.35rem;">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Orden del listado">
+                            <a href="{{ route('factura', $qsOrdenReparto) }}"
+                               class="btn {{ $ordenActual === FacturaListadoFiltros::ORDEN_REPARTO ? 'btn-warning' : 'btn-outline-secondary' }}"
+                               title="Agrupar por código de {{ $etiqTransporteLc }} (mayor a menor)">
+                                <i class="fa fa-truck"></i> {{ VentasListadoEtiquetasSupport::porTransporte() }}
+                            </a>
+                            <a href="{{ route('factura', $qsOrdenId) }}"
+                               class="btn {{ $ordenActual === FacturaListadoFiltros::ORDEN_ID ? 'btn-warning' : 'btn-outline-secondary' }}"
+                               title="Últimas facturas primero (ID mayor a menor)">
+                                <i class="fa fa-sort-numeric-down"></i> Por ID
+                            </a>
+                        </div>
+                        @if ($tieneSortColumna)
+                            <a href="{{ route('factura', $qsQuitarOrden) }}"
+                               class="btn btn-sm btn-outline-secondary"
+                               title="Vuelve al orden original ({{ $ordenActual === FacturaListadoFiltros::ORDEN_ID ? 'Por ID' : VentasListadoEtiquetasSupport::porTransporte() }})">
+                                <i class="fa fa-undo"></i> Quitar orden
+                            </a>
+                        @endif
+                    </div>
+                    <div class="mb-1 mb-md-0">
+                        @include('includes.exportar-tabla-queryparams', [
+                            'ruta' => 'listar_factura',
+                            'queryparams' => $filtrosQuery ?? [],
+                            'variant' => 'compact',
+                        ])
+                    </div>
+                </div>
+                @if ($repartoTexto !== '' || $periodoTexto !== '' || $tieneSortColumna)
                     <div class="px-3 py-2 text-muted small border-bottom">
                         @if ($periodoTexto !== '')
                             <i class="fa fa-calendar-alt"></i> Per&iacute;odo: <strong>{{ $periodoTexto }}</strong>
@@ -105,6 +147,51 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                     </div>
                 @endif
                 <style>
+                    .lw-workbench.factura-index-grilla .tabla-ancha-wrap {
+                        max-height: none;
+                        overflow-y: visible;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th.lw-col,
+                    .lw-workbench.factura-index-grilla #tabla-paginada td.lw-col {
+                        max-width: none !important;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="moneda"],
+                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="moneda"] {
+                        width: 3.25rem;
+                        min-width: 3.25rem;
+                        max-width: 3.5rem !important;
+                        padding-left: 0.25rem;
+                        padding-right: 0.25rem;
+                        text-align: center;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="total"],
+                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="total"] {
+                        width: 7.5rem;
+                        min-width: 7.5rem;
+                        text-overflow: clip;
+                        overflow: visible;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th.lw-col-acciones,
+                    .lw-workbench.factura-index-grilla #tabla-paginada td.lw-col-acciones {
+                        width: auto;
+                        min-width: 9rem;
+                        max-width: none;
+                        overflow: visible;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada .lw-sort-link {
+                        color: inherit;
+                        text-decoration: none;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada .lw-sort-icon {
+                        margin-left: 0.2rem;
+                        opacity: 0.85;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada .lw-sort-muted {
+                        opacity: 0.45;
+                    }
                     #tabla-paginada tr.factura-subtotal-reparto,
                     #tabla-paginada tr.factura-subtotal-reparto td {
                         background-color: #F9E79F !important;
@@ -118,164 +205,80 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                         font-weight: 700;
                     }
                 </style>
-                @include('includes.exportar-tabla-queryparams', [
-                    'ruta' => 'listar_factura',
-                    'queryparams' => $filtrosQuery ?? [],
-                ])
                 @php
                     $retornoImpresionPath = FacturaListadoSupport::pathRetornoIndex($filtrosQuery ?? []);
                 @endphp
-                <table class="table table-striped table-bordered table-hover table-sm" id="tabla-paginada" style="font-size: 0.8125rem;">
-                    <thead style="background:#85C1E9;color:#17202A;">
-                        <tr>
-                            <th class="width20">ID</th>
-                            <th>Fecha</th>
-							<th>Comprobante</th>
-							<th>Cliente</th>
-							<th>Empresa</th>
-                            @include('ventas.factura.partials.thead_cantidades', ['etiqCantidad' => $etiqCantidad])
-                            <th>{{ $etiqTransporte }}</th>
-                            <th>Moneda</th>
-							<th class="text-right">Total</th>
-                            <th data-orderable="false">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-						@forelse($ventas as $comprobante)
-                            @php $totales = FacturaListadoSupport::totalesFactura($comprobante); @endphp
-    						<tr data-entry-id="{{ $comprobante->id }}">
-        						<td>{{ $comprobante->id ?? '' }}</td>
-								<td>{{ $comprobante->fecha ? date("d/m/Y", strtotime($comprobante->fecha)) : '' }}</td>
-								<td>
-									{{ $comprobante->tipotransacciones->nombre ?? '' }}&nbsp;
-									{{ $comprobante->clientes->condicionivas->letra ?? '' }}
-									{{ $comprobante->puntoventas->codigo ?? '' }}-{{ $comprobante->numerocomprobante }}
-                                    @php
-                                        $anitaEstado = ($anitaReplicaPorVenta ?? [])[(int) $comprobante->id] ?? null;
-                                    @endphp
-                                    @if ($anitaEstado === VentaAnitaReplica::ESTADO_ERROR)
-                                        <span class="badge badge-danger ml-1" title="Fall&oacute; la r&eacute;plica a Anita; se reintentar&aacute;">Anita error</span>
-                                    @elseif ($anitaEstado === VentaAnitaReplica::ESTADO_PENDIENTE)
-                                        <span class="badge badge-warning ml-1" title="Pendiente de grabar en Anita">Anita pend.</span>
+                <div class="tabla-ancha-grilla" data-tabla-ancha>
+                    <div class="tabla-ancha-scroll-top" hidden>
+                        <div class="tabla-ancha-scroll-top-inner"></div>
+                    </div>
+                    <div class="tabla-ancha-wrap">
+                        <table class="table table-striped table-bordered table-hover table-sm mb-0 tabla-ancha" id="tabla-paginada" style="font-size: 0.8125rem;">
+                            <thead style="background:#85C1E9;color:#17202A;">
+                                <tr>
+                                    @foreach ($columnasVisibles as $keyColumna)
+                                        @include('ventas.factura.partials.workbench_th', ['key' => $keyColumna])
+                                    @endforeach
+                                    <th class="lw-col-acciones" data-orderable="false">Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($ventas as $comprobante)
+                                    @php $totales = FacturaListadoSupport::totalesFactura($comprobante); @endphp
+                                    <tr data-entry-id="{{ $comprobante->id }}">
+                                        @foreach ($columnasVisibles as $keyColumna)
+                                            @include('ventas.factura.partials.workbench_celda', [
+                                                'key' => $keyColumna,
+                                                'comprobante' => $comprobante,
+                                                'totales' => $totales,
+                                                'puedeVerCliente' => $puedeVerCliente,
+                                                'puedeVerFactura' => $puedeVerFactura,
+                                                'puedeVerTransporte' => $puedeVerTransporte,
+                                            ])
+                                        @endforeach
+                                        @include('ventas.factura.partials.workbench_acciones', [
+                                            'comprobante' => $comprobante,
+                                            'retornoImpresionPath' => $retornoImpresionPath,
+                                        ])
+                                    </tr>
+                                    @if (FacturaListadoSupport::esCierreReparto($comprobante, $totalesPorReparto ?? []))
+                                        @include('ventas.factura.partials.fila_subtotal_reparto', [
+                                            'metaReparto' => FacturaListadoSupport::metaReparto($comprobante, $totalesPorReparto ?? []),
+                                            'conAcciones' => true,
+                                            'filtros' => $filtros ?? [],
+                                            'columnasVisibles' => $columnasVisibles,
+                                        ])
                                     @endif
-        						</td>
-        						<td>{{ \App\Support\Ventas\GastronomiaVentaDisplaySupport::nombreReceptorFactura($comprobante) }}</td>
-								<td>{{ $comprobante->puntoventas->empresas->nombre ?? '' }}</td>
-                                @include('ventas.factura.partials.celdas_cantidades', ['totales' => $totales])
-                                <td>{{ FacturaListadoSupport::etiquetaReparto($comprobante) }}</td>
-                                <td>{{ FacturaListadoSupport::etiquetaMoneda($comprobante) }}</td>
-								<td class="text-right">{{ number_format($comprobante->total, 2, ',', '.') }}</td>
-        						<td>
-                       			@if (can('editar-factura', false))
-                                	<a href="{{route('editar_factura', ['id' => $comprobante->id])}}" class="btn-accion-tabla tooltipsC" title="Editar este registro">
-                                   	<i class="fa fa-edit"></i>
-                                	</a>
-								@endif
-                       			@if (can('generar-nota-de-credito', false)
-									&& \App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport::esNotaCreditoReversible($comprobante)
-									&& empty($idsNcPos[(int) $comprobante->id]))
-									@php
-										$ndReversionCodigo = $ndPorNotaCredito[(int) $comprobante->id] ?? '';
-									@endphp
-									@if ($ndReversionCodigo !== '')
-										<span class="btn-accion-tabla tooltipsC" title="Ya revertida por {{ $ndReversionCodigo }}">
-											<i class="fa fa-plus text-muted"></i>
-										</span>
-									@else
-										<a href="{{ route('generar_notadebito', ['id' => $comprobante->id]) }}" class="btn-accion-tabla tooltipsC" title="Generar nota de débito (reversión total)">
-											<i class="fa fa-plus text-primary"></i>
-										</a>
-									@endif
-								@endif
-                       			@php
-										$esRin = \App\Support\Ventas\RinBorradoFisicoSupport::es($comprobante);
-										$puedeBorrarRin = $esRin && (can('editar-factura', false) || can('generar-nota-de-credito', false));
-									@endphp
-                       			@if (can('generar-nota-de-credito', false) && ! $esRin)
-									@if ($comprobante->total > 0)
-										@php
-											$ncCompletaCodigo = $ncCompletaPorFactura[(int) $comprobante->id] ?? '';
-											$clienteAutorizaNc = \App\Support\Ventas\NotaCreditoClienteAprobacionSupport::habilitadaParaCliente(
-												$comprobante->clientes->emitenotadecredito ?? null
-											);
-										@endphp
-										@if ($ncCompletaCodigo !== '')
-											<span class="btn-accion-tabla tooltipsC" title="Ya tiene nota de crédito completa {{ $ncCompletaCodigo }}">
-												<i class="fa fa-undo text-muted"></i>
-											</span>
-										@elseif (! $clienteAutorizaNc)
-											<span class="btn-accion-tabla tooltipsC" title="{{ \App\Support\Ventas\NotaCreditoClienteAprobacionSupport::mensaje() }}">
-												<i class="fa fa-undo text-muted"></i>
-											</span>
-										@else
-                                		<a href="{{route('generar_notadecredito', ['id' => $comprobante->id])}}" class="btn-accion-tabla tooltipsC" title="Generar nota de crédito">
-                                   		<i class="fa fa-undo text-danger"></i>
-                                		</a>
-										@endif
-										@if (\App\Support\Ventas\ComprobanteAjustePercepcionSupport::esFacturaAjustable($comprobante))
-											<a href="{{ route('ajuste_percepcion_factura', ['id' => $comprobante->id]) }}"
-											   class="btn-accion-tabla tooltipsC"
-											   title="Ajuste fiscal de percepción (NC/ND)">
-												<i class="fa fa-percent text-info"></i>
-											</a>
-										@endif
-									@endif
-								@endif
-								@if ($puedeBorrarRin)
-									<form action="{{ route('eliminar_factura', ['id' => $comprobante->id]) }}" method="POST" class="d-inline form-eliminar">
-										@csrf
-										@method('DELETE')
-										<button type="submit" class="btn-accion-tabla eliminar tooltipsC" title="Borrar este remito interno. Libera la orden para facturarla. Queda en la auditoría.">
-											<i class="fa fa-times-circle text-danger"></i>
-										</button>
-									</form>
-								@endif
-                       			@if (can('listar-factura', false))
-                                	<a href="{{route('lista_una_factura', array_filter(['id' => $comprobante->id, 'retorno' => $retornoImpresionPath]))}}" class="btn-accion-tabla tooltipsC" title="Listar el comprobante por impresora">
-                                   	<i class="fa fa-print"></i>
-                                	</a>
-                                	<a href="{{route('lista_una_factura_pdf', array_filter(['id' => $comprobante->id, 'retorno' => $retornoImpresionPath]))}}" class="btn-accion-tabla tooltipsC" title="Listar el comprobante en PDF">
-                                   	<i class="fas fa-file-pdf text-danger"></i>
-                                	</a>
-                                	<a href="{{route('lista_una_factura_copias', array_filter(['id' => $comprobante->id, 'retorno' => $retornoImpresionPath]))}}" class="btn-accion-tabla tooltipsC" title="Imprimir eligiendo copias">
-                                   	<i class="fa fa-copy"></i>
-                                	</a>
-                                	@if (can('enviar-factura-mail', false))
-                                	<form action="{{ route('enviar_factura_mail', $comprobante->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Enviar la factura por mail al cliente?');">
-                                		@csrf
-                                		<button type="submit" class="btn-accion-tabla tooltipsC" title="Enviar factura por mail" style="border:0;background:transparent;padding:0;">
-                                			<i class="fa fa-envelope text-primary"></i>
-                                		</button>
-                                	</form>
-                                	@endif
-								@endif
-                            	</td>
-                        	</tr>
-                            @if (FacturaListadoSupport::esCierreReparto($comprobante, $totalesPorReparto ?? []))
-                                @include('ventas.factura.partials.fila_subtotal_reparto', [
-                                    'metaReparto' => FacturaListadoSupport::metaReparto($comprobante, $totalesPorReparto ?? []),
-                                    'conAcciones' => true,
-                                    'filtros' => $filtros ?? [],
-                                ])
+                                @empty
+                                    <tr>
+                                        <td colspan="{{ max(1, $colspanGrilla) }}" class="text-center text-muted py-3">No se encontraron comprobantes con los filtros aplicados.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                            @if (($ventas ?? collect())->count() > 0)
+                                <tfoot>
+                                    @include('ventas.factura.partials.fila_total_rango', [
+                                        'totalesRango' => $totalesRango ?? null,
+                                        'conAcciones' => true,
+                                        'columnasVisibles' => $columnasVisibles,
+                                    ])
+                                </tfoot>
                             @endif
-                        @empty
-                            <tr>
-                                <td colspan="{{ VentasListadoEtiquetasSupport::colspanTablaConAcciones() }}" class="text-center text-muted py-3">No se encontraron comprobantes con los filtros aplicados.</td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                    @if (($ventas ?? collect())->count() > 0)
-                        <tfoot>
-                            @include('ventas.factura.partials.fila_total_rango', [
-                                'totalesRango' => $totalesRango ?? null,
-                                'conAcciones' => true,
-                            ])
-                        </tfoot>
-                    @endif
-                </table>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 </div>
 {{ $ventas->appends($filtrosQuery ?? [])->links() }}
+@include('includes.listado.workbench_columnas_dnd', [
+    'rutaGuardarColumnasDnd' => 'guardar_columnas_listado_factura',
+    'paraQueryStringDnd' => [FacturaListadoFiltros::class, 'paraQueryString'],
+    'filtrosDnd' => $filtros ?? [],
+])
+@include('ventas.factura.partials.workbench_modales', [
+    'rutaGuardarColumnas' => 'guardar_columnas_listado_factura',
+])
+@include('includes.ventas.modalconsultatransporte')
 @endsection

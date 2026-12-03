@@ -48,6 +48,9 @@ window.chequeRechazoNdUrls = {
     'politicaCliente' => $politicaCliente ?? null,
     'avisosCliente' => $avisosCliente ?? [],
 ])
+@if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
+<script src="{{ asset('assets/pages/scripts/ventas/transporte/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/transporte/consulta.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 <script src="{{ asset('assets/pages/scripts/caja/banco/consulta.js') }}" type="text/javascript"></script>
 @endsection
 

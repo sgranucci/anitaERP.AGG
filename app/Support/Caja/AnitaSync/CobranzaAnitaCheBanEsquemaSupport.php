@@ -159,8 +159,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
             ];
         }
 
-        return [
-            'campos' => '
+        $campos = '
                 pag_pro,
                 pag_fecha,
                 pag_tipo,
@@ -186,8 +185,8 @@ final class CobranzaAnitaCheBanEsquemaSupport
                 pag_fecha_ult_act,
                 pag_empresa,
                 pag_fecha_pago,
-                pag_documento_id',
-            'valores' => "
+                pag_documento_id';
+        $valores = "
                 '".$cliente."',
                 '".$fecha."',
                 '".$tipo."',
@@ -213,7 +212,20 @@ final class CobranzaAnitaCheBanEsquemaSupport
                 '".$hoy."',
                 '".$ctx['empresa']."',
                 '0',
-                '0'",
+                '0'";
+
+        // El Bierzo: reparto en cobranza → Anita pag_transporte (facturación y cobranzas).
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            $codigoTransporte = self::escSql((string) ($ctx['codigoTransporte'] ?? '0'));
+            $campos .= ',
+                pag_transporte';
+            $valores .= ",
+                '".$codigoTransporte."'";
+        }
+
+        return [
+            'campos' => $campos,
+            'valores' => $valores,
         ];
     }
 

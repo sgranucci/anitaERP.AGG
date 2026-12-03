@@ -1,6 +1,6 @@
 /**
  * Filtro externo de repartos (lista/rango) + modal standard de consulta.
- * Usado por index de pedidos y remitos (partial filtros_reparto_fecha_entrega).
+ * Usado por index de pedidos, remitos y factura (partial filtros_reparto_fecha_entrega / barra del listado).
  */
 (function ($) {
     'use strict';

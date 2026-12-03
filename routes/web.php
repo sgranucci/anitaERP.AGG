@@ -3233,6 +3233,7 @@ Route::post('ventas/facturacion-juego/configuracion/sembrar-anita', 'Ventas\Fact
 Route::get('ventas/facturacion-juego/api/preview', 'Ventas\FacturacionJuegoController@apiPreview')->name('api_facturacion_juego_preview');
 
 Route::get('ventas/factura', 'Ventas\FacturacionController@index')->name('factura');
+Route::post('ventas/factura/workbench/columnas', 'Ventas\FacturacionController@guardarColumnasListado')->name('guardar_columnas_listado_factura');
 Route::get('ventas/factura/crear', 'Ventas\FacturacionController@crear')->name('crear_factura');
 Route::get('ventas/factura/ots-pedido', 'Ventas\FacturacionController@consultaOtPedido')->name('consulta_factura_ot_pedido');
 Route::get('ventas/factura/pickings-pedido', 'Ventas\FacturacionController@consultaPickingPedido')->name('consulta_factura_picking_pedido');

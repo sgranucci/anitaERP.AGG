@@ -2480,7 +2480,9 @@
 			$modal.find('#puntoventaremito').show();
 		}
 		$modal.find('#factura-pedido-descuentos').toggle(!esRemito);
-		$modal.find('#div_leyendafacturacion, #datos-exportacion').toggle(!esRemito);
+		// Leyenda también al generar remito (misma tipografía impresa que factura).
+		$modal.find('#div_leyendafacturacion').show();
+		$modal.find('#datos-exportacion').toggle(!esRemito);
 		$modal.find('#cantidadbulto').closest('.form-group').toggle(!esRemito);
 		$modal.find('#div_peso_neto_exportacion').toggle(!esRemito && esInterforming);
 		$modal.find('#total-factura-pedido-table').closest('.row').toggle(!esRemito);
@@ -2853,10 +2855,18 @@
 		});
 
 		if (esRemito) {
+			var leyendaPedidoRemito = String($('#leyenda').val() || '').trim();
+			if (!String(modal.find('#leyendafactura').val() || '').trim() && leyendaPedidoRemito !== '') {
+				modal.find('#leyendafactura').val(leyendaPedidoRemito);
+			}
 			return;
 		}
 
 		// --- Solo facturación a partir de acá ---
+		var leyendaPedidoFac = String($('#leyenda').val() || '').trim();
+		if (!String(modal.find('#leyendafactura').val() || '').trim() && leyendaPedidoFac !== '') {
+			modal.find('#leyendafactura').val(leyendaPedidoFac);
+		}
 
 		selectTipoTransaccion.empty();
 		selectTipoTransaccion.append('<option value="">-- Seleccionar tipo de transacción --</option>');
@@ -3355,12 +3365,22 @@
 		var token = $('#csrf_token').val();
 		var puntoventaremito_id = $('#puntoventaremito_id').val();
 		var fechafactura = $('#fechafactura').val();
+		var leyendafactura = String($('#leyendafactura').val() || '').trim();
+		if (!leyendafactura) {
+			leyendafactura = String($('#leyenda').val() || '').trim();
+		}
 		let cliente_id = $('#cliente_id').val();
 		let pedido_id = $('#pedido_id').val();
 		var lugarEntregaRemito = datosLugarEntregaFacturaPedido();
 
 		$('#facturarPedidoModal').modal('hide');
-		if (typeof iniciarProcesoFacturaPedido === 'function') {
+		if (window.PedidoProcesoOverlay && typeof PedidoProcesoOverlay.iniciar === 'function') {
+			PedidoProcesoOverlay.iniciar([
+				'Numerando remito…',
+				'Registrando remito en el sistema…',
+				'Preparando impresión…',
+			], 'Generando remito…');
+		} else if (typeof iniciarProcesoFacturaPedido === 'function') {
 			iniciarProcesoFacturaPedido();
 		}
 
@@ -3374,8 +3394,10 @@
 				pedido_id: pedido_id,
 				puntoventaremito_id: puntoventaremito_id,
 				fecharemito: fechafactura,
+				leyendafactura: leyendafactura,
 				cliente_entrega_id: lugarEntregaRemito.cliente_entrega_id,
 				lugarentrega: lugarEntregaRemito.lugarentrega,
+				retorno_index: pathRetornoIndexPedidos(),
 				_token: token
 			},
 		})
@@ -3396,13 +3418,42 @@
 					}
 					return;
 				}
-				if (typeof mostrarResultadoFacturaPedido === 'function') {
-					mostrarResultadoFacturaPedido([{factura: data.codigo}], function () {
-						window.location.href = carpetaBase + '/ventas/remito/' + data.id + '/editar';
-					});
+
+				// Misma ruta que facturar: imprimir y volver al index de pedidos.
+				if (typeof extraerUrlImpresionSesion === 'function' && extraerUrlImpresionSesion(data)) {
+					if (window.PedidoProcesoOverlay && typeof PedidoProcesoOverlay.mostrarResultado === 'function') {
+						PedidoProcesoOverlay.mostrarResultado({
+							tipo: 'ok',
+							titulo: 'Remito generado',
+							subtitulo: 'Abriendo programa de impresión…',
+							facturas: [{ codigo: data.codigo || '', ok: true, detalle: null }],
+							errores: [],
+							boton: 'Imprimiendo…',
+						});
+					}
+					irASesionImpresionORecargar(data);
+					return;
+				}
+
+				var volverIndexPedidos = function () {
+					var path = typeof pathRetornoIndexPedidos === 'function' ? pathRetornoIndexPedidos() : '';
+					window.location.href = path || (carpetaBase + '/ventas/pedido');
+				};
+				if (typeof mostrarResultadoFacturaPedidoEnOverlay === 'function') {
+					mostrarResultadoFacturaPedidoEnOverlay({
+						estado: 'ok',
+						titulo: 'Remito generado',
+						subtitulo: data.codigo
+							? ('Remito ' + data.codigo + ' registrado correctamente.')
+							: 'El remito quedó registrado correctamente.',
+						facturas: [{ codigo: data.codigo || '', ok: true, detalle: null }],
+						errores: [],
+						exito: true,
+						codigosOk: data.codigo ? [data.codigo] : [],
+					}, volverIndexPedidos);
 				} else {
-					alert('Remito generado: ' + data.codigo);
-					window.location.href = carpetaBase + '/ventas/remito/' + data.id + '/editar';
+					alert('Remito generado: ' + (data.codigo || ''));
+					volverIndexPedidos();
 				}
 			})
 			.fail(function (xhr) {

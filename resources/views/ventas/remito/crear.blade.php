@@ -99,20 +99,20 @@
     <div class="col-lg-12">
         @include('includes.form-error')
         @include('includes.mensaje')
-        <div class="card card-danger">
+        <div class="card card-primary">
             <div class="card-header">
-                <h3 class="card-title">Crear Remitos de clientes</h3>
-                <div class="card-tools">
+                <h3 class="card-title">Crear remito</h3>
+                <div class="card-tools d-flex flex-wrap align-items-center" style="gap: 4px;">
                     @include('includes.ventas.link_mi_impresora')
                     <button type="button" class="btn btn-warning btn-sm" onclick="abrirAsignarKilosRemito()" title="F5 Anita: asigna kilos por reparto">
                         <i class="fa fa-fw fa-balance-scale"></i> Asignar kilos (F5)
                     </button>
-                    <a href="{{route('remito')}}" class="btn btn-outline-info btn-sm">
+                    <a href="{{ route('remito', $filtrosQuery ?? []) }}" class="btn btn-outline-info btn-sm">
                         <i class="fa fa-fw fa-reply-all"></i> Volver al listado
                     </a>
                 </div>
             </div>
-            <form action="{{route('guardar_remito')}}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando remito…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
+            <form action="{{ route('guardar_remito', $filtrosQuery ?? []) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando remito…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
                 @csrf
                 <div class="card-body">
                     @php $datos = ["funcion" => "crear"]; @endphp
@@ -121,7 +121,9 @@
                 <div class="card-footer">
                     <div class="row">
                         <div class="col-lg-6">
-							<button type="submit" onclick="return sub()" class="btn btn-success remito-carga-bloqueable">Guardar</button>
+							<button type="submit" onclick="return sub()" class="btn btn-success btn-sm remito-carga-bloqueable">
+                                <i class="fa fa-save"></i> Guardar
+                            </button>
                         </div>
                     </div>
                 </div>

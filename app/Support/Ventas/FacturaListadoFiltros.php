@@ -4,6 +4,7 @@ namespace App\Support\Ventas;
 
 use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Listado\FiltrosListadoRequest;
+use App\Support\Listado\ListadoOrdenamientoSupport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -112,6 +113,11 @@ class FacturaListadoFiltros
 
         $orden = self::normalizarOrden($request->input('filtro_orden'));
         [$fechaDesde, $fechaHasta] = self::resolverRangoFechas($request);
+        $sort = ListadoOrdenamientoSupport::normalizar(
+            $request->input('sort'),
+            FacturaListadoColumnas::camposOrdenables()
+        );
+        // El sort de columna es secundario: no apaga Por reparto / Por ID ni los subtotales.
 
         return [
             'modo' => $modo,
@@ -127,6 +133,7 @@ class FacturaListadoFiltros
             'solo_sin_remito' => $request->boolean('solo_sin_remito'),
             'filtro_reparto' => trim((string) $request->input('filtro_reparto', '')),
             'orden' => $orden,
+            'sort' => $sort,
         ];
     }
 
@@ -248,6 +255,22 @@ class FacturaListadoFiltros
     {
         $siguiente = $filtros;
         $siguiente['orden'] = self::normalizarOrden($orden);
+        // Los botones Por reparto / Por ID vuelven al modo operativo (sin sort de columna).
+        $siguiente['sort'] = [];
+
+        return $siguiente;
+    }
+
+    /**
+     * Quita el orden on-the-fly de columnas y deja el modo Por reparto / Por ID.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    public static function sinSortColumna(array $filtros): array
+    {
+        $siguiente = $filtros;
+        $siguiente['sort'] = [];
 
         return $siguiente;
     }
@@ -328,11 +351,12 @@ class FacturaListadoFiltros
             'solo_sin_remito' => false,
             'filtro_reparto' => '',
             'orden' => self::ORDEN_REPARTO,
+            'sort' => [],
         ];
     }
 
     /**
-     * @return array<string, string|int>
+     * @return array<string, mixed>
      */
     public static function paraQueryString(array $filtros): array
     {
@@ -367,8 +391,22 @@ class FacturaListadoFiltros
         if (self::esOrdenId($filtros)) {
             $params['filtro_orden'] = self::ORDEN_ID;
         }
+        $params = array_merge(
+            $params,
+            ListadoOrdenamientoSupport::paraQueryString(
+                is_array($filtros['sort'] ?? null) ? $filtros['sort'] : []
+            )
+        );
 
         return $params;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function tieneSortColumna(array $filtros): bool
+    {
+        return is_array($filtros['sort'] ?? null) && ($filtros['sort'] ?? []) !== [];
     }
 
     /**
@@ -425,12 +463,30 @@ class FacturaListadoFiltros
     public static function formatearOrdenTexto(array $filtros): string
     {
         if (self::esOrdenId($filtros)) {
-            return 'ID (mayor a menor)';
+            $base = 'ID (mayor a menor)';
+        } else {
+            $etiqueta = VentasListadoEtiquetasSupport::etiquetaTransporte();
+            $base = $etiqueta.' (código mayor a menor)';
         }
 
-        $etiqueta = VentasListadoEtiquetasSupport::etiquetaTransporte();
+        if (! self::tieneSortColumna($filtros)) {
+            return $base;
+        }
 
-        return $etiqueta.' (código mayor a menor)';
+        $campos = FacturaListadoColumnas::camposOrdenables();
+        $partes = [];
+        foreach ($filtros['sort'] as $criterio) {
+            $campo = (string) ($criterio['campo'] ?? '');
+            $dir = ListadoOrdenamientoSupport::normalizarDir((string) ($criterio['dir'] ?? 'asc'));
+            $label = $campos[$campo]['label'] ?? $campo;
+            $partes[] = $label.' ('.($dir === 'desc' ? 'mayor a menor' : 'menor a mayor').')';
+        }
+
+        if ($partes === []) {
+            return $base;
+        }
+
+        return $base.' · '.implode(' · ', $partes);
     }
 
     /**

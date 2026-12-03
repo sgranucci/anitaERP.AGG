@@ -10,6 +10,8 @@
 @endif
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
+    use App\Support\Stock\ArticuloSumaKilosSupport;
+    use App\Support\Ventas\ArticuloCantidadAKilosSupport;
     use App\Support\Ventas\FacturaPdfHojaRemitoSupport;
     use App\Support\Ventas\FacturaPdfPaginacionSupport;
     use App\Support\Ventas\RemitoPdfAgrupacionFerliSupport;
@@ -59,11 +61,27 @@
     $itemsFactura = ($facturaPdfEsFerli && ! $facturaPdfEsLocal)
         ? RemitoPdfAgrupacionFerliSupport::agruparItemsFacturaPorSkuPrecio($itemsOrigen)
         : $itemsOrigen;
+    // Artículos para convertir UN/CAJ→kg y para excluir flete (suma_kilos=false) de TOTALES.
+    $articulosPorIdRemito = [];
+    foreach ($venta->venta_emisiones ?? [] as $emisionArt) {
+        if ($emisionArt->articulos) {
+            $articulosPorIdRemito[(int) $emisionArt->articulo_id] = $emisionArt->articulos;
+        }
+    }
+    foreach ($venta->remitos?->remito_articulos ?? [] as $lineaRemitoArt) {
+        $aid = (int) ($lineaRemitoArt->articulo_id ?? 0);
+        if ($aid > 0 && $lineaRemitoArt->articulos && ! isset($articulosPorIdRemito[$aid])) {
+            $articulosPorIdRemito[$aid] = $lineaRemitoArt->articulos;
+        }
+    }
     $totalesDocumento = [
         'cantidad' => 0.0,
         'kilodescuento' => 0.0,
     ];
     foreach ($itemsFactura as $it) {
+        if (! ArticuloSumaKilosSupport::itemSumaKilos($it, $articulosPorIdRemito)) {
+            continue;
+        }
         $totalesDocumento['cantidad'] += (float) ($it['cantidad'] ?? 0);
         $totalesDocumento['kilodescuento'] += (float) ($it['kilodescuento'] ?? 0);
     }
@@ -87,6 +105,9 @@
         'kilodescuento' => 0.0,
     ];
     foreach ($itemsRemito as $itRem) {
+        if (! ArticuloSumaKilosSupport::itemSumaKilos($itRem, $articulosPorIdRemito)) {
+            continue;
+        }
         $totalesRemito['cantidad'] += (float) ($itRem['cantidad'] ?? 0);
     }
     $paginasRemito = FacturaPdfPaginacionSupport::paginas(
@@ -112,11 +133,12 @@
         $itemsOrigen
     );
     $leyendasRemito = \App\Support\Ventas\RemitoFormularioLeyendaSupport::desdeVenta($venta);
-    $totalKilosRemito = (float) ($totalesDocumento['cantidad'] ?? 0);
-    // Bierzo: Total kilos = cantidad neta + kilos bonificados (las dos columnas del detalle).
-    if ($facturaPdfEsElBierzo) {
-        $totalKilosRemito += (float) ($totalesDocumento['kilodescuento'] ?? 0);
-    }
+    // Total kilos: UN/CAJ se convierten con peso (la cantidad impresa sigue en unidad de venta).
+    $totalKilosRemito = ArticuloCantidadAKilosSupport::totalKilosDesdeItems(
+        $itemsOrigen,
+        $articulosPorIdRemito,
+        (bool) $facturaPdfEsElBierzo
+    );
     $totalBultosRemito = (float) ($venta->cantidadbulto ?? 0);
     $totalPiezasRemito = 0.0;
     foreach ($itemsFactura as $itRemitoTot) {

@@ -22,52 +22,75 @@
     @elseif ($fEmp > 0)
         <input type="hidden" name="empresa_id" value="{{ $fEmp }}">
     @endif
-    <div class="form-row align-items-end">
-        <div class="form-group col-auto mb-0 mr-2">
+    <div class="form-row align-items-end" data-listado-filtros-externos>
+        <div class="form-group col-md-4 col-lg-3 col-sm-12 mb-2 mb-md-0">
+            <label class="small mb-1" for="filtro_reparto">{{ $etiqTransporte }}</label>
+            <div class="listado-reparto-campo">
+                <div class="input-group input-group-sm">
+                    <input type="text"
+                           name="filtro_reparto"
+                           id="filtro_reparto"
+                           class="form-control codigoreparto"
+                           value="{{ $f['filtro_reparto'] ?? '' }}"
+                           placeholder="Ej: 1,3,5 &oacute; 10/20"
+                           autocomplete="off"
+                           title="Coma = lista; barra / = rango. Vac&iacute;o = todos. F1 o lupa consulta.">
+                    <div class="input-group-append">
+                        <button type="button"
+                                class="btn btn-outline-secondary consultareparto tooltipsC"
+                                title="Consulta {{ $etiqTransporteLc }} (F1)">
+                            <i class="fa fa-search"></i>
+                        </button>
+                    </div>
+                </div>
+                <input type="text"
+                       id="filtro_reparto_nombre"
+                       class="form-control form-control-sm nombrereparto mt-1"
+                       readonly
+                       tabindex="-1"
+                       placeholder="Nombre {{ $etiqTransporteLc }}"
+                       value="">
+            </div>
+        </div>
+        <div class="form-group col-md-2 col-sm-6 mb-2 mb-md-0">
             <label class="small mb-1" for="fecha_desde">Fecha desde</label>
             <input type="date" name="fecha_desde" id="fecha_desde" class="form-control form-control-sm"
                    value="{{ $f['fecha_desde'] ?? date('Y-m-d') }}">
         </div>
-        <div class="form-group col-auto mb-0 mr-2">
+        <div class="form-group col-md-2 col-sm-6 mb-2 mb-md-0">
             <label class="small mb-1" for="fecha_hasta">Fecha hasta</label>
             <input type="date" name="fecha_hasta" id="fecha_hasta" class="form-control form-control-sm"
                    value="{{ $f['fecha_hasta'] ?? date('Y-m-d') }}">
         </div>
-        <div class="form-group col-auto mb-0">
-            <button type="submit" class="btn btn-primary btn-sm" data-aplicar-filtros-panel="1" title="Aplicar el rango de fechas">
-                <i class="fa fa-calendar-check"></i> Aplicar fechas
+        <div class="form-group col-md-auto mb-2 mb-md-0">
+            <label class="small mb-1 d-block listado-filtros-label-spacer" aria-hidden="true">&nbsp;</label>
+            <button type="submit" class="btn btn-outline-primary btn-sm" data-aplicar-filtros-panel="1"
+                    title="Aplicar {{ $etiqTransporteLc }} y fechas">
+                <i class="fa fa-filter"></i> Aplicar
             </button>
         </div>
+        <div class="form-group col-md-auto mb-2 mb-md-0 ml-md-2">
+            <label class="small mb-1 d-block listado-filtros-label-spacer" aria-hidden="true">&nbsp;</label>
+            <div class="custom-control custom-checkbox">
+                <input type="checkbox"
+                       class="custom-control-input"
+                       name="solo_sin_remito"
+                       id="solo_sin_remito"
+                       value="1"
+                       {{ !empty($f['solo_sin_remito']) ? 'checked' : '' }}>
+                <label class="custom-control-label" for="solo_sin_remito">
+                    Sin remito
+                </label>
+            </div>
+        </div>
     </div>
+    <small class="form-text text-muted mb-0 mt-1">
+        {{ $etiqTransporte }}: lista con coma (1,3,5); rango con barra (10/20). Vac&iacute;o = todos.
+        F1 o lupa abre la consulta; al elegir se agrega a la lista.
+    </small>
 </div>
 <div class="collapse border-bottom" id="panel-filtros-factura" data-listado-filtros-panel>
     <div class="card-body bg-light py-2 text-body">
-        <div class="form-row align-items-end">
-            <div class="form-group col-md-2 col-sm-6 mb-2">
-                <label class="small mb-1" for="filtro_reparto">N&ordm; {{ $etiqTransporteLc }}</label>
-                <input type="text"
-                       name="filtro_reparto"
-                       id="filtro_reparto"
-                       class="form-control form-control-sm"
-                       value="{{ $f['filtro_reparto'] ?? '' }}"
-                       placeholder="Ej: 101 &oacute; 10/20"
-                       autocomplete="off"
-                       title="N&uacute;mero de {{ $etiqTransporteLc }}. Coma = lista (1,3,5); barra / = rango (10/20). Vac&iacute;o = todos.">
-            </div>
-            <div class="form-group col-md-auto mb-2">
-                <div class="custom-control custom-checkbox mt-4">
-                    <input type="checkbox"
-                           class="custom-control-input"
-                           name="solo_sin_remito"
-                           id="solo_sin_remito"
-                           value="1"
-                           {{ !empty($f['solo_sin_remito']) ? 'checked' : '' }}>
-                    <label class="custom-control-label" for="solo_sin_remito">
-                        Sin remito
-                    </label>
-                </div>
-            </div>
-        </div>
         <div class="form-row align-items-end">
             <div class="form-group col-md-2 col-sm-6 mb-2">
                 <label class="small mb-1" for="filtro_modo">Buscar en</label>

@@ -1,6 +1,7 @@
 @php
 	$esElBierzoExport = \App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo();
-	$colspanExport = $esElBierzoExport ? 10 : 9;
+	$tieneOrigenAplicable = \Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable');
+	$colspanExport = ($esElBierzoExport ? 10 : 9) + ($tieneOrigenAplicable ? 1 : 0);
 @endphp
 <table>
 	@if (!empty($reservarFilaLogoExcel))
@@ -29,6 +30,9 @@
 			@if ($esElBierzoExport)
 			<th>Pedido c/coef.</th>
 			@endif
+			@if ($tieneOrigenAplicable)
+			<th>Solo remito</th>
+			@endif
 		</tr>
 	</thead>
 	<tbody>
@@ -45,6 +49,9 @@
 				<td>{{ ($data->plan_con_envios ?? false) ? 'Sí' : 'No' }}</td>
 				@if ($esElBierzoExport)
 				<td>{{ ($data->pedido_solo_si_cliente_divide ?? true) ? 'Sí' : 'No' }}</td>
+				@endif
+				@if ($tieneOrigenAplicable)
+				<td>{{ ($data->origen_aplicable ?? '') === \App\Support\Ventas\ComprobanteImpresionFormulario::REMITO ? 'Sí' : 'No' }}</td>
 				@endif
 			</tr>
 		@endforeach

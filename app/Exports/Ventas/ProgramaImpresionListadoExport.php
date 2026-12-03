@@ -6,6 +6,7 @@ use App\Repositories\Ventas\ComprobanteImpresionProgramaRepositoryInterface;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -48,7 +49,10 @@ class ProgramaImpresionListadoExport implements FromView, ShouldAutoSize, WithCo
 
     public function view(): View
     {
-        $this->colUltima = EntornoEmpresaSupport::esElBierzo() ? 'J' : 'I';
+        $columnas = 9
+            + (EntornoEmpresaSupport::esElBierzo() ? 1 : 0)
+            + (Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable') ? 1 : 0);
+        $this->colUltima = chr(ord('A') + $columnas - 1);
 
         if ($this->flDesdeIndex) {
             $datas = $this->repository->leeProgramas($this->filtros, false);
@@ -131,8 +135,11 @@ class ProgramaImpresionListadoExport implements FromView, ShouldAutoSize, WithCo
             'H' => 24,
             'I' => 16,
         ];
-        if ($this->colUltima === 'J') {
-            $anchos['J'] = 16;
+        foreach (range('J', $this->colUltima) as $col) {
+            if ($col === 'A') {
+                break;
+            }
+            $anchos[$col] = 16;
         }
 
         return $anchos;

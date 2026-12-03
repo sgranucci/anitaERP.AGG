@@ -3,6 +3,7 @@
 namespace App\Support\Ventas;
 
 use App\ApiAnita;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -13,9 +14,6 @@ use Illuminate\Support\Facades\Log;
  */
 final class RemitoKilosVillafrancaSupport
 {
-    /** SKU de texto / no mercadería (mismo criterio que COT). */
-    private const SKU_EXCLUIDOS = ['0000000000903'];
-
     /**
      * Signo de kilos según tipo Anita Villafranca (t_comp).
      * NC → -1, FAC/ND → +1, resto (REM, cobranzas, etc.) → 0.
@@ -52,16 +50,7 @@ final class RemitoKilosVillafrancaSupport
 
     public static function esLineaExcluida(string $sku): bool
     {
-        $sku = trim($sku);
-        if ($sku === '') {
-            return true;
-        }
-        $skuNorm = strtolower($sku);
-        if (str_starts_with($skuNorm, 'texto')) {
-            return true;
-        }
-
-        return in_array($sku, self::SKU_EXCLUIDOS, true);
+        return ArticuloSumaKilosSupport::excluyeSkuDeKilos($sku);
     }
 
     public static function normalizarSku(string $sku): string

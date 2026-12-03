@@ -41,6 +41,7 @@ class Articulo extends Model implements Auditable
 
     protected $casts = [
         'maneja_stock_color_talle' => 'boolean',
+        'suma_kilos' => 'boolean',
     ];
 
     protected $tableAnita = 'stkmae';
@@ -61,7 +62,7 @@ class Articulo extends Model implements Auditable
             $this->fillable = ['sku', 'descripcion',
                 'detalle', 'descripcion_exportacion', 'empresa_id', 'unidadesxenvase', 'skualternativo', 'categoria_id', 'subcategoria_id', 'linea_id', 'mventa_id', 'peso',
                 'nofactura', 'impuesto_id', 'formula', 'nomenclador', 'foto', 'unidadmedida_id', 'unidadmedidaalternativa_id', 'cuentacontableventa_id',
-                'cuentacontablecompra_id', 'cuentacontableimpinterno_id', 'ppp', 'fl_precio_promedio_transferencia', 'sin_percepcion_sircip', 'usoarticulo_id', 'material_id', 'tipocorte_id', 'puntera_id',
+                'cuentacontablecompra_id', 'cuentacontableimpinterno_id', 'ppp', 'fl_precio_promedio_transferencia', 'sin_percepcion_sircip', 'suma_kilos', 'usoarticulo_id', 'material_id', 'tipocorte_id', 'puntera_id',
                 'contrafuerte_id', 'tipocorteforro_id', 'forro_id', 'compfondo_id', 'fondo_id', 'leyenda',
                 'horma_id', 'serigrafia_id', 'claveorden', 'usuario_id', 'fechaultimacompra',
                 'unidadmedidanomenclador', 'codigobarra', 'unidadreferenciacodigobarra', 'enviaalarma', 'grupocarne',
@@ -79,7 +80,7 @@ class Articulo extends Model implements Auditable
             $this->fillable = ['sku', 'descripcion',
                 'detalle', 'descripcion_exportacion', 'empresa_id', 'unidadesxenvase', 'skualternativo', 'categoria_id', 'subcategoria_id', 'linea_id', 'mventa_id', 'peso',
                 'nofactura', 'impuesto_id', 'formula', 'nomenclador', 'foto', 'unidadmedida_id', 'unidadmedidaalternativa_id', 'cuentacontableventa_id',
-                'cuentacontablecompra_id', 'cuentacontableimpinterno_id', 'ppp', 'fl_precio_promedio_transferencia', 'sin_percepcion_sircip', 'usoarticulo_id', 'material_id', 'tipocorte_id', 'puntera_id',
+                'cuentacontablecompra_id', 'cuentacontableimpinterno_id', 'ppp', 'fl_precio_promedio_transferencia', 'sin_percepcion_sircip', 'suma_kilos', 'usoarticulo_id', 'material_id', 'tipocorte_id', 'puntera_id',
                 'contrafuerte_id', 'tipocorteforro_id', 'forro_id', 'compfondo_id', 'fondo_id', 'leyenda',
                 'horma_id', 'serigrafia_id', 'claveorden', 'usuario_id', 'fechaultimacompra',
                 'unidadmedidanomenclador', 'codigobarra', 'unidadreferenciacodigobarra', 'enviaalarma', 'grupocarne',
