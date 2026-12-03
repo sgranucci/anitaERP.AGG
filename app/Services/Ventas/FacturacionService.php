@@ -71,6 +71,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Support\Ventas\Ferli\FacturaDespachoFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
+use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use App\Support\Ventas\Ferli\NotaCreditoSinFacturaStockFerliSupport;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
 use App\Support\Configuracion\RegimenPercepcionSupport;
@@ -4464,6 +4465,15 @@ class FacturacionService
 						$opcionesEmision['deposito_id'] = $depositoLocal;
 					}
 				}
+				$motivoFabrica = NotaCreditoMotivoFabricaSupport::aplicarAOpciones(
+					$data,
+					$opcionesEmision,
+					$tipotransaccion->esNotaCredito()
+				);
+				if (! empty($motivoFabrica['error'])) {
+					return ['error' => $motivoFabrica['error']];
+				}
+				$opcionesEmision = $motivoFabrica['opciones'];
 				$graba = Self::grabaFacturaERP($empresa, $codigoTipoTransaccion, $tipotransaccion, $fechaFactura,  
 									$clienteGraba, $totalComprobante, $moneda_id, $cotizacion, $leyenda,  
 									$letra, $puntoventa, $numero, $ordenventa_id, $conceptosTotales, $cuentacorriente,
@@ -5645,7 +5655,14 @@ class FacturacionService
 					$tipotransaccion,
 					is_array($opcionesEmision) ? $opcionesEmision : null,
 				),
-			];	
+			];
+			if (\Illuminate\Support\Facades\Schema::hasColumn('venta', 'motivo_devolucion_id')) {
+				$motivoVentaId = (is_array($opcionesEmision)
+					&& (int) ($opcionesEmision['motivo_devolucion_id'] ?? 0) > 0)
+					? (int) $opcionesEmision['motivo_devolucion_id']
+					: null;
+				$venta['motivo_devolucion_id'] = $motivoVentaId;
+			}
 
 			$this->cederNumeroArcaSiLoOcupaEspejoAnita(
 				$puntoventa,

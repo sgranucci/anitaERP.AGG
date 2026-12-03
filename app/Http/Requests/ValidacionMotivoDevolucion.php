@@ -37,6 +37,8 @@ class ValidacionMotivoDevolucion extends FormRequest
             'nombre' => 'required|string|max:120',
             'vuelve_stock' => 'nullable|boolean',
             'activo' => 'nullable|boolean',
+            'aplica_fabrica' => 'nullable|boolean',
+            'deposito_id' => 'nullable|integer|exists:depmae,id',
             'orden' => 'nullable|integer|min:0|max:9999',
         ];
     }
@@ -47,12 +49,15 @@ class ValidacionMotivoDevolucion extends FormRequest
     public function datos(): array
     {
         $data = $this->validated();
+        $depositoId = (int) ($data['deposito_id'] ?? 0);
 
         return [
             'codigo' => trim((string) $data['codigo']),
             'nombre' => trim((string) $data['nombre']),
             'vuelve_stock' => $this->boolean('vuelve_stock'),
             'activo' => $this->boolean('activo'),
+            'aplica_fabrica' => $this->boolean('aplica_fabrica'),
+            'deposito_id' => $depositoId > 0 ? $depositoId : null,
             'orden' => (int) ($data['orden'] ?? 0),
         ];
     }

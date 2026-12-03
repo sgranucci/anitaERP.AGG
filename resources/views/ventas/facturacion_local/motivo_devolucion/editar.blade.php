@@ -4,6 +4,14 @@
 @endsection
 @section('scripts')
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}"></script>
+<script>
+$(function () {
+    if (typeof window.activa_eventos_consultadeposito === 'function') {
+        window.activa_eventos_consultadeposito();
+    }
+});
+</script>
 @endsection
 @section('contenido')
 <div class="row">
@@ -19,9 +27,10 @@
                     </a>
                 </div>
             </div>
-            <form action="{{ route('actualizar_motivo_devolucion', $data->id) }}" method="POST" id="form-general" class="form-horizontal" autocomplete="off">
+            <form action="{{ route('actualizar_motivo_devolucion', $data->id) }}" method="POST" id="form-general" class="form-horizontal" autocomplete="off" data-enter-campos="1">
                 @csrf
                 @method('PUT')
+                <input type="hidden" id="empresa_id" value="{{ (int) ($data->deposito->empresa_id ?? \App\Models\Configuracion\Empresa::query()->orderBy('id')->value('id') ?? 0) }}">
                 <div class="card-body">
                     @include('ventas.facturacion_local.motivo_devolucion.partials.form')
                 </div>
@@ -32,4 +41,5 @@
         </div>
     </div>
 </div>
+@include('includes.stock.modalconsultadeposito')
 @endsection

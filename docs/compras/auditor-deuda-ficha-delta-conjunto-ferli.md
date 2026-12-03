@@ -13,6 +13,38 @@ Si imputan una cuenta controlada (p. ej. `211100002 PROVEEDORES DEL EXTERIOR`) s
 
 ---
 
+## Alerta 03/12/2026 — I/E Adriana cierre de cambio (PALMIARTE / MOULD); se acepta nuevo delta
+
+Mail: **ALERTA (I/E 2)**. Ficha deuda vs ficha: **cuadrada** (0).
+
+| | 02/12/2026 | 03/12/2026 | Variación |
+|---|---:|---:|---:|
+| Delta proveedores | 301.616.983,41 | 301.346.983,41 | **−270.000,00** |
+| Delta anticipos | 1.941.669,28 | 1.941.669,28 | 0,00 |
+| **Delta conjunto** | **303.558.652,69** | **303.288.652,69** | **−270.000,00** |
+
+La variación del conjunto está toda en **211100001 PROVEEDORES** (delta −52.697.171,29 → −52.967.171,29). Exterior y anticipos sin cambio de delta. Los I/E de abajo no entran al mayor del delta.
+
+### I/E sobre cuentas controladas
+
+Usuario **adriana**, fecha contable **02/12**, alta **02/12** (~10:22 y 10:33). Tipo **EGR** · **sin** `pagoproveedor_id` ni proveedor en cabecera · cuenta **211100002 PROVEEDORES DEL EXTERIOR**.
+
+| I/E | cm | Asiento | Detalle | Efecto mayor |
+|---|---|---|---|---:|
+| EGR 78088 | 112622 | 188068 / 432221 | PALMIARTE - CIERRE DE CAMBIO | −14.752.564,10 |
+| EGR 78089 | 112626 | 188072 / 432225 | MOULD CIERRE DE CAMBIO | −71.615.858,40 |
+| **Total** | | | | **−86.368.422,50** |
+
+Asientos: Haber exterior + Debe `111200014 BANCO PROVINCIA BUENOS AIRES` + gastos bancarios ext. + diferencia de cambio (cotiz. 1560). Mismo patrón I/E puro que 02/12 y 21/11.
+
+### Lectura
+
+- **No era descuadre de ficha.**
+- Los I/E quedan fuera del mayor del delta; solo avisan a administración.
+- Se **acepta** el delta conjunto **303.288.652,69** como base vigente al **03/12/2026**.
+
+---
+
 ## Alerta 02/12/2026 — I/E Adriana contra exterior (MOULD); delta estable
 
 Mail: **ALERTA (I/E 2)**. Ficha deuda vs ficha: **cuadrada** (0). Delta conjunto: **estable** vs 01/12 (variación 0,00).
@@ -110,19 +142,19 @@ Con el filtro de I/E: esos movimientos **salen del delta** y figuran en la secci
 
 | Corte | Delta proveedores | Delta anticipos | **Delta conjunto** |
 |---|---:|---:|---:|
-| **02/12/2026** | 301.616.983,41 | 1.941.669,28 | **303.558.652,69** |
+| **03/12/2026** | 301.346.983,41 | 1.941.669,28 | **303.288.652,69** |
 
-Detalle por cuenta al 02/12/2026 (mismo número que post-corrección OPA→FAS del 25/11):
+Detalle por cuenta al 03/12/2026:
 
 | Cuenta | Deuda | Mayor | Delta |
 |---|---:|---:|---:|
-| 211100001 PROVEEDORES | 85.427.252,08 | 32.730.080,79 | −52.697.171,29 |
+| 211100001 PROVEEDORES | 91.489.368,12 | 38.522.196,83 | −52.967.171,29 |
 | 211100002 PROVEEDORES DEL EXTERIOR | 0,00 | 354.314.154,70 | 354.314.154,70 |
-| 114110001 ANTICIPO PROVEEDORES | −7.655.223,83 | −5.713.554,55 | 1.941.669,28 |
+| 114110001 ANTICIPO PROVEEDORES | −7.807.028,45 | −5.865.359,17 | 1.941.669,28 |
 
 Si el conjunto no se mueve más de ±1,00, el mail queda en verde (ficha OK). Un I/E puro sobre cuenta controlada sigue pintando ALERTA aunque el delta esté estable.
 
-Base anterior documentada: **15/11/2026** = 314.662.284,00 (post-ANDINA). Entre el 15/11 y el 25/11 el conjunto bajó por operaciones normales + corrección de aplicaciones OPA a FAS; el número estable desde el 25/11 es el que se reafirma acá.
+Base anterior aceptada: **02/12/2026** = 303.558.652,69 (igual al post-corrección OPA→FAS del 25/11). El 03/12 baja **270.000** en `211100001` y se acepta el nuevo número.
 
 ---
 

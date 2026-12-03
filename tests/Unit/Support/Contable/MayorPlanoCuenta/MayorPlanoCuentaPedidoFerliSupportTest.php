@@ -43,6 +43,53 @@ class MayorPlanoCuentaPedidoFerliSupportTest extends TestCase
         $this->assertSame('Romina Mir', $resuelto['nombre']);
     }
 
+    public function test_leyenda_de_mercadolibre_toma_order_id(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'CONSUMIDOR FINAL',
+            'MeLi pack 2000016428013365 ord 2000019964786924 MP 191984103973',
+            '',
+        );
+
+        $this->assertSame('2000019964786924', $resuelto['pedido']);
+        $this->assertSame('', $resuelto['nombre']);
+    }
+
+    public function test_leyenda_meli_con_varias_ordenes_del_pack(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'Juan Perez',
+            'MeLi pack 99 ord 111, 222 MP 333',
+            '',
+        );
+
+        $this->assertSame('111,222', $resuelto['pedido']);
+        $this->assertSame('Juan Perez', $resuelto['nombre']);
+    }
+
+    public function test_nc_meli_toma_ord_de_la_leyenda(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'Ana',
+            'NC MeLi cancelación/reclamo — MeLi ord 2000019964786924 MP 191984103973',
+            '',
+        );
+
+        $this->assertSame('2000019964786924', $resuelto['pedido']);
+        $this->assertSame('Ana', $resuelto['nombre']);
+    }
+
+    public function test_order_id_de_tabla_manda_sobre_leyenda_meli(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'Ana',
+            'MeLi ord 111 MP 222',
+            '999888777',
+        );
+
+        $this->assertSame('999888777', $resuelto['pedido']);
+    }
+
     public function test_consumidor_final_no_pisa_el_nombre_del_emisor(): void
     {
         $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(

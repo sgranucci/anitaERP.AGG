@@ -58,14 +58,17 @@ final class NotaCreditoReabrePedidoOtFerliSupport
 
         $tareaFacturadaId = (int) config('consprod.TAREA_FACTURADA');
 
+        $depositoFijo = (int) ($opcionesEmision['deposito_reingreso_fijo'] ?? 0);
         $movimientosRevertidos = PedidoPickingFerliSupport::revertirConsumoStockPorVenta(
             $ventaOrigenId,
             $ventaNcId,
-            $fechaNc
+            $fechaNc,
+            $depositoFijo
         );
         $movimientosRevertidos += PedidoPickingFerliSupport::ingresarMercaderiaDevuelta(
             $ventaNcId,
-            $fechaNc
+            $fechaNc,
+            $depositoFijo
         );
 
         $tareasBorradas = EloquentAuditDeleteSupport::each(
@@ -161,8 +164,18 @@ final class NotaCreditoReabrePedidoOtFerliSupport
             ? Venta::query()->whereKey($ventaNcId)->value('fecha')
             : null;
         $fecha = $fechaNc !== null ? (string) $fechaNc : null;
-        $revertidos = PedidoPickingFerliSupport::devolverParesAcreditados($ventaNcId, $fecha);
-        $revertidos += PedidoPickingFerliSupport::ingresarMercaderiaDevuelta($ventaNcId, $fecha);
+        $depositoFijo = 0;
+        if ($ventaNcId > 0 && \Illuminate\Support\Facades\Schema::hasColumn('venta', 'motivo_devolucion_id')) {
+            $motivoId = (int) (Venta::query()->whereKey($ventaNcId)->value('motivo_devolucion_id') ?? 0);
+            if ($motivoId > 0) {
+                $depMotivo = (int) (\App\Models\Ventas\MotivoDevolucion::query()->whereKey($motivoId)->value('deposito_id') ?? 0);
+                if ($depMotivo > 0) {
+                    $depositoFijo = $depMotivo;
+                }
+            }
+        }
+        $revertidos = PedidoPickingFerliSupport::devolverParesAcreditados($ventaNcId, $fecha, $depositoFijo);
+        $revertidos += PedidoPickingFerliSupport::ingresarMercaderiaDevuelta($ventaNcId, $fecha, $depositoFijo);
         $reabiertos = PedidoPickingFerliSupport::reabrirFacturadoDeLineas($ids);
         $aplicado = $reabiertos > 0 || $revertidos > 0;
 

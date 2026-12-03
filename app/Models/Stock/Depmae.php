@@ -19,9 +19,13 @@ class Depmae extends Model implements Auditable
     use DepmaeTrait;
 
     use \OwenIt\Auditing\Auditable;
-    protected $fillable = ['nombre', 'tipodeposito', 'codigo', 'empresa_id', 'sala_id', 'canal'];
+    protected $fillable = ['nombre', 'tipodeposito', 'codigo', 'empresa_id', 'sala_id', 'canal', 'disponible_venta'];
     protected $table = 'depmae';
     protected $keyField = 'depm_deposito';
+
+    protected $casts = [
+        'disponible_venta' => 'boolean',
+    ];
 
     public function empresas()
     {

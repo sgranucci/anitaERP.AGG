@@ -51,6 +51,9 @@ final class ParametroSistemaSupport
 
     /** Pedido de ventas: imprimir IVA y percepciones de IIBB además de exento y descuentos. */
     public const CLAVE_PEDIDO_IMPRIME_IVA_IIBB = 'pedido_imprime_iva_iibb';
+
+    /** Ferli: exigir motivo de devolución en NC de mostrador fábrica y dirigir depósitos. */
+    public const CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA = 'nc_motivo_devolucion_fabrica';
     public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
     public const CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA = 'sircip_sobretasa_falta_alta';
     public const CLAVE_SIRCIP_LEYENDA_PERCEPCION = 'sircip_leyenda_percepcion';
@@ -329,6 +332,16 @@ final class ParametroSistemaSupport
                 'ayuda' => 'Apagado: el pedido imprime el total sin descuento, el descuento y el total sin IVA. Encendido: suma el IVA y las percepciones de ingresos brutos, como la opción -t de Anita.',
                 'tipo' => 'boolean',
                 'orden' => 45,
+            ];
+        }
+
+        if (EntornoEmpresaSupport::esFerli()) {
+            $defs[self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA] = [
+                'grupo' => 'Ventas',
+                'etiqueta' => 'NC fábrica: motivo de devolución y depósitos',
+                'ayuda' => 'Si está activo, en la nota de crédito de mostrador fábrica se exige un motivo de devolución y el reingreso puede ir a STOCK, pares discontinuos o donación según la tabla de motivos. Apagado: comportamiento anterior sin motivo.',
+                'tipo' => 'boolean',
+                'orden' => 50,
             ];
         }
 
@@ -667,6 +680,18 @@ final class ParametroSistemaSupport
     }
 
     /**
+     * Ferli: NC mostrador fábrica con motivo → depósito (STOCK / discontinuos / donación).
+     */
+    public static function ncMotivoDevolucionFabricaHabilitado(): bool
+    {
+        if (! EntornoEmpresaSupport::esFerli()) {
+            return false;
+        }
+
+        return self::boolean(self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA, false);
+    }
+
+    /**
      * Días de adelanto admitidos entre la fecha impresa y la de contabilización.
      * Prioridad: Configuración general → config/.env.
      */
@@ -887,6 +912,7 @@ final class ParametroSistemaSupport
             self::CLAVE_NCP_PRONTO_PAGO_CUENTACONTABLE_ID => '',
             self::CLAVE_PROVEEDOR_ALTA_CUENTACONTABLE_ID => '',
             self::CLAVE_PEDIDO_IMPRIME_IVA_IIBB => '0',
+            self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA => '0',
             self::CLAVE_MAIL_CONSULTA_PROVEEDOR => '',
             self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => '2',
             self::CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA => '1',

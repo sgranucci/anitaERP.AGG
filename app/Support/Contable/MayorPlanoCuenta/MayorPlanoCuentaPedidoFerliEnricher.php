@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Completa Pedido y el nombre del cliente de la factura en el mayor de Ferli.
+ * Completa Pedido y el nombre del cliente de la factura en el mayor de Ferli
+ * (Tiendanube + Mercado Libre; O.Compra sigue siendo OC de proveedor).
  */
 class MayorPlanoCuentaPedidoFerliEnricher
 {
@@ -36,9 +37,11 @@ class MayorPlanoCuentaPedidoFerliEnricher
             return $filas;
         }
 
-        $ventas = $this->leerVentas(array_values($ventaIds));
-        $pedidosTn = $this->leerPedidosTiendanube(array_values($ventaIds));
-        $pedidosTn += $this->leerPedidosCambioMarketplace(array_values($ventaIds), $pedidosTn);
+        $ids = array_values($ventaIds);
+        $ventas = $this->leerVentas($ids);
+        $pedidosMarketplace = $this->leerPedidosTiendanube($ids);
+        $pedidosMarketplace += $this->leerPedidosCambioMarketplace($ids, $pedidosMarketplace);
+        $pedidosMarketplace += $this->leerPedidosMercadolibre($ids, $pedidosMarketplace);
 
         foreach ($filas as $idx => $fila) {
             if (($fila['tipo_fila'] ?? 'detalle') !== 'detalle') {
@@ -55,7 +58,7 @@ class MayorPlanoCuentaPedidoFerliEnricher
             $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
                 (string) ($venta->nombre ?? ''),
                 (string) ($venta->leyenda ?? ''),
-                (string) ($pedidosTn[$ventaId] ?? ''),
+                (string) ($pedidosMarketplace[$ventaId] ?? ''),
             );
             $filas[$idx]['pedido_nro'] = $resuelto['pedido'];
 
@@ -132,6 +135,78 @@ class MayorPlanoCuentaPedidoFerliEnricher
                 if (! isset($out[$ventaId])) {
                     $out[$ventaId] = trim((string) $row->order_number);
                 }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Pedidos Mercado Libre vinculados a la FAC (venta_id o pivot).
+     * Un pack puede facturar varias órdenes en la misma venta → ids unidos por coma.
+     *
+     * @param  list<int>  $ventaIds
+     * @param  array<int, string>  $yaResueltos
+     * @return array<int, string>
+     */
+    private function leerPedidosMercadolibre(array $ventaIds, array $yaResueltos): array
+    {
+        $faltantes = array_values(array_filter(
+            $ventaIds,
+            static fn (int $id): bool => ! isset($yaResueltos[$id]) || $yaResueltos[$id] === ''
+        ));
+        if ($faltantes === [] || ! Schema::hasTable('mercadolibre_pedido')) {
+            return [];
+        }
+
+        /** @var array<int, list<string>> $porVenta */
+        $porVenta = [];
+
+        if (Schema::hasColumn('mercadolibre_pedido', 'venta_id')) {
+            foreach (array_chunk($faltantes, 500) as $lote) {
+                $rows = DB::table('mercadolibre_pedido')
+                    ->whereIn('venta_id', $lote)
+                    ->whereNotNull('order_id')
+                    ->get(['venta_id', 'order_id']);
+                foreach ($rows as $row) {
+                    $ventaId = (int) $row->venta_id;
+                    $orderId = trim((string) $row->order_id);
+                    if ($ventaId > 0 && $orderId !== '') {
+                        $porVenta[$ventaId][] = $orderId;
+                    }
+                }
+            }
+        }
+
+        if (Schema::hasTable('mercadolibre_pedido_venta')) {
+            $aunFaltan = array_values(array_filter(
+                $faltantes,
+                static fn (int $id): bool => ! isset($porVenta[$id])
+            ));
+            foreach (array_chunk($aunFaltan, 500) as $lote) {
+                if ($lote === []) {
+                    continue;
+                }
+                $rows = DB::table('mercadolibre_pedido_venta as mv')
+                    ->join('mercadolibre_pedido as ml', 'ml.id', '=', 'mv.mercadolibre_pedido_id')
+                    ->whereIn('mv.venta_id', $lote)
+                    ->whereNotNull('ml.order_id')
+                    ->get(['mv.venta_id', 'ml.order_id']);
+                foreach ($rows as $row) {
+                    $ventaId = (int) $row->venta_id;
+                    $orderId = trim((string) $row->order_id);
+                    if ($ventaId > 0 && $orderId !== '') {
+                        $porVenta[$ventaId][] = $orderId;
+                    }
+                }
+            }
+        }
+
+        $out = [];
+        foreach ($porVenta as $ventaId => $ids) {
+            $unicos = array_values(array_unique($ids));
+            if ($unicos !== []) {
+                $out[$ventaId] = implode(',', $unicos);
             }
         }
 

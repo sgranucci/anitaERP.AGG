@@ -67,4 +67,18 @@
         <small class="form-text text-muted">Mismo corte que los artículos. El stock por OT separa Locales y Fábrica con este dato.</small>
     </div>
 </div>
+@php
+    $disponibleVenta = (bool) old('disponible_venta', $data->disponible_venta ?? true);
+@endphp
+<div class="form-group row">
+    <label class="col-lg-3 col-form-label text-right pr-2" for="disponible_venta">Disponible para venta</label>
+    <div class="col-lg-8">
+        <input type="hidden" name="disponible_venta" value="0">
+        <div class="form-check">
+            <input type="checkbox" name="disponible_venta" id="disponible_venta" class="form-check-input" value="1" {{ $disponibleVenta ? 'checked' : '' }}>
+            <label class="form-check-label" for="disponible_venta">El saldo de este depósito cuenta para picking y venta de fábrica</label>
+        </div>
+        <small class="form-text text-muted">Destildar en depósitos de donación u otros no vendibles (siguen en kardex / tracking).</small>
+    </div>
+</div>
 @endif

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Stock por OT: todos los depósitos, los de canal Local, o el resto (canal Fábrica).
  * Un depósito puntual del formulario reemplaza el grupo.
+ * Sin depósito puntual, Fábrica/Todos excluyen depósitos no vendibles (disponible_venta=0, ej. PDONA).
  */
 final class ReporteStockOtDepositoAmbitoSupport
 {
@@ -86,7 +87,8 @@ final class ReporteStockOtDepositoAmbitoSupport
 
         $ambito = self::normalizar($ambito);
         if ($ambito === self::TODOS) {
-            return $query;
+            // Sin depósito puntual: no mezclar donación / no vendibles con el stock operativo.
+            return self::excluirNoVendibles($query, $columnaDeposito);
         }
 
         $idsLocales = MovimientoStockFerliSupport::idsDepositosDeLocalVenta();
@@ -103,7 +105,30 @@ final class ReporteStockOtDepositoAmbitoSupport
             });
         }
 
-        return self::excluirCopiasAnitaLocal($query, $columnaDeposito);
+        self::excluirCopiasAnitaLocal($query, $columnaDeposito);
+
+        // Fábrica (CAMI, etc.): PDONA y similares no cuentan como stock vendible.
+        return self::excluirNoVendibles($query, $columnaDeposito);
+    }
+
+    /**
+     * Depósitos con disponible_venta=0 (ej. PDONA) quedan fuera del agregado.
+     * Para verlos hay que filtrar ese depósito en el formulario.
+     *
+     * @param  EloquentBuilder|QueryBuilder  $query
+     * @return EloquentBuilder|QueryBuilder
+     */
+    private static function excluirNoVendibles($query, string $columnaDeposito)
+    {
+        $ids = DepmaeDisponibleVentaSupport::idsNoVendibles();
+        if ($ids === []) {
+            return $query;
+        }
+
+        return $query->where(function ($q) use ($columnaDeposito, $ids) {
+            $q->whereNotIn($columnaDeposito, $ids)
+                ->orWhereNull($columnaDeposito);
+        });
     }
 
     /**

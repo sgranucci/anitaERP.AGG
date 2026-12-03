@@ -36,6 +36,7 @@ class Venta extends Model implements Auditable
             'puntoventaremito_id',
             'numeroremito', 'cantidadbulto', 'ordenventa_id', 'pedido_id', 'remito_id',
             'venta_origen_id',
+            'motivo_devolucion_id',
     ];
 
     protected $table = 'venta';
@@ -126,6 +127,11 @@ class Venta extends Model implements Auditable
     public function usuario()
     {
         return $this->belongsTo(Usuario::class, 'usuario_id');
+    }
+
+    public function motivoDevolucion()
+    {
+        return $this->belongsTo(MotivoDevolucion::class, 'motivo_devolucion_id');
     }
 
     public function actividad_arca()

@@ -23,7 +23,7 @@ class MotivoDevolucionController extends Controller
         can('listar-motivo-devolucion-facturacion-local');
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
-        $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        $query = MotivoDevolucion::query()->with('deposito:id,codigo,nombre')->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
         $datas = $query->paginate(15);
         $filtrosQuery = MotivoDevolucionListadoFiltros::paraQueryString($filtros);
@@ -44,7 +44,7 @@ class MotivoDevolucionController extends Controller
         ini_set('max_execution_time', '0');
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
-        $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        $query = MotivoDevolucion::query()->with('deposito:id,codigo,nombre')->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
         $datas = $query->get();
         $formato = strtoupper((string) $formato);
@@ -83,7 +83,12 @@ class MotivoDevolucionController extends Controller
         can('crear-motivo-devolucion-facturacion-local');
 
         return view('ventas.facturacion_local.motivo_devolucion.crear', [
-            'data' => new MotivoDevolucion(['vuelve_stock' => true, 'activo' => true, 'orden' => 0]),
+            'data' => new MotivoDevolucion([
+                'vuelve_stock' => true,
+                'activo' => true,
+                'aplica_fabrica' => false,
+                'orden' => 0,
+            ]),
         ]);
     }
 
@@ -102,7 +107,7 @@ class MotivoDevolucionController extends Controller
     {
         $this->assertFerli();
         can('editar-motivo-devolucion-facturacion-local');
-        $data = MotivoDevolucion::query()->findOrFail($id);
+        $data = MotivoDevolucion::query()->with('deposito:id,codigo,nombre,empresa_id')->findOrFail($id);
 
         return view('ventas.facturacion_local.motivo_devolucion.editar', compact('data'));
     }

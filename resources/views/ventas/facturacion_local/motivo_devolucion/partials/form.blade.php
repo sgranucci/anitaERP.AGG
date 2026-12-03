@@ -1,6 +1,12 @@
 @php
     $vuelve = (bool) old('vuelve_stock', $data->vuelve_stock ?? true);
     $activo = (bool) old('activo', $data->activo ?? true);
+    $aplicaFabrica = (bool) old('aplica_fabrica', $data->aplica_fabrica ?? false);
+    $depositoIdMotivo = old('deposito_id', $data->deposito_id ?? '');
+    $depositoMotivo = null;
+    if ((int) $depositoIdMotivo > 0) {
+        $depositoMotivo = \App\Models\Stock\Depmae::query()->find((int) $depositoIdMotivo);
+    }
 @endphp
 <div class="form-group row">
     <label for="codigo" class="col-lg-3 control-label text-right pr-2 requerido">Código</label>
@@ -27,7 +33,7 @@
 <div class="form-group row">
     <label class="col-lg-3 control-label text-right pr-2" for="vuelve_stock">Stock</label>
     <div class="col-lg-8">
-        <input type="hidden" name="vuelve_stock" value="0">
+    <input type="hidden" name="vuelve_stock" value="0">
         <div class="form-check">
             <input type="checkbox" name="vuelve_stock" id="vuelve_stock" class="form-check-input" value="1" {{ $vuelve ? 'checked' : '' }}>
             <label class="form-check-label" for="vuelve_stock">El par vuelve al stock vendible</label>
@@ -35,6 +41,29 @@
         <small class="form-text text-muted">Como en Oracle: tildado vuelve al stock vendible. Destildado (Fallado, Dañado, Usado) el par no entra al stock.</small>
     </div>
 </div>
+<div class="form-group row">
+    <label class="col-lg-3 control-label text-right pr-2" for="aplica_fabrica">NC fábrica</label>
+    <div class="col-lg-8">
+        <input type="hidden" name="aplica_fabrica" value="0">
+        <div class="form-check">
+            <input type="checkbox" name="aplica_fabrica" id="aplica_fabrica" class="form-check-input" value="1" {{ $aplicaFabrica ? 'checked' : '' }}>
+            <label class="form-check-label" for="aplica_fabrica">Se ofrece en NC de mostrador fábrica</label>
+        </div>
+    </div>
+</div>
+@include('stock.partials.campo_consulta_deposito', [
+    'prefix' => 'motivo_devolucion',
+    'layout' => 'form_row',
+    'inputName' => 'deposito_id',
+    'inputId' => 'deposito_id',
+    'depositoId' => $depositoIdMotivo,
+    'codigo' => old('deposito_codigo', $depositoMotivo->codigo ?? ''),
+    'descripcion' => old('deposito_descripcion', $depositoMotivo->nombre ?? ''),
+    'col_label' => 'col-lg-3 control-label text-right pr-2',
+    'col_input' => 'col-lg-8',
+    'required' => false,
+    'ayuda' => 'Vacío = reingreso a los depósitos de stock actuales (STOCK). Si elige un depósito (discontinuos / donación), la NC fábrica dirige ahí.',
+])
 <div class="form-group row">
     <label class="col-lg-3 control-label text-right pr-2" for="activo">Activo</label>
     <div class="col-lg-8">

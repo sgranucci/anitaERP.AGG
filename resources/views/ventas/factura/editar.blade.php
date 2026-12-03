@@ -46,6 +46,9 @@
 @include('ventas.factura.partials.nc_sin_factura_scripts')
 <script src="{{asset("assets/pages/scripts/ventas/factura/consulta_referencia.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/consulta_referencia.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/factura/nc_devolucion.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/nc_devolucion.js')) ?: time() }}" type="text/javascript"></script>
+@if (\App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport::habilitado())
+<script src="{{asset("assets/pages/scripts/ventas/factura/nc_motivo_fabrica.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/nc_motivo_fabrica.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 @if ($layoutItemsPedido)
 <script src="{{asset("assets/pages/scripts/ventas/factura/crear-bierzo-items.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/crear-bierzo-items.js')) ?: time() }}" type="text/javascript"></script>
 @endif
