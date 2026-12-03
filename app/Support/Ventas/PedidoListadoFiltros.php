@@ -81,6 +81,14 @@ class PedidoListadoFiltros
             return self::filtrosVacios();
         }
 
+        $numeroPedido = trim((string) $request->input('numero_pedido', ''));
+        if ($numeroPedido !== '') {
+            return array_merge(self::filtrosVacios(), [
+                'numero_pedido' => $numeroPedido,
+                'solo_numero' => true,
+            ]);
+        }
+
         $valor = FiltrosListadoRequest::valorBusqueda($request, $busquedaRuta);
         $busquedaRapida = $request->boolean('filtro_busqueda_rapida');
 
@@ -111,11 +119,17 @@ class PedidoListadoFiltros
             'valor_hasta' => trim((string) $request->input('filtro_valor_hasta', '')),
             'busqueda' => $valor,
             'busqueda_rapida' => $busquedaRapida,
+            'numero_pedido' => '',
+            'solo_numero' => false,
         ], ListadoRepartoFechaEntregaSupport::resolverDesdeRequest($request));
     }
 
     public static function tieneCriteriosAplicados(array $filtros): bool
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            return true;
+        }
+
         if (ListadoRepartoFechaEntregaSupport::tieneCriteriosNoDefault($filtros)) {
             return true;
         }
@@ -155,6 +169,8 @@ class PedidoListadoFiltros
             'valor' => '',
             'valor_hasta' => '',
             'busqueda' => '',
+            'numero_pedido' => '',
+            'solo_numero' => false,
         ], ListadoRepartoFechaEntregaSupport::vaciosConHoy());
     }
 
@@ -163,6 +179,10 @@ class PedidoListadoFiltros
      */
     public static function paraQueryString(array $filtros): array
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            return ['numero_pedido' => trim((string) $filtros['numero_pedido'])];
+        }
+
         $params = [];
         if (($filtros['modo'] ?? self::MODO_TODOS) !== self::MODO_TODOS) {
             $params['filtro_modo'] = $filtros['modo'];
@@ -188,6 +208,12 @@ class PedidoListadoFiltros
      */
     public static function aplicar(Builder $query, array $filtros): void
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            self::aplicarSoloNumero($query, trim((string) $filtros['numero_pedido']));
+
+            return;
+        }
+
         ListadoRepartoFechaEntregaSupport::aplicar($query, $filtros, 'pedido.fechaentrega');
 
         if (! self::tieneCriteriosInteligentes($filtros)) {
@@ -642,8 +668,58 @@ class PedidoListadoFiltros
         };
     }
 
+    public static function esBusquedaSoloNumero(array $filtros): bool
+    {
+        return ! empty($filtros['solo_numero']) && trim((string) ($filtros['numero_pedido'] ?? '')) !== '';
+    }
+
+    /**
+     * Busca por número/código de pedido sin fechas, repartos ni otros filtros.
+     * Acepta el código completo (PED-X-00001-00509711) o solo el número (509711).
+     *
+     * @param  Builder<\App\Models\Ventas\Pedido>  $query
+     */
+    public static function aplicarSoloNumero(Builder $query, string $numero): void
+    {
+        $numero = trim($numero);
+        if ($numero === '') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where(function ($q) use ($numero) {
+            $q->where('pedido.codigo', '=', $numero);
+
+            $normalizado = trim(preg_replace('/\s+/', ' ', $numero) ?? $numero);
+            if ($normalizado !== $numero) {
+                $q->orWhere('pedido.codigo', '=', $normalizado);
+            }
+
+            if (preg_match('/(\d+)\s*$/', $numero, $m)) {
+                $conCeros = $m[1];
+                $sinCeros = ltrim($conCeros, '0');
+                $sinCeros = $sinCeros === '' ? '0' : $sinCeros;
+                $sufijos = array_unique([$conCeros, $sinCeros]);
+                foreach ($sufijos as $sufijo) {
+                    $q->orWhere('pedido.codigo', 'like', '%-'.$sufijo)
+                        ->orWhere('pedido.codigo', 'like', '% '.$sufijo);
+                }
+            }
+
+            $id = filter_var($numero, FILTER_VALIDATE_INT);
+            if ($id !== false && (int) $id > 0) {
+                $q->orWhere('pedido.id', (int) $id);
+            }
+        });
+    }
+
     public static function subtituloFiltros(array $filtros): string
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            return 'Número pedido: '.$filtros['numero_pedido'].' (sin fechas ni otros filtros)';
+        }
+
         $partes = [];
         $ext = ListadoRepartoFechaEntregaSupport::subtitulo($filtros);
         if ($ext !== '') {

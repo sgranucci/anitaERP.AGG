@@ -203,8 +203,9 @@ final class CircuitoComprasDocumentosRelacionadosSupport
     public static function bloqueFactura(Comprobante_Proveedor $comp): array
     {
         $id = (int) $comp->id;
-        $puedeVer = can('editar-comprobante-proveedor', false)
-            || can('listar-comprobante-proveedor', false);
+        $puedeVer = (can('editar-comprobante-proveedor', false)
+            || can('listar-comprobante-proveedor', false))
+            && OrdencompraSectorVisibilidadSupport::comprobanteEstaEnAlcance($id);
 
         $bloque = [
             'id' => $id,
@@ -238,7 +239,8 @@ final class CircuitoComprasDocumentosRelacionadosSupport
     public static function bloqueOrdencompra(Ordencompra $oc): array
     {
         $id = (int) $oc->id;
-        $puedeVer = can('listar-ordencompra', false) || can('editar-ordencompra', false);
+        $puedeVer = (can('listar-ordencompra', false) || can('editar-ordencompra', false))
+            && OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance($id);
 
         $bloque = [
             'id' => $id,
@@ -321,7 +323,8 @@ final class CircuitoComprasDocumentosRelacionadosSupport
     public static function bloqueOp(Pagoproveedor $pago): array
     {
         $id = (int) $pago->id;
-        $puedeVer = can('listar-pagoproveedor', false) || can('editar-pagoproveedor', false);
+        $puedeVer = (can('listar-pagoproveedor', false) || can('editar-pagoproveedor', false))
+            && OrdencompraSectorVisibilidadSupport::pagoEstaEnAlcance($id);
         $etiqueta = $pago->etiquetaComprobante();
 
         $bloque = [

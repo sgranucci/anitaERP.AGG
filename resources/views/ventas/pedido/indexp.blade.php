@@ -79,6 +79,22 @@ function eliminarPedido(event) {
                         'nuevoRegistroUrl' => route('crear_pedido', $retornoListadoQuery),
                         'nuevoRegistroCan' => 'crear-pedidos',
                     ])
+                    <form method="get" action="{{ route('pedido') }}" id="form-traer-pedido" class="d-inline-flex align-items-center ml-1 mb-0">
+                        <input type="text"
+                               name="numero_pedido"
+                               id="numero_pedido"
+                               class="form-control form-control-sm{{ PedidoListadoFiltros::esBusquedaSoloNumero($filtros ?? []) ? ' listado-filtros-input-activo' : '' }}"
+                               style="width: 130px;"
+                               value="{{ $filtros['numero_pedido'] ?? '' }}"
+                               placeholder="N&ordm; pedido"
+                               autocomplete="off"
+                               title="N&uacute;mero o c&oacute;digo del pedido. No usa fechas, repartos ni otros filtros.">
+                        <button type="submit"
+                                class="btn btn-warning btn-sm ml-1 text-dark font-weight-bold"
+                                title="Trae un pedido por n&uacute;mero, sin fechas ni otros filtros">
+                            <i class="fa fa-search"></i> Traer pedido
+                        </button>
+                    </form>
                     @if (\App\Services\Ventas\PedidoImportarDesdeAnitaService::esElBierzo() && can('ejecutar-importar-pedido-anita', false))
                         <button type="button"
                                 class="btn btn-outline-light btn-sm ml-1"
@@ -104,6 +120,18 @@ function eliminarPedido(event) {
                     'limpiarUrl' => route('pedido'),
                 ])
             </form>
+            @if (PedidoListadoFiltros::esBusquedaSoloNumero($filtros ?? []))
+                <div class="alert alert-warning mb-0 rounded-0 border-left-0 border-right-0">
+                    <i class="fa fa-search"></i>
+                    Mostrando pedido
+                    <strong>{{ $filtros['numero_pedido'] }}</strong>
+                    sin fechas, repartos ni otros filtros.
+                    @if ($pedidos->total() === 0)
+                        No se encontr&oacute; ning&uacute;n pedido con ese n&uacute;mero.
+                    @endif
+                    <a href="{{ route('pedido') }}" class="alert-link ml-1">Volver al listado de hoy</a>
+                </div>
+            @endif
             <div class="card-body table-responsive p-0">
                 <style>
                     #tabla-paginada tr.pedido-subtotal-reparto,
@@ -117,7 +145,7 @@ function eliminarPedido(event) {
                     'ruta' => 'lista_pedido',
                     'queryparams' => $filtrosQuery ?? [],
                 ])
-                <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
+                <table class="table table-striped table-bordered table-hover tabla-acciones-fijas" id="tabla-paginada">
                     <thead>
                         <tr>
                             <th class="text-nowrap">Nº pedido</th>
@@ -130,7 +158,7 @@ function eliminarPedido(event) {
                             <th>Pesada</th>
                             <th>Reparto</th>
                             <th class="width60">Estado</th>
-                            <th class="width40" data-orderable="false"></th>
+                            <th class="text-nowrap col-acciones-tabla" data-orderable="false">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -177,30 +205,19 @@ function eliminarPedido(event) {
                                         {{ $estadoPedido }}
                                     @endif
                                 </td>
-                                <td>
+                                <td class="text-nowrap col-acciones-tabla">
                                     @if (can('editar-pedidos', false))
                                         <a href="{{ route('editar_pedido', ['id' => $pedido['id']] + $retornoListadoQuery) }}"
                                            class="btn-accion-tabla tooltipsC" title="Editar este registro">
                                             <i class="fa fa-edit"></i>
                                         </a>
                                     @endif
-                                    @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente')
-                                        <form action="{{ route('eliminar_pedido', ['id' => $pedido['id']]) }}"
-                                              class="d-inline form-eliminar" method="POST">
-                                            @csrf @method('delete')
-                                            <button type="submit" onclick="eliminarPedido(event)"
-                                                    class="btn-accion-tabla eliminar tooltipsC"
-                                                    title="Eliminar este registro">
-                                                <i class="fa fa-times-circle text-danger"></i>
-                                            </button>
-                                        </form>
-                                    @endif
                                     @if (can('listar-pedidos', false))
                                         <a href="#"
                                            class="btn-accion-tabla tooltipsC btn-imprimir-pedido-listado"
-                                           title="Imprimir pedido"
+                                           title="Imprimir pedido en la impresora configurada"
                                            data-pedido-id="{{ $pedido['id'] }}">
-                                            <i class="fa fa-print"></i>
+                                            <i class="fa fa-print text-primary"></i>
                                         </a>
                                         <a href="{{ route('listar_pedido_pdf', ['id' => $pedido['id']]) }}"
                                            class="btn-accion-tabla tooltipsC"
@@ -232,6 +249,17 @@ function eliminarPedido(event) {
                                             <i class="fas fa-file-invoice text-primary"></i>
                                         </a>
                                     @endforeach
+                                    @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente')
+                                        <form action="{{ route('eliminar_pedido', ['id' => $pedido['id']]) }}"
+                                              class="d-inline form-eliminar" method="POST">
+                                            @csrf @method('delete')
+                                            <button type="submit" onclick="eliminarPedido(event)"
+                                                    class="btn-accion-tabla eliminar tooltipsC"
+                                                    title="Eliminar este registro">
+                                                <i class="fa fa-times-circle text-danger"></i>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </td>
                             </tr>
                             @if (PedidoListadoSupport::esCierreReparto($pedido, $totalesPorReparto ?? []))

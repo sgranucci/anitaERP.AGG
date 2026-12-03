@@ -2,8 +2,21 @@
 @section('titulo')
     Nuevo motivo de devolución
 @endsection
+@php
+    $muestraNcMotivo = \App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport::habilitado();
+@endphp
 @section('scripts')
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
+@if ($muestraNcMotivo)
+<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}"></script>
+<script>
+$(function () {
+    if (typeof window.activa_eventos_consultadeposito === 'function') {
+        window.activa_eventos_consultadeposito();
+    }
+});
+</script>
+@endif
 @endsection
 @section('contenido')
 <div class="row">
@@ -19,8 +32,9 @@
                     </a>
                 </div>
             </div>
-            <form action="{{ route('guardar_motivo_devolucion') }}" method="POST" id="form-general" class="form-horizontal" autocomplete="off">
+            <form action="{{ route('guardar_motivo_devolucion') }}" method="POST" id="form-general" class="form-horizontal" autocomplete="off" data-enter-campos="1">
                 @csrf
+                <input type="hidden" id="empresa_id" value="{{ (int) (\App\Models\Configuracion\Empresa::query()->orderBy('id')->value('id') ?? 0) }}">
                 <div class="card-body">
                     @include('ventas.facturacion_local.motivo_devolucion.partials.form')
                 </div>
@@ -31,4 +45,7 @@
         </div>
     </div>
 </div>
+@if ($muestraNcMotivo)
+@include('includes.stock.modalconsultadeposito')
+@endif
 @endsection

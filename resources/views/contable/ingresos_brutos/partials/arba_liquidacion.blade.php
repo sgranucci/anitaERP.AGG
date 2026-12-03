@@ -74,6 +74,91 @@
                 @endif
             @endforeach
 
+            {{-- Pago de la quincena anterior (SP ARBA o sugerido por VEP) --}}
+            @if (! empty($arba['pagos_anteriores']))
+                <h6 class="mt-2">Pago de la quincena anterior</h6>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered mb-2" id="iibb-arba-pagos-anteriores">
+                        <thead style="background-color:#85C1E9;color:#17202A;">
+                            <tr>
+                                <th>Asiento</th>
+                                <th>Fecha</th>
+                                <th>Detalle</th>
+                                <th class="text-right">Importe</th>
+                                <th>SP</th>
+                                <th>Identificación</th>
+                                <th>Estado</th>
+                                <th style="min-width:200px;">Confirmar</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($arba['pagos_anteriores'] as $pago)
+                                @php
+                                    $viaPago = (string) ($pago['via'] ?? '');
+                                    $estadoPago = (string) ($pago['estado'] ?? '');
+                                    $etqPago = match ($estadoPago) {
+                                        'confirmado' => ['Confirmado', 'badge-success'],
+                                        'confirmar' => ['Pago sugerido', 'badge-info'],
+                                        'sin_vep' => ['SP sin match VEP', 'badge-warning'],
+                                        default => [$estadoPago, 'badge-secondary'],
+                                    };
+                                @endphp
+                                <tr>
+                                    <td>{{ $pago['asiento_numero'] }}</td>
+                                    <td>{{ \Carbon\Carbon::parse($pago['fecha'])->format('d/m/Y') }}</td>
+                                    <td class="small">{{ $pago['detalle'] }}</td>
+                                    <td class="text-right">{{ $m($pago['importe']) }}</td>
+                                    <td>
+                                        @if (! empty($pago['solicitudpago_codigo']))
+                                            #{{ $pago['solicitudpago_codigo'] }}
+                                        @else
+                                            —
+                                        @endif
+                                    </td>
+                                    <td class="small">
+                                        @if ($viaPago === 'sp')
+                                            SP ARBA (proveedor/concepto)
+                                        @else
+                                            Sugerido por importe
+                                        @endif
+                                        @if (! empty($pago['vep_anterior']))
+                                            <span class="text-muted">
+                                                — ref. {{ $m($pago['vep_anterior']) }}
+                                                @if (($pago['match_origen'] ?? '') === 'liquidacion')
+                                                    (liq. ant.)
+                                                @elseif (($pago['match_origen'] ?? '') === 'sp')
+                                                    (monto SP)
+                                                @elseif (($pago['match_origen'] ?? '') === 'calculado')
+                                                    (VEP calc.)
+                                                @endif
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td><span class="badge {{ $etqPago[1] }}">{{ $etqPago[0] }}</span></td>
+                                    <td>
+                                        @if ($estadoPago === 'confirmar' || ($viaPago === 'sugerido' && $estadoPago === 'confirmado'))
+                                            <div class="custom-control custom-checkbox">
+                                                <input type="checkbox" class="custom-control-input"
+                                                    id="dec-pago-{{ $pago['asiento_movimiento_id'] }}"
+                                                    name="dec[{{ $pago['asiento_movimiento_id'] }}][confirmo_pago]" value="1"
+                                                    @checked($estadoPago === 'confirmado')>
+                                                <label class="custom-control-label small" for="dec-pago-{{ $pago['asiento_movimiento_id'] }}">
+                                                    Confirmo que es el pago de la quincena anterior
+                                                </label>
+                                            </div>
+                                        @elseif ($estadoPago === 'confirmado')
+                                            <span class="small text-muted">Identificado por SP</span>
+                                        @else
+                                            <span class="small text-muted">No se resta del residuo</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
             {{-- Devoluciones del período --}}
             <h6 class="mt-2">Devoluciones de la quincena (asiento 214010-014, Debe)</h6>
             <div class="table-responsive">
@@ -271,7 +356,26 @@
                             <tr><td>Pendientes de la quincena (sin neteo)</td><td class="text-right">{{ $m($t['pendientes_quincena']) }}</td></tr>
                             <tr><td>Pendientes de quincenas anteriores</td><td class="text-right">{{ $m($t['pendientes_anteriores']) }}</td></tr>
                             <tr><td>Movimiento del período en el mayor</td><td class="text-right">{{ $t['movimiento_mayor'] !== null ? $m($t['movimiento_mayor']) : '—' }}</td></tr>
-                            <tr><td>Residuo período (mayor − TXT + pendientes − neteos anteriores)</td>
+                            @if ((float) ($t['pago_quincena_anterior'] ?? 0) > 0.001)
+                                <tr>
+                                    <td>(−) Pago quincena anterior
+                                        @if (! empty($t['vep_quincena_anterior']))
+                                            @php
+                                                $origenRef = (string) ($t['vep_quincena_anterior_origen'] ?? '');
+                                                $etqRef = match ($origenRef) {
+                                                    'sp' => 'ref. SP',
+                                                    'liquidacion' => 'ref. liq. ant.',
+                                                    'calculado' => 'ref. VEP calc.',
+                                                    default => 'ref.',
+                                                };
+                                            @endphp
+                                            <span class="text-muted small">({{ $etqRef }} {{ $m($t['vep_quincena_anterior']) }})</span>
+                                        @endif
+                                    </td>
+                                    <td class="text-right">{{ $m($t['pago_quincena_anterior']) }}</td>
+                                </tr>
+                            @endif
+                            <tr><td>Residuo período (mayor + pago ant. − TXT + pendientes − neteos anteriores)</td>
                                 <td class="text-right {{ ! empty($control['ok']) ? '' : 'text-danger' }}">{{ $control['residuo_periodo'] !== null ? $m($control['residuo_periodo']) : '—' }}</td></tr>
                             <tr><td>Saldo del mayor (cuenta, al hasta)</td><td class="text-right">{{ $t['saldo_mayor'] !== null ? $m($t['saldo_mayor']) : '—' }}</td></tr>
                             <tr><td>Residuo saldo (saldo mayor − TXT + pendientes)</td>

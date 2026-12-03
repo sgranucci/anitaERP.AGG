@@ -21,6 +21,7 @@ use App\Services\Stock\Articulo_MovimientoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Stock\ArticuloCombinacionFotoSupport;
 use App\Support\Stock\CurvaModuloPresentacionSupport;
+use App\Support\Stock\DepmaeDisponibleVentaSupport;
 use App\Support\Stock\MovimientoStockFerliSupport;
 use App\Support\Stock\OtBucketSaldoSupport;
 use App\Support\Stock\OtBucketStockSupport;
@@ -730,6 +731,14 @@ final class PedidoPickingFerliSupport
             }
         }
 
+        if (! DepmaeDisponibleVentaSupport::esVendible((int) $depositoId)) {
+            return [
+                'error' => 'El depósito elegido no está disponible para venta (ej. donación).',
+                'saldo' => 0.0,
+                'deposito_id' => (int) $depositoId,
+            ];
+        }
+
         $bucket = self::resolverBucketConsumoAsignado(
             $articuloId,
             $combinacionId,
@@ -1028,9 +1037,13 @@ final class PedidoPickingFerliSupport
 
         $otId = (int) (Ordentrabajo::query()->where('codigo', $loteCodigo)->value('id') ?? 0);
         $porDeposito = self::bucketsSaldoLotePorDeposito($articuloId, $combinacionId, $loteCodigo, $otId, 0);
+        $noVendibles = array_fill_keys(DepmaeDisponibleVentaSupport::idsNoVendibles(), true);
 
         $out = [];
         foreach ($porDeposito as $depId => $info) {
+            if (isset($noVendibles[(int) $depId])) {
+                continue;
+            }
             $elegido = self::elegirBucketConsumoDesdeSaldos($info['buckets'], $loteCodigo, $otId);
             $out[$depId] = [
                 'saldo' => (float) $elegido['saldo'],
@@ -1713,7 +1726,7 @@ final class PedidoPickingFerliSupport
      * @param  object|array<string, mixed>  $mov
      * @return array<string, mixed>|null
      */
-    public static function payloadReversoConsumoPicking($mov, int $ventaNcId, string $fecha): ?array
+    public static function payloadReversoConsumoPicking($mov, int $ventaNcId, string $fecha, int $depositoReingresoId = 0): ?array
     {
         if (! self::esConsumoPickingRevertible($mov)) {
             return null;
@@ -1725,7 +1738,9 @@ final class PedidoPickingFerliSupport
         $loteImpId = (int) self::valorMovimiento($mov, 'loteimportacion_id', 0);
         $tipoVentaId = (int) self::valorMovimiento($mov, 'tipotransaccion_id', 0);
         $tipoStockId = (int) self::valorMovimiento($mov, 'tipotransaccion_stock_id', 0);
-        $depositoId = (int) self::valorMovimiento($mov, 'deposito_id', 0);
+        $depositoId = $depositoReingresoId > 0
+            ? $depositoReingresoId
+            : (int) self::valorMovimiento($mov, 'deposito_id', 0);
         $moduloId = (int) self::valorMovimiento($mov, 'modulo_id', 0);
         $combinacionId = (int) self::valorMovimiento($mov, 'combinacion_id', 0);
         $listaprecioId = (int) self::valorMovimiento($mov, 'listaprecio_id', 0);
@@ -1819,8 +1834,12 @@ final class PedidoPickingFerliSupport
     /**
      * Devuelve al stock el lote/OT consumido al facturar picking o al armar la OT desde stock.
      */
-    public static function revertirConsumoStockPorVenta(int $ventaOrigenId, int $ventaNcId = 0, ?string $fecha = null): int
-    {
+    public static function revertirConsumoStockPorVenta(
+        int $ventaOrigenId,
+        int $ventaNcId = 0,
+        ?string $fecha = null,
+        int $depositoReingresoId = 0
+    ): int {
         if ($ventaOrigenId <= 0 || ! self::habilitado()) {
             return 0;
         }
@@ -1834,7 +1853,8 @@ final class PedidoPickingFerliSupport
         return self::revertirMovimientosConsumo(
             self::movimientosConsumoDeFactura($ventaOrigenId),
             $ventaNcId,
-            $fechaYmd
+            $fechaYmd,
+            $depositoReingresoId
         );
     }
 
@@ -1842,8 +1862,11 @@ final class PedidoPickingFerliSupport
      * Devuelve los pares que la nota acredita, aunque sea una parte de la curva.
      * No pasa de lo que esa línea todavía tiene afuera de stock.
      */
-    public static function devolverParesAcreditados(int $ventaNcId, ?string $fecha = null): int
-    {
+    public static function devolverParesAcreditados(
+        int $ventaNcId,
+        ?string $fecha = null,
+        int $depositoReingresoId = 0
+    ): int {
         if ($ventaNcId <= 0 || ! self::habilitado() || self::notaYaGeneroEntrada($ventaNcId)) {
             return 0;
         }
@@ -1888,7 +1911,8 @@ final class PedidoPickingFerliSupport
                 $aDevolver,
                 $grupo['talles'],
                 $ventaNcId,
-                $fechaYmd
+                $fechaYmd,
+                $depositoReingresoId
             );
         }
 
@@ -1928,8 +1952,11 @@ final class PedidoPickingFerliSupport
      * tuvo movimiento de stock, los pares acreditados entran igual: la mercadería vuelve.
      * El lote es el número de OT para que Stock por OT los liste.
      */
-    public static function ingresarMercaderiaDevuelta(int $ventaNcId, ?string $fecha = null): int
-    {
+    public static function ingresarMercaderiaDevuelta(
+        int $ventaNcId,
+        ?string $fecha = null,
+        int $depositoReingresoId = 0
+    ): int {
         if ($ventaNcId <= 0 || ! self::habilitado()) {
             return 0;
         }
@@ -1945,16 +1972,19 @@ final class PedidoPickingFerliSupport
             if ($cant <= 0.0001) {
                 continue;
             }
+            $depEmision = $depositoReingresoId > 0
+                ? $depositoReingresoId
+                : (int) ($emision->deposito_id ?? 0);
             if (! isset($grupos[$id])) {
                 $grupos[$id] = [
                     'cantidad' => 0.0,
-                    'deposito_id' => (int) ($emision->deposito_id ?? 0),
+                    'deposito_id' => $depEmision,
                     'talles' => [],
                 ];
             }
             $grupos[$id]['cantidad'] += $cant;
             if ($grupos[$id]['deposito_id'] <= 0) {
-                $grupos[$id]['deposito_id'] = (int) ($emision->deposito_id ?? 0);
+                $grupos[$id]['deposito_id'] = $depEmision;
             }
             $talleId = (int) ($emision->talle_id ?? 0);
             if ($talleId > 0) {
@@ -1981,7 +2011,8 @@ final class PedidoPickingFerliSupport
                     min($falta, $pendiente),
                     $grupo['talles'],
                     $ventaNcId,
-                    $fechaYmd
+                    $fechaYmd,
+                    $depositoReingresoId
                 );
                 $falta = (float) $grupo['cantidad'] - self::paresYaIngresadosPorNota($ventaNcId, (int) $pcId);
             }
@@ -2338,7 +2369,8 @@ final class PedidoPickingFerliSupport
         float $aDevolver,
         array $tallesNc,
         int $ventaNcId,
-        string $fechaYmd
+        string $fechaYmd,
+        int $depositoReingresoId = 0
     ): int {
         $movimientos = Articulo_Movimiento::query()
             ->with('articulo_movimiento_talles')
@@ -2365,7 +2397,7 @@ final class PedidoPickingFerliSupport
             if ($talles === []) {
                 $talles = null;
             }
-            if (self::entradaPorConsumo($mov, $ventaNcId, $fechaYmd, $take, $talles)) {
+            if (self::entradaPorConsumo($mov, $ventaNcId, $fechaYmd, $take, $talles, $depositoReingresoId)) {
                 $restante -= $take;
                 $revertidos++;
             }
@@ -2414,8 +2446,12 @@ final class PedidoPickingFerliSupport
     /**
      * @param  Collection<int, Articulo_Movimiento>|iterable<int, Articulo_Movimiento>  $movimientos
      */
-    private static function revertirMovimientosConsumo($movimientos, int $ventaNcId, string $fechaYmd): int
-    {
+    private static function revertirMovimientosConsumo(
+        $movimientos,
+        int $ventaNcId,
+        string $fechaYmd,
+        int $depositoReingresoId = 0
+    ): int {
         $revertidos = 0;
 
         foreach ($movimientos as $mov) {
@@ -2426,7 +2462,7 @@ final class PedidoPickingFerliSupport
             if ($pendiente <= 0.0001) {
                 continue;
             }
-            if (self::entradaPorConsumo($mov, $ventaNcId, $fechaYmd, $pendiente, null)) {
+            if (self::entradaPorConsumo($mov, $ventaNcId, $fechaYmd, $pendiente, null, $depositoReingresoId)) {
                 $revertidos++;
             }
         }
@@ -2437,13 +2473,19 @@ final class PedidoPickingFerliSupport
     /**
      * @param  list<array{pedido_combinacion_talle_id:mixed, talle_id:int, cantidad:float, precio:mixed}>|null  $talles
      */
-    private static function entradaPorConsumo($mov, int $ventaNcId, string $fechaYmd, float $cantidad, ?array $talles): bool
-    {
+    private static function entradaPorConsumo(
+        $mov,
+        int $ventaNcId,
+        string $fechaYmd,
+        float $cantidad,
+        ?array $talles,
+        int $depositoReingresoId = 0
+    ): bool {
         if ($cantidad <= 0.0001) {
             return false;
         }
 
-        $payload = self::payloadReversoConsumoPicking($mov, $ventaNcId, $fechaYmd);
+        $payload = self::payloadReversoConsumoPicking($mov, $ventaNcId, $fechaYmd, $depositoReingresoId);
         if ($payload === null) {
             return false;
         }

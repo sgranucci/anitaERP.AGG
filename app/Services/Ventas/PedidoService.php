@@ -22,6 +22,7 @@ use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\ClienteProvinciaIibbSupport;
 use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
+use App\Support\Ventas\PedidoImpresionErpLogSupport;
 use App\Support\Ventas\PedidoItemCierreFaltaStockSupport;
 use App\Support\Ventas\PuntoventaEmpresaSupport;
 use App\Services\Configuracion\ImpuestoService;
@@ -272,23 +273,41 @@ class PedidoService
 	{
 	  	ini_set('memory_limit', '512M');
 
-		$usuario_id = Auth::user()->id;
+		$usuario_id = (int) (Auth::id() ?: 0);
+		$salidaUsadaId = null;
+		$resultado = [
+			'ok' => false,
+			'mensaje' => 'No se pudo imprimir el pedido.',
+		];
+
 		$programa = SeteoSalidaProgramaSupport::VENTAS_PEDIDO;
         $seteosalida = $this->seteosalidaRepository->buscaSeteo($usuario_id, $programa);
 
 		if (! $seteosalida || ! $seteosalida->salidas) {
-			return [
+			$resultado = [
 				'ok' => false,
 				'mensaje' => 'No hay impresora configurada para pedidos. Use «Configura salida» en el listado.',
 			];
+			PedidoImpresionErpLogSupport::registrar($id, false, $resultado['mensaje'], null, $usuario_id ?: null);
+
+			return $resultado;
 		}
 
 		$salidaPrincipal = $seteosalida->salidas;
 		if (! SalidaImpresionFallbackSupport::comandoImpresionValido($salidaPrincipal)) {
-			return [
+			$resultado = [
 				'ok' => false,
 				'mensaje' => 'El comando de la impresora configurada debe incluir %s (ruta del PDF).',
 			];
+			PedidoImpresionErpLogSupport::registrar(
+				$id,
+				false,
+				$resultado['mensaje'],
+				(int) ($salidaPrincipal->id ?? 0) ?: null,
+				$usuario_id ?: null
+			);
+
+			return $resultado;
 		}
 
 		$nombreReporte = null;
@@ -296,10 +315,19 @@ class PedidoService
 		try {
 			$pedido = $this->pedidoParaPdf($id);
 			if (! $pedido) {
-				return [
+				$resultado = [
 					'ok' => false,
 					'mensaje' => 'Pedido no encontrado',
 				];
+				PedidoImpresionErpLogSupport::registrar(
+					$id,
+					false,
+					$resultado['mensaje'],
+					(int) $salidaPrincipal->id,
+					$usuario_id ?: null
+				);
+
+				return $resultado;
 			}
 			$nombre_pdf = 'pedido-'.$id.'-'.$pedido->clientes->nombre;
 
@@ -339,24 +367,52 @@ class PedidoService
 						);
 					}
 
-					return [
+					$resultado = [
 						'ok' => true,
 						'mensaje' => $mensaje,
 					];
+					$salidaUsadaId = (int) $salida->id;
+					PedidoImpresionErpLogSupport::registrar(
+						$id,
+						true,
+						$mensaje,
+						$salidaUsadaId,
+						$usuario_id ?: null
+					);
+
+					return $resultado;
 				}
 
 				$errores[] = $salida->nombre.': '.$errorImpresion;
 			}
 
-			return [
+			$resultado = [
 				'ok' => false,
 				'mensaje' => 'No se pudo imprimir el pedido. '.implode(' · ', $errores),
 			];
+			PedidoImpresionErpLogSupport::registrar(
+				$id,
+				false,
+				$resultado['mensaje'],
+				(int) $salidaPrincipal->id,
+				$usuario_id ?: null
+			);
+
+			return $resultado;
 		} catch (Exception $e) {
-			return [
+			$resultado = [
 				'ok' => false,
 				'mensaje' => 'No se pudo imprimir el pedido: '.$e->getMessage(),
 			];
+			PedidoImpresionErpLogSupport::registrar(
+				$id,
+				false,
+				$resultado['mensaje'],
+				isset($salidaPrincipal) ? (int) $salidaPrincipal->id : null,
+				$usuario_id ?: null
+			);
+
+			return $resultado;
 		} finally {
 			if ($nombreReporte !== null && is_file($nombreReporte)) {
 				@unlink($nombreReporte);

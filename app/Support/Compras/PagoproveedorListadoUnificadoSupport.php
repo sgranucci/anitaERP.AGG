@@ -203,6 +203,7 @@ final class PagoproveedorListadoUnificadoSupport
             ]);
 
         $this->empresaRepository->aplicarFiltroEmpresasAsignadas($query, 'pp.empresa_id');
+        OrdencompraSectorVisibilidadSupport::aplicarFiltroListadoPagoViaOc($query, 'pp.id');
         $this->aplicarFiltrosComunes($query, $filtros, [
             'id' => 'pp.id',
             'numero' => 'pp.numerotransaccion',
@@ -294,6 +295,10 @@ final class PagoproveedorListadoUnificadoSupport
         }
 
         $this->empresaRepository->aplicarFiltroEmpresasAsignadas($query, 'cm.empresa_id');
+        // I/E sin vínculo a pagoproveedor/OC: fuera del alcance por CC de la OC.
+        if (OrdencompraSectorVisibilidadSupport::debeRestringirDocumentosPorAlcanceOc()) {
+            $query->whereRaw('0 = 1');
+        }
         $this->aplicarFiltrosComunes($query, $filtros, [
             'id' => 'cm.id',
             'numero' => 'cm.numerotransaccion',

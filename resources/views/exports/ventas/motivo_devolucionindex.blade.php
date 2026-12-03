@@ -1,5 +1,9 @@
 @php
-    $colspan = 5;
+    use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
+    $muestraNcMotivo = NotaCreditoMotivoFabricaSupport::habilitado();
+    $colspan = 5
+        + ($muestraNcMotivo && \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica') ? 1 : 0)
+        + ($muestraNcMotivo && \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id') ? 1 : 0);
 @endphp
 <table>
     @if (!empty($reservarFilaLogoExcel))

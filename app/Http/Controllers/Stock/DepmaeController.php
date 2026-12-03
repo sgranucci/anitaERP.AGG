@@ -201,10 +201,19 @@ class DepmaeController extends Controller
         if (EntornoEmpresaSupport::esCrown()) {
             $campos[] = 'sala_id';
         }
+        $tieneDisponibleVenta = false;
         if (EntornoEmpresaSupport::esFerli()) {
             $campos[] = 'canal';
+            $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
+            if ($tieneDisponibleVenta) {
+                $campos[] = 'disponible_venta';
+            }
         }
-        Depmae::create($request->only($campos));
+        $datos = $request->only($campos);
+        if ($tieneDisponibleVenta) {
+            $datos['disponible_venta'] = $request->boolean('disponible_venta', true);
+        }
+        Depmae::create($datos);
 
         return redirect()->route('depmae', QueryRetornoListado::desdeRequest($request, DepmaeListadoFiltros::class))
             ->with('mensaje', 'Deposito creado con exito');
@@ -492,10 +501,19 @@ class DepmaeController extends Controller
         if (EntornoEmpresaSupport::esCrown()) {
             $campos[] = 'sala_id';
         }
+        $tieneDisponibleVenta = false;
         if (EntornoEmpresaSupport::esFerli()) {
             $campos[] = 'canal';
+            $tieneDisponibleVenta = \Illuminate\Support\Facades\Schema::hasColumn('depmae', 'disponible_venta');
+            if ($tieneDisponibleVenta) {
+                $campos[] = 'disponible_venta';
+            }
         }
-        Depmae::findOrFail($id)->update($request->only($campos));
+        $datos = $request->only($campos);
+        if ($tieneDisponibleVenta) {
+            $datos['disponible_venta'] = $request->boolean('disponible_venta', true);
+        }
+        Depmae::findOrFail($id)->update($datos);
 
         if ($request->input('origen') === 'modal_consulta') {
             return redirect()

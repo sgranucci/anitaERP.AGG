@@ -33,6 +33,16 @@ $base = [
         'hora' => env('PEDIDO_BATCH_MAILS_ANITA_ERP_CONTROL_HORA', '23:30'),
         'email' => env('PEDIDO_BATCH_MAILS_ANITA_ERP_CONTROL_EMAIL', 'sergiogranucci@gmail.com'),
     ],
+    // El Bierzo: cada hora 09:00–01:00, altas sin impresión OK → reimprime en seteo del usuario.
+    'control_impresion_alta' => [
+        'habilitado' => filter_var(env('PEDIDO_CONTROL_IMPRESION_ALTA_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
+        // Ventana que cruza medianoche: corre salvo entre pausa_desde y pausa_hasta.
+        'pausa_desde' => env('PEDIDO_CONTROL_IMPRESION_ALTA_PAUSA_DESDE', '01:00'),
+        'pausa_hasta' => env('PEDIDO_CONTROL_IMPRESION_ALTA_PAUSA_HASTA', '09:00'),
+        'lookback_horas' => (int) env('PEDIDO_CONTROL_IMPRESION_ALTA_LOOKBACK_HORAS', 3),
+        'gracia_minutos' => (int) env('PEDIDO_CONTROL_IMPRESION_ALTA_GRACIA_MINUTOS', 15),
+        'email' => env('PEDIDO_CONTROL_IMPRESION_ALTA_EMAIL', 'sergiogranucci@gmail.com'),
+    ],
 ];
 
 if (config('app.empresa') == 'EL BIERZO') {

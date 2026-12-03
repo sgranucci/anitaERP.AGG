@@ -51,6 +51,9 @@ final class ParametroSistemaSupport
 
     /** Pedido de ventas: imprimir IVA y percepciones de IIBB además de exento y descuentos. */
     public const CLAVE_PEDIDO_IMPRIME_IVA_IIBB = 'pedido_imprime_iva_iibb';
+
+    /** Exigir motivo de devolución en NC de mostrador y depósito según tabla de motivos. */
+    public const CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA = 'nc_motivo_devolucion_fabrica';
     public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
     public const CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA = 'sircip_sobretasa_falta_alta';
     public const CLAVE_SIRCIP_LEYENDA_PERCEPCION = 'sircip_leyenda_percepcion';
@@ -331,6 +334,14 @@ final class ParametroSistemaSupport
                 'orden' => 45,
             ];
         }
+
+        $defs[self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA] = [
+            'grupo' => 'Ventas',
+            'etiqueta' => 'NC: motivo de devolución y depósitos',
+            'ayuda' => 'Si está activo, en la nota de crédito de mostrador se exige un motivo de devolución. El reingreso usa el depósito del formulario salvo que el motivo fije uno. Apagado: comportamiento anterior sin motivo.',
+            'tipo' => 'boolean',
+            'orden' => 50,
+        ];
 
         if (EntornoEmpresaSupport::esElBierzo()) {
             $defs[self::CLAVE_OC_SOLICITANTE_EDITABLE] = [
@@ -667,6 +678,18 @@ final class ParametroSistemaSupport
     }
 
     /**
+     * NC mostrador con motivo → depósito del formulario o el fijado en el motivo.
+     */
+    public static function ncMotivoDevolucionFabricaHabilitado(): bool
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('motivo_devolucion')) {
+            return false;
+        }
+
+        return self::boolean(self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA, false);
+    }
+
+    /**
      * Días de adelanto admitidos entre la fecha impresa y la de contabilización.
      * Prioridad: Configuración general → config/.env.
      */
@@ -887,6 +910,7 @@ final class ParametroSistemaSupport
             self::CLAVE_NCP_PRONTO_PAGO_CUENTACONTABLE_ID => '',
             self::CLAVE_PROVEEDOR_ALTA_CUENTACONTABLE_ID => '',
             self::CLAVE_PEDIDO_IMPRIME_IVA_IIBB => '0',
+            self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA => '0',
             self::CLAVE_MAIL_CONSULTA_PROVEEDOR => '',
             self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => '2',
             self::CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA => '1',

@@ -559,6 +559,33 @@
 			'col_input' => 'col-lg-8',
 			'codigoExtraClass' => 'factura-carga-bloqueable',
 		])
+		@if (\App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport::habilitado())
+			@php
+				$motivosNcFabrica = \App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport::paraFabrica();
+				$motivoNcSel = (int) old('motivo_devolucion_id', $data->motivo_devolucion_id ?? 0);
+				$mostrarMotivoNc = ! empty($modoNc) || ! empty($flGeneraNotaDeCredito)
+					|| (isset($tipotransaccionSel) && strtoupper((string) ($tipotransaccionSel->operacion ?? '')) === 'C');
+			@endphp
+			<div class="form-group row {{ $mostrarMotivoNc ? '' : 'd-none' }}" id="nc-motivo-fabrica-wrap">
+				<label for="motivo_devolucion_id" class="col-lg-3 control-label text-right pr-2 requerido">Motivo devoluci&oacute;n</label>
+				<div class="col-lg-8">
+					<select name="motivo_devolucion_id" id="motivo_devolucion_id" class="form-control" data-fouc>
+						<option value="">-- Seleccionar motivo --</option>
+						@foreach ($motivosNcFabrica as $motivoNc)
+							<option
+								value="{{ $motivoNc['id'] }}"
+								data-vuelve-stock="{{ $motivoNc['vuelve_stock'] ? '1' : '0' }}"
+								data-deposito-id="{{ $motivoNc['deposito_id'] ?? '' }}"
+								data-deposito-codigo="{{ $motivoNc['deposito_codigo'] }}"
+								data-deposito-nombre="{{ $motivoNc['deposito_nombre'] }}"
+								@selected($motivoNcSel === (int) $motivoNc['id'])
+							>{{ $motivoNc['nombre'] }}</option>
+						@endforeach
+					</select>
+					<small class="form-text text-muted">Define el destino del reingreso (dep&oacute;sito del formulario o el fijado en el motivo) y queda para estad&iacute;stica.</small>
+				</div>
+			</div>
+		@endif
 	</div>
 </div>
 	</div>

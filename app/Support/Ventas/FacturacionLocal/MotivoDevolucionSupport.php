@@ -34,6 +34,50 @@ final class MotivoDevolucionSupport
             ->all();
     }
 
+    /**
+     * Motivos para NC de mostrador (flag nc_motivo_devolucion_fabrica).
+     *
+     * @return list<array{id:int,codigo:string,nombre:string,vuelve_stock:bool,deposito_id:int|null,deposito_codigo:string,deposito_nombre:string}>
+     */
+    public static function paraFabrica(): array
+    {
+        if (! Schema::hasTable('motivo_devolucion')) {
+            return [];
+        }
+
+        $tieneDeposito = Schema::hasColumn('motivo_devolucion', 'deposito_id');
+        $cols = ['id', 'codigo', 'nombre', 'vuelve_stock'];
+        if ($tieneDeposito) {
+            $cols[] = 'deposito_id';
+        }
+        $q = MotivoDevolucion::query()
+            ->where('activo', true)
+            ->orderBy('orden')
+            ->orderBy('nombre');
+        if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $q->where('aplica_fabrica', true);
+        }
+        if ($tieneDeposito) {
+            $q->with(['deposito:id,codigo,nombre']);
+        }
+
+        return $q->get($cols)
+            ->map(static function (MotivoDevolucion $motivo) use ($tieneDeposito) {
+                $depId = $tieneDeposito ? (int) ($motivo->deposito_id ?? 0) : 0;
+
+                return [
+                    'id' => (int) $motivo->id,
+                    'codigo' => (string) $motivo->codigo,
+                    'nombre' => (string) $motivo->nombre,
+                    'vuelve_stock' => (bool) $motivo->vuelve_stock,
+                    'deposito_id' => $depId > 0 ? $depId : null,
+                    'deposito_codigo' => $tieneDeposito ? (string) ($motivo->deposito->codigo ?? '') : '',
+                    'deposito_nombre' => $tieneDeposito ? (string) ($motivo->deposito->nombre ?? '') : '',
+                ];
+            })
+            ->all();
+    }
+
     public static function exigir(int $id): MotivoDevolucion
     {
         $motivo = $id > 0
@@ -44,6 +88,36 @@ final class MotivoDevolucionSupport
         }
 
         return $motivo;
+    }
+
+    public static function exigirFabrica(int $id): MotivoDevolucion
+    {
+        $motivo = self::exigir($id);
+        if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica') && ! $motivo->aplica_fabrica) {
+            throw new InvalidArgumentException('El motivo de devolución no aplica a NC de mostrador.');
+        }
+
+        return $motivo;
+    }
+
+    /**
+     * Depósito de reingreso: el del motivo si está configurado; si no, el del formulario (STOCK).
+     */
+    public static function depositoReingreso(?MotivoDevolucion $motivo, int $depositoFormulario): int
+    {
+        if ($motivo !== null) {
+            $fijo = (int) ($motivo->deposito_id ?? 0);
+            if ($fijo > 0) {
+                return $fijo;
+            }
+        }
+
+        return $depositoFormulario > 0 ? $depositoFormulario : 0;
+    }
+
+    public static function fijaDeposito(?MotivoDevolucion $motivo): bool
+    {
+        return $motivo !== null && (int) ($motivo->deposito_id ?? 0) > 0;
     }
 
     public static function resolverDeCambio(CambioDevolucionMarketplace $cambio): ?MotivoDevolucion

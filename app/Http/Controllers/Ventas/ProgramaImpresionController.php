@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ValidacionProgramaImpresion;
 use App\Models\Configuracion\Provincia;
 use App\Models\Configuracion\Salida;
+use App\Models\Ventas\Cliente;
 use App\Models\Ventas\ComprobanteImpresionPrograma;
 use App\Models\Ventas\Transporte;
 use App\Models\Ventas\Vendedor;
@@ -143,6 +144,37 @@ class ProgramaImpresionController extends Controller
             'transportes' => Transporte::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre']),
             'provincias' => Provincia::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre']),
             'vendedores' => Vendedor::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre']),
+            'clientes' => $this->clientesDeReglas($data),
         ];
+    }
+
+    /**
+     * Solo los clientes referenciados por reglas (no cargar el maestro completo).
+     *
+     * @return \Illuminate\Support\Collection<int, Cliente>
+     */
+    private function clientesDeReglas(ComprobanteImpresionPrograma $data)
+    {
+        $ids = collect(old('reglas', $data->reglas ?? []))
+            ->filter(function ($regla) {
+                $clave = is_array($regla) ? ($regla['clave'] ?? '') : ($regla->clave ?? '');
+
+                return $clave === ComprobanteImpresionReglaClave::CLIENTE;
+            })
+            ->map(function ($regla) {
+                return (int) (is_array($regla) ? ($regla['valor_id'] ?? 0) : ($regla->valor_id ?? 0));
+            })
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($ids === []) {
+            return collect();
+        }
+
+        return Cliente::query()
+            ->whereIn('id', $ids)
+            ->get(['id', 'codigo', 'nombre']);
     }
 }

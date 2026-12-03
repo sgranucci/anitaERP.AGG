@@ -23,6 +23,8 @@ use InvalidArgumentException;
  *
  * OPP con Haber no-caja/banco en el asiento de la SP: el I/E egresa el neto
  * (monto SP − esa contrapartida) y el asiento contable conserva el Haber extra.
+ * Si el monto de la SP ya es igual a la pierna de banco (p. ej. SICORE con
+ * compensación ARCA), no se vuelve a restar: el total SP = VEP / egreso bancario.
  * No aplica a OPA (anticipo / cuenta corriente).
  */
 class IngresoEgresoSolicitudpagoSupport
@@ -34,7 +36,17 @@ class IngresoEgresoSolicitudpagoSupport
             return round(max(0.0, $bruto - SolicitudpagoRetencionCalculoSupport::totalImportes($sp)), 2);
         }
 
-        return round(max(0.0, $bruto - self::contrapartidaHaberNoBanco($sp)), 2);
+        $contrapartida = self::contrapartidaHaberNoBanco($sp);
+        if ($contrapartida < 0.01) {
+            return $bruto;
+        }
+
+        // Monto SP ya igual a Haber banco: la compensación ya está neteada en el total.
+        if (self::montoSpYaEsEgresoBancario($sp, $bruto)) {
+            return $bruto;
+        }
+
+        return round(max(0.0, $bruto - $contrapartida), 2);
     }
 
     /**
@@ -44,6 +56,42 @@ class IngresoEgresoSolicitudpagoSupport
     public static function contrapartidaHaberNoBanco(?Solicitudpago $sp): float
     {
         if ($sp === null || self::esPagoOpa($sp)) {
+            return 0.0;
+        }
+
+        return self::sumaHaberCuentas($sp, soloCajaBanco: false);
+    }
+
+    /**
+     * Haber de caja/banco (111xxx) en el asiento de la SP: lo que sale del banco.
+     */
+    public static function haberCajaBanco(?Solicitudpago $sp): float
+    {
+        if ($sp === null || self::esPagoOpa($sp)) {
+            return 0.0;
+        }
+
+        return self::sumaHaberCuentas($sp, soloCajaBanco: true);
+    }
+
+    /**
+     * True cuando el monto de la SP ya coincide con la pierna bancaria (no restar
+     * otra vez el Haber no bancario al pagar).
+     */
+    public static function montoSpYaEsEgresoBancario(?Solicitudpago $sp, ?float $bruto = null): bool
+    {
+        $bruto ??= self::montoPendiente($sp);
+        $haberBanco = self::haberCajaBanco($sp);
+
+        return $haberBanco >= 0.01 && abs($bruto - $haberBanco) < 0.02;
+    }
+
+    /**
+     * @return float Suma de Haber: solo 111xxx si $soloCajaBanco, o el resto si false.
+     */
+    private static function sumaHaberCuentas(?Solicitudpago $sp, bool $soloCajaBanco): float
+    {
+        if ($sp === null) {
             return 0.0;
         }
 
@@ -63,8 +111,8 @@ class IngresoEgresoSolicitudpagoSupport
             $cuenta = $cta->relationLoaded('cuentacontables')
                 ? $cta->getRelation('cuentacontables')
                 : $cta->cuentacontables;
-            $codigo = (string) ($cuenta->codigo ?? '');
-            if (self::esCodigoCajaBanco($codigo)) {
+            $esBanco = self::esCodigoCajaBanco((string) ($cuenta->codigo ?? ''));
+            if ($soloCajaBanco !== $esBanco) {
                 continue;
             }
             $total += $monto;
@@ -1024,17 +1072,18 @@ class IngresoEgresoSolicitudpagoSupport
         $actual = self::totalOperacionDesdeRequest($data);
         if (abs($actual - $esperado) > 0.02) {
             $retenciones = SolicitudpagoRetencionCalculoSupport::totalImportes($sp);
+            $bruto = self::montoPendiente($sp);
             $contrapartida = self::contrapartidaHaberNoBanco($sp);
             $mensaje = 'El total del pago ('.number_format($actual, 2, ',', '.').') debe ser exactamente '
                 .number_format($esperado, 2, ',', '.');
             if ($retenciones >= 0.01) {
                 $mensaje .= ' (monto de la solicitud '
-                    .number_format(self::montoPendiente($sp), 2, ',', '.')
+                    .number_format($bruto, 2, ',', '.')
                     .' menos retenciones precalculadas '
                     .number_format($retenciones, 2, ',', '.').')';
-            } elseif ($contrapartida >= 0.01) {
+            } elseif ($contrapartida >= 0.01 && abs($esperado - $bruto) >= 0.01) {
                 $mensaje .= ' (monto de la solicitud '
-                    .number_format(self::montoPendiente($sp), 2, ',', '.')
+                    .number_format($bruto, 2, ',', '.')
                     .' menos contrapartida contable '
                     .number_format($contrapartida, 2, ',', '.').')';
             } else {

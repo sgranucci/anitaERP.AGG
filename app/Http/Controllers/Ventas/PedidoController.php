@@ -986,10 +986,27 @@ class PedidoController extends Controller
 			return back()->with('errores', [$data['error']]);
 
 		$mensaje = '';
-		if (isset($data['id']))
-			$mensaje = 'Pedido '.$data['id'].' '.$data['codigo'].' creado con exito ';
+		$erroresImpresion = [];
+		if (isset($data['id'])) {
+			$mensaje = 'Pedido '.$data['id'].' '.$data['codigo'].' creado con exito';
 
-    	return $this->redirectTrasGrabadoPedido($request, $mensaje);
+			// Alta: imprime solo en la impresora del usuario (Configura salida).
+			PedidoImpresoraDefaultSupport::asegurarParaUsuarioActual();
+			$impresion = $this->pedidoService->imprimirPedido((int) $data['id']);
+			if ($impresion['ok'] ?? false) {
+				$mensaje .= '. '.$impresion['mensaje'];
+			} else {
+				$erroresImpresion[] = $impresion['mensaje']
+					?? 'El pedido se guardó pero no se pudo imprimir.';
+			}
+		}
+
+		$redirect = $this->redirectTrasGrabadoPedido($request, $mensaje);
+		if ($erroresImpresion !== []) {
+			return $redirect->with('errores', $erroresImpresion);
+		}
+
+		return $redirect;
 	}
 
 	/**

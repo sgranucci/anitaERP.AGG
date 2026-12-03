@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class ValidacionMotivoDevolucion extends FormRequest
@@ -26,8 +28,9 @@ class ValidacionMotivoDevolucion extends FormRequest
     public function rules(): array
     {
         $id = (int) $this->route('id');
+        $muestraNcMotivo = NotaCreditoMotivoFabricaSupport::habilitado();
 
-        return [
+        $rules = [
             'codigo' => [
                 'required',
                 'string',
@@ -39,6 +42,14 @@ class ValidacionMotivoDevolucion extends FormRequest
             'activo' => 'nullable|boolean',
             'orden' => 'nullable|integer|min:0|max:9999',
         ];
+        if ($muestraNcMotivo && Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $rules['aplica_fabrica'] = 'nullable|boolean';
+        }
+        if ($muestraNcMotivo && Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $rules['deposito_id'] = 'nullable|integer|exists:depmae,id';
+        }
+
+        return $rules;
     }
 
     /**
@@ -47,13 +58,22 @@ class ValidacionMotivoDevolucion extends FormRequest
     public function datos(): array
     {
         $data = $this->validated();
-
-        return [
+        $muestraNcMotivo = NotaCreditoMotivoFabricaSupport::habilitado();
+        $out = [
             'codigo' => trim((string) $data['codigo']),
             'nombre' => trim((string) $data['nombre']),
             'vuelve_stock' => $this->boolean('vuelve_stock'),
             'activo' => $this->boolean('activo'),
             'orden' => (int) ($data['orden'] ?? 0),
         ];
+        if ($muestraNcMotivo && Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $out['aplica_fabrica'] = $this->boolean('aplica_fabrica');
+        }
+        if ($muestraNcMotivo && Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $depositoId = (int) ($data['deposito_id'] ?? 0);
+            $out['deposito_id'] = $depositoId > 0 ? $depositoId : null;
+        }
+
+        return $out;
     }
 }

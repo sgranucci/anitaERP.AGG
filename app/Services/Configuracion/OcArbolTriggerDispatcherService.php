@@ -93,11 +93,23 @@ final class OcArbolTriggerDispatcherService
             return;
         }
 
-        $this->arbolaprobacionService->anulaMovimientosArbolPendientesOrdencompraTrigger(
-            $ordencompraId,
-            (int) $trigger->id,
-            'Reinicio del circuito trigger OC #'.$trigger->id
-        );
+        // CAMBIO_SECTOR (Gastronomía, etc.): cada envío es una ronda nueva; anula pendientes y
+        // aprobados previos del trigger para que vuelva a notificar al referente.
+        if ($contextoEvento === self::CONTEXTO_CAMBIO_SECTOR
+            && $trigger->evento === OcArbolTriggerCatalog::EVENTO_CAMBIO_SECTOR
+        ) {
+            $this->arbolaprobacionService->reiniciarMovimientosArbolOrdencompraTrigger(
+                $ordencompraId,
+                (int) $trigger->id,
+                'Reinicio del circuito trigger OC #'.$trigger->id
+            );
+        } else {
+            $this->arbolaprobacionService->anulaMovimientosArbolPendientesOrdencompraTrigger(
+                $ordencompraId,
+                (int) $trigger->id,
+                'Reinicio del circuito trigger OC #'.$trigger->id
+            );
+        }
 
         $this->arbolaprobacionService->procesaArbolaprobacion('OC', $ordencompraId, 'insert', array_merge(
             $opcionesArbol,

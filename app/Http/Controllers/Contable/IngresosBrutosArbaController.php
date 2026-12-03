@@ -186,6 +186,7 @@ class IngresosBrutosArbaController extends Controller
                 'cert' => preg_replace('/\D+/', '', (string) ($dec['cert'] ?? '')) ?? '',
                 'pendiente' => ! empty($dec['pendiente']),
                 'confirmo' => ! empty($dec['confirmo']),
+                'confirmo_pago' => ! empty($dec['confirmo_pago']),
             ];
         }
 

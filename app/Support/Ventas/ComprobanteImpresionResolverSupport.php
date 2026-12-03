@@ -14,7 +14,7 @@ use App\Models\Ventas\Venta;
 final class ComprobanteImpresionResolverSupport
 {
     /**
-     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, origen_documento: ?string}
+     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, cliente_id: ?int, origen_documento: ?string}
      */
     public static function contextoDesdeVenta(Venta $venta): array
     {
@@ -25,18 +25,20 @@ final class ComprobanteImpresionResolverSupport
             $venta->cliente_entrega_id ? (int) $venta->cliente_entrega_id : null
         );
         $vendedorId = $venta->vendedor_id ? (int) $venta->vendedor_id : null;
+        $clienteId = $venta->cliente_id ? (int) $venta->cliente_id : null;
 
         return self::resolver(
             $empresaId ? (int) $empresaId : null,
             $transporteId,
             $provinciaId,
             $vendedorId,
-            ComprobanteImpresionFormulario::FACTURA
+            ComprobanteImpresionFormulario::FACTURA,
+            $clienteId
         );
     }
 
     /**
-     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, origen_documento: ?string}
+     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, cliente_id: ?int, origen_documento: ?string}
      */
     public static function contextoDesdePedido(Pedido $pedido): array
     {
@@ -47,18 +49,20 @@ final class ComprobanteImpresionResolverSupport
             $pedido->cliente_entrega_id ? (int) $pedido->cliente_entrega_id : null
         );
         $vendedorId = $pedido->vendedor_id ? (int) $pedido->vendedor_id : null;
+        $clienteId = $pedido->cliente_id ? (int) $pedido->cliente_id : null;
 
         return self::resolver(
             $empresaId ? (int) $empresaId : null,
             $transporteId,
             $provinciaId,
             $vendedorId,
-            ComprobanteImpresionFormulario::PEDIDO
+            ComprobanteImpresionFormulario::PEDIDO,
+            $clienteId
         );
     }
 
     /**
-     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, origen_documento: ?string}
+     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, cliente_id: ?int, origen_documento: ?string}
      */
     public static function contextoDesdeRemito(Remito $remito): array
     {
@@ -69,25 +73,28 @@ final class ComprobanteImpresionResolverSupport
             $remito->cliente_entrega_id ? (int) $remito->cliente_entrega_id : null
         );
         $vendedorId = $remito->vendedor_id ? (int) $remito->vendedor_id : null;
+        $clienteId = $remito->cliente_id ? (int) $remito->cliente_id : null;
 
         return self::resolver(
             $empresaId ? (int) $empresaId : null,
             $transporteId,
             $provinciaId,
             $vendedorId,
-            ComprobanteImpresionFormulario::REMITO
+            ComprobanteImpresionFormulario::REMITO,
+            $clienteId
         );
     }
 
     /**
-     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, origen_documento: ?string}
+     * @return array{programa: ?ComprobanteImpresionPrograma, motivo: string, empresa_id: ?int, transporte_id: ?int, provincia_entrega_id: ?int, vendedor_id: ?int, cliente_id: ?int, origen_documento: ?string}
      */
     public static function resolver(
         ?int $empresaId,
         ?int $transporteId,
         ?int $provinciaEntregaId,
         ?int $vendedorId = null,
-        ?string $origenDocumento = null
+        ?string $origenDocumento = null,
+        ?int $clienteId = null
     ): array {
         $origenDocumento = self::normalizarOrigenDocumento($origenDocumento);
 
@@ -100,6 +107,7 @@ final class ComprobanteImpresionResolverSupport
             ->values();
 
         $candidatos = [
+            [ComprobanteImpresionReglaClave::CLIENTE, $clienteId],
             [ComprobanteImpresionReglaClave::VENDEDOR, $vendedorId],
             [ComprobanteImpresionReglaClave::PROVINCIA_ENTREGA, $provinciaEntregaId],
             [ComprobanteImpresionReglaClave::TRANSPORTE, $transporteId],
@@ -132,6 +140,7 @@ final class ComprobanteImpresionResolverSupport
                     'transporte_id' => $transporteId,
                     'provincia_entrega_id' => $provinciaEntregaId,
                     'vendedor_id' => $vendedorId,
+                    'cliente_id' => $clienteId,
                     'origen_documento' => $origenDocumento,
                 ];
             }
@@ -168,6 +177,7 @@ final class ComprobanteImpresionResolverSupport
             'transporte_id' => $transporteId,
             'provincia_entrega_id' => $provinciaEntregaId,
             'vendedor_id' => $vendedorId,
+            'cliente_id' => $clienteId,
             'origen_documento' => $origenDocumento,
         ];
     }

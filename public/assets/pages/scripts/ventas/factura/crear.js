@@ -645,6 +645,10 @@
 		if (!exportacionFacturaMostradorOk()) {
 			return false;
 		}
+		if (typeof window.validarMotivoNcFabricaAntesSubmit === 'function'
+			&& window.validarMotivoNcFabricaAntesSubmit() === false) {
+			return false;
+		}
 		// false = bloqueado o re-disparo async con omitir; no detener overlay acá
 		// (el re-disparo anidado puede estar iniciando el AJAX en el mismo tick).
 		if (typeof validarPadronOperacionAntesSubmitForm === 'function'
@@ -710,6 +714,11 @@
 		if (puntoventa_id == '' || puntoventa_id == null)
 		{
 			alert(mensajeFaltaPuntoVentaFactura());
+			return;
+		}
+
+		if (typeof window.validarMotivoNcFabricaAntesSubmit === 'function'
+			&& window.validarMotivoNcFabricaAntesSubmit() === false) {
 			return;
 		}
 

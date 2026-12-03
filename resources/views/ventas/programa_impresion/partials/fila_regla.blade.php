@@ -7,6 +7,7 @@
     $transporteSel = ($clave === 'TRANSPORTE' && $valorId) ? collect($transportes ?? [])->firstWhere('id', $valorId) : null;
     $provinciaSel = ($clave === 'PROVINCIA_ENTREGA' && $valorId) ? collect($provincias ?? [])->firstWhere('id', $valorId) : null;
     $vendedorSel = ($clave === 'VENDEDOR' && $valorId) ? collect($vendedores ?? [])->firstWhere('id', $valorId) : null;
+    $clienteSel = ($clave === 'CLIENTE' && $valorId) ? collect($clientes ?? [])->firstWhere('id', $valorId) : null;
 @endphp
 <tr class="fila-regla" data-ri="{{ $ri }}">
     <td style="width: 220px;">
@@ -68,6 +69,18 @@
                        placeholder="C&oacute;d." autocomplete="off" style="width: 5.5rem;" title="C&oacute;digo. F1 = consulta, Enter = resolver">
                 <input type="text" class="form-control form-control-sm nombrevendedor text-truncate" value="{{ $vendedorSel->nombre ?? '' }}"
                        placeholder="Vendedor" readonly>
+            </div>
+        </div>
+        <div class="tm-cliente-campo gastro-campo-consulta regla-valor-box regla-valor-cliente" @if ($clave !== 'CLIENTE') style="display:none;" @endif>
+            <div class="d-flex flex-nowrap align-items-center" style="gap: 4px;">
+                <input type="hidden" class="cliente_id" value="{{ $clienteSel->id ?? '' }}">
+                <button type="button" title="Consulta clientes (F1)" class="btn-accion-tabla consultacliente tooltipsC flex-shrink-0">
+                    <i class="fa fa-search text-primary"></i>
+                </button>
+                <input type="text" class="form-control form-control-sm codigocliente" value="{{ $clienteSel->codigo ?? '' }}"
+                       placeholder="C&oacute;d." autocomplete="off" style="width: 5.5rem;" title="C&oacute;digo. F1 = consulta, Enter = resolver">
+                <input type="text" class="form-control form-control-sm nombrecliente text-truncate" value="{{ $clienteSel->nombre ?? '' }}"
+                       placeholder="Cliente" readonly>
             </div>
         </div>
     </td>

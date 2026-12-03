@@ -799,6 +799,7 @@ class OrdencompraGestionService
         bool $omitirGateYTrigger = false,
         ?int $destinatarioUsuarioId = null,
         ?array $ncImputacion = null,
+        bool $omitirDelegacionGastronomia = false,
     ): array {
         $sec = Sector_Legajocompra::find($sectorLegajocompraId);
         if (! $sec) {
@@ -810,6 +811,22 @@ class OrdencompraGestionService
             return ['mensaje' => 'error', 'errores' => 'Orden de compra inexistente.'];
         }
         $sectorAnteriorId = (int) ($ocPrev->sector_legajocompra_id ?? 0);
+
+        // «Cambiar sector → Gastronomía» usa el mismo circuito/mail que «Enviar a Gastronomía».
+        if (! $omitirGateYTrigger
+            && ! $omitirDelegacionGastronomia
+            && OrdencompraLegajoGastronomiaSupport::esSectorDisparoGastronomia($ocPrev, $sectorLegajocompraId)
+        ) {
+            return $this->enviarAGastronomia(
+                $id,
+                $observacion,
+                $leyenda,
+                $facturaPdf,
+                $destinatarioUsuarioId,
+                $ncImputacion,
+                true
+            );
+        }
 
         if (OrdencompraLegajoGastronomiaSupport::esSectorFinalizado($sectorLegajocompraId)
             && ! OrdencompraLegajoGastronomiaSupport::puedeFinalizar($ocPrev)) {
@@ -891,6 +908,11 @@ class OrdencompraGestionService
     /**
      * @return array{mensaje: string, errores?: string, requiere_pdf?: bool, gate?: array<string, mixed>}
      */
+    /**
+     * @param  bool  $desdeCambiarSector  True cuando llega desde «Cambiar sector» (permite reenvío
+     *                                    aunque el legajo ya esté en Gastronomía y fuerza el mismo mail).
+     * @return array{mensaje: string, errores?: string, requiere_pdf?: bool, gate?: array<string, mixed>, nivel?: int, firmantes?: list<array<string, mixed>>}
+     */
     public function enviarAGastronomia(
         int $id,
         ?string $observacion,
@@ -898,13 +920,14 @@ class OrdencompraGestionService
         ?UploadedFile $facturaPdf = null,
         ?int $destinatarioUsuarioId = null,
         ?array $ncImputacion = null,
+        bool $desdeCambiarSector = false,
     ): array {
         $oc = $this->ordencompraRepository->find($id);
         if (! $oc) {
             return ['mensaje' => 'error', 'errores' => 'Orden de compra inexistente.'];
         }
 
-        $erroresCircuito = OrdencompraLegajoGastronomiaSupport::erroresEnvioGastronomia($oc);
+        $erroresCircuito = OrdencompraLegajoGastronomiaSupport::erroresEnvioGastronomia($oc, $desdeCambiarSector);
         if ($erroresCircuito !== []) {
             return ['mensaje' => 'error', 'errores' => implode(' ', $erroresCircuito)];
         }
@@ -915,7 +938,15 @@ class OrdencompraGestionService
             return ['mensaje' => 'error', 'errores' => 'No está configurado el sector GASTRONOMIA.'];
         }
 
-        $preview = $this->arbolaprobacionService->firmantesEnvioGastronomiaOrdencompra($oc);
+        $sectorActual = (int) ($oc->sector_legajocompra_id ?? 0);
+        $sectorComprasId = OrdencompraEnvioCuentasAPagarGateSupport::sectorIdPorNombre(
+            OrdencompraEnvioCuentasAPagarGateSupport::SECTOR_COMPRAS
+        );
+        // El trigger REBISCO exige origen COMPRAS; si no viene de ahí, simulamos para firmantes/mail.
+        $origenNoEsCompras = $sectorComprasId <= 0 || $sectorActual !== $sectorComprasId;
+        $simularDesdeCompras = $desdeCambiarSector && $origenNoEsCompras;
+
+        $preview = $this->arbolaprobacionService->firmantesEnvioGastronomiaOrdencompra($oc, $simularDesdeCompras);
         if (! empty($preview['requiere_seleccion'])) {
             if ($destinatarioUsuarioId === null || $destinatarioUsuarioId <= 0) {
                 return [
@@ -937,38 +968,134 @@ class OrdencompraGestionService
 
         $obs = trim((string) $observacion);
         if ($obs === '') {
-            $obs = 'Enviar a Gastronomía para autorización del legajo';
+            $obs = $desdeCambiarSector
+                ? 'Cambio de sector a Gastronomía (circuito de autorización)'
+                : 'Enviar a Gastronomía para autorización del legajo';
         }
 
-        return $this->cambiarSector(
+        $destinatario = ($preview['requiere_seleccion'] ?? false) ? $destinatarioUsuarioId : null;
+
+        // Ya en Gastronomía: solo re-dispara el árbol/mail (misma historia + trigger).
+        if ($sectorActual === $sectorId) {
+            return $this->reenviarCircuitoGastronomia($id, $obs, $leyenda, $destinatario);
+        }
+
+        $ret = $this->cambiarSector(
             $id,
             $sectorId,
             $obs,
             $leyenda,
             $facturaPdf,
             false,
-            ($preview['requiere_seleccion'] ?? false) ? $destinatarioUsuarioId : null,
-            $ncImputacion
+            $destinatario,
+            $ncImputacion,
+            true
+        );
+
+        // Si el origen no era COMPRAS, el trigger CAMBIO_SECTOR no matchea con el origen real:
+        // forzar el mismo circuito que la bandeja (origen sintético COMPRAS).
+        if (($ret['mensaje'] ?? '') === 'ok' && $simularDesdeCompras) {
+            $this->dispararCircuitoGastronomiaComoDesdeCompras($id, $obs, $destinatario);
+        }
+
+        return $ret;
+    }
+
+    /**
+     * Reenvía autorización/mail de Gastronomía sin cambiar el sector (ya está en GASTRONOMIA).
+     *
+     * @return array{mensaje: string, errores?: string}
+     */
+    private function reenviarCircuitoGastronomia(
+        int $id,
+        string $observacion,
+        ?string $leyenda,
+        ?int $destinatarioUsuarioId
+    ): array {
+        $oc = $this->ordencompraRepository->find($id);
+        if (! $oc) {
+            return ['mensaje' => 'error', 'errores' => 'Orden de compra inexistente.'];
+        }
+        $sectorId = (int) ($oc->sector_legajocompra_id ?? 0);
+        if ($sectorId <= 0) {
+            return ['mensaje' => 'error', 'errores' => 'El legajo no tiene sector de Gastronomía.'];
+        }
+
+        DB::beginTransaction();
+        try {
+            Ordencompra_Historia::create([
+                'ordencompra_id' => $id,
+                'sector_legajocompra_id' => $sectorId,
+                'fecha' => Carbon::now(),
+                'observacion' => $observacion,
+                'leyenda' => $leyenda,
+                'creousuario_id' => Auth::user()->id,
+            ]);
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return ['mensaje' => 'error', 'errores' => $e->getMessage()];
+        }
+
+        $this->dispararCircuitoGastronomiaComoDesdeCompras($id, $observacion, $destinatarioUsuarioId);
+
+        return ['mensaje' => 'ok'];
+    }
+
+    /**
+     * Dispara el trigger COMPRAS → GASTRONOMIA (mail al referente), aunque el sector
+     * anterior real no sea COMPRAS.
+     */
+    private function dispararCircuitoGastronomiaComoDesdeCompras(
+        int $ordencompraId,
+        ?string $observacionEnvio,
+        ?int $destinatarioUsuarioId
+    ): void {
+        $sectorComprasId = OrdencompraEnvioCuentasAPagarGateSupport::sectorIdPorNombre(
+            OrdencompraEnvioCuentasAPagarGateSupport::SECTOR_COMPRAS
+        );
+        $sectorGastroId = OrdencompraLegajoGastronomiaSupport::sectorGastronomiaId();
+        if ($sectorComprasId <= 0 || $sectorGastroId <= 0) {
+            return;
+        }
+
+        $this->ocArbolTriggerDispatcher->dispararPorCambioSector(
+            $ordencompraId,
+            $sectorComprasId,
+            $sectorGastroId,
+            $observacionEnvio,
+            $destinatarioUsuarioId
         );
     }
 
     /**
      * @return array{mensaje: string, errores?: string, nivel?: int, firmantes?: list<array<string, mixed>>, requiere_seleccion?: bool}
      */
-    public function firmantesEnvioGastronomia(int $id): array
+    public function firmantesEnvioGastronomia(int $id, bool $desdeCambiarSector = false): array
     {
         $oc = $this->ordencompraRepository->find($id);
         if (! $oc) {
             return ['mensaje' => 'error', 'errores' => 'Orden de compra inexistente.'];
         }
 
-        $erroresCircuito = OrdencompraLegajoGastronomiaSupport::erroresEnvioGastronomia($oc);
+        $erroresCircuito = OrdencompraLegajoGastronomiaSupport::erroresEnvioGastronomia($oc, $desdeCambiarSector);
         if ($erroresCircuito !== []) {
             return ['mensaje' => 'error', 'errores' => implode(' ', $erroresCircuito)];
         }
 
+        $sectorActual = (int) ($oc->sector_legajocompra_id ?? 0);
+        $sectorComprasId = OrdencompraEnvioCuentasAPagarGateSupport::sectorIdPorNombre(
+            OrdencompraEnvioCuentasAPagarGateSupport::SECTOR_COMPRAS
+        );
+        $simularDesdeCompras = $desdeCambiarSector
+            && ($sectorComprasId <= 0 || $sectorActual !== $sectorComprasId);
+
         try {
-            $preview = $this->arbolaprobacionService->firmantesEnvioGastronomiaOrdencompra($oc);
+            $preview = $this->arbolaprobacionService->firmantesEnvioGastronomiaOrdencompra(
+                $oc,
+                $simularDesdeCompras
+            );
         } catch (\RuntimeException $e) {
             return ['mensaje' => 'error', 'errores' => $e->getMessage()];
         }

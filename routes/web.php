@@ -885,14 +885,6 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::post('ventas/facturacion-local/shopping-caballito/enviar', 'Ventas\FacturacionLocal\FacturacionLocalShoppingEnvioController@enviar')->name('facturacion_local_shopping_enviar');
     Route::get('ventas/facturacion-local/shopping-caballito/{id}/archivo', 'Ventas\FacturacionLocal\FacturacionLocalShoppingEnvioController@descargar')->name('facturacion_local_shopping_descargar');
 
-    Route::get('ventas/facturacion-local/motivos-devolucion', 'Ventas\FacturacionLocal\MotivoDevolucionController@index')->name('facturacion_local_motivos_devolucion');
-    Route::get('ventas/facturacion-local/motivos-devolucion/lista/{formato?}', 'Ventas\FacturacionLocal\MotivoDevolucionController@listar')->name('lista_motivo_devolucion');
-    Route::get('ventas/facturacion-local/motivos-devolucion/crear', 'Ventas\FacturacionLocal\MotivoDevolucionController@crear')->name('crear_motivo_devolucion');
-    Route::post('ventas/facturacion-local/motivos-devolucion', 'Ventas\FacturacionLocal\MotivoDevolucionController@guardar')->name('guardar_motivo_devolucion');
-    Route::get('ventas/facturacion-local/motivos-devolucion/{id}/editar', 'Ventas\FacturacionLocal\MotivoDevolucionController@editar')->name('editar_motivo_devolucion');
-    Route::put('ventas/facturacion-local/motivos-devolucion/{id}', 'Ventas\FacturacionLocal\MotivoDevolucionController@actualizar')->name('actualizar_motivo_devolucion');
-    Route::delete('ventas/facturacion-local/motivos-devolucion/{id}', 'Ventas\FacturacionLocal\MotivoDevolucionController@eliminar')->name('eliminar_motivo_devolucion');
-
     Route::get('ventas/facturacion-local/marketplaces', 'Ventas\FacturacionLocal\MarketplaceController@index')->name('facturacion_local_marketplaces');
     Route::get('ventas/facturacion-local/marketplaces/lista/{formato?}', 'Ventas\FacturacionLocal\MarketplaceController@listar')->name('lista_marketplace');
     Route::post('ventas/facturacion-local/marketplaces/consulta', 'Ventas\FacturacionLocal\MarketplaceController@consulta')->name('consulta_marketplace');
@@ -1010,6 +1002,19 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::post('ventas/listarfacturastiendanube', 'Ventas\FacturanteController@listarComprobanteFull')->name('listar_facturas_tiendanube');
     Route::post('ventas/generarfacturastiendanube', 'Ventas\FacturanteController@generarFacturasTiendaNube')->name('generar_facturas_tiendanube');
 }
+
+/*
+ * Motivos de devolución (NC mostrador / catálogo estándar — no exclusivo Ferli)
+ */
+Route::middleware('auth')->group(function () {
+    Route::get('ventas/facturacion-local/motivos-devolucion', 'Ventas\FacturacionLocal\MotivoDevolucionController@index')->name('facturacion_local_motivos_devolucion');
+    Route::get('ventas/facturacion-local/motivos-devolucion/lista/{formato?}', 'Ventas\FacturacionLocal\MotivoDevolucionController@listar')->name('lista_motivo_devolucion');
+    Route::get('ventas/facturacion-local/motivos-devolucion/crear', 'Ventas\FacturacionLocal\MotivoDevolucionController@crear')->name('crear_motivo_devolucion');
+    Route::post('ventas/facturacion-local/motivos-devolucion', 'Ventas\FacturacionLocal\MotivoDevolucionController@guardar')->name('guardar_motivo_devolucion');
+    Route::get('ventas/facturacion-local/motivos-devolucion/{id}/editar', 'Ventas\FacturacionLocal\MotivoDevolucionController@editar')->name('editar_motivo_devolucion');
+    Route::put('ventas/facturacion-local/motivos-devolucion/{id}', 'Ventas\FacturacionLocal\MotivoDevolucionController@actualizar')->name('actualizar_motivo_devolucion');
+    Route::delete('ventas/facturacion-local/motivos-devolucion/{id}', 'Ventas\FacturacionLocal\MotivoDevolucionController@eliminar')->name('eliminar_motivo_devolucion');
+});
 
 /*
  * Unidades de medida

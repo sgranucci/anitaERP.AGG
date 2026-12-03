@@ -224,6 +224,7 @@
 			return;
 		}
 		var actual = String($campo.val() || '');
+		var vacio = actual === '' || actual === '0';
 		var elegido = null;
 		if (circuito === 'exportacion') {
 			if (ctx.preferTipoId) {
@@ -238,7 +239,8 @@
 					return norm(item.abreviatura) === ab;
 				}) || null;
 			}
-			if (!elegido) {
+			// Vacío = el operador está tipeando/limpiando: no forzar FAF/lista[0].
+			if (!elegido && !vacio) {
 				elegido = lista[0];
 			}
 		} else {
@@ -250,7 +252,8 @@
 					return String(item.id) === String(ctx.preferTipoId);
 				}) || null;
 			}
-			if (!elegido) {
+			// Vacío = tipando abreviatura (input limpia el id y dispara change). No pisar con FAC.
+			if (!elegido && !vacio) {
 				elegido = lista[0];
 			}
 		}

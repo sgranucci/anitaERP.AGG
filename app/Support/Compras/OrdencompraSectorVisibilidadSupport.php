@@ -253,4 +253,112 @@ final class OrdencompraSectorVisibilidadSupport
 
         return substr($columnaSector, 0, $pos + 1).'centrocosto_id';
     }
+
+    /**
+     * Consulta acotada de factura/OPP (p. ej. Legales con listar-ordencompra-centrocosto).
+     * No aplica a CxP/Pagos/Impuestos: ellos listan sin este permiso de CC.
+     */
+    public static function debeRestringirDocumentosPorAlcanceOc(): bool
+    {
+        return ! self::puedeVerTodos() && self::tieneAlcancePorCentroCosto();
+    }
+
+    public static function ocEstaEnAlcance(?int $ordencompraId): bool
+    {
+        if (! self::debeRestringirDocumentosPorAlcanceOc()) {
+            return true;
+        }
+
+        $id = (int) ($ordencompraId ?? 0);
+        if ($id <= 0) {
+            return false;
+        }
+
+        $query = DB::table('ordencompra')->where('ordencompra.id', $id);
+        self::aplicarFiltro($query, 'ordencompra.sector_legajocompra_id');
+
+        return $query->exists();
+    }
+
+    public static function comprobanteEstaEnAlcance(int $comprobanteId): bool
+    {
+        if (! self::debeRestringirDocumentosPorAlcanceOc()) {
+            return true;
+        }
+
+        if ($comprobanteId <= 0) {
+            return false;
+        }
+
+        $query = DB::table('comprobante_proveedor')
+            ->leftJoin('ordencompra', 'ordencompra.id', '=', 'comprobante_proveedor.ordencompra_id')
+            ->where('comprobante_proveedor.id', $comprobanteId);
+        self::aplicarFiltro($query, 'ordencompra.sector_legajocompra_id');
+
+        return $query->exists();
+    }
+
+    public static function pagoEstaEnAlcance(int $pagoproveedorId): bool
+    {
+        if (! self::debeRestringirDocumentosPorAlcanceOc()) {
+            return true;
+        }
+
+        if ($pagoproveedorId <= 0) {
+            return false;
+        }
+
+        $query = DB::table('pagoproveedor as pp')->where('pp.id', $pagoproveedorId);
+        self::aplicarFiltroListadoPagoViaOc($query, 'pp.id');
+
+        return $query->exists();
+    }
+
+    /**
+     * @param  EloquentBuilder<*>|QueryBuilder  $query  listado con join a ordencompra
+     */
+    public static function aplicarFiltroListadoViaOrdencompraJoin(
+        EloquentBuilder|QueryBuilder $query,
+        string $aliasOrdencompra = 'ordencompra'
+    ): void {
+        if (! self::debeRestringirDocumentosPorAlcanceOc()) {
+            return;
+        }
+
+        self::aplicarFiltro($query, $aliasOrdencompra.'.sector_legajocompra_id');
+    }
+
+    /**
+     * OPP vinculadas a facturas cuya OC está en el alcance (sector y/o CC).
+     *
+     * @param  EloquentBuilder<*>|QueryBuilder  $query
+     */
+    public static function aplicarFiltroListadoPagoViaOc(
+        EloquentBuilder|QueryBuilder $query,
+        string $pagoIdColumna = 'pp.id'
+    ): void {
+        if (! self::debeRestringirDocumentosPorAlcanceOc()) {
+            return;
+        }
+
+        $query->whereExists(function ($sub) use ($pagoIdColumna) {
+            $sub->selectRaw('1')
+                ->from('pagoproveedor_comprobante as ppc_alc')
+                ->join(
+                    'proveedor_cuentacorriente as deuda_alc',
+                    'deuda_alc.id',
+                    '=',
+                    'ppc_alc.proveedor_cuentacorriente_id'
+                )
+                ->join(
+                    'comprobante_proveedor as cp_alc',
+                    'cp_alc.id',
+                    '=',
+                    'deuda_alc.comprobante_proveedor_id'
+                )
+                ->join('ordencompra as oc_alc', 'oc_alc.id', '=', 'cp_alc.ordencompra_id')
+                ->whereColumn('ppc_alc.pagoproveedor_id', $pagoIdColumna);
+            self::aplicarFiltro($sub, 'oc_alc.sector_legajocompra_id');
+        });
+    }
 }

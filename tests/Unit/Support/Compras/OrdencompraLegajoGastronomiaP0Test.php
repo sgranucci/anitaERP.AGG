@@ -59,4 +59,36 @@ class OrdencompraLegajoGastronomiaP0Test extends TestCase
             )
         );
     }
+
+    public function test_es_sector_disparo_gastronomia_sin_circuito_da_false(): void
+    {
+        $oc = new \App\Models\Compras\Ordencompra();
+        $oc->empresa_id = 0;
+        $oc->centrocosto_id = 0;
+
+        $this->assertFalse(OrdencompraLegajoGastronomiaSupport::esSectorDisparoGastronomia($oc, 4));
+        $this->assertFalse(OrdencompraLegajoGastronomiaSupport::esSectorDisparoGastronomia(null, 4));
+    }
+
+    public function test_provision_por_precarga_suma_solo_coms_asignadas(): void
+    {
+        $ref = new \ReflectionClass(OrdencompraLegajoGastronomiaSupport::class);
+        $method = $ref->getMethod('aplicarImportesDesdeRecepcion');
+        $method->setAccessible(true);
+
+        $resumen = [
+            'id' => 1312,
+            'neto' => null,
+            'iva' => null,
+            'total' => null,
+            'total_label' => 'Total factura',
+            'importes_desde_recepcion' => false,
+        ];
+        $out = $method->invoke(null, $resumen, 76790.03);
+
+        $this->assertTrue($out['importes_desde_recepcion']);
+        $this->assertSame(76790.03, $out['neto']);
+        $this->assertSame(76790.03, $out['total']);
+        $this->assertSame('Total (provisión COM)', $out['total_label']);
+    }
 }

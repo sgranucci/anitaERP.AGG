@@ -11,8 +11,9 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
  *
  * O.Compra es la orden de compra de proveedores y en una FAC/NCD queda vacía.
  * El número para cruzar con la plataforma de cobros es el pedido de Tiendanube
- * (o el que venía pegado al nombre: «16183/ROMINA MIR»). El cliente de la
- * factura va en Nombre emisor: el maestro suele ser consumidor final.
+ * o el order_id de Mercado Libre (leyenda «MeLi … ord …»), o el que venía
+ * pegado al nombre («16183/ROMINA MIR»). El cliente de la factura va en
+ * Nombre emisor: el maestro suele ser consumidor final.
  */
 final class MayorPlanoCuentaPedidoFerliSupport
 {
@@ -26,13 +27,18 @@ final class MayorPlanoCuentaPedidoFerliSupport
     }
 
     /**
+     * @param  string  $orderNumberMarketplace  order_number TN u order_id MeLi ya resuelto por tablas
      * @return array{pedido: string, nombre: string}
      */
-    public static function resolver(string $nombreVenta, string $leyenda, string $orderNumberTn): array
+    public static function resolver(string $nombreVenta, string $leyenda, string $orderNumberMarketplace): array
     {
-        $pedido = trim($orderNumberTn);
+        $pedido = trim($orderNumberMarketplace);
         if ($pedido === '' && preg_match('/Tiendanube pedido #(\d+)/i', $leyenda, $mLeyenda) === 1) {
             $pedido = $mLeyenda[1];
+        }
+        // Emisión MeLi: «MeLi pack {pack} ord {id[,id…]} MP …» (también en NC: «NC MeLi … — MeLi … ord …»)
+        if ($pedido === '' && preg_match('/\bord\s+(\d+(?:\s*,\s*\d+)*)/i', $leyenda, $mMl) === 1) {
+            $pedido = preg_replace('/\s+/', '', $mMl[1]) ?: $mMl[1];
         }
 
         $nombre = trim($nombreVenta);

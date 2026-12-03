@@ -14,8 +14,11 @@ final class ComprobanteImpresionReglaClave
 
     public const VENDEDOR = 'VENDEDOR';
 
+    public const CLIENTE = 'CLIENTE';
+
     /** @var array<string, int> */
     public const PRECEDENCIA = [
+        self::CLIENTE => 60,
         self::VENDEDOR => 50,
         self::PROVINCIA_ENTREGA => 40,
         self::TRANSPORTE => 30,
@@ -32,6 +35,7 @@ final class ComprobanteImpresionReglaClave
             self::TRANSPORTE => 'Transporte / reparto',
             self::PROVINCIA_ENTREGA => 'Provincia de entrega',
             self::VENDEDOR => 'Vendedor',
+            self::CLIENTE => 'Cliente',
         ];
     }
 }
