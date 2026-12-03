@@ -35,7 +35,7 @@ final class MotivoDevolucionSupport
     }
 
     /**
-     * Motivos para NC de mostrador fábrica (Ferli).
+     * Motivos para NC de mostrador (flag nc_motivo_devolucion_fabrica).
      *
      * @return list<array{id:int,codigo:string,nombre:string,vuelve_stock:bool,deposito_id:int|null,deposito_codigo:string,deposito_nombre:string}>
      */
@@ -45,7 +45,11 @@ final class MotivoDevolucionSupport
             return [];
         }
 
-        $cols = ['id', 'codigo', 'nombre', 'vuelve_stock', 'deposito_id'];
+        $tieneDeposito = Schema::hasColumn('motivo_devolucion', 'deposito_id');
+        $cols = ['id', 'codigo', 'nombre', 'vuelve_stock'];
+        if ($tieneDeposito) {
+            $cols[] = 'deposito_id';
+        }
         $q = MotivoDevolucion::query()
             ->where('activo', true)
             ->orderBy('orden')
@@ -53,11 +57,13 @@ final class MotivoDevolucionSupport
         if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
             $q->where('aplica_fabrica', true);
         }
+        if ($tieneDeposito) {
+            $q->with(['deposito:id,codigo,nombre']);
+        }
 
-        return $q->with(['deposito:id,codigo,nombre'])
-            ->get($cols)
-            ->map(static function (MotivoDevolucion $motivo) {
-                $depId = (int) ($motivo->deposito_id ?? 0);
+        return $q->get($cols)
+            ->map(static function (MotivoDevolucion $motivo) use ($tieneDeposito) {
+                $depId = $tieneDeposito ? (int) ($motivo->deposito_id ?? 0) : 0;
 
                 return [
                     'id' => (int) $motivo->id,
@@ -65,8 +71,8 @@ final class MotivoDevolucionSupport
                     'nombre' => (string) $motivo->nombre,
                     'vuelve_stock' => (bool) $motivo->vuelve_stock,
                     'deposito_id' => $depId > 0 ? $depId : null,
-                    'deposito_codigo' => (string) ($motivo->deposito->codigo ?? ''),
-                    'deposito_nombre' => (string) ($motivo->deposito->nombre ?? ''),
+                    'deposito_codigo' => $tieneDeposito ? (string) ($motivo->deposito->codigo ?? '') : '',
+                    'deposito_nombre' => $tieneDeposito ? (string) ($motivo->deposito->nombre ?? '') : '',
                 ];
             })
             ->all();
@@ -88,7 +94,7 @@ final class MotivoDevolucionSupport
     {
         $motivo = self::exigir($id);
         if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica') && ! $motivo->aplica_fabrica) {
-            throw new InvalidArgumentException('El motivo de devolución no aplica a NC de fábrica.');
+            throw new InvalidArgumentException('El motivo de devolución no aplica a NC de mostrador.');
         }
 
         return $motivo;

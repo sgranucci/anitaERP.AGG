@@ -336,26 +336,47 @@ final class OrdencompraLegajoGastronomiaSupport
     }
 
     /**
+     * True si el sector destino es el de disparo del circuito Gastronomía de la OC.
+     */
+    public static function esSectorDisparoGastronomia(?Ordencompra $oc, int $sectorDestinoId): bool
+    {
+        if (! $oc || $sectorDestinoId <= 0 || ! self::requiereCircuito($oc)) {
+            return false;
+        }
+        $circuito = self::circuitoDeEmpresa((int) ($oc->empresa_id ?? 0));
+        $disparoId = (int) ($circuito['sector_disparo_id'] ?? 0);
+        if ($disparoId <= 0) {
+            $disparoId = self::sectorGastronomiaId();
+        }
+
+        return $disparoId > 0 && $disparoId === $sectorDestinoId;
+    }
+
+    /**
      * Mismos controles de paquete FC/COM/contrato que el envío directo Compras → CxP
      * ({@see OrdencompraEnvioCuentasAPagarGateSupport::evaluar}), más el circuito de sector.
      *
+     * @param  bool  $desdeCambiarSector  Permite reenviar el circuito aunque el legajo ya esté
+     *                                    en Gastronomía / CxP / Pagos (acción manual «Cambiar sector»).
      * @return list<string>
      */
-    public static function erroresEnvioGastronomia(Ordencompra $oc): array
+    public static function erroresEnvioGastronomia(Ordencompra $oc, bool $desdeCambiarSector = false): array
     {
         if (! self::requiereCircuito($oc)) {
             return ['Esta orden de compra no corresponde al circuito de Gastronomía.'];
         }
         $circuito = self::circuitoDeEmpresa((int) ($oc->empresa_id ?? 0));
         $sectorActual = (int) ($oc->sector_legajocompra_id ?? 0);
-        if ($circuito['sector_disparo_id'] > 0 && $sectorActual === $circuito['sector_disparo_id']) {
-            return ['El legajo ya está en Gastronomía.'];
-        }
-        if (OrdencompraEnvioCuentasAPagarGateSupport::esSectorCuentasAPagar($sectorActual)) {
-            return ['El legajo ya está en Cuentas a pagar.'];
-        }
-        if (self::esSectorPagos($sectorActual)) {
-            return ['El legajo ya está en Pagos.'];
+        if (! $desdeCambiarSector) {
+            if ($circuito['sector_disparo_id'] > 0 && $sectorActual === $circuito['sector_disparo_id']) {
+                return ['El legajo ya está en Gastronomía.'];
+            }
+            if (OrdencompraEnvioCuentasAPagarGateSupport::esSectorCuentasAPagar($sectorActual)) {
+                return ['El legajo ya está en Cuentas a pagar.'];
+            }
+            if (self::esSectorPagos($sectorActual)) {
+                return ['El legajo ya está en Pagos.'];
+            }
         }
         if (self::esSectorFinalizado($sectorActual)) {
             return ['El legajo ya está finalizado.'];
@@ -498,30 +519,61 @@ final class OrdencompraLegajoGastronomiaSupport
         }
         $comprobantes = self::ordenarComprobantesPortal($comprobantes);
 
-        // Compat: "factura" = FC principal (o el primero si no hay FC) para totales / vistas viejas.
-        $factura = self::elegirComprobantePrincipal($comprobantes);
         $recepciones = self::resumenRecepciones($ocId, $hash !== '' ? $hash : null);
         $importeCom = self::sumaImporteRecepciones($recepciones);
-        $facturaConTotalUsable = is_array($factura)
-            && empty($factura['importes_desde_recepcion'])
-            && $factura['total'] !== null;
+        $provisionPorPrecarga = self::provisionRecepcionPorPrecarga(
+            array_map(static fn (array $c): int => (int) ($c['id'] ?? 0), $comprobantes),
+            $recepciones
+        );
 
-        if ($factura && ! $facturaConTotalUsable && $importeCom > 0
-            && OrdencompraLegajoDocumentoTipoSupport::exigeCom((string) ($factura['tipo'] ?? 'FC'))) {
-            $factura = self::aplicarImportesDesdeRecepcion($factura, $importeCom);
-            foreach ($comprobantes as $i => $comp) {
-                if ((int) ($comp['id'] ?? 0) === (int) ($factura['id'] ?? 0)) {
-                    $comprobantes[$i] = $factura;
-                    break;
-                }
+        // Cada FC sin total usable toma solo la provisión de SU(S) COM asignada(s),
+        // no la suma de todas las recepciones del legajo.
+        $algunoDesdeRecepcion = false;
+        foreach ($comprobantes as $i => $comp) {
+            $precargaId = (int) ($comp['id'] ?? 0);
+            $exigeCom = ! empty($comp['exige_com'])
+                || OrdencompraLegajoDocumentoTipoSupport::exigeCom((string) ($comp['tipo'] ?? 'FC'));
+            $sinTotal = $comp['total'] === null || empty($comp['total']);
+            // total 0.0 también es "sin total usable" en precargas pendientes.
+            if (! $sinTotal && (float) $comp['total'] <= 0.00001 && empty($comp['importes_desde_recepcion'])) {
+                $sinTotal = true;
             }
+            if (! $exigeCom || ! $sinTotal) {
+                continue;
+            }
+            $importePropio = (float) ($provisionPorPrecarga[$precargaId] ?? 0);
+            if ($importePropio <= 0) {
+                continue;
+            }
+            $comprobantes[$i] = self::aplicarImportesDesdeRecepcion($comp, $importePropio);
+            $algunoDesdeRecepcion = true;
         }
 
+        // Compat: "factura" = FC principal (o el primero si no hay FC) para totales / vistas viejas.
+        $factura = self::elegirComprobantePrincipal($comprobantes);
+        $facturaConTotalUsable = is_array($factura)
+            && empty($factura['importes_desde_recepcion'])
+            && $factura['total'] !== null
+            && (float) $factura['total'] > 0.00001;
+
         $subtotalOc = self::subtotalItemsOc($oc);
-        $importesDesdeRecepcion = is_array($factura)
-            && ! empty($factura['importes_desde_recepcion']);
-        if ($facturaConTotalUsable || (is_array($factura) && $factura['total'] !== null && ! $importesDesdeRecepcion)) {
-            $importeTotal = (float) ($factura['total'] ?? 0);
+        $importesDesdeRecepcion = $algunoDesdeRecepcion
+            || (is_array($factura) && ! empty($factura['importes_desde_recepcion']));
+
+        // Total cabecera: suma de lo que se muestra por comprobante (cada uno con su COM si aplica).
+        $sumaComprobantes = 0.0;
+        $tieneComprobanteConImporte = false;
+        foreach ($comprobantes as $comp) {
+            if ($comp['total'] === null) {
+                continue;
+            }
+            $sumaComprobantes += (float) $comp['total'];
+            $tieneComprobanteConImporte = true;
+        }
+        $sumaComprobantes = round($sumaComprobantes, 2);
+
+        if ($tieneComprobanteConImporte && $sumaComprobantes > 0) {
+            $importeTotal = $sumaComprobantes;
         } elseif ($importeCom > 0) {
             $importeTotal = $importeCom;
         } else {
@@ -541,9 +593,7 @@ final class OrdencompraLegajoGastronomiaSupport
                 ) ?: '—',
                 'estado_badge' => 'GASTRONOMÍA — PENDIENTE DE AUTORIZAR',
                 'importe_total_con_iva' => $importeTotal,
-                'importe_total_label' => $importesDesdeRecepcion
-                    ? 'IMPORTE TOTAL (DESDE RECEPCIÓN, SIN IVA)'
-                    : 'IMPORTE TOTAL (CON IVA)',
+                'importe_total_label' => self::etiquetaImporteTotalCabecera($comprobantes, $importesDesdeRecepcion),
                 'importes_desde_recepcion' => $importesDesdeRecepcion,
             ],
             'factura' => $factura,
@@ -568,17 +618,19 @@ final class OrdencompraLegajoGastronomiaSupport
         }
 
         $oc->loadMissing(['proveedores:id,nombre', 'centrocostos:id,codigo,nombre']);
-        $factura = OrdencompraEnvioCuentasAPagarGateSupport::resolverPrecargaConPdf($oc);
-        $totalFactura = ($factura && ComprobanteProveedorPrecargaTotalSupport::precargaTieneTotalUsable($factura))
-            ? (float) $factura->total
-            : null;
-        $importeCom = self::sumaImporteRecepciones(
-            self::resumenRecepciones((int) $oc->id)
-        );
-        $alertaDesdeRecepcion = $totalFactura === null && $importeCom > 0;
-        $alertaImporte = $totalFactura !== null
-            ? $totalFactura
-            : ($alertaDesdeRecepcion ? $importeCom : $montoItems);
+        $paquete = self::paqueteParaPortal($oc);
+        $totalFactura = null;
+        $facturaPkg = is_array($paquete['factura'] ?? null) ? $paquete['factura'] : null;
+        if ($facturaPkg && $facturaPkg['total'] !== null) {
+            $totalFactura = (float) $facturaPkg['total'];
+        }
+        $importeCom = self::sumaImporteRecepciones($paquete['recepciones'] ?? []);
+        $alertaDesdeRecepcion = ! empty($paquete['cabecera']['importes_desde_recepcion']);
+        $alertaImporte = isset($paquete['cabecera']['importe_total_con_iva'])
+            ? (float) $paquete['cabecera']['importe_total_con_iva']
+            : ($totalFactura !== null
+                ? $totalFactura
+                : ($importeCom > 0 ? $importeCom : $montoItems));
 
         return [
             'es_legajo_gastronomia' => true,
@@ -765,9 +817,80 @@ final class OrdencompraLegajoGastronomiaSupport
         $resumen['iva'] = null;
         $resumen['iva_label'] = 'IVA (pendiente de carga)';
         $resumen['total'] = $importeCom;
+        $resumen['total_label'] = 'Total (provisión COM)';
         $resumen['importes_desde_recepcion'] = true;
 
         return $resumen;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $comprobantes
+     */
+    private static function etiquetaImporteTotalCabecera(array $comprobantes, bool $hayDesdeRecepcion): string
+    {
+        if (! $hayDesdeRecepcion) {
+            return 'IMPORTE TOTAL (CON IVA)';
+        }
+        $conTotalPropio = 0;
+        $desdeRecepcion = 0;
+        foreach ($comprobantes as $comp) {
+            if ($comp['total'] === null) {
+                continue;
+            }
+            if (! empty($comp['importes_desde_recepcion'])) {
+                $desdeRecepcion++;
+            } else {
+                $conTotalPropio++;
+            }
+        }
+        if ($conTotalPropio > 0 && $desdeRecepcion > 0) {
+            return 'IMPORTE TOTAL (FACTURAS DEL LEGAJO)';
+        }
+
+        return 'IMPORTE TOTAL (DESDE RECEPCIÓN, SIN IVA)';
+    }
+
+    /**
+     * Provisión COM por precarga (solo recepciones asignadas a esa factura del legajo).
+     *
+     * @param  list<int>  $precargaIds
+     * @param  list<array<string, mixed>>  $recepciones
+     * @return array<int, float> precarga_id => importe
+     */
+    private static function provisionRecepcionPorPrecarga(array $precargaIds, array $recepciones): array
+    {
+        $precargaIds = array_values(array_unique(array_filter(array_map('intval', $precargaIds))));
+        if ($precargaIds === []) {
+            return [];
+        }
+
+        $provisionPorRecepcion = [];
+        foreach ($recepciones as $rec) {
+            $rid = (int) ($rec['id'] ?? 0);
+            if ($rid > 0) {
+                $provisionPorRecepcion[$rid] = (float) ($rec['importe_provision'] ?? 0);
+            }
+        }
+        if ($provisionPorRecepcion === []) {
+            return [];
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable('precarga_comprobante_proveedor_recepcion')) {
+            return [];
+        }
+
+        $links = \Illuminate\Support\Facades\DB::table('precarga_comprobante_proveedor_recepcion')
+            ->whereIn('precarga_comprobante_proveedor_id', $precargaIds)
+            ->get(['precarga_comprobante_proveedor_id', 'recepcion_proveedor_id']);
+
+        $out = [];
+        foreach ($links as $link) {
+            $pid = (int) $link->precarga_comprobante_proveedor_id;
+            $rid = (int) $link->recepcion_proveedor_id;
+            $out[$pid] = round(($out[$pid] ?? 0) + (float) ($provisionPorRecepcion[$rid] ?? 0), 2);
+        }
+
+        return $out;
     }
 
     /**

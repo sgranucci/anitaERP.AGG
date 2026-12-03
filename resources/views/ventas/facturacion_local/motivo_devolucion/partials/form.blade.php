@@ -41,16 +41,19 @@
         <small class="form-text text-muted">Como en Oracle: tildado vuelve al stock vendible. Destildado (Fallado, Dañado, Usado) el par no entra al stock.</small>
     </div>
 </div>
+@if (\Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica'))
 <div class="form-group row">
-    <label class="col-lg-3 control-label text-right pr-2" for="aplica_fabrica">NC fábrica</label>
+    <label class="col-lg-3 control-label text-right pr-2" for="aplica_fabrica">NC mostrador</label>
     <div class="col-lg-8">
         <input type="hidden" name="aplica_fabrica" value="0">
         <div class="form-check">
             <input type="checkbox" name="aplica_fabrica" id="aplica_fabrica" class="form-check-input" value="1" {{ $aplicaFabrica ? 'checked' : '' }}>
-            <label class="form-check-label" for="aplica_fabrica">Se ofrece en NC de mostrador fábrica</label>
+            <label class="form-check-label" for="aplica_fabrica">Se ofrece en NC de mostrador</label>
         </div>
     </div>
 </div>
+@endif
+@if (\Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id'))
 @include('stock.partials.campo_consulta_deposito', [
     'prefix' => 'motivo_devolucion',
     'layout' => 'form_row',
@@ -62,8 +65,9 @@
     'col_label' => 'col-lg-3 control-label text-right pr-2',
     'col_input' => 'col-lg-8',
     'required' => false,
-    'ayuda' => 'Vacío = reingreso a los depósitos de stock actuales (STOCK). Si elige un depósito (discontinuos / donación), la NC fábrica dirige ahí.',
+    'ayuda' => 'Vacío = reingreso al depósito del formulario. Si elige un depósito, la NC dirige ahí.',
 ])
+@endif
 <div class="form-group row">
     <label class="col-lg-3 control-label text-right pr-2" for="activo">Activo</label>
     <div class="col-lg-8">

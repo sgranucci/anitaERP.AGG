@@ -11,6 +11,9 @@ use Throwable;
  * Clientes VIP de Emita con última visita.
  * Un mismo texto busca en el nombre de la cuenta Wigos y en el alias.
  * El alias sin cuenta se lista al final y no se puede elegir.
+ *
+ * Una sola ida a SQL Server: página + total (COUNT OVER), con APPLY
+ * por candidato en lugar de ventanas sobre kpi/alias enteros.
  */
 final class EmitaClienteVipConsulta
 {
@@ -30,15 +33,7 @@ final class EmitaClienteVipConsulta
         $pagina = max(1, $pagina);
         $offset = ($pagina - 1) * $porPagina;
 
-        $pdo = EmitaSqlServer::conectar();
-        $total = $this->contar($pdo, $like);
-        $sql = $this->sql(false).$this->orden().' OFFSET '.(int) $offset.' ROWS FETCH NEXT '.(int) $porPagina.' ROWS ONLY';
-
-        return [
-            'filas' => $this->ejecutar($pdo, $sql, $like),
-            'total' => $total,
-            'truncado' => false,
-        ];
+        return $this->consultar($like, $offset, $porPagina);
     }
 
     /**
@@ -47,21 +42,52 @@ final class EmitaClienteVipConsulta
     public function exportar(string $texto): array
     {
         $like = $this->like($texto);
-        $pdo = EmitaSqlServer::conectar();
-        $total = $this->contar($pdo, $like);
-        $tope = self::TOPE_EXPORTACION;
-        $sql = $this->sql(false).$this->orden().' OFFSET 0 ROWS FETCH NEXT '.$tope.' ROWS ONLY';
+        $resultado = $this->consultar($like, 0, self::TOPE_EXPORTACION);
+        $resultado['truncado'] = $resultado['total'] > self::TOPE_EXPORTACION;
 
-        return [
-            'filas' => $this->ejecutar($pdo, $sql, $like),
-            'total' => $total,
-            'truncado' => $total > $tope,
-        ];
+        return $resultado;
     }
 
     public static function textoValido(string $texto): bool
     {
         return mb_strlen(trim($texto)) >= self::LONGITUD_MINIMA;
+    }
+
+    /**
+     * @return array{filas: list<array<string, string>>, total: int, truncado: bool}
+     */
+    private function consultar(string $like, int $offset, int $limite): array
+    {
+        $pdo = EmitaSqlServer::conectar();
+        $sql = $this->sql().' OFFSET '.(int) $offset.' ROWS FETCH NEXT '.(int) $limite.' ROWS ONLY';
+
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($this->parametros($like));
+            $filas = [];
+            $total = 0;
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                if ($total === 0) {
+                    $total = (int) ($row['total_filas'] ?? 0);
+                }
+                $filas[] = $this->mapear($row);
+            }
+
+            return [
+                'filas' => $filas,
+                'total' => $total,
+                'truncado' => false,
+            ];
+        } catch (RuntimeException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            Log::warning('Consulta VIP Emita falló', ['mensaje' => $e->getMessage()]);
+
+            throw new RuntimeException('No se pudo consultar la base de clientes VIP de Emita.');
+        }
     }
 
     private function like(string $texto): string
@@ -79,159 +105,142 @@ final class EmitaClienteVipConsulta
         return '%'.$escapado.'%';
     }
 
-    private function contar(PDO $pdo, string $like): int
-    {
-        try {
-            $stmt = $pdo->prepare($this->sql(true));
-            $stmt->execute($this->parametros($like));
-            $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            return (int) ($fila['c'] ?? 0);
-        } catch (Throwable $e) {
-            Log::warning('Conteo VIP Emita falló', ['mensaje' => $e->getMessage()]);
-
-            throw new RuntimeException('No se pudo consultar la base de clientes VIP de Emita.');
-        }
-    }
-
-    /**
-     * @return list<array<string, string>>
-     */
-    private function ejecutar(PDO $pdo, string $sql, string $like): array
-    {
-        try {
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($this->parametros($like));
-            $filas = [];
-            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                if (is_array($row)) {
-                    $filas[] = $this->mapear($row);
-                }
-            }
-
-            return $filas;
-        } catch (RuntimeException $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            Log::warning('Consulta VIP Emita falló', ['mensaje' => $e->getMessage()]);
-
-            throw new RuntimeException('No se pudo consultar la base de clientes VIP de Emita.');
-        }
-    }
-
     /**
      * @return list<string>
      */
     private function parametros(string $like): array
     {
-        return [$like, $like, $like, $like, $like];
+        // hits titular, hits alias cliente, alias_hits, filtro titular, filtro alias mostrado, solo_alias
+        return [$like, $like, $like, $like, $like, $like];
     }
 
-    /**
-     * Cuentas con nombre y número Wigos primero. Alias sin cliente Wigos al final.
-     */
-    private function orden(): string
+    private function sql(): string
     {
-        return " ORDER BY CASE"
-            ." WHEN NULLIF(LTRIM(RTRIM(nombre_apellido)), '') IS NOT NULL"
-            ." AND NULLIF(LTRIM(RTRIM(CONVERT(varchar(40), cuenta_wigos))), '') IS NOT NULL THEN 0"
-            ." ELSE 1 END, sala, alias";
-    }
-
-    private function sql(bool $contar): string
-    {
-        $select = $contar
-            ? 'SELECT COUNT(*) AS c'
-            : 'SELECT sala, origen, cuenta_wigos, nombre_apellido, documento, alias, nivel_tarjeta, vip, ultima_visita';
-
-        return <<<SQL
-WITH alias_hit AS (
-    SELECT ta.id, ta.cliente_id, ta.sala_id, ta.alias, ta.documento
-    FROM dbo.tracking_manual_alias ta
-    WHERE ta.alias COLLATE Latin1_General_CI_AI LIKE ?
-),
-candidatos AS (
-    SELECT c.id
+        return <<<'SQL'
+WITH hits AS (
+    SELECT c.id, c.titular, c.alias, c.documento, c.numero_cuenta, c.sala_id, c.vip
     FROM dbo.clientes c
     WHERE NULLIF(LTRIM(RTRIM(c.titular)), '') IS NOT NULL
       AND (
           c.titular COLLATE Latin1_General_CI_AI LIKE ?
           OR ISNULL(c.alias, '') COLLATE Latin1_General_CI_AI LIKE ?
-          OR c.id IN (SELECT cliente_id FROM alias_hit WHERE cliente_id IS NOT NULL)
       )
 ),
-kpi_vigente AS (
-    SELECT
-        k.cliente_id,
-        k.nivel,
-        k.ultima_visita,
-        ROW_NUMBER() OVER (
-            PARTITION BY k.cliente_id
-            ORDER BY
-                CASE WHEN k.anio IS NOT NULL THEN 0 ELSE 1 END,
-                COALESCE(k.fecha_hasta, k.fecha_corte) DESC
-        ) AS rn
-    FROM dbo.kpi_clientes k
-    INNER JOIN candidatos ca ON ca.id = k.cliente_id
-),
-alias_vinculado AS (
-    SELECT
-        ta.cliente_id,
-        ta.alias,
-        ROW_NUMBER() OVER (
-            PARTITION BY ta.cliente_id
-            ORDER BY ta.fecha_creacion DESC, ta.id DESC
-        ) AS rn
+alias_hits AS (
+    SELECT DISTINCT ta.cliente_id
     FROM dbo.tracking_manual_alias ta
-    INNER JOIN candidatos ca ON ca.id = ta.cliente_id
     WHERE ta.cliente_id IS NOT NULL
+      AND ta.alias COLLATE Latin1_General_CI_AI LIKE ?
 ),
-base AS (
+candidatos AS (
+    SELECT id, titular, alias, documento, numero_cuenta, sala_id, vip FROM hits
+    UNION
+    SELECT c.id, c.titular, c.alias, c.documento, c.numero_cuenta, c.sala_id, c.vip
+    FROM dbo.clientes c
+    INNER JOIN alias_hits ah ON ah.cliente_id = c.id
+    WHERE NULLIF(LTRIM(RTRIM(c.titular)), '') IS NOT NULL
+),
+wigos AS (
     SELECT
         s.nombre AS sala,
-        'Wigos' AS origen,
-        c.numero_cuenta AS cuenta_wigos,
+        CAST(N'Wigos' AS nvarchar(20)) AS origen,
+        CONVERT(varchar(40), c.numero_cuenta) AS cuenta_wigos,
         c.titular AS nombre_apellido,
         c.documento AS documento,
         COALESCE(NULLIF(LTRIM(RTRIM(c.alias)), ''), av.alias) AS alias,
         kv.nivel AS nivel_tarjeta,
         CASE c.vip WHEN 1 THEN N'Sí' WHEN 0 THEN N'No' END AS vip,
         CONVERT(varchar(10), kv.ultima_visita, 103) AS ultima_visita
-    FROM dbo.clientes c
-    INNER JOIN candidatos ca ON ca.id = c.id
+    FROM candidatos c
     INNER JOIN dbo.salas s ON s.id = c.sala_id
-    LEFT JOIN alias_vinculado av ON av.cliente_id = c.id AND av.rn = 1
-    LEFT JOIN kpi_vigente kv ON kv.cliente_id = c.id AND kv.rn = 1
-    WHERE (NULLIF(LTRIM(RTRIM(c.alias)), '') IS NOT NULL OR av.cliente_id IS NOT NULL)
-      AND kv.ultima_visita IS NOT NULL
+    OUTER APPLY (
+        SELECT TOP 1 k.nivel, k.ultima_visita
+        FROM dbo.kpi_clientes k
+        WHERE k.cliente_id = c.id
+          AND k.ultima_visita IS NOT NULL
+        ORDER BY
+            CASE WHEN k.anio IS NOT NULL THEN 0 ELSE 1 END,
+            COALESCE(k.fecha_hasta, k.fecha_corte) DESC
+    ) kv
+    OUTER APPLY (
+        SELECT TOP 1 ta.alias
+        FROM dbo.tracking_manual_alias ta
+        WHERE ta.cliente_id = c.id
+        ORDER BY ta.fecha_creacion DESC, ta.id DESC
+    ) av
+    WHERE kv.ultima_visita IS NOT NULL
+      AND (NULLIF(LTRIM(RTRIM(c.alias)), '') IS NOT NULL OR av.alias IS NOT NULL)
       AND (
           c.titular COLLATE Latin1_General_CI_AI LIKE ?
           OR COALESCE(NULLIF(LTRIM(RTRIM(c.alias)), ''), av.alias) COLLATE Latin1_General_CI_AI LIKE ?
       )
-
-    UNION ALL
-
+),
+solo_alias AS (
     SELECT
         s.nombre AS sala,
-        'Solo alias' AS origen,
-        NULL AS cuenta_wigos,
-        NULL AS nombre_apellido,
+        CAST(N'Solo alias' AS nvarchar(20)) AS origen,
+        CAST(NULL AS varchar(40)) AS cuenta_wigos,
+        CAST(NULL AS nvarchar(200)) AS nombre_apellido,
         ta.documento AS documento,
         ta.alias AS alias,
-        NULL AS nivel_tarjeta,
-        NULL AS vip,
-        CONVERT(varchar(10), (
-            SELECT MAX(r.fecha)
-            FROM dbo.tracking_manual_registros r
-            WHERE r.alias_id = ta.id
-        ), 103) AS ultima_visita
-    FROM alias_hit ta
+        CAST(NULL AS nvarchar(50)) AS nivel_tarjeta,
+        CAST(NULL AS nvarchar(10)) AS vip,
+        CONVERT(varchar(10), uv.ultima_visita, 103) AS ultima_visita
+    FROM dbo.tracking_manual_alias ta
     INNER JOIN dbo.salas s ON s.id = ta.sala_id
+    OUTER APPLY (
+        SELECT MAX(r.fecha) AS ultima_visita
+        FROM dbo.tracking_manual_registros r
+        WHERE r.alias_id = ta.id
+    ) uv
     WHERE ta.cliente_id IS NULL
+      AND ta.alias COLLATE Latin1_General_CI_AI LIKE ?
+      AND uv.ultima_visita IS NOT NULL
+),
+base AS (
+    SELECT sala, origen, cuenta_wigos, nombre_apellido, documento, alias, nivel_tarjeta, vip, ultima_visita
+    FROM wigos
+    UNION ALL
+    SELECT sala, origen, cuenta_wigos, nombre_apellido, documento, alias, nivel_tarjeta, vip, ultima_visita
+    FROM solo_alias
+),
+ordenado AS (
+    SELECT
+        sala,
+        origen,
+        cuenta_wigos,
+        nombre_apellido,
+        documento,
+        alias,
+        nivel_tarjeta,
+        vip,
+        ultima_visita,
+        COUNT(*) OVER () AS total_filas,
+        ROW_NUMBER() OVER (
+            ORDER BY
+                CASE
+                    WHEN NULLIF(LTRIM(RTRIM(nombre_apellido)), '') IS NOT NULL
+                     AND NULLIF(LTRIM(RTRIM(cuenta_wigos)), '') IS NOT NULL THEN 0
+                    ELSE 1
+                END,
+                sala,
+                alias
+        ) AS rn
+    FROM base
 )
-{$select}
-FROM base
-WHERE ultima_visita IS NOT NULL
+SELECT
+    sala,
+    origen,
+    cuenta_wigos,
+    nombre_apellido,
+    documento,
+    alias,
+    nivel_tarjeta,
+    vip,
+    ultima_visita,
+    total_filas
+FROM ordenado
+ORDER BY rn
 SQL;
     }
 

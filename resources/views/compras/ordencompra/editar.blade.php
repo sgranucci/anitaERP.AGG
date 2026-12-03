@@ -53,13 +53,16 @@ $(function () {
 <script>
 $(function () {
     if (window.OcCambiarSectorLegajo) {
-        window.OcCambiarSectorLegajo.initForm($('#formOcCambiarSector'));
+        window.OcCambiarSectorLegajo.initForm($('#formOcCambiarSector'), { confirmarCircuitoGastronomia: true });
         if ($('#formOcEnviarGastronomia').length) {
             window.OcCambiarSectorLegajo.initForm($('#formOcEnviarGastronomia'), { forzarPaquete: true });
         }
         if ($('#formOcEnviarCuentasAPagar').length) {
             window.OcCambiarSectorLegajo.initForm($('#formOcEnviarCuentasAPagar'), { forzarCxp: true });
         }
+    }
+    if (window.OcEnviarGastronomiaFirmante) {
+        window.OcEnviarGastronomiaFirmante.initForm($('#formOcCambiarSector'), { soloSiSectorGastronomia: true, requiereConfirmacion: true });
     }
 });
 </script>
@@ -128,7 +131,9 @@ $(function () {
                               id="formOcCambiarSector"
                               enctype="multipart/form-data"
                               data-ordencompra-id="{{ $data->id }}"
-                              data-sector-gastronomia-id="{{ (int) ($oc_sector_gastronomia_id ?? 0) }}">
+                              data-sector-gastronomia-id="{{ (int) ($oc_sector_gastronomia_id ?? 0) }}"
+                              data-firmantes-url="{{ route('ordencompra_firmantes_gastronomia_arbol', ['id' => $data->id]) }}?desde_cambiar_sector=1"
+                              data-circuito-gastronomia="1">
                             @csrf
                             <div class="modal-header">
                                 <h5 class="modal-title">Cambiar sector de legajo</h5>
@@ -158,6 +163,33 @@ $(function () {
                                 <button type="submit" class="btn btn-primary">Registrar cambio</button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="modalOcConfirmarSectorGastronomia" tabindex="-1" role="dialog" aria-hidden="true" style="z-index: 1055;">
+                <div class="modal-dialog" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title">Enviar a Gastronomía por cambio de sector</h5>
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="mb-2">
+                                El circuito habitual es <strong>Enviar a Gastronomía</strong> (bandeja o menú Circuito).
+                                Estás usando <strong>Cambiar sector</strong>, que no es el camino preferido.
+                            </p>
+                            <p class="mb-0 text-muted">
+                                Si continuás, se dispara el <strong>mismo circuito de autorización</strong> y el referente
+                                recibe el correo para aprobar, igual que desde la bandeja.
+                            </p>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
+                            <button type="button" class="btn btn-primary" id="btnOcConfirmarSectorGastronomia">
+                                Continuar y notificar
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>

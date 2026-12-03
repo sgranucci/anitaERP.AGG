@@ -8,6 +8,7 @@ use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorListadoColumnas;
 use App\Support\Compras\ComprobanteProveedorPagoRelacion;
 use App\Support\Compras\ComprobanteProveedorListadoFiltros;
+use App\Support\Compras\OrdencompraSectorVisibilidadSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoColumnaEtiquetaSupport;
@@ -167,6 +168,7 @@ class Comprobante_ProveedorRepository implements Comprobante_ProveedorRepository
             ]);
 
         $this->empresaRepository->aplicarFiltroEmpresasAsignadas($query, 'comprobante_proveedor.empresa_id');
+        OrdencompraSectorVisibilidadSupport::aplicarFiltroListadoViaOrdencompraJoin($query);
         if (ComprobanteProveedorPagoRelacion::debeAplicarColumnas($filtros)) {
             ComprobanteProveedorPagoRelacion::aplicarColumnas($query);
         }

@@ -6,6 +6,7 @@ namespace App\Services\Contable\IngresosBrutos;
 
 use App\Models\Compras\Proveedor;
 use App\Models\Configuracion\Empresa;
+use App\Models\Configuracion\Provincia;
 use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Models\Contable\IibbLiquidacionArba;
 use App\Models\Contable\IibbSolicitudpagoConfig;
@@ -15,6 +16,7 @@ use App\Repositories\Contable\IibbSolicitudpagoConfigRepositoryInterface;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosNeteoCalculoSupport as Calc;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosPagoAnteriorSupport as PagoAnt;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +35,7 @@ final class IngresosBrutosLiquidacionArbaService
     public function __construct(
         private readonly IngresosBrutosNeteoService $neteo,
         private readonly IibbSolicitudpagoConfigRepositoryInterface $configArba,
+        private readonly IngresosBrutosRetencionesDatosService $retencionesDatos,
     ) {
     }
 
@@ -40,7 +43,8 @@ final class IngresosBrutosLiquidacionArbaService
      * @param  array<string, mixed>  $filtros
      * @param  array<string, mixed>  $reporte  salida de IngresosBrutosReporteService::generar()
      * @param  array<string, array<string, mixed>>  $decisiones  por asiento_movimiento_id:
-     *                                                           proveedor_id, cert, pendiente (bool), confirmo (bool)
+     *                                                           proveedor_id, cert, pendiente (bool), confirmo (bool),
+     *                                                           confirmo_pago (bool) para pago sugerido sin SP
      * @return array<string, mixed>
      */
     public function calcular(array $filtros, array $reporte, array $decisiones = []): array
@@ -92,6 +96,76 @@ final class IngresosBrutosLiquidacionArbaService
             $bloqueos[] = 'La conciliación contra el mayor no está habilitada (cargue las cuentas de la configuración IIBB).';
         }
 
+        // 0) Pago de la quincena anterior (SP ARBA o sugerido por VEP)
+        // Referencia: liquidación guardada → (en Neteo) monto SP → VEP calculado del panel.
+        $refsAnt = $this->referenciasVepQuincenaAnterior(
+            $empresaId,
+            $config,
+            $periodo,
+            $quincena,
+            $filtros,
+        );
+        $vepAnterior = $refsAnt['liquidacion'] ?? $refsAnt['calculado'];
+        $pagosRaw = $this->neteo->detectarPagosQuincenaAnterior(
+            $empresaId,
+            $config,
+            $desde,
+            $hasta,
+            $refsAnt['liquidacion'],
+            $refsAnt['calculado'],
+        );
+        $pagosAnteriores = [];
+        $pagoAntC = 0;
+        $refMatchImporte = null;
+        $refMatchOrigen = null;
+        $excluirMovPago = [];
+        $asientosYaExcluidosMayor = [];
+        foreach ((array) ($conc['mayor_excluidos_detalle'] ?? []) as $ex) {
+            $aid = (int) ($ex['asiento'] ?? 0);
+            if ($aid > 0) {
+                $asientosYaExcluidosMayor[$aid] = true;
+            }
+        }
+        foreach ($pagosRaw as $pago) {
+            $movId = (int) $pago['asiento_movimiento_id'];
+            $excluirMovPago[] = $movId;
+            $dec = (array) ($decisiones[(string) $movId] ?? []);
+            $estado = (string) $pago['estado'];
+            if ($estado === 'confirmar' && ! empty($dec['confirmo_pago'])) {
+                $estado = 'confirmado';
+            }
+            if ($estado === 'confirmar') {
+                $bloqueos[] = 'Confirme el pago sugerido de la quincena anterior (asiento '.$pago['asiento_numero']
+                    .', $ '.number_format((float) $pago['importe'], 2, ',', '.').').';
+            }
+            if ($estado === 'sin_vep') {
+                $refTxt = $pago['vep_anterior'] !== null
+                    ? ' ($ '.number_format((float) $pago['vep_anterior'], 2, ',', '.')
+                        .($pago['match_origen'] ? ', origen '.$pago['match_origen'] : '').')'
+                    : '';
+                $advertencias[] = 'Hay un Debe vinculado a SP ARBA (asiento '.$pago['asiento_numero']
+                    .') cuyo importe no coincide con la referencia de la quincena anterior'
+                    .$refTxt
+                    .'. No se restó del residuo período.';
+            }
+
+            $ajustaResiduo = $estado === 'confirmado'
+                && ! isset($asientosYaExcluidosMayor[(int) $pago['asiento_id']]);
+            if ($ajustaResiduo) {
+                $pagoAntC += Calc::centavos((float) $pago['importe']);
+                // Monto contra el que se comparó (liq / SP / calculado), no el VEP bruto de la 1Q.
+                if ($refMatchImporte === null && $pago['vep_anterior'] !== null) {
+                    $refMatchImporte = round((float) $pago['vep_anterior'], 2);
+                    $refMatchOrigen = (string) ($pago['match_origen'] ?? '');
+                }
+            }
+
+            $pagosAnteriores[] = $pago + [
+                'estado' => $estado,
+                'ajusta_residuo' => $ajustaResiduo,
+            ];
+        }
+
         // 1) Devoluciones de la quincena
         $candidatos = $this->neteo->detectar(
             $empresaId,
@@ -99,6 +173,7 @@ final class IngresosBrutosLiquidacionArbaService
             $desde,
             $hasta,
             (array) ($reporte['registros'] ?? []),
+            $excluirMovPago,
         );
 
         $filas = [];
@@ -296,9 +371,11 @@ final class IngresosBrutosLiquidacionArbaService
             // el saldo de 214010 en negativo (debe − haber) y saldoComparable lo invierte.
             $saldoMayorC = Calc::centavos((float) ($conc['total_mayor'] ?? 0));
             $movMayorC = Calc::centavos((float) ($conc['total_mayor_periodo'] ?? 0));
-            // Movimiento del período = TXT − pendientes de la quincena + neteos de anteriores.
-            $residuoPeriodoC = $movMayorC - ($txtC - $pendQcC + $neteoAntC);
-            // Saldo del mayor = TXT + pendientes (todos).
+            // El Debe del pago de la quincena anterior reduce el movimiento; se suma de nuevo
+            // para sacarlo del residuo (queda en la línea «Pago quincena anterior»).
+            $residuoPeriodoC = ($movMayorC + $pagoAntC) - ($txtC - $pendQcC + $neteoAntC);
+            // Saldo del mayor = TXT + pendientes (todos). El pago anterior ya está en el saldo;
+            // no se toca: el residuo saldo sigue midiendo solo TXT/pendientes.
             $residuoPendientesC = $saldoMayorC - $txtC + ($pendQcC + $pendAntC);
         }
         $controlOk = $residuoPeriodoC !== null
@@ -367,6 +444,11 @@ final class IngresosBrutosLiquidacionArbaService
             'neteo_anteriores' => Calc::pesos($neteoAntC),
             'pendientes_quincena' => Calc::pesos($pendQcC),
             'pendientes_anteriores' => Calc::pesos($pendAntC),
+            'pago_quincena_anterior' => Calc::pesos($pagoAntC),
+            // Referencia usada en el match del pago (SP / liq / calc), no el VEP bruto sin neteo.
+            'vep_quincena_anterior' => $refMatchImporte ?? $vepAnterior,
+            'vep_quincena_anterior_origen' => $refMatchOrigen
+                ?: ($refsAnt['liquidacion'] !== null ? 'liquidacion' : ($refsAnt['calculado'] !== null ? 'calculado' : null)),
             'txt' => Calc::pesos($txtC),
             'dj' => Calc::pesos($djC),
             'vep' => Calc::pesos($vepC),
@@ -395,6 +477,7 @@ final class IngresosBrutosLiquidacionArbaService
         return array_merge($resultado, [
             'dias_aviso' => $diasAviso,
             'devoluciones' => $filas,
+            'pagos_anteriores' => $pagosAnteriores,
             'pendientes' => $pendientesSalida,
             'aplicaciones' => $aplicacionesSalida,
             'certificados' => $certsSalida,
@@ -412,6 +495,98 @@ final class IngresosBrutosLiquidacionArbaService
             'proveedor_por_devolucion' => $proveedorPorDevolucion,
             'devs_actuales' => $devsActuales,
         ]);
+    }
+
+    /**
+     * Referencias de VEP de la quincena anterior para matchear el pago.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array{liquidacion: float|null, calculado: float|null}
+     */
+    private function referenciasVepQuincenaAnterior(
+        int $empresaId,
+        Iibb_Presentacion_Config $config,
+        string $periodo,
+        int $quincena,
+        array $filtros,
+    ): array {
+        $prev = PagoAnt::periodoQuincenaAnterior($periodo, $quincena);
+        if ($prev === null) {
+            return ['liquidacion' => null, 'calculado' => null];
+        }
+
+        $liq = $this->liquidacionVigente($empresaId, (int) $config->id, $prev['periodo'], $prev['quincena']);
+        $vepLiq = null;
+        if ($liq !== null) {
+            $v = round((float) $liq->vep_esperado, 2);
+            $vepLiq = $v >= 0.01 ? $v : null;
+        }
+
+        // Solo calcula el VEP de referencia si no hay liquidación guardada (fallback 3).
+        $vepCalc = null;
+        if ($vepLiq === null) {
+            $vepCalc = $this->vepCalculadoQuincena(
+                $empresaId,
+                $config,
+                $prev['periodo'],
+                $prev['quincena'],
+                $filtros,
+            );
+        }
+
+        return ['liquidacion' => $vepLiq, 'calculado' => $vepCalc];
+    }
+
+    /**
+     * VEP de referencia (DJ truncada a 10 centavos) de una quincena, sin neteo.
+     * Se usa cuando no hay liquidación ARBA persistida de esa quincena.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    private function vepCalculadoQuincena(
+        int $empresaId,
+        Iibb_Presentacion_Config $config,
+        string $periodo,
+        int $quincena,
+        array $filtros,
+    ): ?float {
+        if ($empresaId <= 0 || $quincena < 1 || $quincena > 2) {
+            return null;
+        }
+
+        [$desde, $hasta] = IngresosBrutosListadoFiltros::rangoDesdeLiquidacion($periodo, $quincena);
+        $provinciaId = (int) ($filtros['provincia_id'] ?? $config->provincia_id ?? 0);
+        if ($provinciaId <= 0 || $desde === '' || $hasta === '') {
+            return null;
+        }
+
+        try {
+            $provincia = Provincia::query()->find($provinciaId);
+            if (! $provincia instanceof Provincia) {
+                return null;
+            }
+            $registros = $this->retencionesDatos->generar($empresaId, $desde, $hasta, $config, $provincia);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $lineas = [];
+        foreach ($registros as $r) {
+            if ((float) ($r['importe'] ?? 0) < -0.001) {
+                continue;
+            }
+            $lineas[] = [
+                'base_calculo' => (float) ($r['base_calculo'] ?? 0),
+                'alicuota' => (float) ($r['alicuota'] ?? 0),
+            ];
+        }
+        if ($lineas === []) {
+            return null;
+        }
+
+        $vep = Calc::pesos(Calc::vepCentavos(Calc::djCentavos($lineas)));
+
+        return $vep >= 0.01 ? $vep : null;
     }
 
     /**
@@ -631,6 +806,7 @@ final class IngresosBrutosLiquidacionArbaService
             'hasta' => $hasta,
             'dias_aviso' => null,
             'devoluciones' => [],
+            'pagos_anteriores' => [],
             'pendientes' => [],
             'aplicaciones' => [],
             'certificados' => [],

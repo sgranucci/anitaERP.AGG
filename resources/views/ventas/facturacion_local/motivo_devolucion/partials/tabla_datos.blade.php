@@ -1,13 +1,17 @@
 @php
     $presentacion = $presentacion ?? 'pantalla';
     $filas = $datas ?? [];
+    $tieneAplicaNc = \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica');
+    $tieneDepositoNc = \Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id');
+    $colspanBase = 5 + ($tieneAplicaNc ? 1 : 0) + ($tieneDepositoNc ? 1 : 0);
+    $colspan = $colspanBase + ($presentacion === 'pantalla' ? 1 : 0);
 @endphp
 <thead>
     @if ($presentacion === 'pdf')
         @include('includes.reportes.pdf_thead_cabecera', [
             'titulo' => 'Motivos de devolución',
             'subtitulo' => $subtitulo ?? '',
-            'colspan' => 7,
+            'colspan' => $colspanBase,
             'logosCabecera' => $logosCabecera ?? [],
             'totalFilas' => $totalFilas ?? (is_countable($filas) ? count($filas) : 0),
         ])
@@ -16,8 +20,12 @@
         <th>Código</th>
         <th>Nombre</th>
         <th>Stock</th>
-        <th>Fábrica</th>
-        <th>Depósito NC</th>
+        @if ($tieneAplicaNc)
+            <th>NC</th>
+        @endif
+        @if ($tieneDepositoNc)
+            <th>Depósito NC</th>
+        @endif
         <th>Orden</th>
         <th>Activo</th>
         @if ($presentacion === 'pantalla')
@@ -31,16 +39,20 @@
             <td>{{ $data->codigo }}</td>
             <td>{{ $data->nombre }}</td>
             <td>{{ $data->vuelve_stock ? 'Vuelve al stock' : 'No entra al stock' }}</td>
-            <td>{{ ! empty($data->aplica_fabrica) ? 'Sí' : 'No' }}</td>
-            <td>
-                @if (! empty($data->deposito_id) && $data->relationLoaded('deposito') && $data->deposito)
-                    {{ $data->deposito->codigo }} — {{ $data->deposito->nombre }}
-                @elseif (! empty($data->deposito_id))
-                    #{{ $data->deposito_id }}
-                @else
-                    STOCK
-                @endif
-            </td>
+            @if ($tieneAplicaNc)
+                <td>{{ ! empty($data->aplica_fabrica) ? 'Sí' : 'No' }}</td>
+            @endif
+            @if ($tieneDepositoNc)
+                <td>
+                    @if (! empty($data->deposito_id) && $data->relationLoaded('deposito') && $data->deposito)
+                        {{ $data->deposito->codigo }} — {{ $data->deposito->nombre }}
+                    @elseif (! empty($data->deposito_id))
+                        #{{ $data->deposito_id }}
+                    @else
+                        Formulario
+                    @endif
+                </td>
+            @endif
             <td>{{ $data->orden }}</td>
             <td>{{ $data->activo ? 'Sí' : 'No' }}</td>
             @if ($presentacion === 'pantalla')
@@ -61,7 +73,7 @@
     @empty
         @if ($presentacion === 'pantalla')
             <tr>
-                <td colspan="8" class="text-center text-muted">No hay motivos.</td>
+                <td colspan="{{ $colspan }}" class="text-center text-muted">No hay motivos.</td>
             </tr>
         @endif
     @endforelse

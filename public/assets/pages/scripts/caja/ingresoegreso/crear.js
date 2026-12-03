@@ -1959,7 +1959,7 @@ var brutoSpIe = 0;
 			if (retencionesSpIe > 0.009) {
 				detalle = 'el importe a transferir (' + montoPendienteSp.toFixed(2)
 					+ ', monto ' + brutoSpIe.toFixed(2) + ' menos retenciones ' + retencionesSpIe.toFixed(2) + ')';
-			} else if (contrapartidaSpIe > 0.009) {
+			} else if (contrapartidaSpIe > 0.009 && Math.abs(montoPendienteSp - brutoSpIe) > 0.02) {
 				detalle = 'el importe a egresar (' + montoPendienteSp.toFixed(2)
 					+ ', monto ' + brutoSpIe.toFixed(2) + ' menos contrapartida ' + contrapartidaSpIe.toFixed(2) + ')';
 			}
@@ -1989,7 +1989,7 @@ var brutoSpIe = 0;
 		var diff = Math.round((actual - montoPendienteSp) * 100) / 100;
 		var etiqueta = retencionesSpIe > 0.009
 			? ('A transferir: ' + montoPendienteSp.toFixed(2) + ' (monto ' + brutoSpIe.toFixed(2) + ' − retenciones ' + retencionesSpIe.toFixed(2) + ')')
-			: (contrapartidaSpIe > 0.009
+			: (contrapartidaSpIe > 0.009 && Math.abs(montoPendienteSp - brutoSpIe) > 0.02
 				? ('A egresar: ' + montoPendienteSp.toFixed(2) + ' (SP ' + brutoSpIe.toFixed(2) + ' − contrapartida ' + contrapartidaSpIe.toFixed(2) + ')')
 				: ('Monto fijo SP: ' + montoPendienteSp.toFixed(2)));
 		var txt = etiqueta + ' — cargado: ' + actual.toFixed(2);

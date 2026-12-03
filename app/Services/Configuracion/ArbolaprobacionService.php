@@ -29,6 +29,7 @@ use App\Services\Ai\Skills\AiSkillContext;
 use App\Services\Ai\Skills\AiSkillRegistry;
 use App\Services\Compras\RequisicionAnitaAprobcompSyncService;
 use App\Services\Configuracion\Ai\ExplicarContextoArbolAprobacionSkill;
+use App\Support\Compras\OrdencompraEnvioCuentasAPagarGateSupport;
 use App\Support\Compras\OrdencompraEstados;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Compras\OrdencompraTotalesCabecera;
@@ -3186,9 +3187,11 @@ class ArbolaprobacionService
     /**
      * Firmantes del primer nivel aplicable al enviar el legajo a Gastronomía (circuito por cambio de sector).
      *
+     * @param  bool  $simularDesdeCompras  Usa origen COMPRAS para resolver el trigger (reenvío /
+     *                                    «Cambiar sector» cuando el legajo ya no está en Compras).
      * @return array{nivel: int, requiere_seleccion: bool, firmantes: list<array{id: int, nombre: string, usuario: string, email: string}>}
      */
-    public function firmantesEnvioGastronomiaOrdencompra(Ordencompra $ordencompra): array
+    public function firmantesEnvioGastronomiaOrdencompra(Ordencompra $ordencompra, bool $simularDesdeCompras = false): array
     {
         $vacio = [
             'nivel' => 0,
@@ -3211,6 +3214,14 @@ class ArbolaprobacionService
         }
 
         $sectorAnterior = (int) ($ordencompra->sector_legajocompra_id ?? 0);
+        if ($simularDesdeCompras) {
+            $sectorComprasId = OrdencompraEnvioCuentasAPagarGateSupport::sectorIdPorNombre(
+                OrdencompraEnvioCuentasAPagarGateSupport::SECTOR_COMPRAS
+            );
+            if ($sectorComprasId > 0) {
+                $sectorAnterior = $sectorComprasId;
+            }
+        }
         $triggers = Arbolaprobacion_OcTrigger::query()
             ->where('arbolaprobacion_id', $arbol->id)
             ->where('activo', 'S')
@@ -3225,6 +3236,10 @@ class ArbolaprobacionService
                 $sectorAnterior > 0 ? $sectorAnterior : null,
                 $sectorNuevo
             );
+            if (! $trigger && $simularDesdeCompras) {
+                // Fallback: primer trigger CAMBIO_SECTOR con destino Gastronomía.
+                $trigger = $this->primerTriggerCambioSectorPorDestino($triggers, $sectorNuevo);
+            }
             if (! $trigger) {
                 return $vacio;
             }
@@ -3259,14 +3274,26 @@ class ArbolaprobacionService
             $circuitoOc,
             $ocTriggerId
         );
+        $nivelParaFirmantes = $simularDesdeCompras ? 0 : (int) $estadoAprobacionActual['nivelactual'];
         $proximoNivel = $this->buscaProximoNivel(
             $arbol,
             $centrocostoArbol,
-            $estadoAprobacionActual['nivelactual'],
+            $nivelParaFirmantes,
             $ordencompra->fecha,
             $totalesOc['monto'],
             $totalesOc['moneda_id']
         );
+        // Circuito previo ya cerrado: nueva ronda de autorización desde nivel 0.
+        if (($proximoNivel['proximonivel'] ?? 0) <= 0 && $nivelParaFirmantes > 0) {
+            $proximoNivel = $this->buscaProximoNivel(
+                $arbol,
+                $centrocostoArbol,
+                0,
+                $ordencompra->fecha,
+                $totalesOc['monto'],
+                $totalesOc['moneda_id']
+            );
+        }
 
         if (($proximoNivel['proximonivel'] ?? 0) <= 0) {
             return $vacio;
@@ -3317,6 +3344,29 @@ class ArbolaprobacionService
                 continue;
             }
             if ($registry->aplicaEventoCambioSector($trigger, $sectorAnteriorId, $sectorNuevoId)) {
+                return $trigger;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Trigger CAMBIO_SECTOR cuyo destino coincide (ignora origen). Para reenvíos forzados.
+     *
+     * @param  \Illuminate\Support\Collection<int, Arbolaprobacion_OcTrigger>  $triggers
+     */
+    private function primerTriggerCambioSectorPorDestino($triggers, int $sectorNuevoId): ?Arbolaprobacion_OcTrigger
+    {
+        foreach ($triggers as $trigger) {
+            if ($trigger->tipo !== OcArbolTriggerCatalog::TIPO_EVENTO) {
+                continue;
+            }
+            if ($trigger->evento !== OcArbolTriggerCatalog::EVENTO_CAMBIO_SECTOR) {
+                continue;
+            }
+            $destinoCfg = (int) ($trigger->sector_destino_id ?? 0);
+            if ($destinoCfg <= 0 || $destinoCfg === $sectorNuevoId) {
                 return $trigger;
             }
         }
@@ -3461,6 +3511,32 @@ class ArbolaprobacionService
                 'fechaproceso' => Carbon::now(),
                 'estado' => $nombreSinEfecto,
                 'observacion' => $obs,
+            ]);
+    }
+
+    /**
+     * Reinicia el circuito de un trigger OC: deja sin efecto pendientes y aprobados previos
+     * para poder reenviar (p. ej. otra vuelta a Gastronomía) y notificar de nuevo.
+     */
+    public function reiniciarMovimientosArbolOrdencompraTrigger(int $ordencompraId, int $ocTriggerId, string $observacion): void
+    {
+        if ($ordencompraId <= 0 || $ocTriggerId <= 0) {
+            return;
+        }
+        $nombrePendiente = Arbolaprobacion_Movimiento::$enumEstado[array_search('P', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];
+        $nombreAprobado = Arbolaprobacion_Movimiento::$enumEstado[array_search('A', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];
+        $nombreSinEfecto = Arbolaprobacion_Movimiento::$enumEstado[array_search('X', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];
+        $obs = Str::limit(trim($observacion) !== '' ? trim($observacion) : 'Sin efecto', 255, '');
+        $now = Carbon::now();
+
+        Arbolaprobacion_Movimiento::query()
+            ->where('ordencompra_id', $ordencompraId)
+            ->where('arbolaprobacion_oc_trigger_id', $ocTriggerId)
+            ->whereIn('estado', [$nombrePendiente, $nombreAprobado])
+            ->update([
+                'estado' => $nombreSinEfecto,
+                'observacion' => $obs,
+                'fechaproceso' => $now,
             ]);
     }
 

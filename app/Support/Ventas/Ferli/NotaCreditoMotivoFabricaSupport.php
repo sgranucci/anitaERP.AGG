@@ -10,8 +10,8 @@ use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
 use InvalidArgumentException;
 
 /**
- * Ferli mostrador fábrica: motivo de devolución → depósito de reingreso y flags de emisión.
- * Se activa con Configuración general → Ventas → «NC fábrica: motivo de devolución…».
+ * NC mostrador: motivo de devolución → depósito de reingreso y flags de emisión.
+ * Se activa con Configuración general → Ventas → «NC: motivo de devolución…».
  */
 final class NotaCreditoMotivoFabricaSupport
 {

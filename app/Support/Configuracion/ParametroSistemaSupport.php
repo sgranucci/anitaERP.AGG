@@ -52,7 +52,7 @@ final class ParametroSistemaSupport
     /** Pedido de ventas: imprimir IVA y percepciones de IIBB además de exento y descuentos. */
     public const CLAVE_PEDIDO_IMPRIME_IVA_IIBB = 'pedido_imprime_iva_iibb';
 
-    /** Ferli: exigir motivo de devolución en NC de mostrador fábrica y dirigir depósitos. */
+    /** Exigir motivo de devolución en NC de mostrador y depósito según tabla de motivos. */
     public const CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA = 'nc_motivo_devolucion_fabrica';
     public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
     public const CLAVE_SIRCIP_SOBRETASA_FALTA_ALTA = 'sircip_sobretasa_falta_alta';
@@ -335,15 +335,13 @@ final class ParametroSistemaSupport
             ];
         }
 
-        if (EntornoEmpresaSupport::esFerli()) {
-            $defs[self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA] = [
-                'grupo' => 'Ventas',
-                'etiqueta' => 'NC fábrica: motivo de devolución y depósitos',
-                'ayuda' => 'Si está activo, en la nota de crédito de mostrador fábrica se exige un motivo de devolución y el reingreso puede ir a STOCK, pares discontinuos o donación según la tabla de motivos. Apagado: comportamiento anterior sin motivo.',
-                'tipo' => 'boolean',
-                'orden' => 50,
-            ];
-        }
+        $defs[self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA] = [
+            'grupo' => 'Ventas',
+            'etiqueta' => 'NC: motivo de devolución y depósitos',
+            'ayuda' => 'Si está activo, en la nota de crédito de mostrador se exige un motivo de devolución. El reingreso usa el depósito del formulario salvo que el motivo fije uno. Apagado: comportamiento anterior sin motivo.',
+            'tipo' => 'boolean',
+            'orden' => 50,
+        ];
 
         if (EntornoEmpresaSupport::esElBierzo()) {
             $defs[self::CLAVE_OC_SOLICITANTE_EDITABLE] = [
@@ -680,11 +678,11 @@ final class ParametroSistemaSupport
     }
 
     /**
-     * Ferli: NC mostrador fábrica con motivo → depósito (STOCK / discontinuos / donación).
+     * NC mostrador con motivo → depósito del formulario o el fijado en el motivo.
      */
     public static function ncMotivoDevolucionFabricaHabilitado(): bool
     {
-        if (! EntornoEmpresaSupport::esFerli()) {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('motivo_devolucion')) {
             return false;
         }
 

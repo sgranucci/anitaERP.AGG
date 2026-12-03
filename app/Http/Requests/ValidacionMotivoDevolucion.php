@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class ValidacionMotivoDevolucion extends FormRequest
@@ -27,7 +28,7 @@ class ValidacionMotivoDevolucion extends FormRequest
     {
         $id = (int) $this->route('id');
 
-        return [
+        $rules = [
             'codigo' => [
                 'required',
                 'string',
@@ -37,10 +38,16 @@ class ValidacionMotivoDevolucion extends FormRequest
             'nombre' => 'required|string|max:120',
             'vuelve_stock' => 'nullable|boolean',
             'activo' => 'nullable|boolean',
-            'aplica_fabrica' => 'nullable|boolean',
-            'deposito_id' => 'nullable|integer|exists:depmae,id',
             'orden' => 'nullable|integer|min:0|max:9999',
         ];
+        if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $rules['aplica_fabrica'] = 'nullable|boolean';
+        }
+        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $rules['deposito_id'] = 'nullable|integer|exists:depmae,id';
+        }
+
+        return $rules;
     }
 
     /**
@@ -49,16 +56,21 @@ class ValidacionMotivoDevolucion extends FormRequest
     public function datos(): array
     {
         $data = $this->validated();
-        $depositoId = (int) ($data['deposito_id'] ?? 0);
-
-        return [
+        $out = [
             'codigo' => trim((string) $data['codigo']),
             'nombre' => trim((string) $data['nombre']),
             'vuelve_stock' => $this->boolean('vuelve_stock'),
             'activo' => $this->boolean('activo'),
-            'aplica_fabrica' => $this->boolean('aplica_fabrica'),
-            'deposito_id' => $depositoId > 0 ? $depositoId : null,
             'orden' => (int) ($data['orden'] ?? 0),
         ];
+        if (Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $out['aplica_fabrica'] = $this->boolean('aplica_fabrica');
+        }
+        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $depositoId = (int) ($data['deposito_id'] ?? 0);
+            $out['deposito_id'] = $depositoId > 0 ? $depositoId : null;
+        }
+
+        return $out;
     }
 }

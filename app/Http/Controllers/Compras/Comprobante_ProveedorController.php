@@ -45,6 +45,7 @@ use App\Support\Compras\PrecargaComprobanteEstados;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport;
 use App\Support\Compras\OrdencompraLegajoDocumentoTipoSupport;
+use App\Support\Compras\OrdencompraSectorVisibilidadSupport;
 use App\Support\Compras\ComprobanteProveedorListadoColumnas;
 use App\Support\Compras\ComprobanteProveedorListadoFiltros;
 use App\Support\Compras\ComprobanteProveedorListadoPreferenciasUsuario;
@@ -533,6 +534,8 @@ class Comprobante_ProveedorController extends Controller
         if (! $comprobante) {
             abort(404);
         }
+
+        $this->assertComprobanteEnAlcanceOc($id);
 
         $prefill = $this->prefillService->paraEdicion($comprobante);
 
@@ -1145,6 +1148,13 @@ class Comprobante_ProveedorController extends Controller
         }
     }
 
+    private function assertComprobanteEnAlcanceOc(int $id): void
+    {
+        if (! OrdencompraSectorVisibilidadSupport::comprobanteEstaEnAlcance($id)) {
+            abort(403, 'Sin permiso para consultar comprobantes de otros sectores.');
+        }
+    }
+
     public function eliminar(Request $request, int $id)
     {
         can('borrar-comprobante-proveedor');
@@ -1380,6 +1390,8 @@ class Comprobante_ProveedorController extends Controller
         if (! $comprobante) {
             abort(404);
         }
+
+        $this->assertComprobanteEnAlcanceOc($id);
 
         // 1) Adjunto ORIGEN_IA / precarga
         $ruta = ComprobanteProveedorArchivoPathSupport::referenciaPdfPrecarga($comprobante);
@@ -2188,6 +2200,7 @@ class Comprobante_ProveedorController extends Controller
             ->whereIn('id', $ids)
             ->orderByDesc('id')
             ->get()
+            ->filter(static fn (Pagoproveedor $pago): bool => OrdencompraSectorVisibilidadSupport::pagoEstaEnAlcance((int) $pago->id))
             ->map(static function (Pagoproveedor $pago): array {
                 return [
                     'id' => (int) $pago->id,
@@ -2199,6 +2212,7 @@ class Comprobante_ProveedorController extends Controller
                     ]),
                 ];
             })
+            ->values()
             ->all();
     }
 

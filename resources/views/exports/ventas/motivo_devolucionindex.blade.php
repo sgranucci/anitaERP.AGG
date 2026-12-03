@@ -1,5 +1,7 @@
 @php
-    $colspan = 5;
+    $colspan = 5
+        + (\Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'aplica_fabrica') ? 1 : 0)
+        + (\Illuminate\Support\Facades\Schema::hasColumn('motivo_devolucion', 'deposito_id') ? 1 : 0);
 @endphp
 <table>
     @if (!empty($reservarFilaLogoExcel))

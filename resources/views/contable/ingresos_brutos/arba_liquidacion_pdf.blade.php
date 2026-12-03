@@ -52,7 +52,10 @@
 <table>
     <tbody>
         <tr><td>Movimiento del período en el mayor</td><td class="r">{{ $t['movimiento_mayor'] !== null ? $m($t['movimiento_mayor']) : '—' }}</td></tr>
-        <tr><td>Residuo período (mayor − TXT + pendientes − neteos anteriores)</td><td class="r">{{ $control['residuo_periodo'] !== null ? $m($control['residuo_periodo']) : '—' }}</td></tr>
+        @if ((float) ($t['pago_quincena_anterior'] ?? 0) > 0.001)
+            <tr><td>(−) Pago quincena anterior</td><td class="r">{{ $m($t['pago_quincena_anterior']) }}</td></tr>
+        @endif
+        <tr><td>Residuo período (mayor + pago ant. − TXT + pendientes − neteos anteriores)</td><td class="r">{{ $control['residuo_periodo'] !== null ? $m($control['residuo_periodo']) : '—' }}</td></tr>
         <tr><td>Saldo del mayor al hasta</td><td class="r">{{ $t['saldo_mayor'] !== null ? $m($t['saldo_mayor']) : '—' }}</td></tr>
         <tr><td>Residuo saldo (saldo mayor − TXT + pendientes)</td><td class="r">{{ $control['residuo_pendientes'] !== null ? $m($control['residuo_pendientes']) : '—' }}</td></tr>
         <tr>
@@ -63,6 +66,30 @@
         </tr>
     </tbody>
 </table>
+
+@if (! empty($calc['pagos_anteriores']))
+<h2>Pago de la quincena anterior</h2>
+<table>
+    <thead>
+        <tr>
+            <th>Asiento</th><th>Fecha</th><th>Detalle</th><th>SP</th>
+            <th class="r">Importe</th><th>Estado</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach ($calc['pagos_anteriores'] as $pago)
+            <tr>
+                <td>{{ $pago['asiento_numero'] }}</td>
+                <td>{{ \Carbon\Carbon::parse($pago['fecha'])->format('d/m/Y') }}</td>
+                <td>{{ $pago['detalle'] }}</td>
+                <td>{{ ! empty($pago['solicitudpago_codigo']) ? '#'.$pago['solicitudpago_codigo'] : '—' }}</td>
+                <td class="r">{{ $m($pago['importe']) }}</td>
+                <td>{{ $pago['estado'] }}</td>
+            </tr>
+        @endforeach
+    </tbody>
+</table>
+@endif
 
 <h2>Devoluciones del período</h2>
 <table>

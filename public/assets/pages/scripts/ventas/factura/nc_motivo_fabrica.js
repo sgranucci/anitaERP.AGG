@@ -1,6 +1,6 @@
 /**
- * Ferli: motivo de devolución en NC de mostrador fábrica.
- * Si el motivo fija depósito, precarga y bloquea el campo; si es STOCK, deja editable.
+ * Motivo de devolución en NC de mostrador (flag nc_motivo_devolucion_fabrica).
+ * Si el motivo fija depósito, precarga y bloquea el campo; si no, deja el del formulario.
  */
 (function (window, $) {
     'use strict';

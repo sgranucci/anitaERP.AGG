@@ -76,4 +76,23 @@ class OrdencompraSectorVisibilidadSupportTest extends TestCase
         $this->assertContains(OrdencompraSectorVisibilidadSupport::PERMISO_VER_TODOS, $slugs);
         $this->assertContains(OrdencompraSectorVisibilidadSupport::PERMISO_VER_CENTROCOSTO, $slugs);
     }
+
+    public function test_sin_recorte_documentos_oc_esta_en_alcance(): void
+    {
+        // Sin Auth/permisos de CC: no restringe documentos por alcance OC.
+        $this->assertFalse(OrdencompraSectorVisibilidadSupport::debeRestringirDocumentosPorAlcanceOc());
+        $this->assertTrue(OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance(null));
+        $this->assertTrue(OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance(0));
+        $this->assertTrue(OrdencompraSectorVisibilidadSupport::comprobanteEstaEnAlcance(0));
+        $this->assertTrue(OrdencompraSectorVisibilidadSupport::pagoEstaEnAlcance(0));
+    }
+
+    public function test_aplicar_filtro_pago_via_oc_sin_recorte_no_toca_sql(): void
+    {
+        $query = DB::table('pagoproveedor as pp');
+        OrdencompraSectorVisibilidadSupport::aplicarFiltroListadoPagoViaOc($query, 'pp.id');
+
+        $this->assertStringNotContainsString('pagoproveedor_comprobante', $query->toSql());
+        $this->assertStringNotContainsString('0 = 1', $query->toSql());
+    }
 }

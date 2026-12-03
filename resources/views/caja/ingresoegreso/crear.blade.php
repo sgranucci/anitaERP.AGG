@@ -89,8 +89,12 @@
                         <strong>{{ number_format($contrapartidaUi, 2, ',', '.') }}</strong>.
                         Se egresa
                         <strong>{{ number_format($montoSpUi, 2, ',', '.') }}</strong>
-                        (monto SP {{ number_format($brutoUi, 2, ',', '.') }} menos la contrapartida).
-                        El asiento queda por el bruto de la solicitud.
+                        @if (abs($montoSpUi - $brutoUi) < 0.01)
+                            (el monto de la SP ya es el egreso bancario; la contrapartida no se resta otra vez).
+                        @else
+                            (monto SP {{ number_format($brutoUi, 2, ',', '.') }} menos la contrapartida).
+                        @endif
+                        El asiento conserva la contrapartida contable.
                     @endif
                 @endif
                 Al guardar, la solicitud AUTORIZADA pasa a PAGADA, se emite el PDF de la orden de pago y se vuelve al listado de solicitudes.

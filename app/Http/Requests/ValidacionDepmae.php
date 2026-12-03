@@ -82,9 +82,7 @@ class ValidacionDepmae extends FormRequest
             'canal' => EntornoEmpresaSupport::esFerli()
                 ? ['required', Rule::in(array_keys(DepmaeCanalSupport::opciones()))]
                 : ['nullable', Rule::in(array_keys(DepmaeCanalSupport::opciones()))],
-            'disponible_venta' => EntornoEmpresaSupport::esFerli()
-                ? 'nullable|boolean'
-                : 'nullable',
+            'disponible_venta' => 'nullable|boolean',
         ];
     }
 

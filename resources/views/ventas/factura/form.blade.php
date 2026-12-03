@@ -582,7 +582,7 @@
 							>{{ $motivoNc['nombre'] }}</option>
 						@endforeach
 					</select>
-					<small class="form-text text-muted">Define el destino del reingreso (STOCK / discontinuos / donaci&oacute;n) y queda para estad&iacute;stica.</small>
+					<small class="form-text text-muted">Define el destino del reingreso (dep&oacute;sito del formulario o el fijado en el motivo) y queda para estad&iacute;stica.</small>
 				</div>
 			</div>
 		@endif

@@ -33,9 +33,11 @@
                         'nuevoRegistroUrl' => route('crear_motivo_devolucion'),
                         'nuevoRegistroCan' => 'crear-motivo-devolucion-facturacion-local',
                     ])
-                    <a href="{{ route('facturacion_local_historial_devoluciones') }}" class="btn btn-outline-info btn-sm ml-1">
-                        Historial
-                    </a>
+                    @if (\Illuminate\Support\Facades\Route::has('facturacion_local_historial_devoluciones'))
+                        <a href="{{ route('facturacion_local_historial_devoluciones') }}" class="btn btn-outline-info btn-sm ml-1">
+                            Historial
+                        </a>
+                    @endif
                 </div>
             </div>
             <form method="get" action="{{ route('facturacion_local_motivos_devolucion') }}" id="form-filtros-motivo-devolucion" class="mb-0">

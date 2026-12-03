@@ -8,22 +8,26 @@ use App\Http\Requests\ValidacionMotivoDevolucion;
 use App\Models\Ventas\CambioDevolucionMarketplace;
 use App\Models\Ventas\DevolucionHistorial;
 use App\Models\Ventas\MotivoDevolucion;
+use App\Models\Ventas\Venta;
 use App\Support\Configuracion\EmpresaLogoArchivo;
-use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionListadoFiltros;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 
 class MotivoDevolucionController extends Controller
 {
     public function index(Request $request)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('listar-motivo-devolucion-facturacion-local');
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
-        $query = MotivoDevolucion::query()->with('deposito:id,codigo,nombre')->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $query->with('deposito:id,codigo,nombre');
+        }
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
         $datas = $query->paginate(15);
         $filtrosQuery = MotivoDevolucionListadoFiltros::paraQueryString($filtros);
@@ -38,13 +42,16 @@ class MotivoDevolucionController extends Controller
 
     public function listar(Request $request, $formato = null)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('listar-motivo-devolucion-facturacion-local');
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
         $filtros = MotivoDevolucionListadoFiltros::resolverDesdeRequest($request);
-        $query = MotivoDevolucion::query()->with('deposito:id,codigo,nombre')->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        $query = MotivoDevolucion::query()->select('motivo_devolucion.*')->orderBy('orden')->orderBy('nombre');
+        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $query->with('deposito:id,codigo,nombre');
+        }
         MotivoDevolucionListadoFiltros::aplicar($query, $filtros);
         $datas = $query->get();
         $formato = strtoupper((string) $formato);
@@ -79,7 +86,7 @@ class MotivoDevolucionController extends Controller
 
     public function crear()
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('crear-motivo-devolucion-facturacion-local');
 
         return view('ventas.facturacion_local.motivo_devolucion.crear', [
@@ -94,7 +101,7 @@ class MotivoDevolucionController extends Controller
 
     public function guardar(ValidacionMotivoDevolucion $request)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('crear-motivo-devolucion-facturacion-local');
         $motivo = MotivoDevolucion::query()->create($request->datos());
 
@@ -105,16 +112,20 @@ class MotivoDevolucionController extends Controller
 
     public function editar($id)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('editar-motivo-devolucion-facturacion-local');
-        $data = MotivoDevolucion::query()->with('deposito:id,codigo,nombre,empresa_id')->findOrFail($id);
+        $query = MotivoDevolucion::query();
+        if (Schema::hasColumn('motivo_devolucion', 'deposito_id')) {
+            $query->with('deposito:id,codigo,nombre,empresa_id');
+        }
+        $data = $query->findOrFail($id);
 
         return view('ventas.facturacion_local.motivo_devolucion.editar', compact('data'));
     }
 
     public function actualizar(ValidacionMotivoDevolucion $request, $id)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('actualizar-motivo-devolucion-facturacion-local');
         $motivo = MotivoDevolucion::query()->findOrFail($id);
         $motivo->update($request->datos());
@@ -126,12 +137,10 @@ class MotivoDevolucionController extends Controller
 
     public function eliminar($id)
     {
-        $this->assertFerli();
+        $this->asegurarTabla();
         can('eliminar-motivo-devolucion-facturacion-local');
         $motivo = MotivoDevolucion::query()->findOrFail($id);
-        $usado = DevolucionHistorial::query()->where('motivo_devolucion_id', $motivo->id)->exists()
-            || CambioDevolucionMarketplace::query()->where('motivo_devolucion_id', $motivo->id)->exists();
-        if ($usado) {
+        if ($this->motivoEnUso((int) $motivo->id)) {
             $motivo->activo = false;
             $motivo->save();
 
@@ -147,10 +156,36 @@ class MotivoDevolucionController extends Controller
             ->with('mensaje', 'Motivo eliminado.');
     }
 
-    private function assertFerli(): void
+    private function motivoEnUso(int $motivoId): bool
     {
-        if (! EntornoEmpresaSupport::esFerli()) {
-            abort(404);
+        if ($motivoId <= 0) {
+            return false;
+        }
+
+        if (Schema::hasTable('devolucion_historial')
+            && DevolucionHistorial::query()->where('motivo_devolucion_id', $motivoId)->exists()) {
+            return true;
+        }
+
+        if (Schema::hasTable('cambio_devolucion_marketplace')
+            && Schema::hasColumn('cambio_devolucion_marketplace', 'motivo_devolucion_id')
+            && CambioDevolucionMarketplace::query()->where('motivo_devolucion_id', $motivoId)->exists()) {
+            return true;
+        }
+
+        if (Schema::hasTable('venta')
+            && Schema::hasColumn('venta', 'motivo_devolucion_id')
+            && Venta::query()->where('motivo_devolucion_id', $motivoId)->exists()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function asegurarTabla(): void
+    {
+        if (! Schema::hasTable('motivo_devolucion')) {
+            abort(503, 'Falta migrar el catálogo de motivos de devolución. Ejecute php artisan migrate.');
         }
     }
 }

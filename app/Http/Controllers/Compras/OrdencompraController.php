@@ -536,6 +536,10 @@ class OrdencompraController extends Controller
             can('editar-ordencompra');
         }
 
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance((int) $id)) {
+            abort(403, 'Sin permiso para consultar órdenes de compra de otros sectores.');
+        }
+
         if ($soloLectura) {
             $request->query->set('origen', 'modal_consulta');
             $request->query->set('vista', 'consulta');
@@ -625,6 +629,10 @@ class OrdencompraController extends Controller
             && ! can('listar-seguimiento-legajo-compra', false)
         ) {
             can('listar-ordencompra');
+        }
+
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance((int) $id)) {
+            abort(403, 'Sin permiso para consultar órdenes de compra de otros sectores.');
         }
 
         // Consulta logueada: layout ERP normal (no portal hash). El layout hash
@@ -1155,12 +1163,14 @@ class OrdencompraController extends Controller
             'observacion' => 'nullable|string|max:255',
             'leyenda' => 'nullable|string|max:2000',
             'factura_pdf' => 'nullable|file|mimes:pdf|max:20480',
+            'destinatario_usuario_id' => 'nullable|integer',
             'nc_imputacion' => 'nullable|array',
             'nc_imputacion.*.modo' => 'nullable|string|in:oc,cuenta',
             'nc_imputacion.*.precarga_id' => 'nullable|integer',
             'nc_imputacion.*.anita_scan_documento_id' => 'nullable|integer',
             'nc_imputacion.*.cuentacontable_id' => 'nullable|integer',
         ]);
+        $destinatarioId = (int) $request->input('destinatario_usuario_id', 0);
         $ret = $this->ordencompraGestionService->cambiarSector(
             (int) $id,
             (int) $request->sector_legajocompra_id,
@@ -1168,16 +1178,22 @@ class OrdencompraController extends Controller
             $request->leyenda,
             $request->file('factura_pdf'),
             false,
-            null,
+            $destinatarioId > 0 ? $destinatarioId : null,
             $request->input('nc_imputacion'),
         );
 
         if ($request->ajax() || $request->wantsJson()) {
-            return response()->json($ret);
+            $ok = in_array(($ret['mensaje'] ?? ''), ['ok', 'seleccionar_firmante'], true);
+
+            return response()->json($ret, $ok ? 200 : 422);
         }
 
         if (($ret['mensaje'] ?? '') === 'ok') {
             return redirect()->back()->with('mensaje', 'Sector actualizado');
+        }
+
+        if (($ret['mensaje'] ?? '') === 'seleccionar_firmante') {
+            return redirect()->back()->with('errores', ['Hay más de un firmante en el árbol. Elija a quién enviar el legajo.']);
         }
 
         return redirect()->back()->with('errores', [$ret['errores'] ?? 'Error']);
@@ -1224,10 +1240,11 @@ class OrdencompraController extends Controller
         return redirect()->back()->with('errores', [$ret['errores'] ?? 'Error']);
     }
 
-    public function firmantesGastronomiaArbol(int $id)
+    public function firmantesGastronomiaArbol(Request $request, int $id)
     {
         can('actualizar-ordencompra');
-        $ret = $this->ordencompraGestionService->firmantesEnvioGastronomia($id);
+        $desdeCambiarSector = $request->boolean('desde_cambiar_sector');
+        $ret = $this->ordencompraGestionService->firmantesEnvioGastronomia($id, $desdeCambiarSector);
         if (($ret['mensaje'] ?? '') === 'ok') {
             return response()->json($ret);
         }
@@ -1597,6 +1614,10 @@ class OrdencompraController extends Controller
     {
         if (! can('listar-ordencompra', false) && ! can('editar-ordencompra', false)) {
             return redirect()->route('inicio')->with('mensaje', 'No tienes permisos para imprimir la orden de compra');
+        }
+
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance((int) $id)) {
+            abort(403, 'Sin permiso para consultar órdenes de compra de otros sectores.');
         }
 
         $layoutApaisado = strtolower((string) $request->query('formato', '')) === 'apaisado';

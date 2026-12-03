@@ -41,6 +41,7 @@ use App\Support\Compras\PagoproveedorListadoColumnas;
 use App\Support\Compras\PagoproveedorListadoFiltros;
 use App\Support\Compras\PagoproveedorListadoPreferenciasUsuario;
 use App\Support\Compras\PagoproveedorListadoUnificadoSupport;
+use App\Support\Compras\OrdencompraSectorVisibilidadSupport;
 use App\Support\Compras\ProveedorCuentacorrienteGrillaSupport;
 use App\Support\Compras\PropuestaPagoModoSupport;
 use App\Support\Configuracion\EmpresaLogoArchivo;
@@ -347,6 +348,7 @@ class PagoproveedorController extends Controller
             can('editar-pagoproveedor');
         }
 
+        $this->assertPagoEnAlcanceOc($id);
         $data = $this->pagoproveedorRepository->find($id);
 
         return view('compras.pagoproveedor.editar', array_merge($this->datosFormulario($data), [
@@ -1025,6 +1027,7 @@ class PagoproveedorController extends Controller
             return response()->json(['message' => 'No tiene permisos para esta consulta.'], 403);
         }
 
+        $this->assertPagoEnAlcanceOc($id);
         $pago = Pagoproveedor::query()->find($id);
         if ($pago === null) {
             return response()->json(['message' => 'Orden de pago no encontrada.'], 404);
@@ -1039,6 +1042,8 @@ class PagoproveedorController extends Controller
             abort(403);
         }
 
+        $this->assertPagoEnAlcanceOc($id);
+
         return $this->pagoproveedorComprobantePdfService->generarRespuesta($id);
     }
 
@@ -1047,6 +1052,8 @@ class PagoproveedorController extends Controller
         if (! $this->puedeConsultarOrdenPago()) {
             abort(403);
         }
+
+        $this->assertPagoEnAlcanceOc($id);
 
         return $this->pagoproveedorComprobantePdfService->streamRetencion($id, $retencionId);
     }
@@ -1066,6 +1073,13 @@ class PagoproveedorController extends Controller
             || can('listar-ordencompra', false)
             || can('listar-comprobante-proveedor', false)
             || can('editar-comprobante-proveedor', false);
+    }
+
+    private function assertPagoEnAlcanceOc(int $id): void
+    {
+        if (! OrdencompraSectorVisibilidadSupport::pagoEstaEnAlcance($id)) {
+            abort(403, 'Sin permiso para consultar órdenes de pago de otros sectores.');
+        }
     }
 
     /**

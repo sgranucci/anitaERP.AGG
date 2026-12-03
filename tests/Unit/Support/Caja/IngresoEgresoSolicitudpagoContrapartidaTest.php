@@ -63,6 +63,30 @@ class IngresoEgresoSolicitudpagoContrapartidaTest extends TestCase
     }
 
     /**
+     * SICORE/DJ con compensación: el monto SP = VEP = Haber banco.
+     * No restar otra vez el Haber no bancario al pagar.
+     */
+    public function test_opp_con_monto_igual_a_banco_no_resta_contrapartida(): void
+    {
+        $sp = $this->solicitudConAsiento(
+            6617201.90,
+            SolicitudpagoTratamientos::NORMAL,
+            [
+                ['dh' => 'D', 'codigo' => '214010013', 'monto' => 5381813.90],
+                ['dh' => 'D', 'codigo' => '214010021', 'monto' => 1235388.00],
+                ['dh' => 'D', 'codigo' => '214010013', 'monto' => 338251.74],
+                ['dh' => 'H', 'codigo' => '214010008', 'monto' => 338251.74],
+                ['dh' => 'H', 'codigo' => '111050016', 'monto' => 6617201.90],
+            ]
+        );
+
+        $this->assertSame(338251.74, IngresoEgresoSolicitudpagoSupport::contrapartidaHaberNoBanco($sp));
+        $this->assertSame(6617201.90, IngresoEgresoSolicitudpagoSupport::haberCajaBanco($sp));
+        $this->assertTrue(IngresoEgresoSolicitudpagoSupport::montoSpYaEsEgresoBancario($sp));
+        $this->assertSame(6617201.90, IngresoEgresoSolicitudpagoSupport::montoADesembolsar($sp));
+    }
+
+    /**
      * @param  list<array{dh: string, codigo: string, monto: float}>  $lineas
      */
     private function solicitudConAsiento(float $monto, string $tratamiento, array $lineas): Solicitudpago
