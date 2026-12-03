@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Support\Compras\Retencion;
+
+use App\Models\Compras\Proveedor;
+use App\Models\Compras\Retencionganancia;
+use App\Models\Configuracion\Condicioniva;
+use App\Support\Compras\ProveedorActividadRetencionGananciasSupport;
+use App\Support\Compras\Retencion\RetencionGananciasRegimenPagoSupport;
+use App\Support\Configuracion\ParametroSistemaSupport;
+use Illuminate\Support\Facades\Cache;
+use Tests\TestCase;
+
+class RetencionGananciasRegimenPagoSupportTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        ProveedorActividadRetencionGananciasSupport::resetCatalogoCache();
+        Cache::forget('parametro_sistema.mapa');
+        config([
+            'compras_control_ganancias.mapeo_actividad_arca_habilitado' => false,
+            'compras_control_ganancias.retencion_factura_a_leyenda_codigo' => '12',
+            'arca.padron_validacion_proveedor.condicioniva_responsable_inscripto_id' => 1,
+            'arca.padron_validacion_proveedor.condicioniva_monotributo_id' => 4,
+        ]);
+    }
+
+    public function test_flag_apagado_usa_abm(): void
+    {
+        $this->forzarFlag(false);
+        $prov = $this->proveedorRiConCodigo('78', 'Servicios', 10);
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('abm', $res['origen']);
+        $this->assertSame(10, $res['retencionganancia_id']);
+        $this->assertSame('78', $res['codigo']);
+        $this->assertFalse($res['bloquea_pago']);
+    }
+
+    public function test_tipificacion_leyenda_gana_con_flag_apagado(): void
+    {
+        $this->forzarFlag(false);
+        $maestro = Retencionganancia::query()->where('codigo', '12')->first(['id', 'codigo', 'nombre']);
+        if ($maestro === null) {
+            $this->markTestSkipped('Falta maestro código 12');
+        }
+
+        ProveedorActividadRetencionGananciasSupport::resetCatalogoCache();
+        $prov = $this->proveedorRiConCodigo('78', 'Servicios', 10);
+        $prov->retencion_factura_a_leyenda = true;
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('factura_a_leyenda', $res['origen']);
+        $this->assertSame((int) $maestro->id, (int) $res['retencionganancia_id']);
+        $this->assertSame('12', $res['codigo']);
+    }
+
+    private function forzarFlag(bool $on): void
+    {
+        Cache::put('parametro_sistema.mapa', [
+            ParametroSistemaSupport::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA => $on ? '1' : '0',
+        ], 60);
+    }
+
+    private function proveedorRiConCodigo(string $codigo, string $nombre, int $id): Proveedor
+    {
+        $iva = new Condicioniva;
+        $iva->forceFill(['nombre' => 'Responsable Inscripto', 'letra' => 'A']);
+        $iva->id = 1;
+
+        $ret = new Retencionganancia;
+        $ret->forceFill(['codigo' => $codigo, 'nombre' => $nombre]);
+        $ret->id = $id;
+
+        $prov = new Proveedor;
+        $prov->forceFill([
+            'codigo' => '100',
+            'nombre' => 'Proveedor Test',
+            'nroinscripcion' => '30-71234567-8',
+            'estado' => 'Activo',
+            'retieneganancia' => 'S',
+            'condicionganancia' => 'I',
+            'retencionganancia_id' => $id,
+            'retencion_factura_a_leyenda' => false,
+            'condicioniva_id' => 1,
+        ]);
+        $prov->id = 50;
+        $prov->setRelation('condicionivas', $iva);
+        $prov->setRelation('retencionganancias', $ret);
+
+        return $prov;
+    }
+}

@@ -122,6 +122,52 @@ final class ProveedorActividadRetencionGananciasSupport
     }
 
     /**
+     * Tipificación ABM: Factura A con leyenda / operación sujeta a retención.
+     *
+     * @return array{
+     *     codigo: string|null,
+     *     nombre: string|null,
+     *     retencionganancia_id: int|null,
+     *     origen: string,
+     *     mensaje: string|null,
+     *     retiene: string,
+     *     condicion_ganancia: string,
+     *     accion: string|null
+     * }
+     */
+    public static function proponerFacturaALeyenda(): array
+    {
+        $codigo = trim((string) config(
+            'compras_control_ganancias.retencion_factura_a_leyenda_codigo',
+            '12'
+        ));
+        $fila = $codigo !== '' ? (self::catalogoPorCodigo()[$codigo] ?? null) : null;
+        if ($fila === null) {
+            return [
+                'codigo' => $codigo !== '' ? $codigo : null,
+                'nombre' => null,
+                'retencionganancia_id' => null,
+                'origen' => 'factura_a_leyenda',
+                'mensaje' => 'Tipificado Factura A con leyenda pero falta maestro código '.$codigo.'.',
+                'retiene' => 'S',
+                'condicion_ganancia' => 'I',
+                'accion' => null,
+            ];
+        }
+
+        return [
+            'codigo' => $fila['codigo'],
+            'nombre' => $fila['nombre'],
+            'retencionganancia_id' => $fila['id'],
+            'origen' => 'factura_a_leyenda',
+            'mensaje' => null,
+            'retiene' => 'S',
+            'condicion_ganancia' => 'I',
+            'accion' => null,
+        ];
+    }
+
+    /**
      * Propuesta fija para monotributistas: no aplica retención (código 0).
      *
      * @return array{

@@ -21,6 +21,53 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
+     * Cheque citado en un canje de Ingreso/Egreso:
+     * "Canje: ch. propio N° 82048538 …" / "ch. terceros N° …".
+     * No usa el formato "Ch: N" del mayor de OPP.
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerChequeCanjeContable(array $contable): ?string
+    {
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if ($desc === '' || ! self::esCanjeChequeContable($contable)) {
+            return null;
+        }
+        if (preg_match('/\bch\.\s*(?:propio|terceros)\s*N[°ºo]?\s*(\d{5,12})\b/iu', $desc, $m)) {
+            return self::normalizarNumero($m[1]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Referencia de cheque para cruce contable sin banco: "Ch: N" o canje "ch. propio/terceros N°".
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerChequeParaAnulacion(array $contable): ?string
+    {
+        return self::extraerChequeContable($contable) ?? self::extraerChequeCanjeContable($contable);
+    }
+
+    /**
+     * Movimiento de canje de cheques (tipo CAN / texto "Canje: …").
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function esCanjeChequeContable(array $contable): bool
+    {
+        $tipo = strtoupper(trim((string) ($contable['tipo_comp'] ?? '')));
+        if (in_array($tipo, ['CAN', 'CANJE'], true)) {
+            return true;
+        }
+
+        $desc = (string) ($contable['descripcion'] ?? '');
+
+        return $desc !== '' && preg_match('/\bCanje\s*:/i', $desc) === 1;
+    }
+
+    /**
      * Anulación de transferencia: "ANULA TRA 4079 Trf …", "ANULA EGR 15267 Trf …" o
      * "ANULA ING 54559 Trf …" (lado ingreso de la misma transferencia entre cuentas).
      * Devuelve el número anulado. Null si no es una anulación de transferencia.

@@ -316,6 +316,20 @@
 
         $('#condicionganancia, #retieneganancia, #retieneiva, #retienesuss').on('change', aplicarReglasRetencionesImpuestos);
 
+        // Tipificación Impuestos: Factura A con leyenda fija el régimen maestro.
+        $('#retencion_factura_a_leyenda').on('change', function () {
+            if (!$(this).is(':checked')) {
+                return;
+            }
+            var retencionId = $(this).attr('data-retencion-id');
+            if (!retencionId) {
+                return;
+            }
+            $selectRetencionProveedor('retencionganancia_id').val(String(retencionId)).trigger('change');
+            $selectRetencionProveedor('retieneganancia').val('S').trigger('change');
+            $selectRetencionProveedor('condicionganancia').val('I').trigger('change');
+        });
+
         // En el alta, hasta elegir tipo de empresa el estado no se edita.
         // Un select disabled no viaja en el POST: se copia a un hidden.
         function sincronizarEstadoProveedorPost() {

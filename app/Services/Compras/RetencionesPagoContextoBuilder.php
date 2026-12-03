@@ -5,6 +5,7 @@ namespace App\Services\Compras;
 use App\Models\Compras\Proveedor;
 use App\Support\Compras\Retencion\ProveedorExclusionRetencionSupport;
 use App\Support\Compras\Retencion\RetencionGananciasAcumuladoMesSupport;
+use App\Support\Compras\Retencion\RetencionGananciasRegimenPagoSupport;
 use App\Support\Compras\Retencion\RetencionesPagoBasesDesdeConceptosSupport;
 use App\Support\Compras\Retencion\RetencionesPagoBasesResultado;
 use App\Support\Compras\Retencion\RetencionesPagoInput;
@@ -60,9 +61,13 @@ class RetencionesPagoContextoBuilder
             );
         }
 
+        if (! $proveedor->relationLoaded('condicionivas')) {
+            $proveedor->load('condicionivas:id,nombre,letra,letra_compras');
+        }
+        $regimenResuelto = RetencionGananciasRegimenPagoSupport::resolverParaPago($proveedor);
         $regimenGanId = $this->acumuladoGananciasSupport->regimenIdDesdeProveedor(
             isset($overrides['retencionganancia_id']) ? (int) $overrides['retencionganancia_id'] : null,
-            $proveedor->retencionganancia_id ? (int) $proveedor->retencionganancia_id : null,
+            $regimenResuelto['retencionganancia_id'] ?? ($proveedor->retencionganancia_id ? (int) $proveedor->retencionganancia_id : null),
         );
 
         $netoAcum = 0.0;
@@ -127,6 +132,7 @@ class RetencionesPagoContextoBuilder
             'bases' => $bases,
             'acumulado_ganancias' => $acumMeta,
             'exclusiones' => $exclusiones,
+            'regimen_ganancias_resuelto' => $regimenResuelto,
         ];
     }
 }

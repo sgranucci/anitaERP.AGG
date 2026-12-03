@@ -879,8 +879,11 @@ class ConciliacionBancariaService
     }
 
     /**
-     * Cruza entre sí una orden de pago con cheque y su "ANULA OPP" (solo líneas contables, sin banco).
-     * No inventa movimiento de banco: el grupo exige mismo cheque, al menos una anulación y suma cero.
+     * Cruza entre sí líneas contables que se compensan sin banco:
+     * - orden de pago con cheque y su "ANULA OPP"
+     * - transferencia y su "ANULA TRA|EGR|ING"
+     * - las dos patas de un canje de cheques ("Canje: ch. propio/terceros N° …")
+     * No inventa movimiento de banco: exige misma referencia, compensación reconocible y suma cero.
      *
      * @param  list<array<string, mixed>>  $contables
      */
@@ -903,6 +906,7 @@ class ConciliacionBancariaService
         $vistos = [];
         $cheques = [];
         $hayAnula = false;
+        $hayCanje = false;
         $suma = 0.0;
 
         foreach ($contables as $mov) {
@@ -913,17 +917,20 @@ class ConciliacionBancariaService
             if (isset($hashes['contables'][$hash])) {
                 throw new RuntimeException('Hay un movimiento contable que ya está conciliado.');
             }
-            $cheque = ConciliacionBancariaReferenciaSupport::extraerChequeContable($mov);
+            // "Ch: N", canje "ch. propio/terceros N°", o transferencia TRA / EGR|ING Trf.
+            $cheque = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
             if ($cheque !== null) {
                 $cheques['CH:'.ltrim($cheque, '0')] = true;
             } else {
                 // Transferencia anulada: TRA / EGR|ING "Trf" y su "ANULA TRA|EGR|ING n Trf".
                 $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
                 if ($transferencia === null) {
-                    throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N) o de una transferencia (TRA).');
+                    throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N / canje) o de una transferencia (TRA).');
                 }
                 $cheques['TRA:'.$transferencia] = true;
             }
+            $esCanje = ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($mov);
+            $hayCanje = $hayCanje || $esCanje;
             $hayAnula = $hayAnula
                 || ConciliacionBancariaPendienteSupport::esAnulaChequeContable($mov)
                 || ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($mov) !== null;
@@ -945,10 +952,13 @@ class ConciliacionBancariaService
         if (count($cheques) !== 1) {
             throw new RuntimeException('El movimiento y su anulación tienen que ser del mismo cheque o de la misma transferencia.');
         }
-        if (! $hayAnula) {
-            throw new RuntimeException('Falta el movimiento de anulación ("ANULA OPP", "ANULA TRA", "ANULA EGR" o "ANULA ING").');
+        if (! $hayAnula && ! $hayCanje) {
+            throw new RuntimeException('Falta el movimiento de anulación ("ANULA OPP", "ANULA TRA", "ANULA EGR" o "ANULA ING") o el canje que lo compensa.');
         }
         if (count($lineas) === 1) {
+            if ($hayCanje && ! $hayAnula) {
+                throw new RuntimeException('El canje necesita las dos patas (debe y haber) que se compensan.');
+            }
             // Anulación sola: vale cuando el original ya está conciliado en otro cruce (no queda nada que compensar).
             $referencia = (string) array_key_first($cheques);
             if (! $this->originalDeAnulacionConciliado($empresaId, $cuentacajaId, $referencia)) {

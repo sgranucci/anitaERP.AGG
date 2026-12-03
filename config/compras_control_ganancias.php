@@ -34,4 +34,22 @@ return [
     'actividad_retencion_codigo' => [
         // Vacío a propósito: el mapeo vive en BD.
     ],
+
+    /**
+     * Tipificación ABM: Factura A con leyenda / operación sujeta a retención.
+     * Código maestro retencionganancia (independiente de la actividad ARCA).
+     */
+    'retencion_factura_a_leyenda_codigo' => env(
+        'COMPRAS_RETENCION_FACTURA_A_LEYENDA_CODIGO',
+        '12'
+    ),
+
+    /**
+     * Fallback del parámetro de sistema retencion_ganancias_mapeo_actividad_arca.
+     * Default false: cada instalación importa su mapeo y prende el flag en Configuración general.
+     */
+    'mapeo_actividad_arca_habilitado' => filter_var(
+        env('COMPRAS_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA', false),
+        FILTER_VALIDATE_BOOLEAN
+    ),
 ];

@@ -189,4 +189,62 @@ class ConciliacionBancariaSinConciliarReporteSupportTest extends TestCase
         $this->assertSame(16000000.0, $porTip['TED']['debito']);
         $this->assertSame(0.0, $porTip['TED']['credito']);
     }
+
+    public function test_armar_desde_tablero_excluye_recla_cheques(): void
+    {
+        $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarDesdeTablero([
+            [
+                'tipo_comp' => 'CONT',
+                'nro' => '371599',
+                'nro_asiento' => '371599',
+                'fecha' => '2026-11-30',
+                'descripcion' => 'RECLA CHEQUES VENCIDOS 11.26',
+                'debe' => 5185224.51,
+                'haber' => 0,
+                'hash' => 'recla-371599',
+            ],
+            [
+                'tipo_comp' => 'CONT',
+                'nro' => '371604',
+                'nro_asiento' => '371604',
+                'fecha' => '2026-11-30',
+                'descripcion' => 'RECLA CHEQUES VENCIDOS 11.26',
+                'debe' => 324174.19,
+                'haber' => 0,
+                'hash' => 'recla-371604',
+            ],
+            [
+                'tipo_comp' => 'CONT',
+                'nro' => '371607',
+                'nro_asiento' => '371607',
+                'fecha' => '2026-11-30',
+                'descripcion' => 'RECLA CHEQUES VENCIDOS 11.26',
+                'debe' => 0,
+                'haber' => 324174.19,
+                'hash' => 'recla-371607',
+            ],
+            [
+                'tipo_comp' => 'OPP',
+                'nro' => '111975',
+                'fecha' => '2026-11-15',
+                'descripcion' => 'Pago proveedor',
+                'debe' => 0,
+                'haber' => 19241.95,
+                'hash' => 'opp-111975',
+            ],
+        ], [
+            'empresa_id' => 1,
+            'cuentacaja' => (object) ['id' => 150, 'codigo' => '1112', 'nombre' => 'BSA'],
+            'fecha_desde' => '2019-01-01',
+            'fecha_hasta' => '2026-11-30',
+            'mes' => 11,
+            'anio' => 2026,
+        ]);
+
+        $this->assertSame(1, $reporte['totales']['n']);
+        $this->assertSame('OPP', $reporte['filas'][0]['tip']);
+        $this->assertSame('111975', $reporte['filas'][0]['numero']);
+        $this->assertSame(19241.95, $reporte['totales']['creditos']);
+        $this->assertSame(0.0, $reporte['totales']['debitos']);
+    }
 }

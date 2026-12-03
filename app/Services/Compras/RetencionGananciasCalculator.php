@@ -7,13 +7,15 @@ use App\Models\Compras\Retencionganancia;
 use App\Support\Compras\Retencion\RetencionGananciasCalculoSupport;
 use App\Support\Compras\Retencion\RetencionGananciasInput;
 use App\Support\Compras\Retencion\RetencionGananciasRegimen;
+use App\Support\Compras\Retencion\RetencionGananciasRegimenPagoSupport;
 use App\Support\Compras\Retencion\RetencionGananciasResultado;
 use App\Support\Compras\Retencion\RetencionRegimenResolver;
 
 /**
- * Fachada de retención de ganancias para el futuro módulo de pagos.
+ * Fachada de retención de ganancias para el módulo de pagos.
  *
- * Régimen efectivo: override del pago → default comprobante → default proveedor.
+ * Régimen efectivo: override del pago → default comprobante →
+ * resolución proveedor (tipificación / ARCA+mapeo si flag / ABM).
  */
 class RetencionGananciasCalculator
 {
@@ -38,14 +40,27 @@ class RetencionGananciasCalculator
         ?bool $retieneOverride = null,
         ?bool $inscriptoOverride = null,
     ): RetencionGananciasResultado {
-        $defaults = RetencionRegimenResolver::defaultsDesdeProveedor($proveedor);
-        $retiene = $retieneOverride ?? $defaults['retieneganancia'];
-        $inscripto = $inscriptoOverride ?? $this->esInscripto($proveedor);
+        if (! $proveedor->relationLoaded('condicionivas')) {
+            $proveedor->load('condicionivas:id,nombre,letra,letra_compras');
+        }
+
+        $resuelto = RetencionGananciasRegimenPagoSupport::resolverParaPago($proveedor);
+        if (! empty($resuelto['bloquea_pago'])) {
+            return RetencionGananciasResultado::noAplica(RetencionGananciasResultado::MOTIVO_ALTA_PENDIENTE, [
+                'proveedor_id' => $proveedor->id,
+                'origen' => $resuelto['origen'],
+                'mensaje' => $resuelto['mensaje'],
+                'actividad_id' => $resuelto['actividad_id'],
+            ]);
+        }
+
+        $retiene = $retieneOverride ?? (bool) $resuelto['retiene'];
+        $inscripto = $inscriptoOverride ?? $this->esInscriptoDesdeResuelto($proveedor, $resuelto);
 
         $regimenId = $this->resolverRegimenId(
             $regimenOverride,
             $regimenComprobanteId,
-            $defaults['retencionganancia_id'],
+            $resuelto['retencionganancia_id'],
         );
         $regimenModelo = $this->cargarRegimen($regimenOverride, $regimenId);
 
@@ -53,6 +68,7 @@ class RetencionGananciasCalculator
             return RetencionGananciasResultado::noAplica(RetencionGananciasResultado::MOTIVO_SIN_REGIMEN, [
                 'proveedor_id' => $proveedor->id,
                 'retencionganancia_id' => $regimenId,
+                'origen' => $resuelto['origen'],
             ]);
         }
 
@@ -60,7 +76,7 @@ class RetencionGananciasCalculator
             $regimenModelo->load('retencionganancia_escalas');
         }
 
-        return $this->calculoSupport->calcular(new RetencionGananciasInput(
+        $resultado = $this->calculoSupport->calcular(new RetencionGananciasInput(
             RetencionGananciasRegimen::desdeModelo($regimenModelo),
             $importeNetoPago,
             $retiene,
@@ -69,6 +85,20 @@ class RetencionGananciasCalculator
             $retenidoAcumuladoPeriodo,
             $retencionManual,
         ));
+
+        return new RetencionGananciasResultado(
+            $resultado->aplica,
+            $resultado->importeRetencion,
+            $resultado->baseCalculo,
+            $resultado->baseRetenible,
+            $resultado->alicuotaAplicada,
+            $resultado->motivo,
+            array_merge($resultado->detalle, [
+                'regimen_origen' => $resuelto['origen'],
+                'regimen_mensaje' => $resuelto['mensaje'],
+                'actividad_id' => $resuelto['actividad_id'],
+            ]),
+        );
     }
 
     public function calcular(RetencionGananciasInput $input): RetencionGananciasResultado
@@ -76,9 +106,14 @@ class RetencionGananciasCalculator
         return $this->calculoSupport->calcular($input);
     }
 
-    private function esInscripto(Proveedor $proveedor): bool
+    /**
+     * @param  array<string, mixed>  $resuelto
+     */
+    private function esInscriptoDesdeResuelto(Proveedor $proveedor, array $resuelto): bool
     {
-        $condicion = strtoupper(trim((string) ($proveedor->condicionganancia ?? '')));
+        $condicion = strtoupper(trim((string) ($resuelto['condicion_ganancia']
+            ?? $proveedor->condicionganancia
+            ?? '')));
 
         return ! in_array($condicion, ['N', 'NO', ''], true);
     }

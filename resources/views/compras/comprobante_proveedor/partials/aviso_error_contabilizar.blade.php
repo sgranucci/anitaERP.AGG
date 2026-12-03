@@ -17,8 +17,8 @@
     <h4 class="mb-2"><i class="icon fa fa-ban"></i> Rechazo del ERP</h4>
     <p class="mb-1">{{ $errorSyncMsg }}</p>
     <p class="mb-0">
-        No es un error de Anita: falló la validación o el asiento en el ERP
-        (por ejemplo centro de costo no habilitado en la cuenta).
+        No es un error de Anita: falló la validación o el asiento en el ERP.
+        El motivo concreto está arriba (cuenta, centro de costo, desbalance, etc.).
         El comprobante quedó en <strong>{{ $data->estado ?? 'BORRADOR' }}</strong>.
         Corrija la imputación y vuelva a guardar / contabilizar.
     </p>

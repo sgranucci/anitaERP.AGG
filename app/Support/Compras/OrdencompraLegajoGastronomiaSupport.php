@@ -336,6 +336,9 @@ final class OrdencompraLegajoGastronomiaSupport
     }
 
     /**
+     * Mismos controles de paquete FC/COM/contrato que el envío directo Compras → CxP
+     * ({@see OrdencompraEnvioCuentasAPagarGateSupport::evaluar}), más el circuito de sector.
+     *
      * @return list<string>
      */
     public static function erroresEnvioGastronomia(Ordencompra $oc): array
@@ -351,8 +354,47 @@ final class OrdencompraLegajoGastronomiaSupport
         if (OrdencompraEnvioCuentasAPagarGateSupport::esSectorCuentasAPagar($sectorActual)) {
             return ['El legajo ya está en Cuentas a pagar.'];
         }
+        if (self::esSectorPagos($sectorActual)) {
+            return ['El legajo ya está en Pagos.'];
+        }
+        if (self::esSectorFinalizado($sectorActual)) {
+            return ['El legajo ya está finalizado.'];
+        }
 
-        return [];
+        // Mismo paquete que Compras → CxP (factura, COM, contrato, retención).
+        $gate = OrdencompraEnvioCuentasAPagarGateSupport::evaluar($oc);
+        if ($gate['ok']) {
+            return [];
+        }
+
+        return array_values(array_map(
+            static fn (string $error): string => self::adaptarMensajePaqueteParaGastronomia($error),
+            $gate['errores']
+        ));
+    }
+
+    /**
+     * Los textos del gate hablan de CxP; al reutilizarlos en Gastronomía se adapta el destino.
+     */
+    public static function adaptarMensajePaqueteParaGastronomia(string $error): string
+    {
+        $out = str_replace(
+            [
+                'antes de enviarlo a Cuentas a pagar',
+                'antes de enviarlo a Cuentas a Pagar',
+            ],
+            'antes de enviarlo a Gastronomía',
+            $error
+        );
+
+        return str_replace(
+            [
+                'para enviar algo a Cuentas a pagar',
+                'para enviar algo a Cuentas a Pagar',
+            ],
+            'para enviar algo a Gastronomía',
+            $out
+        );
     }
 
     public static function puedeMostrarEnviar(?Ordencompra $oc): bool

@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class ConciliacionBancariaReclaSupport
 {
+    /** Texto típico del asiento de cierre (mayor / observacion del movimiento). */
+    public const PATRON_DETALLE = 'RECLA CHEQUES';
+
     public static function netaAlCierre(int $cuentacontableId, Carbon $fechaCorte): float
     {
         if ($cuentacontableId <= 0 || $fechaCorte->lt(Carbon::parse('2026-06-01'))) {
@@ -25,9 +28,27 @@ final class ConciliacionBancariaReclaSupport
             ->join('asiento_movimiento as m', 'm.asiento_id', '=', 'a.id')
             ->where('m.cuentacontable_id', $cuentacontableId)
             ->whereDate('a.fecha', $fechaCorte->toDateString())
-            ->where('m.observacion', 'like', '%RECLA CHEQUES%')
+            ->where('m.observacion', 'like', '%'.self::PATRON_DETALLE.'%')
             ->sum('m.monto');
 
         return round((float) $sum, 2);
+    }
+
+    /**
+     * Asiento de reclasificación de cheques vencidos/diferidos: va al Mayor y a la carátula,
+     * no al listado de movimientos pendientes de conciliar.
+     *
+     * @param  array<string, mixed>  $mov
+     */
+    public static function esMovimientoReclaCheques(array $mov): bool
+    {
+        $texto = trim(
+            (string) ($mov['descripcion'] ?? '').' '
+            .(string) ($mov['emisor'] ?? '').' '
+            .(string) ($mov['observacion'] ?? '').' '
+            .(string) ($mov['detalle'] ?? '')
+        );
+
+        return $texto !== '' && stripos($texto, self::PATRON_DETALLE) !== false;
     }
 }

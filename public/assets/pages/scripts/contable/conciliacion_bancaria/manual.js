@@ -437,7 +437,11 @@
         if (lado === 'b') {
             return digitosRef(mov.voucher_number);
         }
-        var m = String(mov.descripcion || '').match(/\bCh:\s*(\d{5,12})\b/i);
+        var d = String(mov.descripcion || '');
+        var m = d.match(/\bCh:\s*(\d{5,12})\b/i);
+        if (m) return digitosRef(m[1]);
+        // Canje: "ch. propio N° 82048538" / "ch. terceros N° …"
+        m = d.match(/\bch\.\s*(?:propio|terceros)\s*N[°ºo]?\s*(\d{5,12})\b/i);
         return m ? digitosRef(m[1]) : '';
     }
 
@@ -825,7 +829,7 @@
                 aviso.className = 'small text-muted';
             }
         } else if (anulacionOp) {
-            aviso.innerHTML = 'Orden de pago y su anulación se compensan (' + nC + ' contables, sin banco) — <strong>Conciliar</strong> o <kbd>Enter</kbd>';
+            aviso.innerHTML = 'Movimientos contables que se compensan (' + nC + ' líneas, sin banco: anulación o canje) — <strong>Conciliar</strong> o <kbd>Enter</kbd>';
             aviso.className = 'small text-success font-weight-bold';
         } else if (anulacionSola) {
             aviso.innerHTML = 'Anulación con el original ya conciliado (sin banco) — <strong>Conciliar</strong> o <kbd>Enter</kbd>';

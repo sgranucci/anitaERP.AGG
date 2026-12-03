@@ -81,6 +81,14 @@ final class ParametroSistemaSupport
      */
     public const CLAVE_COMPROBANTE_PROVEEDOR_SUSPENDIDO_SEVERIDAD = 'comprobante_proveedor_suspendido_severidad';
 
+    /**
+     * Pago: consultar ARCA → mapear actividad → retención ganancias.
+     * Apagado = régimen del ABM del proveedor (comportamiento histórico).
+     * Tipificaciones (p. ej. Factura A con leyenda) valen igual con el flag apagado.
+     * El mapeo actividad→código se carga por instalación (Ferli, Crown, AGG…).
+     */
+    public const CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA = 'retencion_ganancias_mapeo_actividad_arca';
+
     /** Diferencia de cierre de caja Crown que pasa el caso a auditoría. */
     public const CLAVE_TESORERIA_CROWN_TOLERANCIA_AUDITORIA = 'tesoreria_crown_tolerancia_auditoria';
 
@@ -218,6 +226,13 @@ final class ParametroSistemaSupport
                 'tipo' => 'select',
                 'orden' => 58,
                 'opciones' => \App\Support\Compras\ProveedorSuspendidoOperacionSupport::opcionesSeveridad(),
+            ],
+            self::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA => [
+                'grupo' => 'Compras',
+                'etiqueta' => 'Retención ganancias: mapear actividad ARCA',
+                'ayuda' => 'Activo: en el pago consulta el padrón ARCA, traduce la actividad principal con la tabla Actividades ARCA → Ganancias y usa ese código (si ARCA falla, cae al ABM). Inactivo: el pago usa el código del proveedor como hasta ahora. Tipificaciones (Factura A con leyenda, mono) aplican igual. Cada instalación (Ferli, Crown, etc.) importa su propio mapeo y prende el flag cuando esté listo. Default: apagado.',
+                'tipo' => 'boolean',
+                'orden' => 59,
             ],
             self::CLAVE_RECEPCION_NO_PRECARGAR_CANTIDAD => [
                 'grupo' => 'Recepción de proveedor',
@@ -503,6 +518,20 @@ final class ParametroSistemaSupport
         }
 
         return $valor;
+    }
+
+    /**
+     * ¿El pago resuelve retención de ganancias vía actividad ARCA + tabla de mapeo?
+     * Default: apagado (cada cliente importa el Excel y prende el flag).
+     */
+    public static function retencionGananciasMapeoActividadArcaHabilitado(): bool
+    {
+        $env = config('compras_control_ganancias.mapeo_actividad_arca_habilitado', null);
+        $fallback = $env === null
+            ? false
+            : filter_var($env, FILTER_VALIDATE_BOOLEAN);
+
+        return self::boolean(self::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA, (bool) $fallback);
     }
 
     /**
@@ -877,6 +906,10 @@ final class ParametroSistemaSupport
             self::CLAVE_COMPROBANTE_PROVEEDOR_SUSPENDIDO_SEVERIDAD => EntornoEmpresaSupport::esFerli()
                 ? \App\Support\Compras\ProveedorSuspendidoOperacionSupport::SEVERIDAD_AVISAR
                 : \App\Support\Compras\ProveedorSuspendidoOperacionSupport::SEVERIDAD_BLOQUEAR,
+            self::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA => filter_var(
+                config('compras_control_ganancias.mapeo_actividad_arca_habilitado', false),
+                FILTER_VALIDATE_BOOLEAN
+            ) ? '1' : '0',
             self::CLAVE_TESORERIA_CROWN_EMPRESA_ID => '1',
             self::CLAVE_TESORERIA_CROWN_AVISOS_MAILS => '',
             self::CLAVE_TESORERIA_CROWN_AVISOS_HORA => '07:30',

@@ -145,6 +145,34 @@
 					@endforeach
 				</select>
 			</div>
+			@php
+				$retencionFacturaALeyenda = (bool) old(
+					'retencion_factura_a_leyenda',
+					isset($data) ? ($data->retencion_factura_a_leyenda ?? false) : false
+				);
+				$codigoLeyenda = (string) config('compras_control_ganancias.retencion_factura_a_leyenda_codigo', '12');
+				$retencionLeyendaId = collect($retencionganancia_query)
+					->first(static fn ($row) => trim((string) ($row->codigo ?? '')) === $codigoLeyenda)
+					?->id;
+			@endphp
+			<div class="form-group row">
+				<label class="col-lg-4 col-form-label">Factura A con leyenda</label>
+				<div class="col-lg-8">
+					<div class="custom-control custom-checkbox">
+						<input type="hidden" name="retencion_factura_a_leyenda" value="0">
+						<input type="checkbox"
+							class="custom-control-input"
+							id="retencion_factura_a_leyenda"
+							name="retencion_factura_a_leyenda"
+							value="1"
+							data-retencion-id="{{ $retencionLeyendaId }}"
+							@if ($retencionFacturaALeyenda) checked @endif>
+						<label class="custom-control-label" for="retencion_factura_a_leyenda">
+							Operación sujeta a retención (tipifica el proveedor; fija código FACTURA A CON LEYENDA)
+						</label>
+					</div>
+				</div>
+			</div>
 			<div class="form-group row">
 				@if ($tipoalta != 'P')
 					<label for="retienesuss" class="col-lg-4 col-form-label requerido">Retiene SUSS</label>

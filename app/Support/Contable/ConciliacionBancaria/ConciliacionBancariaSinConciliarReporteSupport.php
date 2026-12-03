@@ -278,6 +278,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
     /**
      * Lo pendiente del ERP es lo mismo que muestra la pantalla de conciliación: movimientos del mayor
      * que no están en ningún cruce. Sin filtro por tipo ni stock de pendientes de Anita.
+     * Excepción: asientos RECLA CHEQUES (cierre) no se listan; van al Mayor/carátula.
      *
      * @param  list<array<string, mixed>>  $contablesPendientes  Movimientos del mayor (con `hash`) sin cruce
      * @param  array<string, mixed>  $resultado  Cabecera: empresa_id, cuentacaja, mes, anio, fecha_desde, fecha_hasta
@@ -292,6 +293,10 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         $filas = [];
         foreach ($contablesPendientes as $mov) {
             if (! is_array($mov)) {
+                continue;
+            }
+            // RECLA CHEQUES: asiento de cierre (Mayor/carátula), no pendiente de conciliar.
+            if (ConciliacionBancariaReclaSupport::esMovimientoReclaCheques($mov)) {
                 continue;
             }
             $fila = self::desdeContable($mov);

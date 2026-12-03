@@ -42,6 +42,9 @@ final class ProveedorControlGananciasValidacionSupport
 
         if ($segmento === self::SEGMENTO_MONO) {
             $propuesta = ProveedorActividadRetencionGananciasSupport::proponerSinRetencion();
+        } elseif ($proveedor->esRetencionFacturaALeyenda()) {
+            // Tipificación Impuestos: régimen fijo, independiente de la actividad ARCA.
+            $propuesta = ProveedorActividadRetencionGananciasSupport::proponerFacturaALeyenda();
         } elseif ($padronData === null && ($errorArca === null || $errorArca === '')) {
             // Sin consulta ARCA: fallback a lo cargado en el ABM (sin inventar desde mapa).
             $propuesta = [
@@ -109,6 +112,7 @@ final class ProveedorControlGananciasValidacionSupport
             'cuit' => strlen($cuit) === 11 ? $cuit : (string) ($proveedor->nroinscripcion ?? ''),
             'razon_social' => (string) ($proveedor->nombre ?? ''),
             'estado' => (string) ($proveedor->estado ?? ''),
+            'retencion_factura_a_leyenda' => $proveedor->esRetencionFacturaALeyenda(),
             'segmento' => $segmento,
             'segmento_etiqueta' => match ($segmento) {
                 self::SEGMENTO_RI => 'Responsable Inscripto',
@@ -130,9 +134,13 @@ final class ProveedorControlGananciasValidacionSupport
             'actividad_fuente' => isset($actividad['fuente']) ? (string) $actividad['fuente'] : '',
             'actividades' => $actividades,
             'actividades_detalle' => self::textoActividades($actividades),
+            'retencion_propuesta_id' => $propuesta['retencionganancia_id'] ?? null,
             'retencion_propuesta_codigo' => $codigoPropuesto,
             'retencion_propuesta_nombre' => $propuesta['nombre'] ?? '',
             'retencion_propuesta_origen' => $propuesta['origen'] ?? '',
+            'retencion_propuesta_retiene' => $propuesta['retiene'] ?? null,
+            'retencion_propuesta_condicion' => $propuesta['condicion_ganancia'] ?? null,
+            'retencion_propuesta_accion' => $propuesta['accion'] ?? null,
             'padron_ok' => $padronOk,
             'padron_mensaje' => $padronMensaje,
             'discrepancia' => $discrepancia,

@@ -78,6 +78,7 @@ class ValidacionProveedor extends FormRequest
             'condicionpago_id' => ['integer', 'nullable'],
             'acepta_cheque_fisico' => ['nullable', 'boolean'],
             'acepta_echeq' => ['nullable', 'boolean'],
+            'retencion_factura_a_leyenda' => ['nullable', 'boolean'],
             'cuentacontable_id' => 'required',
             'cuentacontableme_id' => 'required',
             'nroinscripcion' => $nroInscripcionRules,

@@ -16,6 +16,7 @@ use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAsientoCuadreSupport;
 use App\Support\Compras\ComprobanteProveedorAsientoDescripcionSupport;
 use App\Support\Compras\ComprobanteProveedorCentrocostoSupport;
+use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\CuentaCentrocostoAsignadosSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
@@ -199,19 +200,35 @@ class ComprobanteProveedorAsientoService
     {
         $lineas = Asiento_Movimiento::query()
             ->where('asiento_id', $asientoId)
-            ->get(['monto']);
+            ->with([
+                'cuentacontables:id,codigo,nombre',
+                'centrocostos:id,codigo,nombre',
+            ])
+            ->get([
+                'id',
+                'monto',
+                'moneda_id',
+                'cotizacion',
+                'cuentacontable_id',
+                'centrocosto_id',
+            ]);
         if ($lineas->count() < 2) {
             throw new RuntimeException(
                 'El asiento del comprobante no tiene las líneas de debe y haber. No se contabilizó.'
             );
         }
 
-        $neto = round((float) $lineas->sum(fn ($linea) => (float) $linea->monto), 2);
+        // En pesos: ME × cotización de la línea. Sumar montos crudos con monedas
+        // distintas da un falso descuadre (p. ej. diferencia de cambio en pesos
+        // contra provisiones/proveedor en dólares — comprobante #36256).
+        $neto = AsientoBalanceSupport::netoFirmadoEnPesos($lineas);
         if (abs($neto) > 0.05) {
             throw new RuntimeException(
                 'El asiento del comprobante no balancea (diferencia '
                 .number_format($neto, 2, ',', '.')
-                .'). No se contabilizó.'
+                .').'
+                .AsientoBalanceSupport::detalleCuentasYCentrosParaMensaje($lineas)
+                .' No se contabilizó.'
             );
         }
     }

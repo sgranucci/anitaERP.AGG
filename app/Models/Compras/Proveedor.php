@@ -39,7 +39,8 @@ class Proveedor extends Model implements Auditable
                             'nombre', 'codigo', 'empresa_id', 'contacto', 'fantasia', 'email', 'telefono', 'urlweb', 'domicilio',
                             'localidad_id', 'provincia_id', 'pais_id', 'codigopostal', 'tipoempresa_id', 
                             'nroinscripcion', 'condicioniva_id', 'agentepercepcioniva', 'retieneiva', 'retencioniva_id',
-                            'retieneganancia', 'condicionganancia', 'retencionganancia_id', 'retienesuss', 
+                            'retieneganancia', 'condicionganancia', 'retencionganancia_id',
+                            'retencion_factura_a_leyenda', 'retienesuss',
                             'retencionsuss_id','condicionIIBB_id', 'agentepercepcionIIBB', 'nroIIBB', 
                             'condicionpago_id', 'acepta_cheque_fisico', 'acepta_echeq',
                             'condicionentrega_id', 'dias_atraso', 'condicioncompra_id', 'cuentacontable_id',
@@ -56,7 +57,14 @@ class Proveedor extends Model implements Auditable
             'facturas_apocrifas_consulta_at' => 'datetime',
             'acepta_cheque_fisico' => 'boolean',
             'acepta_echeq' => 'boolean',
+            'retencion_factura_a_leyenda' => 'boolean',
 	];
+
+    /** Tipificado Impuestos: régimen Factura A con leyenda (código 12). */
+    public function esRetencionFacturaALeyenda(): bool
+    {
+        return (bool) ($this->retencion_factura_a_leyenda ?? false);
+    }
 
     /** ¿Acepta CHT en papel? Default true si el campo aún no migró. */
     public function aceptaChequeFisico(): bool

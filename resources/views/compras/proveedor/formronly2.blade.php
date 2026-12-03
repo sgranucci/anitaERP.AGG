@@ -124,6 +124,13 @@
 				</select>
 			</div>
 			<div class="form-group row">
+				<label class="col-lg-4 col-form-label">Factura A con leyenda</label>
+				<div class="col-lg-8">
+					<input type="text" class="form-control" readonly
+						value="{{ !empty($data->retencion_factura_a_leyenda) ? 'Sí — tipificado (sujeta a retención)' : 'No' }}">
+				</div>
+			</div>
+			<div class="form-group row">
 				@if ($tipoalta != 'P')
 					<label for="retienesuss" class="col-lg-4 col-form-label requerido">Retiene SUSS</label>
 				@else

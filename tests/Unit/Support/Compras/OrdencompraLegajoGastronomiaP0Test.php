@@ -42,4 +42,21 @@ class OrdencompraLegajoGastronomiaP0Test extends TestCase
             'Sin efecto',
         ]));
     }
+
+    public function test_adapta_mensajes_de_paquete_cxp_a_gastronomia(): void
+    {
+        $this->assertSame(
+            'Debe asignar la recepción COM a la factura del legajo antes de enviarlo a Gastronomía.',
+            OrdencompraLegajoGastronomiaSupport::adaptarMensajePaqueteParaGastronomia(
+                'Debe asignar la recepción COM a la factura del legajo antes de enviarlo a Cuentas a pagar.'
+            )
+        );
+
+        $this->assertSame(
+            'Todas las facturas del legajo están pendientes de entrega. Liberá al menos una (o asigná COM) para enviar algo a Gastronomía.',
+            OrdencompraLegajoGastronomiaSupport::adaptarMensajePaqueteParaGastronomia(
+                'Todas las facturas del legajo están pendientes de entrega. Liberá al menos una (o asigná COM) para enviar algo a Cuentas a pagar.'
+            )
+        );
+    }
 }

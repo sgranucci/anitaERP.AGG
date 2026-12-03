@@ -433,8 +433,11 @@ final class ComprobanteProveedorImputacionApSupport
      * Fallback: mismo código de cuenta + importe (con tolerancia de centavos)
      * solo para líneas aún sin vincular. El ctamov lo controla el mail de I/E.
      *
-     * La suma vuelve en pesos: si el asiento está en dólares, cada debe se
-     * multiplica por su cotización.
+     * Si después quedan DEBE sin FK (cargados a mano en el asiento del I/E,
+     * p. ej. IIBB agregado después) y el asiento no tiene DEBE de otro
+     * comprobante, se enganchan a este. La cotización de la operación (líneas
+     * ya vinculadas) manda al pasar a pesos: una cotización distinta en la
+     * línea suelta no inventa un desvío de montos.
      *
      * @param  list<array{monto: float, codigo?: string, comprobante_proveedor_id?: int, moneda_id?: int, cotizacion?: mixed, fecha?: string|null}>  $lineasDebe
      * @param  list<array{monto: float, codigo?: string}>  $conceptos
@@ -445,14 +448,12 @@ final class ComprobanteProveedorImputacionApSupport
         array $conceptos,
         float $tolerancia = self::TOLERANCIA,
     ): float {
-        $suma = 0.0;
         $usadas = [];
 
         // 1) Contrato: líneas ya vinculadas por FK al comprobante.
         foreach ($lineasDebe as $i => $linea) {
             $dueno = (int) ($linea['comprobante_proveedor_id'] ?? 0);
             if ($comprobanteId > 0 && $dueno === $comprobanteId) {
-                $suma += self::lineaIngresoEgresoEnPesos($linea);
                 $usadas[$i] = true;
             }
         }
@@ -495,11 +496,93 @@ final class ComprobanteProveedorImputacionApSupport
                 continue;
             }
 
-            $suma += self::lineaIngresoEgresoEnPesos($lineasDebe[$mejor]);
             $usadas[$mejor] = true;
         }
 
+        // Cotización de la operación: la de las líneas ya enganchadas (FK / concepto).
+        $cotizacionOperacion = self::cotizacionesOperacionIngresoEgreso($lineasDebe, array_keys($usadas));
+
+        // 3) DEBE suelto del mismo I/E (sin concepto / sin FK): si no hay otro
+        //    comprobante en el asiento, cuenta para este. No toma HABER (monto ≤ 0).
+        if ($comprobanteId > 0 && ! self::debeIngresoEgresoTieneOtroComprobante($lineasDebe, $comprobanteId)) {
+            foreach ($lineasDebe as $i => $linea) {
+                if (isset($usadas[$i])) {
+                    continue;
+                }
+                if ((int) ($linea['comprobante_proveedor_id'] ?? 0) > 0) {
+                    continue;
+                }
+                if (round((float) ($linea['monto'] ?? 0), 2) <= 0) {
+                    continue;
+                }
+                $usadas[$i] = true;
+            }
+        }
+
+        $suma = 0.0;
+        foreach (array_keys($usadas) as $i) {
+            $suma += self::lineaIngresoEgresoEnPesosConOperacion($lineasDebe[$i], $cotizacionOperacion);
+        }
+
         return round($suma, 2);
+    }
+
+    /**
+     * @param  list<array{comprobante_proveedor_id?: int}>  $lineasDebe
+     */
+    public static function debeIngresoEgresoTieneOtroComprobante(array $lineasDebe, int $comprobanteId): bool
+    {
+        foreach ($lineasDebe as $linea) {
+            $dueno = (int) ($linea['comprobante_proveedor_id'] ?? 0);
+            if ($dueno > 0 && $dueno !== $comprobanteId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<array{moneda_id?: int, cotizacion?: mixed}>  $lineasDebe
+     * @param  list<int>  $indices
+     * @return array<int, float> moneda_id → cotización
+     */
+    private static function cotizacionesOperacionIngresoEgreso(array $lineasDebe, array $indices): array
+    {
+        $out = [];
+        foreach ($indices as $i) {
+            if (! isset($lineasDebe[$i])) {
+                continue;
+            }
+            $linea = $lineasDebe[$i];
+            $moneda = (int) ($linea['moneda_id'] ?? 1);
+            if (! ComprobanteProveedorMonedaMotor::esMonedaExtranjera($moneda)) {
+                continue;
+            }
+            $tasa = (float) ($linea['cotizacion'] ?? 0);
+            if ($tasa <= ComprobanteProveedorMonedaMotor::COTIZACION_MINIMA) {
+                continue;
+            }
+            if (! isset($out[$moneda])) {
+                $out[$moneda] = $tasa;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array{monto?: float, moneda_id?: int, cotizacion?: mixed, fecha?: string|null}  $linea
+     * @param  array<int, float>  $cotizacionOperacion
+     */
+    private static function lineaIngresoEgresoEnPesosConOperacion(array $linea, array $cotizacionOperacion): float
+    {
+        $moneda = (int) ($linea['moneda_id'] ?? 1);
+        if (isset($cotizacionOperacion[$moneda])) {
+            $linea['cotizacion'] = $cotizacionOperacion[$moneda];
+        }
+
+        return self::lineaIngresoEgresoEnPesos($linea);
     }
 
     /**

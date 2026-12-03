@@ -19,6 +19,9 @@ final class RetencionGananciasResultado
 
     public const MOTIVO_EXCLUIDO = 'excluido';
 
+    /** Actividad ARCA sin actividad económica: no emitir pago. */
+    public const MOTIVO_ALTA_PENDIENTE = 'alta_pendiente';
+
     public const MOTIVO_OK = 'ok';
 
     public const MOTIVO_OK_MANUAL = 'ok_manual';

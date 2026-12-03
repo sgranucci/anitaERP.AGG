@@ -410,6 +410,76 @@ final class AsientoBalanceSupport
             .').';
     }
 
+    /**
+     * Monto firmado de una línea ERP (debe +, haber −) expresado en pesos.
+     * Moneda extranjera: monto × cotización de la línea.
+     */
+    public static function montoFirmadoEnPesos(float $monto, int $monedaId, float $cotizacion): float
+    {
+        $enMe = $monedaId > 1 && $cotizacion > 0;
+
+        return $monto * ($enMe ? $cotizacion : 1.0);
+    }
+
+    /**
+     * Suma firmada en pesos de movimientos ya grabados (asiento_movimiento).
+     * Sumar montos crudos con monedas distintas da un falso descuadre
+     * (p. ej. diferencia de cambio en pesos contra provisiones en dólares).
+     *
+     * @param  iterable<int, object|array{monto?:mixed, moneda_id?:mixed, cotizacion?:mixed}>  $lineas
+     */
+    public static function netoFirmadoEnPesos(iterable $lineas): float
+    {
+        $neto = 0.0;
+        foreach ($lineas as $linea) {
+            $monto = (float) (is_array($linea) ? ($linea['monto'] ?? 0) : ($linea->monto ?? 0));
+            $monedaId = (int) (is_array($linea) ? ($linea['moneda_id'] ?? 1) : ($linea->moneda_id ?? 1));
+            $cotizacion = (float) (is_array($linea) ? ($linea['cotizacion'] ?? 0) : ($linea->cotizacion ?? 0));
+            $neto += self::montoFirmadoEnPesos($monto, $monedaId, $cotizacion);
+        }
+
+        return round($neto, 2);
+    }
+
+    /**
+     * Detalle corto de líneas para el mensaje de desbalance: cuenta y centro de costo.
+     *
+     * @param  iterable<int, object>  $lineas  con relaciones cuentacontables / centrocostos cargadas
+     */
+    public static function detalleCuentasYCentrosParaMensaje(iterable $lineas): string
+    {
+        $partes = [];
+        foreach ($lineas as $linea) {
+            $cuenta = $linea->cuentacontables ?? null;
+            $codigoCuenta = trim((string) ($cuenta->codigo ?? ''));
+            $nombreCuenta = trim((string) ($cuenta->nombre ?? ''));
+            $etiquetaCuenta = trim($codigoCuenta.' '.$nombreCuenta);
+            if ($etiquetaCuenta === '') {
+                $cuentaId = (int) ($linea->cuentacontable_id ?? 0);
+                $etiquetaCuenta = $cuentaId > 0 ? 'cuenta '.$cuentaId : 'cuenta sin identificar';
+            }
+
+            $cc = $linea->centrocostos ?? null;
+            $codigoCc = trim((string) ($cc->codigo ?? ''));
+            $nombreCc = trim((string) ($cc->nombre ?? ''));
+            $etiquetaCc = trim($codigoCc.' '.$nombreCc);
+            $textoCc = $etiquetaCc !== '' ? ' / CC '.$etiquetaCc : '';
+
+            $monto = (float) ($linea->monto ?? 0);
+            $monedaId = (int) ($linea->moneda_id ?? 1);
+            $cotizacion = (float) ($linea->cotizacion ?? 0);
+            $enPesos = self::montoFirmadoEnPesos($monto, $monedaId, $cotizacion);
+            $partes[] = $etiquetaCuenta.$textoCc
+                .' ('.AsientoImportColumnasSupport::formatearImporte($enPesos).')';
+        }
+
+        if ($partes === []) {
+            return '';
+        }
+
+        return ' Líneas: '.implode('; ', $partes).'.';
+    }
+
     public static function parseMonto(mixed $valor): float
     {
         return NumeroDecimalLocalSupport::aFloat($valor, 0.0);

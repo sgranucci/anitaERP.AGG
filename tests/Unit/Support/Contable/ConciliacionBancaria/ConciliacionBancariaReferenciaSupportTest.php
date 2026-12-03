@@ -106,4 +106,41 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($anula));
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($anula));
     }
+
+    public function test_canje_extrae_cheque_propio(): void
+    {
+        $canje = [
+            'tipo_comp' => 'CAN',
+            'nro' => '371509',
+            'descripcion' => 'Canje: ch. propio N° 82048538 BANCO MACRO S.A. $1.168.315,50 a ENERGY SAVER S.A',
+        ];
+
+        $this->assertTrue(ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($canje));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeContable($canje));
+        $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
+        $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($canje));
+    }
+
+    public function test_canje_extrae_cheque_terceros(): void
+    {
+        $canje = [
+            'tipo_comp' => 'IEV',
+            'descripcion' => 'Canje: ch. terceros N° 70507390 BANCO GALICIA $100,00 a PROVEEDOR SA',
+        ];
+
+        $this->assertTrue(ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($canje));
+        $this->assertSame('70507390', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
+    }
+
+    public function test_texto_sin_canje_no_toma_ch_propio_como_cheque_de_anulacion(): void
+    {
+        $mov = [
+            'tipo_comp' => 'EGR',
+            'descripcion' => 'Pago ch. propio N° 82048538 varios',
+        ];
+
+        $this->assertFalse(ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($mov));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($mov));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov));
+    }
 }

@@ -150,6 +150,7 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 		$data = LocalidadProvinciaSupport::aplicar($data);
 		$data = $this->aplicarCuentaMeDesdeOrigenSiCorresponde($data);
 		$data = $this->normalizarAceptaCheques($data);
+		$data = $this->normalizarRetencionFacturaALeyenda($data);
 
         $proveedor = $this->model->create($data);
 
@@ -165,6 +166,7 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 		$data = LocalidadProvinciaSupport::aplicar($data);
 		$data = $this->aplicarCuentaMeDesdeOrigenSiCorresponde($data);
 		$data = $this->normalizarAceptaCheques($data);
+		$data = $this->normalizarRetencionFacturaALeyenda($data);
 
         $proveedorActual = $this->model->findOrFail($id);
 		if (! isset($data['estado']) || $data['estado'] === '' || $data['estado'] === null) {
@@ -2317,6 +2319,34 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 		$data['acepta_echeq'] = array_key_exists('acepta_echeq', $data)
 			? filter_var($data['acepta_echeq'], FILTER_VALIDATE_BOOLEAN)
 			: true;
+
+		return $data;
+	}
+
+	/**
+	 * Checkbox tipificación Factura A con leyenda (hidden 0 + checkbox 1).
+	 * Si está tipificado, fija el régimen maestro código 12.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>
+	 */
+	private function normalizarRetencionFacturaALeyenda(array $data): array
+	{
+		$tipificado = array_key_exists('retencion_factura_a_leyenda', $data)
+			? filter_var($data['retencion_factura_a_leyenda'], FILTER_VALIDATE_BOOLEAN)
+			: false;
+		$data['retencion_factura_a_leyenda'] = $tipificado;
+
+		if (! $tipificado) {
+			return $data;
+		}
+
+		$propuesta = \App\Support\Compras\ProveedorActividadRetencionGananciasSupport::proponerFacturaALeyenda();
+		if (! empty($propuesta['retencionganancia_id'])) {
+			$data['retencionganancia_id'] = (int) $propuesta['retencionganancia_id'];
+			$data['retieneganancia'] = (string) ($propuesta['retiene'] ?? 'S');
+			$data['condicionganancia'] = (string) ($propuesta['condicion_ganancia'] ?? 'I');
+		}
 
 		return $data;
 	}

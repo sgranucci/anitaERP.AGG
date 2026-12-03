@@ -511,6 +511,73 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
     }
 
     /**
+     * ICO A 0000-15516: IIBB USD 0,02 cargado después en el asiento (sin FK / sin
+     * concepto) y con cotización distinta. El auditor engancha ese DEBE suelto y
+     * usa la cotización de la operación: no debe alertar si el monto cuadra.
+     */
+    public function test_ingreso_egreso_engancha_debe_suelto_agregado_despues(): void
+    {
+        $lineas = [
+            ['monto' => 0.72, 'codigo' => '114010009', 'comprobante_proveedor_id' => 36188, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 5.04, 'codigo' => '114010002', 'comprobante_proveedor_id' => 36188, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.06, 'codigo' => '214010005', 'comprobante_proveedor_id' => 36188, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.12, 'codigo' => '532050001', 'comprobante_proveedor_id' => 36188, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 24.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 36188, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.02, 'codigo' => '214010004', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1625],
+        ];
+        $conceptos = [
+            ['monto' => 0.06, 'codigo' => '214010005'],
+            ['monto' => 0.12, 'codigo' => '532050001'],
+            ['monto' => 24.0, 'codigo' => '532040001'],
+            ['monto' => 0.72, 'codigo' => '114010009'],
+            ['monto' => 5.04, 'codigo' => '114010002'],
+        ];
+
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(36188, $lineas, $conceptos);
+        $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(29.96, 47336.80, 2, $lineas, 36188);
+
+        $this->assertEqualsWithDelta(47336.80, $asiento, 0.001);
+        $this->assertEqualsWithDelta(47336.80, $factura, 0.001);
+
+        $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso($factura, $asiento, true);
+        $this->assertTrue($eval['ok']);
+        $this->assertSame([], $eval['alertas']);
+    }
+
+    public function test_ingreso_egreso_debe_suelto_con_monto_distinto_sigue_alertando(): void
+    {
+        $lineas = [
+            ['monto' => 24.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 9, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 5.94, 'codigo' => '114010002', 'comprobante_proveedor_id' => 9, 'moneda_id' => 2, 'cotizacion' => 1580],
+            ['monto' => 0.50, 'codigo' => '214010004', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1625],
+        ];
+
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(9, $lineas, []);
+        $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(29.96, 47336.80, 2, $lineas, 9);
+
+        // DEBE enganchado: 24 + 5.94 + 0.50 = 30.44 × 1580 ≠ 29.96 × 1580
+        $this->assertEqualsWithDelta(48095.20, $asiento, 0.001);
+        $this->assertEqualsWithDelta(47336.80, $factura, 0.001);
+
+        $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso($factura, $asiento, true);
+        $this->assertFalse($eval['ok']);
+        $this->assertContains('Factura ≠ asiento I/E', $eval['alertas']);
+    }
+
+    public function test_ingreso_egreso_no_engancha_debe_suelto_si_hay_otro_comprobante(): void
+    {
+        $lineas = [
+            ['monto' => 100.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 1],
+            ['monto' => 20.0, 'codigo' => '532040001', 'comprobante_proveedor_id' => 2],
+            ['monto' => 5.0, 'codigo' => '214010004', 'comprobante_proveedor_id' => 0],
+        ];
+
+        $this->assertSame(100.0, ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(1, $lineas, []));
+        $this->assertSame(20.0, ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(2, $lineas, []));
+        $this->assertTrue(ComprobanteProveedorImputacionApSupport::debeIngresoEgresoTieneOtroComprobante($lineas, 1));
+    }
+
+    /**
      * ICO A 0000-15503: cabecera grabada como pesos (moneda_id=1, cotización 1) con
      * total en USD, y DEBE del asiento en USD×1580. Sin tomar la cotización del asiento
      * el control marca falso "Factura ≠ asiento I/E" (31,39 vs 49.596,20).
@@ -524,7 +591,8 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
             ['monto' => 0.72, 'codigo' => '114010009', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
             ['monto' => 0.13, 'codigo' => '532050001', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
             ['monto' => 0.06, 'codigo' => '214010005', 'comprobante_proveedor_id' => 36136, 'moneda_id' => 2, 'cotizacion' => 1580],
-            ['monto' => 999.0, 'codigo' => '111050010', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1580],
+            // HABER del banco: no debe engancharse al DEBE del ICO.
+            ['monto' => -31.39, 'codigo' => '111050010', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1580],
         ];
 
         $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(36136, $lineas, []);

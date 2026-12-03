@@ -186,6 +186,39 @@ class ProveedorControlGananciasValidacionSupportTest extends TestCase
         $this->assertSame('actividad_sin_mapeo', $sinCodigoEnMapa['origen']);
     }
 
+    public function test_tipificado_factura_a_leyenda_no_usa_actividad(): void
+    {
+        $maestro = Retencionganancia::query()->where('codigo', '12')->first(['id', 'codigo', 'nombre']);
+        if ($maestro === null) {
+            $this->markTestSkipped('Falta maestro retencionganancia código 12');
+        }
+
+        ProveedorActividadRetencionGananciasSupport::resetCatalogoCache();
+        config(['compras_control_ganancias.retencion_factura_a_leyenda_codigo' => '12']);
+
+        $prov = $this->proveedor(
+            $this->condicion(1, 'Responsable Inscripto'),
+            $this->retencion('78', 'Servicios')
+        );
+        $prov->retencion_factura_a_leyenda = true;
+
+        $fila = ProveedorControlGananciasValidacionSupport::armarFila($prov, [
+            'actividadPrincipal' => [
+                'idActividad' => 620100,
+                'descripcionActividad' => 'Servicios de software',
+            ],
+            'impuestos' => [
+                ['idImpuesto' => 30, 'estadoImpuesto' => 'AC'],
+            ],
+            'error' => null,
+        ]);
+
+        $this->assertTrue($fila['retencion_factura_a_leyenda']);
+        $this->assertSame('factura_a_leyenda', $fila['retencion_propuesta_origen']);
+        $this->assertSame('12', $fila['retencion_propuesta_codigo']);
+        $this->assertSame((int) $maestro->id, (int) $fila['retencion_propuesta_id']);
+    }
+
     private function condicion(int $id, string $nombre): Condicioniva
     {
         $iva = new Condicioniva;
