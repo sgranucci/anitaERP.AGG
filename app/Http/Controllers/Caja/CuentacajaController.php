@@ -301,7 +301,10 @@ class CuentacajaController extends Controller
 
     public function leerCuentaCajaPorCodigo(Request $request, $codigo)
     {
-        $query = Cuentacaja::query()->where('codigo', $codigo);
+        $codigo = trim((string) $codigo);
+        $variantes = $this->variantesCodigoCuentacaja($codigo);
+
+        $query = Cuentacaja::query()->whereIn('codigo', $variantes);
         $empresaId = (int) $request->query('empresa_id');
         if ($empresaId > 0) {
             $query->paraEmpresa($empresaId);
@@ -311,7 +314,7 @@ class CuentacajaController extends Controller
             $query->whereHas('usocuentacajas', fn ($r) => $r->whereKey($usoCuentacajaId));
         }
 
-        $cuenta = $query->first();
+        $cuenta = $query->orderByRaw('LENGTH(codigo) DESC')->first();
         if ($cuenta === null) {
             return response()->json([
                 'id' => 0,
@@ -329,6 +332,31 @@ class CuentacajaController extends Controller
         }
 
         return $cuenta;
+    }
+
+    /**
+     * Códigos Anita suelen ir con ceros a la izquierda (ej. 1 → 00000001).
+     *
+     * @return list<string>
+     */
+    private function variantesCodigoCuentacaja(string $codigo): array
+    {
+        $codigo = trim($codigo);
+        if ($codigo === '') {
+            return [];
+        }
+
+        $variantes = [$codigo];
+        if (ctype_digit($codigo)) {
+            $sinCeros = ltrim($codigo, '0');
+            if ($sinCeros === '') {
+                $sinCeros = '0';
+            }
+            $variantes[] = $sinCeros;
+            $variantes[] = str_pad($sinCeros, 8, '0', STR_PAD_LEFT);
+        }
+
+        return array_values(array_unique($variantes));
     }
 
     public function apiChequeEmision(Request $request, $codigo = null)

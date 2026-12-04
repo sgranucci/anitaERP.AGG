@@ -495,12 +495,39 @@
 
         var formMain = document.getElementById('form-remito-interno');
         if (formMain) {
-            formMain.addEventListener('submit', function () {
+            formMain.addEventListener('submit', function (ev) {
                 if (tbody) {
                     tbody.querySelectorAll('.ri-linea-row').forEach(sincronizarVarianteHidden);
                 }
+                // Filas de cobro vacías no deben llevar 0 (min=0.01 bloquearía el submit en solapa oculta).
+                document.querySelectorAll('#ri-medios-tbody .ri-medio-row').forEach(function (row) {
+                    var cid = row.querySelector('.ri-medio-cuentacaja-id');
+                    var monto = row.querySelector('.ri-medio-monto');
+                    if (!monto) return;
+                    var tieneCuenta = cid && parseInt(cid.value, 10) > 0;
+                    var m = parseFloat(monto.value);
+                    if (!tieneCuenta || !isFinite(m) || m <= 0) {
+                        monto.value = '';
+                    }
+                });
                 reindexLineas();
                 reindexMedios();
+                if (typeof formMain.checkValidity === 'function' && !formMain.checkValidity()) {
+                    ev.preventDefault();
+                    var invalido = formMain.querySelector(':invalid');
+                    if (invalido) {
+                        var pane = invalido.closest('.tab-pane');
+                        if (pane && pane.id) {
+                            var tab = document.querySelector('#tabs-ri a[href="#' + pane.id + '"]');
+                            if (tab && typeof window.jQuery !== 'undefined') {
+                                window.jQuery(tab).tab('show');
+                            }
+                        }
+                        if (typeof invalido.reportValidity === 'function') {
+                            window.setTimeout(function () { invalido.reportValidity(); }, 50);
+                        }
+                    }
+                }
             });
         }
 

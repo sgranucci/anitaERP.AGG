@@ -214,7 +214,7 @@
         @foreach ($remito->medios as $medioPdf)
             {{ $medioPdf->cuentacaja->codigo ?? '' }}
             {{ $medioPdf->cuentacaja->nombre ?? '' }}
-            $ {{ number_format((float) $medioPdf->monto, 2, ',', '.') }}@if (! $loop->last); @endif
+            $ {{ number_format((float) $medioPdf->monto, 2, ',', '.') }}{{ ! $loop->last ? '; ' : '' }}
         @endforeach
     </div>
 @endif
@@ -226,7 +226,7 @@
 @endif
 
 <div class="ri-footer">
-    Generado {{ date('d/m/Y H:i') }} — Documento interno (no fiscal)@if ($esRexPdf); cobro en caja sin venta ni contabilidad@endif.
+    Generado {{ date('d/m/Y H:i') }} — Documento interno (no fiscal){{ $esRexPdf ? '; cobro en caja sin venta ni contabilidad' : '' }}.
 </div>
     </td>
     <td class="marco-lat"></td>

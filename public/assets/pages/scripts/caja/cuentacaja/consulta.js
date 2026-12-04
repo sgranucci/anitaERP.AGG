@@ -168,3 +168,190 @@ $('#aceptaconsultacuentacajaModal').on('click', function () {
         $('#consultacuentacajaModal').modal('hide');
     }
 });
+
+var ptrCuentacaja_id;
+var ptrCodigoCuentacaja;
+var ptrDescripcionCuentacaja;
+
+function usocuentacajaIdConsulta() {
+    if (typeof window.GASTRONOMIA !== 'undefined' && parseInt(window.GASTRONOMIA.usocuentacajaGastronomiaId, 10) > 0) {
+        return parseInt(window.GASTRONOMIA.usocuentacajaGastronomiaId, 10);
+    }
+    if (typeof window.ESTACIONAMIENTO !== 'undefined' && parseInt(window.ESTACIONAMIENTO.usocuentacajaEstacionamientoId, 10) > 0) {
+        return parseInt(window.ESTACIONAMIENTO.usocuentacajaEstacionamientoId, 10);
+    }
+    if (typeof window.FACTURACION_LOCAL !== 'undefined' && parseInt(window.FACTURACION_LOCAL.usocuentacajaLocalId, 10) > 0) {
+        return parseInt(window.FACTURACION_LOCAL.usocuentacajaLocalId, 10);
+    }
+    return 0;
+}
+
+function actualizarLinkEditarCuentacaja($ctx, cuentaId) {
+    if (!$ctx || !$ctx.length) {
+        return;
+    }
+    var $link = $ctx.find('.btn-link-editar-cuentacaja');
+    if (!$link.length) {
+        return;
+    }
+    var id = parseInt(cuentaId, 10) || 0;
+    if (id > 0) {
+        $link.attr(
+            'href',
+            carpetaBase + '/caja/cuentacaja/' + id + '/editar?origen=modal_consulta&vista=consulta'
+        ).removeClass('d-none');
+    } else {
+        $link.attr('href', '#').addClass('d-none');
+    }
+}
+
+function asignarCuentacajaConsulta($ctx, data) {
+    if (!$ctx || !$ctx.length || !data) {
+        return;
+    }
+    $ctx.find('.cuentacaja_id').val(data.id || '');
+    $ctx.find('.codigocuentacaja').val(data.codigo || '').removeAttr('data-cuentacaja-invalido');
+    $ctx.find('.descripcioncuentacaja').val(data.nombre || '');
+    if (data.moneda_id) {
+        $ctx.closest('tr').find('.ri-medio-moneda').val(data.moneda_id);
+    }
+    actualizarLinkEditarCuentacaja($ctx, data.id);
+    $ctx.find('.cuentacaja_id').trigger('change');
+}
+
+function limpiarCuentacajaConsulta($ctx, mantenerCodigo) {
+    if (!$ctx || !$ctx.length) {
+        return;
+    }
+    $ctx.find('.cuentacaja_id').val('').trigger('change');
+    if (!mantenerCodigo) {
+        $ctx.find('.codigocuentacaja').val('');
+    }
+    $ctx.find('.descripcioncuentacaja').val('');
+    actualizarLinkEditarCuentacaja($ctx, 0);
+}
+
+function contextoCampoConsultaCuentacaja($el) {
+    var $ctx = $($el).closest('.tm-cuentacaja-campo');
+    if ($ctx.length) {
+        return $ctx;
+    }
+    return $($el).closest('tr');
+}
+
+function leerCuentacajaPorCodigoConsulta(codigo, $ctx) {
+    var cod = String(codigo || '').trim();
+    if (!cod) {
+        limpiarCuentacajaConsulta($ctx, false);
+        return;
+    }
+    var empresaId = empresaIdConsultaCuentacaja();
+    var usoId = usocuentacajaIdConsulta();
+    var params = {};
+    if (empresaId) {
+        params.empresa_id = empresaId;
+    }
+    if (usoId > 0) {
+        params.usocuentacaja_id = usoId;
+    }
+
+    $.ajax({
+        url: carpetaBase + '/caja/cuentacaja/leercuentacajaporcodigo/' + encodeURIComponent(cod),
+        type: 'GET',
+        dataType: 'json',
+        data: params,
+    })
+        .done(function (data) {
+            if (data && parseInt(data.id, 10) > 0) {
+                asignarCuentacajaConsulta($ctx, {
+                    id: data.id,
+                    codigo: data.codigo,
+                    nombre: data.nombre,
+                    moneda_id: data.moneda_id,
+                });
+                return;
+            }
+            $ctx.find('.codigocuentacaja').attr('data-cuentacaja-invalido', '1');
+            limpiarCuentacajaConsulta($ctx, true);
+        })
+        .fail(function () {
+            $ctx.find('.codigocuentacaja').attr('data-cuentacaja-invalido', '1');
+            limpiarCuentacajaConsulta($ctx, true);
+        });
+}
+
+/**
+ * Lupa / F1 / elegir / blur-código para .tm-cuentacaja-campo (REX, POS local, etc.).
+ * Idempotente: se puede llamar al agregar filas.
+ */
+function activa_eventos_consultacuentacaja() {
+    $(document)
+        .off('click.consultaCuentacaja', '.consultacuentacaja')
+        .on('click.consultaCuentacaja', '.consultacuentacaja', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var $ctx = contextoCampoConsultaCuentacaja(this);
+            ptrCuentacaja_id = $ctx.find('.cuentacaja_id');
+            ptrCodigoCuentacaja = $ctx.find('.codigocuentacaja');
+            ptrDescripcionCuentacaja = $ctx.find('.descripcioncuentacaja');
+            $('#consultacuentacajaModal').modal('show');
+        });
+
+    $(document)
+        .off('click.eligeConsultaCuentacaja', '.eligeconsultacuentacaja')
+        .on('click.eligeConsultaCuentacaja', '.eligeconsultacuentacaja', function (e) {
+            if (!ptrCuentacaja_id || !ptrCuentacaja_id.length) {
+                return;
+            }
+            e.preventDefault();
+            var $tr = $(this).closest('tr');
+            var $ctx = ptrCuentacaja_id.closest('.tm-cuentacaja-campo, tr');
+            asignarCuentacajaConsulta($ctx, {
+                id: $tr.find('.cuentacaja_id').text().trim(),
+                codigo: $tr.find('.codigo').text().trim(),
+                nombre: $tr.find('.nombre').text().trim(),
+                moneda_id: $tr.find('.moneda_id').text().trim(),
+            });
+            $('#consultacuentacajaModal').modal('hide');
+        });
+
+    $(document)
+        .off('keydown.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja')
+        .on('keydown.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja', function (e) {
+            if (e.key === 'F1' || e.keyCode === 112) {
+                e.preventDefault();
+                $(this).closest('.tm-cuentacaja-campo').find('.consultacuentacaja').trigger('click');
+                return;
+            }
+            if (e.which === 13 || e.key === 'Enter') {
+                // Enter avanza (enter-campos); el blur resuelve en silencio.
+                return;
+            }
+        });
+
+    $(document)
+        .off('blur.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja')
+        .on('blur.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja', function () {
+            if ($('#consultacuentacajaModal').hasClass('show')) {
+                return;
+            }
+            var $ctx = contextoCampoConsultaCuentacaja(this);
+            var idActual = parseInt(String($ctx.find('.cuentacaja_id').val() || '0'), 10) || 0;
+            if (idActual > 0) {
+                return;
+            }
+            leerCuentacajaPorCodigoConsulta($(this).val(), $ctx);
+        });
+
+    $(document)
+        .off('input.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja')
+        .on('input.consultaCuentacajaCod', '.tm-cuentacaja-campo .codigocuentacaja', function () {
+            var $ctx = contextoCampoConsultaCuentacaja(this);
+            $ctx.find('.cuentacaja_id').val('');
+            $ctx.find('.descripcioncuentacaja').val('');
+            $(this).removeAttr('data-cuentacaja-invalido');
+            actualizarLinkEditarCuentacaja($ctx, 0);
+        });
+}
+
+window.activa_eventos_consultacuentacaja = activa_eventos_consultacuentacaja;

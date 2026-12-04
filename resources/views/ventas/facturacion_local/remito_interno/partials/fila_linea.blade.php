@@ -50,14 +50,24 @@
                {{ $ro ? 'readonly' : 'required' }}>
     </td>
     <td class="ri-col-precio">
+        @php
+            $precioLinea = $linea['precio'] ?? null;
+            $precioLineaTxt = ($precioLinea === null || $precioLinea === '')
+                ? ''
+                : number_format((float) $precioLinea, 2, '.', '');
+            $importeLinea = $linea['importe'] ?? null;
+            $importeLineaTxt = ($importeLinea === null || $importeLinea === '')
+                ? ''
+                : number_format((float) $importeLinea, 2, '.', '');
+        @endphp
         <input type="number" step="0.01" min="0" name="lineas[{{ $idx }}][precio]"
                class="form-control form-control-sm ri-precio text-right"
-               value="{{ isset($linea['precio']) ? number_format((float) $linea['precio'], 2, '.', '') : '' }}"
+               value="{{ $precioLineaTxt }}"
                {{ $ro ? 'readonly' : '' }}>
     </td>
     <td class="ri-col-importe">
         <input type="text" class="form-control form-control-sm ri-importe text-right" readonly
-               value="{{ isset($linea['importe']) ? number_format((float) $linea['importe'], 2, '.', '') : '' }}">
+               value="{{ $importeLineaTxt }}">
     </td>
     <td class="text-center">
         @if (! $ro)

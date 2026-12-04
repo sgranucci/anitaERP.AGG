@@ -32,9 +32,16 @@
         <input type="hidden" name="medios[{{ $idx }}][cotizacion]" class="ri-medio-cotizacion" value="{{ $medio['cotizacion'] ?? 1 }}">
     </td>
     <td>
+        @php
+            $montoMedio = $medio['monto'] ?? null;
+            $montoMedioTxt = ($montoMedio === null || $montoMedio === '')
+                ? ''
+                : number_format((float) $montoMedio, 2, '.', '');
+        @endphp
+        {{-- Vacío (no 0.00): min=0.01 + 0 en solapa oculta bloquea el submit HTML5 sin mensaje. --}}
         <input type="number" step="0.01" min="0.01" name="medios[{{ $idx }}][monto]"
                class="form-control form-control-sm ri-medio-monto text-right"
-               value="{{ isset($medio['monto']) ? number_format((float) $medio['monto'], 2, '.', '') : '' }}"
+               value="{{ $montoMedioTxt }}"
                {{ $ro ? 'readonly' : '' }}>
     </td>
     <td class="text-center">
