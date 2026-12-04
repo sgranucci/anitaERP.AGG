@@ -153,10 +153,12 @@ final class PromovPagoAnitaMapper
     }
 
     /**
-     * promov de Ferli y Crown no tiene prov_empresa ni prov_*_marca.
+     * promov de Ferli, Crown y El Bierzo no tiene prov_empresa ni prov_*_marca.
      */
     private static function promovSinEmpresa(): bool
     {
-        return EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esCrown();
+        return EntornoEmpresaSupport::esFerli()
+            || EntornoEmpresaSupport::esCrown()
+            || EntornoEmpresaSupport::esElBierzo();
     }
 }

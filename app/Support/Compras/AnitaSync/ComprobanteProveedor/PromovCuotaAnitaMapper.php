@@ -19,13 +19,14 @@ use Carbon\Carbon;
  * El total pagado (prov_t_pagado) y aplmovp los actualiza
  * ProveedorCuentacorrienteAplicacionAnitaSyncService al aplicar CC.
  *
- * Ferli: PromovCuotaAnitaFerliMapper. Crown: PromovCuotaAnitaCrownMapper.
+ * Ferli / El Bierzo: PromovCuotaAnitaFerliMapper (sin prov_empresa ni marca).
+ * Crown: PromovCuotaAnitaCrownMapper.
  */
 final class PromovCuotaAnitaMapper
 {
     public static function camposInsert(): string
     {
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return PromovCuotaAnitaFerliMapper::camposInsert();
         }
 
@@ -63,7 +64,7 @@ final class PromovCuotaAnitaMapper
         ComprobanteProveedorAnitaContext $ctx,
         Comprobante_Proveedor_Cuota $cuota,
     ): string {
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return PromovCuotaAnitaFerliMapper::valoresInsert($ctx, $cuota);
         }
 

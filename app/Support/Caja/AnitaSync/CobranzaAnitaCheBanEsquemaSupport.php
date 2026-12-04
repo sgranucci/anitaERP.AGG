@@ -14,9 +14,11 @@ use Illuminate\Support\Facades\Auth;
  * Ferli no tiene columnas AGG de pago/auxpag/tesmov/climov/ctermae
  * (pag_emp_sueldos, pag_fecha_pago, pag_documento_id, axp_empresa, tesv_empresa, cliv_empresa, cter_empresa, …).
  * Crown: sin cliv_empresa en climov (y sin axp_empresa / tesv_empresa; ver helpers).
- * El Bierzo: pago AGG + pag_transporte; sin cliv_empresa / axp_empresa|concepto|cbu /
- * tesv_empresa|tesv_cod_mon / cter_empresa (mismo criterio que lectura CC/cheques).
- * Usado por cobranza de caja y mostrador contado.
+ * El Bierzo (Informix 4/dic/2026): pago sin vendedor/usuario/ult_act/sueldos/fecha_pago/documento;
+ * sí pag_empresa + pag_transporte. Sin cliv_empresa / axp_empresa|concepto|cbu /
+ * tesv_empresa|tesv_cod_mon / cter_empresa. IE/OPP reusan payloadPago vía
+ * IngresoEgresoAnitaTesmovSupport::insertPago.
+ * Usado por cobranza de caja, mostrador contado, IE y pago a proveedores.
  */
 final class CobranzaAnitaCheBanEsquemaSupport
 {
@@ -162,7 +164,14 @@ final class CobranzaAnitaCheBanEsquemaSupport
             ];
         }
 
-        $campos = '
+        // El Bierzo (verificado Informix 4/dic/2026): sin pag_vendedor/usuario/ult_act,
+        // sin pag_emp_sueldos/fecha_pago/documento_id; sí pag_empresa + pag_transporte.
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            return self::payloadPagoElBierzo($ctx, $cliente, $fecha, $tipo, $leyenda);
+        }
+
+        return [
+            'campos' => '
                 pag_pro,
                 pag_fecha,
                 pag_tipo,
@@ -188,8 +197,8 @@ final class CobranzaAnitaCheBanEsquemaSupport
                 pag_fecha_ult_act,
                 pag_empresa,
                 pag_fecha_pago,
-                pag_documento_id';
-        $valores = "
+                pag_documento_id',
+            'valores' => "
                 '".$cliente."',
                 '".$fecha."',
                 '".$tipo."',
@@ -215,20 +224,82 @@ final class CobranzaAnitaCheBanEsquemaSupport
                 '".$hoy."',
                 '".$ctx['empresa']."',
                 '0',
-                '0'";
+                '0'",
+        ];
+    }
 
-        // El Bierzo: reparto en cobranza → Anita pag_transporte (facturación y cobranzas).
-        if (EntornoEmpresaSupport::esElBierzo()) {
-            $codigoTransporte = self::escSql((string) ($ctx['codigoTransporte'] ?? '0'));
-            $campos .= ',
-                pag_transporte';
-            $valores .= ",
-                '".$codigoTransporte."'";
+    /**
+     * Cabecera pago Anita El Bierzo (cobranza, IE y OPP).
+     *
+     * @param  array<string, mixed>  $ctx
+     * @return array{campos:string,valores:string}
+     */
+    private static function payloadPagoElBierzo(array $ctx, string $cliente, string $fecha, string $tipo, string $leyenda): array
+    {
+        $entregado = self::escSql((string) ($ctx['entregadoA'] ?? ' '));
+        if (trim($entregado) === '') {
+            $entregado = ' ';
+        }
+        $movExt = self::escSql((string) ($ctx['movExt'] ?? ' '));
+        if ($movExt === '') {
+            $movExt = ' ';
+        }
+        $codMonMe = (string) ($ctx['codMonMe'] ?? '0');
+        $tipoVale = self::escSql((string) ($ctx['tipoVale'] ?? ' '));
+        if (trim($tipoVale) === '') {
+            $tipoVale = ' ';
+        }
+        $nroVale = (int) ($ctx['nroVale'] ?? 0);
+        $codigoTransporte = self::escSql((string) ($ctx['codigoTransporte'] ?? '0'));
+        if ($codigoTransporte === '') {
+            $codigoTransporte = '0';
         }
 
         return [
-            'campos' => $campos,
-            'valores' => $valores,
+            'campos' => '
+                pag_pro,
+                pag_fecha,
+                pag_tipo,
+                pag_rec,
+                pag_trec,
+                pag_cotizacion,
+                pag_leyenda,
+                pag_entregado_a,
+                pag_letra,
+                pag_sucursal,
+                pag_mov_ext,
+                pag_cod_mon_me,
+                pag_cobrador,
+                pag_sucursal_p,
+                pag_recibo_p,
+                pag_sin_comision,
+                pag_empresa,
+                pag_legajo,
+                pag_tipo_vale,
+                pag_nro_vale,
+                pag_transporte',
+            'valores' => "
+                '".$cliente."',
+                '".$fecha."',
+                '".$tipo."',
+                '".$ctx['numeroRecibo']."',
+                '".$ctx['totalRecibo']."',
+                '".$ctx['cotizacion']."',
+                '".$leyenda."',
+                '".$entregado."',
+                '".$ctx['letra']."',
+                '".$ctx['puntoVenta']."',
+                '".$movExt."',
+                '".$codMonMe."',
+                '0',
+                '0',
+                '0',
+                '0',
+                '".$ctx['empresa']."',
+                '0',
+                '".$tipoVale."',
+                '".$nroVale."',
+                '".$codigoTransporte."'",
         ];
     }
 

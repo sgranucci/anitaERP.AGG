@@ -1229,6 +1229,43 @@ final class IngresoEgresoAnitaTesmovSupport
             return;
         }
 
+        // El Bierzo: mismo perfil che_ban que cobranza (sin vendedor/usuario/sueldos/documento).
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            $fechaPago = (string) $ctx['fecha'];
+            if (preg_match('/^\d{8}$/', $fechaPago)) {
+                $fechaPago = substr($fechaPago, 0, 4).'-'.substr($fechaPago, 4, 2).'-'.substr($fechaPago, 6, 2);
+            }
+            $payload = CobranzaAnitaCheBanEsquemaSupport::payloadPago([
+                'codigoCliente' => (string) $ctx['proveedorCodigo'],
+                'fecha' => $fechaPago,
+                'tipo' => (string) $ctx['tipo'],
+                'numeroRecibo' => $ctx['nro'],
+                'totalRecibo' => $ctx['total'],
+                'cotizacion' => $ctx['cotizacion'],
+                'leyenda' => (string) $ctx['detalle'],
+                'letra' => (string) $ctx['letra'],
+                'puntoVenta' => $ctx['sucursal'],
+                'empresa' => $ctx['empresa'],
+                'entregadoA' => (string) ($ctx['entregadoA'] ?? ' '),
+                'movExt' => 'E',
+                'codMonMe' => (string) ($ctx['codMonMe'] ?? '2'),
+                'tipoVale' => $tipoVale,
+                'nroVale' => $nroVale,
+                'codigoTransporte' => '0',
+            ]);
+            $raw = (new ApiAnita)->apiCallEscritura([
+                'tabla' => 'pago',
+                'acc' => 'insert',
+                'sistema' => self::sistema(),
+                'campos' => $payload['campos'],
+                'valores' => $payload['valores'],
+            ], 'caja IE pago insert '.$refId);
+
+            self::assertOk($raw, 'pago', $refId);
+
+            return;
+        }
+
         $raw = (new ApiAnita)->apiCallEscritura([
             'tabla' => 'pago',
             'acc' => 'insert',

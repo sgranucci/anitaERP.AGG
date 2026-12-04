@@ -11,9 +11,9 @@ use App\Support\Compras\ComprobanteProveedorMonedaMotor;
 use Carbon\Carbon;
 
 /**
- * Cuota promov Anita — solo Calzados Ferli (/usr2/ferli).
+ * Cuota promov Anita — Ferli (/usr2/ferli) y El Bierzo (mismo esquema).
  *
- * Verificado 15/sep/2026: sin prov_empresa ni prov_*_marca.
+ * Verificado Ferli 15/sep/2026 y Bierzo 4/dic/2026: sin prov_empresa ni prov_*_marca.
  * AGG sigue en PromovCuotaAnitaMapper.
  */
 final class PromovCuotaAnitaFerliMapper
