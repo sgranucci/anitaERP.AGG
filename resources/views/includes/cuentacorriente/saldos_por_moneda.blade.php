@@ -49,6 +49,11 @@
             </div>
         </div>
     @endif
+    @if (! empty($exportar))
+        <span class="ml-auto">
+            @include('includes.exportar-tabla-id', $exportar)
+        </span>
+    @endif
 </div>
 <div class="row mb-3">
     @if ($saldosPorMoneda === [])

@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\Cache;
  */
 final class FacturaListadoPreferenciasUsuario
 {
-    private const CACHE_GRILLA = 'ventas-factura-listado-grilla-estandar-v2';
+    /** v6: Total más ancho (totales de rango sin wrap). */
+    private const CACHE_GRILLA = 'ventas-factura-listado-grilla-estandar-v6';
 
     /**
      * @param  list<array{key: string, titulo: string, visible: bool, ancho: int, alinea: string, orden: int}>  $layout

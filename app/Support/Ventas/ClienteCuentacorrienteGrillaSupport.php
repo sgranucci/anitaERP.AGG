@@ -255,7 +255,13 @@ final class ClienteCuentacorrienteGrillaSupport
             return null;
         }
 
-        return route($destino['route'], ['id' => $destino['id']]);
+        $params = ['id' => $destino['id'], 'vista' => 'consulta'];
+        // En factura `origen` es query. En cobranza es segmento de la ruta (`/{origen?}/editar`).
+        if ($destino['tipo'] === 'venta') {
+            $params['origen'] = 'modal_consulta';
+        }
+
+        return route($destino['route'], $params);
     }
 
     public static function puedeEditarComprobante(Cliente_Cuentacorriente $fila): bool

@@ -16,9 +16,10 @@ final class FacturaPdfPaginacionSupport
 
     public const ITEMS_ANTERIOR_REMITO = 26;
 
-    public const ITEMS_ULTIMA_PEDIDO = 28;
+    /** Filas por hoja A4 con tipografía grande (estilo Anita); más de esto corta a 2.ª hoja. */
+    public const ITEMS_ULTIMA_PEDIDO = 16;
 
-    public const ITEMS_ANTERIOR_PEDIDO = 28;
+    public const ITEMS_ANTERIOR_PEDIDO = 16;
 
     public const ITEMS_ULTIMA_REMITO_HORIZONTAL = 16;
 

@@ -2424,9 +2424,15 @@ Route::delete('ventas/subzonavta/{id}', 'Ventas\SubzonavtaController@eliminar')-
 Route::get('ventas/condicionventa', 'Ventas\CondicionventaController@index')->name('condicionventa');
 Route::get('ventas/condicionventa/crear', 'Ventas\CondicionventaController@crear')->name('crear_condicionventa');
 Route::post('ventas/condicionventa', 'Ventas\CondicionventaController@guardar')->name('guardar_condicionventa');
+Route::post('ventas/condicionventa/consulta', 'Ventas\CondicionventaController@consultaCondicionventa')->name('consulta_condicionventa');
+Route::get('ventas/condicionventa/leer-por-codigo/{codigo}', 'Ventas\CondicionventaController@leerPorCodigo')->name('leer_condicionventa_codigo');
+Route::get('ventas/condicionventa/leer/{id}', 'Ventas\CondicionventaController@leerPorId')->name('leer_condicionventa');
 Route::get('ventas/condicionventa/{id}/editar', 'Ventas\CondicionventaController@editar')->name('editar_condicionventa');
 Route::put('ventas/condicionventa/{id}', 'Ventas\CondicionventaController@actualizar')->name('actualizar_condicionventa');
 Route::delete('ventas/condicionventa/{id}', 'Ventas\CondicionventaController@eliminar')->name('eliminar_condicionventa');
+Route::get('ventas/facturacion-mostrador-configuracion', 'Ventas\FacturacionMostradorConfiguracionController@index')->name('facturacion_mostrador_configuracion');
+Route::put('ventas/facturacion-mostrador-configuracion', 'Ventas\FacturacionMostradorConfiguracionController@actualizar')->name('actualizar_facturacion_mostrador_configuracion');
+Route::get('ventas/factura/api/cobranza-contado-config', 'Ventas\FacturacionController@apiCobranzaContadoConfig')->name('factura_api_cobranza_contado_config');
 
 /*
  * Transportes
@@ -3258,6 +3264,7 @@ Route::get('ventas/listafactura/{formato?}/{busqueda?}', 'Ventas\FacturacionCont
 Route::get('ventas/listaunafactura/{id}', 'Ventas\FacturacionController@listaUnaFactura')->name('lista_una_factura');
 Route::get('ventas/listaunafacturapdf/{id}', 'Ventas\FacturacionController@listaUnaFacturaPdf')->name('lista_una_factura_pdf');
 Route::get('ventas/listaunafacturacopias/{id}', 'Ventas\FacturacionController@listaUnaFacturaCopias')->name('lista_una_factura_copias');
+Route::get('ventas/impresion-sesion/cerrar-solapa', 'Ventas\ComprobanteImpresionSesionController@cerrarSolapaEmbed')->name('cerrar_solapa_impresion_embed');
 Route::get('ventas/impresion-sesion/factura/{id}', 'Ventas\ComprobanteImpresionSesionController@factura')->name('sesion_impresion_factura');
 Route::get('ventas/impresion-sesion/reparto/{transporteId}', 'Ventas\ComprobanteImpresionSesionController@reparto')->name('sesion_impresion_reparto');
 Route::get('ventas/impresion-sesion/reparto-pedidos/{transporteId}', 'Ventas\ComprobanteImpresionSesionController@repartoPedidos')->name('sesion_impresion_reparto_pedidos');

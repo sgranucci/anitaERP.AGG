@@ -4839,6 +4839,15 @@ class FacturacionService
 			return $errorCircuito;
 		}
 
+		// Preferencia/producción puede haber corregido el PV (ej. Remitos R → 00010).
+		if ((int) ($data['puntoventa_id'] ?? 0) !== (int) ($puntoventa->id ?? 0)) {
+			$puntoventa = $this->puntoventaRepository->find($data['puntoventa_id'] ?? 0);
+			if (! $puntoventa) {
+				return ['error' => 'Debe elegir un punto de venta válido.'];
+			}
+			$puntoventa_id = (int) $puntoventa->id;
+		}
+
 		if ($errorIncoterm = $this->errorIncotermsWsfexSiCorresponde($puntoventa, $tipotransaccion)) {
 			return $errorIncoterm;
 		}
@@ -9153,7 +9162,7 @@ class FacturacionService
 	 * @return array{error: string}|null
 	 */
 	private function errorCircuitoAfipFacturacion(
-		array $data,
+		array &$data,
 		?object $cliente,
 		?object $tipotransaccion,
 		?string $codigoDocumento = null,
@@ -9161,6 +9170,8 @@ class FacturacionService
 		if ($this->esEmisionPos($data)) {
 			return null;
 		}
+
+		$this->asegurarPuntoventaFacturaPreferencia($data);
 
 		$puntoventa = $this->puntoventaRepository->find($data['puntoventa_id'] ?? 0);
 		$letra = FacturacionCircuitoAfipSupport::letraClienteDesdeModelo($cliente);
@@ -9178,6 +9189,22 @@ class FacturacionService
 		);
 
 		return $mensaje !== null ? ['error' => $mensaje] : null;
+	}
+
+	/**
+	 * Clarisa/producción: fuerza PV 00010. Resto: si mandaron remito/manual sin WS, usa el default apto.
+	 */
+	private function asegurarPuntoventaFacturaPreferencia(array &$data): void
+	{
+		$pvId = (int) ($data['puntoventa_id'] ?? 0);
+		$login = (string) (auth()->user()->usuario ?? '');
+		$normalizado = UsuarioPreferenciaFacturacionSupport::normalizarPuntoventaFacturaId(
+			$pvId > 0 ? $pvId : null,
+			$login
+		);
+		if ($normalizado && (int) $normalizado !== $pvId) {
+			$data['puntoventa_id'] = (int) $normalizado;
+		}
 	}
 
 	/**

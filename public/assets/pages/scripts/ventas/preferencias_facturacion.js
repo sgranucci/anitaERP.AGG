@@ -26,25 +26,42 @@ window.PreferenciasFacturacionUsuario = {
 			|| txt.indexOf('FACTURA DE CRÉDITO') !== -1
 			|| txt.indexOf('FACTURA DE CREDITO') !== -1;
 	},
-	guardar: function () {
+	guardar: function (campo) {
 		if (!window.FACTURA_URLS || !window.FACTURA_URLS.preferencias) {
 			return;
 		}
-		var tipo = $('#tipotransaccion_id').val() || '';
-		if (window.PreferenciasFacturacionUsuario.esTipoFceSeleccionado($('#tipotransaccion_id'))) {
-			tipo = '';
+		campo = campo || '';
+		var payload = { _token: window.PreferenciasFacturacionUsuario.token() };
+		var tipo = '';
+		var pv = '';
+		var pvRemito = '';
+
+		// Solo el campo que cambió: evitar que el PV remito pise el de factura (o viceversa).
+		if (!campo || campo === 'tipotransaccion_id') {
+			tipo = $('#tipotransaccion_id').val() || '';
+			if (window.PreferenciasFacturacionUsuario.esTipoFceSeleccionado($('#tipotransaccion_id'))) {
+				tipo = '';
+			}
+			if (tipo) {
+				payload.tipotransaccion_id = tipo;
+			}
 		}
-		var pv = $('#puntoventa_id').val() || '';
-		var pvRemito = $('#puntoventaremito_id').val() || '';
-		if (!tipo && !pv && !pvRemito) {
+		if (!campo || campo === 'puntoventa_id') {
+			pv = $('#puntoventa_id').val() || '';
+			if (pv) {
+				payload.puntoventa_id = pv;
+			}
+		}
+		if (!campo || campo === 'puntoventaremito_id') {
+			pvRemito = $('#puntoventaremito_id').val() || '';
+			if (pvRemito) {
+				payload.puntoventaremito_id = pvRemito;
+			}
+		}
+		if (!payload.tipotransaccion_id && !payload.puntoventa_id && !payload.puntoventaremito_id) {
 			return;
 		}
-		$.post(window.FACTURA_URLS.preferencias, {
-			_token: window.PreferenciasFacturacionUsuario.token(),
-			tipotransaccion_id: tipo,
-			puntoventa_id: pv,
-			puntoventaremito_id: pvRemito
-		});
+		$.post(window.FACTURA_URLS.preferencias, payload);
 		if (tipo) {
 			$('#tipotransacciondefault_id').val(tipo);
 		}
@@ -59,7 +76,7 @@ window.PreferenciasFacturacionUsuario = {
 		$(document)
 			.off('change.prefFact', '#tipotransaccion_id, #puntoventa_id, #puntoventaremito_id')
 			.on('change.prefFact', '#tipotransaccion_id, #puntoventa_id, #puntoventaremito_id', function () {
-				window.PreferenciasFacturacionUsuario.guardar();
+				window.PreferenciasFacturacionUsuario.guardar(this.id);
 			});
 	}
 };

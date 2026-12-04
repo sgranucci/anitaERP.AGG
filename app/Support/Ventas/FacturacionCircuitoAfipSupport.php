@@ -188,6 +188,32 @@ final class FacturacionCircuitoAfipSupport
     }
 
     /**
+     * PV usable como punto de venta de factura (no remito/manual sin WS).
+     * Incluye CAE (C), CAEA (A), exportación (E) o cualquier PV con webservice ARCA.
+     * Excluye Remitos R / Surmar / prueba (modo M|L sin webservice).
+     */
+    public static function esPuntoventaAptoFactura(?object $puntoventa): bool
+    {
+        if (! $puntoventa) {
+            return false;
+        }
+
+        $modo = strtoupper(trim((string) ($puntoventa->modofacturacion ?? '')));
+        if (in_array($modo, ['C', 'A', 'E'], true)) {
+            return true;
+        }
+
+        $ws = strtolower(trim((string) ($puntoventa->webservice ?? '')));
+        if ($ws === '' || $ws === 'null') {
+            return false;
+        }
+
+        return ArcaPuntoventaWebserviceSupport::esMtxca($ws)
+            || ArcaPuntoventaWebserviceSupport::esWsfe($ws)
+            || ArcaPuntoventaWebserviceSupport::esWsfex($ws);
+    }
+
+    /**
      * Emisión online ARCA (CAE WSFE o WSFEX). No manual ni CAEA.
      * Canónico: C = electrónica local, E = exportación.
      */
@@ -256,6 +282,12 @@ final class FacturacionCircuitoAfipSupport
                 .($pvLabel !== ' ' ? " «{$pvLabel}»." : '.');
         }
 
+        if (! self::esPuntoventaAptoFactura($puntoventa)) {
+            return 'Circuito local: el punto de venta'
+                .($pvLabel !== ' ' ? " «{$pvLabel}»" : '')
+                .' es solo remito/manual (sin CAE). Use un PV de facturación electrónica (ej. 00010).';
+        }
+
         if (self::esTipoExportacion($tipotransaccion)) {
             return "Circuito local: no use tipo de exportación «{$tipoLabel}» (reserve FAE/FAF/NCE/NDE para letra E).";
         }
@@ -272,7 +304,14 @@ final class FacturacionCircuitoAfipSupport
         $out = [];
         foreach ($puntoventas as $pv) {
             $esExp = self::esPuntoventaExportacion($pv);
-            if ($circuito === self::CIRCUITO_EXPORTACION ? $esExp : ! $esExp) {
+            if ($circuito === self::CIRCUITO_EXPORTACION) {
+                if ($esExp) {
+                    $out[] = $pv;
+                }
+                continue;
+            }
+            // Local: sin export y apto para factura (no Remitos R / manual sin WS).
+            if (! $esExp && self::esPuntoventaAptoFactura($pv)) {
                 $out[] = $pv;
             }
         }

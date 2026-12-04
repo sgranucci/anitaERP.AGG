@@ -55,6 +55,14 @@ final class ComprobanteAjustePercepcionSupport
     ];
 
     /**
+     * Preferidos del ajuste (B primero: alineado a Anita climov NDB/NCB).
+     * El primero existente y compatible AFIP es el default del programa.
+     */
+    private const PREFERIDOS_NC = ['NCB', 'NCA', 'NCC', 'NCE', 'NCL'];
+
+    private const PREFERIDOS_ND = ['NDB', 'NDA', 'NDC', 'NER', 'NDE'];
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public static function payloadEsAjuste(array $data): bool
@@ -393,6 +401,9 @@ final class ComprobanteAjustePercepcionSupport
             $letra = 'A';
         }
 
+        $preferidos = $esNc ? self::PREFERIDOS_NC : self::PREFERIDOS_ND;
+        $rank = array_flip($preferidos);
+
         $candidatas = Tipotransaccion::query()->where('estado', 'A')->orderBy('abreviatura')->orderBy('id')->get();
         $preferidas = [];
         $otras = [];
@@ -413,14 +424,22 @@ final class ComprobanteAjustePercepcionSupport
                 continue;
             }
             $abrev = strtoupper(trim((string) ($tipo->abreviatura ?? '')));
-            if ($esNc && in_array($abrev, ['NCA', 'NCB', 'NCC', 'NCE', 'NCL'], true)) {
-                $preferidas[] = $tipo;
-            } elseif (! $esNc && in_array($abrev, ['NDA', 'NDB', 'NDC', 'NER', 'NDE'], true)) {
+            if (isset($rank[$abrev])) {
                 $preferidas[] = $tipo;
             } else {
                 $otras[] = $tipo;
             }
         }
+
+        usort($preferidas, static function ($a, $b) use ($rank): int {
+            $ra = $rank[strtoupper(trim((string) ($a->abreviatura ?? '')))] ?? 999;
+            $rb = $rank[strtoupper(trim((string) ($b->abreviatura ?? '')))] ?? 999;
+            if ($ra !== $rb) {
+                return $ra <=> $rb;
+            }
+
+            return ((int) $a->id) <=> ((int) $b->id);
+        });
 
         return array_values(array_merge($preferidas, $otras));
     }

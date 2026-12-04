@@ -964,6 +964,10 @@ class PedidoServiceFerli
 		if (!array_key_exists('leyenda',$data))
 			$data['leyenda'] = ' ';
 
+		// Hidden vacío o "0" no puede ir al FK fk_pedido_transporte.
+		$transporteId = (int) ($data['transporte_id'] ?? 0);
+		$data['transporte_id'] = $transporteId > 0 ? $transporteId : null;
+
 		DB::beginTransaction();
 
 		try 

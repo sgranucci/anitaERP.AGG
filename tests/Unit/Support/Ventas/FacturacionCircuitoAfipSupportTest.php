@@ -163,4 +163,35 @@ final class FacturacionCircuitoAfipSupportTest extends TestCase
         $this->assertNotContains('FAF', $abrevsLoc);
         $this->assertNotContains('FAE', $abrevsLoc);
     }
+
+    public function test_remitos_manual_sin_ws_no_es_apto_factura(): void
+    {
+        $remitoR = (object) [
+            'codigo' => '00001',
+            'nombre' => 'Remitos R',
+            'modofacturacion' => 'M',
+            'webservice' => null,
+        ];
+        $facCae = (object) [
+            'codigo' => '00010',
+            'nombre' => 'FACTURACION CAE',
+            'modofacturacion' => 'C',
+            'webservice' => 'wsmtxca',
+        ];
+        $tipo = (object) ['abreviatura' => 'FAC', 'codigo' => '001', 'nombre' => 'Factura'];
+
+        $this->assertFalse(FacturacionCircuitoAfipSupport::esPuntoventaAptoFactura($remitoR));
+        $this->assertTrue(FacturacionCircuitoAfipSupport::esPuntoventaAptoFactura($facCae));
+
+        $err = FacturacionCircuitoAfipSupport::mensajeErrorSiInvalido($remitoR, $tipo, 'A', null, 0);
+        $this->assertNotNull($err);
+        $this->assertStringContainsString('remito', mb_strtolower($err));
+
+        $filtrados = FacturacionCircuitoAfipSupport::filtrarPuntoventasPorCircuito(
+            [$remitoR, $facCae],
+            FacturacionCircuitoAfipSupport::CIRCUITO_LOCAL
+        );
+        $this->assertCount(1, $filtrados);
+        $this->assertSame('00010', $filtrados[0]->codigo);
+    }
 }

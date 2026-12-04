@@ -23,6 +23,19 @@ class ValidacionPedido extends FormRequest
      *
      * @return array
      */
+    protected function prepareForValidation(): void
+    {
+        $merge = [];
+        foreach (['transporte_id', 'cliente_entrega_id', 'zonavta_id'] as $campo) {
+            if ((int) $this->input($campo, 0) <= 0) {
+                $merge[$campo] = null;
+            }
+        }
+        if ($merge !== []) {
+            $this->merge($merge);
+        }
+    }
+
     public function rules()
     {
         return [
@@ -30,11 +43,28 @@ class ValidacionPedido extends FormRequest
             'fechaentrega' => 'required',
             'cliente_id' => 'required|integer',
             'vendedor_id' => 'required|integer',
+            'transporte_id' => 'required|integer|exists:transporte,id',
+            'zonavta_id' => 'nullable|integer|exists:zonavta,id',
             'cliente_entrega_id' => 'nullable|integer',
             'lugarentrega' => 'nullable|string|max:255',
             'leyenda' => 'nullable|string|max:255',
             'descuento' => 'sometimes|numeric|min:0|max:100',
             'descuentointegrado' => 'sometimes|string'
+        ];
+    }
+
+    public function attributes(): array
+    {
+        return [
+            'transporte_id' => 'Reparto',
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'transporte_id.required' => 'Debe indicar el Reparto del pedido.',
+            'transporte_id.exists' => 'El Reparto indicado no existe.',
         ];
     }
 

@@ -37,6 +37,7 @@ use App\Models\Stock\Mventa;
 use App\Models\Stock\Combinacion;
 use App\Models\Stock\Categoria;
 use App\Models\Stock\Talle;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
@@ -329,7 +330,7 @@ class PedidoService
 
 				return $resultado;
 			}
-			$nombre_pdf = 'pedido-'.$id.'-'.$pedido->clientes->nombre;
+			$nombre_pdf = $this->nombreArchivoPdfPedido($id, $pedido);
 
 			$view = View::make('exports.ventas.pedido', compact('pedido'))->render();
 			$path = storage_path('pdf/pedido');
@@ -465,8 +466,7 @@ class PedidoService
 			return '';
 		}
 
-		$nombreCliente = preg_replace('/[^\w\-]+/', '_', (string) optional($pedido->clientes)->nombre);
-		$nombre_pdf = 'pedido-'.$id.'-'.$nombreCliente;
+		$nombre_pdf = $this->nombreArchivoPdfPedido($id, $pedido);
 
 		$view =  View::make('exports.ventas.pedido', compact('pedido'))
 			    ->render();
@@ -480,6 +480,13 @@ class PedidoService
         $pdf->loadHTML($view)->save($path.'/'.$nombre_pdf.'.pdf');
 
 		return $path.'/'.$nombre_pdf.'.pdf';
+	}
+
+	private function nombreArchivoPdfPedido($id, $pedido): string
+	{
+		$nombreCliente = preg_replace('/[^\w\-]+/', '_', (string) optional($pedido->clientes)->nombre);
+
+		return 'pedido-'.$id.'-'.$nombreCliente;
 	}
 
 	private function pedidoParaPdf($id)
@@ -500,8 +507,7 @@ class PedidoService
 
 		$data = $this->pedidoQuery->leePedidoporId($id);
 		$pedido = $data[0];
-		$nombreCliente = preg_replace('/[^\w\-]+/', '_', (string) optional($pedido->clientes)->nombre);
-		$nombre_pdf = 'pedido-'.$id.'-'.$nombreCliente;
+		$nombre_pdf = $this->nombreArchivoPdfPedido($id, $pedido);
 
 		$itemsId = explode(",", $items_id);
 
@@ -714,6 +720,15 @@ class PedidoService
 		} elseif ((int) ($data['cliente_entrega_id'] ?? 0) <= 0) {
 			$data['cliente_entrega_id'] = null;
 		}
+
+		// Hidden vacío o "0" no puede ir al FK; Reparto es obligatorio en pedido.
+		$transporteId = (int) ($data['transporte_id'] ?? 0);
+		if ($transporteId <= 0) {
+			return ['error' => 'Debe indicar el Reparto del pedido.'];
+		}
+		$data['transporte_id'] = $transporteId;
+		$zonavtaId = (int) ($data['zonavta_id'] ?? 0);
+		$data['zonavta_id'] = $zonavtaId > 0 ? $zonavtaId : null;
 
 		if ($funcion == 'create')
 		{	
@@ -1103,13 +1118,33 @@ class PedidoService
 		$fl_borro = false;
 
 		$data = $this->pedidoQuery->leePedidoporId($id);
+		if (! $data || ! isset($data[0])) {
+			return false;
+		}
+
+		$codigo = (string) ($data[0]->codigo ?? '');
+
+		// El Bierzo: borrar Anita antes del ERP. Si Anita falla, no se toca el ERP.
+		if (EntornoEmpresaSupport::esElBierzo()) {
+			try {
+				app(PedidoBierzoAnitaBridgeService::class)->eliminar($codigo);
+			} catch (\Throwable $e) {
+				Log::warning('pedido.anita.eliminar_fallo', [
+					'pedido_id' => (int) $id,
+					'codigo' => $codigo,
+					'error' => $e->getMessage(),
+				]);
+
+				return false;
+			}
+		}
 
         if (($pedido = $this->pedidoRepository->delete($id)))
 		{
-			$tipo = substr($data[0]->codigo, 0, 3);
-			$letra = substr($data[0]->codigo, 4, 1);
-			$sucursal = substr($data[0]->codigo, 6, 5);
-			$nro = substr($data[0]->codigo, 12, 8);
+			$tipo = substr($codigo, 0, 3);
+			$letra = substr($codigo, 4, 1);
+			$sucursal = substr($codigo, 6, 5);
+			$nro = substr($codigo, 12, 8);
 
         	$pedido_articulo = $this->pedido_articuloRepository->deleteporpedido($id, $tipo, $letra, $sucursal, $nro);
 

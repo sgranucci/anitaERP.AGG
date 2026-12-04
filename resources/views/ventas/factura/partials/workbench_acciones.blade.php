@@ -4,8 +4,13 @@
     use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
     use App\Support\Ventas\RinBorradoFisicoSupport;
     $retornoImpresionPath = $retornoImpresionPath ?? '';
+    $styleAccionesAttr = trim((string) ($styleAcciones ?? ''));
 @endphp
-<td class="lw-col-acciones text-nowrap">
+<td class="lw-col-acciones text-nowrap"
+    @if ($styleAccionesAttr !== '')
+        style="{{ $styleAccionesAttr }}"
+    @endif
+>
     <div class="lw-acciones-inner">
         @if (can('editar-factura', false))
             <a href="{{ route('editar_factura', ['id' => $comprobante->id]) }}" class="btn-accion-tabla tooltipsC" title="Editar este registro">

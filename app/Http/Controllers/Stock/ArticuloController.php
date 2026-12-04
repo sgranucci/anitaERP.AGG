@@ -2212,21 +2212,23 @@ class ArticuloController extends Controller
 
                 if ($descuentoventa) {
                     if ($descuentoventa->tipodescuento == 'POR CANTIDAD VENDIDA') {
-                        $cantidadVenta = $descuentoventa->cantidadventa;
-                        $cantidadDescuento = $descuentoventa->cantidaddescuento;
+                        $cantidadVenta = (float) $descuentoventa->cantidadventa;
+                        $cantidadDescuento = (float) $descuentoventa->cantidaddescuento;
 
-                        // Calcula el descuento
-                        $piezaDescuento = ($piezaCalculo / $cantidadVenta) * $cantidadDescuento;
+                        if ($cantidadVenta > 0) {
+                            // Calcula el descuento (cantidad tipeada = vendida; se suma bonus como en el alta)
+                            $piezaDescuento = ($piezaCalculo / $cantidadVenta) * $cantidadDescuento;
 
-                        // Lo suma a las piezas calculadas
-                        $pieza = $piezaCalculo + $piezaDescuento;
+                            // Lo suma a las piezas calculadas
+                            $pieza = $piezaCalculo + $piezaDescuento;
 
-                        if ($unidadEsCaja && ! $sinRedondeoCaja) {
-                            self::redondeaPieza($pieza, $peso, $unidadesxenvase, $cajaCalculo, $piezaCalculo, $kiloCalculo);
-                        } else {
-                            $piezaCalculo = $pieza;
-                            $kiloCalculo = $piezaCalculo * $peso;
-                            $cajaCalculo = $this->cajasDesdeKilo($kiloCalculo, $peso, $unidadesxenvase);
+                            if ($unidadEsCaja && ! $sinRedondeoCaja) {
+                                self::redondeaPieza($pieza, $peso, $unidadesxenvase, $cajaCalculo, $piezaCalculo, $kiloCalculo);
+                            } else {
+                                $piezaCalculo = $pieza;
+                                $kiloCalculo = $piezaCalculo * $peso;
+                                $cajaCalculo = $this->cajasDesdeKilo($kiloCalculo, $peso, $unidadesxenvase);
+                            }
                         }
                     }
                 }

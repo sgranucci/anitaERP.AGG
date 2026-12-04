@@ -30,8 +30,10 @@
             )
         );
     }
+    $styleAttr = trim((string) ($styleCol ?? ''));
 @endphp
 <th class="{{ $claseCol }}"
+    @if ($styleAttr !== '') style="{{ $styleAttr }}" @endif
     title="{{ $titleTh }}"
     data-col-key="{{ $key }}"
     draggable="true">

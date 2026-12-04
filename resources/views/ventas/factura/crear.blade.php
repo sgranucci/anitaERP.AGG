@@ -32,6 +32,10 @@
 <script src="{{ asset('assets/pages/scripts/ventas/tipotransaccion/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/tipotransaccion/consulta.js')) ?: time() }}" type="text/javascript"></script>
 @include('ventas.partials.aviso_deposito_facturacion')
 <script src="{{asset("assets/pages/scripts/ventas/factura/crear.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/crear.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/condicionventa/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/condicionventa/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/caja/banco/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/banco/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/factura/cobranza_contado.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/cobranza_contado.js')) ?: time() }}" type="text/javascript"></script>
 @include('ventas.factura.partials.ot_pedido_scripts')
 @include('ventas.factura.partials.picking_pedido_scripts')
 @include('ventas.factura.partials.copiar_items_scripts')
@@ -126,10 +130,16 @@
                     </div>
                     @include('includes.contable.formasientoexterno')
                 </div>
-                <div class="card-footer">
-                    <button type="button" onclick="subm()" class="btn btn-success factura-carga-bloqueable" data-padron-accion-factura="1">
-                        <i class="fa fa-save"></i> Guardar
+                <div class="card-footer d-flex flex-wrap align-items-center" style="gap:0.5rem;">
+                    <button type="button" id="btn-guardar-factura-mostrador" onclick="subm()"
+                        class="btn btn-success factura-carga-bloqueable" data-padron-accion-factura="1"
+                        data-modo-guardar="1">
+                        <i class="fa fa-save js-fm-btn-icon"></i>
+                        <span class="js-fm-btn-texto">Guardar</span>
                     </button>
+                    <span id="fm-aviso-pasa-cobranza" class="small text-muted d-none">
+                        Condición al contado: primero carga la cobranza y recién ahí se emite la factura.
+                    </span>
                 </div>
             </form>
         </div>
@@ -137,6 +147,10 @@
 </div>
 @include('includes.compras.arca_apoc_validacion_modal')
 @include('includes.ventas.modalconsultatipotransaccion')
+@include('includes.ventas.modalconsultacondicionventa')
+@include('includes.caja.modalconsultacuentacaja')
+@include('includes.caja.modalconsultabanco')
+@include('ventas.factura.partials.modal_cobranza_contado')
 @include('includes.contable.modalconsultacuentacontable')
 @include('includes.proceso-overlay-factura')
 @endsection

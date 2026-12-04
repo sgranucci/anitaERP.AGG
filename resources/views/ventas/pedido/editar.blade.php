@@ -64,6 +64,10 @@
             return false;
         }
 
+        if (typeof validarRepartoAntesGuardar === 'function' && !validarRepartoAntesGuardar()) {
+            return false;
+        }
+
         if (typeof validarLugarEntregaAntesGuardar === 'function' && !validarLugarEntregaAntesGuardar()) {
             return false;
         }
@@ -78,9 +82,10 @@
         }
 
         var form = document.getElementById('formgeneral');
-        $('.pedido-carga-bloqueable').filter('button, input[type="submit"]').prop('disabled', true);
         if (window.AnitaGrabacion && typeof window.AnitaGrabacion.enviar === 'function') {
-            window.AnitaGrabacion.enviar(form);
+            if (!window.AnitaGrabacion.enviar(form)) {
+                return false;
+            }
         } else if (form) {
             form.submit();
         }
@@ -197,7 +202,7 @@
                     @endif
                 </div>
             </div>
-            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando pedido…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
+            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
                 @csrf @method("put")
                 @if (!empty($soloConsulta))
                     <input type="hidden" name="origen" value="modal_consulta">

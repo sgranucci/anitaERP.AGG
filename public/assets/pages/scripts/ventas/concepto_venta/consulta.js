@@ -451,7 +451,7 @@ function facturaLineaModoConcepto($tr, esConcepto, opciones) {
             $ta.addClass('descripcionarticulo form-control factura-detalle-concepto');
             $ta.attr({
                 name: name,
-                rows: 3,
+                rows: 2,
                 placeholder: 'Detalle (ej. AUTO FIAT UNO dominio XXX)'
             });
             $ta.val(valor);

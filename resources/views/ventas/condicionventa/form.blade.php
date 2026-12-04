@@ -1,7 +1,23 @@
 <div class="form-group row">
-    <label for="nombre" class="col-lg-3 col-form-label requerido">Nombre</label>
+    <label for="nombre" class="col-lg-3 control-label text-right pr-2 requerido">Nombre</label>
     <div class="col-lg-8">
     <input type="text" name="nombre" id="nombre" class="form-control" value="{{old('nombre', $condicionventa->nombre ?? '')}}" required/>
+    </div>
+</div>
+<div class="form-group row">
+    <label class="col-lg-3 control-label text-right pr-2" for="abre_cobranza">Cobranza mostrador</label>
+    <div class="col-lg-8">
+        <div class="form-check pt-2">
+            <input type="hidden" name="abre_cobranza" value="0">
+            <input type="checkbox" class="form-check-input" name="abre_cobranza" id="abre_cobranza" value="1"
+                @checked((bool) old('abre_cobranza', $condicionventa->abre_cobranza ?? false))>
+            <label class="form-check-label" for="abre_cobranza">
+                Abre cobranza al facturar (mostrador)
+            </label>
+        </div>
+        <small class="form-text text-muted">
+            Si está activo y la configuración del módulo lo permite, al grabar una factura con esta condición se abre el modal de medios de cobro.
+        </small>
     </div>
 </div>
 <div class="card">

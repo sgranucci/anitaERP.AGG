@@ -75,9 +75,11 @@
 	#itemspedido-table .descripcionarticulo.factura-detalle-concepto {
 		width: 100%;
 		min-width: 0;
-		min-height: 110px;
+		min-height: 2.75rem;
 		height: auto;
+		max-height: 6.5rem;
 		resize: vertical;
+		line-height: 1.3;
 	}
 	#itemspedido-table th.factura-col-item,
 	#itemspedido-table td.factura-col-item {
@@ -428,7 +430,7 @@
     			<input type="text" name="lugarentrega" id="lugarentrega" class="form-control" value="{{old('lugarentrega', $data->lugarentrega ?? '')}}">
     		</div>
 		</div>
-		<div class="form-group row" id="divcodigoentrega">
+		<div class="form-group row" id="divcodigoentrega" style="display:none">
         	<label for="cliente_entrega_id" class="col-lg-3 control-label text-right pr-2">Entrega en</label>
         	<select name="cliente_entrega_id" id='cliente_entrega_id' data-placeholder="Entrega" class="col-lg-8 form-control" data-fouc>
         		@if($data->cliente_entrega_id ?? '')
@@ -528,6 +530,19 @@
 			<select name="puntoventaremito_id" id="puntoventaremito_id" data-placeholder="Punto de venta del remito" class="col-lg-8 form-control required" data-fouc>
 			</select>
 		</div>
+		@php
+			$condicionventaIdFactura = old('condicionventa_id', $data->condicionventa_id ?? '');
+			$condicionventaFactura = collect($condicionventa_query ?? [])->firstWhere('id', (int) $condicionventaIdFactura);
+		@endphp
+		@include('ventas.partials.campo_consulta_condicionventa', [
+			'condicionventaId' => $condicionventaIdFactura,
+			'codigo' => old('codigocondicionventa', $condicionventaFactura->codigo ?? ''),
+			'nombre' => old('nombrecondicionventa', $condicionventaFactura->nombre ?? ''),
+			'abreCobranza' => (bool) ($condicionventaFactura->abre_cobranza ?? false),
+			'required' => false,
+			'col_label' => 'col-lg-3 control-label text-right pr-2',
+			'col_input' => 'col-lg-8',
+		])
 		@if (! \App\Support\Configuracion\EntornoEmpresaSupport::esFerli())
 		<input type="hidden" id="cantidadbulto" name="cantidadbulto" value="0">
 		@endif
@@ -893,7 +908,7 @@
                             </td>		
                             <td class="factura-col-detalle">
 								@if ($esLineaConcepto && $grillaSoloConcepto)
-                                <textarea class="descripcionarticulo form-control factura-detalle-concepto" name="descripcionarticulos[]" rows="3" placeholder="Detalle (ej. AUTO FIAT UNO dominio XXX)">{{ $textoDetalleMostrar }}</textarea>
+                                <textarea class="descripcionarticulo form-control factura-detalle-concepto" name="descripcionarticulos[]" rows="2" placeholder="Detalle (ej. AUTO FIAT UNO dominio XXX)">{{ $textoDetalleMostrar }}</textarea>
 								@else
                                 <input type="text" class="descripcionarticulo form-control" name="descripcionarticulos[]" value="{{ $textoDetalleMostrar }}" @if($layoutItemsPedido && ! $esLineaConcepto) readonly @endif>
 								@endif

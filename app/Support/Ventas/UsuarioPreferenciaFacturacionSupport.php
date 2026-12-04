@@ -84,6 +84,14 @@ final class UsuarioPreferenciaFacturacionSupport
             }
         }
 
+        $pvNormalizado = self::normalizarPuntoventaFacturaId($resuelto['puntoventa_id'], $login);
+        if ($pvNormalizado !== $resuelto['puntoventa_id']) {
+            $resuelto['puntoventa_id'] = $pvNormalizado;
+            if ($usuarioId > 0 && $pvNormalizado) {
+                self::guardar(['puntoventa_id' => $pvNormalizado], $usuarioId);
+            }
+        }
+
         $resuelto['concepto_precio_neto'] = $precioNeto;
 
         return $resuelto;
@@ -122,6 +130,13 @@ final class UsuarioPreferenciaFacturacionSupport
         }
         if ($pvRemito && ! Puntoventa::query()->whereKey($pvRemito)->exists()) {
             $pvRemito = null;
+        }
+
+        if (array_key_exists('puntoventa_id', $data)) {
+            $login = $usuarioId > 0
+                ? (string) (Usuario::query()->whereKey($usuarioId)->value('usuario') ?? '')
+                : null;
+            $pv = self::normalizarPuntoventaFacturaId($pv, $login);
         }
 
         $update = [];
@@ -249,6 +264,30 @@ final class UsuarioPreferenciaFacturacionSupport
         }
 
         return false;
+    }
+
+    /**
+     * Clarisa/producción → siempre PV 00010.
+     * Resto → si eligió un remito/manual sin WS, vuelve al default de facturación.
+     */
+    public static function normalizarPuntoventaFacturaId(?int $pvId, ?string $login): ?int
+    {
+        if (self::esUsuarioFacturacionProduccion($login)) {
+            return self::puntoventaIdPorCodigo(
+                (string) config('facturacion.PUNTOVENTA_FACTURACION_PRODUCCION_CODIGO', '00010')
+            ) ?? self::defaultPuntoventaFacturacion() ?? $pvId;
+        }
+
+        if ($pvId === null) {
+            return null;
+        }
+
+        $pv = Puntoventa::query()->whereKey($pvId)->first(['id', 'modofacturacion', 'webservice', 'codigo', 'nombre']);
+        if ($pv && FacturacionCircuitoAfipSupport::esPuntoventaAptoFactura($pv)) {
+            return $pvId;
+        }
+
+        return self::defaultPuntoventaFacturacion() ?? $pvId;
     }
 
     private static function tipoFacturaId(): ?int

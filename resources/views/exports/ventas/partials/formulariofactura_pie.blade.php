@@ -1,68 +1,95 @@
+@php
+    // Anita: TOTAL KILOS = kilos cobrados + bonificados (misma suma que el pie del remito).
+    $decCantPieFactura = (int) config('facturacion.DECIMAL_CANTIDAD');
+    $totalKilosFacturaPie = (float) ($totalKilosRemito ?? 0);
+    $mostrarGloboTotalKilos = (bool) ($facturaPdfEsElBierzo ?? false)
+        && ! (bool) ($facturaEsGastronomia ?? false)
+        && ! (bool) ($facturaEsEstacionamiento ?? false)
+        && abs($totalKilosFacturaPie) > 0.00001;
+@endphp
 <div class="factura-pie-bloque">
     <div class="factura-totales-wrap">
-        <table cellpadding="0" cellspacing="0" class="table table-sm table-bordered table-striped tabla-totales-importes">
-            <tbody>
-                @if ($letra == 'B')
-                    @php
-                        $lineasTotalesLetraB = $lineasTotalesLetraB ?? \App\Support\Ventas\FacturaBTotalesImpresionSupport::lineas($conceptosTotales);
-                    @endphp
-                    @foreach ($lineasTotalesLetraB as $lineaTotalB)
-                        @if (! empty($lineaTotalB['es_total']))
-                            <tr class="fila-total-final">
-                                <td style="{{ $facturaPdfCeldaTotales }}"><strong>{{ $lineaTotalB['concepto'] }}</strong></td>
-                                <td style="{{ $facturaPdfCeldaTotales }}"></td>
-                                <td class="text-right" style="{{ $facturaPdfCeldaTotales }}">
-                                    <strong>{{ $venta->monedas->abreviatura }} {{ number_format($lineaTotalB['importe'], 2) }}</strong>
-                                </td>
-                            </tr>
-                        @else
+        <table class="factura-totales-con-kilos" cellpadding="0" cellspacing="0">
+            <tr>
+                <td class="factura-totales-kilos-celda">
+                    @if ($mostrarGloboTotalKilos)
+                        <table class="factura-caja-total-kilos" cellpadding="0" cellspacing="0">
                             <tr>
-                                <td>{{ $lineaTotalB['concepto'] }}</td>
-                                <td>
-                                    @if ($lineaTotalB['tasa'] != 0)
-                                        {{ number_format($lineaTotalB['tasa'], 2) }}
-                                    @endif
-                                </td>
-                                <td class="text-right">{{ number_format($lineaTotalB['importe'], 2) }}</td>
+                                <td class="etiq">TOTAL KILOS</td>
                             </tr>
-                        @endif
-                    @endforeach
-                @else
-                    @foreach ($conceptosTotales as $itemTotal)
-                        @if ($letra == 'A')
-                            <tr @if ($itemTotal['concepto'] == 'Total') class="fila-total-final" @endif>
-                                <td @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
-                                    @if ($itemTotal['concepto'] == 'Total')
-                                        <strong>{{ $itemTotal['concepto'] }}</strong>
+                            <tr>
+                                <td class="valor">{{ number_format($totalKilosFacturaPie, $decCantPieFactura) }}</td>
+                            </tr>
+                        </table>
+                    @endif
+                </td>
+                <td class="factura-totales-importes-celda">
+                    <table cellpadding="0" cellspacing="0" class="table table-sm table-bordered table-striped tabla-totales-importes">
+                        <tbody>
+                            @if ($letra == 'B')
+                                @php
+                                    $lineasTotalesLetraB = $lineasTotalesLetraB ?? \App\Support\Ventas\FacturaBTotalesImpresionSupport::lineas($conceptosTotales);
+                                @endphp
+                                @foreach ($lineasTotalesLetraB as $lineaTotalB)
+                                    @if (! empty($lineaTotalB['es_total']))
+                                        <tr class="fila-total-final">
+                                            <td style="{{ $facturaPdfCeldaTotales }}"><strong>{{ $lineaTotalB['concepto'] }}</strong></td>
+                                            <td style="{{ $facturaPdfCeldaTotales }}"></td>
+                                            <td class="text-right" style="{{ $facturaPdfCeldaTotales }}">
+                                                <strong>{{ $venta->monedas->abreviatura }} {{ number_format($lineaTotalB['importe'], 2) }}</strong>
+                                            </td>
+                                        </tr>
                                     @else
-                                        {{ $itemTotal['concepto'] }}
+                                        <tr>
+                                            <td>{{ $lineaTotalB['concepto'] }}</td>
+                                            <td>
+                                                @if ($lineaTotalB['tasa'] != 0)
+                                                    {{ number_format($lineaTotalB['tasa'], 2) }}
+                                                @endif
+                                            </td>
+                                            <td class="text-right">{{ number_format($lineaTotalB['importe'], 2) }}</td>
+                                        </tr>
                                     @endif
-                                </td>
-                                <td @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
-                                    @if ($itemTotal['tasa'] != 0)
-                                        {{ number_format($itemTotal['tasa'], 2) }}
+                                @endforeach
+                            @else
+                                @foreach ($conceptosTotales as $itemTotal)
+                                    @if ($letra == 'A')
+                                        <tr @if ($itemTotal['concepto'] == 'Total') class="fila-total-final" @endif>
+                                            <td @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
+                                                @if ($itemTotal['concepto'] == 'Total')
+                                                    <strong>{{ $itemTotal['concepto'] }}</strong>
+                                                @else
+                                                    {{ $itemTotal['concepto'] }}
+                                                @endif
+                                            </td>
+                                            <td @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
+                                                @if ($itemTotal['tasa'] != 0)
+                                                    {{ number_format($itemTotal['tasa'], 2) }}
+                                                @endif
+                                            </td>
+                                            <td class="text-right" @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
+                                                @if ($itemTotal['concepto'] == 'Total')
+                                                    <strong>{{ $venta->monedas->abreviatura }} {{ number_format($itemTotal['importe'], 2) }}</strong>
+                                                @else
+                                                    {{ number_format($itemTotal['importe'], 2) }}
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @elseif ($itemTotal['concepto'] == 'Total')
+                                        <tr class="fila-total-final">
+                                            <td style="{{ $facturaPdfCeldaTotales }}"><strong>{{ $itemTotal['concepto'] }}</strong></td>
+                                            <td style="{{ $facturaPdfCeldaTotales }}"></td>
+                                            <td class="text-right" style="{{ $facturaPdfCeldaTotales }}">
+                                                <strong>{{ $venta->monedas->abreviatura }} {{ number_format($itemTotal['importe'], 2) }}</strong>
+                                            </td>
+                                        </tr>
                                     @endif
-                                </td>
-                                <td class="text-right" @if ($itemTotal['concepto'] == 'Total') style="{{ $facturaPdfCeldaTotales }}" @endif>
-                                    @if ($itemTotal['concepto'] == 'Total')
-                                        <strong>{{ $venta->monedas->abreviatura }} {{ number_format($itemTotal['importe'], 2) }}</strong>
-                                    @else
-                                        {{ number_format($itemTotal['importe'], 2) }}
-                                    @endif
-                                </td>
-                            </tr>
-                        @elseif ($itemTotal['concepto'] == 'Total')
-                            <tr class="fila-total-final">
-                                <td style="{{ $facturaPdfCeldaTotales }}"><strong>{{ $itemTotal['concepto'] }}</strong></td>
-                                <td style="{{ $facturaPdfCeldaTotales }}"></td>
-                                <td class="text-right" style="{{ $facturaPdfCeldaTotales }}">
-                                    <strong>{{ $venta->monedas->abreviatura }} {{ number_format($itemTotal['importe'], 2) }}</strong>
-                                </td>
-                            </tr>
-                        @endif
-                    @endforeach
-                @endif
-            </tbody>
+                                @endforeach
+                            @endif
+                        </tbody>
+                    </table>
+                </td>
+            </tr>
         </table>
     </div>
     @php

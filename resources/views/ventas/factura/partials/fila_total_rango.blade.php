@@ -41,7 +41,12 @@
         ])
     @endforeach
     @if ($conAcciones)
-        <td class="lw-col-acciones"></td>
+        @php $styleAccionesAttr = trim((string) ($styleAcciones ?? '')); @endphp
+        <td class="lw-col-acciones"
+            @if ($styleAccionesAttr !== '')
+                style="{{ $styleAccionesAttr }}"
+            @endif
+        ></td>
     @endif
 </tr>
 @endif

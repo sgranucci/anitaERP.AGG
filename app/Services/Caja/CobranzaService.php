@@ -2123,6 +2123,261 @@ class CobranzaService
 	}
 
 	/**
+	 * Cobranza desde facturación mostrador (contado): aplica CC ERP + climov Anita + TES.
+	 *
+	 * @param  array{
+	 *   venta: \App\Models\Ventas\Venta,
+	 *   empresa_id: int,
+	 *   tipotransaccion_caja_id: int,
+	 *   lineas: list<array{cuentacaja_id:int,moneda_id:int,monto:float,cotizacion?:float,observacion?:string}>,
+	 *   totalfinalcobranza: float,
+	 *   monedafinalcobranza_id?: int,
+	 *   cotizacion_cobranza?: float,
+	 *   idcuentacorrientes: list<int>,
+	 *   montoaplicadocomprobantes: list<float>,
+	 *   idventas?: list<int>,
+	 *   monedacomprobante_ids?: list<int>,
+	 *   cotizacioncomprobantes?: list<float>,
+	 *   codigocomprobantes?: list<string>,
+	 *   cheque_ids?: list<mixed>,
+	 *   fechapagos?: list<mixed>,
+	 *   banco_ids?: list<mixed>,
+	 *   numerocheques?: list<mixed>,
+	 *   negociables?: list<mixed>,
+	 *   cotizacioncheques?: list<mixed>,
+	 *   sucursalpagos?: list<mixed>,
+	 *   cuentalibradoras?: list<mixed>,
+	 *   monedacheque_ids?: list<mixed>,
+	 *   montocheques?: list<mixed>,
+	 *   detalle?: string,
+	 *   genera_contabilidad?: bool
+	 * }  $payload
+	 * @return array{cobranza_id:int,caja_movimiento_id?:int}
+	 */
+	public function guardaCobranzaMostradorConAplicacion(array $payload): array
+	{
+		/** @var Venta $venta */
+		$venta = $payload['venta'];
+		$venta->loadMissing(['clientes', 'puntoventas']);
+
+		$cobranzaExistente = Cobranza::query()
+			->where('venta_id', (int) $venta->id)
+			->first();
+		if ($cobranzaExistente) {
+			$cajaMovimientoId = (int) (Caja_Movimiento::query()
+				->where('cobranza_id', $cobranzaExistente->id)
+				->orderByDesc('id')
+				->value('id') ?? 0);
+
+			return [
+				'cobranza_id' => (int) $cobranzaExistente->id,
+				'caja_movimiento_id' => $cajaMovimientoId,
+			];
+		}
+
+		session(['empresa_id' => $payload['empresa_id']]);
+
+		$fecha = $venta->fecha ?? Carbon::now()->format('Y-m-d');
+		$transporteId = (int) ($payload['transporte_id'] ?? $venta->transporte_id ?? 0);
+		$data = [
+			'empresa_id' => $payload['empresa_id'],
+			'tipotransaccion_caja_id' => $payload['tipotransaccion_caja_id'],
+			'cliente_id' => (int) $venta->cliente_id,
+			'venta_id' => (int) $venta->id,
+			'transporte_id' => $transporteId,
+			'fecha' => $fecha,
+			'caja_id' => null,
+			'ordenventa_id' => 0,
+			'totalfinalcobranza' => $payload['totalfinalcobranza'],
+			'monedafinalcobranza_id' => $payload['monedafinalcobranza_id'] ?? 1,
+			'cotizacion_cobranza' => $payload['cotizacion_cobranza'] ?? 1.,
+			'cuentacaja_ids' => [],
+			'moneda_ids' => [],
+			'montos' => [],
+			'cotizaciones' => [],
+			'observaciones' => [],
+			'idcuentacorrientes' => $payload['idcuentacorrientes'] ?? [],
+			'montoaplicadocomprobantes' => $payload['montoaplicadocomprobantes'] ?? [],
+			'idventas' => $payload['idventas'] ?? [],
+			'monedacomprobante_ids' => $payload['monedacomprobante_ids'] ?? [],
+			'cotizacioncomprobantes' => $payload['cotizacioncomprobantes'] ?? [],
+			'codigocomprobantes' => $payload['codigocomprobantes'] ?? [],
+			'saldocomprobantes' => $payload['saldocomprobantes'] ?? [],
+		];
+
+		// Si no vino saldo residual, asumir cuota cerrada (compat. payloads viejos).
+		if ($data['saldocomprobantes'] === [] && $data['montoaplicadocomprobantes'] !== []) {
+			$data['saldocomprobantes'] = array_fill(0, count($data['montoaplicadocomprobantes']), 0);
+		}
+
+		foreach ($payload['lineas'] as $linea) {
+			$data['cuentacaja_ids'][] = $linea['cuentacaja_id'];
+			$data['moneda_ids'][] = $linea['moneda_id'];
+			$data['montos'][] = $linea['monto'];
+			$data['cotizaciones'][] = $linea['cotizacion'] ?? 1.;
+			$data['observaciones'][] = $linea['observacion'] ?? 'Mostrador';
+		}
+
+		foreach ([
+			'cheque_ids', 'fechapagos', 'banco_ids', 'numerocheques', 'negociables',
+			'cotizacioncheques', 'sucursalpagos', 'cuentalibradoras', 'monedacheque_ids', 'montocheques',
+		] as $claveCheque) {
+			if (isset($payload[$claveCheque]) && is_array($payload[$claveCheque])) {
+				$data[$claveCheque] = $payload[$claveCheque];
+			}
+		}
+
+		$data['usuario_id'] = Auth::id();
+		$detalleManual = trim((string) ($payload['detalle'] ?? ''));
+		$data['detalle'] = $detalleManual !== ''
+			? $detalleManual
+			: 'Cobranza mostrador — '.$venta->codigo;
+		$data['estado'] = Cobranza_Estado::$enumEstado[0]['nombre'];
+		$data['fechas'] = [Carbon::now()];
+		$data['estados'] = [Cobranza_Estado::$enumEstado[0]['nombre']];
+		$data['observacionestados'] = ['Alta de Cobranza (mostrador contado)'];
+		$data['usuario_ids'] = [Auth::id()];
+
+		if (! empty($payload['genera_contabilidad'])) {
+			$this->aplicarAsientoContableMostrador(
+				$data,
+				abs((float) $venta->total),
+				(int) $venta->moneda_id,
+				(float) ($venta->cotizacion ?: 1.)
+			);
+		}
+
+		$data['numerotransaccion'] = CobranzaNumeracionTransaccion::calcularSiguienteNumeroSecuencialBd(
+			(int) $data['empresa_id'],
+			(int) $data['tipotransaccion_caja_id'],
+		);
+
+		$transaccionExterna = DB::transactionLevel() > 0;
+		if (! $transaccionExterna) {
+			DB::beginTransaction();
+		}
+		try {
+			$cobranza = $this->cobranzaRepository->create($data);
+			if (! $cobranza || $cobranza === 'Error') {
+				throw new Exception('No se pudo crear la cobranza.');
+			}
+
+			$request = new Request($data);
+			self::agrega($data, $cobranza, $request);
+
+			$data['cobranza_id'] = $cobranza->id;
+			$anita = self::grabaAnita(
+				$data['fecha'],
+				'COB',
+				'X',
+				0,
+				$data['numerotransaccion'],
+				$data['totalfinalcobranza'],
+				$data['cotizacion_cobranza'],
+				$data['detalle'],
+				$data['empresa_id'],
+				$data,
+			);
+			if (isset($anita['error'])) {
+				throw new Exception('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
+			}
+
+			$cajaMovimientoId = (int) (Caja_Movimiento::query()
+				->where('cobranza_id', $cobranza->id)
+				->orderByDesc('id')
+				->value('id') ?? 0);
+
+			if (! $transaccionExterna) {
+				DB::commit();
+			}
+
+			return [
+				'cobranza_id' => (int) $cobranza->id,
+				'caja_movimiento_id' => $cajaMovimientoId,
+			];
+		} catch (\Throwable $e) {
+			if (! $transaccionExterna) {
+				DB::rollBack();
+			}
+			throw $e;
+		}
+	}
+
+	/**
+	 * @param  array<string, mixed>  $data
+	 */
+	private function aplicarAsientoContableMostrador(
+		array &$data,
+		float $montoComprobante,
+		int $monedaComprobanteId,
+		float $cotizacionComprobante,
+	): void {
+		$datosCaja = [];
+		foreach ($data['cuentacaja_ids'] as $i => $cuentacajaId) {
+			$datosCaja[] = (object) [
+				'cuentacaja_ids' => $cuentacajaId,
+				'moneda_ids' => $data['moneda_ids'][$i],
+				'montos' => $data['montos'][$i],
+				'cotizaciones' => $data['cotizaciones'][$i],
+			];
+		}
+
+		$datosCheques = [];
+		if (! empty($data['cheque_ids']) && is_array($data['cheque_ids'])) {
+			foreach ($data['cheque_ids'] as $i => $chequeId) {
+				$monto = (float) ($data['montocheques'][$i] ?? 0);
+				if (abs($monto) < 0.000001) {
+					continue;
+				}
+				$datosCheques[] = (object) [
+					'montos' => $monto,
+					'moneda_ids' => $data['monedacheque_ids'][$i] ?? 1,
+					'cotizaciones' => $data['cotizacioncheques'][$i] ?? 1,
+				];
+			}
+		}
+
+		$datosComprobantes = [(object) [
+			'montos' => $montoComprobante,
+			'moneda_ids' => $monedaComprobanteId,
+			'cotizaciones' => $cotizacionComprobante,
+		]];
+
+		$resultado = $this->generaAsientoContable([
+			'datoscaja' => json_encode($datosCaja),
+			'datoscontables' => json_encode([]),
+			'datoscheques' => json_encode($datosCheques),
+			'datosretenciones' => json_encode([]),
+			'datoscomprobantes' => json_encode($datosComprobantes),
+			'tipotransaccion_caja_id' => json_encode($data['tipotransaccion_caja_id']),
+			'empresa_id' => json_encode($data['empresa_id']),
+		]);
+
+		$lineas = $resultado['asiento'] ?? [];
+		if ($lineas === []) {
+			return;
+		}
+
+		$data['cuentacontable_ids'] = [];
+		$data['monedaasiento_ids'] = [];
+		$data['centrocostoasiento_ids'] = [];
+		$data['debeasientos'] = [];
+		$data['haberasientos'] = [];
+		$data['cotizacionasientos'] = [];
+		$data['observacionasientos'] = [];
+
+		foreach ($lineas as $linea) {
+			$data['cuentacontable_ids'][] = $linea['cuentacontable_id'];
+			$data['monedaasiento_ids'][] = $linea['moneda_id'];
+			$data['centrocostoasiento_ids'][] = $linea['centrocosto_id'] ?? null;
+			$data['debeasientos'][] = $linea['debe'] ?? 0;
+			$data['haberasientos'][] = $linea['haber'] ?? 0;
+			$data['cotizacionasientos'][] = $linea['cotizacion'] ?? 1;
+			$data['observacionasientos'][] = $linea['observacion'] ?? $data['detalle'];
+		}
+	}
+
+	/**
 	 * Persiste movimiento de caja sin cuenta corriente ni cobranza_comprobante (misma regla que factura gastronomía).
 	 *
 	 * @param  array<string, mixed>  $data

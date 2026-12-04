@@ -68,7 +68,9 @@ class CondicionventaController extends Controller
      */
     public function guardar(GuardarCondicionventaRequest $request)
     {
-        $condicionventa = Condicionventa::create($request->all());
+        $data = $request->all();
+        $data['abre_cobranza'] = $request->boolean('abre_cobranza');
+        $condicionventa = Condicionventa::create($data);
 
 		if ($condicionventa)
 		{
@@ -140,7 +142,9 @@ class CondicionventaController extends Controller
     public function actualizar(ActualizarCondicionventaRequest $request, $id)
     {
         can('actualizar-condiciones-de-venta');
-        Condicionventa::findOrFail($id)->update($request->all());
+        $data = $request->all();
+        $data['abre_cobranza'] = $request->boolean('abre_cobranza');
+        Condicionventa::findOrFail($id)->update($data);
 
 		$condicionventa = Condicionventa::findOrFail($id);
 
@@ -192,6 +196,91 @@ class CondicionventaController extends Controller
      * @param  int  $id
      * @return \Illuminate\Http\Response
      */
+    public function consultaCondicionventa(Request $request)
+    {
+        if (
+            ! can('listar-condiciones-de-venta', false)
+            && ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('crear-pedidos', false)
+            && ! can('editar-pedidos', false)
+        ) {
+            can('listar-condiciones-de-venta');
+        }
+
+        $consulta = trim((string) $request->input('consulta', ''));
+        $q = Condicionventa::query()->orderBy('codigo')->orderBy('nombre');
+        if ($consulta !== '') {
+            $q->where(function ($w) use ($consulta) {
+                $w->where('codigo', 'like', '%'.$consulta.'%')
+                    ->orWhere('nombre', 'like', '%'.$consulta.'%');
+            });
+        }
+        $html = '';
+        foreach ($q->limit(80)->get() as $row) {
+            $html .= '<tr data-id="'.(int) $row->id
+                .'" data-codigo="'.e((string) $row->codigo)
+                .'" data-nombre="'.e((string) $row->nombre)
+                .'" data-abre-cobranza="'.((bool) $row->abre_cobranza ? '1' : '0').'">';
+            $html .= '<td class="d-none">'.$row->id.'</td>';
+            $html .= '<td>'.e((string) $row->codigo).'</td>';
+            $html .= '<td>'.e((string) $row->nombre).'</td>';
+            $html .= '<td>'.((bool) $row->abre_cobranza ? 'Sí' : '').'</td>';
+            $html .= '<td class="text-nowrap">';
+            $html .= '<a class="btn btn-warning btn-sm eligeconsultacondicionventa">Elegir</a>';
+            if (can('editar-condiciones-de-venta', false) || can('listar-condiciones-de-venta', false)) {
+                $url = route('editar_condicionventa', [
+                    'id' => $row->id,
+                    'origen' => 'modal_consulta',
+                    'vista' => 'consulta',
+                ]);
+                $html .= ' <a class="btn btn-info btn-sm" href="'.e($url).'" target="_blank" rel="noopener">Consultar</a>';
+            }
+            $html .= '</td></tr>';
+        }
+
+        return response()->json(['data' => $html !== '' ? $html : '<tr><td colspan="5" class="text-muted">Sin resultados</td></tr>']);
+    }
+
+    public function leerPorCodigo(string $codigo)
+    {
+        $cod = trim($codigo);
+        $row = Condicionventa::query()
+            ->where(function ($q) use ($cod) {
+                $q->where('codigo', $cod);
+                if (ctype_digit($cod)) {
+                    $q->orWhere('id', (int) $cod);
+                }
+            })
+            ->first();
+
+        if (! $row) {
+            return response()->json([]);
+        }
+
+        return response()->json([
+            'id' => (int) $row->id,
+            'codigo' => (string) $row->codigo,
+            'nombre' => (string) $row->nombre,
+            'abre_cobranza' => (bool) $row->abre_cobranza,
+        ]);
+    }
+
+    public function leerPorId($id)
+    {
+        $row = Condicionventa::query()->find((int) $id);
+        if (! $row) {
+            return response()->json([]);
+        }
+
+        return response()->json([
+            'id' => (int) $row->id,
+            'codigo' => (string) $row->codigo,
+            'nombre' => (string) $row->nombre,
+            'abre_cobranza' => (bool) $row->abre_cobranza,
+        ]);
+    }
+
     public function eliminar(Request $request, $id)
     {
         can('borrar-condiciones-de-venta');

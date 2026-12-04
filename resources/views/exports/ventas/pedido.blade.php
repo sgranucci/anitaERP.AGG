@@ -25,64 +25,70 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
     <title>Pedido {{ $o['numero'] }}</title>
 	<style type="text/css">
-		@page { margin: 8mm 10mm 8mm 10mm; }
+		/* Tipografía grande estilo Anita; cabecera + 16 filas deben entrar en 1 hoja A4. */
+		@page { margin: 5mm 8mm 5mm 8mm; }
 		html, body { height: auto; margin: 0; padding: 0; }
-		body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 9px; color: #000; }
-		.hoja { padding: 0 6mm; }
+		body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 10pt; color: #000; }
+		.hoja { padding: 0 3mm; page-break-inside: avoid; }
 		.salto-pagina { page-break-before: always; }
 		table { border-collapse: collapse; }
 		table.layout { width: 100%; }
 		table.layout td { vertical-align: top; padding: 0; }
 
-		.titulo-doc { font-size: 19px; font-weight: bold; padding-top: 6px; }
+		.titulo-doc { font-size: 16pt; font-weight: bold; padding-top: 0; }
 		.marca-x {
 			display: block; width: 26px; margin: 0 auto; text-align: center;
-			font-size: 15px; font-weight: bold; border: 1px solid #000; border-radius: 6px; padding: 0 0 1px 0;
+			font-size: 13pt; font-weight: bold; border: 1px solid #000; border-radius: 6px; padding: 0 0 1px 0;
 		}
-		.leyenda-no-valido { text-align: center; font-size: 10px; margin-top: 3px; }
+		.leyenda-no-valido { text-align: center; font-size: 8pt; margin-top: 1px; }
 		.caja-numero {
-			border: 1px solid #000; border-radius: 8px; font-size: 14px; text-align: center;
-			padding: 3px 0; margin-left: 12px;
+			border: 1px solid #000; border-radius: 8px; font-size: 13pt; font-weight: bold; text-align: center;
+			padding: 3px 0; margin-left: 10px;
 		}
-		.fechas { text-align: right; font-size: 10px; font-weight: bold; margin-top: 4px; line-height: 1.4; }
+		.fechas { text-align: right; font-size: 10pt; font-weight: bold; margin-top: 2px; line-height: 1.35; }
 
 		.box { border: 1px solid #000; border-radius: 8px; }
 		.box-titulo {
-			font-weight: bold; text-align: center; font-size: 10px; padding: 1px 0;
+			font-weight: bold; text-align: center; font-size: 9pt; padding: 1px 0;
 			border-bottom: 1px solid #000; background-color: #e6e6e6; border-radius: 7px 7px 0 0;
 		}
-		.box-cuerpo { padding: 3px 6px; }
-		.cliente-nombre { font-size: 13px; font-weight: bold; }
-		.chico { font-size: 8px; }
-		.valor-grande { font-size: 12px; }
-		table.resumen td { padding: 2px 3px; }
-		table.resumen td.num { text-align: right; font-size: 12px; }
-		table.resumen th { font-size: 10px; text-align: right; padding: 1px 3px; }
-		.carga { font-size: 8px; margin: 3px 0 0 6px; line-height: 1.15; width: 100%; }
-		.carga td { padding: 0 6px 0 0; vertical-align: top; }
+		.box-cuerpo { padding: 3px 5px; }
+		.cliente-nombre { font-size: 12pt; font-weight: bold; line-height: 1.1; }
+		.chico { font-size: 8.5pt; }
+		.valor-grande { font-size: 11pt; font-weight: bold; }
+		table.resumen td { padding: 2px 3px; font-size: 8.5pt; }
+		table.resumen td.num { text-align: right; font-size: 11pt; font-weight: bold; }
+		table.resumen th { font-size: 9pt; text-align: right; padding: 1px 3px; }
+		.carga { font-size: 8pt; margin: 2px 0 0 4px; line-height: 1.2; width: 100%; }
+		.carga td { padding: 0 5px 0 0; vertical-align: top; }
 
-		table.items { width: 100%; table-layout: fixed; margin-top: 8px; border: 1px solid #000; }
+		table.items {
+			width: 100%; table-layout: fixed; margin-top: 4px; border: 1px solid #000;
+			page-break-inside: avoid;
+		}
+		/* Evita que DomPDF repita thead en una 2.ª hoja huérfana. */
+		table.items thead { display: table-row-group; }
 		table.items thead th {
-			background-color: #e6e6e6; font-size: 9px; font-weight: bold; text-align: center;
+			background-color: #e6e6e6; font-size: 9pt; font-weight: bold; text-align: center;
 			border-left: 1px solid #000; padding: 2px 1px; vertical-align: middle;
 		}
 		table.items thead th.sin-borde { border-left: none; }
 		table.items thead tr.anchos th { height: 0; padding: 0; border: none; font-size: 0; line-height: 0; background: none; }
-		table.items thead tr.grupo th { border-bottom: none; font-size: 9px; padding-bottom: 0; }
+		table.items thead tr.grupo th { border-bottom: none; font-size: 9pt; padding-bottom: 0; }
 		table.items thead tr.cols th { padding-top: 0; }
 		table.items tbody td {
-			border: 1px solid #000; height: 23px; padding: 0 2px; font-size: 11px; vertical-align: middle;
+			border: 1px solid #000; height: 26px; padding: 0 2px; font-size: 10.5pt; font-weight: bold; vertical-align: middle;
 		}
-		table.items tbody td.desc { font-size: 9px; }
+		table.items tbody td.desc { font-size: 10.5pt; font-weight: bold; }
 		table.items tbody td.der { text-align: right; }
 		table.items tbody td.cen { text-align: center; }
-		.pie-pedido { font-size: 9px; margin-top: 6px; }
-		.continua { text-align: right; font-size: 9px; margin-top: 3px; }
-		td.division { font-size: 8px; text-align: right; vertical-align: top; line-height: 1.3; }
+		.pie-pedido { font-size: 9pt; margin-top: 4px; }
+		.continua { text-align: right; font-size: 9pt; margin-top: 2px; }
+		td.division { font-size: 8pt; text-align: right; vertical-align: top; line-height: 1.25; }
 	</style>
 </head>
 <body>
-<div style="height: 4mm;"></div>
+<div style="height: 2mm;"></div>
 @foreach ($paginasPedido as $pagIdx => $itemsPagina)
 	@php
 		$esUltima = $pagIdx === array_key_last($paginasPedido);
@@ -93,7 +99,7 @@
 			<tr>
 				<td style="width: 38%;"><div class="titulo-doc">ORDEN DE PEDIDO</div></td>
 				<td style="width: 26%;">
-					<div style="height: 6px;"></div>
+					<div style="height: 3px;"></div>
 					<span class="marca-x">X</span>
 					<div class="leyenda-no-valido">Comprobante no valido como factura</div>
 				</td>
@@ -107,7 +113,7 @@
 			</tr>
 		</table>
 
-		<div style="height: 8px;"></div>
+		<div style="height: 4px;"></div>
 
 		<table class="layout">
 			<tr>
@@ -115,14 +121,14 @@
 					<div class="box">
 						<table class="layout" style="margin: 0;">
 							<tr>
-								<td style="width: 52%; padding: 4px 0 4px 8px;">
+								<td style="width: 52%; padding: 3px 0 3px 6px;">
 									<div class="cliente-nombre">{{ $o['cliente_nombre'] }}</div>
-									<div class="chico" style="margin-top: 3px;">{{ $o['domicilio'] }}</div>
+									<div class="chico" style="margin-top: 2px;">{{ $o['domicilio'] }}</div>
 									<div class="chico">{{ $o['localidad_cp'] }}</div>
-									<div class="chico" style="margin-top: 2px;">I.V.A.: &nbsp;{{ $o['condicion_iva'] }}</div>
+									<div class="chico" style="margin-top: 1px;">I.V.A.: &nbsp;{{ $o['condicion_iva'] }}</div>
 								</td>
-								<td style="width: 48%; padding: 4px 4px 4px 8px;">
-									<div style="font-size: 11px; font-weight: bold;">N.Cli.: {{ $o['cliente_codigo'] }}</div>
+								<td style="width: 48%; padding: 3px 4px 3px 6px;">
+									<div style="font-size: 10.5pt; font-weight: bold;">N.Cli.: {{ $o['cliente_codigo'] }}</div>
 									<div class="chico" style="margin-top: 3px;">Telefono: {{ $o['telefono'] }}</div>
 									<div class="chico">{{ $o['tipo_documento'] }}: &nbsp;&nbsp;&nbsp;{{ $o['numero_documento'] }}</div>
 								</td>
@@ -133,13 +139,13 @@
 				<td style="width: 29%; padding-left: 14px;">
 					<div class="box">
 						<div class="box-titulo">ZONA DE VENTA</div>
-						<div class="box-cuerpo valor-grande" style="min-height: 30px;">{{ $o['zona_venta'] }}</div>
+						<div class="box-cuerpo valor-grande" style="min-height: 22px;">{{ $o['zona_venta'] }}</div>
 					</div>
 				</td>
 			</tr>
 		</table>
 
-		<div style="height: 8px;"></div>
+		<div style="height: 4px;"></div>
 
 		<table class="layout">
 			<tr>
@@ -149,8 +155,8 @@
 							<table style="width: 100%;">
 								<tr>
 									<td style="width: 44%;"></td>
-									<td style="width: 24%; text-align: right; font-size: 10px; font-weight: bold;">REAL</td>
-									<td style="width: 32%; text-align: right; font-size: 10px; font-weight: bold; padding-right: 3px;">TEORICO</td>
+									<td style="width: 24%; text-align: right; font-size: 10pt; font-weight: bold;">REAL</td>
+									<td style="width: 32%; text-align: right; font-size: 10pt; font-weight: bold; padding-right: 3px;">TEORICO</td>
 								</tr>
 							</table>
 						</div>
@@ -181,7 +187,7 @@
 				<td style="width: 21%; padding-left: 12px;">
 					<div class="box" style="text-align: center;">
 						<div class="box-titulo">BONIFICACIONES</div>
-						<div style="padding: 0 4px 4px 4px; font-size: 11px; line-height: 1.5;">
+						<div style="padding: 2px 4px 3px 4px; font-size: 10.5pt; font-weight: bold; line-height: 1.35;">
 							{{ $n2($o['bonif_cajas']) }} cajas<br>
 							{{ $n1($o['bonif_kilos']) }} kg<br>
 							{{ $n2($o['bonif_piezas']) }} piezas
@@ -191,7 +197,7 @@
 				<td style="width: 30%; padding-left: 14px;">
 					<div class="box">
 						<div class="box-titulo">REPARTO</div>
-						<div class="box-cuerpo valor-grande" style="min-height: 18px;">{{ $o['reparto'] }}</div>
+						<div class="box-cuerpo valor-grande" style="min-height: 14px;">{{ $o['reparto'] }}</div>
 					</div>
 					<table class="carga">
 						<tr>

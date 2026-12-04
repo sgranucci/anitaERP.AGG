@@ -5,6 +5,7 @@ namespace App\Support\Ventas;
 use App\ApiAnita;
 use App\Models\Ventas\Pedido;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -23,9 +24,10 @@ final class PedidoBierzoAnitaNumeracionSupport
     {
         self::assertElBierzo();
 
-        $ultimo = self::leerUltimoNumero();
-        $maxAnita = self::maxNumeroPendmae();
-        $candidato = max($ultimo, $maxAnita) + 1;
+        // No consultar max(penm_nro) sobre pendmae: en el bridge de El Bierzo esa
+        // agregación cuelga (minutos / timeout) y deja el banner "Grabando pedido…"
+        // congelado. Alcanzan el numerador Anita + numeroOcupado (lookup por PK).
+        $candidato = self::leerUltimoNumero() + 1;
 
         for ($paso = 0; $paso < 30; $paso++) {
             if (! self::numeroOcupado($candidato)) {
@@ -93,13 +95,14 @@ final class PedidoBierzoAnitaNumeracionSupport
     {
         $claveNumerador = self::esc(self::resolverClaveNumerador());
         $api = new ApiAnita();
-        $raw = $api->apiCallEscritura([
+        $raw = $api->apiCall([
             'acc' => 'list',
             'sistema' => 'ventas',
             'tabla' => 'numerador',
             'campos' => 'num_ult_numero',
             'whereArmado' => " WHERE num_clave = '".$claveNumerador."'",
-        ], 'pedido numerador PED lectura');
+            'curl_timeout' => 20,
+        ]);
 
         $fila = ApiAnita::primeraFilaLista($raw);
         if ($fila === null || ! isset($fila->num_ult_numero)) {
@@ -119,19 +122,26 @@ final class PedidoBierzoAnitaNumeracionSupport
             'tabla' => 'numerador',
             'valores' => 'num_ult_numero = '.(int) $numero,
             'whereArmado' => " WHERE num_clave = '".$claveNumerador."'",
+            'curl_timeout' => 20,
         ], 'pedido numerador PED update', 'anita_bridge.fallo', true);
     }
 
     private static function resolverClaveNumerador(): string
     {
+        static $referCache = null;
+        if (is_string($referCache) && $referCache !== '') {
+            return $referCache;
+        }
+
         $api = new ApiAnita();
-        $raw = $api->apiCallEscritura([
+        $raw = $api->apiCall([
             'acc' => 'list',
             'sistema' => 'ventas',
             'tabla' => 't_comp',
             'campos' => 'tcomp_refer',
             'whereArmado' => " WHERE tcomp_clave = 'PED'",
-        ], 'pedido t_comp PED');
+            'curl_timeout' => 20,
+        ]);
 
         $fila = ApiAnita::primeraFilaLista($raw);
         $refer = trim((string) ($fila->tcomp_refer ?? ''));
@@ -139,28 +149,45 @@ final class PedidoBierzoAnitaNumeracionSupport
             throw new RuntimeException('t_comp sin tcomp_refer para la clave PED en Anita.');
         }
 
-        return $refer;
+        return $referCache = $refer;
     }
 
-    private static function maxNumeroPendmae(): int
+    /**
+     * Best-effort: no usar en el alta (cuelga el bridge). Conservado por si un
+     * comando de auditoría lo necesita con timeout corto.
+     */
+    public static function maxNumeroPendmaeTolerante(int $timeoutSegundos = 8): int
     {
-        $api = new ApiAnita();
-        $raw = $api->apiCall([
-            'acc' => 'list',
-            'sistema' => 'ventas',
-            'tabla' => 'pendmae',
-            'campos' => 'max(penm_nro) as penm_nro',
-            'whereArmado' => " WHERE penm_tipo='".self::TIPO."' AND penm_letra='".self::LETRA
-                ."' AND penm_sucursal=".self::SUCURSAL.' ',
-        ]);
-        $parsed = ApiAnita::parsearRespuestaLista((string) $raw);
-        if (($parsed['error_lectura'] ?? null) !== null) {
-            throw new RuntimeException('No se pudo leer el último pedido de Anita: '.$parsed['error_lectura']);
+        try {
+            $api = new ApiAnita();
+            $raw = $api->apiCall([
+                'acc' => 'list',
+                'sistema' => 'ventas',
+                'tabla' => 'pendmae',
+                'campos' => 'max(penm_nro) as penm_nro',
+                'whereArmado' => " WHERE penm_tipo='".self::TIPO."' AND penm_letra='".self::LETRA
+                    ."' AND penm_sucursal=".self::SUCURSAL.' ',
+                'curl_timeout' => max(3, $timeoutSegundos),
+            ]);
+            $parsed = ApiAnita::parsearRespuestaLista((string) $raw);
+            if (($parsed['error_lectura'] ?? null) !== null) {
+                Log::warning('pedido.anita.max_pendmae_omitido', [
+                    'error' => $parsed['error_lectura'],
+                ]);
+
+                return 0;
+            }
+
+            $fila = $parsed['filas'][0] ?? null;
+
+            return max(0, (int) ($fila->penm_nro ?? 0));
+        } catch (\Throwable $e) {
+            Log::warning('pedido.anita.max_pendmae_omitido', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return 0;
         }
-
-        $fila = $parsed['filas'][0] ?? null;
-
-        return max(0, (int) ($fila->penm_nro ?? 0));
     }
 
     private static function numeroOcupado(int $nro): bool
@@ -181,6 +208,7 @@ final class PedidoBierzoAnitaNumeracionSupport
                 'sucursal' => self::SUCURSAL,
                 'nro' => $nro,
             ]),
+            'curl_timeout' => 20,
         ]);
         $parsed = ApiAnita::parsearRespuestaLista((string) $raw);
         if (($parsed['error_lectura'] ?? null) !== null) {

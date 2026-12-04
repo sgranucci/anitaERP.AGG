@@ -534,6 +534,13 @@
 			return;
 		}
 
+		// Cobranza al contado: modal de medios antes de emitir (si aplica).
+		if (typeof window.FacturaCobranzaContado !== 'undefined'
+			&& typeof window.FacturaCobranzaContado.antesDeEmitir === 'function'
+			&& window.FacturaCobranzaContado.antesDeEmitir() === false) {
+			return;
+		}
+
 		// El padrón ARCA se valida solo en validarSubmitFacturaConOverlay / onsubmit.
 		// Revalidarlo acá reentraba con trigger('submit') y tras un error ARCA
 		// el Grabar quedaba sin respuesta (overlay/huérfano o bucle de submit).
@@ -953,7 +960,9 @@
 		actualizarLinkEditarClienteFactura(cliente_id);
 
         $.get(carpetaBase+'/ventas/leercliente/'+cliente_id, function(data){
-            const transporte_id = data.transporte_id == null ? 0 : data.transporte_id;
+            const transporte_id = (data.transporte_id == null || parseInt(data.transporte_id, 10) <= 0)
+				? ''
+				: data.transporte_id;
             const condicionventa_id = data.condicionventa_id;
             const descuento = data.descuento;
 			const tiposuspension_id = data.tiposuspension_id;
@@ -976,6 +985,16 @@
 					$('#nombretransporte').val(nombretransporte);
 				}
 				$('#condicionventa_id').val(condicionventa_id);
+				if (condicionventa_id && typeof window.aplicarCondicionventaCampos === 'function') {
+					$.get(carpetaBase + '/ventas/condicionventa/leer/' + condicionventa_id)
+						.done(function (cv) {
+							if (cv && cv.id) {
+								window.aplicarCondicionventaCampos(cv.id, cv.codigo || '', cv.nombre || '', !!cv.abre_cobranza);
+							}
+						});
+				} else if (!condicionventa_id && typeof window.aplicarCondicionventaCampos === 'function') {
+					window.aplicarCondicionventaCampos('', '', '', false);
+				}
 				$('#descuentopie').val(descuento);
 				espejarDescuentoPieDesde('arriba');
 				descuentoCliente = $('#descuentopie').val();

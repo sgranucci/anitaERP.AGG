@@ -42,7 +42,12 @@
         ])
     @endforeach
     @if ($conAcciones)
-        <td class="lw-col-acciones text-nowrap">
+        @php $styleAccionesAttr = trim((string) ($styleAcciones ?? '')); @endphp
+        <td class="lw-col-acciones text-nowrap"
+            @if ($styleAccionesAttr !== '')
+                style="{{ $styleAccionesAttr }}"
+            @endif
+        >
             @if (can('listar-factura', false))
                 @php
                     $retornoImpresion = FacturaListadoSupport::pathRetornoIndex(

@@ -58,9 +58,12 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaReplicaAvisoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaSemaforoSupport;
+use App\Support\Ventas\FacturacionMostradorCobranzaConfigSupport;
+use App\Services\Ventas\FacturacionMostradorCobranzaService;
 use App\Support\Listado\FiltrosListadoRequest;
 use App\Support\Listado\QueryRetornoListado;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
+use InvalidArgumentException;
 
 class FacturacionController extends Controller
 {
@@ -356,9 +359,11 @@ class FacturacionController extends Controller
 
             // Mostrador (FAC/ND/NC con o sin artículo). La facturación por OT/picking
             // entra por facturarItemOt, que sí manda pedido_combinacion_id.
-            $data = $this->facturacionService->generaComprobanteGeneral($this->payloadMostrador($request));
+            // Contado con modal: factura + cobranza vía orquestador.
+            $data = app(FacturacionMostradorCobranzaService::class)
+                ->emitirConCobranzaSiCorresponde($this->payloadMostrador($request));
 
-			if (is_array($data) && ! empty($data['error'])) {
+			if (is_array($data) && ! empty($data['error']) && empty($data['factura'])) {
 				return $this->responderComprobanteMostrador($request, false, $data['error']);
 			}
 
@@ -366,6 +371,9 @@ class FacturacionController extends Controller
 				$mensaje = 'Comprobante '.$data['factura'].' generado con éxito';
 				if (! empty($data['aviso_caea'])) {
 					$mensaje .= ' '.$data['aviso_caea'];
+				}
+				if (! empty($data['aviso_cobranza'])) {
+					$mensaje .= ' '.$data['aviso_cobranza'];
 				}
 
 				return $this->responderComprobanteMostrador(
@@ -381,10 +389,38 @@ class FacturacionController extends Controller
 			}
 
 			return $this->responderComprobanteMostrador($request, false, 'No se pudo generar el comprobante');
+		} catch (InvalidArgumentException $e)
+		{
+			return $this->responderComprobanteMostrador($request, false, $e->getMessage());
 		} catch (\Exception $e)
 		{
 			return $this->responderComprobanteMostrador($request, false, $e->getMessage());
 		}
+    }
+
+    public function apiCobranzaContadoConfig(Request $request): JsonResponse
+    {
+        if (! can('crear-factura', false) && ! can('editar-factura', false)) {
+            can('crear-factura');
+        }
+
+        $empresaId = (int) $request->input('empresa_id', 0);
+        if ($empresaId <= 0) {
+            $pvId = (int) $request->input('puntoventa_id', 0);
+            if ($pvId > 0) {
+                $empresaId = (int) ($this->puntoventaRepository->find($pvId)->empresa_id ?? 0);
+            }
+        }
+
+        $condicionventaId = (int) $request->input('condicionventa_id', 0);
+        $payload = FacturacionMostradorCobranzaConfigSupport::payloadFrontend($empresaId);
+        $payload['abre_modal'] = FacturacionMostradorCobranzaConfigSupport::debeAbrirModalCobranza(
+            $empresaId,
+            $condicionventaId
+        );
+        $payload['empresa_id'] = $empresaId;
+
+        return response()->json($payload);
     }
 
 

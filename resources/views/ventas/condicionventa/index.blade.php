@@ -45,8 +45,9 @@ Condiciones de Venta
                             <th class="width20">ID</th>
                             <th class="width20">C&oacute;digo Anita</th>
                             <th>Nombre</th>
+                            <th>Abre cobranza</th>
                             <th>Cuotas</th>
-                            <th class="width80" data-orderable="false"></th>
+                            <th class="width80" data-orderable="false">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -60,6 +61,9 @@ Condiciones de Venta
         						</td>
         						<td>
             						{{ $condicionventa->nombre ?? '' }}
+            					</td>
+            					<td>
+            						{{ ! empty($condicionventa->abre_cobranza) ? 'Sí' : '' }}
         						</td>
         						<td>
             						<ul>

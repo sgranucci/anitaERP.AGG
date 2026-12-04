@@ -16,6 +16,7 @@ Comprobantes de Venta
 @endsection
 
 <?php
+use App\Support\Listado\ListadoGrillaConfigSupport as LwGrilla;
 use App\Support\Ventas\FacturaListadoColumnas;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\FacturaListadoSupport;
@@ -147,39 +148,70 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                     </div>
                 @endif
                 <style>
-                    .lw-workbench.factura-index-grilla .tabla-ancha-wrap {
-                        max-height: none;
-                        overflow-y: visible;
+                    /*
+                     * Fit al 100% (artículos/clientes). Acciones con ancho fijo
+                     * centrado — no width:1% (el fit clippea los íconos).
+                     */
+                    .lw-workbench.factura-index-grilla {
+                        --factura-acciones-ancho: 11.25rem;
                     }
-                    .lw-workbench.factura-index-grilla #tabla-paginada th.lw-col,
-                    .lw-workbench.factura-index-grilla #tabla-paginada td.lw-col {
-                        max-width: none !important;
-                        white-space: nowrap;
-                        overflow: hidden;
-                        text-overflow: ellipsis;
+                    .lw-workbench.factura-index-grilla .lw-table-fit {
+                        overflow-x: auto;
                     }
-                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="moneda"],
-                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="moneda"] {
-                        width: 3.25rem;
-                        min-width: 3.25rem;
-                        max-width: 3.5rem !important;
-                        padding-left: 0.25rem;
-                        padding-right: 0.25rem;
-                        text-align: center;
-                    }
-                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="total"],
-                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="total"] {
-                        width: 7.5rem;
-                        min-width: 7.5rem;
-                        text-overflow: clip;
-                        overflow: visible;
+                    .lw-workbench.factura-index-grilla .lw-table-fit .tabla-ancha {
+                        width: 100% !important;
+                        min-width: 100% !important;
+                        max-width: 100%;
                     }
                     .lw-workbench.factura-index-grilla #tabla-paginada th.lw-col-acciones,
                     .lw-workbench.factura-index-grilla #tabla-paginada td.lw-col-acciones {
-                        width: auto;
-                        min-width: 9rem;
-                        max-width: none;
+                        width: var(--factura-acciones-ancho) !important;
+                        min-width: var(--factura-acciones-ancho) !important;
+                        max-width: var(--factura-acciones-ancho) !important;
+                        white-space: nowrap;
                         overflow: visible;
+                        text-align: center !important;
+                        vertical-align: middle;
+                        padding-left: 0.1rem;
+                        padding-right: 0.1rem;
+                        box-sizing: border-box;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada .lw-acciones-inner {
+                        display: flex;
+                        flex-direction: row;
+                        flex-wrap: nowrap;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0;
+                        width: 100%;
+                        max-width: 100%;
+                        margin: 0 auto;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada .lw-acciones-inner .btn-accion-tabla {
+                        padding: 0 0.05rem;
+                        min-width: 1.35rem;
+                        flex: 0 0 auto;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="id"],
+                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="id"] {
+                        white-space: nowrap;
+                        word-break: normal;
+                        overflow: visible;
+                        text-overflow: clip;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="moneda"],
+                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="moneda"] {
+                        text-align: center;
+                        padding-left: 0.15rem;
+                        padding-right: 0.15rem;
+                        white-space: nowrap;
+                    }
+                    .lw-workbench.factura-index-grilla #tabla-paginada th[data-col-key="total"],
+                    .lw-workbench.factura-index-grilla #tabla-paginada td[data-col-key="total"] {
+                        white-space: nowrap;
+                        word-break: normal;
+                        overflow: visible;
+                        text-overflow: clip;
                     }
                     .lw-workbench.factura-index-grilla #tabla-paginada .lw-sort-link {
                         color: inherit;
@@ -207,19 +239,70 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                 </style>
                 @php
                     $retornoImpresionPath = FacturaListadoSupport::pathRetornoIndex($filtrosQuery ?? []);
+                    $layoutPantalla = LwGrilla::escalarAnchosParaPantalla($grillaLayout ?? []);
+                    // ID sin wrap; Mon./Unidades compactas; Empresa gana lo que suelta Acciones.
+                    foreach ($layoutPantalla as $i => $filaP) {
+                        $keyP = (string) ($filaP['key'] ?? '');
+                        if ($keyP === 'id') {
+                            $layoutPantalla[$i]['ancho'] = max((int) ($filaP['ancho'] ?? 0), 96);
+                        } elseif ($keyP === 'moneda') {
+                            $layoutPantalla[$i]['ancho'] = 40;
+                        } elseif ($keyP === 'total') {
+                            // Totales de rango tipo 411.784.018,23 no deben wrappear.
+                            $layoutPantalla[$i]['ancho'] = max((int) ($filaP['ancho'] ?? 0), 140);
+                        } elseif ($keyP === 'empresa') {
+                            $layoutPantalla[$i]['ancho'] = max((int) ($filaP['ancho'] ?? 0), 140);
+                        }
+                    }
+                    $layoutPantallaPorKey = [];
+                    foreach ($layoutPantalla as $filaP) {
+                        $layoutPantallaPorKey[$filaP['key']] = $filaP;
+                    }
+                    $sumaAnchosPantalla = max(1, LwGrilla::sumaAnchosVisibles($layoutPantalla));
+                    // Vista estándar: fit (no scroll H). Scroll solo si el diseñador suma muchas columnas.
+                    $usaScrollHorizontal = count($columnasVisibles) > 12
+                        || LwGrilla::debeUsarScrollHorizontal(
+                            $grillaLayout ?? [],
+                            LwGrilla::ANCHO_PRESUPUESTO_PANTALLA + 280
+                        );
+                    // ~7 íconos compactos; fijo + centrado (mismo patrón que artículos).
+                    $anchoAcciones = 180;
+                    $pctDatosDisponible = $usaScrollHorizontal
+                        ? 100.0
+                        : round(100 * $sumaAnchosPantalla / ($sumaAnchosPantalla + $anchoAcciones), 2);
+                    $styleAcciones = 'width:'.$anchoAcciones.'px;min-width:'.$anchoAcciones.'px;max-width:'.$anchoAcciones.'px;';
                 @endphp
                 <div class="tabla-ancha-grilla" data-tabla-ancha>
                     <div class="tabla-ancha-scroll-top" hidden>
                         <div class="tabla-ancha-scroll-top-inner"></div>
                     </div>
-                    <div class="tabla-ancha-wrap">
-                        <table class="table table-striped table-bordered table-hover table-sm mb-0 tabla-ancha" id="tabla-paginada" style="font-size: 0.8125rem;">
+                    <div class="tabla-ancha-wrap lw-table-wrap {{ $usaScrollHorizontal ? 'table-responsive lw-table-scroll' : 'lw-table-fit' }}">
+                        <table class="table table-striped table-bordered table-hover table-sm mb-0 tabla-ancha lw-tabla-grilla" id="tabla-paginada" style="font-size: 0.8125rem;">
                             <thead style="background:#85C1E9;color:#17202A;">
                                 <tr>
                                     @foreach ($columnasVisibles as $keyColumna)
-                                        @include('ventas.factura.partials.workbench_th', ['key' => $keyColumna])
+                                        @php
+                                            $cfgPantalla = $layoutPantallaPorKey[$keyColumna] ?? ($layoutPorKey[$keyColumna] ?? null);
+                                            $ancho = (int) ($cfgPantalla['ancho'] ?? 100);
+                                            $tituloCol = $etiquetasColumnas[$keyColumna] ?? ($catalogoColumnas[$keyColumna]['label'] ?? $keyColumna);
+                                            if ($usaScrollHorizontal) {
+                                                $minLegible = LwGrilla::anchoMinimoLegible(
+                                                    $keyColumna,
+                                                    $catalogoColumnas[$keyColumna] ?? [],
+                                                    $tituloCol
+                                                );
+                                                $styleCol = 'width:'.$ancho.'px;min-width:'.$minLegible.'px;';
+                                            } else {
+                                                $pct = round(($ancho / $sumaAnchosPantalla) * $pctDatosDisponible, 2);
+                                                $styleCol = 'width:'.$pct.'%;min-width:0;';
+                                            }
+                                        @endphp
+                                        @include('ventas.factura.partials.workbench_th', [
+                                            'key' => $keyColumna,
+                                            'styleCol' => $styleCol,
+                                        ])
                                     @endforeach
-                                    <th class="lw-col-acciones" data-orderable="false">Acciones</th>
+                                    <th class="lw-col-acciones" data-orderable="false" style="{{ $styleAcciones }}">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -239,6 +322,7 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                                         @include('ventas.factura.partials.workbench_acciones', [
                                             'comprobante' => $comprobante,
                                             'retornoImpresionPath' => $retornoImpresionPath,
+                                            'styleAcciones' => $styleAcciones,
                                         ])
                                     </tr>
                                     @if (FacturaListadoSupport::esCierreReparto($comprobante, $totalesPorReparto ?? []))
@@ -247,6 +331,7 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                                             'conAcciones' => true,
                                             'filtros' => $filtros ?? [],
                                             'columnasVisibles' => $columnasVisibles,
+                                            'styleAcciones' => $styleAcciones,
                                         ])
                                     @endif
                                 @empty
@@ -261,6 +346,7 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                                         'totalesRango' => $totalesRango ?? null,
                                         'conAcciones' => true,
                                         'columnasVisibles' => $columnasVisibles,
+                                        'styleAcciones' => $styleAcciones,
                                     ])
                                 </tfoot>
                             @endif

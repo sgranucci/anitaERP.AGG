@@ -52,6 +52,10 @@
             cantidadArticulo = cantidadArticulo + 1;
         });
 
+        if (typeof validarRepartoAntesGuardar === 'function' && !validarRepartoAntesGuardar()) {
+            return false;
+        }
+
         if (typeof validarLugarEntregaAntesGuardar === 'function' && !validarLugarEntregaAntesGuardar()) {
             return false;
         }
@@ -72,9 +76,10 @@
         }
 
         var form = document.getElementById('formgeneral');
-        $('.pedido-carga-bloqueable').filter('button, input[type="submit"]').prop('disabled', true);
         if (window.AnitaGrabacion && typeof window.AnitaGrabacion.enviar === 'function') {
-            window.AnitaGrabacion.enviar(form);
+            if (!window.AnitaGrabacion.enviar(form)) {
+                return false;
+            }
         } else if (form) {
             form.submit();
         }
@@ -121,7 +126,7 @@
                     </a>
                 </div>
             </div>
-            <form action="{{ route('guardar_pedido', $filtrosQuery ?? []) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando pedido…" onsubmit="return typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar();">
+            <form action="{{ route('guardar_pedido', $filtrosQuery ?? []) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
                 @csrf
                 <div class="card-body">
                     @php $datos = ["funcion" => "crear"]; @endphp

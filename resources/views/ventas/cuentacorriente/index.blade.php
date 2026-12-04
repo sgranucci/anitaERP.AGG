@@ -12,6 +12,7 @@
 
 <?php
 use App\Helpers\biblioteca;
+use App\Support\Configuracion\EmpresaFiltroExternoSupport;
 use App\Support\Cuentacorriente\CuentacorrienteSaldosPorMoneda;
 use App\Support\Ventas\ClienteCuentacorrientePreferenciasUsuario;
 use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
@@ -42,6 +43,14 @@ if ($empresaScope === 'todas') {
     $queryFiltrosCliente['empresa_id'] = $empresaId;
 }
 $volverListadoUrl = $volverListadoUrl ?? route('cliente');
+$exportarCcCliente = [
+    'ruta' => 'listar_cuentacorriente_cliente',
+    'id' => $id,
+    'busqueda' => $busqueda ?? '',
+    'queryExtra' => $queryFiltrosCliente,
+    'variant' => 'compact',
+];
+$chipsEmpresaCc = EmpresaFiltroExternoSupport::mostrarChips();
 ?>
 
 @section('contenido')
@@ -106,15 +115,10 @@ $volverListadoUrl = $volverListadoUrl ?? route('cliente');
                     'ruta' => 'listar_cuentacorriente_cliente',
                     'id' => $id,
                     'queryFiltros' => $queryFiltrosCliente,
+                    'exportar' => $chipsEmpresaCc ? null : $exportarCcCliente,
                 ])
 
                 <div class="table-responsive p-0">
-                    @include('includes.exportar-tabla-id', [
-                        'ruta' => 'listar_cuentacorriente_cliente',
-                        'id' => $id,
-                        'busqueda' => $busqueda ?? '',
-                        'queryExtra' => $queryFiltrosCliente,
-                    ])
                     <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
                         <thead>
                             <tr>

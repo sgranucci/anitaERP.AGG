@@ -2648,7 +2648,9 @@
 		}
 
         $.get(carpetaBase+'/ventas/leercliente/'+cliente_id, function(data){
-            const transporte_id = data.transporte_id == null ? 0 : data.transporte_id;
+            const transporte_id = (data.transporte_id == null || parseInt(data.transporte_id, 10) <= 0)
+				? ''
+				: data.transporte_id;
             const condicionventa_id = data.condicionventa_id;
             const descuento = data.descuento;
 			const tiposuspension_id = data.tiposuspension_id;

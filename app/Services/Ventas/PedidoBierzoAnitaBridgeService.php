@@ -26,6 +26,48 @@ class PedidoBierzoAnitaBridgeService
     }
 
     /**
+     * Borra pendmov + pendmae del pedido en Anita (El Bierzo).
+     * No toca el numerador. Si no existe en Anita, no falla.
+     */
+    public function eliminar(?string $codigo): void
+    {
+        if (! $this->habilitado()) {
+            return;
+        }
+
+        $clave = PedidoBierzoAnitaNumeracionSupport::parsearCodigo($codigo);
+        if ($clave === null) {
+            return;
+        }
+
+        $this->eliminarLineas($clave);
+
+        if (! $this->existeCabecera($clave)) {
+            Log::info('pedido.anita.eliminado', [
+                'codigo' => (string) $codigo,
+                'pendmae' => false,
+                'motivo' => 'cabecera_inexistente',
+            ]);
+
+            return;
+        }
+
+        $this->api()->apiCallEscritura([
+            'acc' => 'delete',
+            'sistema' => 'ventas',
+            'tabla' => 'pendmae',
+            'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
+            'curl_timeout' => 45,
+        ], 'pedido pendmae delete', 'anita_bridge.fallo', true);
+
+        Log::info('pedido.anita.eliminado', [
+            'codigo' => (string) $codigo,
+            'nro' => $clave['nro'],
+            'pendmae' => true,
+        ]);
+    }
+
+    /**
      * Graba o actualiza el pedido en Anita. Devuelve el código ERP (puede asignar numeración Anita).
      */
     public function sincronizar(int $pedidoId): string
@@ -59,7 +101,10 @@ class PedidoBierzoAnitaBridgeService
                 $cabeceraNueva = true;
             }
 
-            if ($this->lineasYaEntregadasOFacturadas($clave)) {
+            // En el alta no hay pendmov: evitar listar pendmov (en El Bierzo esa
+            // consulta puede colgar minutos con el timeout global del bridge y deja
+            // el banner "Grabando pedido…" congelado).
+            if (! $cabeceraNueva && $this->lineasYaEntregadasOFacturadas($clave)) {
                 Log::info('pedido.anita.lineas_conservadas', [
                     'pedido_id' => $pedidoId,
                     'codigo' => $pedido->codigo,
@@ -169,6 +214,7 @@ class PedidoBierzoAnitaBridgeService
             'tabla' => 'pendmae',
             'campos' => $insert['campos'],
             'valores' => $insert['valores'],
+            'curl_timeout' => 45,
         ], 'pedido pendmae insert');
     }
 
@@ -184,6 +230,7 @@ class PedidoBierzoAnitaBridgeService
             'tabla' => 'pendmae',
             'valores' => PedidoBierzoAnitaEscrituraSupport::cabeceraUpdateSet($pedido, $clave, $lineas),
             'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
+            'curl_timeout' => 45,
         ], 'pedido pendmae update', 'anita_bridge.fallo', true);
     }
 
@@ -197,6 +244,7 @@ class PedidoBierzoAnitaBridgeService
             'sistema' => 'ventas',
             'tabla' => 'pendmov',
             'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereLineas($clave),
+            'curl_timeout' => 45,
         ], 'pedido pendmov delete');
     }
 
@@ -232,6 +280,7 @@ class PedidoBierzoAnitaBridgeService
                 'tabla' => 'pendmov',
                 'campos' => $insert['campos'],
                 'valores' => $insert['valores'],
+                'curl_timeout' => 45,
             ], 'pedido pendmov insert');
             $orden++;
         }
@@ -249,6 +298,7 @@ class PedidoBierzoAnitaBridgeService
                 'sistema' => 'ventas',
                 'tabla' => 'pendmae',
                 'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
+                'curl_timeout' => 45,
             ], 'pedido pendmae revertir alta');
         } catch (\Throwable $e) {
             Log::warning('pedido.anita.revertir_alta', [
@@ -269,6 +319,9 @@ class PedidoBierzoAnitaBridgeService
             'tabla' => $tabla,
             'campos' => $campos,
             'whereArmado' => $where,
+            // Lecturas de sync: no usar ANITA_BRIDGE_TIMEOUT (300s) ni reintentar
+            // hasta agotar el banner de grabación.
+            'curl_timeout' => 20,
         ], $contexto);
         $parsed = ApiAnita::parsearRespuestaLista($raw);
         if (($parsed['error_lectura'] ?? null) !== null) {

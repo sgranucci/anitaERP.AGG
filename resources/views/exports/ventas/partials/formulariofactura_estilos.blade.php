@@ -76,9 +76,55 @@
         text-align: right;
         margin-top: 4px;
     }
+    /* Anita: globo TOTAL KILOS a la izquierda del bloque de importes. */
+    table.factura-totales-con-kilos {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 4px;
+    }
+    table.factura-totales-con-kilos > tbody > tr > td {
+        border: none !important;
+        vertical-align: top;
+        padding: 0;
+    }
+    .factura-totales-kilos-celda {
+        width: 52%;
+        text-align: left;
+        padding-right: 10px !important;
+    }
+    .factura-totales-importes-celda {
+        width: 48%;
+        text-align: right;
+    }
+    table.factura-caja-total-kilos {
+        border-collapse: collapse;
+        width: 180px;
+        margin-top: 2px;
+        border: 1px solid #dee2e6;
+    }
+    table.factura-caja-total-kilos td {
+        border: none !important;
+        text-align: center;
+        padding: 0;
+        vertical-align: middle;
+    }
+    table.factura-caja-total-kilos td.etiq {
+        background-color: #e8e8e8;
+        border-bottom: 1px solid #dee2e6 !important;
+        font-size: 11px;
+        font-weight: bold;
+        letter-spacing: 0.5px;
+        padding: 4px 8px;
+    }
+    table.factura-caja-total-kilos td.valor {
+        background-color: #f7f7f7;
+        font-size: 18px;
+        font-weight: bold;
+        padding: 6px 8px 7px 8px;
+    }
     table.tabla-totales-importes {
         width: auto !important;
-        max-width: 48%;
+        max-width: 100%;
         margin-left: auto;
         border-collapse: collapse;
         font-size: 16px;

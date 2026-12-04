@@ -38,7 +38,7 @@ final class FacturaListadoColumnas
             'default' => true,
             'type' => 'entero',
             'group' => self::GRUPO_COMPROBANTE,
-            'ancho' => 70,
+            'ancho' => 96,
         ],
         'fecha' => [
             'label' => 'Fecha',
@@ -66,7 +66,7 @@ final class FacturaListadoColumnas
             'default' => true,
             'type' => 'texto',
             'group' => self::GRUPO_COMPROBANTE,
-            'ancho' => 110,
+            'ancho' => 140,
         ],
         'cantidad' => [
             'label' => 'Cantidad',
@@ -89,7 +89,7 @@ final class FacturaListadoColumnas
             'type' => 'texto',
             'group' => self::GRUPO_IMPORTES,
             'alinea' => 'centro',
-            'ancho' => 44,
+            'ancho' => 40,
         ],
         'total' => [
             'label' => 'Total',
@@ -97,7 +97,7 @@ final class FacturaListadoColumnas
             'type' => 'decimal',
             'group' => self::GRUPO_IMPORTES,
             'alinea' => 'derecha',
-            'ancho' => 110,
+            'ancho' => 140,
         ],
     ];
 

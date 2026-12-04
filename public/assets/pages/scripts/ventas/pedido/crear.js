@@ -485,10 +485,42 @@
 		}
 
 		if (typeof accion === 'string' && accion.indexOf('redondea:') === 0) {
-			flSaltarFocusDescuentoPedido = accion === 'redondea:kilo';
+			var destinoRedondeo = accion.slice('redondea:'.length);
+			flSaltarFocusDescuentoPedido = destinoRedondeo === 'kilo';
+
+			// Enter sin cambiar cantidad: el change no llama a redondeaCaja y el foco
+			// quedaba clavado (típico en kilos ya calculados desde piezas).
+			var valorActual = (($target.val() || '') + '').trim();
+			var valorPrevio = $target.data('pedidoUltimaCantidad');
+			if (typeof valorPrevio !== 'undefined' && valorPrevio === valorActual) {
+				flSaltarFocusDescuentoPedido = false;
+				if (destinoRedondeo === 'kilo') {
+					var kiloEl = $tr.find('.kilo')[0];
+					if (kiloEl && esCampoPedidoEnfocable(kiloEl)) {
+						focuseCampoPedido(kiloEl);
+					} else {
+						var dtoDesdePieza = $tr.find('.descuentoventa_id')[0];
+						if (dtoDesdePieza) {
+							focuseCampoPedido(dtoDesdePieza);
+						}
+					}
+				} else {
+					var dtoEl = $tr.find('.descuentoventa_id')[0];
+					if (dtoEl && esCampoPedidoEnfocable(dtoEl)) {
+						focuseCampoPedido(dtoEl);
+					} else {
+						var siguienteSku = codigoArticuloSiguienteRenglon($tr);
+						if (siguienteSku) {
+							focuseCampoPedido(siguienteSku);
+						}
+					}
+				}
+				return;
+			}
+
 			$target.trigger('change');
 
-			if (accion === 'redondea:descuento' && !$tr.length) {
+			if (destinoRedondeo === 'descuento' && !$tr.length) {
 				flSaltarFocusDescuentoPedido = false;
 			}
 
@@ -932,6 +964,22 @@
 		return true;
 	}
 
+	function validarRepartoAntesGuardar() {
+		var transporteId = parseInt($('#transporte_id').val(), 10) || 0;
+		if (transporteId <= 0) {
+			if (window.toastr) {
+				toastr.error('Debe indicar el Reparto del pedido.', '', { timeOut: 8000, closeButton: true });
+			} else {
+				alert('Debe indicar el Reparto del pedido.');
+			}
+			$('#codigotransporte').trigger('focus');
+			return false;
+		}
+
+		return true;
+	}
+	window.validarRepartoAntesGuardar = validarRepartoAntesGuardar;
+
 	var _suppressEntregaModalFocus = false;
 
 	$(document).on('hidden.bs.modal', '#seleccionclienteentregaModal', function () {
@@ -1220,6 +1268,9 @@
 		muestraBotonSuspension(estadoPedido);
 
 		activa_eventos(true);
+		$('#itemspedido-table tr.item-pedido').each(function () {
+			sincronizarUltimasCantidadesPedido($(this));
+		});
 		TotalPedido();
 
 		$(document).off('input.pedidoCajasManual change.pedidoCajasManual', '#totalcajaspedido')
@@ -1392,17 +1443,27 @@
 		});
 
         $(".caja").on('change', function() {
-			// Redondea caja
+			if (esCambioCantidadPedidoDuplicado($(this))) {
+				return;
+			}
+			marcarCambioCantidadPedido($(this));
+			// Cantidad tipeada = vendida (como alta); el backend reaplica el mismo dto si hay.
 			redondeaCaja(this, 1);
 		});
 
         $(".pieza").on('change', function() {
-			// Redondea caja
+			if (esCambioCantidadPedidoDuplicado($(this))) {
+				return;
+			}
+			marcarCambioCantidadPedido($(this));
 			redondeaCaja(this, 2);
         });
 
         $(".kilo").on('change', function() {
-			// Redondea caja
+			if (esCambioCantidadPedidoDuplicado($(this))) {
+				return;
+			}
+			marcarCambioCantidadPedido($(this));
 			redondeaCaja(this, 3);
         });
 
@@ -2166,6 +2227,9 @@
 			}
 			return;
 		}
+		if (typeof validarRepartoAntesGuardar === 'function' && !validarRepartoAntesGuardar()) {
+			return;
+		}
 		if (typeof validarListaprecioLineasFormularioVentas === 'function'
 			&& !validarListaprecioLineasFormularioVentas('#tbody-tabla tr')) {
 			return;
@@ -2232,6 +2296,9 @@
 			alert(window.mensajeClienteDespachoNoFacturable());
 			return;
 		}
+		if (typeof validarRepartoAntesGuardar === 'function' && !validarRepartoAntesGuardar()) {
+			return;
+		}
 		if (typeof validarLugarEntregaAntesGuardar === 'function' && !validarLugarEntregaAntesGuardar()) {
 			return;
 		}
@@ -2242,6 +2309,9 @@
 	function generaRemito()
 	{
 		window.modoEmisionPedido = 'remito';
+		if (typeof validarRepartoAntesGuardar === 'function' && !validarRepartoAntesGuardar()) {
+			return;
+		}
 		if (typeof validarLugarEntregaAntesGuardar === 'function' && !validarLugarEntregaAntesGuardar()) {
 			return;
 		}
@@ -3750,7 +3820,9 @@
 		}
 
         $.get(carpetaBase+'/ventas/leercliente/'+cliente_id, function(data){
-            const transporte_id = data.transporte_id == null ? 0 : data.transporte_id;
+            const transporte_id = (data.transporte_id == null || parseInt(data.transporte_id, 10) <= 0)
+				? ''
+				: data.transporte_id;
             const condicionventa_id = data.condicionventa_id;
             const descuento = data.descuento;
 			const tiposuspension_id = data.tiposuspension_id;
@@ -3775,6 +3847,17 @@
 					$('#lugarentrega').val(lugarentrega);
 				}
 				$('#zonavta_id').val(zonavta_id);
+				if (!transporte_id) {
+					var msgReparto = 'El cliente no tiene Reparto asignado. Debe seleccionarlo para grabar el pedido.';
+					if (window.toastr) {
+						toastr.warning(msgReparto, '', { timeOut: 9000, closeButton: true });
+					} else {
+						alert(msgReparto);
+					}
+					setTimeout(function () {
+						$('#codigotransporte').trigger('focus');
+					}, 0);
+				}
 			}
 			$('#tiposuspension_id').val(tiposuspension_id);
 			if (data.politica_comercial && window.clientePoliticaComercial) {
@@ -3846,17 +3929,45 @@
 
 	}
 
+	function marcarCambioCantidadPedido($el) {
+		$el.data('pedidoUltimaCantidad', (($el.val() || '') + '').trim());
+		$el.data('pedidoCambioLock', Date.now());
+		setTimeout(function () {
+			$el.removeData('pedidoCambioLock');
+		}, 400);
+	}
+
+	function esCambioCantidadPedidoDuplicado($el) {
+		var actual = (($el.val() || '') + '').trim();
+		var previa = $el.data('pedidoUltimaCantidad');
+
+		// Enter sin cambiar valor: no recalcular (evita reinflar dto ya aplicado).
+		if (typeof previa !== 'undefined' && previa === actual) {
+			return true;
+		}
+
+		var t = $el.data('pedidoCambioLock');
+		return !!t && (Date.now() - t) < 400;
+	}
+
+	function sincronizarUltimasCantidadesPedido($tr) {
+		$tr.find('.caja, .pieza, .kilo').each(function () {
+			$(this).data('pedidoUltimaCantidad', (($(this).val() || '') + '').trim());
+		});
+	}
+
 	function redondeaCaja(ptr, opcion)
 	{
-		let caja = $(ptr).parents("tr").find(".caja").val();
-		let pieza = $(ptr).parents("tr").find(".pieza").val();
-		let kilo = $(ptr).parents("tr").find(".kilo").val();
-		let articulo_id = $(ptr).parents("tr").find(".articulo_id").val();
-		let descuentoventa_id = $(ptr).parents("tr").find(".descuentoventa_id").val()
-			|| $(ptr).parents("tr").find(".descuentoventaanterior_id").val();
-		var unidadmedida = $(ptr).parents("tr").find(".unidadmedida").val();
+		var $tr = $(ptr).parents("tr");
+		let caja = $tr.find(".caja").val();
+		let pieza = $tr.find(".pieza").val();
+		let kilo = $tr.find(".kilo").val();
+		let articulo_id = $tr.find(".articulo_id").val();
+		let descuentoventa_id = $tr.find(".descuentoventa_id").val()
+			|| $tr.find(".descuentoventaanterior_id").val();
+		var unidadmedida = $tr.find(".unidadmedida").val();
 
-		$(ptr).parents("tr").find(".unidadmedida").val(unidadmedida);
+		$tr.find(".unidadmedida").val(unidadmedida);
 
 		if (caja == '')
 			caja = 0;
@@ -3867,7 +3978,7 @@
 		if (descuentoventa_id == '')
 			descuentoventa_id = 0;
 
-		if (opcion > 0)
+		if (opcion > 0 && articulo_id > 0)
 		{
 			let url = carpetaBase+'/stock/redondeacaja/'+articulo_id+'/'+unidadmedida+'/'+caja+'/'+pieza+'/'+kilo+'/'+descuentoventa_id+'/'+opcion;
 
@@ -3887,17 +3998,18 @@
 				else
 					var kilo = data.kilo;
 
-				$(ptr).parents("tr").find(".caja").val(caja);
-				$(ptr).parents("tr").find(".pieza").val(pieza);
-				$(ptr).parents("tr").find(".kilo").val(kilo);
+				$tr.find(".caja").val(caja);
+				$tr.find(".pieza").val(pieza);
+				$tr.find(".kilo").val(kilo);
+				sincronizarUltimasCantidadesPedido($tr);
 
 				TotalPedido();
 
 				if (flAgregarRenglonTrasDescuentoPedido) {
 					flAgregarRenglonTrasDescuentoPedido = false;
-					agregarRenglonPedidoTrasDescuento($(ptr).parents('tr'));
+					agregarRenglonPedidoTrasDescuento($tr);
 				} else if (flSaltarFocusDescuentoPedido) {
-					var $kilo = $(ptr).parents("tr").find(".kilo");
+					var $kilo = $tr.find(".kilo");
 
 					if ($kilo.length && !$kilo.prop('readonly')) {
 						$kilo.focus().select();
@@ -3905,7 +4017,7 @@
 
 					flSaltarFocusDescuentoPedido = false;
 				} else {
-					$(ptr).parents("tr").find(".descuentoventa_id").focus();
+					$tr.find(".descuentoventa_id").focus();
 				}
 			});
 			setTimeout(() => {

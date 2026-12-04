@@ -32,6 +32,11 @@
                 Todas mis empresas
             </a>
         </div>
+        @if (! empty($exportarCcCliente))
+            <span class="ml-auto">
+                @include('includes.exportar-tabla-id', $exportarCcCliente)
+            </span>
+        @endif
     </div>
 </div>
 @endif

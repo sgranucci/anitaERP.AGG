@@ -283,7 +283,9 @@ class PedidoInterformingService
         $pedido->cliente_id = (int) ($data['cliente_id'] ?? 0);
         $pedido->condicionventa_id = $data['condicionventa_id'] ?? null;
         $pedido->vendedor_id = $data['vendedor_id'] ?? null;
-        $pedido->transporte_id = $data['transporte_id'] ?? null;
+        $pedido->transporte_id = ((int) ($data['transporte_id'] ?? 0)) > 0
+            ? (int) $data['transporte_id']
+            : null;
         $pedido->zonavta_id = $data['zonavta_id'] ?? null;
         $pedido->cliente_entrega_id = $data['cliente_entrega_id'] ?? null;
         $pedido->lugarentrega = $data['lugarentrega'] ?? null;

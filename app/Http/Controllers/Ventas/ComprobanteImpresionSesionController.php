@@ -29,6 +29,17 @@ class ComprobanteImpresionSesionController extends Controller
         $this->middleware('auth');
     }
 
+    /**
+     * Retorno de impresión abierta desde la solapa embebida (cuenta corriente).
+     * Cierra el panel. Si la misma URL se abre sola, vuelve al listado de facturas.
+     */
+    public function cerrarSolapaEmbed()
+    {
+        return response()->view('ventas.programa_impresion.cerrar_solapa', [
+            'urlListado' => route('factura'),
+        ]);
+    }
+
     public function factura(Request $request, int $id)
     {
         $venta = Venta::query()->with(['puntoventas', 'gastronomiaEmision', 'estacionamientoEmision'])->findOrFail($id);

@@ -131,14 +131,21 @@
                 <span class="ml-2">ID {{ $data->id }} — {{ $data->codigo }}</span>
                 <div class="card-tools">
                     @include('includes.ventas.link_mi_impresora')
+                    @php
+                        $enSolapaEmbed = request()->boolean('embed');
+                        $paramsImpresionFactura = ['id' => $data->id];
+                        if ($enSolapaEmbed) {
+                            $paramsImpresionFactura['retorno'] = parse_url(route('cerrar_solapa_impresion_embed'), PHP_URL_PATH);
+                        }
+                    @endphp
                     @if (can('listar-factura', false))
-                        <a href="{{route('lista_una_factura', ['id' => $data->id])}}" class="btn btn-outline-light btn-sm" title="Listar el comprobante por impresora">
+                        <a href="{{ route('lista_una_factura', $paramsImpresionFactura) }}" class="btn btn-outline-light btn-sm" title="Listar el comprobante por impresora">
                             <i class="fa fa-print"></i> Impresora
                         </a>
-                        <a href="{{route('lista_una_factura_pdf', ['id' => $data->id])}}" class="btn btn-outline-light btn-sm" title="Listar el comprobante en PDF">
+                        <a href="{{ route('lista_una_factura_pdf', $paramsImpresionFactura) }}" class="btn btn-outline-light btn-sm" title="Listar el comprobante en PDF">
                             <i class="fas fa-file-pdf"></i> PDF
                         </a>
-                        <a href="{{route('lista_una_factura_copias', ['id' => $data->id])}}" class="btn btn-outline-light btn-sm" title="Imprimir eligiendo copias">
+                        <a href="{{ route('lista_una_factura_copias', $paramsImpresionFactura) }}" class="btn btn-outline-light btn-sm" title="Imprimir eligiendo copias">
                             <i class="fa fa-copy"></i> Copias
                         </a>
                         @if (can('enviar-factura-mail', false))
@@ -150,9 +157,15 @@
                         </form>
                         @endif
                     @endif
-                    <a href="{{ isset($urlOrigen) ? 'javascript:history.back()' : route('factura') }}" class="btn btn-outline-info btn-sm">
-                        <i class="fa fa-fw fa-reply-all"></i> {{ isset($urlOrigen) ? 'Volver atrás' : 'Volver al listado' }}
-                    </a>
+                    @if ($enSolapaEmbed)
+                        <button type="button" class="btn btn-outline-info btn-sm" onclick="if (window.parent && window.parent !== window) { window.parent.postMessage({ type: 'erp-workspace-close' }, '*'); } else { window.location.href = '{{ route('factura') }}'; }">
+                            <i class="fa fa-times"></i> Cerrar solapa
+                        </button>
+                    @else
+                        <a href="{{ isset($urlOrigen) ? 'javascript:history.back()' : route('factura') }}" class="btn btn-outline-info btn-sm">
+                            <i class="fa fa-fw fa-reply-all"></i> {{ isset($urlOrigen) ? 'Volver atrás' : 'Volver al listado' }}
+                        </a>
+                    @endif
                 </div>
             </div>
             <form action="{{route('grabar_comprobante')}}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-factura-proceso="{{ ! empty($flGeneraNotaDeDebito) ? 'nd' : (isset($flGeneraNotaDeCredito) ? 'nc' : 'factura') }}" data-sin-bloqueo-grabacion="1" data-factura-redirect="{{ route('factura') }}" onsubmit="return typeof validarSubmitFacturaConOverlay === 'function' ? validarSubmitFacturaConOverlay(event) : (typeof validarPadronOperacionAntesSubmitForm === 'function' ? validarPadronOperacionAntesSubmitForm(event) : true);">

@@ -72,15 +72,58 @@ function opcionesFocusTrasEnterTransporte($ctx) {
     }
     if ($('#codigozonavta').length) {
         opts.focusSiguiente = '#codigozonavta';
-    } else if (window.FL_FACTURA_LAYOUT_PEDIDO) {
-        opts.focusSiguiente = '#itemspedido-table tr.item-pedido .codigoarticulo';
-        opts.focusPrimerArticuloFactura = true;
+    } else if (window.FL_FACTURA_LAYOUT_PEDIDO || ($('#formgeneral').attr('data-factura-proceso') === 'factura' && $('#itemspedido-table').length)) {
+        // Factura: seguir remito → condición → depósito; recién el último salta al artículo.
+        var $codigo = ($ctx && $ctx.length) ? $ctx.find('.codigotransporte').first() : $('#codigotransporte');
+        opts.focusSiguienteDesde = $codigo.get(0) || null;
     }
     return opts;
 }
 
+function camposEnfocablesFormularioFactura() {
+    var root = document.getElementById('formgeneral');
+    if (!root) {
+        return [];
+    }
+    var nodos = root.querySelectorAll(
+        'input:not([type="hidden"]):not([readonly]):not([disabled]), select:not([disabled])'
+    );
+    return Array.prototype.filter.call(nodos, function (el) {
+        if (!el || el.tagName === 'TEXTAREA') {
+            return false;
+        }
+        return el.offsetParent !== null;
+    });
+}
+
+function enfocarSiguienteCampoTrasTransporte(desdeEl) {
+    var campos = camposEnfocablesFormularioFactura();
+    var idx = desdeEl ? campos.indexOf(desdeEl) : -1;
+    var next = (idx >= 0 && idx < campos.length - 1) ? campos[idx + 1] : null;
+    if (next) {
+        try {
+            next.focus();
+        } catch (e) {
+            return;
+        }
+        if (typeof next.select === 'function' && (next.type === 'text' || next.type === '' || next.type === 'number' || next.type === 'date')) {
+            next.select();
+        }
+        return;
+    }
+    if (typeof window.enfocarPrimerCampoItemsFactura === 'function') {
+        window.enfocarPrimerCampoItemsFactura();
+    }
+}
+
 function enfocarTrasValidarTransporte(opciones) {
     opciones = opciones || {};
+    if (opciones.focusSiguienteDesde) {
+        setTimeout(function () {
+            enfocarSiguienteCampoTrasTransporte(opciones.focusSiguienteDesde);
+        }, 0);
+        return;
+    }
     if (opciones.focusPrimerArticuloFactura && typeof window.enfocarPrimerCampoItemsFactura === 'function') {
         setTimeout(function () {
             window.enfocarPrimerCampoItemsFactura();

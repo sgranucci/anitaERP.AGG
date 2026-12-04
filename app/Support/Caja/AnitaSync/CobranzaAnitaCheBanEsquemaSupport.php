@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Auth;
  * Ferli no tiene columnas AGG de pago/auxpag/tesmov/climov/ctermae
  * (pag_emp_sueldos, pag_fecha_pago, pag_documento_id, axp_empresa, tesv_empresa, cliv_empresa, cter_empresa, …).
  * Crown: sin cliv_empresa en climov (y sin axp_empresa / tesv_empresa; ver helpers).
+ * El Bierzo: pago AGG + pag_transporte; sin cliv_empresa / axp_empresa|concepto|cbu /
+ * tesv_empresa|tesv_cod_mon / cter_empresa (mismo criterio que lectura CC/cheques).
+ * Usado por cobranza de caja y mostrador contado.
  */
 final class CobranzaAnitaCheBanEsquemaSupport
 {
@@ -279,7 +282,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
             '".($ctx['vendedor'] ?? '0')."',
             '".($ctx['nroInterno'] ?? '0')."'";
 
-        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esCrown()) {
+        if (self::omitirEmpresaConceptoCbuEnAuxpag()) {
             return [
                 'campos' => $baseCampos,
                 'valores' => $baseValores,
@@ -338,7 +341,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
             ' ',
             ' '";
 
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return [
                 'campos' => $baseCampos,
                 'valores' => $baseValores,
@@ -523,21 +526,35 @@ final class CobranzaAnitaCheBanEsquemaSupport
     }
 
     /**
-     * Ferli y Crown: climov sin cliv_empresa (Informix 217 si se manda).
+     * Ferli, Crown y El Bierzo: climov sin cliv_empresa (Informix 217 si se manda).
+     * Alineado con ClienteCuentacorrienteAnitaImportFormatoSupport (empresa solo AGG).
      */
     public static function omitirEmpresaEnClimov(): bool
     {
-        return EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esCrown();
+        return EntornoEmpresaSupport::esFerli()
+            || EntornoEmpresaSupport::esCrown()
+            || EntornoEmpresaSupport::esElBierzo();
     }
 
     public static function omitirEmpresaEnCtermae(): bool
     {
-        return EntornoEmpresaSupport::esFerli();
+        return EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo();
+    }
+
+    /**
+     * Ferli / Crown / El Bierzo: sin axp_empresa / axp_concepto / axp_cbu.
+     */
+    public static function omitirEmpresaConceptoCbuEnAuxpag(): bool
+    {
+        return EntornoEmpresaSupport::esFerli()
+            || EntornoEmpresaSupport::esCrown()
+            || EntornoEmpresaSupport::esElBierzo();
     }
 
     /**
      * Ferli: sin axp_empresa / axp_concepto / axp_cbu (ni tesv_empresa / tesv_cod_mon / …).
      * Usar también en IE/OPP (IngresoEgresoAnitaTesmovSupport).
+     * El Bierzo no entra acá: sigue filtrando pag_empresa; auxpag/tesmov usan helpers propios.
      */
     public static function omitirColumnasEmpresaAggCheBan(): bool
     {
@@ -545,28 +562,35 @@ final class CobranzaAnitaCheBanEsquemaSupport
     }
 
     /**
-     * axp_empresa / tesv_empresa / tesv_cod_mon. Ferli y Crown no las tienen.
+     * axp_empresa / tesv_empresa / tesv_cod_mon. Ferli, Crown y Bierzo no las tienen.
      * Crown sí tiene tesv_nro_conc y tesv_fecha_conc: eso no pasa por acá.
      */
     public static function incluirColumnaEmpresaCheBan(): bool
     {
-        return ! self::omitirColumnasEmpresaAggCheBan() && ! EntornoEmpresaSupport::esCrown();
+        return ! self::omitirColumnasEmpresaAggCheBan()
+            && ! EntornoEmpresaSupport::esCrown()
+            && ! EntornoEmpresaSupport::esElBierzo();
     }
 
-    /** Filtro AND para list/update/delete auxpag. Vacío en Ferli. */
+    /** Filtro AND para list/update/delete auxpag. Vacío sin axp_empresa. */
     public static function andFiltroEmpresaAuxpag(int $empresaAnita): string
     {
-        if (self::omitirColumnasEmpresaAggCheBan() || EntornoEmpresaSupport::esCrown() || $empresaAnita <= 0) {
+        if (self::omitirEmpresaConceptoCbuEnAuxpag() || $empresaAnita <= 0) {
             return '';
         }
 
         return ' AND axp_empresa = '.$empresaAnita;
     }
 
-    /** Filtro AND para list/update/delete tesmov. Vacío en Ferli. */
+    /** Filtro AND para list/update/delete tesmov. Vacío sin tesv_empresa. */
     public static function andFiltroEmpresaTesmov(int $empresaAnita): string
     {
-        if (self::omitirColumnasEmpresaAggCheBan() || EntornoEmpresaSupport::esCrown() || $empresaAnita <= 0) {
+        if (
+            self::omitirColumnasEmpresaAggCheBan()
+            || EntornoEmpresaSupport::esCrown()
+            || EntornoEmpresaSupport::esElBierzo()
+            || $empresaAnita <= 0
+        ) {
             return '';
         }
 
@@ -601,7 +625,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
         int|string $concepto = 0,
         string $cbu = ' '
     ): array {
-        if (self::omitirColumnasEmpresaAggCheBan() || EntornoEmpresaSupport::esCrown()) {
+        if (self::omitirEmpresaConceptoCbuEnAuxpag()) {
             return ['campos' => '', 'valores' => ''];
         }
 
@@ -628,7 +652,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
         int|string $empresa,
         int|string $monedaId
     ): array {
-        if (self::omitirColumnasEmpresaAggCheBan()) {
+        if (self::omitirColumnasEmpresaAggCheBan() || EntornoEmpresaSupport::esElBierzo()) {
             return ['campos' => '', 'valores' => ''];
         }
 

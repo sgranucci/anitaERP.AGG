@@ -11,8 +11,11 @@ use OwenIt\Auditing\Contracts\Auditable;
 class Condicionventa extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
-    protected $fillable = ['nombre', 'codigo'];
+    protected $fillable = ['nombre', 'codigo', 'abre_cobranza'];
     protected $table = 'condicionventa';
+    protected $casts = [
+        'abre_cobranza' => 'boolean',
+    ];
     protected $tableAnita = ['condmae','condmov'];
     protected $keyField = 'codigo';
     protected $keyFieldAnita = 'conm_codigo';

@@ -62,6 +62,22 @@
 		return norm($opt.data('modofacturacion') || $opt.attr('data-modofacturacion')) === 'E';
 	}
 
+	function esWsArca(ws) {
+		var w = String(ws || '').toLowerCase().trim();
+		return w === 'wsmtxca' || w === 'mtxsca' || w === 'mtxca'
+			|| w === 'wsfev1' || w === 'wsfe' || w === 'wsfe_v1'
+			|| esWsFex(w);
+	}
+
+	/** CAE/CAEA/export o con webservice ARCA. Excluye Remitos R (modo M sin WS). */
+	function esPvAptoFacturaFromData($opt) {
+		var modo = norm($opt.data('modofacturacion') || $opt.attr('data-modofacturacion'));
+		if (modo === 'C' || modo === 'A' || modo === 'E') {
+			return true;
+		}
+		return esWsArca($opt.data('webservice') || $opt.attr('data-webservice'));
+	}
+
 	function esTipoExportExclusivoItem(item) {
 		var abrev = norm(item.abreviatura);
 		var cod = codigoAfip(item.codigo);
@@ -89,6 +105,14 @@
 			return true;
 		}
 		return norm(item.modofacturacion) === 'E';
+	}
+
+	function esPvAptoFacturaItem(item) {
+		var modo = norm(item.modofacturacion);
+		if (modo === 'C' || modo === 'A' || modo === 'E') {
+			return true;
+		}
+		return esWsArca(item.webservice);
 	}
 
 	function documentoEsExport(codigo) {
@@ -299,7 +323,10 @@
 		var pvAntes = $pvSelect && $pvSelect.length ? String($pvSelect.val() || '') : '';
 		filtrarSelect($pvSelect, circuito, function ($o) {
 			var exp = esPvExportFromData($o);
-			return circuito === 'exportacion' ? exp : !exp;
+			if (circuito === 'exportacion') {
+				return exp;
+			}
+			return !exp && esPvAptoFacturaFromData($o);
 		});
 
 		if (circuito === 'exportacion' && esSelect) {
@@ -358,7 +385,10 @@
 		});
 		var pvs = (selPvs || []).filter(function (item) {
 			var exp = esPvExportItem(item);
-			return circuito === 'exportacion' ? exp : !exp;
+			if (circuito === 'exportacion') {
+				return exp;
+			}
+			return !exp && esPvAptoFacturaItem(item);
 		});
 		return { circuito: circuito, tipos: tipos, puntoventas: pvs };
 	}
@@ -382,6 +412,7 @@
 		esTipoExportItem: esTipoExportExclusivoItem,
 		esTipoPermitidoExportItem: esTipoPermitidoExportItem,
 		esPvExportItem: esPvExportItem,
+		esPvAptoFacturaItem: esPvAptoFacturaItem,
 		documentoEsExport: documentoEsExport,
 		idsPermitidosPagina: idsPermitidosPagina
 	};
