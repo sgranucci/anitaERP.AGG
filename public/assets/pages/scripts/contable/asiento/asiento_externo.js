@@ -123,6 +123,7 @@ var totalHaberAsiento = 0;
 			var manejaCc = data.manejaccosto === 'S' || data.manejaccosto === '1' || data.manejaccosto === 1;
 			if (!manejaCc) {
 				$tr.find('.centrocostoasiento').empty().append('<option value="0" selected>Sin CC</option>').attr('readonly', true);
+				$tr.find('.centrocostoasiento_id_previo, .centrocosto_id_previo').val('0');
 				return $.Deferred().resolve().promise();
 			}
 			$tr.find('.centrocostoasiento').attr('readonly', false);
@@ -557,7 +558,11 @@ var totalHaberAsiento = 0;
 
     $(function () {
         $('#agrega_renglon_asiento').on('click', agregaRenglonCuentaAsiento);
-        $(document).on('click', '.eliminar_cuenta_asiento', borraRenglonCuentaAsiento);
+		$(document).on('click', '.eliminar_cuenta_asiento', borraRenglonCuentaAsiento);
+		$(document).on('change', '.centrocostoasiento', function () {
+			var n = parseInt($(this).val() || '0', 10) || 0;
+			$(this).closest('tr').find('.centrocostoasiento_id_previo, .centrocosto_id_previo').val(n > 0 ? String(n) : '0');
+		});
 
 		activa_eventosAsiento(true);
 

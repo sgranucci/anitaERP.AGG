@@ -32,6 +32,7 @@ class TesoreriaCrownBovedaArqueo extends Model implements Auditable
         'corte_at',
         'arqueo_anterior_id',
         'observacion',
+        'incluye_drops_mesa',
         'entrega_usuario_id',
         'entrega_at',
         'recibe_usuario_id',
@@ -42,6 +43,7 @@ class TesoreriaCrownBovedaArqueo extends Model implements Auditable
     protected $casts = [
         'numero' => 'integer',
         'corte_at' => 'datetime',
+        'incluye_drops_mesa' => 'boolean',
         'entrega_at' => 'datetime',
         'recibe_at' => 'datetime',
     ];

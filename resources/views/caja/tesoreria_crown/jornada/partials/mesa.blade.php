@@ -150,6 +150,13 @@
                 <span><i class="tc-dot-borrador"></i>{{ $conBorrador }} borrador</span>
                 <span><i class="tc-dot-vacia"></i>sin movimiento</span>
             </div>
+            @if (can('listar-tesoreria-crown-mesa', false))
+                <a href="{{ route('fill_credit_tesoreria_crown_jornada', ['id' => $jornada->id]) }}"
+                   class="btn btn-outline-primary btn-sm mr-2"
+                   title="Control FILL (reposición) y CREDIT (crédito)">
+                    <i class="fa fa-th"></i> Control FILL/CREDIT
+                </a>
+            @endif
             <input type="search" class="form-control form-control-sm tc-mesa-buscar" id="tc-mesa-buscar" placeholder="Buscar mesa" autocomplete="off">
         </div>
         <div class="tc-mesa-piso">

@@ -190,9 +190,18 @@ if ($data['acc'] == "list" || $data['acc'] == "customSql") {
 		));
 		exit;
 	}
-    $dataArr = array();
 	$archivo = fopen($_nombre_ret, 'r');
+	if ($archivo === false) {
+		header('Content-Type: application/json; charset=utf-8');
+		echo json_encode(array('Error' => 'Bridge: no se pudo abrir el CSV'));
+		exit;
+	}
+
+	// Stream JSON fila a fila: listados largos sin acumular $dataArr.
 	$camposArr = explode(',', (string) $data['campos']);
+	header('Content-Type: application/json; charset=utf-8');
+	echo '[';
+	$primero = true;
 	while ($linea = fgets($archivo)) {
 		$linea = preg_replace('/[\x00-\x1F\x7F-\xFF]/', '#', $linea);
 		$registroAssoc = array();
@@ -209,11 +218,14 @@ if ($data['acc'] == "list" || $data['acc'] == "customSql") {
 			}
 			$registroAssoc[trim($value)] = isset($lineaArr[$key]) ? $lineaArr[$key] : '';
 		}
-		$dataArr[] = $registroAssoc;
+		if (! $primero) {
+			echo ',';
+		}
+		$primero = false;
+		echo json_encode($registroAssoc);
 	}
 	fclose($archivo);
-	header('Content-Type: application/json; charset=utf-8');
-	echo json_encode($dataArr);
+	echo ']';
 }else{
 	$hayErrorRet = false;
 	if (is_readable($_nombre_retorno)) {

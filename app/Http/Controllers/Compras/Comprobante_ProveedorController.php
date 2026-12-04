@@ -1849,13 +1849,24 @@ class Comprobante_ProveedorController extends Controller
                 || (int) ($asientoPreview['asiento_id'] ?? 0) > 0;
             $asientoImportAnita = $tieneAsientoGrabado
                 && (string) ($data->origen_entrada ?? '') === ComprobanteProveedorOrigenEntrada::ANITA_IMPORT;
-            // Con asiento enganchado (import Anita / I/E): mostrar el real, sin avisos de borrador COM/provisión.
-            if ($bloqueadoEdicion || $tieneAsientoGrabado || $origenIngresoEgreso) {
+            // Contabilizado sin pagos (CAP/compras): preview regenerable con Prorratear CC.
+            // Import Anita / I/E / con pagos: asiento grabado en solo lectura.
+            $puedeEditarAsientoPreview = ! $bloqueadoEdicion
+                && ! $origenIngresoEgreso
+                && ! $asientoImportAnita;
+            if ($bloqueadoEdicion || $origenIngresoEgreso || ($tieneAsientoGrabado && ! $puedeEditarAsientoPreview)) {
                 $asientoPreview = $this->asientoPreviewSoloLectura($asientoPreview);
                 if ($asientoImportAnita || $origenIngresoEgreso) {
                     $asientoPreview['avisos'] = [];
                     unset($asientoPreview['error']);
                 }
+            } elseif ($tieneAsientoGrabado && $puedeEditarAsientoPreview) {
+                $data->loadMissing([
+                    'comprobante_proveedor_conceptos.concepto_ivacompras',
+                    'proveedores',
+                    'comprobante_proveedor_recepciones',
+                ]);
+                $asientoPreview = $this->asientoService->previewRegenerableParaEdicion($data);
             } else {
                 $data->loadMissing([
                     'comprobante_proveedor_conceptos.concepto_ivacompras',
@@ -2119,12 +2130,15 @@ class Comprobante_ProveedorController extends Controller
                 ? $this->pagosVisiblesDelComprobante((int) $comprobanteId)
                 : [],
             'bloqueado_edicion' => $bloqueadoEdicion,
-            // Evita que el JS reemplace el asiento grabado por un preview de regeneración.
-            // ANITA_IMPORT contabilizado sin asiento_id (import sin cuenta de neto): NO congelar —
-            // hay que poder indicar la cuenta/CC y refrescar el preview; si no, Actualizar
-            // tampoco sincroniza la cuenta elegida a los conceptos (incidente FAC Clara Huevo).
+            // Congelar solo si no se puede editar (pagos / anulado / I/E / sin permiso) o
+            // import Anita ya enganchado al asiento. Contabilizado sin pagos: CAP puede
+            // Prorratear CC y Actualizar (regenera asiento + CC + Anita).
+            // ANITA_IMPORT sin asiento_id sigue sin congelar (incidente FAC Clara Huevo).
             'congelar_preview_asiento' => $bloqueadoEdicion
-                || (int) ($data?->asiento_id ?? 0) > 0,
+                || (
+                    (int) ($data?->asiento_id ?? 0) > 0
+                    && (string) ($data?->origen_entrada ?? '') === ComprobanteProveedorOrigenEntrada::ANITA_IMPORT
+                ),
             'puede_actualizar' => $puedeActualizar,
             'puede_excluir_circuito_pago' => can('excluir-circuito-pago-comprobante-proveedor', false),
             // Origen I/E: sin solapas de COM/OC/artículos (circuito de caja, no de compras).

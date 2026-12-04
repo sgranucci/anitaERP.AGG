@@ -7,17 +7,24 @@ use App\Models\Caja\TesoreriaCrownBovedaArqueo;
 use App\Models\Caja\TesoreriaCrownBovedaArqueoLinea;
 use App\Models\Caja\TesoreriaCrownDeposito;
 use App\Models\Caja\TesoreriaCrownJornada;
+use App\Models\Caja\TesoreriaCrownMesa;
 use App\Models\Caja\TesoreriaCrownValor;
 use App\Models\Seguridad\Usuario;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Arqueo de cambio de turno (relevamiento JL):
- * Inicial + Ingresos − Egresos = Actual (= posición de bóveda al corte).
+ * Inicial + Ingresos − Egresos = Actual.
+ *
+ * En bóveda, Actual = posición de bóveda al corte + billetaje DROP de mesa del período
+ * (mismo criterio que el stock del Anexo VIII: vault + drops). En predepósito / caja chica
+ * solo cuenta la bóveda del lugar.
  *
  * Inicial = último arqueo conforme de ESTA jornada, o posición al cierre del día anterior.
  * La APER del día entra como ingreso del período (no reemplaza el stock).
+ * Al congelar stock_dia (VIII) se resta el DROP: el anexo vuelve a sumarlo aparte.
  */
 final class TesoreriaCrownBovedaArqueoSupport
 {
@@ -40,7 +47,8 @@ final class TesoreriaCrownBovedaArqueoSupport
      *     monto_egresos: float,
      *     monto_actual: float
      *   }>,
-     *   totales: array<string, array{inicial: float, ingresos: float, egresos: float, actual: float}>
+     *   totales: array<string, array{inicial: float, ingresos: float, egresos: float, actual: float}>,
+     *   incluye_drops_mesa: bool
      * }
      */
     public static function calcular(
@@ -102,6 +110,27 @@ final class TesoreriaCrownBovedaArqueoSupport
                 $ingresos[$valorId] = ($ingresos[$valorId] ?? 0.0) + $delta;
             } else {
                 $egresos[$valorId] = ($egresos[$valorId] ?? 0.0) + abs($delta);
+            }
+        }
+
+        // Bóveda: billetes DROP de mesa entran como ingreso (como el stock del Anexo VIII).
+        // Si el arqueo anterior ya los incluía, solo el período; si no, todos hasta el corte.
+        $deposito->loadMissing('tipoDeposito');
+        $esBoveda = (string) ($deposito->tipoDeposito->codigo ?? '') === 'BOVEDA';
+        $incluyeDrops = false;
+        if ($esBoveda) {
+            $incluyeDrops = true;
+            $anteriorConDrops = $anterior !== null
+                && Schema::hasColumn('tesoreria_crown_boveda_arqueo', 'incluye_drops_mesa')
+                && (bool) ($anterior->incluye_drops_mesa ?? false);
+            $dropsIngresos = $anteriorConDrops
+                ? self::cantidadesDropsMesaPeriodo((int) $jornada->id, $desdeAt, $corteAt)
+                : self::cantidadesDropsMesaHastaCorte((int) $jornada->id, $corteAt);
+            foreach ($dropsIngresos as $valorId => $cantDrop) {
+                if (abs($cantDrop) < 0.0001) {
+                    continue;
+                }
+                $ingresos[$valorId] = ($ingresos[$valorId] ?? 0.0) + $cantDrop;
             }
         }
 
@@ -178,6 +207,7 @@ final class TesoreriaCrownBovedaArqueoSupport
             'corte_at' => $corteAt,
             'lineas' => $lineas,
             'totales' => $totales,
+            'incluye_drops_mesa' => $incluyeDrops,
         ];
     }
 
@@ -205,6 +235,59 @@ final class TesoreriaCrownBovedaArqueoSupport
         }
 
         return $out;
+    }
+
+    /**
+     * Billetaje de DROPs de mesa confirmados en (desde, hasta], sin reversa.
+     * Misma base que Anexo VIII (cantidadesDropsMesa), acotada al período del arqueo.
+     *
+     * @return array<int, float> valor_id => cantidad
+     */
+    public static function cantidadesDropsMesaPeriodo(
+        int $jornadaId,
+        Carbon $desdeExclusive,
+        Carbon $hastaInclusive
+    ): array {
+        $rows = DB::table('tesoreria_crown_mesa as m')
+            ->join('tesoreria_crown_mesa_linea as l', 'l.mesa_id', '=', 'm.id')
+            ->where('m.jornada_id', $jornadaId)
+            ->where('m.tipo', 'D')
+            ->where('m.estado', TesoreriaCrownMesa::CONFIRMADO)
+            ->whereNull('m.revierte_id')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_mesa as r')
+                    ->whereColumn('r.revierte_id', 'm.id');
+            })
+            ->where('m.confirmado_at', '>', $desdeExclusive)
+            ->where('m.confirmado_at', '<=', $hastaInclusive)
+            ->groupBy('l.valor_id')
+            ->get(['l.valor_id', DB::raw('SUM(l.cantidad) as cantidad')]);
+        $out = [];
+        foreach ($rows as $row) {
+            $cant = (float) $row->cantidad;
+            if (abs($cant) < 0.0001) {
+                continue;
+            }
+            $out[(int) $row->valor_id] = $cant;
+        }
+
+        return $out;
+    }
+
+    /**
+     * DROP de toda la jornada hasta el corte (para restar al congelar stock_dia).
+     *
+     * @return array<int, float>
+     */
+    public static function cantidadesDropsMesaHastaCorte(int $jornadaId, Carbon $hastaInclusive): array
+    {
+        // desde Exclusive muy atrás: todos los confirmados de la jornada hasta el corte.
+        return self::cantidadesDropsMesaPeriodo(
+            $jornadaId,
+            Carbon::parse('1970-01-01 00:00:00'),
+            $hastaInclusive
+        );
     }
 
     /**
@@ -256,7 +339,7 @@ final class TesoreriaCrownBovedaArqueoSupport
         ?string $observacion = null
     ): TesoreriaCrownBovedaArqueo {
         return DB::transaction(function () use ($jornada, $deposito, $calculo, $usuario, $observacion) {
-            $arqueo = TesoreriaCrownBovedaArqueo::query()->create([
+            $attrs = [
                 'sala_id' => $jornada->sala_id,
                 'empresa_id' => $jornada->empresa_id,
                 'jornada_id' => $jornada->id,
@@ -267,7 +350,11 @@ final class TesoreriaCrownBovedaArqueoSupport
                 'arqueo_anterior_id' => $calculo['anterior']?->id,
                 'observacion' => $observacion ? mb_substr(trim($observacion), 0, 120) : null,
                 'usuario_id' => $usuario?->id,
-            ]);
+            ];
+            if (Schema::hasColumn('tesoreria_crown_boveda_arqueo', 'incluye_drops_mesa')) {
+                $attrs['incluye_drops_mesa'] = (bool) ($calculo['incluye_drops_mesa'] ?? false);
+            }
+            $arqueo = TesoreriaCrownBovedaArqueo::query()->create($attrs);
             foreach ($calculo['lineas'] as $linea) {
                 TesoreriaCrownBovedaArqueoLinea::query()->create([
                     'arqueo_id' => $arqueo->id,

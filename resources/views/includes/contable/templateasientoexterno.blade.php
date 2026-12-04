@@ -18,7 +18,9 @@
         </td>
         <td>
             <select name="centrocostoasiento_ids[]" data-placeholder="Centro de costo" class="centrocostoasiento form-control" data-fouc>
+                <option value="0" selected></option>
             </select>
+            <input type="hidden" class="centrocostoasiento_id_previo" name="centrocostoasiento_id_previo[]" value="0">
         </td>
         <td>
             <select name="monedaasiento_ids[]" data-placeholder="Moneda" class="monedaasiento form-control" data-fouc>

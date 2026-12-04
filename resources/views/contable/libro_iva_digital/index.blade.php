@@ -324,8 +324,8 @@
                                 @if (($resultado['ventas']['resumen']['ventas_emitidas'] ?? 0) > ($resultado['ventas']['resumen']['comprobantes'] ?? 0))
                                 <tr>
                                     <td colspan="3" class="text-muted small py-0">
-                                        {{ number_format($resultado['ventas']['resumen']['ventas_emitidas'] ?? 0, 0, ',', '.') }} facturas emitidas;
-                                        Facturas B CF an&oacute;nimas agrupadas por d&iacute;a, PV y tipo (desde/hasta).
+                                        {{ number_format($resultado['ventas']['resumen']['ventas_emitidas'] ?? 0, 0, ',', '.') }} facturas emitidas.
+                                        Facturas B a CF an&oacute;nimo, agrupadas por d&iacute;a, PV y tipo (n&uacute;mero desde / hasta).
                                         @if (($resultado['ventas']['resumen']['ventas_b_individuales'] ?? 0) > 0)
                                             {{ number_format($resultado['ventas']['resumen']['ventas_b_individuales'], 0, ',', '.') }} Facturas B informadas individualmente
                                             (&ge; ${{ number_format(\App\Support\Configuracion\ParametroSistemaSupport::topeConsumidorFinal(), 0, ',', '.') }} o comprador identificado).
@@ -360,8 +360,8 @@
                                     <td><code>{{ LibroIvaDigitalArchivosSupport::VENTAS_ALICUOTAS }}</code></td>
                                     <td class="text-right">{{ number_format($resultado['ventas']['resumen']['alicuotas'] ?? 0, 0, ',', '.') }}</td>
                                     <td class="text-muted">
-                                        Factura B CF an&oacute;nima: venta global diaria (doc. 99) con rango desde/hasta.
-                                        B &ge; umbral RG 5700 o con DNI/CUIT: comprobante individual.
+                                        Factura B a CF an&oacute;nimo: un rengl&oacute;n con n&uacute;mero desde y hasta (doc. 99).
+                                        B sobre el umbral o con DNI/CUIT: comprobante individual, desde = hasta.
                                     </td>
                                 </tr>
                                 <tr>

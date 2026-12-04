@@ -56,7 +56,29 @@ final class TransferenciaCrownControlSupport
             'hasta' => $hasta,
             'alcance' => 'todo',
             'origen' => $origen,
+            // Post-import: solo config de los PV de la corrida (no el catálogo entero / fantasmas).
+            'sucursales' => self::sucursalesDesdeFilas($filasImportadas),
         ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $filas
+     * @return list<int>
+     */
+    public static function sucursalesDesdeFilas(array $filas): array
+    {
+        $out = [];
+        foreach ($filas as $fila) {
+            $suc = (int) ($fila['sucursal'] ?? 0);
+            if ($suc <= 0) {
+                continue;
+            }
+            $out[$suc] = true;
+        }
+        $sucursales = array_map('intval', array_keys($out));
+        sort($sucursales);
+
+        return $sucursales;
     }
 
     /**
@@ -95,10 +117,17 @@ final class TransferenciaCrownControlSupport
         $origen = (string) ($filtros['origen'] ?? 'todos');
         $desde = (string) ($filtros['desde'] ?? '');
         $hasta = (string) ($filtros['hasta'] ?? '');
+        $sucursalesFiltro = [];
+        foreach ((array) ($filtros['sucursales'] ?? []) as $suc) {
+            $suc = (int) $suc;
+            if ($suc > 0) {
+                $sucursalesFiltro[$suc] = true;
+            }
+        }
 
         $filas = [];
         if (in_array($alcance, ['todo', 'config'], true)) {
-            $filas = array_merge($filas, self::incongruenciasConfig($empresaId, $origen));
+            $filas = array_merge($filas, self::incongruenciasConfig($empresaId, $origen, $sucursalesFiltro));
         }
         if (in_array($alcance, ['todo', 'importacion'], true) && $desde !== '' && $hasta !== '') {
             $filas = array_merge($filas, self::incongruenciasImportacion($empresaId, $desde, $hasta, $origen));
@@ -140,9 +169,10 @@ final class TransferenciaCrownControlSupport
     }
 
     /**
+     * @param  array<int, true>  $sucursalesFiltro  vacío = todos los PV reales
      * @return list<array<string, mixed>>
      */
-    private static function incongruenciasConfig(int $empresaId, string $origen): array
+    private static function incongruenciasConfig(int $empresaId, string $origen, array $sucursalesFiltro = []): array
     {
         $out = [];
         $imputaciones = TransferenciaCrownImputacionSupport::listar($empresaId);
@@ -153,6 +183,10 @@ final class TransferenciaCrownControlSupport
         };
 
         foreach ($imputaciones as $fila) {
+            $sucursal = (int) ($fila['sucursal'] ?? 0);
+            if ($sucursalesFiltro !== [] && ! isset($sucursalesFiltro[$sucursal])) {
+                continue;
+            }
             $ref = $fila['codigo'].' — '.$fila['nombre'];
             $tieneCc = (int) ($fila['centrocosto']['id'] ?? 0) > 0;
             $perfilesConCuenta = [];

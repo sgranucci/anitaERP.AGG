@@ -34,7 +34,11 @@ use App\Support\Caja\TesoreriaCrownJornadaListadoColumnas;
 use App\Support\Caja\TesoreriaCrownJornadaListadoFiltros;
 use App\Support\Caja\TesoreriaCrownListadoDocumento;
 use App\Models\Caja\TesoreriaCrownSlot;
+use App\Exports\Caja\TesoreriaCrownMesaFillCreditExport;
+use App\Support\Caja\TesoreriaCrownMesaFillCreditSupport;
 use App\Support\Caja\TesoreriaCrownMesaSupport;
+use App\Support\Reportes\DompdfListadoSupport;
+use Maatwebsite\Excel\Excel as ExcelFormat;
 use App\Support\Caja\TesoreriaCrownAnexo1Calculo;
 use App\Support\Caja\TesoreriaCrownAnexo1FormatoSupport;
 use App\Support\Caja\TesoreriaCrownAnexo1NewCalculo;
@@ -526,6 +530,78 @@ class TesoreriaCrownJornadaController extends Controller
             'filas' => $filas,
             'coleccion' => collect([(object) ['nombreempresa' => (string) ($jornada->empresa->nombre ?? '')]]),
         ], 'ver_tesoreria_crown_jornada', ['id' => $jornada->id, 'panel' => 'mesas']);
+    }
+
+    public function fillCredit(int $id)
+    {
+        TesoreriaCrownAcceso::abortSiNoEsCrown();
+        can('listar-tesoreria-crown-mesa');
+
+        $jornada = $this->jornadaEnAlcance($id);
+        $jornada->loadMissing(['empresa', 'sala']);
+        $informe = TesoreriaCrownMesaFillCreditSupport::generar($jornada);
+        $subtitulo = TesoreriaCrownMesaFillCreditSupport::subtitulo($informe);
+        $filtrosQuery = ['id' => $jornada->id];
+
+        return view('caja.tesoreria_crown.mesa.fill_credit', [
+            'jornada' => $jornada,
+            'informe' => $informe,
+            'titulo' => 'Control FILL / CREDIT',
+            'subtitulo' => $subtitulo,
+            'filtrosQuery' => $filtrosQuery,
+        ]);
+    }
+
+    public function listarFillCredit(Request $request, $formato = null)
+    {
+        TesoreriaCrownAcceso::abortSiNoEsCrown();
+        can('listar-tesoreria-crown-mesa');
+
+        $jornada = $this->jornadaEnAlcance((int) $request->input('id'));
+        if ($formato === null || $formato === '') {
+            return redirect()->route('fill_credit_tesoreria_crown_jornada', ['id' => $jornada->id]);
+        }
+
+        ini_set('memory_limit', '-1');
+        ini_set('max_execution_time', '0');
+
+        $jornada->loadMissing(['empresa', 'sala']);
+        $informe = TesoreriaCrownMesaFillCreditSupport::generar($jornada);
+        $titulo = 'Control FILL / CREDIT';
+        $subtitulo = TesoreriaCrownMesaFillCreditSupport::subtitulo($informe);
+        $archivo = 'fill_credit_mesas_'.$jornada->fecha->format('Ymd');
+
+        switch (strtoupper((string) $formato)) {
+            case 'PDF':
+                $html = view('caja.tesoreria_crown.mesa.fill_credit.listado', [
+                    'titulo' => $titulo,
+                    'subtitulo' => $subtitulo,
+                    'informe' => $informe,
+                    'jornada' => $jornada,
+                ])->render();
+                $ruta = storage_path('pdf/listados/'.$archivo.'_'.date('His').'.pdf');
+                DompdfListadoSupport::guardarLegalLandscape($html, $ruta, [
+                    'titulo_corto' => 'FILL/CREDIT',
+                ]);
+
+                return response()->download($ruta);
+
+            case 'EXCEL':
+                return (new TesoreriaCrownMesaFillCreditExport(
+                    $informe,
+                    $titulo,
+                    $subtitulo
+                ))->download($archivo.'.xlsx');
+
+            case 'CSV':
+                return (new TesoreriaCrownMesaFillCreditExport(
+                    $informe,
+                    $titulo,
+                    $subtitulo
+                ))->download($archivo.'.csv', ExcelFormat::CSV);
+        }
+
+        return redirect()->route('fill_credit_tesoreria_crown_jornada', ['id' => $jornada->id]);
     }
 
     public function listarSlots(Request $request, $formato = null)

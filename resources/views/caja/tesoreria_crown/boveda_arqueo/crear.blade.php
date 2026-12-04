@@ -66,11 +66,22 @@
                     @else
                         posición al cierre del día anterior ({{ $calculo['desde_at']->format('d/m/Y H:i') }})
                     @endif
-                    · Movimientos de esta jornada (la APER suma como ingreso) · Actual = posición de bóveda
+                    · Movimientos de esta jornada (la APER suma como ingreso)
+                    @if (! empty($calculo['incluye_drops_mesa']))
+                        · Actual = bóveda + DROP mesa
+                    @else
+                        · Actual = posición de bóveda
+                    @endif
                 </p>
                 @if ($calculo['lineas'] === [])
                     <div class="alert alert-warning">No hay valores para armar el arqueo.</div>
                 @else
+                    @if (! empty($calculo['incluye_drops_mesa']))
+                        <p class="text-muted small mb-2">
+                            Ingresos incluyen el billetaje de <strong>DROP de mesa</strong> confirmado hasta el corte
+                            (misma base que el efectivo del Anexo VIII).
+                        </p>
+                    @endif
                     @include('caja.tesoreria_crown.boveda_arqueo.partials.tabla_lineas', [
                         'grupos' => array_values($gruposPreview),
                     ])

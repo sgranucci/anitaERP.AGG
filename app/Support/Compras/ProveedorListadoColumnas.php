@@ -24,6 +24,8 @@ final class ProveedorListadoColumnas
 
     public const GRUPO_COMERCIAL = 'comercial';
 
+    public const GRUPO_CONTABLE = 'contable';
+
     public const GRUPO_BANCARIO = 'bancario';
 
     public const GRUPO_ESTADO = 'estado';
@@ -35,6 +37,7 @@ final class ProveedorListadoColumnas
         self::GRUPO_DOMICILIO => 'Domicilio',
         self::GRUPO_FISCAL => 'Fiscal',
         self::GRUPO_COMERCIAL => 'Comercial',
+        self::GRUPO_CONTABLE => 'Contable',
         self::GRUPO_BANCARIO => 'Bancario',
         self::GRUPO_ESTADO => 'Estado / control',
     ];
@@ -306,6 +309,39 @@ final class ProveedorListadoColumnas
             'source' => 'proveedor.leyenda',
             'attr' => 'leyenda',
             'group' => self::GRUPO_COMERCIAL,
+        ],
+        'cuentacontable' => [
+            'label' => 'Cuenta contable',
+            'default' => false,
+            'export' => true,
+            'filterable' => true,
+            'type' => 'texto',
+            'source' => 'cta_prov.etiqueta',
+            'attr' => 'cuentacontable',
+            'group' => self::GRUPO_CONTABLE,
+            'ancho' => 220,
+        ],
+        'cuentacontableme' => [
+            'label' => 'Cuenta contable m/e',
+            'default' => false,
+            'export' => true,
+            'filterable' => true,
+            'type' => 'texto',
+            'source' => 'cta_prov_me.etiqueta',
+            'attr' => 'cuentacontableme',
+            'group' => self::GRUPO_CONTABLE,
+            'ancho' => 220,
+        ],
+        'cuentacontablecompra' => [
+            'label' => 'Cuenta contable para compras',
+            'default' => false,
+            'export' => true,
+            'filterable' => true,
+            'type' => 'texto',
+            'source' => 'cta_prov_compra.etiqueta',
+            'attr' => 'cuentacontablecompra',
+            'group' => self::GRUPO_CONTABLE,
+            'ancho' => 220,
         ],
         'cbu' => [
             'label' => 'CBU',

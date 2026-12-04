@@ -257,6 +257,7 @@ final class ListadoGrillaConfigSupport
             'cbu' => 160,
             'alias_cbu' => 110,
             'cuentaventa', 'cuentacompra', 'cuentagasto' => 220,
+            'cuentacontable', 'cuentacontableme', 'cuentacontablecompra' => 220,
             'nombre' => 150,
             'fantasia' => 160,
             'proveedor' => 180,

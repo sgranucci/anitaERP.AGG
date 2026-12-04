@@ -3239,10 +3239,18 @@
 			}
 			var ccId = guardada && guardada.cc ? guardada.cc : (linea.centrocosto_id || '');
 			var ccTexto = guardada && guardada.ccTexto ? guardada.ccTexto : (linea.centrocosto_etiqueta || ccId);
-			if (ccId) {
+			var ccNum = parseInt(ccId, 10) || 0;
+			if (ccNum > 0) {
 				$tr.find('.centrocostoasiento').html(
-					'<option value="' + ccId + '" selected>' + $('<div>').text(ccTexto).html() + '</option>'
+					'<option value="' + ccNum + '" selected>' + $('<div>').text(ccTexto).html() + '</option>'
 				);
+			} else {
+				$tr.find('.centrocostoasiento').html('<option value="0" selected></option>');
+			}
+			$tr.find('.centrocostoasiento_id_previo').val(ccNum > 0 ? String(ccNum) : '0');
+			var cuentaParaCc = parseInt(cuentaId, 10) || 0;
+			if (cuentaParaCc > 0 && typeof window.cargarCentrosCostoEnSelect === 'function') {
+				window.cargarCentrosCostoEnSelect($tr.find('.centrocostoasiento'), cuentaParaCc, ccNum);
 			}
 			if (!cuentaId && linea.editable) {
 				$tr.find('.codigoasiento').css('background', '#fff3cd').attr('title', 'Completá la cuenta de este neto');

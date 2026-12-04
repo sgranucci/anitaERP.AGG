@@ -159,6 +159,7 @@ class ProveedorExport implements FromView, WithColumnFormatting, WithColumnWidth
                 'cbu' => 26,
                 'alias_cbu' => 22,
                 'nombre', 'fantasia', 'domicilio' => 28,
+                'cuentacontable', 'cuentacontableme', 'cuentacontablecompra' => 36,
                 default => 16,
             };
         }

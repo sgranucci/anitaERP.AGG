@@ -86,7 +86,8 @@
                     @endif
                     <p class="text-muted mb-3">
                         Elegí el tipo. El movimiento se abre para cargar las cantidades.
-                        Para propina de mesa usá <strong>Estado final</strong> (solo monto: Anexo II y reporte propinas por casino, sin billetaje).
+                        El botón <strong>Propina</strong> está inhabilitado (evita billetaje erróneo).
+                        La propina de mesa se carga en <strong>Estado final</strong> (solo monto: Anexo II y reporte propinas por casino).
                     </p>
                     <div class="form-row align-items-end">
                         @include('caja.tesoreria_crown.partials.campo_cajero', [

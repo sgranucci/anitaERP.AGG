@@ -48,6 +48,9 @@ class ProveedorListadoFiltros
         'condicionpago.nombre',
         'condicionentrega.nombre',
         'condicioncompra.nombre',
+        'cta_prov.etiqueta',
+        'cta_prov_me.etiqueta',
+        'cta_prov_compra.etiqueta',
     ];
 
     public static function filtroEmpresaActivo(): bool

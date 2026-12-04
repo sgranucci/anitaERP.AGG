@@ -9,8 +9,19 @@
                 default => 'btn-outline-secondary',
             };
             $ayudaOperacion = \App\Support\Caja\TesoreriaCrownMesaSupport::ayuda($codigoTipo);
+            // Propina suelta (P) inhabilitada: el billetaje generaba diferencias; usar Estado final (solo monto).
+            $propinaInhabilitada = $codigoTipo === 'P';
+            if ($propinaInhabilitada) {
+                $ayudaOperacion = 'Inhabilitado: la propina se carga en Estado final (solo monto, sin billetaje).';
+            }
         @endphp
-        <button type="submit" name="tipo" value="{{ $codigoTipo }}" class="btn btn-sm {{ $claseOperacion }}" data-ayuda="{{ $ayudaOperacion }}" title="{{ $ayudaOperacion }}">{{ $nombreTipo }}</button>
+        @if ($propinaInhabilitada)
+            <button type="button" class="btn btn-sm {{ $claseOperacion }}" disabled
+                    data-ayuda="{{ $ayudaOperacion }}" title="{{ $ayudaOperacion }}">{{ $nombreTipo }}</button>
+        @else
+            <button type="submit" name="tipo" value="{{ $codigoTipo }}" class="btn btn-sm {{ $claseOperacion }}"
+                    data-ayuda="{{ $ayudaOperacion }}" title="{{ $ayudaOperacion }}">{{ $nombreTipo }}</button>
+        @endif
     @endforeach
 </div>
 <p class="text-muted small tc-mesa-ops-ayuda mb-0">{{ \App\Support\Caja\TesoreriaCrownMesaSupport::ayuda('A') }}</p>

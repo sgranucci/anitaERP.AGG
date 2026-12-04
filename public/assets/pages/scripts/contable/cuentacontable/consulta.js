@@ -130,6 +130,11 @@ function empresaIdParaConsultaCuentaContable($ctx) {
     if (!empresaId) {
         empresaId = parseInt($('#empresa_id').val(), 10) || 0;
     }
+    // Clientes / proveedores (y cualquier pantalla): si la empresa viene vacía,
+    // usar siempre empresa_id=1. Si el form trae empresa (AGG), esa manda.
+    if (!empresaId) {
+        empresaId = 1;
+    }
 
     return empresaId;
 }

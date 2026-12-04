@@ -510,10 +510,11 @@
                         @if ($syncAnita === \App\Support\Compras\ComprobanteProveedorAnitaSyncEstado::PENDIENTE)
                             · Anita pendiente: se graba a las {{ $textoHorasBridge }}.
                         @endif
+                        · Puede corregir conceptos o centros de costo (Prorratear CC en la solapa Asiento).
                         @if ($anitaEnLinea)
-                            · Al actualizar se regenerará asiento, cuenta corriente y sync Anita.
+                            Al actualizar se regenerará asiento, cuenta corriente y sync Anita.
                         @else
-                            · Al actualizar se regenera el asiento y la cuenta corriente. Anita queda para el barrido de las {{ $textoHorasBridge }}.
+                            Al actualizar se regenera el asiento y la cuenta corriente. Anita queda para el barrido de las {{ $textoHorasBridge }}.
                         @endif
                     </div>
                 @endif

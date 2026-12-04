@@ -3,8 +3,9 @@
 namespace App\Support\Contable\LibroIvaDigital;
 
 /**
- * Agrupación de Facturas B en venta global diaria (RG 4597 campos 4-5 y 6-8).
- * Misma lógica que IVA Ventas {@see \App\Services\Ventas\IvaVentasReporteService::agruparFacturasBPorDia}.
+ * Rango desde/hasta del registro de ventas (RG 4597).
+ * Facturas B a consumidor final anónimo, mismo día, punto de venta y tipo,
+ * salen en un renglón: número de comprobante y número hasta.
  */
 final class LibroIvaDigitalVentasAgrupacionSupport
 {

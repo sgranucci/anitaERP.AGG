@@ -118,13 +118,17 @@ final class TesoreriaCrownBovedaStockDiaSupport
         });
     }
 
-    /** Al quedar conforme un arqueo de turno, congela el stock del día para el VIII. */
+    /**
+     * Al quedar conforme un arqueo de turno, congela el stock del día para el VIII.
+     * El Actual del arqueo de bóveda incluye DROP de mesa; acá se resta para dejar
+     * solo vault: el Anexo VIII vuelve a sumar drops (y slots) aparte.
+     */
     public static function sincronizarDesdeArqueo(TesoreriaCrownBovedaArqueo $arqueo): void
     {
         if (! self::tablasListas() || ! $arqueo->estaConforme()) {
             return;
         }
-        $arqueo->loadMissing(['lineas', 'jornada']);
+        $arqueo->loadMissing(['lineas', 'jornada', 'deposito.tipoDeposito']);
         $jornada = $arqueo->jornada;
         if ($jornada === null) {
             return;
@@ -137,6 +141,28 @@ final class TesoreriaCrownBovedaStockDiaSupport
             }
             $cantidades[(int) $linea->valor_id] = ($cantidades[(int) $linea->valor_id] ?? 0.0) + $cant;
         }
+
+        $esBoveda = (string) ($arqueo->deposito->tipoDeposito->codigo ?? '') === 'BOVEDA';
+        $arqueoConDrops = $esBoveda
+            && Schema::hasColumn('tesoreria_crown_boveda_arqueo', 'incluye_drops_mesa')
+            && (bool) ($arqueo->incluye_drops_mesa ?? false)
+            && $arqueo->corte_at !== null;
+        if ($arqueoConDrops) {
+            $drops = TesoreriaCrownBovedaArqueoSupport::cantidadesDropsMesaHastaCorte(
+                (int) $jornada->id,
+                \Carbon\Carbon::parse($arqueo->corte_at)
+            );
+            foreach ($drops as $valorId => $cantDrop) {
+                if (! isset($cantidades[$valorId])) {
+                    continue;
+                }
+                $cantidades[$valorId] = round($cantidades[$valorId] - $cantDrop, 2);
+                if (abs($cantidades[$valorId]) < 0.0001) {
+                    unset($cantidades[$valorId]);
+                }
+            }
+        }
+
         self::persistir($jornada, $cantidades, TesoreriaCrownBovedaStockDia::FUENTE_ERP);
     }
 }

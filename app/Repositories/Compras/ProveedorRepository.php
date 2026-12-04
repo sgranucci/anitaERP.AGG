@@ -32,6 +32,7 @@ use App\Support\Compras\ProveedorExclusionAnitaSupport;
 use App\Support\Compras\ProveedorRetencionIibbAnitaSupport;
 use App\Support\Configuracion\CondicionivaLetraComprasSupport;
 use App\Support\Configuracion\LocalidadProvinciaSupport;
+use App\Support\Compras\ProveedorListadoCuentasSupport;
 use App\Support\Compras\ProveedorListadoFiltros;
 use App\Support\Compras\ProveedorListadoColumnas;
 use App\Support\Listado\ListadoAgrupacionSupport;
@@ -2503,6 +2504,7 @@ class ProveedorRepository implements ProveedorRepositoryInterface
                                 ->leftJoin('tiposervicio_proveedor', 'tiposervicio_proveedor.id', '=', 'proveedor.tiposervicio_proveedor_id')
                                 ->leftJoin('tiposuspensionproveedor', 'tiposuspensionproveedor.id', '=', 'proveedor.tiposuspension_id');
 
+        ProveedorListadoCuentasSupport::aplicar($proveedor);
         ProveedorListadoFiltros::aplicar($proveedor, $filtros);
 
         return $proveedor;

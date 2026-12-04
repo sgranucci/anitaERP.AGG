@@ -3737,6 +3737,8 @@ Route::post('caja/tesoreria-crown/jornada/{jornada}/cajero/{cajero}/cierre/reabr
 Route::post('caja/tesoreria-crown/jornada/{jornada}/cajero/{cajero}/cierre/ajustar', 'Caja\TesoreriaCrownCierreController@ajustar')->name('ajustar_tesoreria_crown_cierre');
 Route::get('caja/tesoreria-crown/jornada/cajeros/listar/{formato?}', 'Caja\TesoreriaCrownJornadaController@listarCajeros')->name('listar_cajeros_tesoreria_crown_jornada');
 Route::get('caja/tesoreria-crown/jornada/mesas/listar/{formato?}', 'Caja\TesoreriaCrownJornadaController@listarMesas')->name('listar_mesas_tesoreria_crown_jornada');
+Route::get('caja/tesoreria-crown/jornada/{id}/fill-credit', 'Caja\TesoreriaCrownJornadaController@fillCredit')->name('fill_credit_tesoreria_crown_jornada');
+Route::get('caja/tesoreria-crown/jornada/fill-credit/listar/{formato?}', 'Caja\TesoreriaCrownJornadaController@listarFillCredit')->name('listar_fill_credit_tesoreria_crown_jornada');
 Route::get('caja/tesoreria-crown/slot', 'Caja\TesoreriaCrownSlotController@index')->name('tesoreria_crown_slot');
 Route::get('caja/tesoreria-crown/slot/listar/{formato?}', 'Caja\TesoreriaCrownSlotController@listar')->name('listar_tesoreria_crown_slot');
 Route::get('caja/tesoreria-crown/slot/crear', 'Caja\TesoreriaCrownSlotController@formulario')->name('nueva_tesoreria_crown_slot');

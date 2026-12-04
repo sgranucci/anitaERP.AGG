@@ -50,6 +50,9 @@
 						'col_label' => 'col-lg-3',
 						'col_input' => 'col-lg-8',
 					])
+				@else
+					{{-- Sin selector de empresa: consulta de cuentas asume empresa_id=1. --}}
+					<input type="hidden" id="empresa_id" name="empresa_consulta_cuentacontable" value="1">
 				@endif
 				<div class="form-group row">
    					<label for="email" class="col-lg-3 col-form-label">Email</label>
@@ -150,60 +153,79 @@
 				</div>
 			</div>
 		</div>
-		<div class='col-md-12'>
+		<div class="col-md-12">
 			@php
+				$proveedorForm = $data ?? null;
 				$cuentaProveedorDefaultId = (int) ($cuentacontableDefaultId ?? 0);
-				$cuentaContableIdSel = (int) old('cuentacontable_id', $data->cuentacontable_id ?? $cuentaProveedorDefaultId);
-				$cuentaContableMeIdSel = (int) old('cuentacontableme_id', $data->cuentacontableme_id ?? $cuentaProveedorDefaultId);
-				$cuentaContableCompraIdSel = (int) old('cuentacontablecompra_id', $data->cuentacontablecompra_id ?? 0);
+				$cuentaContableIdSel = (int) old('cuentacontable_id', $proveedorForm->cuentacontable_id ?? $cuentaProveedorDefaultId);
+				$cuentaContableMeIdSel = (int) old('cuentacontableme_id', $proveedorForm->cuentacontableme_id ?? $cuentaProveedorDefaultId);
+				$cuentaContableCompraIdSel = (int) old('cuentacontablecompra_id', $proveedorForm->cuentacontablecompra_id ?? 0);
+
+				$resolverCuentaProveedor = static function (int $id, $relacion = null) use ($cuentacontable_query) {
+					if ($id <= 0) {
+						return ['id' => '', 'codigo' => '', 'nombre' => ''];
+					}
+					if ($relacion && (int) ($relacion->id ?? 0) === $id) {
+						return [
+							'id' => $id,
+							'codigo' => (string) ($relacion->codigo ?? ''),
+							'nombre' => (string) ($relacion->nombre ?? ''),
+						];
+					}
+					$enQuery = ($cuentacontable_query ?? collect())->firstWhere('id', $id);
+					if ($enQuery) {
+						return [
+							'id' => $id,
+							'codigo' => (string) ($enQuery->codigo ?? ''),
+							'nombre' => (string) ($enQuery->nombre ?? ''),
+						];
+					}
+					$cuenta = \App\Models\Contable\Cuentacontable::query()->find($id);
+
+					return [
+						'id' => $id,
+						'codigo' => (string) ($cuenta->codigo ?? ''),
+						'nombre' => (string) ($cuenta->nombre ?? ''),
+					];
+				};
+
+				$cuentaMn = $resolverCuentaProveedor($cuentaContableIdSel, optional($proveedorForm)->cuentascontables);
+				$cuentaMe = $resolverCuentaProveedor($cuentaContableMeIdSel, optional($proveedorForm)->cuentascontablesme);
+				$cuentaCompra = $resolverCuentaProveedor($cuentaContableCompraIdSel, optional($proveedorForm)->cuentascontablescompra);
 			@endphp
-        	<div class="row mt-0">
-				<div class="col-md-3">
-					<div class="form-group">
-						<label for="cuentacontable" class="requerido">Cuenta contable</label>
-						<select name="cuentacontable_id" id="cuentacontable_id" data-placeholder="Cuenta contable para imputaciones" class="form-control" data-fouc @if ($tipoalta != 'P') required @endif>
-							<option value="">-- Seleccionar Cta. Contable --</option>
-							@foreach($cuentacontable_query as $key => $value)
-								@if((int) $value->id === $cuentaContableIdSel)
-									<option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>
-								@else
-									<option value="{{ $value->id }}">{{ $value->nombre }}</option>
-								@endif
-							@endforeach
-						</select>
-					</div>
-				</div>
-				<div class="col-md-3">
-					<div class="form-group">
-						<label for="cuentacontableme" class="requerido">Cuenta contable m/e</label>
-						<select name="cuentacontableme_id" id="cuentacontableme_id" data-placeholder="Cuenta contable para imputaciones moneda extranjera" class="form-control" data-fouc @if ($tipoalta != 'P') required @endif>
-							<option value="">-- Seleccionar Cta. Contable --</option>
-							@foreach($cuentacontable_query as $key => $value)
-								@if((int) $value->id === $cuentaContableMeIdSel)
-									<option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>
-								@else
-									<option value="{{ $value->id }}">{{ $value->nombre }}</option>
-								@endif
-							@endforeach
-						</select>
-					</div>
-				</div>
-				<div class="col-md-3">
-					<div class="form-group">
-						<label for="cuentacontablecompra">Cuenta contable para compras</label>
-						<select name="cuentacontablecompra_id" id="cuentacontablecompra_id" data-placeholder="Cuenta contable para compras" class="form-control" data-fouc>
-							<option value="">-- Seleccionar Cta. Contable --</option>
-							@foreach($cuentacontable_query as $key => $value)
-								@if((int) $value->id === $cuentaContableCompraIdSel)
-									<option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>
-								@else
-									<option value="{{ $value->id }}">{{ $value->nombre }}</option>
-								@endif
-							@endforeach
-						</select>
-					</div>
-				</div>
-			</div>
+			@include('sueldos.partials.campo_consulta_cuentacontable', [
+				'label' => 'Cuenta contable',
+				'cuentaId' => $cuentaMn['id'],
+				'codigo' => $cuentaMn['codigo'],
+				'descripcion' => $cuentaMn['nombre'],
+				'inputName' => 'cuentacontable_id',
+				'inputId' => 'cuentacontable_id',
+				'required' => true,
+				'col_label' => 'col-lg-2 col-form-label text-right pr-2',
+				'col_input' => 'col-lg-8',
+			])
+			@include('sueldos.partials.campo_consulta_cuentacontable', [
+				'label' => 'Cuenta contable m/e',
+				'cuentaId' => $cuentaMe['id'],
+				'codigo' => $cuentaMe['codigo'],
+				'descripcion' => $cuentaMe['nombre'],
+				'inputName' => 'cuentacontableme_id',
+				'inputId' => 'cuentacontableme_id',
+				'required' => true,
+				'col_label' => 'col-lg-2 col-form-label text-right pr-2',
+				'col_input' => 'col-lg-8',
+			])
+			@include('sueldos.partials.campo_consulta_cuentacontable', [
+				'label' => 'Cuenta contable compras',
+				'cuentaId' => $cuentaCompra['id'],
+				'codigo' => $cuentaCompra['codigo'],
+				'descripcion' => $cuentaCompra['nombre'],
+				'inputName' => 'cuentacontablecompra_id',
+				'inputId' => 'cuentacontablecompra_id',
+				'required' => false,
+				'col_label' => 'col-lg-2 col-form-label text-right pr-2',
+				'col_input' => 'col-lg-8',
+			])
 		</div>
 		<div class="row">
 			<div class="col-lg-12">

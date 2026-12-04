@@ -52,8 +52,9 @@ final class TransferenciaCrownImputacionSupport
                 continue;
             }
             $sucursal = $parsed['sucursal'];
+            // Solo PV reales: claves huérfanas de impcont no inventan filas fantasma.
             if (! isset($porSucursal[$sucursal])) {
-                $porSucursal[$sucursal] = self::filaVacia($empresaId, $sucursal);
+                continue;
             }
             $cuenta = $fila->cuentacontables;
             if ($cuenta === null || (int) $cuenta->empresa_id !== $empresaId) {
@@ -68,7 +69,7 @@ final class TransferenciaCrownImputacionSupport
 
         foreach (self::centrosPorSucursal($empresaId) as $sucursal => $centro) {
             if (! isset($porSucursal[$sucursal])) {
-                $porSucursal[$sucursal] = self::filaVacia($empresaId, $sucursal);
+                continue;
             }
             $porSucursal[$sucursal]['centrocosto'] = $centro;
         }
@@ -190,6 +191,56 @@ final class TransferenciaCrownImputacionSupport
     }
 
     /**
+     * Borra claves transferencia_crown.* de sucursales que no existen en puntoventa
+     * (basura de impcont Anita sin PV real).
+     *
+     * @return array{borradas: int, claves: list<string>}
+     */
+    public static function purgarClavesSinPuntoventa(int $empresaId): array
+    {
+        $reales = array_fill_keys(array_keys(self::nombresPuntoVenta($empresaId)), true);
+        $filas = Contabilidad_CuentaAutomatica::query()
+            ->where('empresa_id', $empresaId)
+            ->where('clave', 'like', 'transferencia_crown.%.%.%')
+            ->get(['id', 'clave']);
+
+        $claves = [];
+        $ids = [];
+        foreach ($filas as $fila) {
+            $parsed = TransferenciaCrownCuentaClaves::parsearClavePv((string) $fila->clave);
+            if ($parsed === null) {
+                continue;
+            }
+            if (isset($reales[$parsed['sucursal']])) {
+                continue;
+            }
+            $ids[] = (int) $fila->id;
+            $claves[] = (string) $fila->clave;
+        }
+
+        if ($ids !== []) {
+            Contabilidad_CuentaAutomatica::query()->whereIn('id', $ids)->delete();
+        }
+
+        if (Schema::hasTable('transferencia_crown_pv_centrocosto')) {
+            $huerfanosCc = DB::table('transferencia_crown_pv_centrocosto')
+                ->where('empresa_id', $empresaId)
+                ->get(['id', 'sucursal']);
+            $idsCc = [];
+            foreach ($huerfanosCc as $fila) {
+                if (! isset($reales[(int) $fila->sucursal])) {
+                    $idsCc[] = (int) $fila->id;
+                }
+            }
+            if ($idsCc !== []) {
+                DB::table('transferencia_crown_pv_centrocosto')->whereIn('id', $idsCc)->delete();
+            }
+        }
+
+        return ['borradas' => count($ids), 'claves' => $claves];
+    }
+
+    /**
      * @return array{cargadas: int, ya_estaban: int, sin_cuenta: int}
      */
     public static function sembrarDesdeAnita(): array
@@ -229,9 +280,14 @@ final class TransferenciaCrownImputacionSupport
             foreach (TransferenciaCrownCuentaClaves::impcontCompartidas() as $claveCatalogo => $claveImpcont) {
                 self::aplicar($empresaId, $claveCatalogo, (int) ($porClave[$claveImpcont] ?? 0), $ids, $stats);
             }
+            $sucursalesReales = array_fill_keys(array_keys(self::nombresPuntoVenta($empresaId)), true);
             foreach ($porClave as $claveImpcont => $numero) {
                 $parsedClave = self::perfilDesdeImpcont((int) $claveImpcont);
                 if ($parsedClave === null) {
+                    continue;
+                }
+                // No sembrar claves de sucursales que no existen en puntoventa (ruido de impcont).
+                if (! isset($sucursalesReales[$parsedClave['sucursal']])) {
                     continue;
                 }
                 $clave = TransferenciaCrownCuentaClaves::clavePv(

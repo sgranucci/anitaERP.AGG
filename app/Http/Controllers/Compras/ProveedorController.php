@@ -773,6 +773,7 @@ class ProveedorController extends Controller
             can('editar-proveedor');
         }
         $data = $this->proveedorRepository->findOrFail($id);
+        $data->loadMissing(['cuentascontables', 'cuentascontablesme', 'cuentascontablescompra']);
 
         $referer = $request->header("referer");
 

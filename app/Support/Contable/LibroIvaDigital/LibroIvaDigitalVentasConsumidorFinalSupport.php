@@ -85,7 +85,7 @@ final class LibroIvaDigitalVentasConsumidorFinalSupport
     }
 
     /**
-     * Solo CF anónimo bajo el umbral RG 5700 puede ir a venta global diaria agrupada.
+     * Solo CF anónimo bajo el umbral RG 5700 va al rango desde/hasta.
      */
     public static function permiteAgrupacionGlobalDiaria(Venta $venta, float $importeTotal): bool
     {

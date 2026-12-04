@@ -117,7 +117,9 @@ class LibroIvaDigitalVentasGenerador
                         (int) $venta->numerocomprobante,
                     )] = true;
                 }
-                // RMV / FBI / FSL: no agrupar con venta global diaria CF.
+                // El registro VENTAS_CBTE trae número desde y número hasta.
+                // Factura B a CF anónimo bajo el umbral: un renglón con el rango.
+                // RMV / FBI / FSL no entran en esa venta global diaria.
                 if ($letra === 'B' && ! $esSinCaeInformable) {
                     $importeRegistro = abs((float) ($registro['cabecera']['importe_total'] ?? 0));
                     if (LibroIvaDigitalVentasConsumidorFinalSupport::permiteAgrupacionGlobalDiaria($venta, $importeRegistro)) {

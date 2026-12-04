@@ -49,7 +49,10 @@ final class FacturaMostradorAsientoManualSupport
         $debes = is_array($data['debeasientos'] ?? null) ? $data['debeasientos'] : [];
         $haberes = is_array($data['haberasientos'] ?? null) ? $data['haberasientos'] : [];
         $centros = is_array($data['centrocostoasiento_ids'] ?? null) ? $data['centrocostoasiento_ids'] : [];
+        $previos = is_array($data['centrocostoasiento_id_previo'] ?? null) ? $data['centrocostoasiento_id_previo'] : [];
         $n = max(count($cuentas), count($debes), count($haberes));
+        // Un select sin opciones no se postea y corre los índices. El hidden va en cada renglón.
+        $previoAlineado = $previos !== [] && count($previos) >= $n;
         $lineas = [];
         $totalDebe = 0.0;
         $totalHaber = 0.0;
@@ -73,7 +76,7 @@ final class FacturaMostradorAsientoManualSupport
                     'lineas' => [],
                 ];
             }
-            $cc = (int) ($centros[$i] ?? 0);
+            $cc = self::centroCostoLinea($centros, $previos, $i, $previoAlineado);
             $lineas[] = [
                 'cuentacontable_id' => $cuentaId,
                 'monto' => $debe >= 0.009 ? $debe : -$haber,
@@ -100,5 +103,21 @@ final class FacturaMostradorAsientoManualSupport
         }
 
         return ['lineas' => $lineas];
+    }
+
+    /**
+     * @param  list<mixed>  $centros
+     * @param  list<mixed>  $previos
+     */
+    private static function centroCostoLinea(array $centros, array $previos, int $i, bool $previoAlineado): int
+    {
+        // Select más corto que los renglones: un <select> vacío no se postea y corre el resto.
+        if ($previoAlineado && count($centros) < count($previos)) {
+            return (int) ($previos[$i] ?? 0);
+        }
+
+        $cc = (int) ($centros[$i] ?? 0);
+
+        return $cc > 0 ? $cc : (int) ($previos[$i] ?? 0);
     }
 }

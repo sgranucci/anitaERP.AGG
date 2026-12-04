@@ -116,6 +116,12 @@ class TesoreriaCrownMesaController extends Controller
         if (! isset(TesoreriaCrownMesaSupport::TIPOS[$tipo])) {
             return back()->withInput()->with('mensaje-error', 'Elegí el tipo de movimiento.');
         }
+        if ($tipo === 'P') {
+            return back()->withInput()->with(
+                'mensaje-error',
+                'La propina suelta está inhabilitada. Cargala en Estado final (solo monto, sin billetaje).'
+            );
+        }
         $mesa = TesoreriaCrownMesaSupport::mesas((int) $jornada->sala_id)->firstWhere('id', (int) $request->input('deposito_id'));
         if ($mesa === null) {
             return back()->withInput()->with('mensaje-error', 'Esa mesa no es de esta sala.');

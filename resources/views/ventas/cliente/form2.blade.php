@@ -344,63 +344,44 @@
 					</div>
 				</div>
 			</div>
-			<div class="form-group row tm-cuentacontable-campo">
-				@if ($tipoalta != 'P')
-					<label for="cuentacontable_id" class="col-lg-4 control-label text-right pr-2 requerido">Cuenta contable</label>
-				@else
-					<label for="cuentacontable_id" class="col-lg-4 control-label text-right pr-2">Cuenta contable</label>
-				@endif
-				@php
-					$puedeModificarCuentaContable = \App\Support\Ventas\ClienteCuentacontableDefaultSupport::puedeModificarEnAbm();
-					$cuentaContableId = old('cuentacontable_id', $data->cuentacontable_id ?? '');
-					$cuentaContableCodigo = old('codigocuentacontable', optional($data->cuentascontables ?? null)->codigo ?? '');
-					$cuentaContableNombre = old('nombrecuentacontable', optional($data->cuentascontables ?? null)->nombre ?? '');
-					// Tras un error de validación vuelve el id (la request lo completa con el default) pero no el texto.
-					if ((int) $cuentaContableId > 0 && (string) $cuentaContableCodigo === '') {
-						$cuentaGuardada = \App\Models\Contable\Cuentacontable::query()->find((int) $cuentaContableId);
-						if ($cuentaGuardada) {
-							$cuentaContableCodigo = $cuentaGuardada->codigo;
-							$cuentaContableNombre = $cuentaGuardada->nombre;
-						}
+			@php
+				$puedeModificarCuentaContable = \App\Support\Ventas\ClienteCuentacontableDefaultSupport::puedeModificarEnAbm();
+				$clienteForm = $data ?? null;
+				$cuentaContableId = old('cuentacontable_id', $clienteForm->cuentacontable_id ?? '');
+				$cuentaRel = optional($clienteForm)->cuentascontables;
+				$cuentaContableCodigo = old('codigocuentacontable', optional($cuentaRel)->codigo ?? '');
+				$cuentaContableNombre = old('nombrecuentacontable', optional($cuentaRel)->nombre ?? '');
+				// Tras un error de validación vuelve el id (la request lo completa con el default) pero no el texto.
+				if ((int) $cuentaContableId > 0 && (string) $cuentaContableCodigo === '') {
+					$cuentaGuardada = \App\Models\Contable\Cuentacontable::query()->find((int) $cuentaContableId);
+					if ($cuentaGuardada) {
+						$cuentaContableCodigo = $cuentaGuardada->codigo;
+						$cuentaContableNombre = $cuentaGuardada->nombre;
 					}
-					if ((string) $cuentaContableId === '' && (string) $cuentaContableCodigo === '') {
-						$cuentaDefault = \App\Support\Ventas\ClienteCuentacontableDefaultSupport::find();
-						if ($cuentaDefault) {
-							$cuentaContableId = $cuentaDefault->id;
-							$cuentaContableCodigo = $cuentaDefault->codigo;
-							$cuentaContableNombre = $cuentaDefault->nombre;
-						}
+				}
+				if ((string) $cuentaContableId === '' && (string) $cuentaContableCodigo === '') {
+					$cuentaDefault = \App\Support\Ventas\ClienteCuentacontableDefaultSupport::find();
+					if ($cuentaDefault) {
+						$cuentaContableId = $cuentaDefault->id;
+						$cuentaContableCodigo = $cuentaDefault->codigo;
+						$cuentaContableNombre = $cuentaDefault->nombre;
 					}
-				@endphp
-				<div class="col-lg-8">
-					<input type="hidden" id="empresa_id" value="{{ config('cliente.EMPRESA_DEFAULT_ID') }}">
-					<div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
-						<input type="hidden" class="cuentacontable_id" name="cuentacontable_id" id="cuentacontable_id"
-							value="{{ $cuentaContableId }}" @if ($tipoalta != 'P') required @endif>
-						@if ($puedeModificarCuentaContable)
-							<button type="button" title="Consulta cuentas contables (F1)" class="btn-accion-tabla consultacuentacontable tooltipsC flex-shrink-0">
-								<i class="fa fa-search text-primary"></i>
-							</button>
-						@endif
-						@if (can('editar-cuentas-contables', false) || can('listar-cuentas-contables', false))
-							<a href="{{ ((int) $cuentaContableId > 0) ? route('editar_cuentacontable', ['id' => (int) $cuentaContableId, 'origen' => 'modal_consulta', 'vista' => 'consulta']) : '#' }}"
-								target="_blank" rel="noopener"
-								class="btn-accion-tabla btn-link-editar-cuentacontable tooltipsC flex-shrink-0 {{ ((int) $cuentaContableId > 0) ? '' : 'd-none' }}"
-								title="Consultar cuenta contable en ABM">
-								<i class="fa fa-edit"></i>
-							</a>
-						@endif
-						<input type="text" class="form-control codigocuentacontable flex-shrink-0" id="codigocuentacontable"
-							value="{{ $cuentaContableCodigo }}"
-							placeholder="C&oacute;d." autocomplete="off"
-							style="flex: 0 0 6.85rem; width: 6.85rem; min-width: 6.85rem; max-width: 6.85rem;"
-							@if (! $puedeModificarCuentaContable) readonly @endif>
-						<input type="text" class="form-control nombrecuentacontable" id="nombrecuentacontable"
-							value="{{ $cuentaContableNombre }}"
-							placeholder="Descripci&oacute;n" readonly style="min-width: 0; flex: 1 1 auto;">
-					</div>
-				</div>
-			</div>
+				}
+			@endphp
+			{{-- Si no hay empresa en el ABM, consulta de cuentas asume empresa_id=1 (todas las instalaciones). --}}
+			<input type="hidden" id="empresa_id" value="1">
+			@include('sueldos.partials.campo_consulta_cuentacontable', [
+				'label' => 'Cuenta contable',
+				'cuentaId' => $cuentaContableId,
+				'codigo' => $cuentaContableCodigo,
+				'descripcion' => $cuentaContableNombre,
+				'inputName' => 'cuentacontable_id',
+				'inputId' => 'cuentacontable_id',
+				'required' => ($tipoalta ?? '') != 'P',
+				'solo_lectura' => ! $puedeModificarCuentaContable,
+				'col_label' => 'col-lg-4 control-label text-right pr-2',
+				'col_input' => 'col-lg-8',
+			])
 			@if (can('modificar-descuento-cliente', false))
 				@if (config('app.empresa') == 'EL BIERZO')
 					<div class="form-group row">

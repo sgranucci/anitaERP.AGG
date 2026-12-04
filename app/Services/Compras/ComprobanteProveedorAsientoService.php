@@ -1321,6 +1321,44 @@ class ComprobanteProveedorAsientoService
     }
 
     /**
+     * Preview regenerable de un contabilizado editable (sin pagos): parte de los conceptos
+     * actuales y habilita Prorratear CC / selectores. Al Actualizar se regenera el asiento.
+     *
+     * @return array<string, mixed>
+     */
+    public function previewRegenerableParaEdicion(Comprobante_Proveedor $comprobante): array
+    {
+        if (! \App\Support\Compras\TipotransaccionCompraAsientoSupport::generaDesdeComprobante($comprobante)) {
+            return [
+                'activo' => false,
+                'es_preview' => true,
+                'sin_asiento_por_tipo' => true,
+                'avisos' => [],
+                'lineas' => [],
+            ];
+        }
+
+        $preview = $this->previewBorrador($comprobante);
+        $preview['avisos'] = array_merge(
+            $this->previewSupport->avisosFaltantes($comprobante),
+            $preview['avisos'] ?? []
+        );
+        $preview['avisos'][] = [
+            'tipo' => 'info',
+            'mensaje' => 'Vista previa del asiento que se regenerará al Actualizar. '
+                .'Puede usar Prorratear CC o cambiar centros; al guardar se reemplaza el asiento vigente, la cuenta corriente y Anita.',
+        ];
+        $preview['es_preview'] = true;
+        unset($preview['asiento_id'], $preview['numeroasiento']);
+        $preview['avisos'] = $this->previewSupport->unicosAvisos(
+            $preview['avisos'] ?? [],
+            $preview['error'] ?? null
+        );
+
+        return $preview;
+    }
+
+    /**
      * Vista previa desde el formulario (sin guardar).
      *
      * @return array{
@@ -1379,7 +1417,8 @@ class ComprobanteProveedorAsientoService
         if ($existente && $existente->estado === ComprobanteProveedorEstados::CONTABILIZADO) {
             $preview['avisos'][] = [
                 'tipo' => 'info',
-                'mensaje' => 'Vista previa del asiento que se regenerará al guardar (el tipo NC/ND invierte Debe/Haber).',
+                'mensaje' => 'Vista previa del asiento que se regenerará al Actualizar '
+                    .'(Prorratear CC / centros; NC/ND invierte Debe/Haber).',
             ];
             // Marcar como preview aunque exista asiento grabado: el HTML no debe confundirse con el asiento vigente.
             $preview['es_preview'] = true;
