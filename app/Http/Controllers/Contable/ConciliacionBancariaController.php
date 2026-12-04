@@ -8,6 +8,7 @@ use App\Exports\Contable\ConciliacionBancariaManualExport;
 use App\Http\Controllers\Controller;
 use App\Models\Caja\Cuentacaja;
 use App\Models\Configuracion\Empresa;
+use App\Models\Contable\ConciliacionBancariaMarca;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Caja\InterbankingMovimientoPersistenciaService;
 use App\Services\Caja\InterbankingService;
@@ -588,8 +589,10 @@ class ConciliacionBancariaController extends Controller
         }
 
         $soloContables = is_array($contables) && count($contables) >= 1 && (! is_array($bancos) || $bancos === []);
-        if ($empresaId <= 0 || $cuentacajaId <= 0 || ! is_array($contables) || $contables === []
-            || (! $soloContables && (! is_array($bancos) || $bancos === []))) {
+        $soloBancos = is_array($bancos) && count($bancos) >= 1 && (! is_array($contables) || $contables === []);
+        $unaPata = $request->boolean('una_pata');
+        if ($empresaId <= 0 || $cuentacajaId <= 0
+            || (! $soloContables && ! $soloBancos && (! is_array($contables) || $contables === [] || ! is_array($bancos) || $bancos === []))) {
             return response()->json(['ok' => false, 'error' => 'Faltan los movimientos a cruzar.'], 422);
         }
         if (! $this->empresaRepository->empresaIdPermitida($empresaId)) {
@@ -597,6 +600,28 @@ class ConciliacionBancariaController extends Controller
         }
 
         try {
+            // Una sola pata: marca suelta (gasto sin Interbanking, o extracto sin asiento).
+            if ($unaPata || $soloBancos) {
+                $lado = $soloBancos ? ConciliacionBancariaMarca::LADO_BANCO : ConciliacionBancariaMarca::LADO_ERP;
+                $movimientos = $soloBancos ? $bancos : $contables;
+                $marcas = $this->service->marcarUnaPata(
+                    $empresaId,
+                    $cuentacajaId,
+                    $lado,
+                    $movimientos,
+                    (int) Auth::id(),
+                );
+
+                return response()->json([
+                    'ok' => true,
+                    'tipo' => 'marca',
+                    'n_marcas' => count($marcas),
+                    'n_contable' => $lado === ConciliacionBancariaMarca::LADO_ERP ? count($marcas) : 0,
+                    'n_banco' => $lado === ConciliacionBancariaMarca::LADO_BANCO ? count($marcas) : 0,
+                    'marca_ids' => array_map(static fn ($m) => (int) $m->id, $marcas),
+                ]);
+            }
+
             if ($soloContables) {
                 // Orden de pago + su "ANULA OPP": cruce contable sin banco.
                 $grupo = $this->service->conciliarAnulacionOp(

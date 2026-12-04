@@ -996,10 +996,8 @@ class RecepcionProveedorAsientoService
         }
 
         $cuentaId = RecepcionProveedorImpuestoInternoSupport::resolverCuentaCompraImpuestoInterno($empresaId);
-        $ccDefault = (int) ($recepcion->centrocosto_id ?? 0);
-        if ($ccDefault <= 0) {
-            $ccDefault = (int) ($recepcion->recepcion_proveedor_articulos->first()->centrocosto_id ?? 0);
-        }
+        // Mismo criterio que el resto del asiento: CC de ítems (destino), no cabecera OC/recepción.
+        $ccDefault = $this->resolverCentrocostoImpuestoInterno($recepcion, $lineasDebe, $cuentaId);
 
         $observacion = 'Impuesto interno cigarrillos ('.RecepcionProveedorImpuestoInternoSupport::skuArticuloImpuestoInterno().')';
 
@@ -1025,6 +1023,39 @@ class RecepcionProveedorAsientoService
         }
 
         return $lineasDebe;
+    }
+
+    /**
+     * Centro de costo del impuesto interno: alinea con los ítems recepcionados.
+     * Prioridad: único CC ya usado en la misma cuenta → CC del primer ítem → cabecera.
+     *
+     * @param  list<array{cuentacontable_id:int, importe:float, centrocosto_id?:int, observacion?:string}>  $lineasDebe
+     */
+    private function resolverCentrocostoImpuestoInterno(
+        Recepcion_Proveedor $recepcion,
+        array $lineasDebe,
+        int $cuentaId,
+    ): int {
+        $ccsMismaCuenta = [];
+        foreach ($lineasDebe as $row) {
+            if ((int) ($row['cuentacontable_id'] ?? 0) !== $cuentaId) {
+                continue;
+            }
+            $cc = (int) ($row['centrocosto_id'] ?? 0);
+            if ($cc > 0) {
+                $ccsMismaCuenta[$cc] = true;
+            }
+        }
+        if (count($ccsMismaCuenta) === 1) {
+            return (int) array_key_first($ccsMismaCuenta);
+        }
+
+        $ccLinea = (int) ($recepcion->recepcion_proveedor_articulos->first()->centrocosto_id ?? 0);
+        if ($ccLinea > 0) {
+            return $ccLinea;
+        }
+
+        return (int) ($recepcion->centrocosto_id ?? 0);
     }
 
     /** @return list<array{cuentacontable_id:int, importe:float, centrocosto_id?:int, observacion?:string}> */

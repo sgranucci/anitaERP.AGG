@@ -49,9 +49,9 @@
                         $colLabel = 'col-lg-2 control-label text-right pr-2';
                         $colInput = 'col-lg-4';
                         $empresasDisponibles = collect($empresa_query ?? []);
-                        $periodoYm = (string) ($filtros['periodo'] ?? date('Ym'));
+                        $periodoYm = (string) ($filtros['periodo'] ?? \App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros::periodoDefault());
                         if (strlen($periodoYm) !== 6) {
-                            $periodoYm = date('Ym');
+                            $periodoYm = \App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros::periodoDefault();
                         }
                         $periodoAnio = (int) substr($periodoYm, 0, 4);
                         $periodoMes = substr($periodoYm, 4, 2);
@@ -119,7 +119,8 @@
                                     <select name="periodo_mes_num" id="periodo_mes_num" class="form-control" required
                                         title="Mes del período" aria-label="Mes del período">
                                         @foreach ($mesesPeriodo as $num => $nombre)
-                                            <option value="{{ $num }}" @selected($periodoMes === $num)>{{ $nombre }}</option>
+                                            @php $mesNum = sprintf('%02d', (int) $num); @endphp
+                                            <option value="{{ $mesNum }}" @selected($periodoMes === $mesNum)>{{ $nombre }}</option>
                                         @endforeach
                                     </select>
                                 </div>

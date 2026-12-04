@@ -92,6 +92,22 @@ class ValidacionIngresoEgreso extends FormRequest
             }
 
             try {
+                $alineado = IngresoEgresoCotizacionMonedaSupport::alinearCotizacionesConOperacion($this->all());
+                $mergeCotiz = [];
+                foreach ([
+                    'cotizaciones',
+                    'cotizacionasientos',
+                    'cotizacioncheque_recibidos',
+                    'cotizacioncheque_emitidos',
+                    'cotizacioncheque_reemplazo',
+                ] as $campo) {
+                    if (array_key_exists($campo, $alineado)) {
+                        $mergeCotiz[$campo] = $alineado[$campo];
+                    }
+                }
+                if ($mergeCotiz !== []) {
+                    $this->merge($mergeCotiz);
+                }
                 IngresoEgresoCotizacionMonedaSupport::assertCotizacionEnMonedaExtranjera($this->all());
             } catch (InvalidArgumentException $e) {
                 $validator->errors()->add(

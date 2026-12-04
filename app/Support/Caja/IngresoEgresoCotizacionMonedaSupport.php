@@ -10,7 +10,7 @@ use App\Support\Numerico\NumeroDecimalLocalSupport;
 use InvalidArgumentException;
 
 /**
- * Cotización obligatoria en moneda extranjera al grabar un IE.
+ * Cotización obligatoria y única en moneda extranjera al grabar un IE.
  *
  * El formulario arranca los renglones en 0 y el parseo de importes completa 1 cuando el campo
  * queda vacío. Un renglón en dólares con cotización 1 entra a caja, al asiento y a la cuenta
@@ -19,6 +19,10 @@ use InvalidArgumentException;
  * La moneda del I/E es la de la cuenta de caja (y del asiento). El comprobante IVA (ICO/etc.)
  * tiene que grabarse con la misma moneda y cotización: si la cabecera queda en pesos y el
  * asiento en dólares, el control diario marca falso "Factura ≠ asiento I/E".
+ *
+ * Además, toda la operación (caja, asiento, cheques) comparte una sola cotización por moneda:
+ * una línea del asiento agregada a mano con la tasa del día no puede quedar distinta de la
+ * de la caja (desbalance en pesos tipo EGR 10291: 1580 vs 1625).
  */
 final class IngresoEgresoCotizacionMonedaSupport
 {
@@ -258,5 +262,79 @@ final class IngresoEgresoCotizacionMonedaSupport
         }
 
         return $comprobantes;
+    }
+
+    /**
+     * Cotización de operación por moneda extranjera, tomada de las cuentas de caja.
+     * Si la caja declara dos tasas distintas para la misma moneda, corta: el asiento
+     * y Anita se desbalancean en pesos (caso EGR 10291: 1580 vs 1625).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, float> moneda_id → cotización
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function cotizacionesOperacionDesdeCaja(array $data): array
+    {
+        $porMoneda = [];
+        foreach (self::lineasCajaDesdeData($data) as $linea) {
+            $monedaId = (int) ($linea['moneda_id'] ?? CotizacionVigenteSupport::MONEDA_LOCAL_ID);
+            if ($monedaId <= CotizacionVigenteSupport::MONEDA_LOCAL_ID) {
+                continue;
+            }
+            if (abs((float) ($linea['monto'] ?? 0)) < 0.000001) {
+                continue;
+            }
+            $cotizacion = (float) ($linea['cotizacion'] ?? 0);
+            if ($cotizacion <= CotizacionVigenteSupport::COTIZACION_MINIMA_EXTRANJERA) {
+                continue;
+            }
+            if (isset($porMoneda[$monedaId])
+                && abs($porMoneda[$monedaId] - $cotizacion) >= 0.02) {
+                throw new InvalidArgumentException(
+                    'Hay más de una cotización en las cuentas de caja para la misma moneda. '
+                    .'En un I/E toda la operación (caja, asiento y cheques) debe usar una sola tasa.'
+                );
+            }
+            $porMoneda[$monedaId] = $cotizacion;
+        }
+
+        return $porMoneda;
+    }
+
+    /**
+     * Una sola cotización por moneda en toda la operación: pisa asiento/cheques con
+     * la tasa de la caja. Una línea agregada a mano con la cotización del día
+     * (p. ej. 1625) no puede quedar distinta de la de la operación (1580).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function alinearCotizacionesConOperacion(array $data): array
+    {
+        $tasas = self::cotizacionesOperacionDesdeCaja($data);
+        if ($tasas === []) {
+            return $data;
+        }
+
+        foreach (self::GRUPOS as $grupo) {
+            $monedas = array_values((array) ($data[$grupo['moneda']] ?? []));
+            if ($monedas === []) {
+                continue;
+            }
+            $cotizaciones = array_values((array) ($data[$grupo['cotizacion']] ?? []));
+            foreach ($monedas as $i => $moneda) {
+                $monedaId = (int) $moneda;
+                if (! isset($tasas[$monedaId])) {
+                    continue;
+                }
+                $cotizaciones[$i] = $tasas[$monedaId];
+            }
+            $data[$grupo['cotizacion']] = $cotizaciones;
+        }
+
+        return $data;
     }
 }

@@ -1323,6 +1323,83 @@ class ConciliacionBancariaService
     }
 
     /**
+     * Marca conciliado uno o más movimientos de un solo lado (sin contraparte).
+     * Caso típico: gasto cargado en el mayor que no aparece en Interbanking.
+     *
+     * @param  list<array<string, mixed>>  $movimientos
+     * @return list<ConciliacionBancariaMarca>
+     */
+    public function marcarUnaPata(
+        int $empresaId,
+        int $cuentacajaId,
+        string $lado,
+        array $movimientos,
+        ?int $usuarioId,
+    ): array {
+        $lado = $lado === ConciliacionBancariaMarca::LADO_BANCO
+            ? ConciliacionBancariaMarca::LADO_BANCO
+            : ConciliacionBancariaMarca::LADO_ERP;
+        $movimientos = array_values(array_filter($movimientos, 'is_array'));
+        if ($movimientos === []) {
+            throw new RuntimeException('Elegí al menos un movimiento para marcar como conciliado.');
+        }
+
+        $hashes = $this->hashesConciliadosCuenta($empresaId, $cuentacajaId);
+        $claveHashes = $lado === ConciliacionBancariaMarca::LADO_BANCO ? 'banco' : 'contables';
+        $marcas = [];
+        $vistos = [];
+
+        foreach ($movimientos as $mov) {
+            $hash = (string) ($mov['hash'] ?? '');
+            if ($hash === '' || isset($vistos[$hash])) {
+                continue;
+            }
+            if (isset($hashes[$claveHashes][$hash])) {
+                throw new RuntimeException('Hay un movimiento que ya está conciliado.');
+            }
+
+            $fechaMov = $lado === ConciliacionBancariaMarca::LADO_BANCO
+                ? self::fechaDesdeYmdOString($mov['process_date'] ?? $mov['fecha'] ?? null)
+                : self::fechaDesdeYmdOString($mov['fecha'] ?? $mov['fecha_fmt'] ?? null);
+            $this->assertEditableDesdeFechas(
+                $empresaId,
+                $cuentacajaId,
+                $fechaMov,
+                $lado === ConciliacionBancariaMarca::LADO_BANCO ? $fechaMov : null,
+                $usuarioId,
+            );
+
+            $importe = $lado === ConciliacionBancariaMarca::LADO_BANCO
+                ? ConciliacionBancariaHashSupport::importeFirmadoBanco($mov)
+                : ConciliacionBancariaHashSupport::importeFirmadoContable($mov);
+
+            $marca = ConciliacionBancariaMarcaSupport::marcarSuelta(
+                $empresaId,
+                $cuentacajaId,
+                $lado,
+                $hash,
+                $mov,
+                $usuarioId,
+                $fechaMov,
+                $importe,
+                ConciliacionBancariaMarcaSupport::ORIGEN_UNA_PATA,
+            );
+            if ($marca === null) {
+                throw new RuntimeException('No se pudo guardar la marca de conciliado.');
+            }
+            $marcas[] = $marca;
+            $vistos[$hash] = true;
+            $hashes[$claveHashes][$hash] = true;
+        }
+
+        if ($marcas === []) {
+            throw new RuntimeException('Faltan movimientos válidos para marcar.');
+        }
+
+        return $marcas;
+    }
+
+    /**
      * Quita la marca de conciliado de un movimiento: vuelve a figurar como pendiente.
      */
     public function quitarMarca(int $empresaId, int $cuentacajaId, int $marcaId): void
@@ -1345,7 +1422,22 @@ class ConciliacionBancariaService
                 (int) $marca->fecha_mov->year,
             );
         }
-        $marca->delete();
+
+        $lado = (string) $marca->lado;
+        $hashes = [(string) $marca->hash];
+        if ($lado === ConciliacionBancariaMarca::LADO_ERP) {
+            $identidad = ConciliacionBancariaMarcaSupport::hashIdentidadCheque([
+                'tipo_comp' => (string) ($marca->tipo ?? ''),
+                'nro' => (string) ($marca->numero ?? ''),
+                'descripcion' => (string) ($marca->detalle ?? ''),
+            ]);
+            if ($identidad !== null) {
+                $hashes[] = $identidad;
+            }
+        }
+        foreach (array_unique($hashes) as $hash) {
+            ConciliacionBancariaMarcaSupport::quitar($empresaId, $cuentacajaId, $lado, $hash);
+        }
     }
 
     private function filaTableroGrupo(ConciliacionBancariaGrupo $grupo): array

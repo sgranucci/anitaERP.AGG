@@ -196,6 +196,33 @@
             overlay.setAttribute('aria-hidden', 'false');
         }
 
+        function agregarRenglonAdjuntoArba(e) {
+            if (e) {
+                e.preventDefault();
+            }
+            var renglon = $('#arba-template-renglon-archivo').html();
+            if (!renglon) {
+                return;
+            }
+            $('#arba-tbody-tabla-archivo').append(renglon);
+        }
+
+        function eliminarRenglonAdjuntoArba(e) {
+            if (e) {
+                e.preventDefault();
+            }
+            var $tbody = $('#arba-tbody-tabla-archivo');
+            var $fila = $(this).closest('tr.arba-item-archivo');
+            if ($tbody.find('tr.arba-item-archivo').length <= 1) {
+                $fila.find('input[type=file]').val('');
+                return;
+            }
+            $fila.remove();
+        }
+
+        $('#arba-agrega-renglon-archivo').on('click', agregarRenglonAdjuntoArba);
+        $(document).on('click', '.arba-eliminararchivo', eliminarRenglonAdjuntoArba);
+
         $('#form-ingresos-brutos').on('submit', function () {
             var form = this;
             syncPeriodoFromSelects();

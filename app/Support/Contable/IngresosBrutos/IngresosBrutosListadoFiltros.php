@@ -49,6 +49,14 @@ final class IngresosBrutosListadoFiltros
         3 => 'Mes completo',
     ];
 
+    /** Mes anterior al actual: la liquidación se presenta del período ya cerrado. */
+    public static function periodoDefault(): string
+    {
+        $ts = strtotime('first day of last month');
+
+        return $ts === false ? date('Ym') : date('Ym', $ts);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -67,10 +75,10 @@ final class IngresosBrutosListadoFiltros
             $mesNum = max(1, min(12, (int) $mesSel));
             $periodo = sprintf('%04d%02d', $anioSel, $mesNum);
         } else {
-            $periodoRaw = (string) $request->input('periodo', $request->input('periodo_mes', date('Ym')));
+            $periodoRaw = (string) $request->input('periodo', $request->input('periodo_mes', self::periodoDefault()));
             $periodo = preg_replace('/\D/', '', $periodoRaw) ?? '';
             if (strlen($periodo) !== 6) {
-                $periodo = date('Ym');
+                $periodo = self::periodoDefault();
             }
         }
 
@@ -101,8 +109,9 @@ final class IngresosBrutosListadoFiltros
         $anio = (int) substr($periodoYm, 0, 4);
         $mes = (int) substr($periodoYm, 4, 2);
         if ($anio < 2000 || $mes < 1 || $mes > 12) {
-            $anio = (int) date('Y');
-            $mes = (int) date('m');
+            $defecto = self::periodoDefault();
+            $anio = (int) substr($defecto, 0, 4);
+            $mes = (int) substr($defecto, 4, 2);
         }
         $ultimo = (int) date('t', mktime(0, 0, 0, $mes, 1, $anio));
         $desdeDia = 1;
@@ -204,7 +213,7 @@ final class IngresosBrutosListadoFiltros
 
         if (self::esPresentacionAgip($tipo) || self::esPresentacionRioNegro($tipo)) {
             $filtros['liquidacion'] = 3;
-            $periodo = (string) ($filtros['periodo'] ?? date('Ym'));
+            $periodo = (string) ($filtros['periodo'] ?? self::periodoDefault());
             [$desde, $hasta] = self::rangoDesdeLiquidacion($periodo, 3);
             $filtros['fecha_desde'] = $desde;
             $filtros['fecha_hasta'] = $hasta;

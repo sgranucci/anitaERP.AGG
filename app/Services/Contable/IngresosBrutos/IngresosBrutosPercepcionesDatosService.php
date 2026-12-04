@@ -9,6 +9,7 @@ use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Models\Configuracion\Provincia;
 use App\Models\Ventas\Venta;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFuenteDatosSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoAgipSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosProvinciaAnitaSupport;
@@ -17,7 +18,8 @@ use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Contable\Sicore\SicoreVentaImpuestoSupport;
 
 /**
- * Percepciones IIBB — Anita venibr (opción 8) + ERP venta_impuesto (Perc. Buenos Aires…).
+ * Percepciones IIBB. Desde el 1/10/2026 solo ERP (venta_impuesto).
+ * Antes de esa fecha: Anita venibr, y el ERP si venibr no devolvió filas.
  */
 final class IngresosBrutosPercepcionesDatosService
 {
@@ -31,10 +33,15 @@ final class IngresosBrutosPercepcionesDatosService
         Iibb_Presentacion_Config $config,
         Provincia $provincia,
     ): array {
-        $anita = $this->desdeVenibrAnita($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
+        // venibr no se mezcla fila a fila con el ERP: si el rango cruza el corte
+        // se lee Anita completo, como antes. Solo un período desde el 1/10 se queda en el ERP.
+        $soloErp = IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta) === null;
+        $anita = $soloErp
+            ? []
+            : $this->desdeVenibrAnita($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
         $erp = $this->desdeVentaImpuestoErp($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
 
-        // Preferir Anita si hay datos; ERP complementa cuando no hay venibr (ventas solo ERP).
+        // Antes del corte se prefiere Anita si hay datos; el ERP cubre cuando venibr viene vacío.
         // Las percepciones de gastos bancarios (ICO/IDO) no van en esta liquidación:
         // no están en la cuenta de percepciones a terceros del agente.
         $filas = $anita !== [] ? $anita : $erp;

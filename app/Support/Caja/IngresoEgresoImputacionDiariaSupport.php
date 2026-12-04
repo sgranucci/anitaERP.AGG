@@ -270,19 +270,20 @@ final class IngresoEgresoImputacionDiariaSupport
             ];
         }
 
-        // Todas las líneas se convierten con la misma tasa por moneda: si una quedó sin
-        // cotización, tomar otra del asiento evita desbalancearlo al pasarlo a pesos.
+        // Misma tasa por moneda para todo el asiento (como el auditor AP con cotización
+        // de operación): una línea suelta con otra cotización (p. ej. 1625 vs 1580) no
+        // debe inventar desbalance en pesos si los importes en ME cierran.
         $cotizacionesAsiento = CotizacionVigenteSupport::cotizacionesDeclaradas($lineas);
 
         $debes = [];
         $haberes = [];
         foreach ($lineas as $linea) {
+            $tasa = $cotizacionesAsiento[$linea['moneda_id']] ?? $linea['cotizacion'];
             $pesos = self::aPesos(
                 $linea['monto'],
                 $linea['moneda_id'],
-                $linea['cotizacion'],
+                $tasa,
                 $fecha,
-                $cotizacionesAsiento[$linea['moneda_id']] ?? null,
             );
             $debes[] = $pesos > 0 ? $pesos : 0.0;
             $haberes[] = $pesos < 0 ? abs($pesos) : 0.0;
@@ -422,8 +423,7 @@ final class IngresoEgresoImputacionDiariaSupport
      */
     public static function totalesCtamovEnPesos(iterable $filas): array
     {
-        $debes = [];
-        $haberes = [];
+        $norm = [];
         foreach ($filas as $fila) {
             $row = is_array($fila) ? $fila : get_object_vars($fila);
             $importe = abs((float) ($row['ctav_importe'] ?? 0));
@@ -431,13 +431,31 @@ final class IngresoEgresoImputacionDiariaSupport
                 continue;
             }
             $moneda = (int) MonedaAnitaCodigoSupport::normalizar($row['ctav_cod_mon'] ?? 1);
+            $moneda = $moneda > 0 ? $moneda : 1;
+            $norm[] = [
+                'importe' => $importe,
+                'moneda_id' => $moneda,
+                'cotizacion' => $row['ctav_cotizacion'] ?? 1,
+                'fecha' => $row['ctav_fecha'] ?? null,
+                'd_h' => strtoupper(trim((string) ($row['ctav_d_h'] ?? 'D'))),
+            ];
+        }
+
+        // Misma tasa por moneda que en el asiento ERP (línea suelta con otra cotización
+        // no inventa desvío frente a caja / ctamov).
+        $cotizaciones = CotizacionVigenteSupport::cotizacionesDeclaradas($norm);
+
+        $debes = [];
+        $haberes = [];
+        foreach ($norm as $linea) {
+            $tasa = $cotizaciones[$linea['moneda_id']] ?? $linea['cotizacion'];
             $pesos = self::aPesos(
-                $importe,
-                $moneda > 0 ? $moneda : 1,
-                $row['ctav_cotizacion'] ?? 1,
-                $row['ctav_fecha'] ?? null,
+                $linea['importe'],
+                $linea['moneda_id'],
+                $tasa,
+                $linea['fecha'],
             );
-            if (strtoupper(trim((string) ($row['ctav_d_h'] ?? 'D'))) === 'H') {
+            if ($linea['d_h'] === 'H') {
                 $debes[] = 0.0;
                 $haberes[] = $pesos;
             } else {

@@ -1591,12 +1591,32 @@ class IngresoEgresoService
 			$data[$campo] = NumeroDecimalLocalSupport::listaAFloat($data[$campo]);
 			$merge[$campo] = $data[$campo];
 		}
-		foreach (['cotizaciones', 'cotizacionasientos'] as $campo) {
+		foreach ([
+			'cotizaciones',
+			'cotizacionasientos',
+			'cotizacioncheque_recibidos',
+			'cotizacioncheque_emitidos',
+			'cotizacioncheque_reemplazo',
+		] as $campo) {
 			if (! isset($data[$campo]) || ! is_array($data[$campo])) {
 				continue;
 			}
 			$data[$campo] = NumeroDecimalLocalSupport::listaAFloat($data[$campo], 1.0);
 			$merge[$campo] = $data[$campo];
+		}
+		// Una sola cotización por moneda (caja manda): evita desbalance en pesos si una
+		// línea del asiento quedó con la tasa del día.
+		$data = IngresoEgresoCotizacionMonedaSupport::alinearCotizacionesConOperacion($data);
+		foreach ([
+			'cotizaciones',
+			'cotizacionasientos',
+			'cotizacioncheque_recibidos',
+			'cotizacioncheque_emitidos',
+			'cotizacioncheque_reemplazo',
+		] as $campo) {
+			if (array_key_exists($campo, $data) && is_array($data[$campo])) {
+				$merge[$campo] = $data[$campo];
+			}
 		}
 		if ($merge !== []) {
 			$request->merge($merge);

@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\Schema;
  *
  * Un movimiento (lado C = ERP, lado B = banco) con marca está conciliado; sin marca está pendiente.
  * La marca guarda cuándo (fecha y hora), quién y de qué cruce nace (par_id / grupo_id; sin ninguno es una
- * marca suelta, p. ej. import de Anita). Pantallas, reportes y corrida automática leen el estado solo de
- * ConciliacionBancariaService::hashesConciliadosCuenta, que lee esta tabla.
+ * marca suelta: import de Anita o conciliación de una sola pata). Pantallas, reportes y corrida automática
+ * leen el estado solo de ConciliacionBancariaService::hashesConciliadosCuenta, que lee esta tabla.
  *
  * Las marcas de un cruce las escriben los observers de ConciliacionBancariaPar y
  * ConciliacionBancariaGrupoLinea: crear el cruce marca, desconciliar borra la marca.
@@ -32,6 +32,9 @@ final class ConciliacionBancariaMarcaSupport
     public const LADO_BANCO = ConciliacionBancariaMarca::LADO_BANCO;
 
     public const ORIGEN_ANITA = 'anita';
+
+    /** Marca manual de un solo lado (sin contraparte en el otro). */
+    public const ORIGEN_UNA_PATA = 'una_pata';
 
     /**
      * Tips con identidad estable CHEQ|TIP|número (stock/cartera y semillas Excel).
@@ -250,6 +253,53 @@ final class ConciliacionBancariaMarcaSupport
         }
 
         return self::hashChequeStock($tip, $numero);
+    }
+
+    /**
+     * Marca un movimiento de un solo lado, sin par ni grupo (gasto sin Interbanking, etc.).
+     * Idempotente: si ya hay marca para ese hash, la deja y sincroniza stock/cartera.
+     *
+     * @param  array<string, mixed>  $mov
+     */
+    public static function marcarSuelta(
+        int $empresaId,
+        int $cuentacajaId,
+        string $lado,
+        string $hash,
+        array $mov,
+        ?int $usuarioId,
+        mixed $fechaMov = null,
+        ?float $importe = null,
+        string $origen = self::ORIGEN_UNA_PATA,
+    ): ?ConciliacionBancariaMarca {
+        if (! self::existeTabla() || $hash === '') {
+            return null;
+        }
+        $lado = $lado === self::LADO_BANCO ? self::LADO_BANCO : self::LADO_ERP;
+        $cuando = self::cuando($fechaMov);
+        if ($cuando->isFuture()) {
+            $cuando = now();
+        }
+        $base = [
+            'empresa_id' => $empresaId,
+            'cuentacaja_id' => $cuentacajaId,
+            'origen' => self::origen($origen !== '' ? $origen : self::ORIGEN_UNA_PATA),
+            'usuario_id' => $usuarioId,
+            'par_id' => null,
+            'grupo_id' => null,
+            'importe' => $importe,
+        ];
+        self::insertar($base, $cuando, $lado, $hash, $mov, $fechaMov);
+        if ($lado === self::LADO_ERP) {
+            self::insertarIdentidadCheque($base, $cuando, $mov, $fechaMov);
+        }
+
+        return ConciliacionBancariaMarca::query()
+            ->where('empresa_id', $empresaId)
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->where('lado', $lado)
+            ->where('hash', mb_substr($hash, 0, 100))
+            ->first();
     }
 
     /**

@@ -222,6 +222,38 @@ class IngresoEgresoImputacionDiariaSupportTest extends TestCase
         $this->assertSame(94510.7, $balance['total_haber']);
     }
 
+    public function test_linea_suelta_con_otra_cotizacion_usa_la_de_la_operacion(): void
+    {
+        // EGR 10291 KSA: IIBB 0,02 quedó a 1625 y el resto a 1580. En ME cierra;
+        // el control no debe inventar $0,90 de desvío.
+        $balance = IngresoEgresoImputacionDiariaSupport::balanceAsientoEnPesos([
+            (object) ['monto' => -29.96, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 0.72, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 5.04, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 0.06, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 0.12, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 24.0, 'moneda_id' => 2, 'cotizacion' => 1580],
+            (object) ['monto' => 0.02, 'moneda_id' => 2, 'cotizacion' => 1625],
+        ], '2026-11-30');
+
+        $this->assertTrue($balance['balanceado']);
+        $this->assertSame(47336.8, $balance['total_debe']);
+        $this->assertSame(47336.8, $balance['total_haber']);
+
+        $ctamov = IngresoEgresoImputacionDiariaSupport::totalesCtamovEnPesos([
+            (object) ['ctav_d_h' => 'H', 'ctav_importe' => 29.96, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 0.72, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 5.04, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 0.06, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 0.12, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 24.0, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1580],
+            (object) ['ctav_d_h' => 'D', 'ctav_importe' => 0.02, 'ctav_cod_mon' => '2', 'ctav_cotizacion' => 1625],
+        ]);
+        $this->assertTrue($ctamov['balanceado']);
+        $this->assertSame(47336.8, $ctamov['total_debe']);
+        $this->assertSame(47336.8, $ctamov['total_haber']);
+    }
+
     public function test_tesmov_en_dolares_sin_codigo_de_moneda_se_pasa_a_pesos_si_cierra(): void
     {
         // Ferli no trae tesv_cod_mon: 7,49 USD × 1.415 = 10.598,35 de la caja.

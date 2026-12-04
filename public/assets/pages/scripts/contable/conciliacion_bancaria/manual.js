@@ -647,6 +647,7 @@
         if (modo === 'manual_multi') return 'multi';
         if (modo === 'manual') return 'manual';
         if (modo === 'anita') return 'marca Anita';
+        if (modo === 'una_pata') return 'una pata';
         return modo || 'auto';
     }
 
@@ -785,6 +786,12 @@
         // Anulación sola: su original ya está conciliado en otro cruce, no queda nada que compensar.
         var anulacionSola = nB === 0 && nC === 1 && esAnulacionConOriginalConciliado(seleccionados('c')[0]);
         if (anulacionSola) listo = true;
+        // Anulación sola sin original conciliado: no se marca como una pata; hay que tildar el original.
+        var anulaSinOriginal = nB === 0 && nC === 1 && esAnulacion(seleccionados('c')[0]) && !anulacionSola;
+        // Una sola pata: marcar conciliado sin contraparte (gasto sin IB, o extracto sin asiento).
+        var unaPata = !anulacionOp && !anulacionSola && !anulaSinOriginal
+            && ((nC >= 1 && nB === 0) || (nB >= 1 && nC === 0));
+        if (unaPata) listo = true;
         // Varios cheques con su pareja automática: cada pareja se evalúa sola (no la suma total).
         var lotePares = parejas.length > 1 && nC === parejas.length && nB === parejas.length && seleccionSoloParejas();
         if (lotePares) {
@@ -834,6 +841,13 @@
         } else if (anulacionSola) {
             aviso.innerHTML = 'Anulación con el original ya conciliado (sin banco) — <strong>Conciliar</strong> o <kbd>Enter</kbd>';
             aviso.className = 'small text-success font-weight-bold';
+        } else if (anulaSinOriginal) {
+            aviso.textContent = 'Tildá también el original de esa anulación (o esperá a que figure conciliado).';
+            aviso.className = 'small text-muted';
+        } else if (unaPata) {
+            var ladoTxt = nC > 0 ? (nC === 1 ? '1 movimiento ERP' : nC + ' movimientos ERP') : (nB === 1 ? '1 movimiento banco' : nB + ' movimientos banco');
+            aviso.innerHTML = 'Marcar ' + ladoTxt + ' sin contraparte (una pata) — <strong>Conciliar</strong> o <kbd>Enter</kbd>';
+            aviso.className = 'small text-warning font-weight-bold';
         } else if (nC + nB > 0) {
             aviso.textContent = 'Elegí al menos uno del otro lado.';
             aviso.className = 'small text-muted';
@@ -1082,7 +1096,9 @@
                     : 'data-par-id="' + (p.par_id || p.id) + '"');
             var texto = esMarca
                 ? (p.fecha_contable || p.fecha_banco || '') + ' ' + (p.detalle_contable || p.detalle_banco || '')
-                    + ' · conciliado el ' + (p.fecha_conciliacion || '') + (p.hash_contable ? ' (ERP)' : ' (banco)')
+                    + ' · conciliado el ' + (p.fecha_conciliacion || '')
+                    + (p.hash_contable ? ' (ERP' : ' (banco')
+                    + (p.modo === 'una_pata' ? ', sin contraparte)' : ')')
                 : (p.fecha_contable || '') + ' ' + (p.detalle_contable || '') + ' ↔ ' + (p.fecha_banco || '') + ' ' + (p.detalle_banco || '');
             return '<div class="px-2 py-1 border-bottom d-flex justify-content-between align-items-center">'
                 + '<span class="small">' + escapar(texto)
@@ -1275,6 +1291,7 @@
         var anulacionOp = b.length === 0 && c.length >= 2 && Math.abs(sumaSel('c')) <= tolerancia;
         var anulacionSola = b.length === 0 && c.length === 1 && esAnulacion(c[0]);
         if (anulacionSola && !esAnulacionConOriginalConciliado(c[0])) {
+            // Anulación sola sin original conciliado: no forzar marca una pata; pedir el par.
             alert('El original de esa anulación no figura conciliado en este mes. Tildalo junto con la anulación para cruzarlos entre sí.');
             return;
         }
@@ -1286,7 +1303,24 @@
                 return;
             }
             overlay(true, 'Guardando la anulación…');
-            postConciliar(c, [], false).then(function () {
+            postConciliar(c, [], false, false).then(function () {
+                cargar();
+            }).catch(function (e) {
+                overlay(false);
+                alert(e.message || 'Error');
+            });
+            return;
+        }
+        // Una sola pata: marca suelta sin contraparte.
+        if ((c.length >= 1 && b.length === 0) || (b.length >= 1 && c.length === 0)) {
+            var n = c.length || b.length;
+            var lado = c.length ? 'ERP' : 'banco';
+            if (!confirm('Vas a marcar ' + n + ' movimiento(s) del ' + lado
+                + ' como conciliado(s) sin contraparte en el otro lado (una pata).\n\n¿Continuar?')) {
+                return;
+            }
+            overlay(true, 'Guardando la marca…');
+            postConciliar(c, b, false, true).then(function () {
                 cargar();
             }).catch(function (e) {
                 overlay(false);
@@ -1312,7 +1346,7 @@
             forzar = true;
         }
         overlay(true, c.length > 1 || b.length > 1 ? 'Guardando el grupo…' : 'Guardando el cruce…');
-        postConciliar(c, b, forzar).then(function () {
+        postConciliar(c, b, forzar, false).then(function () {
             cargar();
         }).catch(function (e) {
             overlay(false);
@@ -1320,11 +1354,12 @@
         });
     }
 
-    function postConciliar(c, b, forzar) {
+    function postConciliar(c, b, forzar, unaPata) {
         var body = new URLSearchParams();
         body.set('empresa_id', cfg.empresaId);
         body.set('cuentacaja_id', cfg.cuentacajaId);
         body.set('forzar', forzar ? '1' : '0');
+        if (unaPata) body.set('una_pata', '1');
         c.forEach(function (mov, i) { appendMovimiento(body, 'contables', mov, i); });
         b.forEach(function (mov, i) { appendMovimiento(body, 'bancos', mov, i); });
         return fetch(cfg.conciliarUrl, {

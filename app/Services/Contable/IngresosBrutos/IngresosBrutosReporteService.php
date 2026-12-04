@@ -8,6 +8,7 @@ use App\Models\Configuracion\Empresa;
 use App\Models\Configuracion\Provincia;
 use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Repositories\Contable\Iibb_Presentacion_ConfigRepositoryInterface;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFuenteDatosSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoAgipSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoRioNegroSupport;
@@ -118,8 +119,7 @@ final class IngresosBrutosReporteService
                 $totalMayor += abs((float) ($item['total_mayor'] ?? 0));
             }
             if ($totalMayor > 0.05) {
-                $advertenciaDatos = 'Anita (retibrmov) no devolvió retenciones pero el mayor contable tiene movimiento'
-                    .' en el período. Reintente la consulta; si sigue vacío, revise el bridge Anita / tabla retibrmov.';
+                $advertenciaDatos = $this->avisoRetencionesVacias($fechaDesde, $fechaHasta);
             }
         }
 
@@ -200,8 +200,7 @@ final class IngresosBrutosReporteService
                 $totalMayor += abs((float) ($item['total_mayor'] ?? 0));
             }
             if ($totalMayor > 0.05) {
-                $advertenciaDatos = 'Anita (retibrmov) no devolvió retenciones pero el mayor contable tiene movimiento'
-                    .' en el período. Reintente la consulta; si sigue vacío, revise el bridge Anita / tabla retibrmov.';
+                $advertenciaDatos = $this->avisoRetencionesVacias($fechaDesde, $fechaHasta);
             }
         }
 
@@ -261,6 +260,16 @@ final class IngresosBrutosReporteService
             'notas_credito' => '',
             'cantidad_nc' => 0,
         ];
+    }
+
+    private function avisoRetencionesVacias(string $fechaDesde, string $fechaHasta): string
+    {
+        if (IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta) === null) {
+            return 'No hay retenciones en el ERP para el período, pero el mayor contable tiene movimiento.';
+        }
+
+        return 'Anita (retibrmov) no devolvió retenciones pero el mayor contable tiene movimiento'
+            .' en el período. Reintente la consulta; si sigue vacío, revise el bridge Anita / tabla retibrmov.';
     }
 
     /**

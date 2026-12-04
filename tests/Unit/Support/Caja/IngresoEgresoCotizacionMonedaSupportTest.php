@@ -104,4 +104,38 @@ class IngresoEgresoCotizacionMonedaSupportTest extends TestCase
         $this->assertSame(2, $op['moneda_id']);
         $this->assertEqualsWithDelta(1580.0, $op['cotizacion'], 0.0001);
     }
+
+    public function test_alinea_asiento_con_cotizacion_distinta_a_la_de_caja(): void
+    {
+        // EGR 10291: línea suelta del asiento a 1625 con caja a 1580.
+        $data = IngresoEgresoCotizacionMonedaSupport::alinearCotizacionesConOperacion([
+            'moneda_ids' => [2],
+            'cotizaciones' => [1580],
+            'montos' => [-29.96],
+            'monedaasiento_ids' => [2, 2, 2],
+            'cotizacionasientos' => [1580, 1580, 1625],
+            'debeasientos' => [0, 29.94, 0.02],
+            'haberasientos' => [29.96, 0, 0],
+            'moneda_emitido_ids' => [2],
+            'cotizacioncheque_emitidos' => [1625],
+            'montocheque_emitidos' => [0],
+        ]);
+
+        $this->assertEqualsWithDelta(1580.0, (float) $data['cotizacionasientos'][0], 0.0001);
+        $this->assertEqualsWithDelta(1580.0, (float) $data['cotizacionasientos'][1], 0.0001);
+        $this->assertEqualsWithDelta(1580.0, (float) $data['cotizacionasientos'][2], 0.0001);
+        $this->assertEqualsWithDelta(1580.0, (float) $data['cotizacioncheque_emitidos'][0], 0.0001);
+    }
+
+    public function test_corta_si_la_caja_tiene_dos_cotizaciones_para_la_misma_moneda(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('más de una cotización');
+
+        IngresoEgresoCotizacionMonedaSupport::alinearCotizacionesConOperacion([
+            'moneda_ids' => [2, 2],
+            'cotizaciones' => [1580, 1625],
+            'montos' => [-20, -10],
+        ]);
+    }
 }

@@ -387,6 +387,12 @@
                 </div>
             @endif
 
+            @php
+                $motivoSolicitud = (string) ($sol['error'] ?? '');
+                if (! $puedeSolicitud && ! empty($arba['bloqueos'])) {
+                    $motivoSolicitud = (string) $arba['bloqueos'][0];
+                }
+            @endphp
             <div class="d-flex flex-wrap align-items-center">
                 <button type="submit" class="btn btn-sm btn-outline-primary mr-2 mb-1" name="accion" value="recalcular">
                     <i class="fa fa-sync"></i> Recalcular neteo
@@ -400,11 +406,11 @@
                 <button type="button" class="btn btn-sm btn-primary mr-2 mb-1"
                     data-toggle="modal" data-target="#modal-arba-solicitud"
                     @disabled(! $puedeSolicitud || ! can('crear-solicitud-pago', false))
-                    title="{{ $puedeSolicitud ? 'Genera la solicitud de pago del VEP' : ($sol['error'] ?? '') }}">
+                    title="{{ $puedeSolicitud ? 'Genera la solicitud de pago del VEP' : $motivoSolicitud }}">
                     <i class="fa fa-file-invoice-dollar"></i> Generar solicitud de pago
                 </button>
-                @if (! $puedeSolicitud && ! empty($sol['error']))
-                    <span class="small text-muted mb-1">{{ $sol['error'] }}</span>
+                @if (! $puedeSolicitud && $motivoSolicitud !== '')
+                    <span class="small text-muted mb-1">{{ $motivoSolicitud }}</span>
                 @endif
             </div>
         </form>
@@ -416,7 +422,7 @@
     <div class="modal fade" id="modal-arba-solicitud" tabindex="-1" role="dialog" aria-hidden="true">
         <div class="modal-dialog modal-lg" role="document">
             <div class="modal-content">
-                <form method="POST" action="{{ route('ingresos_brutos_arba_solicitud_pago') }}" enctype="multipart/form-data" data-enter-campos="1">
+                <form method="POST" action="{{ route('ingresos_brutos_arba_solicitud_pago') }}" enctype="multipart/form-data" data-enter-campos="1" data-mensaje-grabacion="Generando solicitud de pago…">
                     @csrf
                     @foreach ($filtrosQuery as $k => $v)
                         @if (! is_array($v))
@@ -487,11 +493,47 @@
                                 <input type="text" class="form-control" id="arba-observacion" name="observacion" maxlength="160">
                             </div>
                         </div>
-                        <div class="form-group">
-                            <label for="arba-adjuntos">Adjuntos (VEP y otros)</label>
-                            <input type="file" class="form-control-file" id="arba-adjuntos" name="adjuntos[]" multiple>
-                            <small class="form-text text-muted">La constancia de la liquidación ({{ $sol['nombre_adjunto_dj'] }}) se adjunta automáticamente.</small>
+                        <div class="font-weight-bold mb-1">Adjuntos (VEP y otros)</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-2" id="arba-archivo-table">
+                                <thead style="background:#85C1E9;color:#17202A;">
+                                    <tr>
+                                        <th>Archivo</th>
+                                        <th style="width: 90px;" class="text-center">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="arba-tbody-tabla-archivo">
+                                    <tr class="arba-item-archivo">
+                                        <td>
+                                            <input type="file" name="adjuntos[]" class="form-control form-control-sm arba-adjunto">
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <button type="button" title="Elimina esta línea" class="btn-accion-tabla arba-eliminararchivo tooltipsC">
+                                                <i class="fa fa-times-circle text-danger"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
+                        <template id="arba-template-renglon-archivo">
+                            <tr class="arba-item-archivo">
+                                <td>
+                                    <input type="file" name="adjuntos[]" class="form-control form-control-sm arba-adjunto">
+                                </td>
+                                <td class="text-center align-middle">
+                                    <button type="button" title="Elimina esta línea" class="btn-accion-tabla arba-eliminararchivo tooltipsC">
+                                        <i class="fa fa-times-circle text-danger"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        </template>
+                        <div class="text-right mb-2">
+                            <button type="button" id="arba-agrega-renglon-archivo" class="btn btn-outline-primary btn-sm">
+                                <i class="fa fa-plus"></i> Agrega renglón
+                            </button>
+                        </div>
+                        <small class="form-text text-muted mb-3">Un archivo por renglón (máximo 10 MB cada uno). La constancia de la liquidación ({{ $sol['nombre_adjunto_dj'] }}) se adjunta sola.</small>
                         @if (! empty($sol['duplicado']))
                             <div class="custom-control custom-checkbox">
                                 <input type="checkbox" class="custom-control-input" id="arba-generar-igual" name="generar_igual" value="1">

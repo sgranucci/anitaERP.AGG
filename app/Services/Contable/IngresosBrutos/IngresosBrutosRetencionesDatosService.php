@@ -13,6 +13,7 @@ use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Models\Configuracion\Provincia;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFuenteDatosSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosProvinciaAnitaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosRetencionSignoSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
@@ -24,7 +25,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Retenciones IIBB — Anita retibrmov (opción 7) + ERP pagoproveedor_retencion tipo B.
+ * Retenciones IIBB. Desde el 1/10/2026 solo ERP (pagoproveedor_retencion tipo B).
+ * Antes de esa fecha: Anita retibrmov y el ERP completa lo que Anita no tiene.
  */
 final class IngresosBrutosRetencionesDatosService
 {
@@ -55,10 +57,13 @@ final class IngresosBrutosRetencionesDatosService
     ): array {
         $this->ultimaAdvertencia = null;
 
-        $anita = $this->desdeRetibrmovAnita($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
+        $tramoAnita = IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta);
+        $anita = $tramoAnita === null
+            ? []
+            : $this->desdeRetibrmovAnita($empresaId, $tramoAnita[0], $tramoAnita[1], $config, $provincia);
         $erp = $this->desdePagoproveedorErp($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
 
-        // Anita puede traer la OPP original y faltar la devolución solo-ERP (DEV RET).
+        // Antes del corte, Anita puede traer la OPP y faltar la devolución solo-ERP (DEV RET).
         // Se mergea como en SICORE: Anita primero, ERP solo lo que no está.
         if ($anita === []) {
             $base = $erp;
