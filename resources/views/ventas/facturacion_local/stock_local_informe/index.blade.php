@@ -486,8 +486,17 @@
     var selectDepErp = document.getElementById('deposito_erp_id');
 
     if (typeof jQuery !== 'undefined') {
-        jQuery('#consultaarticuloModal').data('articuloCanal', 'LOCAL');
-        jQuery('#consultaarticuloModal').data('articuloOcultarPrecio', true);
+        // Canal LOCAL: forzar en cada apertura (deposito_id del modal pisa canal).
+        function forzarCanalLocalArticuloSli() {
+            var $modal = jQuery('#consultaarticuloModal');
+            $modal.data('articuloCanal', 'LOCAL');
+            $modal.data('articuloOcultarPrecio', true);
+            $modal.removeData('articuloDepositoId');
+        }
+        forzarCanalLocalArticuloSli();
+        jQuery('#consultaarticuloModal')
+            .off('show.bs.modal.sliCanal')
+            .on('show.bs.modal.sliCanal', forzarCanalLocalArticuloSli);
         if (typeof activa_eventos_consultaarticulo === 'function') {
             activa_eventos_consultaarticulo();
         }

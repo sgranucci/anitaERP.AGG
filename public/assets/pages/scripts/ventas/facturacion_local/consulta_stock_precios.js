@@ -152,6 +152,114 @@
         return id > 0 ? String(id) : '';
     }
 
+    function depositoDelLocalSeleccionado() {
+        if (!selectLocal || !selectLocal.selectedOptions || !selectLocal.selectedOptions[0]) {
+            return { id: 0, codigo: '', nombre: '' };
+        }
+        var opt = selectLocal.selectedOptions[0];
+        return {
+            id: parseInt(opt.getAttribute('data-deposito-id') || '0', 10) || 0,
+            codigo: (opt.getAttribute('data-deposito-codigo') || '').trim(),
+            nombre: (opt.getAttribute('data-deposito-nombre') || '').trim()
+        };
+    }
+
+    function claveMemoria() {
+        return 'fl-consulta-seleccion-' + (cfg.modo || 'stock');
+    }
+
+    function leerMemoria() {
+        try {
+            var raw = window.localStorage.getItem(claveMemoria());
+            if (!raw) {
+                return null;
+            }
+            var data = JSON.parse(raw);
+            return data && typeof data === 'object' ? data : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function recordarSeleccion() {
+        if (!selectLocal) {
+            return;
+        }
+        var elId = document.getElementById(cfg.formId + '-deposito_id');
+        var elCod = document.getElementById(cfg.formId + '-deposito_id_codigo');
+        var elNom = document.getElementById(cfg.formId + '-deposito_id_descripcion');
+        var payload = {
+            local_id: parseInt(selectLocal.value || '0', 10) || 0,
+            deposito_id: elId ? (parseInt(elId.value || '0', 10) || 0) : 0,
+            deposito_codigo: elCod ? String(elCod.value || '').trim() : '',
+            deposito_nombre: elNom ? String(elNom.value || '').trim() : ''
+        };
+        try {
+            window.localStorage.setItem(claveMemoria(), JSON.stringify(payload));
+        } catch (e) {}
+    }
+
+    function aplicarDepositoCampos(dep) {
+        var elId = document.getElementById(cfg.formId + '-deposito_id');
+        var elCod = document.getElementById(cfg.formId + '-deposito_id_codigo');
+        var elNom = document.getElementById(cfg.formId + '-deposito_id_descripcion');
+        if (!elId) {
+            return;
+        }
+        dep = dep || { id: 0, codigo: '', nombre: '' };
+        if (dep.id > 0) {
+            elId.value = String(dep.id);
+            if (elCod) {
+                elCod.value = dep.codigo || '';
+            }
+            if (elNom) {
+                elNom.value = dep.nombre || '';
+            }
+        } else {
+            elId.value = '';
+            if (elCod) {
+                elCod.value = '';
+            }
+            if (elNom) {
+                elNom.value = '';
+            }
+        }
+    }
+
+    function aplicarDepositoDelLocal() {
+        aplicarDepositoCampos(depositoDelLocalSeleccionado());
+    }
+
+    function restaurarSeleccionGuardada() {
+        var mem = leerMemoria();
+        if (!mem || !selectLocal) {
+            aplicarDepositoDelLocal();
+            return;
+        }
+        var localId = parseInt(mem.local_id || '0', 10) || 0;
+        if (localId > 0 && selectLocal.querySelector('option[value="' + localId + '"]')) {
+            selectLocal.value = String(localId);
+        }
+        var depLocal = depositoDelLocalSeleccionado();
+        var depId = parseInt(mem.deposito_id || '0', 10) || 0;
+        // Solo reusa el depósito guardado si es el del local actual.
+        // Evita Pinamar + Lugano por memoria vieja.
+        if (depId > 0 && depLocal.id > 0 && depId === depLocal.id) {
+            aplicarDepositoCampos({
+                id: depId,
+                codigo: String(mem.deposito_codigo || depLocal.codigo),
+                nombre: String(mem.deposito_nombre || depLocal.nombre)
+            });
+        } else if (depId === 0 && Object.prototype.hasOwnProperty.call(mem, 'deposito_id')
+            && localId === (parseInt(selectLocal.value || '0', 10) || 0)
+            && mem.local_id !== undefined && parseInt(mem.local_id, 10) === localId) {
+            // Vacío guardado a propósito para ese local (todos los locales).
+            aplicarDepositoCampos({ id: 0, codigo: '', nombre: '' });
+        } else {
+            aplicarDepositoDelLocal();
+        }
+    }
+
     function actualizarChipLista() {
         if (!listaChip) {
             return;
@@ -237,12 +345,12 @@
         ultimaConsultaKey = key;
         ocultarVacio();
         mostrarOverlay(cfg.modo === 'precios' ? 'Consultando ERP…' : 'Consultando stock ERP…');
+        recordarSeleccion();
 
         var params = new URLSearchParams();
         params.set('local_id', selectLocal.value);
-        if (depId) {
-            params.set('deposito_id', depId);
-        }
+        // Siempre manda depósito: vacío = 0 (todos los locales); con valor = solo ese.
+        params.set('deposito_id', depId || '0');
         if (art.articulo_id) {
             params.set('articulo_id', art.articulo_id);
         }
@@ -431,20 +539,30 @@
 
     if (typeof window.jQuery !== 'undefined') {
         window.jQuery(function ($) {
+            // Canal LOCAL en cada apertura (F1/lupa y blur SKU). Si queda deposito_id
+            // en el modal, consulta.js manda eso y no el canal → aparecen fondos/fábrica.
+            function forzarCanalLocalArticulo() {
+                var $modal = window.jQuery('#consultaarticuloModal');
+                $modal.data('articuloCanal', 'LOCAL');
+                $modal.data('articuloOcultarPrecio', true);
+                $modal.removeData('articuloDepositoId');
+            }
+            forzarCanalLocalArticulo();
+            window.jQuery('#consultaarticuloModal')
+                .off('show.bs.modal.flConsultaCanal')
+                .on('show.bs.modal.flConsultaCanal', forzarCanalLocalArticulo);
             if (typeof window.activa_eventos_consultaarticulo === 'function') {
                 window.activa_eventos_consultaarticulo();
             }
             if (typeof window.activa_eventos_consultadeposito === 'function') {
                 window.activa_eventos_consultadeposito();
             }
-            window.payloadExtraConsultaDeposito = function ($ctx) {
-                var $campo = window.jQuery($ctx);
-                if ($campo && $campo.closest && $campo.closest('#' + cfg.formId).length) {
-                    return { omitir_filtro_usuario: 1 };
-                }
+            // Igual que Caballito: F1 respeta depósitos autorizados del usuario (sin omitir).
+            window.payloadExtraConsultaDeposito = function () {
                 return {};
             };
             window.jQuery('#' + cfg.formId).on('change', '.deposito_id', function () {
+                recordarSeleccion();
                 var art = articuloQuery();
                 if (art.q || art.articulo_id) {
                     consultar({ force: true });
@@ -479,7 +597,9 @@
 
     if (selectLocal) {
         selectLocal.addEventListener('change', function () {
+            aplicarDepositoDelLocal();
             actualizarChipLista();
+            recordarSeleccion();
             var art = articuloQuery();
             if (art.q || art.articulo_id) {
                 consultar({ force: true });
@@ -544,9 +664,11 @@
         }
     });
 
+    restaurarSeleccionGuardada();
     actualizarChipLista();
+    recordarSeleccion();
     mostrarVacio(
-        'Elegí un local y un artículo (F1 / Enter). Depósito vacío muestra los del local'
+        'Elegí un local y un artículo (F1 / Enter). El depósito del local se completa solo; vacío muestra todos los locales'
             + (window.flDepositosAlcance ? ' (' + window.flDepositosAlcance + ')' : '')
             + '.',
         ''

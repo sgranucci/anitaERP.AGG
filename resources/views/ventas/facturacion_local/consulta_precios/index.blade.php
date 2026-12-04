@@ -142,7 +142,7 @@ window.flConsultaCfg = {
     overlayId: 'fl-precios-overlay'
 };
 </script>
-<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js') }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js')) ?: time() }}"></script>
 @endsection

@@ -3,6 +3,7 @@
     $puedeConsultarArticulo = \App\Support\Stock\ArticuloConsultaDesdeModal::puedeConsultar();
     $localesMeta = ($locales ?? collect())->map(static function ($loc) {
         $lista = $loc->listaprecio;
+        $dep = $loc->deposito;
 
         return [
             'id' => (int) $loc->id,
@@ -11,9 +12,17 @@
             'listaprecio_id' => (int) ($loc->listaprecio_id ?? 0),
             'lista_codigo' => $lista ? (string) ($lista->codigo ?? '') : '',
             'lista_nombre' => $lista ? trim((string) (($lista->codigo ?? '').' '.($lista->nombre ?? ''))) : '',
+            'deposito_id' => (int) ($loc->deposito_id ?? 0),
+            'deposito_codigo' => $dep ? (string) ($dep->codigo ?? '') : '',
+            'deposito_nombre' => $dep ? (string) ($dep->nombre ?? '') : '',
             'anita_servidor' => (string) ($loc->anita_servidor ?? ''),
         ];
     })->values()->all();
+    $localSeleccionado = ($locales ?? collect())->firstWhere('id', (int) ($localId ?? 0))
+        ?? ($locales ?? collect())->first();
+    $depositoInicialId = (int) ($localSeleccionado->deposito_id ?? 0);
+    $depositoInicialCodigo = (string) ($localSeleccionado->deposito->codigo ?? '');
+    $depositoInicialNombre = (string) ($localSeleccionado->deposito->nombre ?? '');
 @endphp
 <form id="{{ $formId }}" class="fl-consulta-form" autocomplete="off" onsubmit="return false;">
     <div class="fl-consulta-bar">
@@ -24,6 +33,9 @@
                     <option value="{{ $loc->id }}"
                         data-listaprecio-id="{{ (int) ($loc->listaprecio_id ?? 0) }}"
                         data-lista-nombre="{{ $loc->listaprecio ? trim(($loc->listaprecio->codigo ?? '').' '.($loc->listaprecio->nombre ?? '')) : '' }}"
+                        data-deposito-id="{{ (int) ($loc->deposito_id ?? 0) }}"
+                        data-deposito-codigo="{{ $loc->deposito->codigo ?? '' }}"
+                        data-deposito-nombre="{{ $loc->deposito->nombre ?? '' }}"
                         @if ((int) $localId === (int) $loc->id) selected @endif>
                         {{ $loc->codigo }} — {{ $loc->nombre }}
                     </option>
@@ -45,8 +57,14 @@
                 'mostrar_editar' => false,
                 'inputName' => 'deposito_id',
                 'inputId' => $formId.'-deposito_id',
+                'depositoId' => $depositoInicialId > 0 ? $depositoInicialId : '',
+                'codigo' => $depositoInicialCodigo,
+                'descripcion' => $depositoInicialNombre,
             ])
-            <p class="fl-consulta-hint mb-0 mt-1">Vac&iacute;o = dep&oacute;sitos del local ({{ \App\Support\Ventas\FacturacionLocal\StockLocalErpMovimientosSupport::etiquetaCodigosDepositoLocal() }}).</p>
+            <p class="fl-consulta-hint mb-0 mt-1">
+                Al elegir el local se completa su dep&oacute;sito. Vac&iacute;o = todos los locales
+                ({{ \App\Support\Ventas\FacturacionLocal\StockLocalErpMovimientosSupport::etiquetaCodigosDepositoLocal() }}).
+            </p>
         </div>
 
         <div class="fl-consulta-bar-articulo tm-articulo-campo" id="{{ $formId }}-articulo-campo">

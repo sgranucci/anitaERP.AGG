@@ -17,9 +17,9 @@
                 <h2><i class="fa fa-boxes mr-2"></i> Stock y precio del local</h2>
                 <p>
                     Stock por dep&oacute;sito / color / medida y precio de venta seg&uacute;n la lista del local.
-                    El local define el precio. Sin dep&oacute;sito elegido, el stock muestra solo los del local
+                    Al elegir el local se completa su dep&oacute;sito (y se recuerda para la pr&oacute;xima vez).
+                    Vac&iacute;o = todos los locales
                     ({{ \App\Support\Ventas\FacturacionLocal\StockLocalErpMovimientosSupport::etiquetaCodigosDepositoLocal() }}).
-                    Si eleg&iacute;s uno, muestra solo ese.
                 </p>
             </div>
             <div class="fl-consulta-hero-actions">
@@ -110,7 +110,7 @@ window.flConsultaCfg = {
     overlayId: 'fl-stock-overlay'
 };
 </script>
-<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js') }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/consulta_stock_precios.js')) ?: time() }}"></script>
 @endsection

@@ -28,7 +28,7 @@ class FacturacionLocalStockController extends Controller
         can('consultar-stock-local');
 
         $locales = $this->localesActivos();
-        $localId = (int) $request->input('local_id', $locales->first()?->id ?? 0);
+        $localId = $this->resolverLocalIdRecordado($request, $locales);
 
         return view('ventas.facturacion_local.stock.index', [
             'locales' => $locales,
@@ -43,7 +43,7 @@ class FacturacionLocalStockController extends Controller
         can('consultar-precios-local');
 
         $locales = $this->localesActivos();
-        $localId = (int) $request->input('local_id', $locales->first()?->id ?? 0);
+        $localId = $this->resolverLocalIdRecordado($request, $locales);
 
         return view('ventas.facturacion_local.consulta_precios.index', [
             'locales' => $locales,
@@ -61,6 +61,7 @@ class FacturacionLocalStockController extends Controller
         if (! $local) {
             return response()->json(['ok' => false, 'error' => 'Seleccione un local válido.'], 422);
         }
+        $this->recordarLocalId((int) $local->id);
 
         $busqueda = $this->resolverBusquedaArticulo($request);
         if ($busqueda === '') {
@@ -71,7 +72,7 @@ class FacturacionLocalStockController extends Controller
             $local,
             $busqueda,
             StockLocalInformeListadoFiltros::ORIGEN_ERP,
-            $this->depositoIdOpcional($request)
+            $this->depositoIdResuelto($request, $local)
         );
         $status = ($resultado['ok'] ?? false) ? 200 : 422;
 
@@ -87,6 +88,7 @@ class FacturacionLocalStockController extends Controller
         if (! $local) {
             return response()->json(['ok' => false, 'error' => 'Seleccione un local válido.'], 422);
         }
+        $this->recordarLocalId((int) $local->id);
 
         $busqueda = $this->resolverBusquedaArticulo($request);
         if ($busqueda === '') {
@@ -97,7 +99,7 @@ class FacturacionLocalStockController extends Controller
             $local,
             $busqueda,
             StockLocalInformeListadoFiltros::ORIGEN_ERP,
-            $this->depositoIdOpcional($request)
+            $this->depositoIdResuelto($request, $local)
         );
         $status = ($resultado['ok'] ?? false) ? 200 : 422;
 
@@ -145,11 +147,55 @@ class FacturacionLocalStockController extends Controller
             ->get();
     }
 
-    private function depositoIdOpcional(Request $request): ?int
+    /**
+     * Misma clave que el POS: al volver a stock/precios queda el último local usado.
+     *
+     * @param  \Illuminate\Support\Collection<int, LocalVenta>  $locales
+     */
+    private function resolverLocalIdRecordado(Request $request, $locales): int
     {
-        $id = (int) $request->input('deposito_id', 0);
+        $pedido = (int) $request->input('local_id', 0);
+        if ($pedido > 0 && $locales->contains('id', $pedido)) {
+            session(['facturacion_local.local_id' => $pedido]);
 
-        return $id > 0 ? $id : null;
+            return $pedido;
+        }
+
+        $guardado = (int) session('facturacion_local.local_id', 0);
+        if ($guardado > 0 && $locales->contains('id', $guardado)) {
+            return $guardado;
+        }
+
+        $primero = (int) ($locales->first()?->id ?? 0);
+        if ($primero > 0) {
+            session(['facturacion_local.local_id' => $primero]);
+        }
+
+        return $primero;
+    }
+
+    private function recordarLocalId(int $localId): void
+    {
+        if ($localId > 0) {
+            session(['facturacion_local.local_id' => $localId]);
+        }
+    }
+
+    /**
+     * Si el formulario no manda depósito, usa el del local (Pinamar → 28, etc.).
+     * Con deposito_id=0 explícito (vacío a propósito) respeta “todos los locales”.
+     */
+    private function depositoIdResuelto(Request $request, LocalVenta $local): ?int
+    {
+        if ($request->exists('deposito_id')) {
+            $id = (int) $request->input('deposito_id', 0);
+
+            return $id > 0 ? $id : null;
+        }
+
+        $delLocal = (int) ($local->deposito_id ?? 0);
+
+        return $delLocal > 0 ? $delLocal : null;
     }
 
     private function resolverBusquedaArticulo(Request $request): string

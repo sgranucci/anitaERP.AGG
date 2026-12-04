@@ -401,7 +401,7 @@ window.FACTURACION_LOCAL = {
             </div>
             <div class="modal-body">
                 <div class="mb-2">
-                    <label class="small mb-1 d-block" for="fl-pos-deposito_id_codigo">Depósito <span class="text-muted">(vacío = todos, incluida fábrica)</span></label>
+                    <label class="small mb-1 d-block" for="fl-pos-deposito_id_codigo">Depósito <span class="text-muted">(se completa con el del local; vacío = todos los locales)</span></label>
                     @include('stock.partials.campo_consulta_deposito', [
                         'prefix' => 'flposstock',
                         'layout' => 'inline',
@@ -410,6 +410,9 @@ window.FACTURACION_LOCAL = {
                         'mostrar_editar' => false,
                         'inputName' => 'deposito_id',
                         'inputId' => 'fl-pos-deposito_id',
+                        'depositoId' => (int) (($contextoPos['deposito_id'] ?? 0) ?: 0) ?: '',
+                        'codigo' => (string) ($contextoPos['deposito_codigo'] ?? ''),
+                        'descripcion' => (string) ($contextoPos['deposito_nombre'] ?? ''),
                     ])
                 </div>
                 <div class="d-flex flex-wrap align-items-end" style="gap:8px;">
