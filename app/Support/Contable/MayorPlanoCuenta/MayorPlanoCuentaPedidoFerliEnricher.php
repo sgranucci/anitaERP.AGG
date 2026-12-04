@@ -143,7 +143,8 @@ class MayorPlanoCuentaPedidoFerliEnricher
 
     /**
      * Pedidos Mercado Libre vinculados a la FAC (venta_id o pivot).
-     * Un pack puede facturar varias órdenes en la misma venta → ids unidos por coma.
+     * Para conciliar cobros se usa payment_id (MP); si falta, order_id.
+     * Un pack puede facturar varias órdenes → ids unidos por coma.
      *
      * @param  list<int>  $ventaIds
      * @param  array<int, string>  $yaResueltos
@@ -159,21 +160,29 @@ class MayorPlanoCuentaPedidoFerliEnricher
             return [];
         }
 
+        $tienePaymentId = Schema::hasColumn('mercadolibre_pedido', 'payment_id');
+        $tieneOrderId = Schema::hasColumn('mercadolibre_pedido', 'order_id');
+        if (! $tienePaymentId && ! $tieneOrderId) {
+            return [];
+        }
+
         /** @var array<int, list<string>> $porVenta */
         $porVenta = [];
 
         if (Schema::hasColumn('mercadolibre_pedido', 'venta_id')) {
             foreach (array_chunk($faltantes, 500) as $lote) {
+                $cols = ['venta_id'];
+                if ($tienePaymentId) {
+                    $cols[] = 'payment_id';
+                }
+                if ($tieneOrderId) {
+                    $cols[] = 'order_id';
+                }
                 $rows = DB::table('mercadolibre_pedido')
                     ->whereIn('venta_id', $lote)
-                    ->whereNotNull('order_id')
-                    ->get(['venta_id', 'order_id']);
+                    ->get($cols);
                 foreach ($rows as $row) {
-                    $ventaId = (int) $row->venta_id;
-                    $orderId = trim((string) $row->order_id);
-                    if ($ventaId > 0 && $orderId !== '') {
-                        $porVenta[$ventaId][] = $orderId;
-                    }
+                    $this->acumularIdentificadorMercadolibre($porVenta, $row, $tienePaymentId, $tieneOrderId);
                 }
             }
         }
@@ -187,17 +196,19 @@ class MayorPlanoCuentaPedidoFerliEnricher
                 if ($lote === []) {
                     continue;
                 }
+                $select = ['mv.venta_id'];
+                if ($tienePaymentId) {
+                    $select[] = 'ml.payment_id';
+                }
+                if ($tieneOrderId) {
+                    $select[] = 'ml.order_id';
+                }
                 $rows = DB::table('mercadolibre_pedido_venta as mv')
                     ->join('mercadolibre_pedido as ml', 'ml.id', '=', 'mv.mercadolibre_pedido_id')
                     ->whereIn('mv.venta_id', $lote)
-                    ->whereNotNull('ml.order_id')
-                    ->get(['mv.venta_id', 'ml.order_id']);
+                    ->get($select);
                 foreach ($rows as $row) {
-                    $ventaId = (int) $row->venta_id;
-                    $orderId = trim((string) $row->order_id);
-                    if ($ventaId > 0 && $orderId !== '') {
-                        $porVenta[$ventaId][] = $orderId;
-                    }
+                    $this->acumularIdentificadorMercadolibre($porVenta, $row, $tienePaymentId, $tieneOrderId);
                 }
             }
         }
@@ -211,6 +222,31 @@ class MayorPlanoCuentaPedidoFerliEnricher
         }
 
         return $out;
+    }
+
+    /**
+     * @param  array<int, list<string>>  $porVenta
+     */
+    private function acumularIdentificadorMercadolibre(
+        array &$porVenta,
+        object $row,
+        bool $tienePaymentId,
+        bool $tieneOrderId,
+    ): void {
+        $ventaId = (int) ($row->venta_id ?? 0);
+        if ($ventaId <= 0) {
+            return;
+        }
+        $paymentId = $tienePaymentId ? trim((string) ($row->payment_id ?? '')) : '';
+        if ($paymentId !== '') {
+            $porVenta[$ventaId][] = $paymentId;
+
+            return;
+        }
+        $orderId = $tieneOrderId ? trim((string) ($row->order_id ?? '')) : '';
+        if ($orderId !== '') {
+            $porVenta[$ventaId][] = $orderId;
+        }
     }
 
     /**

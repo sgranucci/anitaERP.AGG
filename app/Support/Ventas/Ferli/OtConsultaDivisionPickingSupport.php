@@ -6,6 +6,7 @@ use App\Models\Ventas\Ordentrabajo;
 use App\Models\Ventas\Pedido_Combinacion;
 use App\Support\Stock\ReporteStockOtSituacionSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,6 +27,11 @@ final class OtConsultaDivisionPickingSupport
 
         $tomados = self::paresTomadosPorPicking($filas, $ordentrabajoId, trim($codigoOt));
         if ($tomados === []) {
+            foreach ($filas as &$filaPropiaSinPicking) {
+                self::anotarFilaPropia($filaPropiaSinPicking);
+            }
+            unset($filaPropiaSinPicking);
+
             return $filas;
         }
 
@@ -70,11 +76,12 @@ final class OtConsultaDivisionPickingSupport
                 self::descontarDeFila($filas[$idx], $resto);
             }
 
-            $extras[] = self::filaPicking($linea, $info);
+            $extras[] = self::filaPicking($linea, $info, $ordentrabajoId, trim($codigoOt));
         }
 
         foreach ($filas as &$fila) {
             unset($fila['medidas_saldo']);
+            self::anotarFilaPropia($fila);
         }
         unset($fila);
 
@@ -164,7 +171,16 @@ final class OtConsultaDivisionPickingSupport
      * Neto todavía afuera de stock, por línea de pedido que no es de esta OT.
      *
      * @param  list<array<string, mixed>>  $filas
-     * @return array<int, array{total: float, talles: array<int, float>}>
+     * @return array<int, array{
+     *     total: float,
+     *     talles: array<int, float>,
+     *     meta: array{
+     *         fechas: list<string>,
+     *         lote: string,
+     *         movimiento_ids: list<int>,
+     *         ot_destino_ids: list<int>
+     *     }
+     * }>
      */
     private static function paresTomadosPorPicking(array $filas, int $ordentrabajoId, string $codigoOt): array
     {
@@ -196,13 +212,67 @@ final class OtConsultaDivisionPickingSupport
         }
 
         $neto = [];
-        foreach ($query->get(['am.pedido_combinacion_id', 'amt.talle_id', 'amt.cantidad']) as $row) {
+        $metaPorPc = [];
+        foreach ($query->get([
+            'am.id',
+            'am.fecha',
+            'am.lote',
+            'am.concepto',
+            'am.ordentrabajo_id',
+            'am.pedido_combinacion_id',
+            'amt.talle_id',
+            'amt.cantidad',
+        ]) as $row) {
             $pcId = (int) $row->pedido_combinacion_id;
             $talleId = (int) $row->talle_id;
             if ($pcId <= 0 || $talleId <= 0) {
                 continue;
             }
             $neto[$pcId][$talleId] = (float) ($neto[$pcId][$talleId] ?? 0) + (float) $row->cantidad;
+
+            if (! isset($metaPorPc[$pcId])) {
+                $metaPorPc[$pcId] = [
+                    'fechas' => [],
+                    'lote' => '',
+                    'movimiento_ids' => [],
+                    'ot_destino_ids' => [],
+                ];
+            }
+            $concepto = trim((string) ($row->concepto ?? ''));
+            if ($concepto === PedidoPickingFerliSupport::CONCEPTO_CONSUMO_OT) {
+                $amId = (int) $row->id;
+                if ($amId > 0 && ! in_array($amId, $metaPorPc[$pcId]['movimiento_ids'], true)) {
+                    $metaPorPc[$pcId]['movimiento_ids'][] = $amId;
+                }
+                $fecha = substr((string) ($row->fecha ?? ''), 0, 10);
+                if ($fecha !== '' && ! in_array($fecha, $metaPorPc[$pcId]['fechas'], true)) {
+                    $metaPorPc[$pcId]['fechas'][] = $fecha;
+                }
+                $lote = trim((string) ($row->lote ?? ''));
+                if ($lote !== '' && $metaPorPc[$pcId]['lote'] === '') {
+                    $metaPorPc[$pcId]['lote'] = $lote;
+                }
+                $otDestino = (int) ($row->ordentrabajo_id ?? 0);
+                if ($otDestino > 0 && $otDestino !== $ordentrabajoId
+                    && ! in_array($otDestino, $metaPorPc[$pcId]['ot_destino_ids'], true)) {
+                    $metaPorPc[$pcId]['ot_destino_ids'][] = $otDestino;
+                }
+            }
+        }
+
+        $codigosOtDestino = [];
+        $otIds = [];
+        foreach ($metaPorPc as $meta) {
+            foreach ($meta['ot_destino_ids'] as $otId) {
+                $otIds[(int) $otId] = (int) $otId;
+            }
+        }
+        if ($otIds !== []) {
+            $codigosOtDestino = DB::table('ordentrabajo')
+                ->whereIn('id', array_values($otIds))
+                ->pluck('codigo', 'id')
+                ->map(static fn ($codigo) => (string) $codigo)
+                ->all();
         }
 
         $tomados = [];
@@ -218,9 +288,22 @@ final class OtConsultaDivisionPickingSupport
                 $total += $abs;
             }
             if ($total > 0.0001) {
+                $meta = $metaPorPc[(int) $pcId] ?? [
+                    'fechas' => [],
+                    'lote' => '',
+                    'movimiento_ids' => [],
+                    'ot_destino_ids' => [],
+                ];
+                $meta['ot_destino_codigos'] = [];
+                foreach ($meta['ot_destino_ids'] as $otId) {
+                    $meta['ot_destino_codigos'][] = (string) ($codigosOtDestino[$otId] ?? $otId);
+                }
+                sort($meta['fechas']);
+                sort($meta['movimiento_ids']);
                 $tomados[(int) $pcId] = [
                     'total' => $total,
                     'talles' => $curva,
+                    'meta' => $meta,
                 ];
             }
         }
@@ -267,15 +350,51 @@ final class OtConsultaDivisionPickingSupport
         }
         $fila['medidas_restantes'] = $restantes;
         $fila['pares'] = $restante;
-        $fila['pares_titulo'] = 'Quedan en stock';
+        $fabricacion = (float) ($fila['pares_fabricacion'] ?? $restante);
+        $tomados = max(0.0, $fabricacion - $restante);
+        if ($tomados > 0.0001) {
+            $fila['pares_titulo'] = 'Quedan en stock (de '.self::fmtPares($fabricacion)
+                .'; separados '.self::fmtPares($tomados).')';
+        } else {
+            $fila['pares_titulo'] = 'Quedan en stock';
+        }
     }
 
     /**
-     * @param  array{total: float, talles: array<int, float>}  $info
+     * @param  array<string, mixed>  $fila
+     */
+    private static function anotarFilaPropia(array &$fila): void
+    {
+        if (! empty($fila['es_picking'])) {
+            return;
+        }
+
+        $fila['origen_tipo'] = 'ot';
+        $fila['origen_etiqueta'] = 'De esta OT';
+        $fabricacion = (float) ($fila['pares_fabricacion'] ?? $fila['pares'] ?? 0);
+        $restante = (float) ($fila['pares'] ?? 0);
+        if (isset($fila['pares_fabricacion']) && abs($fabricacion - $restante) > 0.0001) {
+            $fila['origen_detalle'] = 'Línea de la OT. Fabricó '.self::fmtPares($fabricacion)
+                .' · quedan '.self::fmtPares($restante).' en stock.';
+        } else {
+            $fila['origen_detalle'] = 'Línea propia de esta orden de trabajo.';
+        }
+    }
+
+    /**
+     * @param  array{
+     *     total: float,
+     *     talles: array<int, float>,
+     *     meta?: array<string, mixed>
+     * }  $info
      * @return array<string, mixed>
      */
-    private static function filaPicking(Pedido_Combinacion $linea, array $info): array
-    {
+    private static function filaPicking(
+        Pedido_Combinacion $linea,
+        array $info,
+        int $ordentrabajoOrigenId,
+        string $codigoOtOrigen
+    ): array {
         $cliente = $linea->pedidos?->clientes;
         $nombres = [];
         $precios = [];
@@ -300,6 +419,54 @@ final class OtConsultaDivisionPickingSupport
 
         $codigoPicking = (int) ($linea->pickingCabecera?->codigo ?? 0);
         $pickingId = (int) ($linea->picking_id ?? $linea->pickingCabecera?->id ?? 0);
+        $pickingActivo = ($linea->picking ?? PedidoPickingFerliSupport::NO_MARCADO)
+            === PedidoPickingFerliSupport::MARCADO
+            && $pickingId > 0;
+
+        $meta = is_array($info['meta'] ?? null) ? $info['meta'] : [];
+        $lote = trim((string) ($meta['lote'] ?? $codigoOtOrigen));
+        if ($lote === '') {
+            $lote = $codigoOtOrigen;
+        }
+        $fechas = array_values(array_filter(
+            array_map('strval', $meta['fechas'] ?? []),
+            static fn (string $f): bool => $f !== ''
+        ));
+        $movimientoIds = array_values(array_map('intval', $meta['movimiento_ids'] ?? []));
+        $otDestinoIds = array_values(array_map('intval', $meta['ot_destino_ids'] ?? []));
+        $otDestinoCodigos = array_values(array_map('strval', $meta['ot_destino_codigos'] ?? []));
+
+        $fechasTxt = array_map(static function (string $fecha): string {
+            try {
+                return Carbon::parse($fecha)->format('d/m/Y');
+            } catch (\Throwable $e) {
+                return $fecha;
+            }
+        }, $fechas);
+
+        $partes = [];
+        $partes[] = 'Separó stock del lote '.($lote !== '' ? $lote : (string) $ordentrabajoOrigenId);
+        if ($fechasTxt !== []) {
+            $partes[] = 'el '.implode(', ', $fechasTxt);
+        }
+        if ($otDestinoCodigos !== []) {
+            $partes[] = 'hacia OT '.implode(', ', $otDestinoCodigos);
+        }
+        if ($codigoPicking > 0) {
+            $partes[] = $pickingActivo
+                ? 'picking #'.$codigoPicking
+                : 'picking #'.$codigoPicking.' (ya desmarcado en el pedido)';
+        } elseif (! $pickingActivo) {
+            $partes[] = 'picking ya desmarcado en el pedido';
+        }
+        if ($movimientoIds !== []) {
+            $partes[] = 'mov. '.implode(', ', $movimientoIds);
+        }
+
+        $origenDetalle = implode(' · ', $partes).'.';
+        $paresTitulo = $codigoPicking > 0
+            ? 'Separado por picking #'.$codigoPicking
+            : 'Separado de stock de esta OT';
 
         return [
             'id' => (int) $linea->id,
@@ -321,13 +488,25 @@ final class OtConsultaDivisionPickingSupport
             'nombre_combinacion' => $linea->combinaciones?->nombre ?? '',
             'medidas' => $medidas,
             'es_picking' => true,
+            'origen_tipo' => 'picking_stock',
+            'origen_etiqueta' => 'Separado de stock',
+            'origen_detalle' => $origenDetalle,
             'picking_id' => $pickingId,
             'picking_codigo' => $codigoPicking,
-            'pares_titulo' => $codigoPicking > 0
-                ? 'Se llevó el picking #'.$codigoPicking
-                : 'Se llevó el picking',
+            'picking_activo' => $pickingActivo,
+            'consumo_lote' => $lote,
+            'consumo_fechas' => $fechas,
+            'consumo_movimiento_ids' => $movimientoIds,
+            'ot_destino_ids' => $otDestinoIds,
+            'ot_destino_codigos' => $otDestinoCodigos,
+            'pares_titulo' => $paresTitulo,
             'observacion' => (string) ($linea->observacion ?? ''),
         ];
+    }
+
+    private static function fmtPares(float $pares): string
+    {
+        return number_format($pares, 0, ',', '.');
     }
 
     /**

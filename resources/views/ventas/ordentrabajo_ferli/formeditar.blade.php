@@ -69,12 +69,49 @@
 	</div>
 </div>
 
+@php
+	$hayFilasPickingOt = collect($data ?? [])->contains(fn ($fila) => ! empty($fila['es_picking']));
+	$puedeConsultarPedidoOt = can('editar-pedidos', false) || can('listar-pedidos', false);
+	$puedeConsultarOtDestino = can('editar-ordenes-de-trabajo', false) || can('listar-ordenes-de-trabajo', false);
+@endphp
+<style>
+	#itemsordentrabajo-table tr.fila-picking {
+		background: #FEF9E7;
+	}
+	#itemsordentrabajo-table tr.fila-picking td {
+		vertical-align: top;
+	}
+	#itemsordentrabajo-table .ot-origen-badge {
+		font-size: 0.75rem;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	#itemsordentrabajo-table .ot-origen-detalle {
+		display: block;
+		margin-top: 0.2rem;
+		font-size: 0.75rem;
+		line-height: 1.25;
+		color: #5D6D7E;
+	}
+	#itemsordentrabajo-table .ot-origen-links a {
+		margin-right: 0.4rem;
+		white-space: nowrap;
+	}
+</style>
 <div class="card card-outline card-info">
 <div class="row">
     <div class="card-body col-sm-7">
+		@if ($hayFilasPickingOt)
+			<div class="alert alert-light border py-2 px-3 mb-2 small">
+				<span class="badge badge-info">De esta OT</span> l&iacute;nea propia de la orden.
+				<span class="badge badge-warning ml-2">Separado de stock</span>
+				cliente que se llev&oacute; pares del lote de esta OT (picking / consumo). No forma parte de la boleta de esta OT.
+			</div>
+		@endif
     	<table class="table table-sm table-bordered" id="itemsordentrabajo-table">
     		<thead style="background:#85C1E9;color:#17202A;">
     			<tr>
+    				<th>Origen</th>
     				<th>Cliente</th>
     				<th>Pedido</th>
 					<th>Item ID</th>
@@ -89,8 +126,53 @@
 					@foreach ($data as $ordentrabajoitem)
 						@php
 							$esPicking = ! empty($ordentrabajoitem['es_picking']);
+							$origenTipo = (string) ($ordentrabajoitem['origen_tipo'] ?? ($esPicking ? 'picking_stock' : 'ot'));
+							$origenEtiqueta = (string) ($ordentrabajoitem['origen_etiqueta'] ?? ($esPicking ? 'Separado de stock' : 'De esta OT'));
+							$origenDetalle = (string) ($ordentrabajoitem['origen_detalle'] ?? ($ordentrabajoitem['pares_titulo'] ?? ''));
+							$pedidoCodigoFila = (int) ($ordentrabajoitem['codigo'] ?? 0);
+							$otDestinoIds = $ordentrabajoitem['ot_destino_ids'] ?? [];
+							$otDestinoCodigos = $ordentrabajoitem['ot_destino_codigos'] ?? [];
+							$pickingCodigoAccion = (int) ($ordentrabajoitem['picking_codigo'] ?? 0);
+							$pickingIdAccion = (int) ($ordentrabajoitem['picking_id'] ?? 0);
+							$puedeAbrirPicking = $pickingCodigoAccion > 0
+								&& \App\Support\Ventas\PedidoPickingFerliSupport::habilitado()
+								&& can('listar-reporte-picking-pedido', false);
 						@endphp
 						<tr class="item-ordentrabajo{{ $esPicking ? ' fila-picking' : '' }}">
+							<td>
+								@if ($origenTipo === 'picking_stock')
+									<span class="badge badge-warning ot-origen-badge">{{ $origenEtiqueta }}</span>
+								@else
+									<span class="badge badge-info ot-origen-badge">{{ $origenEtiqueta }}</span>
+								@endif
+								@if ($origenDetalle !== '')
+									<span class="ot-origen-detalle" title="{{ $origenDetalle }}">{{ $origenDetalle }}</span>
+								@endif
+								@if ($esPicking)
+									<div class="ot-origen-links mt-1">
+										@if ($puedeConsultarPedidoOt && $pedidoCodigoFila > 0)
+											<a class="text-primary small" href="{{ route('editar_pedido', ['id' => $pedidoCodigoFila, 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}" target="_blank" rel="noopener">Pedido {{ $pedidoCodigoFila }}</a>
+										@endif
+										@foreach ($otDestinoIds as $idxOtDest => $otDestIdRaw)
+											@php
+												$otDestId = (int) $otDestIdRaw;
+												$otDestCodigo = (string) ($otDestinoCodigos[$idxOtDest] ?? $otDestId);
+											@endphp
+											@if ($puedeConsultarOtDestino && $otDestId > 0)
+												<a class="text-primary small" href="{{ route('editar_ordentrabajo', ['id' => $otDestId, 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}" target="_blank" rel="noopener">OT {{ $otDestCodigo }}</a>
+											@endif
+										@endforeach
+										@if ($puedeAbrirPicking)
+											<a class="text-primary small" href="{{ route('picking_pedido', [
+												'consultar' => 1,
+												'estado' => 'todos',
+												'picking_codigo' => $pickingCodigoAccion,
+												'picking_id' => $pickingIdAccion > 0 ? $pickingIdAccion : null,
+											]) }}" target="_blank" rel="noopener">Picking #{{ $pickingCodigoAccion }}</a>
+										@endif
+									</div>
+								@endif
+							</td>
 							<td>
 								@unless ($esPicking)
 									<input type="hidden" name="ids[]" class="form-control id" value="{{ $ordentrabajoitem['id'] }}">
@@ -150,13 +232,6 @@
 							@endif
 							@endunless
 							@if ($esPicking)
-								@php
-									$pickingCodigoAccion = (int) ($ordentrabajoitem['picking_codigo'] ?? 0);
-									$pickingIdAccion = (int) ($ordentrabajoitem['picking_id'] ?? 0);
-									$puedeAbrirPicking = $pickingCodigoAccion > 0
-										&& \App\Support\Ventas\PedidoPickingFerliSupport::habilitado()
-										&& can('listar-reporte-picking-pedido', false);
-								@endphp
 								@if ($puedeAbrirPicking)
 									<a href="{{ route('picking_pedido', [
 										'consultar' => 1,

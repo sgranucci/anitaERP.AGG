@@ -24,6 +24,9 @@ return [
 
     'tipotransaccion_caja_devolucion_id' => (int) env('FACTURACION_LOCAL_TIPO_CAJA_DEVOLUCION_ID', 14),
 
+    // REX cobro sin venta/contabilidad: ING (ingreso) por defecto — no mezcla en cobro_pago COB.
+    'tipotransaccion_caja_rex_id' => (int) env('FACTURACION_LOCAL_TIPO_CAJA_REX_ID', 15),
+
     'moneda_id' => (int) env('FACTURACION_LOCAL_MONEDA_ID', 1),
 
     'cliente_contado_id' => (int) env('FACTURACION_LOCAL_CLIENTE_CONTADO_ID', 1),

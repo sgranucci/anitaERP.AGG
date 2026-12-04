@@ -7,18 +7,24 @@
 window.RI_CFG = {
     urls: {
         buscar: @json(route('api_buscar_articulo_remito_interno')),
-        variantes: @json(url('ventas/facturacion-local/remitos-internos/api/variantes'))
+        variantes: @json(url('ventas/facturacion-local/remitos-internos/api/variantes')),
+        precio: @json(route('api_precio_remito_interno')),
+        actualizar: @json(route('actualizar_remito_interno', $data->id)),
+        confirmar: @json(route('confirmar_remito_interno', $data->id))
     },
     csrf: @json(csrf_token()),
-    editable: @json((bool) ($editable ?? false))
+    editable: @json((bool) ($editable ?? false)),
+    usocuentacajaLocalId: @json((int) ($usocuentacajaLocalId ?? 0))
 };
 </script>
+<script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js')) ?: time() }}"></script>
 @endsection
 
 @php
     use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
+    use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
 @endphp
 
 @section('contenido')
@@ -45,7 +51,7 @@ window.RI_CFG = {
             </div>
 
             @if ($editable)
-            <form action="{{ route('actualizar_remito_interno', $data->id) }}" method="POST" id="form-remito-interno" class="form-horizontal" autocomplete="off">
+            <form action="{{ route('actualizar_remito_interno', $data->id) }}" method="POST" id="form-remito-interno" class="form-horizontal" autocomplete="off" data-enter-campos="1">
                 @csrf
                 @method('PUT')
                 <div class="card-body">
@@ -69,13 +75,14 @@ window.RI_CFG = {
             @php
                 $puedeAnular = in_array($data->estado, [RemitoInternoEstadosSupport::BORRADOR, RemitoInternoEstadosSupport::CONFIRMADO], true)
                     && can('anular-remito-interno-facturacion-local', false);
+                $esRex = RemitoInternoTiposSupport::normalizar((string) $data->tipo) === RemitoInternoTiposSupport::REX;
             @endphp
             @if ($editable || $puedeAnular)
             <div class="card-footer">
                 <div class="d-flex flex-wrap justify-content-end align-items-center">
                     @if ($puedeAnular)
                         <form action="{{ route('anular_remito_interno', $data->id) }}" method="POST" class="d-inline mr-2"
-                              onsubmit="return confirm('{{ $data->estado === RemitoInternoEstadosSupport::CONFIRMADO ? '¿Anular remito y revertir el stock?' : '¿Anular este borrador? No tiene movimiento de stock.' }}');">
+                              onsubmit="return confirm('{{ $data->estado === RemitoInternoEstadosSupport::CONFIRMADO ? ($esRex ? '¿Anular remito y revertir stock y cobro?' : '¿Anular remito y revertir el stock?') : '¿Anular este borrador? No tiene movimiento de stock.' }}');">
                             @csrf
                             <button type="submit" class="btn btn-outline-danger">
                                 <i class="fa fa-times"></i> Anular
@@ -83,13 +90,10 @@ window.RI_CFG = {
                         </form>
                     @endif
                     @if ($editable && can('confirmar-remito-interno-facturacion-local', false))
-                        <form action="{{ route('confirmar_remito_interno', $data->id) }}" method="POST" class="d-inline mr-2"
-                              onsubmit="return confirm('¿Confirmar remito y generar movimiento de stock?');">
-                            @csrf
-                            <button type="submit" class="btn btn-success">
-                                <i class="fa fa-check"></i> Confirmar
-                            </button>
-                        </form>
+                        <button type="button" class="btn btn-success mr-2" id="ri-btn-confirmar"
+                                data-confirm="{{ $esRex ? '¿Confirmar REX, salir stock y registrar cobro en caja (sin venta/contabilidad)?' : '¿Confirmar remito y generar movimiento de stock?' }}">
+                            <i class="fa fa-check"></i> Confirmar
+                        </button>
                     @endif
                     @if ($editable)
                         <button type="submit" class="btn btn-primary" form="form-remito-interno">

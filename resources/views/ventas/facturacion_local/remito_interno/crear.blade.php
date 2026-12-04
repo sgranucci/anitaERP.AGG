@@ -7,14 +7,17 @@
 window.RI_CFG = {
     urls: {
         buscar: @json(route('api_buscar_articulo_remito_interno')),
-        variantes: @json(url('ventas/facturacion-local/remitos-internos/api/variantes'))
+        variantes: @json(url('ventas/facturacion-local/remitos-internos/api/variantes')),
+        precio: @json(route('api_precio_remito_interno'))
     },
     csrf: @json(csrf_token()),
-    editable: true
+    editable: true,
+    usocuentacajaLocalId: @json((int) ($usocuentacajaLocalId ?? 0))
 };
 </script>
+<script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js')) ?: time() }}"></script>
 @endsection
 
 @section('contenido')
@@ -29,7 +32,7 @@ window.RI_CFG = {
                     <i class="fa fa-reply-all"></i> Volver al listado
                 </a>
             </div>
-            <form action="{{ route('guardar_remito_interno') }}" method="POST" id="form-remito-interno" class="form-horizontal" autocomplete="off">
+            <form action="{{ route('guardar_remito_interno') }}" method="POST" id="form-remito-interno" class="form-horizontal" autocomplete="off" data-enter-campos="1">
                 @csrf
                 <div class="card-body">
                     @include('ventas.facturacion_local.remito_interno.partials.form', [

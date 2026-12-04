@@ -11,6 +11,7 @@ use App\Models\Ventas\FacturacionLocalNotaCredito;
 use App\Models\Ventas\TurnoOperativoLocal;
 use App\Models\Ventas\Venta;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Totales por medio de pago y comprobantes de un turno operativo de Facturación Local.
@@ -27,6 +28,8 @@ final class FacturacionLocalTurnoCierreSupport
      *   cantidad_nc: int,
      *   total_nc: float,
      *   neto_medios: float,
+     *   total_rex: float,
+     *   total_con_rex: float,
      *   por_medio: list<array{
      *     cuentacaja_id: int,
      *     codigo: string,
@@ -34,7 +37,9 @@ final class FacturacionLocalTurnoCierreSupport
      *     cantidad: int,
      *     cobrado: float,
      *     devuelto: float,
-     *     neto: float
+     *     neto: float,
+     *     rex: float,
+     *     total: float
      *   }>
      * }
      */
@@ -48,6 +53,8 @@ final class FacturacionLocalTurnoCierreSupport
             'cantidad_nc' => $armado['cantidad_nc'],
             'total_nc' => $armado['total_nc'],
             'neto_medios' => $armado['neto_medios'],
+            'total_rex' => $armado['total_rex'] ?? 0.0,
+            'total_con_rex' => $armado['total_con_rex'] ?? ($armado['neto_medios'] ?? 0.0),
             'por_medio' => $armado['por_medio'],
         ];
     }
@@ -262,6 +269,24 @@ final class FacturacionLocalTurnoCierreSupport
             }
         }
 
+        $rexPorMedio = RemitoInternoCierreSupport::montosPorMedioTurno($turno);
+        $totalRex = 0.0;
+        foreach ($rexPorMedio as $ccIdRex => $montoRex) {
+            $totalRex = round($totalRex + (float) $montoRex, 2);
+            if (! isset($medios[$ccIdRex])) {
+                $cuenta = DB::table('cuentacaja')->where('id', $ccIdRex)->first(['codigo', 'nombre']);
+                $medios[$ccIdRex] = [
+                    'cuentacaja_id' => (int) $ccIdRex,
+                    'codigo' => (string) ($cuenta->codigo ?? ''),
+                    'nombre' => (string) ($cuenta->nombre ?? ('Cuenta '.$ccIdRex)),
+                    'cobrado' => 0.0,
+                    'devuelto' => 0.0,
+                    'facturas' => [],
+                    'notas' => [],
+                ];
+            }
+        }
+
         uasort($medios, static function (array $a, array $b): int {
             if ((int) $a['cuentacaja_id'] === 0) {
                 return 1;
@@ -276,9 +301,13 @@ final class FacturacionLocalTurnoCierreSupport
         $porMedio = [];
         $comprobantesPorMedio = [];
         $neto = 0.0;
+        $totalConRex = 0.0;
         foreach ($medios as $ccId => $medio) {
             $netoMedio = round((float) $medio['cobrado'] - (float) $medio['devuelto'], 2);
+            $rexMedio = round((float) ($rexPorMedio[(int) $ccId] ?? 0), 2);
+            $totalMedio = round($netoMedio + $rexMedio, 2);
             $neto = round($neto + $netoMedio, 2);
+            $totalConRex = round($totalConRex + $totalMedio, 2);
             $porMedio[] = [
                 'cuentacaja_id' => (int) $medio['cuentacaja_id'],
                 'codigo' => (string) $medio['codigo'],
@@ -287,6 +316,8 @@ final class FacturacionLocalTurnoCierreSupport
                 'cobrado' => round((float) $medio['cobrado'], 2),
                 'devuelto' => round((float) $medio['devuelto'], 2),
                 'neto' => $netoMedio,
+                'rex' => $rexMedio,
+                'total' => $totalMedio,
             ];
 
             $filas = [];
@@ -326,6 +357,8 @@ final class FacturacionLocalTurnoCierreSupport
             'cantidad_nc' => count($ncIds),
             'total_nc' => $totalNc,
             'neto_medios' => $neto,
+            'total_rex' => $totalRex,
+            'total_con_rex' => $totalConRex,
             'por_medio' => $porMedio,
             'comprobantes_por_medio' => $comprobantesPorMedio,
             'notas_credito' => $notas,
@@ -410,6 +443,8 @@ final class FacturacionLocalTurnoCierreSupport
             'cantidad_nc' => 0,
             'total_nc' => 0.0,
             'neto_medios' => 0.0,
+            'total_rex' => 0.0,
+            'total_con_rex' => 0.0,
             'por_medio' => [],
             'comprobantes_por_medio' => [],
             'notas_credito' => [],

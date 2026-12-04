@@ -2,6 +2,7 @@
 
 namespace App\Models\Ventas;
 
+use App\Models\Caja\Caja_Movimiento;
 use App\Models\Configuracion\Empresa;
 use App\Models\Seguridad\Usuario;
 use App\Models\Stock\Depmae;
@@ -26,15 +27,18 @@ class RemitoInterno extends Model implements Auditable
         'deposito_id',
         'usuario_id',
         'movimientostock_id',
+        'caja_movimiento_id',
         'estado',
         'destinatario',
         'leyenda',
         'observacion',
+        'total',
     ];
 
     protected $casts = [
         'fecha' => 'date',
         'numero' => 'integer',
+        'total' => 'float',
     ];
 
     protected $attributes = [
@@ -44,6 +48,11 @@ class RemitoInterno extends Model implements Auditable
     public function lineas(): HasMany
     {
         return $this->hasMany(RemitoInternoLinea::class, 'remito_interno_id')->orderBy('orden');
+    }
+
+    public function medios(): HasMany
+    {
+        return $this->hasMany(RemitoInternoMedio::class, 'remito_interno_id')->orderBy('orden');
     }
 
     public function localVenta(): BelongsTo
@@ -69,5 +78,10 @@ class RemitoInterno extends Model implements Auditable
     public function movimientoStock(): BelongsTo
     {
         return $this->belongsTo(MovimientoStock::class, 'movimientostock_id');
+    }
+
+    public function cajaMovimiento(): BelongsTo
+    {
+        return $this->belongsTo(Caja_Movimiento::class, 'caja_movimiento_id');
     }
 }

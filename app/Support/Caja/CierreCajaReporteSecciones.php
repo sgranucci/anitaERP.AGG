@@ -57,7 +57,7 @@ final class CierreCajaReporteSecciones
             ],
             [
                 'clave' => 'remitos_rex',
-                'titulo' => 'Remitos externos REX (a precio de lista, no es cobro)',
+                'titulo' => 'Remitos externos REX (cobrado, sin venta/contabilidad)',
                 'columnas' => ['Código', 'Local', 'Remitos', 'Unidades', 'Importe'],
                 'anchos_pdf' => ['10%', '42%', '14%', '16%', '18%'],
                 'cols_numericas' => ['C', 'D', 'E'],

@@ -938,6 +938,7 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::get('ventas/facturacion-local/listar-remitos-internos/{formato}', 'Ventas\FacturacionLocal\RemitoInternoController@listar')->name('lista_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/crear', 'Ventas\FacturacionLocal\RemitoInternoController@crear')->name('crear_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/api/buscar-articulo', 'Ventas\FacturacionLocal\RemitoInternoController@apiBuscarArticulo')->name('api_buscar_articulo_remito_interno');
+    Route::get('ventas/facturacion-local/remitos-internos/api/precio', 'Ventas\FacturacionLocal\RemitoInternoController@apiPrecio')->name('api_precio_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/api/variantes/{articuloId}', 'Ventas\FacturacionLocal\RemitoInternoController@apiVariantesArticulo')->name('api_variantes_remito_interno');
     Route::post('ventas/facturacion-local/remitos-internos', 'Ventas\FacturacionLocal\RemitoInternoController@guardar')->name('guardar_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/{id}/editar', 'Ventas\FacturacionLocal\RemitoInternoController@editar')->name('editar_remito_interno')->middleware('modo.consulta');
@@ -1959,6 +1960,10 @@ Route::get('stock/leertalles/{id}', 'Stock\ModuloController@leerTalles')->name('
 
 Route::put('stock/product/contaduria/update/{id}', 'Stock\ArticuloFerliController@updateContaduria')->name('product.contaduria.update');
 Route::put('stock/product/tecnica/update/{id}', 'Stock\ArticuloFerliController@updateTecnica')->name('product.tecnica.update');
+
+Route::get('stock/combinacion/buscar-foto', 'Stock\CombinacionBusquedaFotoController@index')->name('combinacion_busqueda_foto');
+Route::get('stock/combinacion/buscar-foto/estado', 'Stock\CombinacionBusquedaFotoController@estado')->name('combinacion_busqueda_foto_estado');
+Route::post('stock/combinacion/buscar-foto', 'Stock\CombinacionBusquedaFotoController@buscar')->name('combinacion_busqueda_foto_buscar');
 
 Route::get('stock/combinacion/list', 'Stock\CombinacionController@list')->name('combinacion.list');
 Route::get('stock/combinacion/index/{id?}', 'Stock\CombinacionController@index')->name('combinacion.index');

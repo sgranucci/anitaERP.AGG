@@ -12,6 +12,8 @@ use App\Models\Ventas\RemitoInterno;
 use App\Services\Ventas\FacturacionLocal\RemitoInternoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\FacturacionLocal\ArticuloCanalSupport;
+use App\Support\Ventas\FacturacionLocal\FacturacionLocalPrecioArticuloSupport;
+use App\Support\Ventas\FacturacionLocal\FacturacionLocalUsoCuentacajaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalVarianteArticuloSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoFiltros;
@@ -101,7 +103,11 @@ class RemitoInternoController extends Controller
         can('crear-remito-interno-facturacion-local');
 
         try {
-            $remito = $this->service->crear($request->validated(), $request->lineasNormalizadas());
+            $remito = $this->service->crear(
+                $request->validated(),
+                $request->lineasNormalizadas(),
+                $request->mediosNormalizados()
+            );
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
@@ -124,9 +130,11 @@ class RemitoInternoController extends Controller
                 'lineas.combinacion:id,codigo,nombre',
                 'lineas.talle:id,codigo,nombre',
                 'lineas.color:id,codigo,nombre',
+                'medios.cuentacaja:id,codigo,nombre',
                 'localVenta',
                 'deposito',
                 'movimientoStock',
+                'cajaMovimiento',
             ])
             ->findOrFail($id);
 
@@ -144,6 +152,7 @@ class RemitoInternoController extends Controller
         $remito = RemitoInterno::query()->findOrFail($id);
 
         $lineas = $request->lineasNormalizadas();
+        $medios = $request->mediosNormalizados();
 
         try {
             if ($lineas === []) {
@@ -153,7 +162,7 @@ class RemitoInternoController extends Controller
                     ->route('editar_remito_interno', $remito->id)
                     ->with('mensaje', 'El remito quedó sin artículos y se anuló. Un borrador no mueve stock.');
             }
-            $this->service->actualizar($remito, $request->validated(), $lineas);
+            $this->service->actualizar($remito, $request->validated(), $lineas, $medios);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
@@ -180,9 +189,15 @@ class RemitoInternoController extends Controller
             return back()->with('error', 'Error al confirmar: '.$e->getMessage());
         }
 
+        $remitoFresh = RemitoInterno::query()->find($id);
+        $tipo = RemitoInternoTiposSupport::normalizar((string) ($remitoFresh->tipo ?? ''));
+        $mensaje = $tipo === RemitoInternoTiposSupport::REX
+            ? 'REX confirmado. Se generó el movimiento de stock y el cobro en caja (sin venta ni contabilidad).'
+            : 'Remito confirmado. Se generó el movimiento de stock.';
+
         return redirect()
             ->route('editar_remito_interno', $id)
-            ->with('mensaje', 'Remito confirmado. Se generó el movimiento de stock.');
+            ->with('mensaje', $mensaje);
     }
 
     public function anular($id)
@@ -192,6 +207,7 @@ class RemitoInternoController extends Controller
 
         $remito = RemitoInterno::query()->findOrFail($id);
         $teniaStock = (int) ($remito->movimientostock_id ?: 0) > 0;
+        $teniaCaja = (int) ($remito->caja_movimiento_id ?: 0) > 0;
 
         try {
             $this->service->anular($remito);
@@ -203,9 +219,13 @@ class RemitoInternoController extends Controller
             return back()->with('error', 'Error al anular: '.$e->getMessage());
         }
 
-        $mensaje = $teniaStock
-            ? 'Remito anulado. Se revirtió el movimiento de stock.'
-            : 'Borrador anulado. No tenía movimiento de stock.';
+        if ($teniaStock && $teniaCaja) {
+            $mensaje = 'Remito anulado. Se revirtió el stock y el cobro en caja.';
+        } elseif ($teniaStock) {
+            $mensaje = 'Remito anulado. Se revirtió el movimiento de stock.';
+        } else {
+            $mensaje = 'Borrador anulado. No tenía movimiento de stock.';
+        }
 
         return redirect()
             ->route('editar_remito_interno', $id)
@@ -258,6 +278,27 @@ class RemitoInternoController extends Controller
         return response()->json(['data' => $rows]);
     }
 
+    public function apiPrecio(Request $request)
+    {
+        $this->assertFerli();
+        $this->assertPuedeConsultarArticulos();
+
+        $localId = (int) $request->input('local_venta_id', 0);
+        if ($localId <= 0) {
+            return response()->json(['ok' => false, 'error' => 'Indique el local.', 'precio' => 0], 422);
+        }
+
+        $precio = FacturacionLocalPrecioArticuloSupport::paraLocal(
+            $localId,
+            (int) $request->input('articulo_id'),
+            (int) $request->input('combinacion_id', 0),
+            (int) $request->input('talle_id', 0),
+            $request->input('fecha') ? (string) $request->input('fecha') : null,
+        );
+
+        return response()->json(array_merge(['ok' => true], $precio));
+    }
+
     public function apiVariantesArticulo(int $articuloId)
     {
         $this->assertFerli();
@@ -307,6 +348,7 @@ class RemitoInternoController extends Controller
             'editable' => $editable,
             'estados' => RemitoInternoEstadosSupport::opcionesSelect(),
             'tiposRemito' => RemitoInternoTiposSupport::opcionesSelect(),
+            'usocuentacajaLocalId' => FacturacionLocalUsoCuentacajaSupport::resolverId(),
         ];
     }
 

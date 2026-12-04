@@ -26,12 +26,16 @@ class RemitoInternoLinea extends Model implements Auditable
         'color_id',
         'modulo_id',
         'cantidad',
+        'precio',
+        'importe',
         'descripcion',
     ];
 
     protected $casts = [
         'orden' => 'integer',
         'cantidad' => 'float',
+        'precio' => 'float',
+        'importe' => 'float',
     ];
 
     public function remitoInterno(): BelongsTo

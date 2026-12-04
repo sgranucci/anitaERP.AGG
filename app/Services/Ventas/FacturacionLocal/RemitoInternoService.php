@@ -26,11 +26,13 @@ use InvalidArgumentException;
 /**
  * Remitos internos de locales (Facturación Local Ferli).
  * Confirmar genera un único movimiento de stock (salida RINT).
+ * REX además materializa cobro en caja (sin venta ni contabilidad).
  */
 class RemitoInternoService
 {
     public function __construct(
         private readonly MovimientoStockService $movimientoStockService,
+        private readonly RemitoInternoCobroService $cobroService,
     ) {
     }
 
@@ -54,10 +56,11 @@ class RemitoInternoService
     /**
      * @param  array<string, mixed>  $data
      * @param  list<array<string, mixed>>  $lineas
+     * @param  list<array<string, mixed>>  $medios
      */
-    public function crear(array $data, array $lineas): RemitoInterno
+    public function crear(array $data, array $lineas, array $medios = []): RemitoInterno
     {
-        return DB::transaction(function () use ($data, $lineas) {
+        return DB::transaction(function () use ($data, $lineas, $medios) {
             $local = LocalVenta::query()
                 ->with(['puntoventa', 'puntoventas'])
                 ->findOrFail((int) $data['local_venta_id']);
@@ -80,25 +83,31 @@ class RemitoInternoService
                 'destinatario' => $data['destinatario'] ?? null,
                 'leyenda' => $data['leyenda'] ?? null,
                 'observacion' => $data['observacion'] ?? null,
+                'total' => 0,
             ]);
 
-            $this->sincronizarLineas($remito, $lineas);
+            $this->sincronizarLineas($remito, $lineas, $tipo);
+            $this->cobroService->sincronizarMedios($remito->fresh(), $medios);
 
-            return $remito->fresh(['lineas.articulo', 'lineas.combinacion', 'lineas.talle', 'localVenta', 'deposito']);
+            return $remito->fresh([
+                'lineas.articulo', 'lineas.combinacion', 'lineas.talle',
+                'medios.cuentacaja', 'localVenta', 'deposito',
+            ]);
         });
     }
 
     /**
      * @param  array<string, mixed>  $data
      * @param  list<array<string, mixed>>  $lineas
+     * @param  list<array<string, mixed>>  $medios
      */
-    public function actualizar(RemitoInterno $remito, array $data, array $lineas): RemitoInterno
+    public function actualizar(RemitoInterno $remito, array $data, array $lineas, array $medios = []): RemitoInterno
     {
         if (! RemitoInternoEstadosSupport::esEditable($remito->estado)) {
             throw new InvalidArgumentException('Solo se puede editar un remito en borrador.');
         }
 
-        return DB::transaction(function () use ($remito, $data, $lineas) {
+        return DB::transaction(function () use ($remito, $data, $lineas, $medios) {
             $local = LocalVenta::query()->findOrFail((int) $data['local_venta_id']);
             $depositoId = (int) ($local->deposito_id ?: 0);
             if ($depositoId <= 0) {
@@ -126,9 +135,13 @@ class RemitoInternoService
 
             $remito->update($payloadUpdate);
 
-            $this->sincronizarLineas($remito, $lineas);
+            $this->sincronizarLineas($remito, $lineas, $tipo);
+            $this->cobroService->sincronizarMedios($remito->fresh(), $medios);
 
-            return $remito->fresh(['lineas.articulo', 'lineas.combinacion', 'lineas.talle', 'localVenta', 'deposito']);
+            return $remito->fresh([
+                'lineas.articulo', 'lineas.combinacion', 'lineas.talle',
+                'medios.cuentacaja', 'localVenta', 'deposito',
+            ]);
         });
     }
 
@@ -138,7 +151,7 @@ class RemitoInternoService
             throw new InvalidArgumentException('Solo se puede confirmar un remito en borrador.');
         }
 
-        $remito->load(['lineas', 'localVenta']);
+        $remito->load(['lineas', 'medios', 'localVenta.puntoventa', 'localVenta.puntoventas']);
         if ($remito->lineas->isEmpty()) {
             throw new InvalidArgumentException('El remito no tiene líneas.');
         }
@@ -146,6 +159,11 @@ class RemitoInternoService
         $tipoDoc = RemitoInternoTiposSupport::normalizar((string) $remito->tipo);
 
         return DB::transaction(function () use ($remito, $tipoDoc) {
+            $cajaMovId = 0;
+            if ($tipoDoc === RemitoInternoTiposSupport::REX) {
+                $cajaMovId = $this->cobroService->materializarAlConfirmar($remito);
+            }
+
             $tipoId = $this->tipoStockId(RemitoInternoStockSupport::ABREVIATURA);
             $payload = $this->armarPayloadMovimiento(
                 $remito,
@@ -160,12 +178,19 @@ class RemitoInternoService
                 throw new InvalidArgumentException('No se pudo generar el movimiento de stock.');
             }
 
-            $remito->update([
+            $update = [
                 'estado' => RemitoInternoEstadosSupport::CONFIRMADO,
                 'movimientostock_id' => $movId,
-            ]);
+            ];
+            if ($cajaMovId > 0) {
+                $update['caja_movimiento_id'] = $cajaMovId;
+            }
+            $remito->update($update);
 
-            return $remito->fresh(['lineas.articulo', 'lineas.combinacion', 'lineas.talle', 'localVenta', 'deposito', 'movimientoStock']);
+            return $remito->fresh([
+                'lineas.articulo', 'lineas.combinacion', 'lineas.talle',
+                'medios.cuentacaja', 'localVenta', 'deposito', 'movimientoStock', 'cajaMovimiento',
+            ]);
         });
     }
 
@@ -189,7 +214,7 @@ class RemitoInternoService
             throw new InvalidArgumentException('Solo se puede anular un remito en borrador o confirmado.');
         }
 
-        $remito->load(['lineas', 'localVenta']);
+        $remito->load(['lineas', 'localVenta', 'cajaMovimiento']);
 
         return DB::transaction(function () use ($remito) {
             if ((int) ($remito->movimientostock_id ?: 0) > 0) {
@@ -203,6 +228,8 @@ class RemitoInternoService
                 );
                 $this->movimientoStockService->guardaMovimientoStock($payload, 'create');
             }
+
+            $this->cobroService->revertirAlAnular($remito);
 
             $remito->update([
                 'estado' => RemitoInternoEstadosSupport::ANULADO,
@@ -222,6 +249,7 @@ class RemitoInternoService
             'lineas.combinacion',
             'lineas.talle',
             'lineas.color',
+            'medios.cuentacaja',
             'localVenta.empresa',
             'localVenta.puntoventa',
             'localVenta.puntoventas',
@@ -281,10 +309,12 @@ class RemitoInternoService
     /**
      * @param  list<array<string, mixed>>  $lineas
      */
-    private function sincronizarLineas(RemitoInterno $remito, array $lineas): void
+    private function sincronizarLineas(RemitoInterno $remito, array $lineas, string $tipo): void
     {
+        $esRex = RemitoInternoTiposSupport::normalizar($tipo) === RemitoInternoTiposSupport::REX;
         $idsConservar = [];
         $orden = 0;
+        $total = 0.0;
         foreach ($lineas as $raw) {
             $articuloId = (int) ($raw['articulo_id'] ?? 0);
             $cantidad = (float) ($raw['cantidad'] ?? 0);
@@ -302,6 +332,9 @@ class RemitoInternoService
             if (! ($variante['ok'] ?? false)) {
                 throw new InvalidArgumentException('Línea '.$orden.': '.($variante['error'] ?? 'variante inválida'));
             }
+            $precio = $esRex ? round((float) ($raw['precio'] ?? 0), 4) : 0.0;
+            $importe = $esRex ? round($cantidad * $precio, 2) : 0.0;
+            $total += $importe;
             $payload = [
                 'orden' => $orden,
                 'articulo_id' => $articuloId,
@@ -310,6 +343,8 @@ class RemitoInternoService
                 'color_id' => $variante['color_id'],
                 'modulo_id' => (($m = (int) ($raw['modulo_id'] ?? 0)) > 0) ? $m : null,
                 'cantidad' => $cantidad,
+                'precio' => $precio,
+                'importe' => $importe,
                 'descripcion' => $this->resolverDescripcionLinea($raw, $articuloId),
             ];
 
@@ -340,6 +375,8 @@ class RemitoInternoService
             $borrar->whereNotIn('id', $idsConservar);
         }
         EloquentAuditDeleteSupport::each($borrar);
+
+        $remito->update(['total' => $esRex ? round($total, 2) : 0]);
     }
 
     /**
@@ -408,8 +445,9 @@ class RemitoInternoService
             $coloresId[] = $linea->color_id ? (int) $linea->color_id : null;
             $modulosId[] = $linea->modulo_id ? (int) $linea->modulo_id : null;
             $cant = abs((float) $linea->cantidad);
+            $precioLinea = abs((float) ($linea->precio ?? 0));
             $cantidades[] = $cant;
-            $precios[] = 0;
+            $precios[] = $precioLinea;
             $cajas[] = 0;
             $piezas[] = $cant;
             $listas[] = null;
@@ -424,7 +462,7 @@ class RemitoInternoService
                 $medidas[] = json_encode([[
                     'talle_id' => (int) $linea->talle_id,
                     'cantidad' => $cant,
-                    'precio' => 0,
+                    'precio' => $precioLinea,
                     'medida' => '',
                 ]], JSON_UNESCAPED_UNICODE);
             } else {

@@ -35,7 +35,9 @@
     @if ($cantNcPdf > 0)
         <p class="meta">Notas de crédito: {{ $cantNcPdf }} · {{ number_format((float) $resumen['total_nc'], 2, ',', '.') }}</p>
     @endif
-    <p class="meta">Neto por medios: {{ number_format((float) ($resumen['neto_medios'] ?? 0), 2, ',', '.') }}</p>
+    <p class="meta">Neto ventas: {{ number_format((float) ($resumen['neto_medios'] ?? 0), 2, ',', '.') }}
+        · REX: {{ number_format((float) ($resumen['total_rex'] ?? 0), 2, ',', '.') }}
+        · Total ventas+REX: {{ number_format((float) ($resumen['total_con_rex'] ?? ($resumen['neto_medios'] ?? 0)), 2, ',', '.') }}</p>
     <p class="meta">Sobrante/faltante: {{ number_format((float) $turno->sobrante_faltante, 2, ',', '.') }}</p>
     @if ($turno->observacion_cierre)
         <p class="meta">Obs.: {{ $turno->observacion_cierre }}</p>
@@ -57,9 +59,10 @@
             <tr>
                 <th>Medio de pago</th>
                 <th>Comprobantes</th>
-                <th>Cobrado</th>
+                <th>Ventas</th>
                 <th>Devuelto NC</th>
-                <th>Neto</th>
+                <th>REX</th>
+                <th>Total</th>
                 <th>Contado</th>
                 <th>Dif.</th>
             </tr>
@@ -70,14 +73,17 @@
                 $ccId = (int) ($m['cuentacaja_id'] ?? 0);
                 $contado = $arqueoPorCuenta[$ccId]['contado'] ?? null;
                 $neto = (float) ($m['neto'] ?? 0);
-                $dif = $contado === null ? null : ((float) $contado - $neto);
+                $rex = (float) ($m['rex'] ?? 0);
+                $total = (float) ($m['total'] ?? ($neto + $rex));
+                $dif = $contado === null ? null : ((float) $contado - $total);
             @endphp
             <tr>
                 <td>{{ trim(($m['codigo'] ?? '').' '.($m['nombre'] ?? '')) }}</td>
                 <td style="text-align:right;">{{ (int) ($m['cantidad'] ?? 0) }}</td>
-                <td style="text-align:right;">{{ number_format((float) ($m['cobrado'] ?? 0), 2, ',', '.') }}</td>
-                <td style="text-align:right;">{{ number_format((float) ($m['devuelto'] ?? 0), 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ number_format($neto, 2, ',', '.') }}</td>
+                <td style="text-align:right;">{{ number_format((float) ($m['devuelto'] ?? 0), 2, ',', '.') }}</td>
+                <td style="text-align:right;">{{ number_format($rex, 2, ',', '.') }}</td>
+                <td style="text-align:right;">{{ number_format($total, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ $contado === null ? '—' : number_format((float) $contado, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ $dif === null ? '—' : number_format($dif, 2, ',', '.') }}</td>
             </tr>
@@ -86,8 +92,8 @@
     </table>
     @endif
     @if ((int) ($rex['cantidad_remitos'] ?? 0) > 0)
-        <h2 style="font-size:13px;margin-top:18px;">Remitos externos (REX) — total aparte</h2>
-        <p class="meta" style="font-size:9px;color:#666;">No suma a cobros ni a medios de pago. Valorizado a precio de lista del local a la fecha del remito.</p>
+        <h2 style="font-size:13px;margin-top:18px;">Remitos externos (REX) — cobrado</h2>
+        <p class="meta" style="font-size:9px;color:#666;">Importe cobrado en caja (sin venta ni contabilidad).</p>
         <table>
             <thead>
                 <tr>
@@ -116,7 +122,7 @@
             </tbody>
         </table>
         @if ((int) ($rex['lineas_sin_precio'] ?? 0) > 0)
-            <p class="meta" style="font-size:9px;color:#9c2b2b;">{{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio de lista: importe 0.</p>
+            <p class="meta" style="font-size:9px;color:#9c2b2b;">{{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio: importe 0.</p>
         @endif
     @endif
     <p style="margin-top:20px;font-size:9px;color:#666;">Generado {{ now()->format('d/m/Y H:i') }}</p>

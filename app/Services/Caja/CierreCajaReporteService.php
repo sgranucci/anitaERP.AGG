@@ -49,16 +49,18 @@ class CierreCajaReporteService
         $chequesRecibidos = $this->chequesRecibidos($empresaIds, $desde, $hasta, $cuentaFiltro);
         $chequesRechazados = $this->chequesRechazados($empresaIds, $desde, $hasta, $cuentaFiltro);
         $chequesCaucion = $this->chequesCaucion($empresaIds, $desde, $hasta, $cuentaFiltro);
+        $remitosRex = $this->remitosRex($empresaIds, $desde, $hasta, $cuentaFiltro);
+        $cajaMovIdsRex = RemitoInternoCierreSupport::cajaMovimientoIdsPeriodo($empresaIds, $desde, $hasta);
+
         $cobroPago = $this->totalesCobroPago(
             $empresaIds,
             $desde,
             $hasta,
             $cuentaFiltro,
             $chequesRecibidos,
-            $chequesEmitidos
+            $chequesEmitidos,
+            $cajaMovIdsRex
         );
-
-        $remitosRex = $this->remitosRex($empresaIds, $desde, $hasta, $cuentaFiltro);
 
         $filasPreview = $this->armarFilasPlanas(
             $saldos,
@@ -568,8 +570,8 @@ class CierreCajaReporteService
     }
 
     /**
-     * Total aparte de remitos externos REX de Facturación Local (no es cobro ni mueve cuentas).
-     * Un REX no pertenece a una cuenta de caja: con filtro de cuenta no se informa.
+     * Bloque REX de Facturación Local: importe cobrado (sin venta/contabilidad).
+     * No se mezcla en cobro_pago de cobranzas. Con filtro de cuenta no se informa.
      *
      * @param  list<int>  $empresaIds
      * @return array{filas: list<array<string, mixed>>, resumen: array<string, mixed>}
@@ -603,8 +605,8 @@ class CierreCajaReporteService
             'seccion' => 'remitos_rex',
             'codigo' => '',
             'nombre' => $resumen['lineas_sin_precio'] > 0
-                ? 'Total REX ('.$resumen['lineas_sin_precio'].' línea(s) sin precio de lista)'
-                : 'Total REX',
+                ? 'Total REX cobrado ('.$resumen['lineas_sin_precio'].' línea(s) sin precio)'
+                : 'Total REX cobrado',
             'cantidad' => $resumen['cantidad_remitos'],
             'unidades' => $resumen['unidades'],
             'importe' => $resumen['total'],
@@ -745,6 +747,7 @@ class CierreCajaReporteService
      * @param  list<int>  $empresaIds
      * @param  list<array<string, mixed>>  $chequesRecibidos
      * @param  list<array<string, mixed>>  $chequesEmitidos
+     * @param  list<int>  $excluirCajaMovimientoIds  p.ej. cobros REX (van en bloque remitos_rex)
      * @return array{cobro: float, pago: float, filas: list<array<string, mixed>>}
      */
     private function totalesCobroPago(
@@ -753,7 +756,8 @@ class CierreCajaReporteService
         string $hasta,
         int $cuentaFiltro,
         array $chequesRecibidos = [],
-        array $chequesEmitidos = []
+        array $chequesEmitidos = [],
+        array $excluirCajaMovimientoIds = []
     ): array {
         $q = Caja_Movimiento_Cuentacaja::query()
             ->join('caja_movimiento', 'caja_movimiento.id', '=', 'caja_movimiento_cuentacaja.caja_movimiento_id')
@@ -787,6 +791,9 @@ class CierreCajaReporteService
         }
         if ($cuentaFiltro > 0) {
             $q->where('caja_movimiento_cuentacaja.cuentacaja_id', $cuentaFiltro);
+        }
+        if ($excluirCajaMovimientoIds !== []) {
+            $q->whereNotIn('caja_movimiento.id', $excluirCajaMovimientoIds);
         }
 
         /** @var array<string, array{aplicacion: string, cobro: float, pago: float, orden: string}> $porValor */

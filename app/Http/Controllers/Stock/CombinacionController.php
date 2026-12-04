@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Storage;
 use App\Http\Controllers\Controller;
 use App\Support\Stock\CombinacionEstadoCanalSupport;
+use App\Support\Stock\CombinacionFotoIndiceSupport;
 use App\Support\Stock\ArticuloFerliListadoFiltros;
 use App\Support\Listado\QueryRetornoListado;
 use Jurosh\PDFMerge\PDFMerger;
@@ -392,8 +393,11 @@ class CombinacionController extends Controller
 		can('actualizar-combinaciones-tecnica');
 
 		$nombre_foto = $request->sku.'-'.$request->codigo;
-        if ($foto = Combinacion::setFoto($request->foto_up, $nombre_foto))
+        $fotoGrabada = false;
+        if ($foto = Combinacion::setFoto($request->foto_up, $nombre_foto)) {
             $request->request->add(['foto' => $foto]);
+            $fotoGrabada = true;
+        }
 
 		// Graba combinacion
         $combinacion = Combinacion::where('id', $request->id);
@@ -410,6 +414,15 @@ class CombinacionController extends Controller
 				'plvista_41_45' => $request->plvista_41_45,
 				'foto' => ($nombre_foto != NULL ? $nombre_foto.'.jpg' : NULL),
             ]);
+
+        if ($fotoGrabada) {
+            $comboIdx = Combinacion::query()
+                ->with(['articulos:id,sku,descripcion'])
+                ->find((int) $request->id);
+            if ($comboIdx) {
+                CombinacionFotoIndiceSupport::upsertCombinacion($comboIdx);
+            }
+        }
 
 		// Graba capeart
         $materiales = $request->input('materiales', []);

@@ -101,8 +101,10 @@
     $tipoPdf = RemitoInternoTiposSupport::normalizar((string) ($remito->tipo ?? RemitoInternoTiposSupport::RIN));
     $tituloPdf = RemitoInternoTiposSupport::tituloDocumento($tipoPdf);
     $subtituloPdf = $tipoPdf === RemitoInternoTiposSupport::REX
-        ? 'Remito externo de mercadería'
+        ? 'Remito externo de mercadería (con cobro en caja)'
         : 'Remito interno de mercadería';
+    $esRexPdf = $tipoPdf === RemitoInternoTiposSupport::REX;
+    $totalImportePdf = round((float) ($remito->total ?? 0), 2);
 @endphp
 
 <table class="ri-header">
@@ -197,8 +199,25 @@
             <td colspan="3" style="text-align:right;"><strong>TOTAL DE PARES</strong></td>
             <td style="text-align:center;"><strong>{{ number_format($totalPares, 0, ',', '.') }}</strong></td>
         </tr>
+        @if ($esRexPdf)
+            <tr>
+                <td colspan="3" style="text-align:right;"><strong>TOTAL COBRADO</strong></td>
+                <td style="text-align:center;"><strong>$ {{ number_format($totalImportePdf, 2, ',', '.') }}</strong></td>
+            </tr>
+        @endif
     </tbody>
 </table>
+
+@if ($esRexPdf && $remito->relationLoaded('medios') && $remito->medios->isNotEmpty())
+    <div class="ri-leyenda">
+        <strong>Medios de pago:</strong>
+        @foreach ($remito->medios as $medioPdf)
+            {{ $medioPdf->cuentacaja->codigo ?? '' }}
+            {{ $medioPdf->cuentacaja->nombre ?? '' }}
+            $ {{ number_format((float) $medioPdf->monto, 2, ',', '.') }}@if (! $loop->last); @endif
+        @endforeach
+    </div>
+@endif
 
 @if ($remito->observacion)
     <div class="ri-leyenda">
@@ -207,7 +226,7 @@
 @endif
 
 <div class="ri-footer">
-    Generado {{ date('d/m/Y H:i') }} — Documento interno (no fiscal).
+    Generado {{ date('d/m/Y H:i') }} — Documento interno (no fiscal)@if ($esRexPdf); cobro en caja sin venta ni contabilidad@endif.
 </div>
     </td>
     <td class="marco-lat"></td>

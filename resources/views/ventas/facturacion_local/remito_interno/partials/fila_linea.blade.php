@@ -49,6 +49,16 @@
                value="{{ $linea['cantidad'] ?? 1 }}"
                {{ $ro ? 'readonly' : 'required' }}>
     </td>
+    <td class="ri-col-precio">
+        <input type="number" step="0.01" min="0" name="lineas[{{ $idx }}][precio]"
+               class="form-control form-control-sm ri-precio text-right"
+               value="{{ isset($linea['precio']) ? number_format((float) $linea['precio'], 2, '.', '') : '' }}"
+               {{ $ro ? 'readonly' : '' }}>
+    </td>
+    <td class="ri-col-importe">
+        <input type="text" class="form-control form-control-sm ri-importe text-right" readonly
+               value="{{ isset($linea['importe']) ? number_format((float) $linea['importe'], 2, '.', '') : '' }}">
+    </td>
     <td class="text-center">
         @if (! $ro)
             <button type="button" class="btn-accion-tabla ri-quitar-linea" title="Quitar">

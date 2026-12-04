@@ -43,7 +43,7 @@ class MayorPlanoCuentaPedidoFerliSupportTest extends TestCase
         $this->assertSame('Romina Mir', $resuelto['nombre']);
     }
 
-    public function test_leyenda_de_mercadolibre_toma_order_id(): void
+    public function test_leyenda_de_mercadolibre_toma_payment_id_mp(): void
     {
         $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
             'CONSUMIDOR FINAL',
@@ -51,23 +51,35 @@ class MayorPlanoCuentaPedidoFerliSupportTest extends TestCase
             '',
         );
 
-        $this->assertSame('2000019964786924', $resuelto['pedido']);
+        $this->assertSame('191984103973', $resuelto['pedido']);
         $this->assertSame('', $resuelto['nombre']);
     }
 
-    public function test_leyenda_meli_con_varias_ordenes_del_pack(): void
+    public function test_leyenda_meli_fac_cati_toma_mp_no_ord(): void
     {
         $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
-            'Juan Perez',
-            'MeLi pack 99 ord 111, 222 MP 333',
+            'Jose Luis Miño',
+            'MeLi pack 2000016343460021 ord 2000019872195138 MP 191246955909',
             '',
         );
 
-        $this->assertSame('111,222', $resuelto['pedido']);
+        $this->assertSame('191246955909', $resuelto['pedido']);
+        $this->assertSame('Jose Luis Miño', $resuelto['nombre']);
+    }
+
+    public function test_leyenda_meli_con_varios_mp_del_pack(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'Juan Perez',
+            'MeLi pack 99 ord 111, 222 MP 333 MP 444',
+            '',
+        );
+
+        $this->assertSame('333,444', $resuelto['pedido']);
         $this->assertSame('Juan Perez', $resuelto['nombre']);
     }
 
-    public function test_nc_meli_toma_ord_de_la_leyenda(): void
+    public function test_nc_meli_toma_mp_de_la_leyenda(): void
     {
         $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
             'Ana',
@@ -75,11 +87,22 @@ class MayorPlanoCuentaPedidoFerliSupportTest extends TestCase
             '',
         );
 
-        $this->assertSame('2000019964786924', $resuelto['pedido']);
+        $this->assertSame('191984103973', $resuelto['pedido']);
         $this->assertSame('Ana', $resuelto['nombre']);
     }
 
-    public function test_order_id_de_tabla_manda_sobre_leyenda_meli(): void
+    public function test_sin_mp_cae_al_ord_de_la_leyenda(): void
+    {
+        $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
+            'Ana',
+            'MeLi pack 99 ord 2000019964786924',
+            '',
+        );
+
+        $this->assertSame('2000019964786924', $resuelto['pedido']);
+    }
+
+    public function test_payment_id_de_tabla_manda_sobre_leyenda_meli(): void
     {
         $resuelto = MayorPlanoCuentaPedidoFerliSupport::resolver(
             'Ana',

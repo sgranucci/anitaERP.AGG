@@ -168,6 +168,11 @@ use App\Support\Stock\ArticuloFerliListadoFiltros;
                             <button type="button" class="btn btn-outline-light btn-sm" onclick="checkState(0)" title="Pasa todas las combinaciones de Fab. on a Fab. off. El local no se toca.">Inactivar f&aacute;brica (todas)</button>
                         @endif
                     </span>
+                    @if (can('listar-articulos', false))
+                        <a href="{{ route('combinacion_busqueda_foto') }}" class="btn btn-outline-light btn-sm" title="Buscar combinación por foto (cámara o archivo)">
+                            <i class="fa fa-camera"></i> Buscar por foto
+                        </a>
+                    @endif
                     @if (can('crear-articulos-disenio', false))
                         <a href="{{ route('product.create', $retornoListadoQuery) }}" class="btn btn-light btn-sm">
                             <i class="fa fa-plus"></i> Nuevo art&iacute;culo

@@ -79,11 +79,19 @@
                         </div>
                     </div>
                     <div class="col-md-2">
-                        <div class="text-muted small">Neto por medios</div>
+                        <div class="text-muted small">Neto ventas</div>
                         <div class="font-weight-bold">${{ $fmt($resumen['neto_medios'] ?? 0) }}</div>
                         @if ((int) ($resumen['cantidad_nc'] ?? 0) > 0)
                             <div class="small text-danger">NC ${{ $fmt($resumen['total_nc'] ?? 0) }}</div>
                         @endif
+                    </div>
+                    <div class="col-md-2">
+                        <div class="text-muted small">REX cobrado</div>
+                        <div class="font-weight-bold">${{ $fmt($resumen['total_rex'] ?? 0) }}</div>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="text-muted small">Total ventas + REX</div>
+                        <div class="font-weight-bold">${{ $fmt($resumen['total_con_rex'] ?? ($resumen['neto_medios'] ?? 0)) }}</div>
                     </div>
                 </div>
 
@@ -93,8 +101,8 @@
                     </div>
                     <div class="card-body p-0">
                         <p class="small text-muted px-3 pt-3 mb-2">
-                            Cada medio muestra lo cobrado en facturas menos lo devuelto en notas de crédito.
-                            <strong>Facturas</strong> abre el listado de ese medio.
+                            Columnas: ventas (neto FAC−NC), cobro REX y total por medio.
+                            El arqueo esperado usa el total (ventas + REX).
                             @if ($puedeMoverMedio)
                                 Si un comprobante quedó en el medio equivocado, se puede mover mientras el turno sigue abierto.
                             @endif
@@ -105,9 +113,10 @@
                                     <tr>
                                         <th>Medio de pago</th>
                                         <th class="text-right">Comprobantes</th>
-                                        <th class="text-right">Cobrado</th>
+                                        <th class="text-right">Ventas</th>
                                         <th class="text-right">Devuelto NC</th>
-                                        <th class="text-right">Neto</th>
+                                        <th class="text-right">REX</th>
+                                        <th class="text-right">Total</th>
                                         @if (! $abierto)
                                             <th class="text-right">Contado</th>
                                         @endif
@@ -120,13 +129,15 @@
                                             $ccId = (int) $medio['cuentacaja_id'];
                                             $etiqueta = trim(($medio['codigo'] ?? '').' '.($medio['nombre'] ?? ''));
                                             $contado = $arqueoPorCuenta[$ccId]['contado'] ?? null;
+                                            $totalMedio = (float) ($medio['total'] ?? (($medio['neto'] ?? 0) + ($medio['rex'] ?? 0)));
                                         @endphp
                                         <tr>
                                             <td>{{ $etiqueta !== '' ? $etiqueta : '—' }}</td>
                                             <td class="text-right">{{ (int) $medio['cantidad'] }}</td>
-                                            <td class="text-right">{{ $fmt($medio['cobrado']) }}</td>
+                                            <td class="text-right">{{ $fmt($medio['neto']) }}</td>
                                             <td class="text-right">{{ $fmt($medio['devuelto']) }}</td>
-                                            <td class="text-right font-weight-bold">{{ $fmt($medio['neto']) }}</td>
+                                            <td class="text-right">{{ $fmt($medio['rex'] ?? 0) }}</td>
+                                            <td class="text-right font-weight-bold">{{ $fmt($totalMedio) }}</td>
                                             @if (! $abierto)
                                                 <td class="text-right">
                                                     @if ($contado !== null)
@@ -149,7 +160,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="{{ $abierto ? 6 : 7 }}" class="text-muted text-center py-3">Sin facturas en este turno.</td>
+                                            <td colspan="{{ $abierto ? 7 : 8 }}" class="text-muted text-center py-3">Sin facturas ni REX en este turno.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
@@ -158,9 +169,10 @@
                                         <tr>
                                             <th>Total</th>
                                             <th class="text-right">{{ (int) ($resumen['cantidad_facturas'] ?? 0) }}</th>
-                                            <th></th>
-                                            <th></th>
                                             <th class="text-right">{{ $fmt($resumen['neto_medios'] ?? 0) }}</th>
+                                            <th></th>
+                                            <th class="text-right">{{ $fmt($resumen['total_rex'] ?? 0) }}</th>
+                                            <th class="text-right">{{ $fmt($resumen['total_con_rex'] ?? ($resumen['neto_medios'] ?? 0)) }}</th>
                                             @if (! $abierto)
                                                 <th></th>
                                             @endif
@@ -172,6 +184,7 @@
                                                 <td class="text-right text-danger">{{ (int) $resumen['cantidad_nc'] }}</td>
                                                 <td></td>
                                                 <td class="text-right text-danger">{{ $fmt($resumen['total_nc'] ?? 0) }}</td>
+                                                <td></td>
                                                 <td></td>
                                                 @if (! $abierto)
                                                     <td></td>
@@ -196,15 +209,15 @@
                     <div class="card card-outline card-info mb-3">
                         <div class="card-header py-2">
                             <strong>Remitos externos (REX) del turno</strong>
-                            <span class="badge badge-secondary ml-2">Aparte: no suma a cobros ni a medios de pago</span>
+                            <span class="badge badge-info ml-2">Cobrado en caja (sin venta/contabilidad)</span>
                         </div>
                         <div class="card-body p-0">
                             <p class="small text-muted px-3 pt-3 mb-2">
-                                Remitos REX confirmados en este turno, valorizados a precio de lista del local a la fecha de cada remito.
+                                Remitos REX confirmados en este turno, con el importe cobrado en caja (sin venta ni contabilidad).
                             </p>
                             @if ((int) ($rex['lineas_sin_precio'] ?? 0) > 0)
                                 <div class="alert alert-warning mx-3 py-2 small">
-                                    {{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio de lista: figuran con importe 0 en el total.
+                                    {{ (int) $rex['lineas_sin_precio'] }} línea(s) sin precio: figuran con importe 0 en el total.
                                 </div>
                             @endif
                             <div class="table-responsive">
@@ -268,15 +281,18 @@
                                                 @if ((int) $medio['cuentacaja_id'] <= 0)
                                                     @continue
                                                 @endif
+                                                @php
+                                                    $esperadoArqueo = (float) ($medio['total'] ?? (($medio['neto'] ?? 0) + ($medio['rex'] ?? 0)));
+                                                @endphp
                                                 <tr>
                                                     <td>{{ trim(($medio['codigo'] ?? '').' '.($medio['nombre'] ?? '')) }}</td>
-                                                    <td class="text-right">{{ $fmt($medio['neto']) }}</td>
+                                                    <td class="text-right">{{ $fmt($esperadoArqueo) }}</td>
                                                     <td>
                                                         <input type="hidden" name="medios_contado[{{ $i }}][cuentacaja_id]" value="{{ (int) $medio['cuentacaja_id'] }}">
-                                                        <input type="hidden" name="medios_contado[{{ $i }}][esperado]" value="{{ number_format((float) $medio['neto'], 2, '.', '') }}">
+                                                        <input type="hidden" name="medios_contado[{{ $i }}][esperado]" value="{{ number_format($esperadoArqueo, 2, '.', '') }}">
                                                         <input type="number" step="0.01" class="form-control form-control-sm text-right"
                                                             name="medios_contado[{{ $i }}][contado]"
-                                                            value="{{ number_format((float) $medio['neto'], 2, '.', '') }}">
+                                                            value="{{ number_format($esperadoArqueo, 2, '.', '') }}">
                                                     </td>
                                                 </tr>
                                             @endforeach
