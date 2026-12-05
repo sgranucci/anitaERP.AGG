@@ -50,4 +50,61 @@ final class ArticuloCombinacionFotoSupport
 
         return null;
     }
+
+    /**
+     * Igual que rutaAbsoluta() pero contra el listado del directorio en memoria:
+     * el directorio de fotos es un recurso de red y un is_file() por fila no escala.
+     */
+    public static function nombreEnDisco(?string $foto, ?string $sku = null, ?string $codigoCombinacion = null): ?string
+    {
+        $listado = self::listadoDirectorio();
+        $candidatos = [];
+        $foto = ltrim(str_replace(['\\', '..'], ['/', ''], trim((string) $foto)), '/');
+        if ($foto !== '' && strtoupper($foto) !== 'NULL') {
+            $candidatos[] = $foto;
+            if (! str_contains($foto, '.')) {
+                $candidatos[] = $foto.'.jpg';
+            }
+        }
+        $sku = trim((string) $sku);
+        $codigo = trim((string) $codigoCombinacion);
+        if ($sku !== '' && $codigo !== '') {
+            foreach (['jpg', 'jpeg', 'png'] as $ext) {
+                $candidatos[] = $sku.'-'.$codigo.'.'.$ext;
+            }
+        }
+        foreach ($candidatos as $nombre) {
+            $real = $listado[mb_strtolower($nombre)] ?? null;
+            if ($real !== null) {
+                return $real;
+            }
+        }
+
+        return null;
+    }
+
+    public static function rutaDesdeNombreEnDisco(string $nombre): string
+    {
+        return storage_path('app/public/imagenes/fotos_articulos').DIRECTORY_SEPARATOR.$nombre;
+    }
+
+    /**
+     * @return array<string,string> nombre en minúsculas => nombre real
+     */
+    private static function listadoDirectorio(): array
+    {
+        static $listado = null;
+        if ($listado !== null) {
+            return $listado;
+        }
+        $listado = [];
+        $dir = storage_path('app/public/imagenes/fotos_articulos');
+        foreach (@scandir($dir) ?: [] as $f) {
+            if ($f !== '' && $f[0] !== '.') {
+                $listado[mb_strtolower($f)] = $f;
+            }
+        }
+
+        return $listado;
+    }
 }

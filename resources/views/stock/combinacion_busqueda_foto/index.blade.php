@@ -58,6 +58,23 @@
         border-radius: .25rem;
         width: 100%;
     }
+    .cbf-resultado-card.cbf-elegido {
+        border-color: #1E8449;
+        box-shadow: 0 0 0 2px rgba(30, 132, 73, 0.25);
+    }
+    .cbf-badge-elegido {
+        background: #1E8449;
+        color: #fff;
+        font-size: .75rem;
+        padding: .15rem .45rem;
+        border-radius: .25rem;
+    }
+    #cbf_descripcion_box {
+        background: #EBF5FB;
+        border: 1px solid #AED6F1;
+        border-radius: .35rem;
+        padding: .75rem 1rem;
+    }
 </style>
 @endsection
 
@@ -77,6 +94,7 @@
 <script>
 window.CBF_URLS = {
     buscar: @json(urlAppDesdeRoute('combinacion_busqueda_foto_buscar')),
+    confirmar: @json(urlAppDesdeRoute('combinacion_busqueda_foto_confirmar')),
     estado: @json(urlAppDesdeRoute('combinacion_busqueda_foto_estado')),
     editarCombinacion: @json($cbfUrlComboTpl),
     editarArticulo: @json($cbfUrlArtTpl),
@@ -84,9 +102,11 @@ window.CBF_URLS = {
 window.CBF_CFG = {
     topK: @json($topK),
     scoreMinimo: @json($scoreMinimo),
+    visionHabilitada: @json((bool) ($visionHabilitada ?? false)),
+    visionModelo: @json((string) ($visionModelo ?? '')),
 };
 </script>
-<script src="{{ asset('assets/pages/scripts/stock/combinacion/busqueda-foto.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/combinacion/busqueda-foto.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/combinacion/busqueda-foto.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/combinacion/busqueda-foto.js')) ?: time() }}&cbf=3"></script>
 @endsection
 
 @section('contenido')
@@ -94,8 +114,8 @@ window.CBF_CFG = {
     'overlayId' => 'cbf-proceso-overlay',
     'tituloId' => 'cbf-proceso-titulo',
     'subtituloId' => 'cbf-proceso-subtitulo',
-    'titulo' => 'Buscando combinaciones…',
-    'subtitulo' => 'Comparando la foto con el catálogo. Puede demorar unos segundos.',
+    'titulo' => 'Reconociendo producto…',
+    'subtitulo' => 'La visión analiza la foto y la compara con el catálogo. Puede demorar hasta un minuto.',
 ])
 
 <div class="row">
@@ -114,21 +134,33 @@ window.CBF_CFG = {
             </div>
             <div class="card-body">
                 <p class="text-muted mb-3">
-                    Sacá una foto con la cámara de la PC o del celular, o subí una imagen.
-                    El sistema compara contra las fotos de <strong>combinaciones</strong> indexadas
-                    (color + forma aproximada). Mejor resultado con buena luz y el calzado centrado.
+                    Sacá una foto con la cámara de la PC o del celular, o subí una imagen del calzado en góndola.
+                    El sistema <strong>describe el producto con visión</strong> y propone coincidencias del catálogo
+                    para que el local lo encuentre más rápido. Buena luz y el calzado centrado ayudan.
+                    Cuando aparezca el correcto, tocá <strong>Es este</strong>: la foto queda como referencia y la próxima búsqueda lo encuentra mejor.
                 </p>
 
                 <div class="alert alert-secondary py-2" id="cbf-estado-indice">
+                    @if (! empty($visionHabilitada))
+                        Motor: <strong>visión</strong>
+                        @if (! empty($visionModelo))
+                            ({{ $visionModelo }}@if (! empty($estado['vision']['rank_model']) && $estado['vision']['rank_model'] !== $visionModelo), elige {{ $estado['vision']['rank_model'] }}@endif)
+                        @endif
+                        · compara contra {{ $estado['universo'] ?? 'el catálogo' }}
+                        · índice visual: <strong>{{ number_format((int) ($estado['indice_visual']['catalogo'] ?? 0), 0, ',', '.') }}</strong> fotos
+                        + <strong>{{ number_format((int) ($estado['indice_visual']['referencias'] ?? 0), 0, ',', '.') }}</strong> del local
+                        · la foto se envía al proveedor de IA solo para reconocer el producto.
+                    @else
+                        Motor: <strong>forma/color local</strong> (visión no disponible).
+                    @endif
                     @if (($estado['cantidad'] ?? 0) > 0)
-                        Índice: <strong>{{ number_format((int) $estado['cantidad'], 0, ',', '.') }}</strong> combinaciones
+                        · Índice respaldo: <strong>{{ number_format((int) $estado['cantidad'], 0, ',', '.') }}</strong> combinaciones
                         @if (! empty($estado['generado_en']))
-                            · generado {{ $estado['generado_en'] }}
+                            ({{ $estado['generado_en'] }})
                         @endif
                     @else
-                        <strong>Sin índice.</strong>
-                        Ejecutá en el servidor:
-                        <code>php artisan stock:indexar-combinacion-fotos</code>
+                        · <strong>Sin índice dHash.</strong>
+                        Opcional: <code>php artisan stock:indexar-combinacion-fotos</code>
                     @endif
                 </div>
 
@@ -163,10 +195,12 @@ window.CBF_CFG = {
 
                 <div id="cbf_feedback" class="text-muted small mb-2"></div>
 
+                <div id="cbf_descripcion_box" class="mb-3 d-none"></div>
+
                 <div id="cbf_resultados" class="row"></div>
                 <div id="cbf_vacio" class="alert alert-warning d-none mb-0">
-                    No hubo coincidencias por encima del umbral.
-                    Probá otra foto, más cerca, o reindexá el catálogo.
+                    No hubo coincidencias.
+                    Probá otra foto, más cerca, o con mejor luz.
                 </div>
             </div>
         </div>

@@ -1964,6 +1964,10 @@ Route::put('stock/product/tecnica/update/{id}', 'Stock\ArticuloFerliController@u
 Route::get('stock/combinacion/buscar-foto', 'Stock\CombinacionBusquedaFotoController@index')->name('combinacion_busqueda_foto');
 Route::get('stock/combinacion/buscar-foto/estado', 'Stock\CombinacionBusquedaFotoController@estado')->name('combinacion_busqueda_foto_estado');
 Route::post('stock/combinacion/buscar-foto', 'Stock\CombinacionBusquedaFotoController@buscar')->name('combinacion_busqueda_foto_buscar');
+Route::post('stock/combinacion/buscar-foto/confirmar', 'Stock\CombinacionBusquedaFotoController@confirmar')->name('combinacion_busqueda_foto_confirmar');
+Route::get('stock/combinacion/buscar-foto/referencia/{combinacion}/{token}', 'Stock\CombinacionBusquedaFotoController@referencia')
+    ->where(['combinacion' => '[0-9]+', 'token' => '[a-f0-9]{24}'])
+    ->name('combinacion_busqueda_foto_referencia');
 
 Route::get('stock/combinacion/list', 'Stock\CombinacionController@list')->name('combinacion.list');
 Route::get('stock/combinacion/index/{id?}', 'Stock\CombinacionController@index')->name('combinacion.index');

@@ -11,6 +11,7 @@
     var videoStream = null;
     var archivoActual = null;
     var objectUrlActual = null;
+    var consultaToken = null;
 
     function csrf() {
         return $('meta[name="csrf-token"]').attr('content')
@@ -94,11 +95,111 @@
         return String(plantilla || '').replace('__ID__', String(id));
     }
 
+    function renderDescripcion(resp) {
+        var $box = $('#cbf_descripcion_box');
+        if (!$box.length) {
+            return;
+        }
+        var d = resp && resp.descripcion ? resp.descripcion : null;
+        if (!d) {
+            $box.addClass('d-none').empty();
+            return;
+        }
+        var partes = [];
+        if (d.descripcion_corta) {
+            partes.push('<div class="mb-1"><strong>Lo que veo:</strong> ' + escapeHtml(d.descripcion_corta) + '</div>');
+        }
+        var meta = [];
+        if (d.tipo) { meta.push(escapeHtml(d.tipo)); }
+        if (d.color_principal) { meta.push(escapeHtml(d.color_principal)); }
+        if (d.genero && d.genero !== 'desconocido') { meta.push(escapeHtml(d.genero)); }
+        if (d.marca_visible) { meta.push('marca ' + escapeHtml(d.marca_visible)); }
+        if (d.talle_visible) { meta.push('talle ' + escapeHtml(d.talle_visible)); }
+        if (meta.length) {
+            partes.push('<div class="small text-muted mb-1">' + meta.join(' · ') + '</div>');
+        }
+        if (resp.sugerencia_busqueda) {
+            partes.push('<div class="small"><strong>Buscar en catálogo:</strong> ' + escapeHtml(resp.sugerencia_busqueda) + '</div>');
+        }
+        if (resp.eleccion && resp.eleccion.motivo && resp.eleccion.es_mismo_producto) {
+            partes.push('<div class="small text-success mt-1">' + escapeHtml(resp.eleccion.motivo) + '</div>');
+        } else if (resp.eleccion && resp.eleccion.motivo) {
+            partes.push('<div class="small text-muted mt-1">' + escapeHtml(resp.eleccion.motivo) + '</div>');
+        }
+        var avisos = (resp && resp.avisos_sin_foto) ? resp.avisos_sin_foto : [];
+        if (avisos.length) {
+            var lineas = avisos.map(function (a) {
+                return '<li>' + escapeHtml((a.sku || '') + (a.codigo ? '-' + a.codigo : '') + ' '
+                    + (a.descripcion || '') + ' / ' + (a.nombre || ''))
+                    + botonEsEste(a.combinacion_id, 'py-0 ml-1') + '</li>';
+            });
+            partes.push(
+                '<div class="small mt-2"><strong>Sin foto en servidor</strong> '
+                + '(no se pueden comparar visualmente; si es uno de estos, tocá «Es este» y la foto queda como referencia):'
+                + '<ul class="mb-0 pl-3">' + lineas.join('') + '</ul>'
+                + '</div>'
+            );
+        }
+        $box.html(partes.join('')).removeClass('d-none');
+    }
+
+    function botonEsEste(combinacionId, clases) {
+        if (!consultaToken || !combinacionId) {
+            return '';
+        }
+        return '<button type="button" class="btn btn-sm btn-success cbf-btn-es-este ' + (clases || '') + '"'
+            + ' data-combinacion-id="' + escapeHtml(combinacionId) + '"'
+            + ' title="Confirma el producto y guarda esta foto como referencia para próximas búsquedas">'
+            + '<i class="fa fa-check"></i> Es este</button>';
+    }
+
+    function confirmarEsEste($btn) {
+        var url = window.CBF_URLS && window.CBF_URLS.confirmar;
+        var combinacionId = $btn.data('combinacion-id');
+        if (!url || !consultaToken || !combinacionId) {
+            return;
+        }
+        $('.cbf-btn-es-este').prop('disabled', true);
+        $.ajax({
+            url: url,
+            method: 'POST',
+            data: { _token: csrf(), consulta_token: consultaToken, combinacion_id: combinacionId },
+        }).done(function (resp) {
+            consultaToken = null;
+            $btn.removeClass('btn-outline-success').addClass('btn-success')
+                .html('<i class="fa fa-check"></i> Confirmado');
+            $btn.closest('.cbf-resultado-card').addClass('card-success cbf-elegido');
+            setFeedback((resp && resp.mensaje) || 'Foto guardada como referencia.', false);
+        }).fail(function (xhr) {
+            $('.cbf-btn-es-este').prop('disabled', false);
+            var msg = (xhr.responseJSON && (xhr.responseJSON.mensaje || xhr.responseJSON.message)) || 'No se pudo confirmar.';
+            setFeedback(msg, true);
+        });
+    }
+
+    function etiquetaOrigen(r) {
+        if (r.es_mismo_producto || r.origen === 'vision_elegido') {
+            return '<span class="cbf-badge-elegido mr-1">Más probable</span>';
+        }
+        if (r.origen === 'vision_candidato') {
+            return '<span class="badge badge-info mr-1">Visión</span>';
+        }
+        if (r.origen === 'catalogo_sin_foto') {
+            return '<span class="badge badge-warning mr-1">Sin foto</span>';
+        }
+        if (r.origen === 'catalogo') {
+            return '<span class="badge badge-secondary mr-1">Catálogo</span>';
+        }
+        return '<span class="badge badge-light mr-1">Aprox.</span>';
+    }
+
     function renderResultados(resp) {
         var $box = $('#cbf_resultados');
         var $vacio = $('#cbf_vacio');
         $box.empty();
         $vacio.addClass('d-none');
+        consultaToken = (resp && resp.consulta_token) ? resp.consulta_token : null;
+        renderDescripcion(resp || {});
 
         var filas = (resp && resp.resultados) ? resp.resultados : [];
         if (!filas.length) {
@@ -107,16 +208,24 @@
             return;
         }
 
+        var motor = (resp && resp.motor) ? resp.motor : '';
+        var ms = (resp && resp.ms) ? (' · ' + resp.ms + ' ms') : '';
+        var avisoToken = !consultaToken
+            ? ' · (sin «Es este»: no se pudo guardar la foto temporal; avisá a sistemas)'
+            : '';
         setFeedback(
-            filas.length + ' coincidencia(s) sobre '
-                + (resp.indice_cantidad || '?')
-                + ' indexadas.',
-            false
+            (resp.mensaje ? resp.mensaje + ' ' : '')
+                + filas.length + ' candidato(s)'
+                + (motor ? ' · motor ' + motor : '')
+                + ms
+                + avisoToken,
+            !consultaToken
         );
 
         var urls = window.CBF_URLS || {};
         filas.forEach(function (r) {
             var pct = Math.round((parseFloat(r.score) || 0) * 100);
+            var elegido = !!(r.es_mismo_producto || r.origen === 'vision_elegido');
             var foto = r.foto_url
                 ? '<img src="' + r.foto_url + '" alt="">'
                 : '<div class="d-flex align-items-center justify-content-center bg-light" style="height:160px;"><i class="fa fa-image fa-2x text-muted"></i></div>';
@@ -124,16 +233,29 @@
             var hrefArt = urlPlantilla(urls.editarArticulo, r.articulo_id);
             var html = ''
                 + '<div class="col-md-4 col-lg-3 mb-3">'
-                + '<div class="card card-outline card-secondary h-100 cbf-resultado-card">'
+                + '<div class="card card-outline '
+                + (elegido ? 'card-success cbf-elegido' : 'card-secondary')
+                + ' h-100 cbf-resultado-card">'
                 + foto
                 + '<div class="card-body p-2">'
-                + '<div class="cbf-score">' + pct + '% similitud</div>'
+                + '<div class="mb-1">' + etiquetaOrigen(r)
+                + '<span class="cbf-score">' + pct + '%</span></div>'
                 + '<div><strong>' + escapeHtml(r.sku || '') + '</strong>'
                 + (r.codigo ? ' · ' + escapeHtml(r.codigo) : '')
                 + '</div>'
+                + (r.descripcion
+                    ? '<div class="small">' + escapeHtml(r.descripcion) + '</div>'
+                    : '')
                 + '<div class="small text-muted">' + escapeHtml(r.nombre || '') + '</div>'
-                + '<div class="mt-2">'
-                + '<a class="btn btn-sm btn-warning mr-1" href="' + hrefCombo + '" target="_blank" rel="noopener">Combinación</a>'
+                + (r.es_referencia
+                    ? '<div class="small text-info"><i class="fa fa-map-marker"></i> Foto tomada en el local</div>'
+                    : '')
+                + (r.motivo
+                    ? '<div class="small text-muted mt-1">' + escapeHtml(r.motivo) + '</div>'
+                    : '')
+                + '<div class="mt-2 d-flex flex-wrap" style="gap:.25rem;">'
+                + botonEsEste(r.combinacion_id, '')
+                + '<a class="btn btn-sm btn-warning" href="' + hrefCombo + '" target="_blank" rel="noopener">Combinación</a>'
                 + '<a class="btn btn-sm btn-outline-primary" href="' + hrefArt + '" target="_blank" rel="noopener">Artículo</a>'
                 + '</div>'
                 + '</div></div></div>';
@@ -158,14 +280,16 @@
         var data = new FormData();
         data.append('foto', file, file.name || 'consulta.jpg');
         data.append('_token', csrf());
-        mostrarOverlay('Buscando combinaciones…');
-        setFeedback('Comparando…', false);
+        var usaVision = !!(window.CBF_CFG && window.CBF_CFG.visionHabilitada);
+        mostrarOverlay(usaVision ? 'Reconociendo producto…' : 'Buscando combinaciones…');
+        setFeedback(usaVision ? 'Analizando con visión…' : 'Comparando…', false);
         $.ajax({
             url: url,
             method: 'POST',
             data: data,
             processData: false,
             contentType: false,
+            timeout: usaVision ? 120000 : 30000,
         }).done(function (resp) {
             renderResultados(resp || {});
         }).fail(function (xhr) {
@@ -178,9 +302,12 @@
                 } else if (xhr.responseJSON.message) {
                     msg = xhr.responseJSON.message;
                 }
+            } else if (xhr.statusText === 'timeout') {
+                msg = 'La búsqueda demoró demasiado. Probá de nuevo.';
             }
             setFeedback(msg, true);
             $('#cbf_resultados').empty();
+            $('#cbf_descripcion_box').addClass('d-none').empty();
             $('#cbf_vacio').addClass('d-none');
         }).always(function () {
             ocultarOverlay();
@@ -286,6 +413,9 @@
             if (archivoActual) {
                 buscarConArchivo(archivoActual);
             }
+        });
+        $(document).on('click', '.cbf-btn-es-este', function () {
+            confirmarEsEste($(this));
         });
         $('#cbf_camara_cerrar').on('click', cerrarCamara);
         $('#cbf_camara_capturar').on('click', capturarFrame);
