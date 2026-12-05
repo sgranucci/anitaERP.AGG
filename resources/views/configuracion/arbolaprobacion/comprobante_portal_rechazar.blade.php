@@ -12,10 +12,18 @@
         <dl class="row kv mb-0">
             <dt class="col-sm-4">Tipo</dt>
             <dd class="col-sm-8">{{ $etiqueta_tipo }} ({{ $tipocomprobante }})</dd>
+            @if (!empty($cliente_label))
+                <dt class="col-sm-4">Cliente</dt>
+                <dd class="col-sm-8">{{ $cliente_label }}</dd>
+            @endif
+            @if (!empty($proveedor_label))
+                <dt class="col-sm-4">Proveedor</dt>
+                <dd class="col-sm-8">{{ $proveedor_label }}</dd>
+            @endif
             <dt class="col-sm-4">Monto</dt>
             <dd class="col-sm-8">
                 @php
-                    $monedaPortal = trim((string) ($moneda_abrev_items ?? optional($documento->monedas ?? null)->abreviatura ?? ''));
+                    $monedaPortal = trim((string) ($moneda_abrev_items ?? optional($documento->monedas ?? null)->abreviatura ?? optional($documento->moneda ?? null)->abreviatura ?? ''));
                     $montoPortal = number_format((float) ($monto_items ?? 0), 2, ',', '.');
                 @endphp
                 {{ $monedaPortal !== '' ? $monedaPortal.' ' : '' }}{{ $montoPortal }}

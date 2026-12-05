@@ -10,6 +10,9 @@
     $rutaEliminarVista = $rutaEliminarVista ?? 'eliminar_vista_listado_ingresoegreso';
     $rutaPreview = $rutaPreview ?? 'preview_workbench_ingresoegreso';
     $rutaGuardarEtiquetas = $rutaGuardarEtiquetas ?? 'guardar_etiquetas_listado_ingresoegreso';
+    $claseFiltrosListado = $claseFiltrosListado ?? \App\Support\Caja\IngresoEgresoListadoFiltros::class;
+    $permiteAtajoMenu = $permiteAtajoMenu ?? true;
+    $textoAtajoMenu = $textoAtajoMenu ?? 'Ingresos y egresos';
     $filtrosHidden = $filtrosQuery ?? [];
     $qbeResumen = \App\Support\Listado\ListadoQbeSupport::paraUi($filtros['qbe'] ?? []);
 @endphp
@@ -275,7 +278,7 @@
                                     @php
                                         $ordenResumen = \App\Support\Listado\ListadoOrdenamientoSupport::normalizar(
                                             $filtros['sort'] ?? [],
-                                            \App\Support\Caja\IngresoEgresoListadoFiltros::camposOrdenables()
+                                            $claseFiltrosListado::camposOrdenables()
                                         );
                                     @endphp
                                     @if ($ordenResumen !== [])
@@ -332,12 +335,12 @@
                                             <p class="small text-muted mb-0">La ve quien entra con ese rol y no tiene una vista propia por defecto. El default personal gana.</p>
                                         </div>
                                     @endif
-                                    @if (\App\Support\Listado\ListadoVistaMenuSupport::columnaMenuDisponible())
+                                    @if ($permiteAtajoMenu && \App\Support\Listado\ListadoVistaMenuSupport::columnaMenuDisponible())
                                         <div class="custom-control custom-checkbox">
                                             <input type="checkbox" class="custom-control-input" id="vista_menu_grilla" name="crear_en_menu" value="1"
                                                    @if ($vistaActiva && (int) ($vistaActiva->menu_id ?? 0) > 0) checked @endif>
                                             <label class="custom-control-label" for="vista_menu_grilla">
-                                                Agregar atajo en el menú (junto a Ingresos y egresos)
+                                                Agregar atajo en el menú (junto a {{ $textoAtajoMenu }})
                                             </label>
                                         </div>
                                     @endif

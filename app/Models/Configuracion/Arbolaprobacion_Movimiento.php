@@ -18,7 +18,8 @@ class Arbolaprobacion_Movimiento extends Model implements Auditable
 
     protected $fillable = [
         'arbolaprobacion_id', 'fechaenvio', 'enviousuario_id', 'requisicion_id', 'requisicion_sala_id', 'ordencompra_id',
-        'solicitudpago_id', 'ordenventa_id', 'pedido_id', 'propuesta_pago_id', 'articulo_id', 'hashaprobacion', 'hashrechazo', 'hashvisualizar', 'nivel',
+        'solicitudpago_id', 'ordenventa_id', 'pedido_id', 'propuesta_pago_id', 'articulo_id', 'compensacion_id',
+        'hashaprobacion', 'hashrechazo', 'hashvisualizar', 'nivel',
         'destinatariousuario_id', 'fechaproceso', 'estado', 'observacion', 'circuito_oc',
         'arbolaprobacion_oc_trigger_id', 'circuito_re', 'arbolaprobacion_re_trigger_id',
     ];
@@ -63,6 +64,11 @@ class Arbolaprobacion_Movimiento extends Model implements Auditable
     public function articulos()
     {
         return $this->belongsTo(\App\Models\Stock\Articulo::class, 'articulo_id');
+    }
+
+    public function compensaciones()
+    {
+        return $this->belongsTo(\App\Models\Caja\Compensacion::class, 'compensacion_id');
     }
 
     public function enviousuarios()

@@ -84,6 +84,23 @@ final class AplicacionCuentacorrienteAnitaLadoSupport
             );
         }
 
+        // Crédito sintético de compensación cliente-proveedor (leyenda CMP NNNNNNNN).
+        $leyenda = trim((string) ($cc->leyenda ?? ''));
+        if (preg_match('/^CMP\s+(\d+)$/i', $leyenda, $m)) {
+            return self::armar(
+                $proveedor,
+                'CMP',
+                'X',
+                0,
+                (int) $m[1],
+                0,
+                0,
+                (int) ($cc->empresas?->codigo ?? $cc->empresa_id ?? 0),
+                self::codMonDesdeCc($cc),
+                self::cotizacionDesdeCc($cc),
+            );
+        }
+
         return null;
     }
 

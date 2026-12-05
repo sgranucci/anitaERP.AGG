@@ -407,6 +407,14 @@ class MisAprobacionesArbolService
                 'ruta_editar' => 'editar_articulo',
             ];
         }
+        if ((int) ($mov->compensacion_id ?? 0) > 0) {
+            return [
+                'tipo' => 'CP',
+                'comprobante_id' => (int) $mov->compensacion_id,
+                'ruta_visualizar' => 'consultar_compensacion',
+                'ruta_editar' => 'consultar_compensacion',
+            ];
+        }
 
         return ['tipo' => '', 'comprobante_id' => 0, 'ruta_visualizar' => '', 'ruta_editar' => null];
     }
@@ -744,6 +752,7 @@ class MisAprobacionesArbolService
 
         $resumenSp = $this->resumenSolicitudpagoBandeja($ref['tipo'], $documento);
         $resumenOc = $this->resumenOrdencompraBandeja($documento);
+        $resumenCp = $this->resumenCompensacionBandeja($ref['tipo'], $documento);
 
         return [
             'movimiento_id' => (int) $mov->id,
@@ -778,10 +787,30 @@ class MisAprobacionesArbolService
             'sla_fecha_limite' => $sla['fecha_limite'],
             'dias_para_vencer' => $sla['dias_para_vencer'],
             'observacion' => $obs !== '' ? $obs : null,
-            'proveedor' => $resumenSp['proveedor'] ?? $resumenOc['proveedor'],
-            'concepto' => $resumenSp['concepto'],
-            'detalle' => $resumenSp['detalle'],
-            'subtitulo' => $resumenOc['subtitulo'],
+            'proveedor' => $resumenCp['proveedor'] ?? $resumenSp['proveedor'] ?? $resumenOc['proveedor'],
+            'concepto' => $resumenCp['concepto'] ?? $resumenSp['concepto'],
+            'detalle' => $resumenCp['detalle'] ?? $resumenSp['detalle'],
+            'subtitulo' => $resumenCp['subtitulo'] ?? $resumenOc['subtitulo'],
+        ];
+    }
+
+    /**
+     * @return array{proveedor:?string,concepto:?string,detalle:?string,subtitulo:?string}
+     */
+    private function resumenCompensacionBandeja(string $tipo, mixed $documento): array
+    {
+        $vacio = ['proveedor' => null, 'concepto' => null, 'detalle' => null, 'subtitulo' => null];
+        if ($tipo !== 'CP' || ! $documento instanceof \App\Models\Caja\Compensacion) {
+            return $vacio;
+        }
+        $cliente = trim(($documento->cliente->codigo ?? '').' — '.($documento->cliente->nombre ?? ''), ' —');
+        $proveedor = trim(($documento->proveedor->codigo ?? '').' — '.($documento->proveedor->nombre ?? ''), ' —');
+
+        return [
+            'proveedor' => $proveedor !== '' ? $proveedor : null,
+            'concepto' => $cliente !== '' ? 'Cliente '.$cliente : null,
+            'detalle' => 'Modo '.((string) ($documento->modo_asiento ?: '—')),
+            'subtitulo' => $cliente !== '' ? 'Cliente '.$cliente : null,
         ];
     }
 
@@ -1018,6 +1047,7 @@ class MisAprobacionesArbolService
             'PE' => 'Ver pedido',
             'PP' => 'Ver propuesta',
             'AR' => 'Ver artículo',
+            'CP' => 'Ver compensación',
             default => 'Ver en el ERP',
         };
     }

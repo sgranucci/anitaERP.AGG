@@ -126,6 +126,21 @@ class ArbolaprobacionService
             );
         }
 
+        // CP: compensación — firmantes en compensacion_firmante (config módulo).
+        if ($tipocomprobante === 'CP') {
+            if (! \App\Models\Caja\Compensacion::query()->whereKey($comprobante_id)->exists()) {
+                return 0;
+            }
+
+            return app(\App\Services\Caja\CompensacionArbolIntegracionService::class)->procesaArbol(
+                (int) $comprobante_id,
+                $operacion,
+                fn ($tipo, $id) => $this->leeAprobacionComprobante($tipo, $id),
+                fn (...$args) => $this->buscaProximoNivel(...$args),
+                fn (...$args) => $this->enviaCorreo(...$args),
+            );
+        }
+
         // PP: propuesta de pagos (ABM global por empresa + monto del lote).
         if ($tipocomprobante === 'PP') {
             if (! \App\Models\Compras\PropuestaPago::query()->whereKey($comprobante_id)->exists()) {
@@ -731,6 +746,10 @@ class ArbolaprobacionService
                 $arbolaprobacion_movimiento = app(\App\Services\Stock\ArticuloArbolIntegracionService::class)
                     ->findPorArticulo((int) $comprobante_id);
                 break;
+            case 'Compensación cliente-proveedor':
+                $arbolaprobacion_movimiento = app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
+                    ->findPorCompensacion((int) $comprobante_id);
+                break;
             case 'Ordenes de compra':
                 $arbolaprobacion_movimiento = $this->arbolaprobacion_movimientoRepository->findPorOrdencompra($comprobante_id);
                 $arbolaprobacion_movimiento = $this->filtrarMovimientosOrdencompraPorTipoArbol(
@@ -1188,6 +1207,8 @@ class ArbolaprobacionService
                 $q->where('propuesta_pago_id', $movimientoPre->propuesta_pago_id);
             } elseif ($movimientoPre->articulo_id) {
                 $q->where('articulo_id', $movimientoPre->articulo_id);
+            } elseif ($movimientoPre->compensacion_id) {
+                $q->where('compensacion_id', $movimientoPre->compensacion_id);
             } elseif ($movimientoPre->ordencompra_id) {
                 $q->where('ordencompra_id', $movimientoPre->ordencompra_id);
             }
@@ -1373,6 +1394,11 @@ class ArbolaprobacionService
                     ->asegurarEstadoTrasProcesarArbol((int) $comprobante_id);
             }
 
+            if ($tipocomprobante === 'CP') {
+                app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
+                    ->asegurarEstadoTrasProcesarArbol((int) $comprobante_id);
+            }
+
             $estadoDocumento = $this->estadoDocumentoTrasAprobacion($tipocomprobante, (int) $comprobante_id);
             $this->logArbolAprobacion('aprobacion_ok', [
                 'tipocomprobante' => $tipocomprobante,
@@ -1524,6 +1550,9 @@ class ArbolaprobacionService
         }
         if ($tipocomprobante === 'AR') {
             return \App\Models\Stock\Articulo::query()->find($comprobanteId)?->estado;
+        }
+        if ($tipocomprobante === 'CP') {
+            return \App\Models\Caja\Compensacion::query()->find($comprobanteId)?->estado;
         }
 
         return null;
@@ -2207,6 +2236,8 @@ class ArbolaprobacionService
                 $q->where('propuesta_pago_id', $movimientoPre->propuesta_pago_id);
             } elseif ($movimientoPre->articulo_id) {
                 $q->where('articulo_id', $movimientoPre->articulo_id);
+            } elseif ($movimientoPre->compensacion_id) {
+                $q->where('compensacion_id', $movimientoPre->compensacion_id);
             } elseif ($movimientoPre->ordencompra_id) {
                 $q->where('ordencompra_id', $movimientoPre->ordencompra_id);
             }
@@ -2265,6 +2296,10 @@ class ArbolaprobacionService
                     break;
                 case 'AR':
                     app(\App\Services\Stock\ArticuloArbolIntegracionService::class)
+                        ->rechazaPorRechazo((int) $comprobante_id, $usuario_id, $observacion);
+                    break;
+                case 'CP':
+                    app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
                         ->rechazaPorRechazo((int) $comprobante_id, $usuario_id, $observacion);
                     break;
                 case 'OC':
@@ -3889,6 +3924,24 @@ class ArbolaprobacionService
                     'documento' => $documento,
                 ];
             })(),
+            'CP' => (function () use ($documento, $etiqueta) {
+                if (! $documento instanceof \App\Models\Caja\Compensacion) {
+                    return null;
+                }
+
+                return [
+                    'tipocomprobante' => 'CP',
+                    'documento_id' => (int) $documento->id,
+                    'numero' => $documento->numeroFormateado(),
+                    'empresa_id' => (int) ($documento->empresa_id ?? 0),
+                    'centrocosto_id' => 0,
+                    'fecha' => $documento->fecha,
+                    'monto' => (float) ($documento->importe_compensado ?? 0),
+                    'moneda_id' => (int) ($documento->moneda_id ?? 0),
+                    'etiqueta_tipo' => $etiqueta,
+                    'documento' => $documento,
+                ];
+            })(),
             default => null,
         };
     }
@@ -3925,6 +3978,8 @@ class ArbolaprobacionService
                 ->findPorPropuestaPago($comprobanteId),
             'AR' => app(\App\Services\Stock\ArticuloArbolIntegracionService::class)
                 ->findPorArticulo($comprobanteId),
+            'CP' => app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
+                ->findPorCompensacion($comprobanteId),
             default => collect(),
         };
     }
@@ -3949,14 +4004,14 @@ class ArbolaprobacionService
     }
 
     /**
-     * Portal genérico (OV / SP / PE) con resumen + ayuda IA.
+     * Portal genérico (OV / SP / PE / CP) con resumen + ayuda IA.
      *
      * @return array<string,mixed>|null
      */
     public function portalDatosComprobantePorHash(string $tipocomprobante, int $comprobanteId, string $hash, string $modo): ?array
     {
         $tipo = strtoupper(trim($tipocomprobante));
-        if (! in_array($tipo, ['OV', 'SP', 'PE'], true)) {
+        if (! in_array($tipo, ['OV', 'SP', 'PE', 'CP'], true)) {
             return null;
         }
         $mov = $this->movimientoPendientePorHashTipo($tipo, $comprobanteId, $hash, $modo);
@@ -3981,15 +4036,36 @@ class ArbolaprobacionService
             }
         }
 
+        $monedaAbrev = trim((string) (
+            optional($documento->monedas ?? null)->abreviatura
+            ?? optional($documento->moneda ?? null)->abreviatura
+            ?? ''
+        ));
+
+        $clienteLabel = null;
+        $proveedorLabel = null;
+        if ($tipo === 'CP' && $documento instanceof \App\Models\Caja\Compensacion) {
+            $cli = $documento->cliente;
+            $prov = $documento->proveedor;
+            $clienteLabel = $cli
+                ? trim(($cli->codigo ?? '').' — '.($cli->nombre ?? ''))
+                : null;
+            $proveedorLabel = $prov
+                ? trim(($prov->codigo ?? '').' — '.($prov->nombre ?? ''))
+                : null;
+        }
+
         return [
             'tipocomprobante' => $tipo,
             'documento' => $documento,
             'movimiento' => $mov,
             'estado_tras_aprobar' => $estadoTras,
             'monto_items' => (float) ($snapshot['monto'] ?? 0),
-            'moneda_abrev_items' => optional($documento->monedas ?? null)->abreviatura ?? '',
+            'moneda_abrev_items' => $monedaAbrev,
             'etiqueta_tipo' => $snapshot['etiqueta_tipo'] ?? ArbolAprobacionContextoSupport::etiquetaTipo($tipo),
             'numero_comprobante' => $snapshot['numero'] ?? null,
+            'cliente_label' => $clienteLabel,
+            'proveedor_label' => $proveedorLabel,
             'ai_contexto_arbol' => $this->panelIaContextoArbol($tipo, $documento, $mov, $estadoTras),
         ];
     }
@@ -4006,6 +4082,9 @@ class ArbolaprobacionService
                 'PE' => \App\Models\Ventas\PedidoInterforming::query()->with(['pedido_articulos', 'clientes', 'moneda'])->find($comprobanteId),
                 'PP' => \App\Models\Compras\PropuestaPago::query()->with(['monedas', 'empresas'])->find($comprobanteId),
                 'AR' => \App\Models\Stock\Articulo::query()->with(['usoarticulos'])->find($comprobanteId),
+                'CP' => \App\Models\Caja\Compensacion::query()
+                    ->with(['cliente:id,codigo,nombre', 'proveedor:id,codigo,nombre', 'moneda:id,abreviatura', 'empresa:id,nombre'])
+                    ->find($comprobanteId),
                 default => null,
             };
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {

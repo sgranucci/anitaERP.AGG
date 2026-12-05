@@ -353,6 +353,10 @@ class ArbolaprobacionController extends Controller
                 $arbolaprobacion_movimiento = app(\App\Services\Compras\PropuestaPagoArbolIntegracionService::class)
                     ->findPorPropuestaPago((int) $comprobante_id);
                 break;
+            case 'CP':
+                $arbolaprobacion_movimiento = app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
+                    ->findPorCompensacion((int) $comprobante_id);
+                break;
             case 'OC':
             case 'SU':
                 $arbolaprobacion_movimiento = $this->arbolaprobacion_movimientoRepository->findPorOrdencompra($comprobante_id);
@@ -421,7 +425,7 @@ class ArbolaprobacionController extends Controller
             }
         }
 
-        if ($flEncontro && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'PP'], true)) {
+        if ($flEncontro && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'PP', 'CP'], true)) {
             $datos = $this->arbolaprobacionService->portalDatosComprobantePorHash(
                 (string) $tipocomprobante,
                 (int) $comprobante_id,
@@ -462,7 +466,7 @@ class ArbolaprobacionController extends Controller
             return $this->portalFinOrdencompra(false, ArbolAprobacionEnlaceSupport::mensajeEnlaceNoDisponible($arbolaprobacion_movimiento, $hash, 'aprobacion'));
         }
 
-        if (in_array($tipocomprobante, ['OV', 'SP', 'PE'], true)) {
+        if (in_array($tipocomprobante, ['OV', 'SP', 'PE', 'CP'], true)) {
             return $this->portalFinComprobante(false, ArbolAprobacionEnlaceSupport::mensajeEnlaceNoDisponible($arbolaprobacion_movimiento, $hash, 'aprobacion'));
         }
 
@@ -646,7 +650,7 @@ class ArbolaprobacionController extends Controller
     public function confirmarAprobacionComprobante(Request $request)
     {
         $request->validate([
-            'tipocomprobante' => 'required|string|in:OV,SP,PE',
+            'tipocomprobante' => 'required|string|in:OV,SP,PE,CP',
             'comprobante_id' => 'required|integer',
             'aprobacion_id' => 'required|integer',
             'usuario_id' => 'required|integer',
@@ -769,6 +773,10 @@ class ArbolaprobacionController extends Controller
                 $arbolaprobacion_movimiento = app(\App\Services\Compras\PropuestaPagoArbolIntegracionService::class)
                     ->findPorPropuestaPago((int) $comprobante_id);
                 break;
+            case 'CP':
+                $arbolaprobacion_movimiento = app(\App\Services\Caja\CompensacionArbolIntegracionService::class)
+                    ->findPorCompensacion((int) $comprobante_id);
+                break;
             case 'OC':
             case 'SU':
                 $arbolaprobacion_movimiento = $this->arbolaprobacion_movimientoRepository->findPorOrdencompra($comprobante_id);
@@ -831,7 +839,7 @@ class ArbolaprobacionController extends Controller
             ]));
         }
 
-        if ($flEncontro && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'PP'], true)) {
+        if ($flEncontro && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'PP', 'CP'], true)) {
             $datos = $this->arbolaprobacionService->portalDatosComprobantePorHash(
                 (string) $tipocomprobante,
                 (int) $comprobante_id,
@@ -921,7 +929,7 @@ class ArbolaprobacionController extends Controller
             }
         }
 
-        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE'], true) && filled($request->hash_rechazo)) {
+        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'CP'], true) && filled($request->hash_rechazo)) {
             $datos = $this->arbolaprobacionService->portalDatosComprobantePorHash(
                 (string) $tipocomprobante,
                 (int) $comprobante_id,
@@ -948,7 +956,7 @@ class ArbolaprobacionController extends Controller
             $request->validate(['observacion' => 'required|string|min:3|max:4000']);
         }
 
-        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE'], true)) {
+        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'CP'], true)) {
             $request->validate(['observacion' => 'required|string|min:3|max:4000']);
         }
 
@@ -1000,7 +1008,7 @@ class ArbolaprobacionController extends Controller
             return $this->portalFinOrdencompra(false, 'Este paso ya fue gestionado por otro usuario o el enlace ya no es válido.');
         }
 
-        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE'], true)) {
+        if ($portalPublico && in_array($tipocomprobante, ['OV', 'SP', 'PE', 'CP'], true)) {
             $movPost = Arbolaprobacion_Movimiento::find((int) $aprobacion_id);
             $nombreRechazado = Arbolaprobacion_Movimiento::$enumEstado[array_search('R', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];
             $nombrePendiente = Arbolaprobacion_Movimiento::$enumEstado[array_search('P', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];

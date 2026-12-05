@@ -63,6 +63,11 @@ final class ListadoVistaMenuSupport
             'icono' => 'fa-bookmark',
             'etiqueta_padre' => 'Ingresos y egresos',
         ],
+        'caja.compensacion' => [
+            'url_base' => 'caja/compensacion',
+            'icono' => 'fa-bookmark',
+            'etiqueta_padre' => 'Compensaciones',
+        ],
         'caja.cobranza' => [
             'url_base' => 'caja/cobranza',
             'icono' => 'fa-bookmark',

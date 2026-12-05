@@ -134,6 +134,8 @@ final class ArbolAprobacionContextoSupport
             'OV' => 'ordenventa',
             'PE' => 'pedido',
             'AR' => 'articulo',
+            'CP' => 'compensacion',
+            'PP' => 'propuesta_pago',
             default => 'arbolaprobacion_'.$tipo,
         };
     }

@@ -48,6 +48,9 @@ class PeriodoContableCierreSupport
 
     public const ALCANCE_INDUMENTARIA = 'indumentaria';
 
+    /** Compensación cliente ↔ proveedor (Tesorería / Caja). */
+    public const ALCANCE_COMPENSACION = 'compensacion';
+
     /**
      * Módulos padre: código => etiqueta.
      *
@@ -77,6 +80,7 @@ class PeriodoContableCierreSupport
                 self::ALCANCE_COBRANZA => 'Cobranzas',
                 self::ALCANCE_CAJA => 'Ingresos / egresos de caja',
                 self::ALCANCE_INTERBANKING => 'Interbanking / conciliación bancaria',
+                self::ALCANCE_COMPENSACION => 'Compensación cliente-proveedor',
             ],
             self::MODULO_VENTAS => [
                 self::ALCANCE_FACTURACION => 'Facturación (PV manual o CAEA)',

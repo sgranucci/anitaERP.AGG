@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-    <title>Aprobación @if(isset($datosComprobante->numeroordenventa)) OV {{ $datosComprobante->numeroordenventa }} @elseif(isset($datosComprobante->numerorequisicion)) REQ {{ $datosComprobante->numerorequisicion }} @elseif(isset($datosComprobante->numeroordencompra)) OC {{ $datosComprobante->numeroordencompra }} @elseif($tipoArbol == 'Solicitudes de pago') SP {{ $datosComprobante->codigo ?? $datosComprobante->id }} @endif</title>
+    <title>Aprobación @if(isset($datosComprobante->numeroordenventa)) OV {{ $datosComprobante->numeroordenventa }} @elseif(isset($datosComprobante->numerorequisicion)) REQ {{ $datosComprobante->numerorequisicion }} @elseif(isset($datosComprobante->numeroordencompra)) OC {{ $datosComprobante->numeroordencompra }} @elseif($tipoArbol == 'Solicitudes de pago') SP {{ $datosComprobante->codigo ?? $datosComprobante->id }} @elseif($tipoArbol == 'Compensación cliente-proveedor') {{ ($mailExtras['codigo'] ?? null) ?: ($datosComprobante->codigo ?? 'CMP') }} @endif</title>
 </head>
 <body>
     @php $mxTop = $mailExtras ?? []; @endphp
@@ -49,6 +49,9 @@
                 <p>En este nivel del árbol <strong>no se cambia</strong> el estado de cabecera al aprobar; solo avanzará la aprobación del flujo.</p>
             @endif
         @endif
+    @elseif ($tipoArbol == 'Compensación cliente-proveedor')
+        <p>Hola! Tiene una Compensación cliente-proveedor para aprobación</p>
+        <p>Al <strong>aprobar este paso</strong> avanza el árbol; con el último nivel la CMP se posta (asiento + aplicaciones).</p>
     @else
         <p>Hola! Tiene una Requisición para aprobación</p>
         @php $mx = $mailExtras ?? []; @endphp
@@ -330,6 +333,35 @@
             @if (!empty($linkDescarga))
                 <br>Descargar: <a href="{{ $linkDescarga }}">{{ $linkDescarga }}</a>
             @endif
+        </p>
+    @elseif ($tipoArbol == 'Compensación cliente-proveedor')
+        @php
+            $mx = $mailExtras ?? [];
+            $monedaAbr = trim((string) ($mx['moneda_abrev_items'] ?? ''));
+            $montoFmt = number_format((float) ($mx['monto_items'] ?? 0), 2, ',', '.');
+            $codigo = (string) ($mx['codigo'] ?? ($datosComprobante->codigo ?? ''));
+            $fechaCmp = (string) ($mx['fecha'] ?? ($datosComprobante->fecha ?? ''));
+        @endphp
+        <p style="font-size:14px;color:#444;">Al abrir <strong>Autorizar</strong> o <strong>Rechazar</strong> puede confirmar desde el enlace (sin menú). <strong>Visualizar</strong> abre la CMP en el ERP.</p>
+        <ul style="line-height:1.5;">
+            <li><strong>Empresa:</strong> {{ $mx['empresa'] ?? '—' }}</li>
+            <li><strong>Código:</strong> {{ $codigo !== '' ? $codigo : '—' }}</li>
+            <li><strong>Fecha:</strong> {{ $fechaCmp !== '' ? date('d/m/Y', strtotime($fechaCmp)) : '—' }}</li>
+            <li><strong>Cliente:</strong> {{ $mx['cliente'] ?? '—' }}</li>
+            <li><strong>Proveedor:</strong> {{ $mx['proveedor'] ?? '—' }}</li>
+            <li><strong>Importe:</strong> {{ $monedaAbr !== '' ? $monedaAbr.' ' : '' }}{{ $montoFmt }}</li>
+            <li><strong>Modo asiento:</strong> {{ $mx['modo_asiento'] ?? '—' }}</li>
+        </ul>
+        <p style="margin-top:18px;">
+            <a href="{{ $linkAprobacion }}" style="background:#28a745; color:#fff; padding:10px 16px; text-decoration:none; border-radius:4px; margin-right:8px; display:inline-block;">Autorizar</a>
+            <a href="{{ $linkRechazo }}" style="background:#dc3545; color:#fff; padding:10px 16px; text-decoration:none; border-radius:4px; margin-right:8px; display:inline-block;">Rechazar</a>
+            <a href="{{ $linkVisualizar }}" style="background:#007bff; color:#fff; padding:10px 16px; text-decoration:none; border-radius:4px; display:inline-block;">Visualizar</a>
+        </p>
+        <p style="font-size:11px;color:#888;margin-top:8px;">
+            Enlaces directos:<br>
+            Autorizar: <a href="{{ $linkAprobacion }}">{{ $linkAprobacion }}</a><br>
+            Rechazar: <a href="{{ $linkRechazo }}">{{ $linkRechazo }}</a><br>
+            Visualizar: <a href="{{ $linkVisualizar }}">{{ $linkVisualizar }}</a>
         </p>
     @elseif ($tipoArbol == 'Requisiciones')
         @php

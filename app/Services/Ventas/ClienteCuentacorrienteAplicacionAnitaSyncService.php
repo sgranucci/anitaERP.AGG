@@ -228,6 +228,22 @@ class ClienteCuentacorrienteAplicacionAnitaSyncService
             );
         }
 
+        // Crédito sintético de compensación cliente-proveedor (leyenda CMP NNNNNNNN).
+        $leyenda = trim((string) ($cc->leyenda ?? ''));
+        if (preg_match('/^CMP\s+(\d+)$/i', $leyenda, $m)) {
+            return $this->armarLado(
+                'CMP',
+                'X',
+                0,
+                (int) $m[1],
+                $empresa,
+                $codMon,
+                $cotizacion,
+                1,
+                $cliente,
+            );
+        }
+
         return null;
     }
 

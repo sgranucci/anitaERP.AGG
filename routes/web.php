@@ -4335,6 +4335,48 @@ Route::get('caja/movimientocaja', 'Caja\MovimientoCajaController@index')->name('
 Route::get('caja/ingresoegreso', 'Caja\IngresoEgresoController@index')->name('ingresoegreso');
 Route::get('caja/ingresoegreso/configuracion', 'Caja\IngresoEgresoConfiguracionController@editar')->name('editar_configuracion_ingresoegreso');
 Route::put('caja/ingresoegreso/configuracion', 'Caja\IngresoEgresoConfiguracionController@actualizar')->name('actualizar_configuracion_ingresoegreso');
+Route::get('caja/multicheque/saldo', 'Caja\MultichequeSaldoController@index')->name('saldo_multicheque');
+Route::get('caja/multicheque/listar-saldo/{formato}', 'Caja\MultichequeSaldoController@exportar')->name('listar_saldo_multicheque');
+
+/*
+ * Compensación cliente-proveedor (E0/E1; workbench posteo E2)
+ */
+Route::get('caja/compensacion', 'Caja\CompensacionController@index')->name('compensacion_cliente_proveedor');
+Route::get('caja/compensacion/listar/{formato?}', 'Caja\CompensacionController@listar')->name('listar_compensacion');
+Route::post('caja/compensacion/workbench/preview', 'Caja\CompensacionController@previewWorkbench')->name('preview_workbench_compensacion');
+Route::post('caja/compensacion/workbench/vista', 'Caja\CompensacionController@guardarVistaListado')->name('guardar_vista_listado_compensacion');
+Route::delete('caja/compensacion/workbench/vista/{id}', 'Caja\CompensacionController@eliminarVistaListado')->name('eliminar_vista_listado_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/workbench/columnas', 'Caja\CompensacionController@guardarColumnasListado')->name('guardar_columnas_listado_compensacion');
+Route::post('caja/compensacion/workbench/etiquetas', 'Caja\CompensacionController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_compensacion');
+Route::get('caja/compensacion/crear', 'Caja\CompensacionController@crear')->name('crear_compensacion');
+Route::post('caja/compensacion', 'Caja\CompensacionController@guardar')->name('guardar_compensacion');
+Route::get('caja/compensacion/abiertos', 'Caja\CompensacionController@abiertos')->name('abiertos_compensacion');
+Route::post('caja/compensacion/preview', 'Caja\CompensacionController@preview')->name('preview_compensacion');
+Route::post('caja/compensacion/cc/{tipo}/{id}/litigio', 'Caja\CompensacionController@toggleLitigio')
+    ->name('toggle_litigio_compensacion')
+    ->where('tipo', 'cliente|proveedor')
+    ->whereNumber('id');
+Route::get('caja/compensacion/{id}', 'Caja\CompensacionController@consultar')->name('consultar_compensacion')->whereNumber('id');
+Route::get('caja/compensacion/{id}/pdf', 'Caja\CompensacionController@pdf')->name('pdf_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/postear', 'Caja\CompensacionController@postear')->name('postear_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/aprobar', 'Caja\CompensacionController@aprobar')->name('aprobar_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/revertir', 'Caja\CompensacionController@revertir')->name('revertir_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/anular', 'Caja\CompensacionController@anular')->name('anular_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/borrador-residual', 'Caja\CompensacionController@borradorResidual')->name('borrador_residual_compensacion')->whereNumber('id');
+Route::post('caja/compensacion/{id}/reintentar-anita', 'Caja\CompensacionController@reintentarAnita')->name('reintentar_anita_compensacion')->whereNumber('id');
+Route::get('caja/compensacion/{id}/archivos/{archivoId}', 'Caja\CompensacionController@descargarArchivo')->name('descargar_compensacion_archivo')->whereNumber(['id', 'archivoId']);
+Route::get('caja/compensacion/configuracion', 'Caja\CompensacionConfigController@editar')->name('editar_configuracion_compensacion');
+Route::put('caja/compensacion/configuracion', 'Caja\CompensacionConfigController@actualizar')->name('actualizar_configuracion_compensacion');
+Route::get('caja/compensacion/vinculos', 'Caja\CompensacionVinculoController@index')->name('compensacion_vinculos');
+Route::get('caja/compensacion/vinculos/crear', 'Caja\CompensacionVinculoController@crear')->name('crear_compensacion_vinculo');
+Route::post('caja/compensacion/vinculos', 'Caja\CompensacionVinculoController@guardar')->name('guardar_compensacion_vinculo');
+Route::get('caja/compensacion/vinculos/{id}/editar', 'Caja\CompensacionVinculoController@editar')->name('editar_compensacion_vinculo')->whereNumber('id');
+Route::put('caja/compensacion/vinculos/{id}', 'Caja\CompensacionVinculoController@actualizar')->name('actualizar_compensacion_vinculo')->whereNumber('id');
+Route::post('caja/compensacion/vinculos/{id}/acuerdos', 'Caja\CompensacionVinculoController@guardarAcuerdo')->name('guardar_compensacion_acuerdo')->whereNumber('id');
+Route::post('caja/compensacion/vinculos/{vinculoId}/acuerdos/{acuerdoId}/activar', 'Caja\CompensacionVinculoController@activarAcuerdo')->name('activar_compensacion_acuerdo')->whereNumber(['vinculoId', 'acuerdoId']);
+Route::post('caja/compensacion/vinculos/{vinculoId}/acuerdos/{acuerdoId}/suspender', 'Caja\CompensacionVinculoController@suspenderAcuerdo')->name('suspender_compensacion_acuerdo')->whereNumber(['vinculoId', 'acuerdoId']);
+Route::get('caja/compensacion/vinculos/{vinculoId}/acuerdos/{acuerdoId}/archivos/{archivoId}', 'Caja\CompensacionVinculoController@descargarArchivoAcuerdo')->name('descargar_compensacion_acuerdo_archivo')->whereNumber(['vinculoId', 'acuerdoId', 'archivoId']);
+Route::get('caja/compensacion/vinculos/sugerir-cuit', 'Caja\CompensacionVinculoController@sugerirCuit')->name('sugerir_cuit_compensacion_vinculo');
 Route::get('caja/ingresoegreso/crear/{caja?}', 'Caja\IngresoEgresoController@crear')->name('crear_ingresoegreso');
 Route::post('caja/ingresoegreso/workbench/preview', 'Caja\IngresoEgresoController@previewWorkbench')->name('preview_workbench_ingresoegreso');
 Route::post('caja/ingresoegreso/workbench/vista', 'Caja\IngresoEgresoController@guardarVistaListado')->name('guardar_vista_listado_ingresoegreso');
@@ -5292,6 +5334,9 @@ Route::get('stock/manual-stock-gastronomia/descargar-word', 'Stock\ManualStockGa
 Route::get('caja/manual', 'Caja\ManualCajaController@index')->name('manual_caja');
 Route::get('caja/manual/descargar-pdf', 'Caja\ManualCajaController@descargarPdf')->name('manual_caja_pdf');
 Route::get('caja/manual/descargar-word', 'Caja\ManualCajaController@descargarWord')->name('manual_caja_word');
+Route::get('caja/manual-ingresoegreso', 'Caja\ManualIngresoEgresoController@index')->name('manual_ingresoegreso');
+Route::get('caja/manual-ingresoegreso/descargar-pdf', 'Caja\ManualIngresoEgresoController@descargarPdf')->name('manual_ingresoegreso_pdf');
+Route::get('caja/manual-ingresoegreso/descargar-word', 'Caja\ManualIngresoEgresoController@descargarWord')->name('manual_ingresoegreso_word');
 
 Route::get('caja/tesoreria-crown/manual', 'Caja\ManualTesoreriaCrownController@index')->name('manual_tesoreria_crown');
 Route::get('caja/tesoreria-crown/manual/descargar-pdf', 'Caja\ManualTesoreriaCrownController@descargarPdf')->name('manual_tesoreria_crown_pdf');

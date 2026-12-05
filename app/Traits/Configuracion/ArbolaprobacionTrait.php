@@ -14,6 +14,7 @@ trait ArbolaprobacionTrait
         ['id' => '6', 'valor' => 'PE', 'nombre' => 'Pedidos'],
         ['id' => '7', 'valor' => 'PP', 'nombre' => 'Propuesta de pagos'],
         ['id' => '8', 'valor' => 'AR', 'nombre' => 'Artículos'],
+        ['id' => '10', 'valor' => 'CP', 'nombre' => 'Compensación cliente-proveedor'],
     ];
 
     public static $enumRecordatorio = [

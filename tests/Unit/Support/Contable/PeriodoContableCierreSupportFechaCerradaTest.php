@@ -24,4 +24,13 @@ class PeriodoContableCierreSupportFechaCerradaTest extends TestCase
             PeriodoContableCierreSupport::ALCANCE_CONTABLE,
         ));
     }
+
+    public function test_alcance_compensacion_esta_en_catalogo_caja(): void
+    {
+        $subs = PeriodoContableCierreSupport::submodulosPorModulo()[PeriodoContableCierreSupport::MODULO_CAJA] ?? [];
+        $this->assertArrayHasKey(PeriodoContableCierreSupport::ALCANCE_COMPENSACION, $subs);
+        $this->assertTrue(PeriodoContableCierreSupport::alcanceEsValido(
+            PeriodoContableCierreSupport::ALCANCE_COMPENSACION,
+        ));
+    }
 }

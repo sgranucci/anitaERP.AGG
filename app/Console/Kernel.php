@@ -729,6 +729,13 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/solicitudpago-sincronizar-anita-schedule.log'))
             ->when(fn () => (bool) config('solicitudpago.sync_anita.habilitado', true));
 
+        // Compensación cliente-proveedor — cola reintento Anita (CMP climov/promov/apl*).
+        $schedule->command('compensacion:reintentar-sync-anita', ['--limite' => 50])
+            ->everyFiveMinutes()
+            ->runInBackground()
+            ->withoutOverlapping(10)
+            ->appendOutputTo(storage_path('logs/compensacion-reintentar-sync-anita.log'));
+
         // Solicitudes de pago — generación de hijas por cuota (Anita p-controlsolpm).
         // Gate: SOLICITUDPAGO_GENERAR_CUOTAS_HABILITADO.
         $horariosCuotasSp = config('solicitudpago.generar_cuotas.horarios', ['08:00', '14:00', '18:00']);

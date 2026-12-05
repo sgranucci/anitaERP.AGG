@@ -133,6 +133,12 @@ final class CuentaAutomaticaClaves
     /** Cheques recibidos de terceros en ingreso/egreso y cobranzas. */
     public const CAJA_VALORES_A_DEPOSITAR = 'caja.valores_a_depositar';
 
+    /**
+     * Cuenta puente de compensación cliente↔proveedor (modo PUENTE).
+     * Debe quedar en cero tras cada CMP posteada.
+     */
+    public const COMPENSACION_PUENTE = 'compensacion.puente';
+
     /** Cuentas compra «Otros activos» (u homologables) en transferencias contables (TRCONT). */
     public const STOCK_TRANSFERENCIA_OTROS_ACTIVOS = 'stock.transferencia_otros_activos';
 
@@ -580,6 +586,13 @@ final class CuentaAutomaticaClaves
                 'modulo_tabla' => null,
                 'modulo_columna' => null,
                 'env_config' => 'caja.valores_a_depositar_cuenta_id',
+            ],
+            self::COMPENSACION_PUENTE => [
+                'grupo' => 'Compensación cliente-proveedor',
+                'descripcion' => 'Cuenta puente de netting (debe quedar en cero tras cada compensación)',
+                'modulo_tabla' => null,
+                'modulo_columna' => null,
+                'env_config' => null,
             ],
             self::STOCK_TRANSFERENCIA_OTROS_ACTIVOS => [
                 'grupo' => 'Stock — transferencias',
