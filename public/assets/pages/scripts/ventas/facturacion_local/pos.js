@@ -1443,78 +1443,6 @@
         }
     }
 
-    function claveMemoriaStockPos() {
-        return 'fl-pos-stock-seleccion';
-    }
-
-    function recordarDepositoStockPos() {
-        var elId = $('fl-pos-deposito_id');
-        var elCod = $('fl-pos-deposito_id_codigo');
-        var elNom = $('fl-pos-deposito_id_descripcion');
-        if (!elId) {
-            return;
-        }
-        var payload = {
-            local_id: parseInt(CFG.localId || '0', 10) || 0,
-            deposito_id: parseInt(elId.value || '0', 10) || 0,
-            deposito_codigo: elCod ? String(elCod.value || '').trim() : '',
-            deposito_nombre: elNom ? String(elNom.value || '').trim() : ''
-        };
-        try {
-            window.localStorage.setItem(claveMemoriaStockPos(), JSON.stringify(payload));
-        } catch (e) {}
-    }
-
-    function aplicarDepositoStockPos(dep) {
-        var elId = $('fl-pos-deposito_id');
-        var elCod = $('fl-pos-deposito_id_codigo');
-        var elNom = $('fl-pos-deposito_id_descripcion');
-        if (!elId) {
-            return;
-        }
-        dep = dep || {};
-        var id = parseInt(dep.id || dep.deposito_id || '0', 10) || 0;
-        if (id > 0) {
-            elId.value = String(id);
-            if (elCod) {
-                elCod.value = String(dep.codigo || dep.deposito_codigo || '');
-            }
-            if (elNom) {
-                elNom.value = String(dep.nombre || dep.deposito_nombre || '');
-            }
-        } else {
-            elId.value = '';
-            if (elCod) {
-                elCod.value = '';
-            }
-            if (elNom) {
-                elNom.value = '';
-            }
-        }
-    }
-
-    function precargarDepositoStockPos() {
-        var ctx = CFG.contexto || {};
-        var localId = parseInt(CFG.localId || '0', 10) || 0;
-        var mem = null;
-        try {
-            mem = JSON.parse(window.localStorage.getItem(claveMemoriaStockPos()) || 'null');
-        } catch (e) {
-            mem = null;
-        }
-        if (mem && parseInt(mem.local_id || '0', 10) === localId && Object.prototype.hasOwnProperty.call(mem, 'deposito_id')) {
-            aplicarDepositoStockPos(mem);
-            return;
-        }
-        if (parseInt(ctx.deposito_id || '0', 10) > 0) {
-            aplicarDepositoStockPos({
-                id: ctx.deposito_id,
-                codigo: ctx.deposito_codigo || '',
-                nombre: ctx.deposito_nombre || ''
-            });
-        }
-    }
-
     function abrirConsultaStockPrecios() {
         if (!CFG.localId) {
             msg('Elegí un local', false);
@@ -1525,7 +1453,6 @@
         if (stockQ && q && !stockQ.value) {
             stockQ.value = q.trim();
         }
-        precargarDepositoStockPos();
         if (window.jQuery) {
             window.jQuery('#fl-modal-stock').modal('show');
         }
@@ -1776,13 +1703,12 @@
         var param = /^\d{1,6}$/.test(String(clave))
             ? 'articulo_id=' + encodeURIComponent(clave)
             : 'codigo=' + encodeURIComponent(clave);
-        recordarDepositoStockPos();
         var depId = depositoStockPosId();
         var url = CFG.urls.consultaStockPrecios
             + '?local_id=' + CFG.localId
             + '&' + param
             + '&origen=erp'
-            + '&deposito_id=' + encodeURIComponent(depId || '0');
+            + (depId ? ('&deposito_id=' + encodeURIComponent(depId)) : '');
         get(url).then(function (res) {
             var b = res.body || {};
             if (res.status >= 400 || !b.ok) {
@@ -1968,7 +1894,6 @@
                 }
             });
             window.jQuery('#fl-modal-stock').on('change', '.deposito_id', function () {
-                recordarDepositoStockPos();
                 var q = ($('fl-stock-q') && $('fl-stock-q').value || '').trim();
                 if (q) {
                     consultarStockPrecios();

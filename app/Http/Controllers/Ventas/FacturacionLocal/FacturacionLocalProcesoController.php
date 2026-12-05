@@ -172,18 +172,12 @@ class FacturacionLocalProcesoController extends Controller
             return response()->json(['ok' => false, 'error' => 'Ingrese un artículo (SKU o ID).'], 422);
         }
 
-        if ($request->exists('deposito_id')) {
-            $depositoId = (int) $request->input('deposito_id', 0);
-            $depositoId = $depositoId > 0 ? $depositoId : null;
-        } else {
-            $depositoId = (int) ($local->deposito_id ?? 0);
-            $depositoId = $depositoId > 0 ? $depositoId : null;
-        }
+        $depositoId = (int) $request->input('deposito_id', 0);
         $resultado = $this->stockConsultaService->consultarPreciosYStock(
             $local,
             $busqueda,
             StockLocalInformeListadoFiltros::ORIGEN_ERP,
-            $depositoId
+            $depositoId > 0 ? $depositoId : null
         );
         $status = ($resultado['ok'] ?? false) ? 200 : 422;
 

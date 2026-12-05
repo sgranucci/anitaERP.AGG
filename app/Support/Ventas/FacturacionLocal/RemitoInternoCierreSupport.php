@@ -190,6 +190,35 @@ final class RemitoInternoCierreSupport
     }
 
     /**
+     * Excluye cobros REX (y compensatorios ANULA REX) de un query sobre caja_movimiento.
+     * REX mueve caja sin venta, asiento ni Anita; no entra al control I/E ↔ tesmov/ctamov.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Caja\Caja_Movimiento>|\Illuminate\Database\Query\Builder  $query
+     */
+    public static function excluirCobrosRexDelQuery($query): void
+    {
+        if (! self::disponible() || ! Schema::hasColumn('remito_interno', 'caja_movimiento_id')) {
+            return;
+        }
+
+        $incluyeOrigen = Schema::hasColumn('caja_movimiento', 'caja_movimiento_origen_id');
+
+        $query->whereNotExists(function ($q) use ($incluyeOrigen): void {
+            $q->selectRaw('1')
+                ->from('remito_interno as ri')
+                ->where('ri.tipo', RemitoInternoTiposSupport::REX)
+                ->whereNotNull('ri.caja_movimiento_id')
+                ->where('ri.caja_movimiento_id', '>', 0)
+                ->where(function ($w) use ($incluyeOrigen): void {
+                    $w->whereColumn('ri.caja_movimiento_id', 'caja_movimiento.id');
+                    if ($incluyeOrigen) {
+                        $w->orWhereColumn('ri.caja_movimiento_id', 'caja_movimiento.caja_movimiento_origen_id');
+                    }
+                });
+        });
+    }
+
+    /**
      * @return Builder<RemitoInterno>
      */
     private static function consultaBase(): Builder
