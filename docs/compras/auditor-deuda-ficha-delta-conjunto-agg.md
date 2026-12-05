@@ -128,6 +128,37 @@ Snapshot 02/12 07:50. A partir del 03/12 el auditor compara contra este número.
 
 ---
 
+## Base aceptada 05/12/2026 — Kandiko (dif. cambio Konami)
+
+Corte **05/12/2026** · **aceptada como base verdadera** para Kandiko.  
+Mail 07:50: Kandiko **ALERTA**, delta conjunto **−6.548.933,45**. Ficha cuadrada (0). Sin I/E.
+
+### Origen
+
+Asiento **CONT 180373** (nro **234540**), fecha 17/11, creado 04/12 15:57 por `dsampleben`:
+- **211010011** PROVEEDORES ME +6.548.933,45 (Debe; efecto mayor −6.548.933,45)
+- **532020001** DIFERENCIAS DE CAMBIO −6.548.933,45  
+- Obs. movimiento: `Pago: KONAMI GAMING I #58315` (pago `numerotransaccion` 58315 / id 29480, proveedor 4217 KONAMI GAMING INC SUC ARGEN)
+
+Deuda CC sin cambio. Es un ajuste de diferencia de cambio sobre el mayor de proveedores ME → el conjunto se mueve. Se acepta el asiento y la base nueva.
+
+Dos reclasificaciones del mismo día (CONT 180372 y COM 180397) pasaron importe entre MN y ME y se anulan en el conjunto; no forman parte de la variación.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Kandiko | −168.426.310,63 | 6.804.138,63 | **−161.622.172,00** |
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 26.892.141,26 | 26.334.941,86 | −557.199,40 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.327.026.678,73 | 1.159.157.567,20 | −167.869.111,53 |
+| 221010004 PROVEEDORES MON EXTR. NO CTES | 0,00 | 0,30 | 0,30 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −2.060.550,00 | 4.743.588,63 | 6.804.138,63 |
+
+Snapshot 05/12 07:50. A partir del 06/12 el auditor compara contra este número.
+
+---
+
 ## Base aceptada 02/12/2026 — Rebisco (ajuste CC Zitro + delta ME)
 
 Corte **02/12/2026** · **aceptada como base verdadera** para Rebisco.  
