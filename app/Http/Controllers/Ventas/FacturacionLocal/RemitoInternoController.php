@@ -18,6 +18,7 @@ use App\Support\Ventas\FacturacionLocal\FacturacionLocalVarianteArticuloSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoFiltros;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
 use InvalidArgumentException;
@@ -110,6 +111,11 @@ class RemitoInternoController extends Controller
             );
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (UniqueConstraintViolationException $e) {
+            return back()->withInput()->with(
+                'error',
+                'No se pudo asignar el número de remito (ya existe para este local y tipo). Reintentá; si persiste, avisá a sistemas.'
+            );
         }
 
         $tipo = RemitoInternoTiposSupport::normalizar((string) $remito->tipo);
