@@ -114,6 +114,7 @@
             <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Ingresos y Egresos de Caja</h3>
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end" style="gap:.4rem;">
+                    @include('includes.caja.boton-manual-ingresoegreso')
                     @if (can('crear-ingresos-egresos-caja', false))
                         <a href="{{ route('crear_ingresoegreso', $retornoListadoQuery) }}" class="btn btn-light btn-sm">
                             <i class="fa fa-plus"></i> Nuevo

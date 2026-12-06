@@ -1,6 +1,6 @@
 # El Bierzo: facturación, Anita, remito e impresión
 
-Operatoria y contratos de código para **EMPRESA=EL BIERZO**. Manuales de usuario: `docs/manual-facturacion-bierzo/` (v1.1+) y `docs/manual-ventas/` (v1.4+). Regenerar con `php docs/manual-facturacion-bierzo/generar.php` y `php docs/manual-ventas/generar.php`.
+Operatoria y contratos de código para **EMPRESA=EL BIERZO**. Manuales de usuario: `docs/manual-facturacion-bierzo/` (v1.2+) y `docs/manual-ventas/` (v1.5+). Regenerar con `php docs/manual-facturacion-bierzo/generar.php` y `php docs/manual-ventas/generar.php`.
 
 ## Réplica Anita (`BIERZO_FACTURACION_GRABA_ANITA`)
 

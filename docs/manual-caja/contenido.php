@@ -24,6 +24,7 @@ return [
                 'El Flash resume el día; la Posición financiera resume el mes.',
                 'Las rendiciones de máquinas alimentan venta de fichas e impuesto drop que el Flash consume en el turno C (cierre).',
                 'Gastronomía, estacionamiento y vending tienen manuales propios; aquí se resume su vínculo con Caja.',
+                'Ingresos y egresos, Multicheque y cobranza de tarjeta tienen manual dedicado: Centro de ayuda → Caja — Ingresos y egresos.',
             ],
         ],
         [
@@ -37,7 +38,9 @@ return [
                 'headers' => ['Pantalla', 'Ruta', 'Para qué sirve'],
                 'rows' => [
                     ['Cuentas de caja', 'caja/cuentacaja', 'Maestro de medios (efectivo, banco, QR, etc.) por empresa.'],
-                    ['Ingresos / egresos', 'caja/ingreso, caja/egreso', 'Movimientos manuales de tesorería.'],
+                    ['Ingresos / egresos', 'caja/ingresoegreso', 'Movimientos de tesorería (TRA, canje, Multicheque IMC, tarjeta). Ver manual dedicado.'],
+                    ['Saldo Multicheque', 'caja/multicheque/saldo', 'Control del clearing Multicheque (cuenta + mayor).'],
+                    ['Configuración I/E', 'caja/ingresoegreso/configuracion', 'Visible/Oculta Multicheque y cobranza de tarjeta.'],
                     ['Remesas', 'caja/remesa', 'Envío de efectivo a banco / destinos (Macro, Provincia, etc.).'],
                     ['Rendición máquinas', 'caja/rendicion-maquina', 'Cierre parcial M/T/N y cierre C de sala Wigos.'],
                     ['Flash', 'caja/flash', 'Resumen gerencial diario: slots, ruletas, AyB, estac, vending, bingo.'],

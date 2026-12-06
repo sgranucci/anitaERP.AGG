@@ -33,12 +33,13 @@ Los diagramas (`flujo-*`, `circuito-*`, etc.) se conservan en SVG y **no** se so
 | Stock (recepción + movimientos) | `config/manual_recepcion_movstock.php` | `public/docs/manual-recepcion-movstock/img/` | `manual:generar-mockups recepcion-movstock` |
 | Stock (gastronomía / fórmulas / insumos) | `config/manual_stock_gastronomia.php` | `public/docs/manual-stock-gastronomia/img/` | `manual:generar-mockups stock-gastronomia` |
 | Gastronomía | `config/manual_gastronomia.php` | `public/docs/manual-gastronomia/img/` | `manual:generar-mockups gastronomia` |
-| Ventas (pedidos) | `config/manual_ventas.php` | `public/docs/manual-ventas/img/` | `manual:generar-mockups ventas` |
-| Ventas El Bierzo (facturación, remitos, COT, SENASA) | `config/manual_facturacion_bierzo.php` (v1.1+: Anita bridge, numerador REM, impresión por coeficiente, bonificación/regalo) | `public/docs/manual-facturacion-bierzo/img/` | sin mockups (texto y tablas). El ejemplar con división Villafranca se genera aparte hacia `/NAS/bierzo/manuales`. Regla agente: `.cursor/rules/elbierzo-facturacion-anita-remito-impresion.mdc` |
+| Ventas (pedidos) | `config/manual_ventas.php` (v1.5+: ajuste fiscal de percepción NC/ND para todas las instalaciones) | `public/docs/manual-ventas/img/` | `manual:generar-mockups ventas` |
+| Ventas El Bierzo (facturación, remitos, COT, SENASA) | `config/manual_facturacion_bierzo.php` (v1.2+: Anita, REM, coeficiente, regalos, Emite NC, ajuste percepción NC/ND, cobranzas, mostrador, SIRCIP, compensación) | `public/docs/manual-facturacion-bierzo/img/` | sin mockups (texto y tablas). El ejemplar con división Villafranca se genera aparte hacia `/NAS/bierzo/manuales`. Regla agente: `.cursor/rules/elbierzo-facturacion-anita-remito-impresion.mdc` |
 | Canjes marketing | `config/manual_canjes_marketing.php` | `public/docs/manual-canjes-marketing/img/` | `manual:generar-mockups canjes-marketing` |
 | Facturación Local (cambios e-commerce) | `config/manual_facturacion_local.php` | `public/docs/manual-facturacion-local/img/` | sin mockups (texto y tablas) |
 | Vending | `config/manual_vending.php` | `public/docs/manual-vending/img/` | `manual:generar-mockups vending` |
 | Caja (Flash, posición, máquinas, bingo) | `config/manual_caja.php` | `public/docs/manual-caja/img/` | `manual:generar-mockups caja` |
+| Caja (ingresos/egresos, Multicheque, tarjeta) | `config/manual_ingresoegreso.php` | `docs/manual-ingresoegreso/` | sin mockups (texto y tablas). `php docs/manual-ingresoegreso/generar.php` |
 | Tesorería Crown (solo EMPRESA=CROWN) | `config/manual_tesoreria_crown.php` | `public/docs/manual-tesoreria-crown/img/` | capturas reales: `manual:capturar-tesoreria-crown` (Chromium); mockup solo circuito |
 | Sueldos (sanciones) | `config/manual_sueldos.php` | `public/docs/manual-sueldos/img/` | (diagrama SVG; sin mockup de pantallas) |
 | Solicitudes de pago | `config/manual_solicitudpago.php` | `public/docs/manual-solicitudpago/img/` | `manual:generar-mockups solicitudpago` |
@@ -74,6 +75,7 @@ php docs/interno-division-villafranca/generar.php
 php docs/manual-canjes-marketing/generar.php
 php docs/manual-vending/generar.php
 php docs/manual-caja/generar.php
+php docs/manual-ingresoegreso/generar.php
 php docs/manual-tesoreria-crown/generar.php
 php docs/manual-sueldos/generar.php
 php docs/manual-solicitudpago/generar.php

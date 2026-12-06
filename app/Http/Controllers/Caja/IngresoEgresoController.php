@@ -30,6 +30,7 @@ use App\Services\Caja\IngresoEgresoAnularRevertirService;
 use App\Support\Compras\ComprobanteProveedorTipoTesoreria;
 use App\Support\Caja\IngresoEgresoCanjeChequeSupport;
 use App\Support\Caja\IngresoEgresoConfiguracionSupport;
+use App\Support\Caja\IngresoEgresoMultichequeSupport;
 use App\Support\Caja\IngresoEgresoComprobanteIvaValidacionSupport;
 use App\Support\Caja\IngresoEgresoImputacionDiariaSupport;
 use App\Support\Caja\IngresoEgresoComprobanteIvaExcelSupport;
@@ -1091,6 +1092,8 @@ class IngresoEgresoController extends Controller
         $liquidacion_tarjeta = IngresoEgresoLiquidacionTarjetaSupport::catalogo();
         $muestraCobranzaTarjeta = IngresoEgresoConfiguracionSupport::muestraCobranzaTarjeta()
             || IngresoEgresoLiquidacionTarjetaSupport::hay($comprobantes_ivacompra_inicial);
+        $metaMultichequeIe = IngresoEgresoMultichequeSupport::metaUi();
+        $muestraMultichequeIe = (bool) ($metaMultichequeIe['muestra'] ?? false);
 
         return compact(
             'tipotransaccion_compra_query',
@@ -1101,6 +1104,8 @@ class IngresoEgresoController extends Controller
             'comprobantes_ivacompra_inicial',
             'liquidacion_tarjeta',
             'muestraCobranzaTarjeta',
+            'metaMultichequeIe',
+            'muestraMultichequeIe',
         );
     }
 

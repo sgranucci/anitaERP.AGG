@@ -92,6 +92,13 @@ class AyudaManuales
                 'disponible' => true,
             ],
             [
+                'modulo' => 'Caja — Ingresos y egresos (Multicheque y tarjeta)',
+                'bajada' => 'Tesorería completa: general/OPP, TRA, canje de cheques, liquidación tarjeta (DTC), Multicheque, OPV, IVA, anular/revertir y flags Visible/Oculta.',
+                'url' => route('manual_ingresoegreso'),
+                'icono' => 'fa-exchange-alt',
+                'disponible' => true,
+            ],
+            [
                 'modulo' => 'Canjes Marketing',
                 'bajada' => 'Para quien empieza: entregar un producto a un cliente VIP, facturarlo con descuento y consultar en Emita por nombre y alias en un solo botón.',
                 'url' => route('manual_canjes_marketing'),
@@ -114,7 +121,7 @@ class AyudaManuales
             ],
             [
                 'modulo' => 'Ventas — Pedidos, facturación y abonos',
-                'bajada' => 'Pedidos con pesada QR, facturación con remito, conceptos con tags, abonos/contratos, cola de períodos y avisos de vencimiento.',
+                'bajada' => 'Pedidos con pesada QR, facturación con remito, ajuste fiscal de percepción (NC/ND), conceptos con tags, abonos/contratos, cola de períodos y avisos de vencimiento.',
                 'url' => route('manual_ventas'),
                 'icono' => 'fa-file-invoice',
                 'disponible' => true,
@@ -242,7 +249,7 @@ class AyudaManuales
         if (EntornoEmpresaSupport::esElBierzo()) {
             $manuales[] = [
                 'modulo' => 'Ventas — Facturación, remitos, COT y certificados',
-                'bajada' => 'Factura a mano, factura desde pedido o remito, remito Z, asignación de remitos, COT de ARBA y certificado sanitario SENASA. Solo El Bierzo.',
+                'bajada' => 'Factura, remito Z, COT, SENASA, Emite NC, ajuste de percepción, cobranzas, mostrador, SIRCIP y compensación. Solo El Bierzo.',
                 'url' => route('manual_facturacion_bierzo'),
                 'icono' => 'fa-file-invoice-dollar',
                 'disponible' => true,

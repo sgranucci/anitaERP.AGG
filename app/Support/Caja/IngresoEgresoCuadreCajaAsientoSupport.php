@@ -28,7 +28,8 @@ final class IngresoEgresoCuadreCajaAsientoSupport
      */
     public static function aplicarMontoAsientoSiCajaEnCero(array &$data): bool
     {
-        if (IngresoEgresoOperacionVariaSupport::esOpvDesdeData($data)) {
+        if (IngresoEgresoOperacionVariaSupport::esOpvDesdeData($data)
+            || IngresoEgresoMultichequeSupport::esMultichequeDesdeData($data)) {
             return false;
         }
 

@@ -6,7 +6,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Pedidos, Facturación y Abonos',
-    'version' => '1.4',
+    'version' => '1.5',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -14,8 +14,8 @@ return [
         [
             'titulo' => '1. Introducción y roles',
             'parrafos' => [
-                'Este manual describe dos circuitos de Ventas en Anita ERP: (A) pedidos de mercadería con pesada y facturación en planta, y (B) abonos / contratos de servicio con conceptos, tags y cola de facturación periódica. Antes de cargar un pedido, una boleta o una factura conviene conocer la política comercial del cliente (capítulo 5): no es un «suspendido sí/no», sino hasta dónde puede avanzar el circuito.',
-                'El circuito de pedidos (EL BIERZO) comercializa en cajas, piezas y kilos; el importe facturado se basa en la pesada real registrada en planta.',
+                'Este manual describe dos circuitos de Ventas en Anita ERP: (A) pedidos de mercadería con pesada y facturación en planta, y (B) abonos / contratos de servicio con conceptos, tags y cola de facturación periódica. Antes de cargar un pedido, una boleta o una factura conviene conocer la política comercial del cliente (capítulo 5): no es un «suspendido sí/no», sino hasta dónde puede avanzar el circuito. Incluye el ajuste fiscal de percepción (NC/ND solo de percepción), válido en todas las instalaciones.',
+                'El circuito de pedidos (EL BIERZO) comercializa en cajas, piezas y kilos; el importe facturado se basa en la pesada real registrada en planta. COT, SENASA, SIRCIP, compensación y remito Z están detallados en el manual de facturación El Bierzo.',
                 'El circuito de abonos (menú Ventas → Abonos) gestiona servicios recurrentes: conceptos con plantillas de texto fiscal, contratos por cliente, períodos a facturar y avisos de vencimiento. No forma parte de «Tablas de ventas»: es un módulo operativo.',
                 'Perfiles del circuito de pedidos:',
             ],
@@ -232,6 +232,7 @@ return [
                 'Al confirmar, el sistema genera remito (tipo REM, letra R) y factura fiscal con emisión ARCA. El número del remito se reserva en Anita en ese momento (último REM del punto de venta más uno) y queda grabado; la cola que copia la factura a Anita no vuelve a avanzar el numerador. En repartos especiales puede generar dos comprobantes (división entre unidades de negocio).',
                 'Revise totales en el modal → Genera Factura. Si todo es correcto, verá el número de factura. El pedido pasa a estado Facturado y ya no admite edición.',
                 'La sesión de impresión (si el programa está en automático) incluye factura y remito. El Pedido se incluye solo si el programa no tiene el filtro de coeficiente, o si el cliente tiene coeficiente de división. Detalle en el manual de facturación El Bierzo (programa de impresión).',
+                'Desde el listado o la edición de una factura ya emitida se puede enviar por mail (permiso enviar-factura-mail) y abrir el ajuste fiscal de percepción (capítulo 11). La marca «Emite NC» del cliente es obligatoria para notas de crédito; en El Bierzo se apaga sola tras una NC de mostrador/cobranza.',
             ],
             'tabla' => [
                 'caption' => 'Campos del modal de factura',
@@ -261,7 +262,34 @@ return [
             ],
         ],
         [
-            'titulo' => '11. Herramientas del listado y reportes',
+            'titulo' => '11. Ajuste fiscal de percepción (NC / ND)',
+            'parrafos' => [
+                'Pantalla para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB. No modifica mercadería. Vale en todas las instalaciones del ERP (no solo El Bierzo).',
+                'Entrada: Ventas → Facturas → acción de fila «Ajuste de percepción» sobre una factura ajustable (ruta ventas/factura/ajuste-percepcion/{id}).',
+            ],
+            'items' => [
+                'Abrir el ajuste desde la factura origen (no desde una NC/ND ni desde POS de gastronomía/estacionamiento).',
+                'Elegir Devolver (NC) o Cobrar (ND).',
+                'Marcar las filas de percepción e importes (sin superar lo disponible menos ajustes previos).',
+                'Confirmar el tipo de comprobante compatible con el código AFIP de la factura.',
+                'Si Devolver: el cliente debe tener «Emite NC» en la ficha.',
+                'Emitir: solicita CAE. Leyenda «Devolución de percepción — {factura}» o «Cobro de percepción — {factura}».',
+            ],
+            'tabla' => [
+                'caption' => 'Diferencia con otras NC',
+                'headers' => ['Circuito', 'Qué hace'],
+                'rows' => [
+                    ['Ajuste de percepción', 'Comprobante fiscal solo de percepción (PIVA/IIBB). fce_anulacion=N.'],
+                    ['NC de mercadería (mostrador)', 'Devuelve artículos/kilos y prorratea IIBB desde la factura origen (completo vs parcial; CABA con plazo de dos períodos; SIRCIP solo en anulación completa).'],
+                    ['NCP cobranza', 'Descuento de cobranza; sin CABA ni SIRCIP en percepción.'],
+                ],
+            ],
+            'parrafos2' => [
+                'Detalle de Emite NC, prorrateo IIBB y operatoria El Bierzo: manual de facturación El Bierzo (capítulos Emite NC y Ajuste fiscal de percepción).',
+            ],
+        ],
+        [
+            'titulo' => '12. Herramientas del listado y reportes',
             'parrafos' => [
                 'Además del listado operativo, existen reportes bajo Ventas (según permisos del menú):',
             ],
@@ -273,6 +301,8 @@ return [
                 'Reporte total de pedidos',
                 'Reporte general de pedidos',
                 'Reporte de consumo de material',
+                'Facturación y cobranzas (El Bierzo: ventas/facturacion-cobranzas; ERP + Anita)',
+                'Traer pedido: localiza un pedido por número sin el resto de filtros del listado',
                 'El listado principal también exporta a PDF, Excel y CSV con columnas de cajas, piezas, kilos, pesada, reparto y estado.',
             ],
             'parrafos2' => [
@@ -291,7 +321,7 @@ return [
             'nota' => 'Al consultar, el encabezado del reporte y las exportaciones PDF/Excel muestran el criterio aplicado (por ejemplo «Todos», «Repartos 1, 4, 6» o «1 al 10»). Pulse Enter en el código para validar un reparto individual; si cargó una lista separada por comas, el sistema la interpreta como varios repartos y no busca un código único.',
         ],
         [
-            'titulo' => '12. Cierre de pedidos y anulaciones',
+            'titulo' => '13. Cierre de pedidos y anulaciones',
             'captura_id' => 'pedido_cerrar',
             'parrafos' => [
                 'Cierre masivo (ventas/pedido/cerrar): permite cerrar pedidos hasta una fecha con un motivo de cierre. Uso administrativo para pedidos vencidos o no concretados.',
@@ -300,7 +330,7 @@ return [
             ],
         ],
         [
-            'titulo' => '13. Permisos principales',
+            'titulo' => '14. Permisos principales',
             'tabla' => [
                 'caption' => 'Permisos — pedidos y facturación',
                 'headers' => ['Permiso', 'Uso'],
@@ -313,8 +343,11 @@ return [
                     ['borrar-items-pedidos', 'Quitar renglones'],
                     ['cierre-de-pedidos', 'Cierre masivo'],
                     ['listar-factura', 'Reimprimir factura emitida'],
+                    ['generar-nota-de-credito', 'NC/ND de mercadería y ajuste fiscal de percepción'],
+                    ['enviar-factura-mail', 'Enviar factura por mail al cliente'],
                     ['entregar-articulo-sin-cargo-pedido-venta', 'Ítems regalo / sin cargo (precio 0); también aplica a bonificaciones Anita no fusionadas'],
                     ['listar-programas-de-impresion / crear- / editar-', 'Programa de impresión (tilde «Solo imprimir el pedido con cliente con coeficiente»)'],
+                    ['listar-facturacion-cobranzas', 'Reporte facturación y cobranzas (El Bierzo)'],
                 ],
             ],
             'tabla2' => [
@@ -331,7 +364,7 @@ return [
             ],
         ],
         [
-            'titulo' => '14. Errores frecuentes y buenas prácticas',
+            'titulo' => '15. Errores frecuentes y buenas prácticas',
             'tabla' => [
                 'caption' => 'Pedidos — problema → solución',
                 'headers' => ['Situación', 'Qué hacer'],
@@ -350,6 +383,8 @@ return [
                     ['Pedido no sale en la sesión al facturar (El Bierzo)', 'El programa tiene «Solo imprimir el pedido con cliente con coeficiente» y el cliente no tiene coeficiente. Use Listar Pedido / Mi impresora para forzar solo el Pedido.'],
                     ['No se puede numerar el remito / grabación Anita apagada', 'Sistemas: BIERZO_FACTURACION_GRABA_ANITA=true, config:clear y queue:restart. Detalle en el manual de facturación El Bierzo.'],
                     ['Regalo / bonificación Anita en otro SKU', 'Es correcto: queda precio 0. En el PDF los kilos van a Bonificación (Pesada 0 en esa línea). Mismo SKU: unid/kg quedan acumulados en PEDIDO.'],
+                    ['Cliente no autorizado a nota de crédito / Emite NC', 'Habilitar Emite NC en la ficha del cliente; en El Bierzo se apaga tras una NC de mostrador/cobranza.'],
+                    ['La factura no admite ajuste de percepción', 'Abrir solo desde FAC/FCE de mostrador ajustable; no desde NC/ND ni POS.'],
                 ],
             ],
             'tabla2' => [
@@ -371,7 +406,7 @@ return [
             ],
         ],
         [
-            'titulo' => '15. Módulo Abonos — visión general',
+            'titulo' => '16. Módulo Abonos — visión general',
             'parrafos' => [
                 'El módulo Abonos vive bajo Ventas (no bajo Tablas de ventas). Une tres pantallas: Conceptos de venta (qué se factura y cómo se describe), Abonos / contratos (a quién y con qué datos fijos) y Cola de facturación (qué períodos faltan emitir).',
                 'Flujo recomendado: 1) crear o ajustar el concepto con plantilla y tags; 2) dar de alta el abono del cliente; 3) facturar el período desde la cola o el facturador; 4) el sistema deja histórico del período y guarda los valores de tags usados en la emisión.',
@@ -389,7 +424,7 @@ return [
             'nota' => 'La facturación fiscal sigue siendo el mismo circuito de Ventas (punto de venta, ARCA, PDF). El módulo Abonos prepara el renglón (cliente, concepto, descripción y período) para no reescribir a mano cada mes.',
         ],
         [
-            'titulo' => '16. Conceptos de venta y plantillas',
+            'titulo' => '17. Conceptos de venta y plantillas',
             'herramientas_clave' => 'conceptos_venta',
             'parrafos' => [
                 'Un concepto de venta es el ítem que se elige en facturación mostrador o en un abono: código, nombre, precio, alícuota, cuenta contable y descripción fiscal (texto que ve ARCA / PDF).',
@@ -416,7 +451,7 @@ return [
             'nota' => 'Si al emitir queda un @clave@ sin resolver, el sistema rechaza la factura. Complete todos los tags pedibles o quite el tag de la plantilla.',
         ],
         [
-            'titulo' => '17. Tags de sistema y condicionales',
+            'titulo' => '18. Tags de sistema y condicionales',
             'parrafos' => [
                 'Los tags de sistema se rellenan automáticamente al emitir. No hace falta cargarlos en el abono ni en el modal.',
             ],
@@ -442,7 +477,7 @@ return [
             ],
         ],
         [
-            'titulo' => '18. Abonos / contratos de cliente',
+            'titulo' => '19. Abonos / contratos de cliente',
             'herramientas_clave' => 'contratos_venta',
             'parrafos' => [
                 'El abono (contrato de venta) vincula un cliente con un concepto, con vigencia, periodicidad, precio opcional y datos fijos (los mismos tags del concepto).',
@@ -470,7 +505,7 @@ return [
             'nota' => 'Suspenda el abono si el cliente deja de usar el servicio; así deja de aparecer en la cola sin borrar el histórico.',
         ],
         [
-            'titulo' => '19. Cola de facturación de abonos',
+            'titulo' => '20. Cola de facturación de abonos',
             'herramientas_clave' => 'cola_contratos_venta',
             'parrafos' => [
                 'La cola lista períodos pendientes de abonos activos según vigencia y periodicidad.',
@@ -486,7 +521,7 @@ return [
             'nota' => 'Permisos: listar-contrato-venta-cola para ver la cola; facturar-contrato-venta-cola para enviar a facturar.',
         ],
         [
-            'titulo' => '20. Facturar un abono (paso a paso)',
+            'titulo' => '21. Facturar un abono (paso a paso)',
             'parrafos' => [
                 'Puede facturar desde la cola (recomendado) o eligiendo el concepto/abono en el facturador de Ventas.',
             ],
@@ -503,7 +538,7 @@ return [
             ],
         ],
         [
-            'titulo' => '21. Avisos de vencimiento de abonos',
+            'titulo' => '22. Avisos de vencimiento de abonos',
             'parrafos' => [
                 'El sistema puede avisar por correo los abonos próximos a vencer o ya vencidos. El aviso no factura: solo alerta a administración para renovar, suspender o facturar el último período.',
             ],

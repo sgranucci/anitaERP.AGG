@@ -9,7 +9,7 @@ $base = require dirname(__DIR__).'/manual-facturacion-bierzo/contenido.php';
 
 $base['titulo'] = 'Manual completo';
 $base['subtitulo'] = 'El Bierzo — Facturación, remitos, COT, certificados y división Villafranca';
-$base['version'] = '1.0';
+$base['version'] = '1.1';
 
 $insertar = [];
 
@@ -97,7 +97,7 @@ foreach ($secciones as $sec) {
     if (isset($agregarParrafos[$titulo])) {
         $sec['parrafos2'] = array_merge($sec['parrafos2'] ?? [], $agregarParrafos[$titulo]);
     }
-        if ($titulo === '16. Errores frecuentes de facturación') {
+        if ($titulo === '22. Errores frecuentes de facturación') {
         $sec['tabla2'] = [
             'caption' => 'Mensajes de la división',
             'headers' => ['Mensaje', 'Causa'],
@@ -110,7 +110,7 @@ foreach ($secciones as $sec) {
             ],
         ];
     }
-    if ($titulo === '17. Permisos') {
+    if ($titulo === '23. Permisos') {
         $sec['tabla']['rows'][] = ['cargar-coeficiente-cliente', 'Ver y cambiar el coeficiente de división en la ficha del cliente.'];
     }
     $salida[] = $sec;

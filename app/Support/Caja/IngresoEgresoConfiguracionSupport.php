@@ -5,13 +5,12 @@ namespace App\Support\Caja;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Configuracion\Parametro_Sistema;
 use App\Support\Compras\ComprobanteProveedorTipoTesoreria;
-use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use RuntimeException;
 
 /**
  * Parámetros del programa de ingresos y egresos.
- * La cobranza de tarjeta existe solo en Ferli; el operador elige si se ofrece en el alta.
+ * Cobranza de tarjeta y Multicheque: cualquier entorno, por flag de configuración.
  */
 final class IngresoEgresoConfiguracionSupport
 {
@@ -19,20 +18,16 @@ final class IngresoEgresoConfiguracionSupport
 
     public static function disponibleEnEsteEntorno(): bool
     {
-        return EntornoEmpresaSupport::esFerli();
+        return true;
     }
 
     /**
      * Alta nueva: la tarjeta «Cobranza de tarjeta» y el botón de la planilla.
-     * Sin fila cargada, en Ferli queda activa (es lo que ya se usa).
+     * Default off; se prende por config (Ferli queda en true vía migración).
      */
     public static function muestraCobranzaTarjeta(): bool
     {
-        if (! self::disponibleEnEsteEntorno()) {
-            return false;
-        }
-
-        return ParametroSistemaSupport::boolean(self::CLAVE_MUESTRA_COBRANZA_TARJETA, true);
+        return ParametroSistemaSupport::boolean(self::CLAVE_MUESTRA_COBRANZA_TARJETA, false);
     }
 
     public static function valorFormulario(): string
@@ -42,10 +37,6 @@ final class IngresoEgresoConfiguracionSupport
 
     public static function guardarMuestraCobranzaTarjeta(bool $muestra): void
     {
-        if (! self::disponibleEnEsteEntorno()) {
-            throw new RuntimeException('La configuración de ingresos y egresos no está disponible en esta instalación.');
-        }
-
         Parametro_Sistema::query()->updateOrCreate(
             ['clave' => self::CLAVE_MUESTRA_COBRANZA_TARJETA],
             [

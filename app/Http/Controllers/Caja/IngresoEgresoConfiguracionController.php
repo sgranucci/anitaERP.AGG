@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Caja;
 
 use App\Http\Controllers\Controller;
 use App\Support\Caja\IngresoEgresoConfiguracionSupport;
+use App\Support\Caja\IngresoEgresoMultichequeSupport;
 use Illuminate\Http\Request;
 use RuntimeException;
 
@@ -15,8 +16,16 @@ class IngresoEgresoConfiguracionController extends Controller
         can('editar-configuracion-ingresoegreso');
 
         $muestraCobranzaTarjeta = IngresoEgresoConfiguracionSupport::valorFormulario();
+        $muestraMulticheque = IngresoEgresoMultichequeSupport::valorFormularioMuestra();
+        $multichequeCuentacajaId = IngresoEgresoMultichequeSupport::cuentacajaId();
+        $multichequeCuenta = IngresoEgresoMultichequeSupport::cuentacaja();
 
-        return view('caja.ingresoegreso.configuracion', compact('muestraCobranzaTarjeta'));
+        return view('caja.ingresoegreso.configuracion', compact(
+            'muestraCobranzaTarjeta',
+            'muestraMulticheque',
+            'multichequeCuentacajaId',
+            'multichequeCuenta'
+        ));
     }
 
     public function actualizar(Request $request)
@@ -26,16 +35,34 @@ class IngresoEgresoConfiguracionController extends Controller
 
         $data = $request->validate([
             'muestra_cobranza_tarjeta' => 'required|in:0,1',
+            'muestra_multicheque' => 'required|in:0,1',
+            'multicheque_cuentacaja_id' => 'nullable|integer|min:0',
         ]);
 
         try {
             IngresoEgresoConfiguracionSupport::guardarMuestraCobranzaTarjeta(
-                $data['muestra_cobranza_tarjeta'] === '1'
+                ($data['muestra_cobranza_tarjeta'] ?? '0') === '1'
             );
+
+            $muestra = ($data['muestra_multicheque'] ?? '0') === '1';
+            $cuentaId = (int) ($data['multicheque_cuentacaja_id'] ?? 0);
+            if ($muestra && $cuentaId <= 0) {
+                $cuentaId = IngresoEgresoMultichequeSupport::cuentacajaId();
+            }
+            if ($muestra && $cuentaId <= 0) {
+                return redirect()
+                    ->route('editar_configuracion_ingresoegreso')
+                    ->withInput()
+                    ->withErrors(['multicheque_cuentacaja_id' => 'Con Multicheque visible debe indicar la cuenta de caja.']);
+            }
+            IngresoEgresoMultichequeSupport::guardarMuestra($muestra);
+            if ($cuentaId > 0) {
+                IngresoEgresoMultichequeSupport::guardarCuentacajaId($cuentaId);
+            }
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('editar_configuracion_ingresoegreso')
-                ->withErrors(['muestra_cobranza_tarjeta' => $e->getMessage()]);
+                ->withErrors(['config' => $e->getMessage()]);
         }
 
         return redirect()

@@ -34,7 +34,7 @@
                     con fecha anterior o igual al cierre del módulo correspondiente, salvo usuarios con
                     apertura programada aprobada o permiso de operación en período cerrado.
                     Puede cerrar por <strong>módulo entero</strong> (Caja, Ventas, Compras, Stock, Sueldos, Contable)
-                    o por <strong>submódulo</strong> (cobranzas, facturación, indumentaria, etc.).
+                    o por <strong>submódulo</strong> (cobranzas, compensación cliente-proveedor, facturación, indumentaria, etc.).
                     Programe el cierre: <strong>fecha de ejecución</strong>,
                     <strong>hora</strong> (por defecto <strong>24:00</strong> = fin del día) y
                     <strong>fecha de cierre</strong> (tope contable inclusive, editable).

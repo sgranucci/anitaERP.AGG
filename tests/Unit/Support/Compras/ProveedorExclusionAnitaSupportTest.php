@@ -98,4 +98,23 @@ class ProveedorExclusionAnitaSupportTest extends TestCase
         $this->assertSame('2026-02-01', $porTipo['I']['desdefecha']);
         $this->assertSame('2026-04-01', $porTipo['G']['desdefecha']);
     }
+
+    public function test_promae_surmar_sin_fecha_desde_igual_importa_exclusion(): void
+    {
+        $promae = (object) [
+            'prom_excl_retiva' => 0,
+            'prom_fecha_excl' => 0,
+            'prom_excl_retgan' => 100,
+            'prom_fecha_exclrg' => '20261231',
+            // Sin prom_fe_ini_exclrg (esquema Surmar / El Bierzo)
+        ];
+
+        $lineas = ProveedorExclusionAnitaSupport::lineasErpDesdePromaeCabecera($promae);
+
+        $this->assertCount(1, $lineas);
+        $this->assertSame('G', $lineas[0]['tiporetencion']);
+        $this->assertSame('1900-01-01', $lineas[0]['desdefecha']);
+        $this->assertSame('2026-12-31', $lineas[0]['hastafecha']);
+        $this->assertSame(100.0, $lineas[0]['porcentajeexclusion']);
+    }
 }

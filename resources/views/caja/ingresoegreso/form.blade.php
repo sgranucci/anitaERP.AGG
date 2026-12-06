@@ -94,6 +94,15 @@
                 No mueve cuentas de caja ni tesorería Anita, y no admite comprobantes.
                 Armá el Debe/Haber en la solapa del asiento.
             </div>
+            <div id="aviso-multicheque-ie" class="alert alert-info py-2" style="display:none;">
+                <strong>Ingreso Multicheque (IMC):</strong> cargá los cheques recibidos en la solapa Cheques.
+                La cuenta Multicheque se completa sola en Haber por el total de los cheques
+                (Debe Valores a depositar). No uses cheques emitidos ni canje.
+            </div>
+            @php
+                $metaMultichequeIe = $metaMultichequeIe ?? \App\Support\Caja\IngresoEgresoMultichequeSupport::metaUi();
+            @endphp
+            <script type="application/json" id="ie-multicheque-meta">{!! json_encode($metaMultichequeIe, JSON_UNESCAPED_UNICODE) !!}</script>
             @php
                 $proveedorModelIe = $data->proveedores ?? null;
                 $proveedorIdIe = old('proveedor_id', $data->proveedor_id ?? '');

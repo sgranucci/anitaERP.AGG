@@ -30,7 +30,7 @@
                     @if ($apertura_modo_inmediata ?? false)
                         <ol class="mb-0 pl-3 small">
                             <li>Ingrese a <strong>Módulo Contable → Aperturas programadas</strong> (requiere permiso de solicitud).</li>
-                            <li>Pulse <strong>Solicitar apertura</strong> y complete empresa, usuario a habilitar (puede ser usted mismo), rango de fechas del período cerrado, alcance del módulo y duración en minutos, horas o días.</li>
+                            <li>Pulse <strong>Solicitar apertura</strong> y complete empresa, usuario a habilitar (puede ser usted mismo), rango de fechas del período cerrado, alcance del módulo o submódulo (cobranzas, compensación cliente-proveedor, etc.) y duración en minutos, horas o días.</li>
                             <li>Indique el motivo (mínimo 10 caracteres) y envíe. La apertura queda <em>activa</em> de inmediato.</li>
                             <li>Recibirá un correo de confirmación; podrá operar solo en el alcance y fechas indicados hasta la hora de vencimiento.</li>
                             <li>Antes de vencer recibirá un recordatorio; al finalizar el plazo el período vuelve a quedar cerrado para su usuario.</li>
@@ -39,7 +39,7 @@
                     @else
                         <ol class="mb-0 pl-3 small">
                             <li>Ingrese a <strong>Módulo Contable → Aperturas programadas</strong> (requiere permiso de solicitud).</li>
-                            <li>Pulse <strong>Solicitar apertura</strong> y complete empresa, usuario a habilitar (puede ser usted mismo), rango de fechas del período cerrado, alcance del módulo y duración en minutos, horas o días.</li>
+                            <li>Pulse <strong>Solicitar apertura</strong> y complete empresa, usuario a habilitar (puede ser usted mismo), rango de fechas del período cerrado, alcance del módulo o submódulo (cobranzas, compensación cliente-proveedor, etc.) y duración en minutos, horas o días.</li>
                             <li>Indique el motivo (mínimo 10 caracteres) y envíe. La solicitud queda en estado <em>pendiente</em>.</li>
                             <li>El encargado de contaduría (o quien tenga permiso de habilitación) recibe un <strong>correo con enlace directo</strong> para habilitar sin entrar al módulo, o puede aprobar desde esta pantalla.</li>
                             <li>Al aprobarse recibirá un correo; podrá operar solo en el alcance y fechas indicados hasta la hora de vencimiento.</li>
@@ -201,7 +201,8 @@
                             'incluir_general' => true,
                         ])
                         <small class="text-muted">
-                            Puede abrir un módulo completo o solo un submódulo.
+                            Puede abrir un módulo completo o solo un submódulo
+                            (p.&nbsp;ej. cobranzas, compensación cliente-proveedor, facturación).
                         </small>
                     </div>
                 </div>

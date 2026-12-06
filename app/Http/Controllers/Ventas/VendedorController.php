@@ -235,6 +235,9 @@ class VendedorController extends Controller
     public function consultaVendedor(Request $request)
     {
         if (! can('listar-vendedores', false)
+            && ! can('crear-vendedores', false)
+            && ! can('editar-vendedores', false)
+            && ! can('actualizar-vendedores', false)
             && ! can('listar-clientes', false)
             && ! can('editar-clientes', false)
             && ! can('crear-clientes', false)
@@ -244,6 +247,8 @@ class VendedorController extends Controller
             && ! can('generar-nota-de-credito', false)
             && ! can('listar-analisis-entregas', false)
             && ! can('listar-pedidos', false)
+            && ! can('crear-pedidos', false)
+            && ! can('editar-pedidos', false)
             && ! can('listar-programa-impresion', false)
             && ! can('crear-programa-impresion', false)
             && ! can('editar-programa-impresion', false)

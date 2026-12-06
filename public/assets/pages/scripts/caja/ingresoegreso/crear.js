@@ -14,6 +14,18 @@ var ingresoEgresoAbrevTipo = '';
 var ABREV_TRANSFERENCIA_IE = 'TRA';
 var ABREV_CANJE_CHEQUE_IE = 'CANJE';
 var ABREV_OPV_IE = 'OPV';
+var ABREV_MULTICHEQUE_IE = 'IMC';
+var metaMultichequeIe = (function () {
+	var el = document.getElementById('ie-multicheque-meta');
+	if (!el) {
+		return { disponible: false, cuentacaja_id: 0, codigo: '', nombre: '' };
+	}
+	try {
+		return JSON.parse(el.textContent || '{}') || {};
+	} catch (e) {
+		return { disponible: false, cuentacaja_id: 0, codigo: '', nombre: '' };
+	}
+})();
 var montoPendienteSp = 0;
 var retencionesSpIe = 0;
 var contrapartidaSpIe = 0;
@@ -202,6 +214,15 @@ var brutoSpIe = 0;
 
 			if (!flError && esCanjeChequesIngresoEgreso() && !validarReemplazosCanjeChequesIe()) {
 				flError = true;
+			}
+
+			if (!flError && esMultichequeIngresoEgreso()) {
+				sincronizarLineaCajaMultichequeIe();
+				if (totalChequesRecibidosIe() <= 0.009) {
+					alert('Ingreso Multicheque: cargue al menos un cheque recibido con importe.');
+					flError = true;
+					$('#botonform2').trigger('click');
+				}
 			}
 
 			sumaMonto();
@@ -1725,7 +1746,7 @@ var brutoSpIe = 0;
 				ingresoEgresoAbrevTipo = String(data.abreviatura || '').toUpperCase();
 				actualizarAvisoTransferenciaIe();
 
-				if (data.signo == 'E' && !esTransferenciaIngresoEgreso() && !esCanjeChequesIngresoEgreso() && !esOperacionVariaIngresoEgreso())
+				if (data.signo == 'E' && !esTransferenciaIngresoEgreso() && !esCanjeChequesIngresoEgreso() && !esOperacionVariaIngresoEgreso() && !esMultichequeIngresoEgreso())
 				{
 					$("#div-ordenservicio").show();
 					$("#div-conceptogasto").show();
@@ -1738,7 +1759,7 @@ var brutoSpIe = 0;
 					$("#div-conceptogasto").hide();
 					$("#div-proveedor").hide();
 					$("#div-cbu-pago-ie").hide();
-					if (esTransferenciaIngresoEgreso() || esCanjeChequesIngresoEgreso() || esOperacionVariaIngresoEgreso()) {
+					if (esTransferenciaIngresoEgreso() || esCanjeChequesIngresoEgreso() || esOperacionVariaIngresoEgreso() || esMultichequeIngresoEgreso()) {
 						$('#ordenservicio_id').val('');
 						$('#conceptogasto_id').val('');
 						if (typeof limpiarProveedorEnPantalla === 'function') {
@@ -1752,6 +1773,10 @@ var brutoSpIe = 0;
 							window.ProveedorCbuPago.limpiar();
 						}
 					}
+				}
+				actualizarAvisoMultichequeIe();
+				if (esMultichequeIngresoEgreso()) {
+					sincronizarLineaCajaMultichequeIe();
 				}
 			}
 			else
@@ -1793,6 +1818,75 @@ var brutoSpIe = 0;
 		return abr === ABREV_OPV_IE || op === 'V';
 	}
 	window.esOperacionVariaIngresoEgreso = esOperacionVariaIngresoEgreso;
+
+	function esMultichequeIngresoEgreso()
+	{
+		if (ingresoEgresoAbrevTipo === ABREV_MULTICHEQUE_IE) {
+			return true;
+		}
+		var $opt = $('#tipotransaccion_caja_id option:selected');
+		var abr = String($opt.data('abreviatura') || $opt.attr('data-abreviatura') || '').toUpperCase();
+		return abr === ABREV_MULTICHEQUE_IE;
+	}
+	window.esMultichequeIngresoEgreso = esMultichequeIngresoEgreso;
+
+	function actualizarAvisoMultichequeIe()
+	{
+		var $aviso = $('#aviso-multicheque-ie');
+		if (!$aviso.length) {
+			return;
+		}
+		$aviso.toggle(esMultichequeIngresoEgreso());
+	}
+
+	function totalChequesRecibidosIe()
+	{
+		var total = 0;
+		$('#tbody-cheque-recibido-table tr.item-cheque-recibido').each(function () {
+			var v = parseTotalAsientoCampo($(this).find('.montocheque_recibido').val());
+			if (v > 0) {
+				total += v;
+			}
+		});
+		return Math.round(total * 100) / 100;
+	}
+
+	function sincronizarLineaCajaMultichequeIe()
+	{
+		if (!esMultichequeIngresoEgreso()) {
+			return;
+		}
+		var cuentaId = parseInt(metaMultichequeIe.cuentacaja_id || '0', 10);
+		if (!(cuentaId > 0)) {
+			return;
+		}
+		var total = totalChequesRecibidosIe();
+		var $tbody = $('#tbody-cuenta-table');
+		var $tr = $tbody.find('.item-cuenta').first();
+		if (!$tr.length) {
+			return;
+		}
+		$tbody.find('.item-cuenta').slice(1).remove();
+		$tr.find('.cuentacaja_id').val(cuentaId);
+		$tr.find('.cuentacaja_id_previa').val(cuentaId);
+		$tr.find('.codigo').val(metaMultichequeIe.codigo || '');
+		$tr.find('.codigo_previo').val(metaMultichequeIe.codigo || '');
+		$tr.find('.nombre').val(metaMultichequeIe.nombre || '');
+		$tr.find('.observacion').val('Ingreso Multicheque');
+		var monto = total > 0.009 ? (-1 * total) : '';
+		if (typeof setMontoCuentaIe === 'function') {
+			setMontoCuentaIe($tr.find('.monto'), monto === '' ? 0 : monto);
+		} else {
+			$tr.find('.monto').val(monto);
+		}
+		if (typeof actualizaRenglonesCuenta === 'function') {
+			actualizaRenglonesCuenta();
+		}
+		if (typeof sumaMonto === 'function') {
+			sumaMonto();
+		}
+	}
+	window.sincronizarLineaCajaMultichequeIe = sincronizarLineaCajaMultichequeIe;
 
 	function limpiarCuentasCajaOpvIe()
 	{
@@ -2156,6 +2250,7 @@ var brutoSpIe = 0;
 			if (modo === 'transferencia') return 'Escenario: Transferencia entre cuentas';
 			if (modo === 'canje_cheques') return 'Escenario: Canje / reemplazo de cheques';
 			if (modo === 'liquidacion_tarjeta') return 'Escenario: Cobranza de tarjeta';
+			if (modo === 'multicheque') return 'Escenario: Ingreso Multicheque';
 			return 'Escenario: Operación general';
 		}
 
@@ -2177,8 +2272,11 @@ var brutoSpIe = 0;
 					ok = abr === 'TRA' || op === 'T';
 				} else if (modo === 'canje_cheques') {
 					ok = abr === ABREV_CANJE_CHEQUE_IE || op === 'J';
+				} else if (modo === 'multicheque') {
+					ok = abr === ABREV_MULTICHEQUE_IE;
 				} else {
-					ok = op !== 'T' && abr !== 'TRA' && op !== 'J' && abr !== ABREV_CANJE_CHEQUE_IE;
+					ok = op !== 'T' && abr !== 'TRA' && op !== 'J' && abr !== ABREV_CANJE_CHEQUE_IE
+						&& abr !== ABREV_MULTICHEQUE_IE;
 				}
 				if (ok) {
 					$select.append($opt);
@@ -2198,6 +2296,20 @@ var brutoSpIe = 0;
 					var $firstCanje = $select.find('option[value!=""]').first();
 					if ($firstCanje.length) {
 						$select.val($firstCanje.attr('value'));
+					}
+				}
+			} else if (modo === 'multicheque') {
+				var $imc = $select.find('option').filter(function () {
+					return String($(this).attr('data-abreviatura') || '').toUpperCase() === ABREV_MULTICHEQUE_IE;
+				}).first();
+				if ($imc.length) {
+					$select.val($imc.attr('value'));
+				} else if ($select.find('option[value="' + valorActual + '"]').length) {
+					$select.val(valorActual);
+				} else {
+					var $firstImc = $select.find('option[value!=""]').first();
+					if ($firstImc.length) {
+						$select.val($firstImc.attr('value'));
 					}
 				}
 			} else if (modo === 'liquidacion_tarjeta') {
@@ -2264,6 +2376,21 @@ var brutoSpIe = 0;
 					}
 				}, 50);
 			}
+			if (modo === 'multicheque') {
+				setTimeout(function () {
+					$('#botonform2').trigger('click');
+					var $tabRec = $('#tabs-cheques-ingresoegreso a[href="#panel-cheques-recibidos"]');
+					if ($tabRec.length) {
+						$tabRec.trigger('click');
+					}
+					sincronizarLineaCajaMultichequeIe();
+					actualizarAvisoMultichequeIe();
+					if ($('#tbody-cheque-recibido-table tr.item-cheque-recibido').length === 0
+						&& typeof agregaRenglonChequeRecibido === 'function') {
+						agregaRenglonChequeRecibido({ preventDefault: function () {} });
+					}
+				}, 50);
+			}
 		}
 
 		$root.find('.ie-modo-card').on('click', function () {
@@ -2274,6 +2401,17 @@ var brutoSpIe = 0;
 				if (typeof window.abrirLiquidacionTarjetaIe === 'function') {
 					window.abrirLiquidacionTarjetaIe();
 				}
+			}
+		});
+
+		$(document).on('input change', '.montocheque_recibido, .monedacheque_recibido_id', function () {
+			if (esMultichequeIngresoEgreso()) {
+				sincronizarLineaCajaMultichequeIe();
+			}
+		});
+		$(document).on('click', '#agrega_renglon_cheque_recibido, .eliminar_cheque_recibido', function () {
+			if (esMultichequeIngresoEgreso()) {
+				setTimeout(sincronizarLineaCajaMultichequeIe, 30);
 			}
 		});
 

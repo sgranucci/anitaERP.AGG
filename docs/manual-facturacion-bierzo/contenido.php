@@ -7,7 +7,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Facturación, remitos, COT y certificados sanitarios',
-    'version' => '1.1',
+    'version' => '1.2',
     'fecha' => null,
     'empresa' => 'EL BIERZO',
     'url_base' => null,
@@ -15,28 +15,35 @@ return [
         [
             'titulo' => '1. Para qué es este manual',
             'parrafos' => [
-                'Este manual es la operatoria de facturación de El Bierzo en Anita ERP: factura a mano, factura desde un pedido, factura desde un remito, remito (incluido el remito Z), código de operación de traslado (COT) ante ARBA y certificado sanitario SENASA. Incluye la réplica a Anita, el numerador de remito, el programa de impresión (pedido solo con coeficiente) y cómo se importan las bonificaciones Anita (descuento o regalo).',
+                'Este manual es la operatoria de facturación de El Bierzo en Anita ERP: factura a mano, factura desde un pedido, factura desde un remito, remito (incluido el remito Z), código de operación de traslado (COT) ante ARBA y certificado sanitario SENASA. Incluye la réplica a Anita, el numerador de remito, el programa de impresión (pedido solo con coeficiente), las bonificaciones Anita, Emite NC, el ajuste fiscal de percepción (NC/ND solo de percepción), la cobranza al contado en mostrador, el reporte de facturación y cobranzas, SIRCIP y la compensación cliente–proveedor.',
                 'Está en el Centro de ayuda, junto al manual de pedidos. El de pedidos explica la carga, la pesada y la política comercial del cliente. Este empieza cuando ya hay mercadería para documentar, trasladar o facturar.',
                 'La letra del comprobante fiscal no se elige a mano. Sale de la condición de IVA del cliente: A, B u otra. El código visible queda así: FAC A-00010-00001234 (tipo, letra, punto de venta de cinco dígitos y número de ocho).',
+                'Multicheque (cheques de varios clientes en un solo ingreso) se documenta en el manual de Caja → Ingresos y egresos. Este manual solo remite a esa pantalla.',
             ],
             'tabla' => [
                 'caption' => 'Pantallas de este manual',
                 'headers' => ['Pantalla', 'Menú', 'Ruta'],
                 'rows' => [
                     ['Facturas', 'Ventas → Facturas', 'ventas/factura'],
+                    ['Ajuste de percepción', 'Desde el listado de facturas (acción de fila)', 'ventas/factura/ajuste-percepcion/{id}'],
                     ['Pedidos', 'Ventas → Pedidos', 'ventas/pedido'],
                     ['Remitos', 'Ventas → Remitos', 'ventas/remito'],
                     ['Asignar remitos a facturas', 'Ventas, al lado de Remitos', 'ventas/asignacion-remito-factura'],
+                    ['Facturación y cobranzas', 'Ventas → Facturación y cobranzas', 'ventas/facturacion-cobranzas'],
                     ['COT electrónico ARBA', 'Ventas → COT electrónico ARBA', 'ventas/cot-electronico'],
                     ['Certificados sanitarios', 'Ventas → Certificados sanitarios', 'ventas/certificado-sanitario'],
                     ['Configuración COT', 'Configuración → Configuración por módulo → Ventas', 'ventas/cot-configuracion'],
+                    ['Configuración mostrador', 'Configuración → por módulo → Ventas', 'ventas/facturacion-mostrador-configuracion'],
+                    ['SIRCIP DDJJ', 'Contable → SIRCIP DDJJ', 'contable/sircip-ddjj'],
+                    ['Compensación cliente–proveedor', 'Caja / Cuentas a pagar → Compensación', 'caja/compensacion'],
+                    ['Multicheque (remisión)', 'Caja → Ingresos y egresos', 'caja/ingresoegreso'],
                 ],
             ],
         ],
         [
             'titulo' => '2. Antes de facturar: el cliente',
             'parrafos' => [
-                'La política comercial del cliente define hasta dónde llega el circuito. El nombre del tipo de suspensión es el motivo (deuda, proforma, etc.). La cobranza sigue disponible en todos los casos. La nota de crédito sí se puede emitir aunque el cliente sea moroso, proforma o suspendido.',
+                'La política comercial del cliente define hasta dónde llega el circuito. El nombre del tipo de suspensión es el motivo (deuda, proforma, etc.). La cobranza sigue disponible en todos los casos. La nota de crédito sí se puede emitir aunque el cliente sea moroso, proforma o suspendido, si tiene «Emite NC» (capítulo 16).',
             ],
             'tabla' => [
                 'caption' => 'Qué se puede hacer',
@@ -49,7 +56,7 @@ return [
                 ],
             ],
             'parrafos2' => [
-                'Mensajes habituales: «El cliente está suspendido: no se puede facturar.», «es moroso: no se puede facturar.», «es proforma: se puede pedir y boletar, no se puede facturar hasta el cobro.». El cliente DESPACHO no se factura ni se remite: el pedido se cumple con Transferir al despacho (capítulo del stock del depósito). Si ARCA marca problemas de padrón, el sistema corta con «Problemas en ARCA: no puede operar con este cliente.».',
+                'Mensajes habituales: «El cliente está suspendido: no se puede facturar.», «es moroso: no se puede facturar.», «es proforma: se puede pedir y boletar, no se puede facturar hasta el cobro.». El cliente DESPACHO no se factura ni se remite: el pedido se cumple con Transferir al despacho (capítulo del stock del depósito). Si ARCA marca problemas de padrón, el sistema corta con «Problemas en ARCA: no puede operar con este cliente.». Clientes regularizados (APOC) pueden operar según el control ARCA vigente.',
                 'Un pedido o un remito ya grabado se puede abrir aunque el cliente haya pasado a suspendido después. Facturar ese documento sigue bloqueado.',
             ],
         ],
@@ -58,6 +65,7 @@ return [
             'parrafos' => [
                 'Ventas → Facturas → Nuevo. Sirve para un comprobante que no nace de un pedido ni de un remito ya cargado. En El Bierzo, guardar esta factura no crea un remito. El remito nace al facturar un pedido o al facturar un remito que ya existe.',
                 'El alta usa la grilla de cajas, piezas y kilos. La cantidad que se factura es el kilo del renglón. La pesada de planta no interviene en esta pantalla: eso es del pedido.',
+                'El listado de facturas es un workbench (QBE, vistas, columnas). Hay acción de enviar por mail (permiso enviar-factura-mail), ajuste de percepción (capítulo 17) y reimpresión. Artículos con suma_kilos apagado (flete) entran en importe pero no en el total de kilos ni en abasto.',
             ],
             'items' => [
                 'Elegí el tipo de transacción (código, Enter, F1 o lupa). Por defecto queda el tipo de factura del usuario. Si el total supera el tope de factura de crédito electrónica ($ 5.549.862), el sistema puede sugerir FCE.',
@@ -85,7 +93,7 @@ return [
             'parrafos2' => [
                 'La primera vez el sistema propone puntos de venta y después recuerda lo que el usuario eligió. Usuarios de producción clarisad y cdacurso: factura 00010 y remito 00001. El resto: factura 00008 y remito 00099.',
                 'Sin artículo hay que indicar alícuota (Exento, 10,5 % o 21 %) y un concepto: en El Bierzo el concepto es obligatorio en ese renglón. El ícono de regalo deja el ítem sin cargo si el usuario tiene el permiso. Tope de la grilla: la misma lógica de cantidades del pedido, con dos decimales en caja, pieza y kilo.',
-                'Abrir un comprobante ya emitido sirve para verlo, reimprimirlo o generar una nota de crédito. El botón Actualizar de esa pantalla no reescribe la factura fiscal.',
+                'Abrir un comprobante ya emitido sirve para verlo, reimprimirlo, enviarlo por mail o generar una nota de crédito. El botón Actualizar de esa pantalla no reescribe la factura fiscal. Se pueden copiar ítems entre facturas cuando la pantalla lo ofrece.',
             ],
         ],
         [
@@ -110,7 +118,7 @@ return [
                 'Si la grabación Anita está apagada y el circuito pide numerar remito: «No se puede numerar el remito: la grabación Anita está apagada (BIERZO_FACTURACION_GRABA_ANITA=false).…».',
             ],
             'parrafos2' => [
-                'Toda factura, nota de débito o nota de crédito letra B calcula percepción de ingresos brutos de CABA, aunque la letra B apague el resto de las percepciones de otras provincias. La alícuota sale del padrón AGIP si está cargado; si no, de la tasa de la provincia. Si el importe no llega al mínimo de percepción, no se percibe. Siguen vigentes el certificado de no retención y las exclusiones de la ficha del cliente. La percepción de IVA del 3 % en letra B no se cobra. La de no categorizado sí, cuando corresponde.',
+                'Toda factura, nota de débito o nota de crédito letra B calcula percepción de ingresos brutos de CABA, aunque la letra B apague el resto de las percepciones de otras provincias. La alícuota sale del padrón AGIP si está cargado; si no, de la tasa de la provincia. Si el importe no llega al mínimo de percepción, no se percibe. Siguen vigentes el certificado de no retención y las exclusiones de la ficha del cliente. La percepción de IVA del 3 % en letra B no se cobra. La de no categorizado sí, cuando corresponde. En jurisdicción SIRCIP habilitada rige el capítulo 20.',
             ],
         ],
         [
@@ -210,9 +218,9 @@ return [
                 'headers' => ['Dato', 'Regla'],
                 'rows' => [
                     ['Valor asegurado', 'Neto de los renglones no anulados menos 15 %. Es solo lectura. Anita lo usa como seguro.'],
-                    ['Precio', 'Solo lectura, salvo el caso del capítulo 9.'],
+                    ['Precio', 'Solo lectura, salvo el caso del capítulo 10.'],
                     ['Bonificación (PDF)', 'Kilos sin cargo: mismo SKU se suma a la línea paga; otro SKU se imprime con Pesada 0 y kilos en Bonificación.'],
-                    ['Listado', 'Código, fechas, cliente, cajas, piezas, kilos, reparto y estado. Si no tiene factura, badge Sin factura.'],
+                    ['Listado', 'Código, fechas, cliente, cajas, piezas, kilos, reparto y estado. Si no tiene factura, badge Sin factura. Los remitos Z no entran en la vista de huérfanos del COT ni en la asignación como si fueran remitos normales de traslado (capítulo 9).'],
                     ['Borrar', 'Solo si está Pendiente. Pregunta «Desea eliminar el remito?».'],
                     ['Traer remito', 'Busca por número, sin el resto de filtros. Si no está: «No se encontró ningún remito con ese número.».'],
                 ],
@@ -221,8 +229,9 @@ return [
         [
             'titulo' => '9. Remito Z (asignar kilos con F5)',
             'parrafos' => [
-                'En planta, el remito Z es el alta de remito que se arma con Asignar kilos (F5). No es otro tipo de comprobante: lo que se guarda sigue siendo un REM letra R. F5 está en el alta del remito. También se abre con la tecla F5 (Ctrl+F5 sigue siendo recargar el navegador). Hace falta el permiso de crear remitos.',
+                'En planta, el remito Z es el alta de remito que se arma con Asignar kilos (F5). No es otro tipo de comprobante: lo que se guarda sigue siendo un REM letra R. En Anita queda marcado penm_ref_tipo Z (origen asignakilos). F5 está en el alta del remito. También se abre con la tecla F5 (Ctrl+F5 sigue siendo recargar el navegador). Hace falta el permiso de crear remitos.',
                 'El cuadro toma los kilos facturados hoy de ese reparto. Suman facturas y notas de débito. Restan las notas de crédito. Remitos y cobranzas de ese origen no entran. El porcentaje, de 0 a 100, es la parte que se deja afuera: 0 deja el total de esos kilos y 100 no deja kilos.',
+                'Un remito Z no se presenta en el COT electrónico ni se importa como remito Anita «normal», ni aparece como huérfano a asignar a una factura del mismo modo que un remito de traslado. Sirve para documentar kilos de planta; la factura Villafranca (si corresponde) ya está del otro lado.',
             ],
             'items' => [
                 'En el alta, pulsá Asignar kilos (F5).',
@@ -239,7 +248,7 @@ return [
             'titulo' => '10. Precio del remito e importar desde Anita',
             'parrafos' => [
                 'El precio del renglón es solo lectura. Se puede tipear solo si se cumplen las tres condiciones: el usuario tiene el permiso modificar-precio-remito, el punto de venta del remito es el 00006 y ese punto es de Surmar. Si no, al guardar se conserva el precio de la lista o el que vino importado.',
-                'En el listado, Importar Anita trae remitos que ya están en Anita y todavía no están en el ERP, o actualiza los que no están facturados. Hace falta el permiso ejecutar-importar-remito-anita.',
+                'En el listado, Importar Anita trae remitos que ya están en Anita y todavía no están en el ERP. El modo operativo es solo-nuevos: no pisa remitos ya facturados ni reescribe los nacidos en el ERP. Hace falta el permiso ejecutar-importar-remito-anita. Los remitos Z de Anita no se importan por este circuito.',
             ],
             'tabla' => [
                 'caption' => 'Importar Anita',
@@ -250,6 +259,7 @@ return [
                     ['Repartos', 'Lista (por ejemplo 95,12), rango (10/20) o vacío para todos.'],
                     ['Ya facturado en el ERP', 'No se pisa. El mensaje lo dice.'],
                     ['Cliente DESPACHO', 'No se importa. Ese circuito es solo del ERP.'],
+                    ['Remito Z (penm_ref_tipo Z)', 'No se importa.'],
                 ],
             ],
             'parrafos2' => [
@@ -285,7 +295,7 @@ return [
         [
             'titulo' => '12. Asignar un remito a una factura ya emitida',
             'parrafos' => [
-                'Asignar remitos a facturas no emite una factura nueva. Une un remito que quedó sin factura con una factura que quedó sin remito. El remito conserva su número y pasa a ser el remito de esa factura: toma cliente, fecha y artículos de la factura. También se entra desde el botón Asignar a facturas del listado de remitos.',
+                'Asignar remitos a facturas no emite una factura nueva. Une un remito que quedó sin factura con una factura que quedó sin remito. El remito conserva su número y pasa a ser el remito de esa factura: toma cliente, fecha y artículos de la factura. También se entra desde el botón Asignar a facturas del listado de remitos. Los remitos Z no se ofrecen como candidatos normales de esta pantalla.',
             ],
             'items' => [
                 'Elegí la empresa. Es obligatoria. Cada consulta es de una sola empresa, para no mezclar comprobantes de empresas distintas.',
@@ -313,6 +323,7 @@ return [
             'parrafos' => [
                 'El COT es el código de ARBA que acompaña el traslado. La pantalla Generación COT electrónico presenta los remitos del día y obtiene un COT por remito. El archivo que viaja se llama TB_{CUIT}_{planta}{puerta}_{fecha}_{secuencia}.txt. ARBA devuelve número de comprobante, número único y COT. El ERP guarda la sesión y permite imprimir la constancia.',
                 'En El Bierzo el modo es por reparto: una fecha y uno o más repartos. El modo por guía (grilla de facturas y Excel de otro expreso) es de otra instalación. Si en configuración alguien lo cambia, esta pantalla deja de ser la de reparto. La configuración está en Configuración → Configuración por módulo → Ventas → Configuración COT ARBA. Ahí solo se elige el modo. Usuario, clave y domicilio de origen están en el entorno del servidor (ARBA_COT_*). El aviso de la pantalla lo dice, y también cómo probar la conexión.',
+                'Los remitos Z (penm_ref_tipo Z / origen asignakilos) se excluyen: no aparecen para enviar ni se presentan con valor de relleno.',
             ],
             'items' => [
                 'Entrá a COT electrónico ARBA. Mirá el badge de ambiente (TEST o PROD) y que diga Modo reparto.',
@@ -327,9 +338,9 @@ return [
                 'caption' => 'De dónde salen los remitos',
                 'headers' => ['Orden', 'Origen'],
                 'rows' => [
-                    ['1', 'Remito del día en Anita, del código de reparto elegido.'],
-                    ['2', 'Remito del ERP del mismo día y transporte, si todavía no está en Anita.'],
-                    ['3', 'Factura de Anita que tiene número de remito, solo si no hay remito físico con ese número.'],
+                    ['1', 'Remito del día en Anita, del código de reparto elegido (sin remito Z).'],
+                    ['2', 'Remito del ERP del mismo día y transporte, si todavía no está en Anita (sin origen asignakilos).'],
+                    ['3', 'Factura de Anita que tiene número de remito, solo si no hay remito físico con ese número y ese número no es Z.'],
                 ],
             ],
             'parrafos2' => [
@@ -401,7 +412,123 @@ return [
             ],
         ],
         [
-            'titulo' => '16. Errores frecuentes de facturación',
+            'titulo' => '16. Emite NC y nota de crédito de mostrador',
+            'parrafos' => [
+                'La ficha del cliente tiene la marca «Emite NC». Si está apagada, el sistema avisa al cargar el cliente o al intentar emitir una nota de crédito / ajuste de percepción, y abre la ficha para habilitarla. En El Bierzo, después de emitir una NC de mostrador o de cobranza, la marca se apaga sola en ERP y en Anita: hay que volver a tildarla si el cliente necesita otra NC.',
+                'En facturación mostrador (Ventas → Facturas), la NC de mercadería no recalcula percepciones IIBB como una venta nueva. Hereda las de la factura origen y las prorratea por neto gravado. Vale en todas las instalaciones del ERP (no solo El Bierzo).',
+            ],
+            'tabla' => [
+                'caption' => 'Qué percepción lleva la NC de mostrador',
+                'headers' => ['Caso', 'Percepción'],
+                'rows' => [
+                    ['Anulación completa (fce_anulacion=S o casi todo el neto)', 'Hereda IIBB del origen, incluida Buenos Aires (902) y SIRCIP. CABA (901) solo si la NC cae en el período de la factura o en los dos períodos mensuales siguientes.'],
+                    ['Parcial / ajuste', 'Sin Buenos Aires, sin CABA y sin SIRCIP. El resto de provincias se prorratea.'],
+                    ['NCP (descuento de cobranza)', 'Sin CABA y sin SIRCIP, aunque cubra el neto.'],
+                    ['Fuera de plazo CABA', 'Anulación total: sin CABA; Buenos Aires sigue si es anulación completa.'],
+                    ['Factura sin percepción', 'La NC no inventa percepción.'],
+                ],
+            ],
+            'parrafos2' => [
+                'Para devolver solo mercadería: desde el listado o la edición, generar nota de crédito sobre la factura (panel de artículo / buscar facturas). Para devolver o cobrar solo percepción, sin tocar mercadería: capítulo 17. Una ND que revierte una NC de mostrador copia las percepciones que tenía esa NC.',
+            ],
+        ],
+        [
+            'titulo' => '17. Ajuste fiscal de percepción (NC / ND)',
+            'parrafos' => [
+                'Pantalla dedicada para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB. No modifica los ítems de mercadería. Vale en todas las instalaciones; en El Bierzo se usa desde el workbench de facturas.',
+                'Menú operativo: Ventas → Facturas → en la fila de una factura ajustable, acción Ajuste de percepción (ruta ventas/factura/ajuste-percepcion/{id}).',
+            ],
+            'items' => [
+                'Abrí el ajuste desde la factura origen (no desde una NC/ND, ni desde gastronomía/estacionamiento).',
+                'Elegí la acción: Devolver (NC) o Cobrar (ND).',
+                'Marcá las filas de percepción a ajustar e importes (no superar lo disponible / ya ajustado).',
+                'Confirmá tipo de comprobante compatible con la letra/código AFIP de la factura.',
+                'Si Devolver y el cliente no tiene Emite NC, habilitalo en la ficha, guardá y volvé.',
+                'Emitir. Pide CAE. La leyenda queda «Devolución de percepción — {factura}» o «Cobro de percepción — {factura}».',
+            ],
+            'tabla' => [
+                'caption' => 'Reglas del ajuste',
+                'headers' => ['Dato', 'Regla'],
+                'rows' => [
+                    ['Alcance', 'Solo percepciones (PIVA / IIBB / SIRCIP según filas). Ítem técnico a tasa 0.'],
+                    ['fce_anulacion', 'Siempre N (ajuste, no anulación total de la factura).'],
+                    ['Tipos preferidos NC', 'NCB, NCA, NCC, NCE, NCL (el primero compatible).'],
+                    ['Tipos preferidos ND', 'NDB, NDA, NDC, NER, NDE.'],
+                    ['Emite NC', 'Obligatorio al devolver.'],
+                    ['Tope', 'No se puede devolver más percepción de la que quedó en la factura menos ajustes previos.'],
+                ],
+            ],
+            'parrafos2' => [
+                'No confundir con la NC de mercadería del capítulo 16: aquella prorratea percepciones junto con los kilos/artículos; esta emite un comprobante fiscal solo de percepción.',
+            ],
+        ],
+        [
+            'titulo' => '18. Facturación mostrador y cobranza al contado',
+            'parrafos' => [
+                'En Ventas → Facturas (mostrador), si la condición de venta del cliente tiene el tilde abre_cobranza y la empresa tiene cobranza al contado habilitada en Configuración → Ventas → Facturación mostrador, al generar la factura se abre el modal de cobranza antes de cerrar.',
+                'En El Bierzo el uso de cuentas «Mostrador» deja solo efectivo de despacho (códigos 101 / 102) y cheques (341). No aparecen otros efectivos del seed viejo. La configuración elige el uso de cuenta de caja y el tipo de transacción de caja del ingreso.',
+            ],
+            'items' => [
+                'Configurá por empresa: cobranza contado habilitada, si genera CC climov, uso de cuenta y tipo de caja.',
+                'En Condiciones de venta, tildá abre_cobranza en las que deben abrir el modal (ej. Contado).',
+                'Al facturar con esa condición, cargá el medio (efectivo / cheque) y confirmá. La factura queda emitida y la cobranza registrada.',
+            ],
+            'parrafos2' => [
+                'Si la cobranza contado está apagada o la condición no abre cobranza, el circuito de factura a mano sigue igual que el capítulo 3 (sin modal).',
+            ],
+        ],
+        [
+            'titulo' => '19. Facturación y cobranzas',
+            'parrafos' => [
+                'Ventas → Facturación y cobranzas. Informe operativo (equivalente Anita l-factycobr): une comprobantes del ERP y del bridge Anita por clave tipo|letra|sucursal|número, priorizando el ERP para no duplicar. Los depósitos bancarios se agrupan en Valores.',
+            ],
+            'items' => [
+                'Elegí empresa, fechas, orden, fuente (ERP / Anita / ambas) e incluye.',
+                'Filtrá por reparto (todos, lista o rango) como en los reportes de kilos.',
+                'Consultar. La grilla es ancha (doble scroll). Exportá Pdf / Excel / Csv con los mismos filtros.',
+            ],
+            'parrafos2' => [
+                'Sirve para cruzar lo facturado con lo cobrado del período y detectar diferencias de medios o repartos. No reemplaza el libro de IVA ni el mayor.',
+            ],
+        ],
+        [
+            'titulo' => '20. SIRCIP (percepción IIBB COMARB)',
+            'parrafos' => [
+                'SIRCIP es la percepción unificada de ingresos brutos con padrón mensual COMARB. En El Bierzo arranca con jurisdicción La Pampa (911) desde la fecha cargada en provincia.sircip_desde (1/12/2026) y el tilde SIRCIP en la matriz IIBB de la empresa. Se evalúa en mostrador, facturación de pedidos y facturación de remitos.',
+            ],
+            'tabla' => [
+                'caption' => 'Cuándo percibe',
+                'headers' => ['Caso', 'Efecto'],
+                'rows' => [
+                    ['CUIT en padrón, letra ≠ A', 'Percepción con alícuota de la letra.'],
+                    ['CUIT en padrón, letra A', 'Informativo, importe 0.'],
+                    ['Adherida sin alta (campo7 estado 2)', 'Sobretasa configurada (parámetro).'],
+                    ['CUIT fuera de padrón en jurisdicción adherida', 'Alícuota de no inscripto (parámetro).'],
+                    ['Jurisdicción no habilitada / DNI', 'Régimen IIBB anterior.'],
+                ],
+            ],
+            'parrafos2' => [
+                'La DDJJ mensual se arma en Contable → SIRCIP DDJJ (listar / exportar TXT). Los renglones se reconocen por el texto «SIRCIP» en el concepto: no cambiar esa palabra en las leyendas. En NC parcial o NCP no se devuelve SIRCIP; sí en anulación completa (capítulo 16). Artículos con tilde sin_percepcion_sircip no entran a la base.',
+            ],
+        ],
+        [
+            'titulo' => '21. Compensación cliente–proveedor',
+            'parrafos' => [
+                'Pantalla Caja / Cuentas a pagar → Compensación (caja/compensacion). Cruza deuda de un cliente con deuda a un proveedor (mismo CUIT o vínculo cargado) y genera los comprobantes de compensación con posteo contable y réplica Anita cuando corresponde.',
+            ],
+            'items' => [
+                'Listado workbench: filtros, QBE, vistas y export.',
+                'Nueva compensación: elegí empresa, cliente, proveedor, comprobantes a compensar y preview.',
+                'Guardar borrador o postear (según permiso). Puede exigir aprobación.',
+                'Consultar: postear, aprobar, anular / revertir, residual, reintentar Anita, PDF del comprobante.',
+                'Configuración propia (permiso configurar-compensacion-cliente-proveedor) y cuenta puente automática si está cargada.',
+            ],
+            'parrafos2' => [
+                'No es Multicheque ni un I/E genérico. Multicheque (cheques que pagan varios clientes) está en el manual de Ingresos y egresos.',
+            ],
+        ],
+        [
+            'titulo' => '22. Errores frecuentes de facturación',
             'tabla' => [
                 'caption' => 'Mensajes y qué revisar',
                 'headers' => ['Mensaje', 'Qué revisar'],
@@ -420,19 +547,23 @@ return [
                     ['No se puede numerar el remito: la grabación Anita está apagada…', 'BIERZO_FACTURACION_GRABA_ANITA=false. Sistemas debe reencenderla, config:clear y queue:restart antes de facturar.'],
                     ['El punto de venta de remito no tiene numerador… / bridge no respondió', 'Anita o el bridge. Revisá numerador REM del PV y conectividad.'],
                     ['El Pedido no sale en la sesión al facturar', 'El programa tiene «Solo imprimir el pedido con cliente con coeficiente» y ese cliente no tiene coeficiente. Factura y remito sí. Para forzar el pedido: Listar Pedido / Mi impresora (formulario solo PEDIDO).'],
-                    ['No se encontraron remitos para la fecha y repartos indicados', 'Fecha, código de reparto y que el remito exista ese día.'],
+                    ['No se encontraron remitos para la fecha y repartos indicados', 'Fecha, código de reparto y que el remito exista ese día (sin remito Z).'],
                     ['Se agotaron las series de certificado SENASA (A-Z)', 'Avisá a sistemas: el numerador de series de Anita llegó al final.'],
+                    ['Este cliente no está autorizado a nota de crédito / Emite NC', 'Habilitá Emite NC en la ficha, guardá y reintentá.'],
+                    ['La factura no admite ajuste de percepción', 'No es FAC/FCE de mostrador ajustable, o ya es NC/ND / POS.'],
+                    ['No hay un tipo de nota de crédito/débito compatible', 'Falta tipo activo alineado al código AFIP de la factura.'],
                 ],
             ],
         ],
         [
-            'titulo' => '17. Permisos',
+            'titulo' => '23. Permisos',
             'tabla' => [
                 'caption' => 'Permiso y pantalla',
                 'headers' => ['Permiso', 'Para qué'],
                 'rows' => [
                     ['listar-factura / crear-factura / editar-factura', 'Listado e impresión, alta, y abrir un comprobante emitido.'],
-                    ['generar-nota-de-credito', 'Nota de crédito o de débito de reversión.'],
+                    ['generar-nota-de-credito', 'Nota de crédito o de débito de reversión / ajuste de percepción.'],
+                    ['enviar-factura-mail', 'Enviar la factura por mail al cliente desde edición/listado.'],
                     ['crear-factura o editar-pedidos', 'Botón Factura del pedido y facturar desde el listado.'],
                     ['facturar-reparto-pedidos', 'Facturar todos los pedidos pesados de un reparto. El pedido DESPACHO no entra.'],
                     ['transferir-pedido-despacho', 'Transferir al despacho: mueve el stock del pedido DESPACHO al depósito del reparto.'],
@@ -440,11 +571,15 @@ return [
                     ['modificar-precio-remito', 'Precio editable, y solo en el punto de venta 00006 de Surmar.'],
                     ['ejecutar-importar-remito-anita', 'Importar Anita en el listado de remitos.'],
                     ['listar-asignacion-remito-factura / ejecutar-asignacion-remito-factura', 'Consultar la asignación y confirmar el vínculo.'],
+                    ['listar-facturacion-cobranzas', 'Reporte Facturación y cobranzas.'],
                     ['procesar-cot-electronico', 'Pantalla COT, envío, constancia y export del histórico.'],
                     ['editar-cot-configuracion / actualizar-cot-configuracion', 'Ver y guardar el modo del COT.'],
                     ['listar-certificado-sanitario / crear-certificado-sanitario / borrar-certificado-sanitario', 'Listado y PDF, generar, y borrar uno o el historial.'],
                     ['listar-programas-de-impresion / crear- / editar- / actualizar-', 'ABM del programa de impresión (incluye el tilde de pedido con coeficiente).'],
                     ['entregar-articulo-sin-cargo-pedido-venta', 'Ítems regalo / sin cargo (precio 0) en el pedido.'],
+                    ['listar-sircip-ddjj / exportar-sircip-ddjj', 'DDJJ SIRCIP.'],
+                    ['listar / crear / postear / anular / aprobar-compensacion-cliente-proveedor', 'Compensación cliente–proveedor.'],
+                    ['configurar-compensacion-cliente-proveedor', 'Configuración de compensación.'],
                 ],
             ],
             'parrafos' => [
@@ -452,10 +587,11 @@ return [
             ],
         ],
         [
-            'titulo' => '18. Programa de impresión: pedido solo con coeficiente',
+            'titulo' => '24. Programa de impresión: pedido solo con coeficiente',
             'parrafos' => [
                 'Ventas → Programas de impresión (o la ruta del ABM de programas). En El Bierzo cada programa tiene el tilde «Solo imprimir el pedido con cliente con coeficiente». Por defecto está marcado.',
                 'Cuando el tilde está activo y la sesión de impresión sale al facturar (factura + remito + pedido juntos), el formulario Pedido se incluye solo si el cliente tiene coeficiente de división de factura. Sin coeficiente, factura y remito sí salen; el pedido no. Una impresión pedida solo del Pedido (Listar Pedido / Mi impresora con formulario PEDIDO) no se filtra: siempre imprime.',
+                'También existen reglas de programa por cliente, por vendedor/reparto y control horario de impresión de altas: si un alta no imprime, revisá el programa asignado y la franja horaria.',
             ],
             'tabla' => [
                 'caption' => 'Qué imprime la sesión al facturar',
@@ -472,7 +608,7 @@ return [
             ],
         ],
         [
-            'titulo' => '19. Importar pedido de Anita: bonificación y regalo',
+            'titulo' => '25. Importar pedido de Anita: bonificación y regalo',
             'parrafos' => [
                 'Cuando un pedido llega desde Anita con renglones de bonificación (flag de bonificación o precio 0 con piezas), el ERP los trata así:',
             ],
@@ -486,7 +622,7 @@ return [
                 ],
             ],
             'parrafos2' => [
-                'En la factura modal, la columna Bonificación anticipa esos kilos. Al facturar, el remito conserva el número reservado en Anita y la sesión de impresión aplica el filtro del capítulo 18 si el programa lo tiene activo.',
+                'En la factura modal, la columna Bonificación anticipa esos kilos. Al facturar, el remito conserva el número reservado en Anita y la sesión de impresión aplica el filtro del capítulo 24 si el programa lo tiene activo. Los pedidos nacidos en el ERP no se pisan al reimportar Anita (solo-nuevos / protección de pesada); los de origen Anita sí se actualizan en bonificaciones y líneas.',
             ],
         ],
     ],

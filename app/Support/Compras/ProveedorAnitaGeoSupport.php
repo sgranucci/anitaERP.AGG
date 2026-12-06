@@ -31,8 +31,11 @@ final class ProveedorAnitaGeoSupport
         'CAP FED' => 'CAPITAL FEDERAL',
         'CAPFED' => 'CAPITAL FEDERAL',
         'CAP FEDERAL' => 'CAPITAL FEDERAL',
+        'CAP FEDERAL ARGENTINA' => 'CAPITAL FEDERAL',
         'CIUDAD AUTONOMA DE BUENOS AIRES' => 'CAPITAL FEDERAL',
         'CIUDAD DE BUENOS AIRES' => 'CAPITAL FEDERAL',
+        // Bierzo: a menudo ponen la provincia en prom_localidad (texto) con código de calle.
+        'CAPITAL FEDERAL' => 'CAPITAL FEDERAL',
     ];
 
     /**
@@ -108,10 +111,16 @@ final class ProveedorAnitaGeoSupport
         bool $preferirIdComoCodigoAnita = false,
     ): array {
         $codigoAnita = self::texto($codigoAnita);
-        $nombreLocalidad = self::texto($nombreLocalidad);
+        $nombreLocalidad = self::textoLocalidad($nombreLocalidad);
         $nombreProvincia = self::texto($nombreProvincia);
 
         $provinciaId = self::resolverProvinciaId($provincias, $nombreProvincia);
+        // Bierzo / Surmar: muchas fichas dejan prom_provincia vacío y escriben
+        // «Capital Federal», «Cap. Fed.» o «Buenos Aires» en prom_localidad.
+        if ($provinciaId === null) {
+            $provinciaId = self::resolverProvinciaId($provincias, $nombreLocalidad);
+        }
+
         $localidadId = self::resolverLocalidadId(
             $localidades,
             $codigoAnita,
@@ -195,6 +204,7 @@ final class ProveedorAnitaGeoSupport
         bool $preferirIdComoCodigoAnita = false,
     ): ?int {
         $codigoAnita = self::texto($codigoAnita);
+        $nombreLocalidad = self::textoLocalidad($nombreLocalidad);
         $porClave = self::filasPorClaveAnita($localidades, $codigoAnita);
         $compatibles = array_values(array_filter(
             $porClave,
@@ -204,6 +214,15 @@ final class ProveedorAnitaGeoSupport
         $elegida = self::elegirMejor($compatibles, $nombreLocalidad, $codigoAnita, $provinciaId, $preferirIdComoCodigoAnita);
         if ($elegida !== null) {
             return $elegida;
+        }
+
+        // Sin texto de localidad (Bierzo: muchas fichas solo traen prom_cod_localidad),
+        // usar el maestro por código Anita → trae también la provincia de esa localidad.
+        if ($nombreLocalidad === null && $porClave !== []) {
+            $elegida = self::elegirMejor($porClave, null, $codigoAnita, $provinciaId, $preferirIdComoCodigoAnita, true);
+            if ($elegida !== null) {
+                return $elegida;
+            }
         }
 
         if ($nombreLocalidad === null) {
@@ -404,6 +423,19 @@ final class ProveedorAnitaGeoSupport
         }
         $texto = trim((string) $valor);
         if ($texto === '' || strcasecmp($texto, 'NULL') === 0) {
+            return null;
+        }
+
+        return $texto;
+    }
+
+    /**
+     * prom_localidad a veces viene "0" cuando no hay nombre (Informix).
+     */
+    private static function textoLocalidad(mixed $valor): ?string
+    {
+        $texto = self::texto($valor);
+        if ($texto === null || $texto === '0') {
             return null;
         }
 

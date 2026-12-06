@@ -2,11 +2,16 @@
 
 @php
     $muestraCobranzaTarjeta = ! empty($muestraCobranzaTarjeta);
+    $muestraMultichequeIe = ! empty($muestraMultichequeIe);
     $modoIeInicial = old('ie_modo_uso', 'general');
     if ($modoIeInicial === 'liquidacion_tarjeta' && ! $muestraCobranzaTarjeta) {
         $modoIeInicial = 'general';
     }
-    $colModoIe = $muestraCobranzaTarjeta ? 'col-lg-3' : 'col-lg-4';
+    if ($modoIeInicial === 'multicheque' && ! $muestraMultichequeIe) {
+        $modoIeInicial = 'general';
+    }
+    $cantidadModosIe = 3 + ($muestraCobranzaTarjeta ? 1 : 0) + ($muestraMultichequeIe ? 1 : 0);
+    $colModoIe = $cantidadModosIe >= 5 ? 'col-lg-2' : ($cantidadModosIe === 4 ? 'col-lg-3' : 'col-lg-4');
 @endphp
 
 <div class="cp-flujo-proceso mb-3" id="ie-modo-uso" data-flujo-inicial="{{ $modoIeInicial }}">
@@ -90,6 +95,25 @@
                     <li>Tipo de transacción: Cobranza</li>
                     <li>Planilla de comisiones, IVA y retenciones</li>
                     <li>La caja queda por el neto depositado</li>
+                </ul>
+            </button>
+        </div>
+        @endif
+        @if ($muestraMultichequeIe)
+        <div class="{{ $colModoIe }} mb-2">
+            <button type="button" class="cp-flujo-card ie-modo-card" data-modo="multicheque" tabindex="0">
+                <div class="cp-flujo-card__header">
+                    <span class="cp-flujo-card__radio" aria-hidden="true"></span>
+                    <div>
+                        <strong>Ingreso Multicheque</strong>
+                        <div class="cp-flujo-card__subtitle">Cheques a cartera vs clearing</div>
+                    </div>
+                    <span class="badge badge-info cp-flujo-card__tag">IMC</span>
+                </div>
+                <ul class="cp-flujo-card__bullets text-left mb-0">
+                    <li>Tipo IMC — cheques recibidos</li>
+                    <li>Haber automático cuenta Multicheque</li>
+                    <li>Debe Valores a depositar</li>
                 </ul>
             </button>
         </div>

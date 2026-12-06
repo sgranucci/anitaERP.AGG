@@ -276,8 +276,13 @@ class ProveedorExclusionAnitaSupport
             }
             $desde = self::fechaAnitaAIso($slot['desde']);
             $hasta = self::fechaAnitaAIso($slot['hasta']);
-            if ($desde === null || $hasta === null) {
+            // Surmar / El Bierzo: promae no tiene prom_fe_ini_excl*; solo fecha hasta.
+            // Sin desde no se podía armar la exclusión y el ABM quedaba vacío.
+            if ($hasta === null) {
                 continue;
+            }
+            if ($desde === null) {
+                $desde = '1900-01-01';
             }
             $lineas[] = [
                 'tiporetencion' => $tipo,

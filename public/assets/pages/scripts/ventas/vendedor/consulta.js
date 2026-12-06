@@ -2,6 +2,26 @@ var ptrVendedor_id;
 var ptrCodigoVendedor_id;
 var ptrNombreVendedor;
 
+function esTeclaF1Vendedor(e) {
+    return e && (e.key === 'F1' || e.code === 'F1' || e.keyCode === 112);
+}
+
+function contextoVendedorDesde($el) {
+    var $elJq = $($el);
+    var $ctx = $elJq.closest('.tm-vendedor-campo');
+    if ($ctx.length) {
+        return $ctx;
+    }
+    $ctx = $elJq.closest('tr.item-vendedor-asociado, tr');
+    return $ctx.length ? $ctx : $();
+}
+
+function tokenCsrfVendedor() {
+    return $('meta[name="csrf-token"]').attr('content')
+        || $('input[name="_token"]').first().val()
+        || '';
+}
+
 function actualizarLinkEditarVendedor($ctx, vendedorId) {
     if (!$ctx || !$ctx.length) {
         return;
@@ -24,7 +44,6 @@ function aplicarVendedorEnContexto($ctx, data) {
         $ctx.find('.codigovendedor').val(data.codigo);
         $ctx.find('.nombrevendedor').val(data.nombre);
         actualizarLinkEditarVendedor($ctx, data.id);
-        // Con contexto de fila (varios campos en la misma pantalla) no pisar el primero.
         return;
     }
 
@@ -51,22 +70,23 @@ function limpiarVendedorEnContexto($ctx) {
 
 function buscar_datos_vendedor(consulta) {
     $.ajax({
-        url: carpetaBase+'/ventas/vendedor/consultavendedor',
+        url: carpetaBase + '/ventas/vendedor/consultavendedor',
         type: 'POST',
         dataType: 'HTML',
-	    headers: {
-        	'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-    	},
+        headers: {
+            'X-CSRF-TOKEN': tokenCsrfVendedor()
+        },
         data: {
             consulta: consulta,
+            _token: tokenCsrfVendedor(),
         },
     })
-    .done (function(respuesta) {
-		const resp = respuesta.replace(/\\/g, '');
+    .done(function (respuesta) {
+        const resp = respuesta.replace(/\\/g, '');
         $("#datosvendedor").html("");
         $("#datosvendedor").html(resp);
     })
-    .fail (function() {
+    .fail(function () {
         console.log("error");
     });
 }
@@ -82,27 +102,49 @@ $(document).on('keyup', '#consultavendedor', function () {
 
 function resolverPorCodigoVendedor(codigo, $ctx) {
     var urlRes = carpetaBase + '/ventas/leervendedor/' + encodeURIComponent(codigo);
-    $.get(urlRes, function(data) {
+    $.get(urlRes, function (data) {
         if (data && data.id) {
             aplicarVendedorEnContexto($ctx, data);
         } else {
             limpiarVendedorEnContexto($ctx);
         }
-    }).fail(function() {
+    }).fail(function () {
         limpiarVendedorEnContexto($ctx);
     });
+}
+
+function abrirModalConsultaVendedorDesde($trigger) {
+    var $ctx = contextoVendedorDesde($trigger);
+    ptrVendedor_id = $ctx.length ? $ctx.find('.vendedor_id') : null;
+    ptrCodigoVendedor_id = $ctx.length ? $ctx.find('.codigovendedor') : null;
+    ptrNombreVendedor = $ctx.length ? $ctx.find('.nombrevendedor') : null;
+
+    $("#consultavendedorModal").modal('show');
+    buscar_datos_vendedor('');
+}
+
+function manejarF1CodigoVendedorCapture(e) {
+    if (!esTeclaF1Vendedor(e)) {
+        return;
+    }
+    var target = e.target;
+    if (!target || !target.classList || !target.classList.contains('codigovendedor')) {
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    abrirModalConsultaVendedorDesde(target);
+}
+
+if (!window.__vendedorF1CaptureActivo) {
+    document.addEventListener('keydown', manejarF1CodigoVendedorCapture, true);
+    window.__vendedorF1CaptureActivo = true;
 }
 
 function activa_eventos_consultavendedor()
 {
     $('.consultavendedor').off('click').on('click', function () {
-        var $ctx = $(this).closest('.tm-vendedor-campo');
-        ptrVendedor_id = $ctx.length ? $ctx.find('.vendedor_id') : null;
-        ptrCodigoVendedor_id = $ctx.length ? $ctx.find('.codigovendedor') : null;
-        ptrNombreVendedor = $ctx.length ? $ctx.find('.nombrevendedor') : null;
-
-        $("#consultavendedorModal").modal('show');
-        buscar_datos_vendedor('');
+        abrirModalConsultaVendedorDesde(this);
     });
 
     $('#consultavendedorModal').off('shown.bs.modal').on('shown.bs.modal', function () {
@@ -128,7 +170,7 @@ function activa_eventos_consultavendedor()
         }
 
         if (ptrVendedor_id && ptrVendedor_id.length) {
-            var $ctxElegido = ptrVendedor_id.closest('.tm-vendedor-campo');
+            var $ctxElegido = contextoVendedorDesde(ptrVendedor_id);
             aplicarVendedorEnContexto($ctxElegido.length ? $ctxElegido : null, data);
         } else {
             aplicarVendedorEnContexto($('.tm-vendedor-campo').first(), data);
@@ -136,15 +178,26 @@ function activa_eventos_consultavendedor()
         $('#consultavendedorModal').modal('hide');
     });
 
-    $('.codigovendedor').off('change blur').on('change blur', function () {
-        var codigo = $.trim($(this).val());
-        var $ctx = $(this).closest('.tm-vendedor-campo');
-        if (codigo === '') {
-            limpiarVendedorEnContexto($ctx.length ? $ctx : null);
-            return;
-        }
-        resolverPorCodigoVendedor(codigo, $ctx.length ? $ctx : null);
-    });
+    $(document)
+        .off('keydown.consultaVendedorCod', '.codigovendedor')
+        .on('keydown.consultaVendedorCod', '.codigovendedor', function (e) {
+            if (esTeclaF1Vendedor(e)) {
+                e.preventDefault();
+                abrirModalConsultaVendedorDesde(this);
+            }
+        });
+
+    $('.codigovendedor')
+        .off('change.consultaVendedor blur.consultaVendedor')
+        .on('change.consultaVendedor blur.consultaVendedor', function () {
+            var codigo = $.trim($(this).val());
+            var $ctx = contextoVendedorDesde(this);
+            if (codigo === '') {
+                limpiarVendedorEnContexto($ctx.length ? $ctx : null);
+                return;
+            }
+            resolverPorCodigoVendedor(codigo, $ctx.length ? $ctx : null);
+        });
 }
 
 function desactiva_eventos_consulta_vendedor()
@@ -152,5 +205,6 @@ function desactiva_eventos_consulta_vendedor()
     $('.consultavendedor').off('click');
     $('#aceptaconsultavendedorModal').off('click');
     $(document).off('click.eligeconsultavendedor');
-    $('.codigovendedor').off('change blur');
+    $(document).off('keydown.consultaVendedorCod', '.codigovendedor');
+    $('.codigovendedor').off('change.consultaVendedor blur.consultaVendedor');
 }

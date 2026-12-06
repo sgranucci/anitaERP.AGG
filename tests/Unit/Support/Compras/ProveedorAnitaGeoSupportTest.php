@@ -96,8 +96,40 @@ class ProveedorAnitaGeoSupportTest extends TestCase
             true,
         );
 
+        // El texto es provincia (no localidad): no pisa con calle por código;
+        // sí resuelve provincia cuando Anita la escribió en prom_localidad.
         $this->assertNull($geo['localidad_id']);
-        $this->assertNull($geo['provincia_id']);
+        $this->assertSame(2, $geo['provincia_id']);
+    }
+
+    public function test_capital_federal_en_localidad_resuelve_provincia_sin_codigo_de_calle(): void
+    {
+        $geo = ProveedorAnitaGeoSupport::resolver(
+            $this->localidades,
+            $this->provincias,
+            '41',
+            'Capital Federal',
+            '',
+            false,
+        );
+
+        $this->assertNull($geo['localidad_id']);
+        $this->assertSame(1, $geo['provincia_id']);
+    }
+
+    public function test_cap_fed_abreviado_en_localidad_resuelve_caba(): void
+    {
+        $geo = ProveedorAnitaGeoSupport::resolver(
+            $this->localidades,
+            $this->provincias,
+            '33',
+            'Cap. Fed.',
+            '',
+            false,
+        );
+
+        $this->assertNull($geo['localidad_id']);
+        $this->assertSame(1, $geo['provincia_id']);
     }
 
     public function test_provincia_texto_sin_localidad_resuelve_buenos_aires(): void
@@ -127,5 +159,45 @@ class ProveedorAnitaGeoSupportTest extends TestCase
 
         $idBsAs = ProveedorAnitaGeoSupport::resolverProvinciaId($provinciasCrown, 'BUENOS AIRES');
         $this->assertSame(11, $idBsAs);
+    }
+
+    public function test_codigo_sin_texto_toma_localidad_y_provincia_del_maestro(): void
+    {
+        // El Bierzo: promae trae solo prom_cod_localidad=2 (DE LAS CATALINAS / CABA).
+        $localidadesBierzo = [
+            ['id' => 48164, 'codigo' => '2', 'nombre' => 'DE LAS CATALINAS', 'provincia_id' => 1],
+            ['id' => 52153, 'codigo' => '3991', 'nombre' => 'SAN JUSTO', 'provincia_id' => 2],
+        ];
+
+        $geo = ProveedorAnitaGeoSupport::resolver(
+            $localidadesBierzo,
+            $this->provincias,
+            '2',
+            '',
+            '',
+            false,
+        );
+
+        $this->assertSame(48164, $geo['localidad_id']);
+        $this->assertSame(1, $geo['provincia_id']);
+    }
+
+    public function test_codigo_con_localidad_cero_igual_usa_maestro(): void
+    {
+        $localidadesBierzo = [
+            ['id' => 48164, 'codigo' => '2', 'nombre' => 'DE LAS CATALINAS', 'provincia_id' => 1],
+        ];
+
+        $geo = ProveedorAnitaGeoSupport::resolver(
+            $localidadesBierzo,
+            $this->provincias,
+            '2',
+            '0',
+            ' ',
+            false,
+        );
+
+        $this->assertSame(48164, $geo['localidad_id']);
+        $this->assertSame(1, $geo['provincia_id']);
     }
 }

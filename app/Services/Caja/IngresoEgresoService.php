@@ -47,6 +47,7 @@ use App\Support\Caja\IngresoEgresoEdicionCandadoSupport;
 use App\Support\Caja\IngresoEgresoSolicitudpagoSupport;
 use App\Support\Caja\IngresoEgresoSolicitudpagoOpaCuentacorrienteSupport;
 use App\Support\Caja\IngresoEgresoCanjeChequeSupport;
+use App\Support\Caja\IngresoEgresoMultichequeSupport;
 use App\Support\Caja\IngresoEgresoOperacionVariaSupport;
 use App\Support\Caja\IngresoEgresoTransferenciaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
@@ -139,10 +140,10 @@ class IngresoEgresoService
 			$this->aplicarCbuPagoEnRequest($request, $data);
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
+			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, null);
+			IngresoEgresoMultichequeSupport::prepararYAssert($data);
 			IngresoEgresoCuadreCajaAsientoSupport::prepararYAssertCuadre($data);
-			if (array_key_exists('montos', $data)) {
-				$request->merge(['montos' => $data['montos']]);
-			}
+			$this->mergeCajaTrasPrepararMulticheque($request, $data);
 			IngresoEgresoSolicitudpagoSupport::assertMontoCoincideConSolicitud($data);
 			IngresoEgresoSolicitudpagoSupport::pisarPiernaFinancieraEnDataAsiento($data);
 		} catch (InvalidArgumentException $e) {
@@ -353,10 +354,10 @@ class IngresoEgresoService
 			$this->aplicarCbuPagoEnRequest($request, $data);
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
+			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, (int) $id);
+			IngresoEgresoMultichequeSupport::prepararYAssert($data);
 			IngresoEgresoCuadreCajaAsientoSupport::prepararYAssertCuadre($data);
-			if (array_key_exists('montos', $data)) {
-				$request->merge(['montos' => $data['montos']]);
-			}
+			$this->mergeCajaTrasPrepararMulticheque($request, $data);
 			IngresoEgresoSolicitudpagoSupport::assertMontoCoincideConSolicitud($data);
 			IngresoEgresoSolicitudpagoSupport::pisarPiernaFinancieraEnDataAsiento($data);
 		} catch (InvalidArgumentException $e) {
@@ -593,6 +594,36 @@ class IngresoEgresoService
 
 		$tipotransaccion_caja = $this->tipotransaccion_cajaRepository->find($tipotransaccion_caja_id);
 		$signo = IngresoEgresoCajaMontoSignoSupport::signoPersistencia($tipotransaccion_caja);
+
+		// IMC: fuerza Haber Multicheque = total cheques recibidos (preview AJAX).
+		if (IngresoEgresoMultichequeSupport::esMulticheque($tipotransaccion_caja)) {
+			$payloadImc = [
+				'tipotransaccion_caja_id' => $tipotransaccion_caja_id,
+				'datoscheques_recibidos' => $data['datoscheques_recibidos'] ?? '[]',
+				'montocheque_recibidos' => $data['montocheque_recibidos'] ?? [],
+				'montocheque_emitidos' => $data['montocheque_emitidos'] ?? [],
+				'cheque_anulado_ids' => $data['cheque_anulado_ids'] ?? [],
+			];
+			foreach ($datosChequesRecibidos as $ch) {
+				$payloadImc['montocheque_recibidos'][] = $ch->montos ?? 0;
+			}
+			try {
+				IngresoEgresoMultichequeSupport::prepararYAssert($payloadImc);
+			} catch (InvalidArgumentException $e) {
+				return ['mensaje' => 'ng', 'errores' => $e->getMessage()];
+			}
+			$datosCaja = [(object) [
+				'cuentacaja_ids' => (int) ($payloadImc['cuentacaja_ids'][0] ?? 0),
+				'moneda_ids' => (int) ($payloadImc['moneda_ids'][0] ?? 1),
+				'montos' => (float) ($payloadImc['montos'][0] ?? 0),
+				'cotizaciones' => (float) ($payloadImc['cotizaciones'][0] ?? 1),
+				'observaciones' => (string) ($payloadImc['observaciones'][0] ?? ''),
+			]];
+			$datosChequesEmitidos = [];
+			$datosChequesReemplazo = [];
+			// IMC siempre regenera el asiento desde Multicheque + cheques recibidos.
+			$datosContables = [];
+		}
 
 		// Pago desde SP: asiento = cuentas de la solicitud (on the fly).
 		if ($solicitudpagoId > 0 && count($datosContables) == 0) {
@@ -1581,6 +1612,30 @@ class IngresoEgresoService
 	 * @param  \Illuminate\Http\Request  $request
 	 * @param  array<string, mixed>  $data
 	 */
+	/**
+	 * Tras preparar IMC, el request debe llevar la línea Multicheque forzada.
+	 *
+	 * @param  array<string, mixed>  $data
+	 */
+	private function mergeCajaTrasPrepararMulticheque($request, array &$data): void
+	{
+		if (! IngresoEgresoMultichequeSupport::esMultichequeDesdeData($data)) {
+			if (array_key_exists('montos', $data)) {
+				$request->merge(['montos' => $data['montos']]);
+			}
+
+			return;
+		}
+
+		$request->merge([
+			'cuentacaja_ids' => $data['cuentacaja_ids'] ?? [],
+			'montos' => $data['montos'] ?? [],
+			'moneda_ids' => $data['moneda_ids'] ?? [],
+			'cotizaciones' => $data['cotizaciones'] ?? [],
+			'observaciones' => $data['observaciones'] ?? [],
+		]);
+	}
+
 	private function normalizarImportesEnDataYRequest($request, array &$data): void
 	{
 		$merge = [];
