@@ -311,6 +311,8 @@ class AsientoController extends Controller
                         $payloadAnita[$claveAnita] = $data[$claveAnita];
                     }
                 }
+                // Toda alta ABM va a ctamov (aunque arrastre anita_origen de un import).
+                $payloadAnita['forzar_ctamov'] = true;
                 $this->asientoRepository->sincronizarCtamovAnita($payloadAnita);
             }
 
@@ -657,6 +659,8 @@ class AsientoController extends Controller
 
                 $fresh = $this->asientoRepository->find($asiento->id);
                 $payloadAnita = $this->asientoRepository->armarPayloadAnitaDesdeModelo($fresh);
+                // Copia/reversión = alta ERP → ctamov aunque anita_origen sea subdiario heredado.
+                $payloadAnita['forzar_ctamov'] = true;
                 $this->asientoRepository->sincronizarCtamovAnita($payloadAnita);
                 // Anita puede renumerar tras colisión 239: el número definitivo está en BD.
                 $asiento->refresh();

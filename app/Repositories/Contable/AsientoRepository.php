@@ -17,6 +17,8 @@ use App\Support\Configuracion\MonedaAnitaCodigoSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Contable\Anita\AsientoAnitaFerliSupport;
 use App\Support\Contable\Anita\AsientoAnitaInterformingSupport;
+use App\Support\Contable\Anita\AsientoCtamovAltaSupport;
+use App\Support\Contable\Anita\AsientoSubdiarioAnitaSyncSupport;
 use App\Support\Contable\AsientoAnitaNumeracionLock;
 use App\Support\Contable\AsientoAnitaNumeracionSupport;
 use App\Support\Contable\AsientoBalanceSupport;
@@ -326,17 +328,26 @@ class AsientoRepository implements AsientoRepositoryInterface
             throw new \InvalidArgumentException('Falta numeroasiento para sincronizar ctamov en Anita.');
         }
 
-        // Nativo Anita (FAC/COM/OP en subdiario/subhist): el mayor lee el detalle ahí.
-        // Reescribir ctamov con asi_mon_ref=-1 deja una copia ERP encima del subdiario y duplica.
+        // Solo el espejo importado (anita_origen=subdiario/subhist, sin copia_de) empuja al
+        // subdiario al editar la contabilidad. Todo lo demás nacido en ERP —alta ABM, copia,
+        // transferencia FAC/PXSOL/ARCA, aunque en octubre hubiera FAC paralela en subd—
+        // va a ctamov. No desviar por “existen líneas subd” (nov/2026: 0 FAC transferencia
+        // en subd; oct paralelo no justifica reescribir subd en cada save).
         $origenAnita = strtolower(trim((string) ($data['anita_origen'] ?? '')));
-        if (in_array($origenAnita, ['subdiario', 'subhist'], true)) {
-            Log::info('asiento_ctamov.omitido_origen_nativo_anita', [
+        if (AsientoCtamovAltaSupport::debeSincronizarSubdiarioNativo($data)) {
+            app(AsientoSubdiarioAnitaSyncSupport::class)->sincronizar($data, $origenAnita);
+
+            return;
+        }
+
+        if (AsientoCtamovAltaSupport::esAltaOCopiaErp($data) && in_array($origenAnita, ['subdiario', 'subhist'], true)) {
+            Log::info('asiento_ctamov.alta_o_copia_con_origen_nativo', [
                 'empresa_id' => (int) ($data['empresa_id'] ?? 0),
                 'numeroasiento' => (string) ($data['numeroasiento'] ?? ''),
                 'anita_origen' => $origenAnita,
+                'copia_de_numeroasiento' => $data['copia_de_numeroasiento'] ?? null,
+                'forzar_ctamov' => (bool) ($data['forzar_ctamov'] ?? false),
             ]);
-
-            return;
         }
 
         $this->asignarPathSistema($data);

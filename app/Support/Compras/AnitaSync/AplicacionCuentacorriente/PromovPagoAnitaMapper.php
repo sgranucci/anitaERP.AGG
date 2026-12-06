@@ -106,7 +106,9 @@ final class PromovPagoAnitaMapper
     }
 
     /**
-     * APA: la aplicación del anticipo. Apunta a la OPA y el monto es lo aplicado.
+     * APA: aplicación de anticipo en promov Anita.
+     * El ERP ya no inserta APA (solo aplmovp factura←OPA + t_pagado).
+     * Se conserva para tests / limpieza de sync viejo.
      *
      * @param  Lado  $opa
      */

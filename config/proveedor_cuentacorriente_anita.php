@@ -23,12 +23,22 @@ return [
     /**
      * Tipos que no son deuda/crédito pendiente de CC (pagos/anulaciones, recibos, etc.).
      * AOP = anulación de OP (espejo de OPP): se excluye igual que OPP.
+     * OPV = operación varia (asiento); sin deuda de proveedor aunque Anita tenga promov.
      * OPA/EGR/IEV/NCJ sí se importan como crédito (anticipo / egreso / ajuste).
      */
     'tipos_no_deuda' => array_values(array_filter(array_map(
         'trim',
-        explode(',', (string) env('PROVEEDOR_CC_ANITA_TIPOS_NO_DEUDA', 'OPP,AOP,APA,REC,CHP,ANT'))
+        explode(',', (string) env('PROVEEDOR_CC_ANITA_TIPOS_NO_DEUDA', 'OPP,AOP,APA,REC,CHP,ANT,OPV'))
     ))),
+
+    /**
+     * Códigos Anita de proveedor fantasma / sin padrón (OPV sin proveedor).
+     * No entran en cuenta corriente ni en deuda abierta.
+     */
+    'proveedores_codigo_sin_deuda' => array_values(array_filter(
+        array_map('trim', explode(',', (string) env('PROVEEDOR_CC_ANITA_PROVEEDORES_SIN_DEUDA', '0,000000'))),
+        static fn (string $c): bool => $c !== ''
+    )),
 
     /**
      * Créditos pendientes en promov sin fila en Anita `compra`.

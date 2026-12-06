@@ -87,3 +87,27 @@ Desglose del salto 18→19 que se revirtió:
 | 310150000 LEASING | −7.519.050 | Reimputación VTO |
 | 310210000 GALENO FONDO | +3.079.362 | Sale del control (Andes) + FA Galeno a prepaid |
 | **Neto** | **+360.312** | **Estable** |
+
+---
+
+## Control 05/12/2026 — CC ERP ↔ Anita promov y mayor por cuentas asignadas
+
+**No se cambia la base aceptada** (−747.307.756,46 al 19/11). Contaduría decide si adopta un piso nuevo.
+
+| Control | Resultado |
+|---|---|
+| Celina 31/12/2025 (CC vs mayor `310101000`) | ≈ −74.609 (casi cierra) |
+| Proveedores sin cuenta tipica | 3: Tierras 1821, Galeno 3022, Crown Casino 599 |
+| Deuda ERP viva (05/12) | ≈ 1.316,1 M |
+| Deuda Anita promov tipica − OPA | ≈ 343,5 M |
+| ERP − Anita (tipica) | ≈ **+973 M** (ERP más alto) |
+| Mayor `310101000` ERP sin APE 2025 vs Anita libros 2026 | ≈ **−983 M** (ERP más bajo) |
+| APE duplicado | Asiento 22 (2025-01-01, ~700 líneas todo el plan) + APE 2026-01-01 1.115.761.911,07. **No se anuló** el 22 (rompe apertura 2025); el control de mayor lo excluye |
+
+Acciones del día (solo lectura + lotes autorizados por plan):
+
+1. Import `pagoproveedor:importar-desde-anita` 2026-01-01→05/12: **366** OPP/OPA creados (fix Crown: cuenta AP MN del maestro, no `211100001`).
+2. Import CC `proveedor-cuentacorriente:importar-desde-anita`: cierres limitados (tope “aplicado de más”, falta OP en aplmovp para varias NC/CDB). CC tipicas nuevas: Indelman y 50&50. CC Tierras accidental **revertida**.
+3. Artefactos: `/home/sergio/tmp/ctrl_cc_decision_fase0b.json`, `ctrl_cc_post_import_20261205.json`, dry-runs en `/home/sergio/tmp/ctrl_cc_*_20261205.log`.
+
+Pendiente Contaduría: verdad operativa de la deuda (Anita vs ERP), anulación puntual APE 22 si corresponde, y si se acepta nuevo delta conjunto vivo (≈ −784,6 M tras altas tipicas).

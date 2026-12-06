@@ -100,9 +100,14 @@ final class AplmovpAnitaMapper
      */
     public static function nroCuota(array $deuda): int
     {
-        $cuota = (int) ($deuda['nro_cuota'] ?? 1);
+        // OPA en Anita vive en cuota 0. No subirla a 1: l-deudapro
+        // junta aplmovp con promov.prov_nro_cuota y deja la OPA “impaga”.
+        if (! array_key_exists('nro_cuota', $deuda)) {
+            return 1;
+        }
+        $cuota = (int) $deuda['nro_cuota'];
 
-        return $cuota > 0 ? $cuota : 1;
+        return $cuota < 0 ? 1 : $cuota;
     }
 
     /**

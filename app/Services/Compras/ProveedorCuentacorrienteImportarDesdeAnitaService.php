@@ -157,6 +157,14 @@ class ProveedorCuentacorrienteImportarDesdeAnitaService
 
                 continue;
             }
+            if (ProveedorCuentacorrienteAnitaImportFormatoSupport::esProveedorSinDeuda(
+                (string) ($promov['prov_proveedor'] ?? ''),
+                $perfil
+            )) {
+                $stats['omitidas_proveedor_sin_deuda']++;
+
+                continue;
+            }
             $montoAbs = abs((float) ($promov['prov_monto'] ?? 0));
             $pagadoAbs = abs((float) ($promov['prov_t_pagado'] ?? 0));
             if (abs($montoAbs - $pagadoAbs) <= $tol) {
@@ -1907,29 +1915,40 @@ class ProveedorCuentacorrienteImportarDesdeAnitaService
             if (isset($credito['_idx'])) {
                 $this->consumirCc($ccPorClave, $par['credito']['clave'], (int) $credito['_idx'], $montoCredito);
             }
-            Proveedor_Cuentacorriente_Aplicacion::query()->create([
-                'fecha' => $par['fecha'],
-                'proveedor_cuentacorriente_id' => $deuda['id'],
-                'total' => -$montoDeuda,
-                'moneda_id' => $deuda['moneda_id'],
-                'cotizacion' => $cotizacionDeuda,
-                'comprobanteaplicado' => $par['etiqueta_credito'],
-                'comprobante_proveedor_aplicado_id' => $credito['comprobante_id'],
-                'empresa_id' => $deuda['empresa_id'],
-                'proveedor_cuentacorriente_aplicado_id' => $credito['id'],
-            ]);
-            Proveedor_Cuentacorriente_Aplicacion::query()->create([
-                'fecha' => $par['fecha'],
-                'proveedor_cuentacorriente_id' => $credito['id'],
-                'total' => $montoCredito,
-                'moneda_id' => $credito['moneda_id'],
-                'cotizacion' => $cotizacionCredito,
-                'comprobanteaplicado' => $par['etiqueta_deuda'],
-                'comprobante_proveedor_aplicado_id' => $deuda['comprobante_id'],
-                'empresa_id' => $credito['empresa_id'],
-                'proveedor_cuentacorriente_aplicado_id' => $deuda['id'],
-            ]);
-            $creadas++;
+            try {
+                // Savepoint: un tope de sobreaplicación no debe abortar el resto del lote.
+                DB::transaction(function () use ($par, $deuda, $credito, $montoDeuda, $montoCredito, $cotizacionDeuda, $cotizacionCredito) {
+                    Proveedor_Cuentacorriente_Aplicacion::query()->create([
+                        'fecha' => $par['fecha'],
+                        'proveedor_cuentacorriente_id' => $deuda['id'],
+                        'total' => -$montoDeuda,
+                        'moneda_id' => $deuda['moneda_id'],
+                        'cotizacion' => $cotizacionDeuda,
+                        'comprobanteaplicado' => $par['etiqueta_credito'],
+                        'comprobante_proveedor_aplicado_id' => $credito['comprobante_id'],
+                        'empresa_id' => $deuda['empresa_id'],
+                        'proveedor_cuentacorriente_aplicado_id' => $credito['id'],
+                    ]);
+                    Proveedor_Cuentacorriente_Aplicacion::query()->create([
+                        'fecha' => $par['fecha'],
+                        'proveedor_cuentacorriente_id' => $credito['id'],
+                        'total' => $montoCredito,
+                        'moneda_id' => $credito['moneda_id'],
+                        'cotizacion' => $cotizacionCredito,
+                        'comprobanteaplicado' => $par['etiqueta_deuda'],
+                        'comprobante_proveedor_aplicado_id' => $deuda['comprobante_id'],
+                        'empresa_id' => $credito['empresa_id'],
+                        'proveedor_cuentacorriente_aplicado_id' => $deuda['id'],
+                    ]);
+                });
+                $creadas++;
+            } catch (Throwable $e) {
+                if (! str_contains($e->getMessage(), 'aplicado de más')) {
+                    throw $e;
+                }
+                $omitidas++;
+                $errores[] = $e->getMessage();
+            }
         }
 
         return [
@@ -2304,6 +2323,7 @@ class ProveedorCuentacorrienteImportarDesdeAnitaService
             'aplicaciones_anita' => 0,
             'credito_sin_compra_anita' => 0,
             'omitidas_tipo_no_deuda' => 0,
+            'omitidas_proveedor_sin_deuda' => 0,
             'omitidas_saldadas_anita' => 0,
             'omitidas_sin_compra' => 0,
             'omitidas_sin_proveedor' => 0,

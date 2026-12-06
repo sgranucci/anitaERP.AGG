@@ -100,6 +100,13 @@ final class ProveedorCuentacorrienteAnitaImportFormatoSupport
                 static fn ($t) => ComprobanteProveedorAnitaImportClaveSupport::tipo((string) $t),
                 (array) ($cfg['tipos_no_deuda'] ?? [])
             )),
+            'proveedores_codigo_sin_deuda' => array_values(array_filter(
+                array_map(
+                    static fn ($c) => trim((string) $c),
+                    (array) ($cfg['proveedores_codigo_sin_deuda'] ?? ['0', '000000'])
+                ),
+                static fn (string $c): bool => $c !== ''
+            )),
             'tipos_credito_sin_compra' => array_values(array_map(
                 static fn ($t) => ComprobanteProveedorAnitaImportClaveSupport::tipo((string) $t),
                 (array) ($cfg['tipos_credito_sin_compra'] ?? ['OPA'])
@@ -117,6 +124,42 @@ final class ProveedorCuentacorrienteAnitaImportFormatoSupport
         $tipo = ComprobanteProveedorAnitaImportClaveSupport::tipo($tipo);
 
         return $tipo !== '' && in_array($tipo, $perfil['tipos_no_deuda'], true);
+    }
+
+    /**
+     * Proveedor fantasma Anita (000000 / OPV sin padrón): no genera CC ni deuda.
+     */
+    public static function esProveedorSinDeuda(string $codigo, ?array $perfil = null): bool
+    {
+        $perfil ??= self::perfil();
+        $raw = trim($codigo);
+        if ($raw === '') {
+            return true;
+        }
+
+        $norm = ltrim($raw, '0');
+        if ($norm === '') {
+            $norm = '0';
+        }
+
+        foreach ((array) ($perfil['proveedores_codigo_sin_deuda'] ?? []) as $ex) {
+            $exRaw = trim((string) $ex);
+            if ($exRaw === '') {
+                continue;
+            }
+            if ($raw === $exRaw) {
+                return true;
+            }
+            $exNorm = ltrim($exRaw, '0');
+            if ($exNorm === '') {
+                $exNorm = '0';
+            }
+            if ($norm === $exNorm) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function esTipoCreditoSinCompra(string $tipo, ?array $perfil = null): bool

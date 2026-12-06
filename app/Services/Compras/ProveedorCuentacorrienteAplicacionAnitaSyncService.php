@@ -256,6 +256,10 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
     public function syncAplicar(Proveedor_Cuentacorriente_Aplicacion $apl): void
     {
         $par = $this->resolverPar($apl);
+        // l-deudapro junta aplmovp↔promov por aplvp_nro_interno. Hay que tenerlo
+        // antes del insert: si se asigna al asegurar promov después, queda en 0.
+        $par['deuda'] = $this->asegurarNroInternoEnLado($par['deuda_cc'], $par['deuda'], true);
+        $par['credito'] = $this->asegurarNroInternoEnLado($par['credito_cc'], $par['credito'], false);
         $this->insertarAplmovpSiFalta($par['deuda'], $par['credito'], $par['fecha_ymd'], $par['monto']);
         $this->insertarAplicacionPropiaDelCredito($par['credito'], $par['fecha_ymd'], $par['monto']);
         $this->actualizarPromov($par['deuda_cc'], $par['deuda'], $par['credito'], true);
@@ -574,19 +578,16 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
     }
 
     /**
-     * OPA: promov APA + aplmovp de la OPA contra sí misma.
-     * Nota de crédito: aplmovp de la nota contra sí misma, referencia ANC.
+     * Nota de crédito: aplmovp de la nota contra sí misma (ref ANC).
+     * OPA: el ERP no genera APA. Alcanza aplmovp factura←OPA + prov_t_pagado
+     * del anticipo (filasParaTPagado usa las del crédito). Crear APA en promov
+     * infla la ficha Anita (Haber) y descuadra ficha vs deuda.
      *
      * @param  Lado  $credito
      */
     private function insertarAplicacionPropiaDelCredito(array $credito, string $fechaYmd, float $monto): void
     {
         $tipo = strtoupper(substr(trim((string) ($credito['tipo'] ?? '')), 0, 3));
-        if ($tipo === 'OPA') {
-            $this->insertarAplicacionOpa($credito, $fechaYmd, $monto);
-
-            return;
-        }
         if (str_starts_with($tipo, 'CN')) {
             $this->insertarAplicacionNotaCredito($credito, $fechaYmd, $monto);
         }
@@ -599,6 +600,7 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
     {
         $tipo = strtoupper(substr(trim((string) ($credito['tipo'] ?? '')), 0, 3));
         if ($tipo === 'OPA') {
+            // Sync viejo podía haber dejado APA; al revertir se limpia si existe.
             $this->borrarAplicacionOpa($credito, $fechaYmd, $monto);
 
             return;
@@ -606,27 +608,6 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
         if (str_starts_with($tipo, 'CN')) {
             $this->borrarAplmovpPropia($credito, 'ANC', $fechaYmd, $monto);
         }
-    }
-
-    /**
-     * @param  Lado  $opa
-     */
-    private function insertarAplicacionOpa(array $opa, string $fechaYmd, float $monto): void
-    {
-        if ($this->existeAplmovpPropia($opa, 'APA', $fechaYmd, $monto)) {
-            return;
-        }
-
-        $nroApa = $this->proximoNroApa();
-        $api = new ApiAnita;
-        $api->apiCallEscritura([
-            'acc' => 'insert',
-            'tabla' => 'promov',
-            'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
-            'campos' => PromovPagoAnitaMapper::camposInsert(),
-            'valores' => PromovPagoAnitaMapper::valoresInsertApa($opa, $nroApa, $monto, $fechaYmd),
-        ], 'promov APA '.$nroApa.' de '.$opa['etiqueta']);
-        $this->insertarAplmovpPropia($opa, 'APA', 0, $nroApa, $fechaYmd, $monto);
     }
 
     /**
@@ -749,25 +730,83 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
         ], 'aplmovp delete aplicación propia '.$credito['etiqueta']);
     }
 
-    private function proximoNroApa(): int
-    {
-        $api = new ApiAnita;
-        $parsed = ApiAnita::parsearRespuestaLista($api->apiCall([
-            'acc' => 'list',
-            'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
-            'tabla' => 'promov',
-            'campos' => 'prov_nro',
-            'whereArmado' => " WHERE prov_tipo = 'APA' AND prov_nro >= 1400",
-        ]));
-        if ($parsed['error_lectura'] !== null) {
-            throw new RuntimeException('Anita APA: '.$parsed['error_lectura']);
+    /**
+     * Completa lado.nro_interno (aplvp_nro_interno / aplvp_ref_interno) desde el
+     * comprobante ERP, sincronizando compra/promov si todavía no tiene interno.
+     *
+     * @param  Lado  $lado
+     * @return Lado
+     */
+    private function asegurarNroInternoEnLado(
+        Proveedor_Cuentacorriente $cc,
+        array $lado,
+        bool $obligatorio,
+    ): array {
+        if ((int) ($lado['nro_interno'] ?? 0) > 0) {
+            return $lado;
         }
-        $max = 1400;
-        foreach ($parsed['filas'] as $fila) {
-            $max = max($max, (int) ((array) $fila)['prov_nro']);
+        if ((int) ($cc->comprobante_proveedor_id ?? 0) <= 0) {
+            // OPP/OPA/CMP: Anita nativo deja aplvp_ref_interno en 0.
+            return $lado;
         }
 
-        return $max + 1;
+        $cc->loadMissing(['comprobante_proveedores']);
+        $comprobante = $cc->comprobante_proveedores;
+        $interno = (int) ($comprobante?->anita_nro_interno ?? 0);
+
+        // Preferir el interno ya existente en promov (Anita nativo / sync previo)
+        // antes de syncCreate, que asignaría otro y duplicaría compra.
+        if ($interno <= 0) {
+            $interno = $this->leerNroInternoDesdePromov($lado);
+        }
+
+        if ($interno <= 0) {
+            $this->asegurarPromovDesdeComprobanteErp($cc, $lado);
+            $comprobante = $comprobante !== null
+                ? $comprobante->fresh()
+                : Comprobante_Proveedor::query()->find((int) $cc->comprobante_proveedor_id);
+            $interno = (int) ($comprobante?->anita_nro_interno ?? 0);
+            if ($interno <= 0) {
+                $interno = $this->leerNroInternoDesdePromov($lado);
+            }
+        }
+
+        if ($interno > 0) {
+            $lado['nro_interno'] = $interno;
+
+            return $lado;
+        }
+
+        if ($obligatorio) {
+            throw new RuntimeException(
+                'Sin nro interno Anita para '.$lado['etiqueta'].'; no se puede grabar aplmovp.'
+            );
+        }
+
+        return $lado;
+    }
+
+    /**
+     * @param  Lado  $lado
+     */
+    private function leerNroInternoDesdePromov(array $lado): int
+    {
+        $ladoSinInterno = $lado;
+        $ladoSinInterno['nro_interno'] = 0;
+        $parsed = $this->listarPromovCuota($ladoSinInterno);
+        if ($parsed['error_lectura'] !== null || $parsed['filas'] === []) {
+            return 0;
+        }
+
+        $max = 0;
+        foreach ($parsed['filas'] as $fila) {
+            $n = (int) (((array) $fila)['prov_nro_interno'] ?? 0);
+            if ($n > $max) {
+                $max = $n;
+            }
+        }
+
+        return $max;
     }
 
     /**
@@ -780,7 +819,7 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
             'acc' => 'list',
             'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
             'tabla' => 'promov',
-            'campos' => 'prov_t_pagado, prov_nro_cuota',
+            'campos' => 'prov_t_pagado, prov_nro_cuota, prov_nro_interno',
             'whereArmado' => PromovPagadoAnitaMapper::whereCuota($lado),
         ]));
     }

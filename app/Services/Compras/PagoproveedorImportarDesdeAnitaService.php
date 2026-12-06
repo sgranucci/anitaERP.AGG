@@ -11,6 +11,7 @@ use App\Models\Seguridad\Usuario;
 use App\Support\Compras\AnitaImport\ComprobanteProveedorAnitaImportClaveSupport;
 use App\Support\Compras\AnitaImport\PagoproveedorAnitaImportEmpresaSupport;
 use App\Support\Compras\AnitaImport\PagoproveedorAnitaImpresionAuxpagMapper;
+use App\Support\Compras\ComprobanteProveedorImputacionApCuentasSupport;
 use App\Support\Compras\PagosSabanaAnitaArmadoSupport;
 use App\Support\Compras\PagosSabanaAnitaBridgeReader;
 use App\Support\Stock\RecepcionProveedorAnitaImportSupport;
@@ -543,12 +544,22 @@ class PagoproveedorImportarDesdeAnitaService
 
     private function crearProveedorVarios(): int
     {
-        $cuentaId = (int) (DB::table('cuentacontable')
-            ->where('codigo', '211100001')
-            ->orderBy('id')
-            ->value('id') ?: 0);
+        // Cuenta AP MN del plan del entorno; si el config no matchea filas (Crown vs AGG),
+        // usar la cuenta MN más frecuente en el maestro de proveedores.
+        $mn = ComprobanteProveedorImputacionApCuentasSupport::armar()['mn'] ?? [];
+        $cuentaId = (int) (array_key_first($mn) ?: 0);
         if ($cuentaId <= 0) {
-            throw new \RuntimeException('No hay cuenta 211100001 para el proveedor de OPV sin código.');
+            $cuentaId = (int) (Proveedor::query()
+                ->whereNotNull('cuentacontable_id')
+                ->selectRaw('cuentacontable_id, COUNT(*) as c')
+                ->groupBy('cuentacontable_id')
+                ->orderByDesc('c')
+                ->value('cuentacontable_id') ?: 0);
+        }
+        if ($cuentaId <= 0) {
+            throw new \RuntimeException(
+                'No hay cuenta de proveedores (AP MN) en el plan para el proveedor de OPV sin código.'
+            );
         }
 
         $row = Proveedor::query()->create([

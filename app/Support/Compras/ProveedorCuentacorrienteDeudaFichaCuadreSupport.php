@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Compras;
 
+use App\Support\Compras\AnitaImport\ProveedorCuentacorrienteAnitaImportFormatoSupport;
 use App\Support\Configuracion\CotizacionVigenteSupport;
 use Illuminate\Support\Facades\DB;
 
@@ -495,6 +496,13 @@ final class ProveedorCuentacorrienteDeudaFichaCuadreSupport
 
     public function esDeudaAbierta(object $fila): bool
     {
+        // OPV sin padrón (código 000000 / 0): no forma parte de la deuda.
+        if (ProveedorCuentacorrienteAnitaImportFormatoSupport::esProveedorSinDeuda(
+            (string) ($fila->proveedor_codigo ?? '')
+        )) {
+            return false;
+        }
+
         $total = (float) $fila->total;
         $aplicado = (float) ($fila->aplicado ?? 0);
         if (abs($aplicado) >= abs($total)) {

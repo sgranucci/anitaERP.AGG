@@ -179,6 +179,20 @@ class AplicacionCuentacorrienteAnitaMapperTest extends TestCase
         $this->assertStringContainsString("aplvp_nro_cuota = '0'", $where);
     }
 
+    public function test_opa_aplicada_por_opp_conserva_cuota_cero(): void
+    {
+        $opa = AplicacionCuentacorrienteAnitaLadoSupport::armar('2221', 'OPA', 'A', 0, 6779, 0, 0);
+        $opp = AplicacionCuentacorrienteAnitaLadoSupport::armar('2221', 'OPP', 'A', 0, 219900, 0, 0);
+        $this->assertSame(0, AplmovpAnitaMapper::nroCuota($opa));
+
+        $valores = AplmovpAnitaMapper::valoresInsert($opa, $opp, '20261112', 5760000.0);
+        // proveedor, tipo, letra, sucursal, nro, nro_cuota=0
+        $this->assertMatchesRegularExpression("/'OPA',\s*'A',\s*'0',\s*'6779',\s*'0'/", $valores);
+
+        $update = AplmovpAnitaMapper::valoresUpdate($opa, $opp);
+        $this->assertStringContainsString("aplvp_nro_cuota = '0'", $update);
+    }
+
     public function test_aplicacion_propia_de_nota_referencia_anc(): void
     {
         $nota = AplicacionCuentacorrienteAnitaLadoSupport::armar('3593', 'CNB', 'A', 7, 94, 426854, 1, 1, '2', 1510);

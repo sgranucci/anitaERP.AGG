@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Contable\Anita;
 
 use App\ApiAnita;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 
 /**
  * Mayor analítico Anita por cuentas: subdiario + ctamov (patrón l-mayor.c).
@@ -14,9 +15,14 @@ final class AnitaMayorAnaliticoSupport
     /**
      * `*_desc_mov` último: el bridge parte el CSV por `|` sin respetar el escape y una descripción
      * con `|` corre los campos siguientes.
+     *
+     * Crown/Ferli/Bierzo: sin subd_empresa (UNLOAD falla si se pide o se filtra).
      */
     private const SUBDIARIO_CAMPOS = 'subd_fecha,subd_tipo,subd_emisor,subd_nro,subd_tipo_mov,subd_cuenta,'
         .'subd_contrapartida,subd_importe,subd_nro_operacion,subd_nro_asiento,subd_desc_mov';
+
+    private const SUBDIARIO_CAMPOS_CON_EMPRESA = 'subd_empresa,subd_fecha,subd_tipo,subd_emisor,subd_nro,subd_tipo_mov,'
+        .'subd_cuenta,subd_contrapartida,subd_importe,subd_nro_operacion,subd_nro_asiento,subd_desc_mov';
 
     private const CTAMOV_CAMPOS = 'ctav_fecha,ctav_nro_asiento,ctav_nro_linea,ctav_cuenta,ctav_d_h,'
         .'ctav_importe,ctav_desc_mov';
@@ -205,15 +211,30 @@ final class AnitaMayorAnaliticoSupport
     private function listarSubdiario(int $empresaAnita, int $fechaDesdeYmd, int $fechaHastaYmd, array $codigosCuenta): array
     {
         $whereCuentas = $this->whereCuentasSubdiario($codigosCuenta);
+        $usaEmpresa = $this->subdiarioUsaColumnaEmpresa();
+        $where = $usaEmpresa
+            ? ' WHERE subd_empresa='.$empresaAnita
+                .' AND subd_fecha BETWEEN '.$fechaDesdeYmd.' AND '.$fechaHastaYmd
+                .' AND '.$whereCuentas
+            : ' WHERE subd_fecha BETWEEN '.$fechaDesdeYmd.' AND '.$fechaHastaYmd
+                .' AND '.$whereCuentas;
 
         return $this->listarBridge(
             'contab',
             'subdiario',
-            self::SUBDIARIO_CAMPOS,
-            ' WHERE subd_empresa='.$empresaAnita
-            .' AND subd_fecha BETWEEN '.$fechaDesdeYmd.' AND '.$fechaHastaYmd
-            .' AND '.$whereCuentas,
+            $usaEmpresa ? self::SUBDIARIO_CAMPOS_CON_EMPRESA : self::SUBDIARIO_CAMPOS,
+            $where,
         );
+    }
+
+    /**
+     * Crown / Ferli / El Bierzo: no filtrar ni pedir subd_empresa (columna no usable).
+     */
+    private function subdiarioUsaColumnaEmpresa(): bool
+    {
+        return ! EntornoEmpresaSupport::esElBierzo()
+            && ! EntornoEmpresaSupport::esFerli()
+            && ! EntornoEmpresaSupport::esCrown();
     }
 
     /**
