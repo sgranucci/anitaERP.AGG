@@ -434,6 +434,8 @@
         </tbody>
     </table>
 
+    @include('compras.ordencompra.partials.pdf_leyenda_horario_recepcion')
+
     <table class="cabecera pdf-pie">
         <colgroup>
             <col style="width:18%;"><col style="width:32%;">
