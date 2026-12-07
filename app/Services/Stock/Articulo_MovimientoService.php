@@ -17,6 +17,7 @@ use App\Support\Database\DbContencionSupport;
 use App\Support\Stock\ArticuloMovimientoCantidadSignoSupport;
 use App\Support\Stock\ArticuloMovimientoReferenciasSupport;
 use App\Support\Stock\OtBucketSaldoSupport;
+use App\Support\Stock\DepmaeDisponibleVentaSupport;
 use App\Support\Stock\OtBucketStockSupport;
 use App\Support\Stock\OtListaEntregaSupport;
 use App\Support\Stock\ReporteStockOtDepositoAmbitoSupport;
@@ -369,6 +370,7 @@ class Articulo_MovimientoService
 		/** @var array<string, float> $saldosBucket */
 		$saldosBucket = [];
 		$esMovimientos = $apertura === 'MOVIMIENTOS';
+		$depositosNoVendibles = array_fill_keys(DepmaeDisponibleVentaSupport::idsNoVendibles(), true);
 
 		foreach ($data as $movimiento) {
 			$bucket = $this->bucketReporteStockOt($movimiento);
@@ -417,6 +419,7 @@ class Articulo_MovimientoService
 					'deposito_id' => (int) ($movimiento['deposito_id'] ?? 0),
 					'deposito_codigo' => (string) ($movimiento['depositocodigo'] ?? ''),
 					'deposito_nombre' => (string) ($movimiento['depositonombre'] ?? ''),
+					'deposito_no_vendible' => isset($depositosNoVendibles[(int) ($movimiento['deposito_id'] ?? 0)]),
 					'medidas' => [],
 					'total_pares' => 0.0,
 					'_bucket_clave' => $bucket['clave'],

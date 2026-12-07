@@ -86,6 +86,45 @@ final class RemitoInternoNumeracionSupport
     }
 
     /**
+     * Solo lectura: próximo número ERP (sin reservar).
+     *
+     * @return array{proximo: int, etiqueta: string, sucursal: string}
+     */
+    public static function consultarProximo(
+        LocalVenta $local,
+        string $tipo = RemitoInternoTiposSupport::RIN
+    ): array {
+        $tipo = RemitoInternoTiposSupport::normalizar($tipo);
+        $sucursal = self::sucursalDesdeLocal($local);
+        if ($sucursal === '') {
+            return ['proximo' => 0, 'etiqueta' => '—', 'sucursal' => ''];
+        }
+
+        $empresaId = (int) ($local->empresa_id ?: 0);
+        $codigo = self::codigoNumerador($sucursal, $tipo);
+        $ultimoNumerador = 0;
+        if ($empresaId > 0) {
+            $ultimoNumerador = (int) (SistemaNumerador::query()
+                ->where('codigo', $codigo)
+                ->where('empresa_id', $empresaId)
+                ->value('ultimo_numero') ?? 0);
+        }
+
+        $pisoTabla = (int) RemitoInterno::query()
+            ->where('local_venta_id', (int) $local->id)
+            ->where('tipo', $tipo)
+            ->max('numero');
+
+        $proximo = max($ultimoNumerador, $pisoTabla) + 1;
+
+        return [
+            'proximo' => $proximo,
+            'etiqueta' => self::codigoComprobante($tipo, $sucursal, $proximo),
+            'sucursal' => $sucursal,
+        ];
+    }
+
+    /**
      * Solo lectura: último número Anita LOCAL (sin incrementar).
      *
      * @return array{ultimo: int, clave: string, sucursal: string}

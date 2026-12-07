@@ -46,6 +46,7 @@ return [
         'ventas.control_afip_pedidos' => 'ventas:distribuir-control-afip-pedidos-mail',
         'ventas.control_nc_descuento' => 'ventas:distribuir-control-nc-descuento-mail',
         'stock.stkmov_int_diario' => 'stock:distribuir-stkmov-int-mail',
+        'stock.control_ferli_ot' => 'stock:avisar-control-ferli-ot',
     ],
 
     /*
@@ -72,6 +73,7 @@ return [
         'ventas.control_afip_pedidos' => 'elbierzo',
         'ventas.control_nc_descuento' => 'elbierzo',
         'stock.stkmov_int_diario' => 'elbierzo',
+        'stock.control_ferli_ot' => 'ferli',
     ],
 
     /*
@@ -130,6 +132,7 @@ return [
         'ventas.control_afip_pedidos' => 'comando_artisan',
         'ventas.control_nc_descuento' => 'comando_artisan',
         'stock.stkmov_int_diario' => 'comando_artisan',
+        'stock.control_ferli_ot' => 'comando_artisan',
     ],
 
     /*
@@ -234,6 +237,7 @@ return [
         'ventas.control_afip_pedidos' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'ventas.control_nc_descuento' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.stkmov_int_diario' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
+        'stock.control_ferli_ot' => App\Services\Configuracion\Handlers\StockControlFerliOtAvisoHandler::class,
     ],
 
 ];

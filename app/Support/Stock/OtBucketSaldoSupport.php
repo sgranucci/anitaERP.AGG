@@ -56,17 +56,17 @@ final class OtBucketSaldoSupport
 
         OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($rows, 'am');
 
+        $columnasClave = ['am.deposito_id', 'd.codigo', 'd.nombre', 'am.lote', 'am.ordentrabajo_id'];
+        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+            $columnasClave[] = 'am.ot_bucket_id';
+        }
         $rows = $rows
-            ->groupBy('am.deposito_id', 'd.codigo', 'd.nombre', 'am.lote', 'am.ordentrabajo_id', 't.nombre')
-            ->select([
-                'am.deposito_id',
-                'd.codigo as deposito_codigo',
-                'd.nombre as deposito_nombre',
-                'am.lote',
-                'am.ordentrabajo_id',
-                't.nombre as talle',
-                DB::raw('SUM(amt.cantidad) as saldo'),
-            ])
+            ->groupBy(...array_merge($columnasClave, ['t.nombre']))
+            ->select(array_merge(
+                ['am.deposito_id', 'd.codigo as deposito_codigo', 'd.nombre as deposito_nombre', 'am.lote', 'am.ordentrabajo_id'],
+                MovimientoStockClaveFerliSupport::columnasDisponibles() ? ['am.ot_bucket_id'] : [],
+                ['t.nombre as talle', DB::raw('SUM(amt.cantidad) as saldo')]
+            ))
             ->get();
 
         $out = [];
@@ -91,7 +91,13 @@ final class OtBucketSaldoSupport
             $loteKey = ($otBucket <= 0 && ReporteStockOtSituacionSupport::esLoteImportado($loteRaw))
                 ? trim((string) $loteRaw)
                 : '0';
-            $clave = OtBucketStockSupport::claveBucket($loteRaw, $otKey, $articuloId, $combinacionId);
+            $clave = OtBucketStockSupport::claveDeFila([
+                'lote' => $loteRaw,
+                'ordentrabajo_id' => $otKey,
+                'ot_bucket_id' => $row->ot_bucket_id ?? null,
+                'articulo_id' => $articuloId,
+                'combinacion_id' => $combinacionId,
+            ]);
             if (! isset($out[$depId]['buckets'][$clave])) {
                 // Lote importado: ot_id solo si es la OT del código (mismo efecto visual L:codigo).
                 // OT: el ordentrabajo_id del bucket, no el de la OT que consume.

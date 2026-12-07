@@ -89,6 +89,19 @@ final class ArticuloCombinacionFotoSupport
     }
 
     /**
+     * URL pública para <img> (null si no hay archivo en disco).
+     */
+    public static function urlPublica(?string $foto, ?string $sku = null, ?string $codigoCombinacion = null): ?string
+    {
+        $nombre = self::nombreEnDisco($foto, $sku, $codigoCombinacion);
+        if ($nombre === null || $nombre === '') {
+            return null;
+        }
+
+        return asset('storage/imagenes/fotos_articulos/'.$nombre);
+    }
+
+    /**
      * @return array<string,string> nombre en minúsculas => nombre real
      */
     private static function listadoDirectorio(): array

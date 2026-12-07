@@ -16,6 +16,7 @@ class ControlFerliOtStockCommand extends Command
         {--desde= : Fecha Y-m-d desde la que se controlan los talles de los movimientos}
         {--ejemplos=20 : Ejemplos por control}
         {--sin-validadores : No compara picking, egresos, consumo de OT ni F1 (más rápido)}
+        {--locales-por-articulo : No cuenta buckets de lote negativos en depósitos de canal LOCAL}
         {--formato=tabla : tabla o json}';
 
     protected $description = 'Ferli: control de solo lectura del saldo por lote/OT y depósito (Stock por OT, picking, egresos, consumo OT, F1 y datos). Sale con código 1 si hay divergencias.';
@@ -55,6 +56,7 @@ class ControlFerliOtStockCommand extends Command
                 'desde' => $desde !== '' ? $desde : null,
                 'ejemplos' => (int) $this->option('ejemplos'),
                 'validadores' => ! $this->option('sin-validadores'),
+                'locales_por_articulo' => (bool) $this->option('locales-por-articulo'),
             ]);
         } finally {
             DB::rollBack();

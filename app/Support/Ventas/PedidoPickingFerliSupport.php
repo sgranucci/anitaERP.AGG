@@ -29,6 +29,7 @@ use App\Support\Stock\OtClienteCompartidoStockSupport;
 use App\Support\Stock\OtListaEntregaSupport;
 use App\Support\Stock\ReporteStockOtSituacionSupport;
 use App\Support\Stock\UnidadesCajaPiezaSupport;
+use App\Support\Ventas\Ferli\NotaCreditoLineasFacturadasFerliSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -1900,30 +1901,7 @@ final class PedidoPickingFerliSupport
         }
 
         $fechaYmd = $fecha ? Carbon::parse($fecha)->format('Y-m-d') : now()->toDateString();
-        $grupos = [];
-        foreach (Venta_Emision::query()
-            ->where('venta_id', $ventaNcId)
-            ->where('pedido_combinacion_id', '>', 0)
-            ->get(['pedido_combinacion_id', 'talle_id', 'cantidad', 'precio']) as $emision) {
-            $id = (int) $emision->pedido_combinacion_id;
-            $cant = abs((float) $emision->cantidad);
-            if ($cant <= 0.0001) {
-                continue;
-            }
-            if (! isset($grupos[$id])) {
-                $grupos[$id] = ['cantidad' => 0.0, 'talles' => []];
-            }
-            $grupos[$id]['cantidad'] += $cant;
-            $talleId = (int) ($emision->talle_id ?? 0);
-            if ($talleId > 0) {
-                $grupos[$id]['talles'][] = [
-                    'pedido_combinacion_talle_id' => null,
-                    'talle_id' => $talleId,
-                    'cantidad' => $cant,
-                    'precio' => $emision->precio,
-                ];
-            }
-        }
+        $grupos = NotaCreditoLineasFacturadasFerliSupport::gruposDevolucion($ventaNcId);
 
         $revertidos = 0;
         foreach ($grupos as $pcId => $grupo) {
@@ -1976,8 +1954,8 @@ final class PedidoPickingFerliSupport
     }
 
     /**
-     * Colapsa talles duplicados de venta_emision y no deja que la NC reinvente
-     * más pares que la línea del pedido (caso Batistella OT 30588/30591: 2× curva → 96).
+     * Colapsa talles duplicados y no deja que la NC reinvente más pares que la línea del pedido.
+     * El reparto entre líneas lo hace {@see NotaCreditoLineasFacturadasFerliSupport}; esto es el tope.
      *
      * @param  array{cantidad?: float, deposito_id?: int, talles?: list<array{pedido_combinacion_talle_id?: mixed, talle_id?: int, cantidad?: float, precio?: mixed}>}  $grupo
      * @return array{cantidad: float, deposito_id: int, talles: list<array{pedido_combinacion_talle_id: mixed, talle_id: int, cantidad: float, precio: mixed}>}
@@ -2062,38 +2040,10 @@ final class PedidoPickingFerliSupport
         }
 
         $fechaYmd = $fecha ? Carbon::parse($fecha)->format('Y-m-d') : now()->toDateString();
-        $grupos = [];
-        foreach (Venta_Emision::query()
-            ->where('venta_id', $ventaNcId)
-            ->where('pedido_combinacion_id', '>', 0)
-            ->get(['pedido_combinacion_id', 'talle_id', 'cantidad', 'precio', 'deposito_id']) as $emision) {
-            $id = (int) $emision->pedido_combinacion_id;
-            $cant = abs((float) $emision->cantidad);
-            if ($cant <= 0.0001) {
-                continue;
-            }
-            $depEmision = $depositoReingresoId > 0
-                ? $depositoReingresoId
-                : (int) ($emision->deposito_id ?? 0);
-            if (! isset($grupos[$id])) {
-                $grupos[$id] = [
-                    'cantidad' => 0.0,
-                    'deposito_id' => $depEmision,
-                    'talles' => [],
-                ];
-            }
-            $grupos[$id]['cantidad'] += $cant;
-            if ($grupos[$id]['deposito_id'] <= 0) {
-                $grupos[$id]['deposito_id'] = $depEmision;
-            }
-            $talleId = (int) ($emision->talle_id ?? 0);
-            if ($talleId > 0) {
-                $grupos[$id]['talles'][] = [
-                    'pedido_combinacion_talle_id' => null,
-                    'talle_id' => $talleId,
-                    'cantidad' => $cant,
-                    'precio' => $emision->precio,
-                ];
+        $grupos = NotaCreditoLineasFacturadasFerliSupport::gruposDevolucion($ventaNcId);
+        if ($depositoReingresoId > 0) {
+            foreach ($grupos as $pcId => $grupo) {
+                $grupos[$pcId]['deposito_id'] = $depositoReingresoId;
             }
         }
 
@@ -2107,10 +2057,23 @@ final class PedidoPickingFerliSupport
 
         $ingresos = 0;
         foreach ($grupos as $pcId => $grupo) {
+            $cantidadNc = (float) $grupo['cantidad'];
             $grupo = self::acotarGrupoDevolucionNcAlPedido(
                 $grupo,
                 (float) ($topePorPc[$pcId] ?? $topePorPc[(string) $pcId] ?? 0)
             );
+            if ($grupo['cantidad'] + 0.0001 < $cantidadNc) {
+                try {
+                    Log::warning('ferli.nc.devolucion_supera_linea', [
+                        'venta_nc_id' => $ventaNcId,
+                        'pedido_combinacion_id' => (int) $pcId,
+                        'pares_nc' => $cantidadNc,
+                        'pares_ingresados' => (float) $grupo['cantidad'],
+                    ]);
+                } catch (\Throwable) {
+                    // No tumbar la NC por fallo de log.
+                }
+            }
             if ($grupo['cantidad'] <= 0.0001) {
                 continue;
             }
@@ -2156,36 +2119,7 @@ final class PedidoPickingFerliSupport
         }
 
         $filas = [];
-        $grupos = [];
-        foreach (Venta_Emision::query()
-            ->where('venta_id', $ventaNcId)
-            ->where('pedido_combinacion_id', '>', 0)
-            ->get(['pedido_combinacion_id', 'talle_id', 'cantidad', 'precio', 'deposito_id']) as $emision) {
-            $id = (int) $emision->pedido_combinacion_id;
-            $cant = abs((float) $emision->cantidad);
-            if ($cant <= 0.0001) {
-                continue;
-            }
-            if (! isset($grupos[$id])) {
-                $grupos[$id] = [
-                    'cantidad' => 0.0,
-                    'deposito_id' => (int) ($emision->deposito_id ?? 0),
-                    'talles' => [],
-                ];
-            }
-            $grupos[$id]['cantidad'] += $cant;
-            if ($grupos[$id]['deposito_id'] <= 0) {
-                $grupos[$id]['deposito_id'] = (int) ($emision->deposito_id ?? 0);
-            }
-            $talleId = (int) ($emision->talle_id ?? 0);
-            if ($talleId > 0) {
-                $grupos[$id]['talles'][] = [
-                    'talle_id' => $talleId,
-                    'cantidad' => $cant,
-                    'precio' => $emision->precio,
-                ];
-            }
-        }
+        $grupos = NotaCreditoLineasFacturadasFerliSupport::gruposDevolucion($ventaNcId);
 
         $topePorPc = [];
         if ($grupos !== []) {

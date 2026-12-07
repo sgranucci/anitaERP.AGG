@@ -22,6 +22,9 @@
     if ($deposito === '') {
         $deposito = trim((string) ($lote['deposito_nombre'] ?? ''));
     }
+    if (! empty($lote['deposito_no_vendible'])) {
+        $deposito .= ' (no vendible)';
+    }
     $fmt = static function (float $cant): string {
         return abs($cant - round($cant)) > 0.001
             ? number_format($cant, 2, ',', '.')

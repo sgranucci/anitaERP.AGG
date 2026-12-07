@@ -8,7 +8,7 @@ use App\Models\Stock\Articulo_Movimiento;
 use App\Models\Ventas\Tipotransaccion;
 use App\Services\Stock\Articulo_MovimientoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
-use Illuminate\Support\Facades\DB;
+use App\Support\Stock\LoteStockCorrelativoFerliSupport;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Log;
  * (alta producción), porque NCD tiene operacionstock = O y no mueve stock genérico.
  *
  * Sin lote en la línea, asigna un correlativo de la serie de lotes de stock
- * (misma numeración que el alta de MovimientoStockService: id + 500001).
+ * (LoteStockCorrelativoFerliSupport, compartida con el alta de movimiento de stock).
  *
  * No usar cuando la emisión ya movió stock (PV de local fuerza ENTRADA sobre NCD):
  * ahí el movimiento queda como NCD "Credito" y un ALTAP extra duplicaría el par.
@@ -27,13 +27,6 @@ final class NotaCreditoSinFacturaStockFerliSupport
     public const MODULO_ABIERTO_ID = 30;
 
     public const CONCEPTO_DEVOLUCION_NC = 'Devolución NC';
-
-    /** Misma base que MovimientoStockService::asignarNumeroLoteAlta. */
-    private const LOTE_STOCK_OFFSET_ALTA = 500001;
-
-    private const LOTE_STOCK_RANGO_MIN = 500000;
-
-    private const LOTE_STOCK_RANGO_MAX = 999999;
 
     /**
      * @param  list<array<string, mixed>>  $dataFactura
@@ -213,17 +206,10 @@ final class NotaCreditoSinFacturaStockFerliSupport
 
     /**
      * Correlativo de lotes de stock Ferli (serie de alta producción / TRA).
-     * Usa el máximo entre la fórmula histórica (último movimientostock + 500001)
-     * y el mayor lote ya grabado en ese rango, para no chocar con altas previas.
      */
     public static function siguienteLoteStockCorrelativo(): int
     {
-        $porFormula = (int) (DB::table('movimientostock')->max('id') ?? 0) + self::LOTE_STOCK_OFFSET_ALTA;
-        $maxExistente = (int) (Articulo_Movimiento::query()
-            ->whereBetween('lote', [self::LOTE_STOCK_RANGO_MIN, self::LOTE_STOCK_RANGO_MAX])
-            ->max('lote') ?? 0);
-
-        return max($porFormula, $maxExistente + 1);
+        return LoteStockCorrelativoFerliSupport::siguiente();
     }
 
     /**

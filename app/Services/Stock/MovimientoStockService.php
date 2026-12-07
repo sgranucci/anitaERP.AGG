@@ -25,6 +25,7 @@ use App\Support\Stock\MovimientoStockCambioDepositoSupport;
 use App\Support\Stock\MovimientoStockCanjeSupport;
 use App\Support\Stock\MovimientoStockConsumoOtAvisoSupport;
 use App\Support\Stock\MovimientoStockColorTalleExclusividadSupport;
+use App\Support\Stock\LoteStockCorrelativoFerliSupport;
 use App\Support\Stock\MovimientoStockFerliSupport;
 use App\Support\Stock\MovimientoStockLoteNumeracionSupport;
 use App\Support\Stock\MovimientoStockSalidaSaldoSupport;
@@ -1083,6 +1084,7 @@ class MovimientoStockService
 
 	/**
 	 * Numeración histórica del alta: último id de movimientostock + 500001.
+	 * Ferli: sin repetir un lote ya tomado por una NC sin factura (misma serie).
 	 *
 	 * @param  array<string, mixed>  $data
 	 */
@@ -1094,7 +1096,9 @@ class MovimientoStockService
 			$baseId = $ultimo ? (int) $ultimo->id : 0;
 		}
 
-		$data['lote'] = $baseId + 500001;
+		$data['lote'] = MovimientoStockFerliSupport::esCalzadosFerli()
+			? LoteStockCorrelativoFerliSupport::siguiente($baseId + LoteStockCorrelativoFerliSupport::OFFSET_ALTA)
+			: $baseId + 500001;
 	}
 
 	/**

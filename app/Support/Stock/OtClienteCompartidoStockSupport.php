@@ -67,9 +67,69 @@ final class OtClienteCompartidoStockSupport
         self::validarAlias($alias);
         $stockId = ReporteStockOtSituacionSupport::clienteStockId();
 
-        $query->whereNotExists(function ($sub) use ($alias, $stockId) {
-            self::restringirAConsumoDeCompanero($sub, $alias, $stockId);
+        if (! MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+            $query->whereNotExists(function ($sub) use ($alias, $stockId) {
+                self::restringirAConsumoDeCompanero($sub, $alias, $stockId);
+            });
+
+            return;
+        }
+
+        // Marca grabada al crear; las filas sin marca se deducen por historia.
+        $query->where(function ($q) use ($alias, $stockId) {
+            $q->where($alias.'.consumo_companero', 0)
+                ->orWhere(function ($sinMarca) use ($alias, $stockId) {
+                    $sinMarca->whereNull($alias.'.consumo_companero')
+                        ->whereNotExists(function ($sub) use ($alias, $stockId) {
+                            self::restringirAConsumoDeCompanero($sub, $alias, $stockId);
+                        });
+                });
         });
+    }
+
+    /**
+     * Decide al grabar si el movimiento es el consumo de compañero que no resta saldo.
+     * Misma regla que `restringirAConsumoDeCompanero`, con la historia existente en ese momento.
+     *
+     * @param  int|null  $movimientoId  id propio al actualizar (solo cuentan los anteriores)
+     */
+    public static function esConsumoCompaneroAlGrabar(
+        string $concepto,
+        mixed $lote,
+        int $pedidoCombinacionId,
+        int $ordentrabajoId,
+        ?int $movimientoId
+    ): bool {
+        $loteTxt = trim((string) ($lote ?? ''));
+        if ($concepto !== self::CONCEPTO_CONSUMO_OT
+            || ($loteTxt !== '' && $loteTxt !== '0')
+            || $pedidoCombinacionId <= 0
+            || $ordentrabajoId <= 0) {
+            return false;
+        }
+
+        $linea = Pedido_Combinacion::query()->find($pedidoCombinacionId);
+        if (! $linea || ! self::esFacturaDeCompanero($linea, $ordentrabajoId)) {
+            return false;
+        }
+
+        $previos = DB::table('articulo_movimiento')
+            ->where('pedido_combinacion_id', $pedidoCombinacionId)
+            ->where('ordentrabajo_id', $ordentrabajoId)
+            ->when($movimientoId !== null, fn ($q) => $q->where('id', '<', $movimientoId));
+
+        $hayConsumoPrevio = (clone $previos)
+            ->where('concepto', self::CONCEPTO_CONSUMO_OT)
+            ->where(fn ($q) => $q->whereNull('lote')->orWhere('lote', 0))
+            ->exists();
+        if ($hayConsumoPrevio) {
+            return false;
+        }
+
+        return ! (clone $previos)
+            ->where('concepto', PedidoPickingFerliSupport::CONCEPTO_DEVOLUCION_NC)
+            ->where('cantidad', '>', 0)
+            ->exists();
     }
 
     /**
@@ -93,11 +153,43 @@ final class OtClienteCompartidoStockSupport
             ->whereExists(function ($sub) use ($stockId, $idConsumoOrigen) {
                 $sub->select(DB::raw('1'))
                     ->from('articulo_movimiento as am_comp_orig')
-                    ->whereRaw('am_comp_orig.id = '.$idConsumoOrigen)
-                    ->whereExists(function ($consumo) use ($stockId) {
+                    ->whereRaw('am_comp_orig.id = '.$idConsumoOrigen);
+                if (! MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+                    $sub->whereExists(function ($consumo) use ($stockId) {
                         self::restringirAConsumoDeCompanero($consumo, 'am_comp_orig', $stockId);
                     });
+
+                    return;
+                }
+                $sub->where(function ($marca) use ($stockId) {
+                    $marca->where('am_comp_orig.consumo_companero', 1)
+                        ->orWhere(function ($sinMarca) use ($stockId) {
+                            $sinMarca->whereNull('am_comp_orig.consumo_companero')
+                                ->whereExists(function ($consumo) use ($stockId) {
+                                    self::restringirAConsumoDeCompanero($consumo, 'am_comp_orig', $stockId);
+                                });
+                        });
+                });
             });
+    }
+
+    /**
+     * Ids que la regla por historia toma hoy como consumo de compañero (para completar la marca).
+     *
+     * @return list<int>
+     */
+    public static function idsConsumoCompaneroDeducido(): array
+    {
+        $stockId = ReporteStockOtSituacionSupport::clienteStockId();
+
+        return DB::table('articulo_movimiento as am')
+            ->whereExists(function ($sub) use ($stockId) {
+                self::restringirAConsumoDeCompanero($sub, 'am', $stockId);
+            })
+            ->orderBy('am.id')
+            ->pluck('am.id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
     }
 
     private static function validarAlias(string $alias): void

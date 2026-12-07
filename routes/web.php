@@ -947,6 +947,14 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::post('ventas/facturacion-local/remitos-internos/{id}/anular', 'Ventas\FacturacionLocal\RemitoInternoController@anular')->name('anular_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/{id}/pdf', 'Ventas\FacturacionLocal\RemitoInternoController@pdf')->name('pdf_remito_interno');
 
+    // Remitos internos estilo POS (opción nueva / prueba — no reemplaza la actual)
+    Route::get('ventas/facturacion-local/remitos-internos-nuevo', 'Ventas\FacturacionLocal\RemitoInternoPosController@index')->name('facturacion_local_remito_interno_pos');
+    Route::get('ventas/facturacion-local/remitos-internos-nuevo/api/buscar-articulo', 'Ventas\FacturacionLocal\RemitoInternoPosController@apiBuscarArticulo')->name('api_buscar_articulo_remito_interno_pos');
+    Route::get('ventas/facturacion-local/remitos-internos-nuevo/api/variantes/{articuloId}', 'Ventas\FacturacionLocal\RemitoInternoPosController@apiVariantesArticulo')->name('api_variantes_remito_interno_pos');
+    Route::get('ventas/facturacion-local/remitos-internos-nuevo/api/precio', 'Ventas\FacturacionLocal\RemitoInternoPosController@apiPrecio')->name('api_precio_remito_interno_pos');
+    Route::get('ventas/facturacion-local/remitos-internos-nuevo/api/contexto', 'Ventas\FacturacionLocal\RemitoInternoPosController@apiContexto')->name('api_contexto_remito_interno_pos');
+    Route::post('ventas/facturacion-local/remitos-internos-nuevo/api/emitir', 'Ventas\FacturacionLocal\RemitoInternoPosController@apiEmitir')->name('api_emitir_remito_interno_pos');
+
     // Consultas c-stocklocal / c-articulo
     Route::get('ventas/facturacion-local/stock', 'Ventas\FacturacionLocal\FacturacionLocalStockController@stockIndex')->name('facturacion_local_stock');
     Route::get('ventas/facturacion-local/stock/api', 'Ventas\FacturacionLocal\FacturacionLocalStockController@apiStock')->name('facturacion_local_api_stock');

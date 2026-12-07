@@ -145,6 +145,22 @@ class RemitoInternoService
         });
     }
 
+    /**
+     * Alta + confirmación en un solo paso (pantalla POS de remitos).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<array<string, mixed>>  $lineas
+     * @param  list<array<string, mixed>>  $medios
+     */
+    public function emitir(array $data, array $lineas, array $medios = []): RemitoInterno
+    {
+        return DB::transaction(function () use ($data, $lineas, $medios) {
+            $remito = $this->crear($data, $lineas, $medios);
+
+            return $this->confirmar($remito);
+        });
+    }
+
     public function confirmar(RemitoInterno $remito): RemitoInterno
     {
         if ($remito->estado !== RemitoInternoEstadosSupport::BORRADOR) {

@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\DB;
  * | Lote importado de Excel | número de lote | 0 |
  *
  * El consumo desde otra OT no puede dejar de usar `lote`: `ordentrabajo_id` ya lo
- * ocupa la OT que consume. Por eso la unificación va en la lectura y no al grabar.
+ * ocupa la OT que consume. Desde dic/2026 la OT resuelta se graba en `ot_bucket_id`
+ * (`MovimientoStockClaveFerliSupport`); para filas anteriores la unificación sigue en la lectura.
  *
  * Sin esta unificación el alta queda en `OT:<id>` y su consumo en `L:<código>`, no
  * se netean, y el reporte muestra como disponible stock ya consumido.
@@ -227,6 +228,35 @@ final class OtBucketStockSupport
             $lote,
             self::ordentrabajoIdDelBucket($lote, $ordentrabajoId, $articuloId, $combinacionId)
         );
+    }
+
+    /**
+     * OT del bucket de una fila de `articulo_movimiento`: la grabada en `ot_bucket_id`
+     * (desde dic/2026) o, si la fila es anterior, la deducida de lote y OT.
+     *
+     * @param  array<string, mixed>|object  $fila
+     */
+    public static function ordentrabajoIdDeFila(array|object $fila): int
+    {
+        $grabado = self::valor($fila, 'ot_bucket_id');
+        if ($grabado !== null && $grabado !== '') {
+            return max((int) $grabado, 0);
+        }
+
+        return self::ordentrabajoIdDelBucket(
+            self::valor($fila, 'lote'),
+            (int) self::valor($fila, 'ordentrabajo_id'),
+            (int) self::valor($fila, 'articulo_id'),
+            (int) self::valor($fila, 'combinacion_id')
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>|object  $fila
+     */
+    public static function claveDeFila(array|object $fila): string
+    {
+        return self::claveDesdeOtResuelta(self::valor($fila, 'lote'), self::ordentrabajoIdDeFila($fila));
     }
 
     public static function claveDesdeOtResuelta(mixed $lote, int $otBucketId): string

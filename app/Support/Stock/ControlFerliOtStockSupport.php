@@ -50,13 +50,21 @@ final class ControlFerliOtStockSupport
     /** @var array{articulo_id: int, combinacion_id: int, deposito_id: int} */
     private array $filtro = ['articulo_id' => 0, 'combinacion_id' => 0, 'deposito_id' => 0];
 
+    /**
+     * Depósitos de canal LOCAL: descuentan pares por artículo, no por lote. Con la opción
+     * `locales_por_articulo` sus buckets negativos o con talles negativos no se cuentan.
+     *
+     * @var array<int, true>
+     */
+    private array $depositosLocales = [];
+
     public function __construct(
         private Articulo_MovimientoService $movimientos,
         private OrdentrabajoService $ordenes
     ) {}
 
     /**
-     * @param  array{articulo_id?: int, combinacion_id?: int, deposito_id?: int, desde?: ?string, ejemplos?: int, validadores?: bool}  $opciones
+     * @param  array{articulo_id?: int, combinacion_id?: int, deposito_id?: int, desde?: ?string, ejemplos?: int, validadores?: bool, locales_por_articulo?: bool}  $opciones
      * @return array{controles: array<string, array{severidad: string, descripcion: string, cantidad: int, pares: float, ejemplos: list<array<string, mixed>>}>, divergencias: int, buckets: int}
      */
     public function ejecutar(array $opciones): array
@@ -67,6 +75,10 @@ final class ControlFerliOtStockSupport
             'deposito_id' => (int) ($opciones['deposito_id'] ?? 0),
         ];
         $this->maxEjemplos = max(0, (int) ($opciones['ejemplos'] ?? 20));
+        $this->depositosLocales = ! empty($opciones['locales_por_articulo'])
+            ? DB::table('depmae')->where('canal', 'LOCAL')->pluck('id')
+                ->mapWithKeys(static fn ($id) => [(int) $id => true])->all()
+            : [];
         $this->controles = [];
         foreach (self::CONTROLES as $clave => [$severidad, $descripcion]) {
             $this->controles[$clave] = [
@@ -159,16 +171,15 @@ final class ControlFerliOtStockSupport
         $this->aplicarFiltro($q);
         OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($q, 'am');
 
-        $rows = $q->groupBy('am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id', 't.nombre')
-            ->select([
-                'am.articulo_id',
-                'am.combinacion_id',
-                'am.lote',
-                'am.ordentrabajo_id',
-                'am.deposito_id',
+        $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
+        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+            $columnasClave[] = 'am.ot_bucket_id';
+        }
+        $rows = $q->groupBy(...array_merge($columnasClave, ['t.nombre']))
+            ->select(array_merge($columnasClave, [
                 't.nombre as talle',
                 DB::raw('SUM(amt.cantidad) as cantidad'),
-            ])
+            ]))
             ->get();
         OtBucketStockSupport::precargar($rows);
 
@@ -176,7 +187,7 @@ final class ControlFerliOtStockSupport
         foreach ($rows as $row) {
             $articuloId = (int) $row->articulo_id;
             $combinacionId = (int) $row->combinacion_id;
-            $otBucket = OtBucketStockSupport::ordentrabajoIdDelBucket($row->lote, (int) ($row->ordentrabajo_id ?? 0), $articuloId, $combinacionId);
+            $otBucket = OtBucketStockSupport::ordentrabajoIdDeFila($row);
             $clave = OtBucketStockSupport::claveDesdeOtResuelta($row->lote, $otBucket);
             $k = $articuloId.'|'.$combinacionId.'|'.$clave.'|D:'.(int) $row->deposito_id;
             if (! isset($buckets[$k])) {
@@ -213,6 +224,9 @@ final class ControlFerliOtStockSupport
     private function controlarBuckets(array $buckets): void
     {
         foreach ($buckets as $bucket) {
+            if (isset($this->depositosLocales[(int) $bucket['deposito_id']])) {
+                continue;
+            }
             $etiqueta = $this->etiqueta($bucket);
             if ($bucket['saldo'] < -self::TOLERANCIA) {
                 $this->registrar('bucket_negativo', $bucket['saldo'], $etiqueta);
@@ -298,7 +312,7 @@ final class ControlFerliOtStockSupport
             }
 
             $reemplazoId = CorteReemplazoExcelFerliSupport::reemplazoQueLoAbsorbe($mov);
-            if ($reemplazoId === null || $this->bajaRegrabadaOCompensada($mov, $audit->event === 'updated' ? $actual : null)) {
+            if ($reemplazoId === null || $this->bajaRegrabadaOCompensada($mov, $audit->event === 'updated' ? $actual : null, (string) $audit->created_at)) {
                 continue;
             }
 
@@ -321,7 +335,7 @@ final class ControlFerliOtStockSupport
      * @param  array<string, mixed>  $mov  valores previos a la baja/cambio
      * @param  array<string, mixed>|null  $actual  fila actual si fue un cambio
      */
-    private function bajaRegrabadaOCompensada(array $mov, ?array $actual): bool
+    private function bajaRegrabadaOCompensada(array $mov, ?array $actual, string $cuando = ''): bool
     {
         $cantidad = (float) ($mov['cantidad'] ?? 0);
         if ($actual !== null
@@ -350,14 +364,29 @@ final class ControlFerliOtStockSupport
         }
 
         // El gemelo de un duplicado (id menor) no es una regrabación.
-        return DB::table('articulo_movimiento')
+        $regrabado = DB::table('articulo_movimiento')
             ->where('id', '>', (int) $mov['id'])
             ->where($origen, (int) $mov[$origen])
             ->where('articulo_id', (int) ($mov['articulo_id'] ?? 0))
             ->where('combinacion_id', (int) ($mov['combinacion_id'] ?? 0))
             ->where('deposito_id', (int) ($mov['deposito_id'] ?? 0))
-            ->where('lote', $mov['lote'] ?? null)
-            ->whereRaw('ABS(cantidad - ?) <= ?', [$cantidad, self::TOLERANCIA])
+            ->where('lote', $mov['lote'] ?? null);
+
+        if ((clone $regrabado)->whereRaw('ABS(cantidad - ?) <= ?', [$cantidad, self::TOLERANCIA])->exists()) {
+            return true;
+        }
+
+        // Regrabado en el mismo guardado con otra cantidad: se cambió el renglón del pedido
+        // (ej. 24 → 22 pares). El alta nueva es la que vale; no es una baja sin compensar.
+        if ($origen !== 'pedido_combinacion_id' || $cuando === '') {
+            return false;
+        }
+
+        return $regrabado
+            ->whereBetween('created_at', [
+                date('Y-m-d H:i:s', strtotime($cuando) - 5),
+                date('Y-m-d H:i:s', strtotime($cuando) + 5),
+            ])
             ->exists();
     }
 
@@ -391,7 +420,7 @@ final class ControlFerliOtStockSupport
             $articuloId = (int) $row->articulo_id;
             $combinacionId = (int) $row->combinacion_id;
             $k = $articuloId.'|'.$combinacionId.'|'
-                .OtBucketStockSupport::claveBucket($row->lote, (int) ($row->ordentrabajo_id ?? 0), $articuloId, $combinacionId)
+                .OtBucketStockSupport::claveDeFila($row)
                 .'|D:'.(int) $row->deposito_id;
             $out[$k][] = [
                 'id' => (int) $row->id,
@@ -430,6 +459,9 @@ final class ControlFerliOtStockSupport
         $porArticuloDeposito = [];
         foreach ($filas as $k => $movs) {
             [$articuloId, $combinacionId, $clave, $deposito] = explode('|', $k);
+            if (isset($this->depositosLocales[(int) substr($deposito, 2)])) {
+                continue;
+            }
             $grupo = $articuloId.'|'.$combinacionId.'|'.$deposito;
             $saldo = 0.0;
             $soloTra = true;
@@ -485,6 +517,8 @@ final class ControlFerliOtStockSupport
     private function controlarValidadores(array $buckets): void
     {
         $reporte = $this->saldosReporte();
+        // Stock por OT y picking dejan afuera los depósitos no vendibles (PDONA): ahí no se comparan.
+        $noVendibles = array_fill_keys(DepmaeDisponibleVentaSupport::idsNoVendibles(), true);
         foreach ($reporte as $k => $saldoReporte) {
             if (! isset($buckets[$k]) && $saldoReporte > self::TOLERANCIA) {
                 $this->registrar('reporte_vs_canonico', $saldoReporte, ['bucket' => $k, 'reporte' => $saldoReporte, 'canonico' => 0.0]);
@@ -504,15 +538,17 @@ final class ControlFerliOtStockSupport
             $depositoId = $bucket['deposito_id'];
             $lote = $bucket['lote'];
 
-            $saldoReporte = $reporte[$k] ?? 0.0;
-            if (abs($saldoReporte - $saldo) > self::TOLERANCIA) {
-                $this->registrar('reporte_vs_canonico', $saldo - $saldoReporte, $etiqueta + ['reporte' => $saldoReporte]);
-            }
+            if (! isset($noVendibles[$depositoId])) {
+                $saldoReporte = $reporte[$k] ?? 0.0;
+                if (abs($saldoReporte - $saldo) > self::TOLERANCIA) {
+                    $this->registrar('reporte_vs_canonico', $saldo - $saldoReporte, $etiqueta + ['reporte' => $saldoReporte]);
+                }
 
-            $picking = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
-            $saldoPicking = (float) ($picking[$depositoId]['saldo'] ?? 0);
-            if (abs($saldoPicking - $saldo) > self::TOLERANCIA) {
-                $this->registrar('picking_vs_canonico', $saldo - $saldoPicking, $etiqueta + ['picking' => $saldoPicking]);
+                $picking = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
+                $saldoPicking = (float) ($picking[$depositoId]['saldo'] ?? 0);
+                if (abs($saldoPicking - $saldo) > self::TOLERANCIA) {
+                    $this->registrar('picking_vs_canonico', $saldo - $saldoPicking, $etiqueta + ['picking' => $saldoPicking]);
+                }
             }
 
             $modos = [[true, 0]];

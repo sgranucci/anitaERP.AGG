@@ -8,6 +8,7 @@ use App\Support\Database\DbContencionSupport;
 use App\Support\Database\TransaccionServidorSupport;
 use App\Support\Stock\ArticuloStockColorTalleSupport;
 use App\Support\Stock\CorteReemplazoExcelFerliSupport;
+use App\Support\Stock\MovimientoStockClaveFerliSupport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -27,6 +28,11 @@ use Throwable;
  */
 class Articulo_MovimientoObserver
 {
+    public function creating(Articulo_Movimiento $movimiento): void
+    {
+        MovimientoStockClaveFerliSupport::alCrear($movimiento);
+    }
+
     public function created(Articulo_Movimiento $movimiento): void
     {
         [$colorId, $talleId] = ArticuloStockColorTalleSupport::claveSaldo(
@@ -87,6 +93,7 @@ class Articulo_MovimientoObserver
         if ($movimiento->isDirty(CorteReemplazoExcelFerliSupport::CAMPOS_BUCKET)) {
             CorteReemplazoExcelFerliSupport::bloquearMovimiento($movimiento, 'modificar');
         }
+        MovimientoStockClaveFerliSupport::alActualizar($movimiento);
     }
 
     public function deleting(Articulo_Movimiento $movimiento): void

@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Stock por OT: todos los depósitos, los de canal Local, o el resto (canal Fábrica).
  * Un depósito puntual del formulario reemplaza el grupo.
- * Sin depósito puntual, Fábrica/Todos excluyen depósitos no vendibles (disponible_venta=0, ej. PDONA).
+ * Sin depósito puntual, Todos incluye los depósitos no vendibles (disponible_venta=0, ej. PDONA), que la
+ * pantalla marca como «no vendible»; Fábrica los excluye: es el stock que se puede vender o pickear.
  */
 final class ReporteStockOtDepositoAmbitoSupport
 {
@@ -87,8 +88,7 @@ final class ReporteStockOtDepositoAmbitoSupport
 
         $ambito = self::normalizar($ambito);
         if ($ambito === self::TODOS) {
-            // Sin depósito puntual: no mezclar donación / no vendibles con el stock operativo.
-            return self::excluirNoVendibles($query, $columnaDeposito);
+            return $query;
         }
 
         $idsLocales = MovimientoStockFerliSupport::idsDepositosDeLocalVenta();

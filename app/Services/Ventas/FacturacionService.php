@@ -4705,6 +4705,8 @@ class FacturacionService
 										'precio' => $precioUnitario,
 										'pedido' => $pedido['codigo'],
 										'descuento' => $this->descuentoLinea,
+										'pedido_combinacion_id' => $pedido_combinacion_id,
+										'ordentrabajo_id' => $ordentrabajo_id,
 								];
 							}
 						}
@@ -4720,6 +4722,8 @@ class FacturacionService
 											'precio' => $precioUnitario,
 											'pedido' => $pedido['codigo'],
 											'descuento' => $this->descuentoLinea,
+											'pedido_combinacion_id' => $pedido_combinacion_id,
+											'ordentrabajo_id' => $ordentrabajo_id,
 									];
 						}
 						
@@ -5179,19 +5183,22 @@ class FacturacionService
 								'impuesto_id' => $item['impuesto_id'],
 								'incluyeimpuesto' => $item['incluyeimpuesto'],
 								'pedido' => $medida['pedido'],
-								'codigocombinacion' => $item['codigocombinacion']
+								'codigocombinacion' => $item['codigocombinacion'],
+								'pedido_combinacion_id' => (int) ($medida['pedido_combinacion_id'] ?? 0) ?: $item['pedido_combinacion_id'],
+								'ordentrabajo_id' => (int) ($medida['ordentrabajo_id'] ?? 0) ?: $ordentrabajoEmisionId,
 							];
 						}
 
 						// Arma tabla de emision del comprobante
+						// El renglón agrupa OT del mismo artículo/precio; cada talle conserva su línea de pedido y su OT.
 						$numeroItem = 0;
 						foreach($dataTalle as $itemEmision)
 						{
 							$dataEmision = [
 								'venta_id' => $vta->id,
 								'numeroitem' => ++$numeroItem, 
-								'pedido_combinacion_id' => $item['pedido_combinacion_id'], 
-								'ordentrabajo_id' => $ordentrabajoEmisionId, 
+								'pedido_combinacion_id' => $itemEmision['pedido_combinacion_id'], 
+								'ordentrabajo_id' => $itemEmision['ordentrabajo_id'], 
 								'lotestock' => 0,
 								'articulo_id' => $item['articulo_id'],
 								'combinacion_id' => $item['combinacion_id'],

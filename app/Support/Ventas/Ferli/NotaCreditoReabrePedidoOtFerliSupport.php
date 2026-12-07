@@ -199,16 +199,7 @@ final class NotaCreditoReabrePedidoOtFerliSupport
             return [];
         }
 
-        $cantidadesNc = [];
-        $emisionesNc = Venta_Emision::query()
-            ->where('venta_id', $ventaNcId)
-            ->where('pedido_combinacion_id', '>', 0)
-            ->get(['pedido_combinacion_id', 'cantidad']);
-
-        foreach ($emisionesNc as $emision) {
-            $id = (int) $emision->pedido_combinacion_id;
-            $cantidadesNc[$id] = ($cantidadesNc[$id] ?? 0) + abs((float) $emision->cantidad);
-        }
+        $cantidadesNc = NotaCreditoLineasFacturadasFerliSupport::paresPorLinea($ventaNcId);
 
         if ($cantidadesNc === []) {
             return [];
