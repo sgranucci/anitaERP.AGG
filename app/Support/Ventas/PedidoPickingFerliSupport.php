@@ -1976,6 +1976,78 @@ final class PedidoPickingFerliSupport
     }
 
     /**
+     * Colapsa talles duplicados de venta_emision y no deja que la NC reinvente
+     * más pares que la línea del pedido (caso Batistella OT 30588/30591: 2× curva → 96).
+     *
+     * @param  array{cantidad?: float, deposito_id?: int, talles?: list<array{pedido_combinacion_talle_id?: mixed, talle_id?: int, cantidad?: float, precio?: mixed}>}  $grupo
+     * @return array{cantidad: float, deposito_id: int, talles: list<array{pedido_combinacion_talle_id: mixed, talle_id: int, cantidad: float, precio: mixed}>}
+     */
+    public static function acotarGrupoDevolucionNcAlPedido(array $grupo, float $cantidadPedido): array
+    {
+        $depositoId = (int) ($grupo['deposito_id'] ?? 0);
+        $porTalle = [];
+        foreach ($grupo['talles'] ?? [] as $talle) {
+            if (! is_array($talle)) {
+                continue;
+            }
+            $talleId = (int) ($talle['talle_id'] ?? 0);
+            $cant = abs((float) ($talle['cantidad'] ?? 0));
+            if ($talleId <= 0 || $cant <= 0.0001) {
+                continue;
+            }
+            if (! isset($porTalle[$talleId])) {
+                $porTalle[$talleId] = [
+                    'pedido_combinacion_talle_id' => $talle['pedido_combinacion_talle_id'] ?? null,
+                    'talle_id' => $talleId,
+                    'cantidad' => 0.0,
+                    'precio' => $talle['precio'] ?? 0,
+                ];
+            }
+            $porTalle[$talleId]['cantidad'] += $cant;
+        }
+
+        $talles = array_values($porTalle);
+        $sumaTalles = 0.0;
+        foreach ($talles as $talle) {
+            $sumaTalles += (float) $talle['cantidad'];
+        }
+        $cantidadGrupo = $sumaTalles > 0.0001
+            ? $sumaTalles
+            : abs((float) ($grupo['cantidad'] ?? 0));
+
+        $objetivo = $cantidadPedido > 0.0001
+            ? min($cantidadGrupo, $cantidadPedido)
+            : $cantidadGrupo;
+
+        if ($objetivo <= 0.0001) {
+            return [
+                'cantidad' => 0.0,
+                'deposito_id' => $depositoId,
+                'talles' => [],
+            ];
+        }
+
+        // Proporcional: emisiones 2× (96) con tope pedido 48 → misma curva a la mitad.
+        // No usar recorte guloso por talle (dejaría 8/16/24 y cero en el resto).
+        if ($sumaTalles > $objetivo + 0.0001) {
+            $factor = $objetivo / $sumaTalles;
+            foreach ($talles as $i => $talle) {
+                $talles[$i]['cantidad'] = round((float) $talle['cantidad'] * $factor, 6);
+            }
+            $talles = array_values(array_filter(
+                $talles,
+                static fn (array $t) => (float) $t['cantidad'] > 0.0001
+            ));
+        }
+
+        return [
+            'cantidad' => $objetivo,
+            'deposito_id' => $depositoId,
+            'talles' => $talles,
+        ];
+    }
+
+    /**
      * La nota devuelve lo descontado. Si la OT se fabricó para el cliente y nunca
      * tuvo movimiento de stock, los pares acreditados entran igual: la mercadería vuelve.
      * El lote es el número de OT para que Stock por OT los liste.
@@ -2025,8 +2097,24 @@ final class PedidoPickingFerliSupport
             }
         }
 
+        $topePorPc = [];
+        if ($grupos !== []) {
+            $topePorPc = Pedido_Combinacion::query()
+                ->whereIn('id', array_keys($grupos))
+                ->pluck('cantidad', 'id')
+                ->all();
+        }
+
         $ingresos = 0;
         foreach ($grupos as $pcId => $grupo) {
+            $grupo = self::acotarGrupoDevolucionNcAlPedido(
+                $grupo,
+                (float) ($topePorPc[$pcId] ?? $topePorPc[(string) $pcId] ?? 0)
+            );
+            if ($grupo['cantidad'] <= 0.0001) {
+                continue;
+            }
+
             $falta = (float) $grupo['cantidad'] - self::paresYaIngresadosPorNota($ventaNcId, (int) $pcId);
             if ($falta <= 0.0001) {
                 continue;
@@ -2099,7 +2187,19 @@ final class PedidoPickingFerliSupport
             }
         }
 
+        $topePorPc = [];
+        if ($grupos !== []) {
+            $topePorPc = Pedido_Combinacion::query()
+                ->whereIn('id', array_keys($grupos))
+                ->pluck('cantidad', 'id')
+                ->all();
+        }
+
         foreach ($grupos as $pcId => $grupo) {
+            $grupo = self::acotarGrupoDevolucionNcAlPedido(
+                $grupo,
+                (float) ($topePorPc[$pcId] ?? $topePorPc[(string) $pcId] ?? 0)
+            );
             $ya = self::paresYaIngresadosPorNota($ventaNcId, (int) $pcId);
             $falta = (float) $grupo['cantidad'] - $ya;
             $pendiente = self::paresPendientesDeDevolver((int) $pcId);
@@ -2844,7 +2944,10 @@ final class PedidoPickingFerliSupport
         }
 
         $pide = (float) ($linea->cantidad ?? 0);
-        if ($neto + 0.0001 < $pide) {
+        // Egresa el neto reingresado (puede ser < pide si la NC fue parcial, o > pide
+        // si venta_emision trajo curvas duplicadas). No dejar fantasma en Stock por OT.
+        $aConsumir = $neto;
+        if ($pide > 0.0001 && $neto + 0.0001 < $pide) {
             try {
                 Log::warning('ferli.refactura_companero.reingreso_parcial', [
                     'pedido_combinacion_id' => (int) $linea->id,
@@ -2852,22 +2955,29 @@ final class PedidoPickingFerliSupport
                     'venta_id' => $ventaId,
                     'reingresado' => $neto,
                     'factura' => $pide,
+                    'a_consumir' => $aConsumir,
                 ]);
             } catch (\Throwable) {
                 // No tumbar la factura por fallo de log.
             }
-
-            return;
         }
 
-        self::grabarConsumoStock($linea, $fecha, $ventaId, $codigoOt, $depositoId > 0 ? $depositoId : null, $otId);
+        self::grabarConsumoStock(
+            $linea,
+            $fecha,
+            $ventaId,
+            $codigoOt,
+            $depositoId > 0 ? $depositoId : null,
+            $otId,
+            $aConsumir
+        );
 
         try {
             Log::info('ferli.refactura_companero.consumo_reingreso_nc', [
                 'pedido_combinacion_id' => (int) $linea->id,
                 'ordentrabajo_id' => $otId,
                 'venta_id' => $ventaId,
-                'pares' => $pide,
+                'pares' => $aConsumir,
             ]);
         } catch (\Throwable) {
             // No tumbar la factura por fallo de log.
@@ -2885,7 +2995,8 @@ final class PedidoPickingFerliSupport
         int $ventaId = 0,
         ?string $loteCodigo = null,
         ?int $depositoId = null,
-        ?int $ordentrabajoId = null
+        ?int $ordentrabajoId = null,
+        ?float $cantidadConsumo = null
     ): void {
         $linea->loadMissing(['articulos', 'combinaciones', 'pedido_combinacion_talles.talles']);
 
@@ -2924,10 +3035,22 @@ final class PedidoPickingFerliSupport
         foreach ($curva as $cantTalle) {
             $sumaTalles += (float) $cantTalle;
         }
-        $pide = (float) ($linea->cantidad ?? 0);
+        $pide = $cantidadConsumo !== null ? (float) $cantidadConsumo : (float) ($linea->cantidad ?? 0);
         if ($pide <= 0.0001) {
             $pide = $sumaTalles;
         }
+        if ($pide <= 0.0001) {
+            throw new RuntimeException('Cantidad de consumo de OT inválida');
+        }
+
+        // Residual (corrección NC): escala la curva del pedido al neto a egresar.
+        if ($cantidadConsumo !== null && $sumaTalles > 0.0001 && abs($sumaTalles - $pide) > 0.0001) {
+            $factor = $pide / $sumaTalles;
+            foreach ($curva as $nombre => $cantTalle) {
+                $curva[$nombre] = round((float) $cantTalle * $factor, 6);
+            }
+        }
+
         $errorSaldo = self::errorSiBucketNoAlcanza(
             (float) ($bucket['saldo'] ?? 0),
             is_array($bucket['talles'] ?? null) ? $bucket['talles'] : [],
@@ -2952,7 +3075,7 @@ final class PedidoPickingFerliSupport
             'combinacion_id' => $combinacion->id,
             'modulo_id' => $linea->modulo_id,
             'concepto' => self::CONCEPTO_CONSUMO_OT,
-            'cantidad' => $linea->cantidad,
+            'cantidad' => $pide,
             'precio' => $linea->precio,
             'costo' => 0,
             'descuento' => $linea->descuento,
@@ -2966,6 +3089,34 @@ final class PedidoPickingFerliSupport
         /** @var Pedido_Combinacion_TalleRepositoryInterface $talleRepo */
         $talleRepo = app(Pedido_Combinacion_TalleRepositoryInterface::class);
         $talles = $talleRepo->findporpedido_combinacion($linea->id);
+        if ($cantidadConsumo !== null) {
+            $lista = $talles instanceof Collection ? $talles->all() : (is_array($talles) ? $talles : []);
+            $sumaPct = 0.0;
+            foreach ($lista as $talle) {
+                $sumaPct += abs((float) (is_array($talle) ? ($talle['cantidad'] ?? 0) : ($talle->cantidad ?? 0)));
+            }
+            if ($sumaPct > 0.0001 && abs($sumaPct - $pide) > 0.0001) {
+                $factor = $pide / $sumaPct;
+                $tallesEscalados = [];
+                foreach ($lista as $talle) {
+                    if (is_array($talle)) {
+                        $fila = $talle;
+                    } else {
+                        $fila = [
+                            'id' => $talle->id ?? null,
+                            'talle_id' => $talle->talle_id ?? 0,
+                            'cantidad' => $talle->cantidad ?? 0,
+                            'precio' => $talle->precio ?? $linea->precio,
+                        ];
+                    }
+                    $fila['cantidad'] = round(abs((float) ($fila['cantidad'] ?? 0)) * $factor, 6);
+                    if ($fila['cantidad'] > 0.0001) {
+                        $tallesEscalados[] = $fila;
+                    }
+                }
+                $talles = $tallesEscalados;
+            }
+        }
 
         /** @var Articulo_MovimientoService $movService */
         $movService = app(Articulo_MovimientoService::class);

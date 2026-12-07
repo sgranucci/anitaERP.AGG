@@ -14,10 +14,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Ferli: corrige el alta «Devolución NC» que quedó como stock fantasma cuando la misma OT
- * de un cliente «compañero» se anuló con NC y se volvió a facturar (la refactura no egresaba).
+ * de un cliente «compañero» se anuló con NC y se volvió a facturar.
  *
- * Graba el «Consumo de OT» que la refactura debió generar, con el mismo camino del arreglo
- * (PedidoPickingFerliSupport::grabarConsumoStock). Acotado a las OT indicadas.
+ * Cubre también el residual (NC con emisiones duplicadas → alta 2×, refactura egresó 1×).
+ * Graba el «Consumo de OT» del neto pendiente vía PedidoPickingFerliSupport::grabarConsumoStock.
  */
 class CorregirReingresoNcRefacturadoFerliCommand extends Command
 {
@@ -118,7 +118,8 @@ class CorregirReingresoNcRefacturadoFerliCommand extends Command
                     (int) $f['fac_id'],
                     (string) $f['ot'],
                     (int) $f['deposito'],
-                    (int) $f['ot_id']
+                    (int) $f['ot_id'],
+                    (float) $f['pide']
                 );
                 $this->info("OT {$f['ot']}: consumo de {$f['pide']} pares grabado (refactura {$f['fac']}).");
             }
@@ -163,20 +164,13 @@ class CorregirReingresoNcRefacturadoFerliCommand extends Command
             ->where('ordentrabajo_id', $ot->id)
             ->sum('cantidad');
 
-        $pide = (float) ($linea->cantidad ?? 0);
+        // Residual a egresar = neto actual del bucket de la línea (cubre alta 2× / egreso 1×).
+        $pide = round($neto, 6);
         $accion = 'consumir';
         if (! $fac) {
             $accion = 'omitir: sin refactura posterior';
         } elseif ($neto <= 0.0001) {
             $accion = 'omitir: la OT ya está neteada';
-        } elseif ($neto + 0.0001 < $pide) {
-            $accion = 'omitir: reingreso parcial (revisar a mano)';
-        } elseif (Articulo_Movimiento::query()
-            ->where('pedido_combinacion_id', $pcId)
-            ->where('cantidad', '<', 0)
-            ->where('id', '>', $alta->id)
-            ->exists()) {
-            $accion = 'omitir: ya hay egreso posterior al alta';
         }
 
         return [
@@ -190,7 +184,7 @@ class CorregirReingresoNcRefacturadoFerliCommand extends Command
             'fecha' => $fac->fecha ?? '',
             'deposito' => (int) ($alta->deposito_id ?: 1),
             'neto' => $neto,
-            'pide' => $pide,
+            'pide' => $pide > 0.0001 ? $pide : 0.0,
             'accion' => $accion,
         ];
     }

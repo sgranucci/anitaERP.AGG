@@ -426,4 +426,61 @@ class PedidoPickingFerliSupportTest extends TestCase
 
         self::assertNull($error);
     }
+
+    public function test_acota_devolucion_nc_con_emisiones_duplicadas_al_tope_del_pedido(): void
+    {
+        $grupo = [
+            'cantidad' => 96.0,
+            'deposito_id' => 1,
+            'talles' => [
+                ['talle_id' => 20, 'cantidad' => 4.0, 'precio' => 100],
+                ['talle_id' => 21, 'cantidad' => 8.0, 'precio' => 100],
+                ['talle_id' => 22, 'cantidad' => 12.0, 'precio' => 100],
+                ['talle_id' => 23, 'cantidad' => 12.0, 'precio' => 100],
+                ['talle_id' => 24, 'cantidad' => 8.0, 'precio' => 100],
+                ['talle_id' => 25, 'cantidad' => 4.0, 'precio' => 100],
+                // Segunda curva duplicada (venta_emision 2×).
+                ['talle_id' => 20, 'cantidad' => 4.0, 'precio' => 100],
+                ['talle_id' => 21, 'cantidad' => 8.0, 'precio' => 100],
+                ['talle_id' => 22, 'cantidad' => 12.0, 'precio' => 100],
+                ['talle_id' => 23, 'cantidad' => 12.0, 'precio' => 100],
+                ['talle_id' => 24, 'cantidad' => 8.0, 'precio' => 100],
+                ['talle_id' => 25, 'cantidad' => 4.0, 'precio' => 100],
+            ],
+        ];
+
+        $acotado = S::acotarGrupoDevolucionNcAlPedido($grupo, 48.0);
+
+        self::assertSame(48.0, $acotado['cantidad']);
+        self::assertCount(6, $acotado['talles']);
+        $porTalle = [];
+        foreach ($acotado['talles'] as $talle) {
+            $porTalle[(int) $talle['talle_id']] = (float) $talle['cantidad'];
+        }
+        self::assertSame(4.0, $porTalle[20]);
+        self::assertSame(8.0, $porTalle[21]);
+        self::assertSame(12.0, $porTalle[22]);
+        self::assertSame(12.0, $porTalle[23]);
+        self::assertSame(8.0, $porTalle[24]);
+        self::assertSame(4.0, $porTalle[25]);
+    }
+
+    public function test_acota_devolucion_nc_sin_tope_solo_colapsa_duplicados(): void
+    {
+        $grupo = [
+            'cantidad' => 24.0,
+            'deposito_id' => 1,
+            'talles' => [
+                ['talle_id' => 20, 'cantidad' => 4.0, 'precio' => 50],
+                ['talle_id' => 20, 'cantidad' => 4.0, 'precio' => 50],
+                ['talle_id' => 21, 'cantidad' => 8.0, 'precio' => 50],
+                ['talle_id' => 21, 'cantidad' => 8.0, 'precio' => 50],
+            ],
+        ];
+
+        $acotado = S::acotarGrupoDevolucionNcAlPedido($grupo, 0.0);
+
+        self::assertSame(24.0, $acotado['cantidad']);
+        self::assertCount(2, $acotado['talles']);
+    }
 }
