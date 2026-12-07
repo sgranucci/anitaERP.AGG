@@ -378,7 +378,8 @@
             return true;
         }
         var msg = fila.aviso_ot || ('La OT ' + (fila.lote || '') + ' no está terminada.');
-        return window.confirm(msg + '\n\n¿Continuar igual?');
+        window.alert(msg);
+        return false;
     }
 
     function aplicarLoteElegido(lote, depositoId, ordentrabajoId, etiqueta) {

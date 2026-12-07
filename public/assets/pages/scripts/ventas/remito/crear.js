@@ -1427,8 +1427,9 @@
 							alert('No puede hacer la orden de trabajo porque no tiene deposito asignado el lote');
 							return;							
 						}
-						if (data.ot_aviso && !window.confirm(data.ot_aviso + '\n\n¿Continuar igual?'))
+						if (data.ot_aviso)
 						{
+							alert(data.ot_aviso);
 							return;
 						}
 						$('#crearOrdenTrabajoModal').modal('hide');

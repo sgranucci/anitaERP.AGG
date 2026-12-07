@@ -759,8 +759,9 @@
 					{
 						alert("Saldo lote "+ordentrabajo_stock_codigo+" "+data.saldo);
 
-						if (data.ot_aviso && !window.confirm(data.ot_aviso + '\n\n¿Continuar igual?'))
+						if (data.ot_aviso)
 						{
+							alert(data.ot_aviso);
 							return;
 						}
 						$('#crearOrdenTrabajoModal').modal('hide');

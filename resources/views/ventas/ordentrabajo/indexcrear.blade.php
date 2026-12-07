@@ -43,6 +43,12 @@
 					{
 						alert("Saldo lote "+ordentrabajo_stock_codigo+" "+data.saldo+" Deposito "+data.deposito_id);
 
+						if (data.ot_aviso)
+						{
+							alert(data.ot_aviso);
+							return;
+						}
+
 						$('#crearOrdenTrabajoModal').modal('hide');
 
 						var pattern = /[\^*@!"#$%&/,()=?¡!¿'\\]/gi;

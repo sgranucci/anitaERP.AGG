@@ -17,6 +17,8 @@ use RuntimeException;
  * Ferli: al terminar (tarea 32) solo las OT del cliente STOCK entran a stock (ALTAP).
  * OT de clientes comerciales no van al stock.
  * Se identifica por ordentrabajo_id; lote=0 (los lotes son importados).
+ * Colegial: en lugar de quedar en el bucket de la OT, el alta va al lote único
+ * del artículo+combinación (SKU×100+código comb.) — ver FerliLoteUnicoColegialSupport.
  * El Excel Stock por OT pasa de EN PRODUCCION a ENTREGA INMEDIATA.
  */
 final class OtTerminadaAltaStockFerliSupport
@@ -86,17 +88,30 @@ final class OtTerminadaAltaStockFerliSupport
                 $cantidad = (float) $pedidoCombinacion->cantidad;
             }
 
+            $articuloId = (int) $pedidoCombinacion->articulo_id;
+            $combinacionId = (int) $pedidoCombinacion->combinacion_id;
+            $lote = 0;
+            $concepto = 'Alta de produccion';
+            if (FerliLoteUnicoColegialSupport::esArticuloColegial($articuloId)) {
+                $lote = FerliLoteUnicoColegialSupport::loteUnicoDeArticuloCombinacion(
+                    $articuloId,
+                    $combinacionId
+                );
+                $concepto = 'Alta de produccion lote colegial';
+            }
+
             $dataArticuloMovimiento = [
                 'fecha' => $ahora,
                 'fechajornada' => $ahora,
                 'tipotransaccion_id' => $tipoAlta,
                 'pedido_combinacion_id' => $pedidoCombinacion->id,
+                // Se conserva la OT para no repetir el ALTAP; con lote único el bucket es L:{lote}.
                 'ordentrabajo_id' => $ordentrabajo->id,
-                'lote' => 0,
-                'articulo_id' => $pedidoCombinacion->articulo_id,
-                'combinacion_id' => $pedidoCombinacion->combinacion_id,
+                'lote' => $lote,
+                'articulo_id' => $articuloId,
+                'combinacion_id' => $combinacionId,
                 'modulo_id' => $pedidoCombinacion->modulo_id,
-                'concepto' => 'Alta de produccion',
+                'concepto' => $concepto,
                 'cantidad' => $cantidad,
                 'precio' => $pedidoCombinacion->precio,
                 'costo' => 0,

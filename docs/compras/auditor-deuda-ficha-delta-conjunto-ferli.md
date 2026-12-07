@@ -13,6 +13,34 @@ Si imputan una cuenta controlada (p. ej. `211100002 PROVEEDORES DEL EXTERIOR`) s
 
 ---
 
+## Alerta 07/12/2026 — falso positivo: deuda del delta en 0 (código proveedor vacío)
+
+Mail: **ALERTA (delta 65.993.581,24)**. Ficha deuda vs ficha: **cuadrada** (0). Sin I/E.
+
+| | 06/12/2026 | 07/12/2026 (bug) | Variación |
+|---|---:|---:|---:|
+| Deuda 211100001 | 73.800.609,69 | **0,00** | −73.800.609,69 |
+| Deuda 114110001 | −7.807.028,45 | **0,00** | +7.807.028,45 |
+| Mayor (ambas + exterior) | sin cambio | sin cambio | 0 |
+| **Delta conjunto** | **303.288.652,69** | **369.282.233,93** | **+65.993.581,24** |
+
+La variación = deuda neta que el delta dejó de ver (`73.800.609,69 − 7.807.028,45`).
+
+### Causa
+
+Commit `8065d3ec6` (06/12): `esDeudaAbierta` empezó a llamar `esProveedorSinDeuda(proveedor_codigo)`.  
+`ProveedorDeudaMayorDeltaSupport::deudaPorCuenta` armaba la fila **sin** `proveedor_codigo` → string vacío → se trataba como OPV fantasma y se excluía **toda** la deuda. El cuadre ficha sí manda el código, por eso quedó en 0 diferencias.
+
+### Corrección (código)
+
+1. `deudaPorCuenta` pasa `proveedor_codigo` desde `proveedores.codigo`.
+2. `esProveedorSinDeuda('')` deja de ser “sin deuda” (vacío = no informado; fantasma sigue siendo `0` / `000000`).
+
+Tras el fix, la deuda al 07/12 vuelve a coincidir con el snapshot del 06/12.  
+**Regenerado** 07/12/2026 con `compras:auditar-deuda-ficha-proveedor --empresa=1 --fecha=2026-12-07 --sin-mail` → **OK / estable**. Conjunto **303.288.652,69** (igual al 06/12 / base del 03/12).
+
+---
+
 ## Alerta 03/12/2026 — I/E Adriana cierre de cambio (PALMIARTE / MOULD); se acepta nuevo delta
 
 Mail: **ALERTA (I/E 2)**. Ficha deuda vs ficha: **cuadrada** (0).

@@ -32,6 +32,8 @@ return [
 	"DESDE_MEDIDA_TOMAHAWK" => "5",
 	"CLIENTE_STOCK" => "620",
 	"NOMBRE_CLIENTE_STOCK" => "STOCK",
+	// Ferli: subcategoría COLEGIAL (codigo en ABM). Vacío = resolver por nombre COLEGIAL.
+	"SUBCATEGORIA_COLEGIAL_CODIGO" => "87",
 	"TIPOTRANSACCION_CONSUME_OT" => "4",
 	"TIPOTRANSACCION_ALTA_PRODUCCION" => "3",
 	"SECUENCIA_TAREAS" => [

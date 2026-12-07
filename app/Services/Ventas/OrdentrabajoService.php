@@ -454,6 +454,11 @@ class OrdentrabajoService
 
 								$stock = Self::controlaOtStock($ordentrabajo_stock_codigo, $articulo->id, $combinacion->id);
 
+								$avisoOt = trim((string) ($stock['ot_aviso'] ?? ''));
+								if ($avisoOt !== '') {
+									throw new Exception($avisoOt);
+								}
+
 								$deposito_id = $stock['deposito_id'];
 								// Regrabar no muda el consumo a otro depósito.
 								if ($funcion == 'update') {

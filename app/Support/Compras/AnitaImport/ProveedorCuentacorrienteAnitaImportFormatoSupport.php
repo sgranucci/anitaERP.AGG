@@ -128,13 +128,15 @@ final class ProveedorCuentacorrienteAnitaImportFormatoSupport
 
     /**
      * Proveedor fantasma Anita (000000 / OPV sin padrón): no genera CC ni deuda.
+     * Código vacío = no informado: no se trata como fantasma (evita borrar toda la
+     * deuda si un caller olvida pasar el código).
      */
     public static function esProveedorSinDeuda(string $codigo, ?array $perfil = null): bool
     {
         $perfil ??= self::perfil();
         $raw = trim($codigo);
         if ($raw === '') {
-            return true;
+            return false;
         }
 
         $norm = ltrim($raw, '0');

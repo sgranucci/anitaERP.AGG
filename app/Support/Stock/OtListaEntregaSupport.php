@@ -6,8 +6,9 @@ namespace App\Support\Stock;
  * ¿La OT está terminada para entregar o consumir?
  *
  * Usa la misma lectura que la consulta Stock por OT: entrega inmediata sí;
- * en producción o pendiente de fabricación no. El resto del sistema avisa
- * con este resultado y no reimplementa las tareas de cierre ni el empaque.
+ * en producción o pendiente de fabricación no. Picking y el alta de OT de stock
+ * del pedido muestran el aviso y no dejan usarla. No reimplementar las tareas
+ * de cierre ni el empaque.
  */
 final class OtListaEntregaSupport
 {

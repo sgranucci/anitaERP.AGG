@@ -674,6 +674,8 @@ final class ProveedorDeudaMayorDeltaSupport
                         'pagoproveedor_id' => (int) ($cc->pagoproveedor_id ?? 0),
                         'tipocomprobante' => (string) ($cc->pagoproveedores?->tipocomprobante ?? ''),
                         'pagoproveedor_estado' => (string) ($cc->pagoproveedores?->estado ?? ''),
+                        // Sin código, esDeudaAbierta trata vacío como OPV fantasma y excluye toda la deuda.
+                        'proveedor_codigo' => trim((string) ($cc->proveedores?->codigo ?? '')),
                     ];
                     if (! $cuadre->esDeudaAbierta($fila)) {
                         continue;

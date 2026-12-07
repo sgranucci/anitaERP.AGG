@@ -568,6 +568,11 @@ final class PedidoPickingFerliSupport
             return ['error' => 'No se pudo determinar el depósito del stock para ese lote/OT'];
         }
 
+        $avisoOt = self::avisoSiOtNoListaParaVenta($loteCodigo, $ordentrabajoId, $depositoId);
+        if ($avisoOt !== null) {
+            return ['error' => $avisoOt];
+        }
+
         if (($linea->picking ?? self::NO_MARCADO) === self::MARCADO) {
             return ['error' => 'La línea ya está preparada'];
         }
@@ -586,6 +591,10 @@ final class PedidoPickingFerliSupport
                 );
                 if (! empty($revalida['error'])) {
                     throw new RuntimeException((string) $revalida['error']);
+                }
+                $avisoOt = self::avisoSiOtNoListaParaVenta($loteCodigo, $ordentrabajoId, $depositoId);
+                if ($avisoOt !== null) {
+                    throw new RuntimeException($avisoOt);
                 }
 
                 $linea->picking = self::MARCADO;
@@ -691,6 +700,25 @@ final class PedidoPickingFerliSupport
         }
 
         return $ot;
+    }
+
+    /**
+     * La OT en producción o pendiente no sale a la venta. El texto es el mismo aviso de Stock por OT.
+     */
+    public static function avisoSiOtNoListaParaVenta(string $loteCodigo, ?int $ordentrabajoId, int $depositoId): ?string
+    {
+        $ot = self::resolverOtProduccion($loteCodigo, $ordentrabajoId);
+        if ($ot === null) {
+            return null;
+        }
+
+        $codigo = trim((string) ($ot->codigo ?? ''));
+
+        return OtListaEntregaSupport::avisoDeIds(
+            [(int) $ot->id],
+            $depositoId,
+            $codigo !== '' ? $codigo : trim($loteCodigo)
+        );
     }
 
     /**
