@@ -23,6 +23,7 @@ use App\Services\Ventas\KiloPedidoReporteService;
 use App\Services\Ventas\KiloCategoriaReporteService;
 use App\Support\Listado\QueryRetornoListado;
 use App\Support\Ventas\KiloPedidoListadoFiltros;
+use App\Support\Ventas\PedidoOrigenSupport;
 use App\Support\Ventas\KiloCategoriaListadoFiltros;
 use App\Support\Ventas\ListadoRepartoFechaEntregaSupport;
 use App\Support\Ventas\PedidoImpresoraDefaultSupport;
@@ -1092,7 +1093,10 @@ class PedidoController extends Controller
 		$abrirFacturaPedidoAlCargar = request()->boolean('facturar') && $mostrarFacturarPedido
 			&& $pedido->estadopedido != 'Facturado' && $pedido->estadopedido != 'Suspendido';
 
+		$pedidoOrigenAnita = PedidoOrigenSupport::esDeAnita((int) $pedido->id);
+
 		return view('ventas.pedido.editar', compact('pedido', 'cliente_query', 'condicionventa_query', 
+			'pedidoOrigenAnita',
 			'vendedor_query', 
 			'listaprecio_query', 'moneda_query', 
 			'tiposuspensioncliente_query', 'motivocierrepedido_query', 'lote_query',
@@ -1155,6 +1159,9 @@ class PedidoController extends Controller
 		}
 
 		$mensaje = 'Pedido '.($pedido['codigo'] ?? $request->codigo).' actualizado con exito';
+		if (! empty($pedido['aviso'])) {
+			$mensaje .= '. ATENCIÓN: '.$pedido['aviso'];
+		}
 
 		if ($grabadoPrevioFacturar) {
 			$lineas = Pedido_Articulo::query()
@@ -1172,6 +1179,7 @@ class PedidoController extends Controller
 			return response()->json([
 				'ok' => true,
 				'mensaje' => $mensaje,
+				'aviso' => $pedido['aviso'] ?? null,
 				'codigo' => $pedido['codigo'] ?? $request->codigo,
 				'lineas' => $lineas,
 			]);
@@ -1223,6 +1231,14 @@ class PedidoController extends Controller
     {
         can('borrar-pedidos');
 		$fl_borro = false;
+		if (PedidoOrigenSupport::esDeAnita((int) $id)) {
+			$error = 'Pedido del sistema viejo: se elimina o anula en Anita, no en el ERP.';
+			if ($request->ajax()) {
+				return response()->json(['mensaje' => 'ng', 'error' => $error]);
+			}
+
+			return redirect('ventas/pedido')->with('errores', [$error]);
+		}
         if ($request->ajax()) 
 		{
 			if ($this->pedidoService->borraPedido($id))

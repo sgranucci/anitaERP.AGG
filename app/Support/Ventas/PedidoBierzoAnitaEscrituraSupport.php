@@ -30,12 +30,19 @@ final class PedidoBierzoAnitaEscrituraSupport
     /**
      * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
      * @param  Collection<int, Pedido_Articulo>  $lineas
+     * @param  array{caja_reales?: float, unid_reales?: float}  $realesAnita  valores actuales de pendmae; ganan si el ERP manda 0
      */
-    public static function cabeceraUpdateSet(Pedido $pedido, array $clave, Collection $lineas): string
+    public static function cabeceraUpdateSet(Pedido $pedido, array $clave, Collection $lineas, array $realesAnita = []): string
     {
-        return RecepcionProveedorAnitaEscrituraSupport::updateSet(
-            self::columnasCabecera($pedido, $clave, $lineas, false, false)
-        );
+        $columnas = self::columnasCabecera($pedido, $clave, $lineas, false, false);
+        if ((float) ($pedido->caja_reales ?? 0) <= 0 && (float) ($realesAnita['caja_reales'] ?? 0) > 0) {
+            $columnas['penm_caja_reales'] = RecepcionProveedorAnitaEscrituraSupport::decimalSql((float) $realesAnita['caja_reales']);
+        }
+        if ((float) ($realesAnita['unid_reales'] ?? 0) > 0) {
+            $columnas['penm_unid_reales'] = RecepcionProveedorAnitaEscrituraSupport::decimalSql((float) $realesAnita['unid_reales']);
+        }
+
+        return RecepcionProveedorAnitaEscrituraSupport::updateSet($columnas);
     }
 
     /**
@@ -52,6 +59,7 @@ final class PedidoBierzoAnitaEscrituraSupport
         int $reparto,
         int $fecha,
         int $fechaEntrega,
+        ?float $piezasRealesAnita = null,
     ): array {
         $articulo = $linea->articulos;
         $incluye = self::incluyeImpuestoAnita((string) ($linea->incluyeimpuesto ?? ''));
@@ -102,7 +110,9 @@ final class PedidoBierzoAnitaEscrituraSupport
             'penv_fl_bonif' => RecepcionProveedorAnitaEscrituraSupport::textoSql($precio <= 0 ? '1' : '0', 1),
             'penv_reparto' => RecepcionProveedorAnitaEscrituraSupport::enteroSql($reparto),
             'penv_kilos_reales' => RecepcionProveedorAnitaEscrituraSupport::decimalSql($pesada),
-            'penv_piezas_reales' => RecepcionProveedorAnitaEscrituraSupport::decimalSql($pesada > 0 ? $pieza : 0),
+            'penv_piezas_reales' => RecepcionProveedorAnitaEscrituraSupport::decimalSql(
+                $piezasRealesAnita ?? ($pesada > 0 ? $pieza : 0)
+            ),
         ];
 
         return RecepcionProveedorAnitaEscrituraSupport::insert($columnas);

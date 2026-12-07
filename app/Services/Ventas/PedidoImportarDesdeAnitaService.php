@@ -21,6 +21,7 @@ use App\Support\Ventas\PedidoDespachoAnitaCierreSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
 use App\Support\Ventas\PedidoEstadosInterforming;
 use App\Support\Ventas\PedidoFacturacionExclusivaSupport;
+use App\Support\Ventas\PedidoOrigenSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -337,6 +338,7 @@ class PedidoImportarDesdeAnitaService
             $esNuevo = $pedido === null;
 
             if ($esNuevo) {
+                $campos['origen'] = PedidoOrigenSupport::ANITA;
                 $pedido = Pedido::query()->create($campos);
             } else {
                 unset($campos['codigo']);
@@ -350,7 +352,8 @@ class PedidoImportarDesdeAnitaService
             }
 
             // Index forzado: no conservar pesada/estado de líneas ERP; traer Anita tal cual.
-            $conservarPesadaErp = ! $esNuevo && ! $forzarPisar;
+            // Pedido nacido en Anita: se pesa allá, la pesada de Anita manda (también en 0).
+            $conservarPesadaErp = ! $esNuevo && ! $forzarPisar && $this->esPedidoNacidoEnErp($pedido);
             $pesada = $this->grabarLineas((int) $pedido->id, $lineasAnita, $conservarPesadaErp, $forzarPisar);
 
             Log::info('pedido.importar_anita.pedido', [
@@ -1045,40 +1048,7 @@ class PedidoImportarDesdeAnitaService
      */
     private function idsPedidosNacidosEnErp(array $pedidoIds): array
     {
-        if ($pedidoIds === []) {
-            return [];
-        }
-
-        $rows = DB::table('audits')
-            ->where('auditable_type', Pedido::class)
-            ->whereIn('auditable_id', $pedidoIds)
-            ->where('event', 'created')
-            ->orderBy('id')
-            ->get(['auditable_id', 'url']);
-
-        $primeraUrl = [];
-        foreach ($rows as $row) {
-            $id = (int) $row->auditable_id;
-            if (isset($primeraUrl[$id])) {
-                continue;
-            }
-            $primeraUrl[$id] = (string) ($row->url ?? '');
-        }
-
-        $out = [];
-        foreach ($primeraUrl as $id => $url) {
-            if ($url === '') {
-                continue;
-            }
-            if (str_contains($url, 'importar')) {
-                continue;
-            }
-            if (str_contains($url, '/ventas/pedido')) {
-                $out[$id] = true;
-            }
-        }
-
-        return $out;
+        return PedidoOrigenSupport::idsNacidosEnErp($pedidoIds);
     }
 
     /**

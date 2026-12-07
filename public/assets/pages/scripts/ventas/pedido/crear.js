@@ -1833,6 +1833,10 @@
 
 	  	// Anula el item 
         $.get(carpetaBase+'/ventas/anularitempedido/'+itemAnulacionId+'/'+codigoAnulacionOt+'/'+motivoAnulacionId+'/'+nuevoClienteId, function(data){
+            if (data && data.retorno === 'error') {
+                alert(data.error || 'No se pudo anular el item.');
+                return;
+            }
             var ret = $.map(data, function(value, index){
                 return [value];
             });

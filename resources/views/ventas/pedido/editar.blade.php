@@ -42,6 +42,9 @@
 @include('includes.ventas.cliente_despacho_js')
 <script src="{{ asset('assets/pages/scripts/ventas/tipo_comprobante_preview.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/tipo_comprobante_preview.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/pedido/crear.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/pedido/crear.js')) ?: time() }}" type="text/javascript"></script>
+@if (!empty($pedidoOrigenAnita))
+<script src="{{ asset('assets/pages/scripts/ventas/pedido/origen-anita.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/pedido/origen-anita.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 
 <script>
     var CLIENTE_STOCK_ID = "{{ config('cliente.CLIENTE_STOCK_ID') }}";
@@ -128,12 +131,20 @@
     <div class="col-lg-12">
         @include('includes.form-error')
         @include('includes.mensaje')
+        @if (!empty($pedidoOrigenAnita))
+            <div class="alert alert-warning py-2 mb-2">
+                <i class="fa fa-fw fa-lock"></i>
+                <strong>Pedido del sistema viejo (Anita).</strong>
+                En el ERP solo se cambian <strong>reparto</strong>, <strong>fecha de entrega</strong> y <strong>cajas reales</strong>.
+                Renglones, kilos y pesada se modifican en el sistema viejo y se traen con «Traer pedidos de Anita».
+            </div>
+        @endif
         <div class="card card-primary">
             <div class="card-header">
                 <h3 class="card-title">Editar pedido · ID {{ $pedido->id }} · {{ $pedido->codigo }}</h3>
                 <div class="card-tools d-flex flex-wrap align-items-center" style="gap: 4px;">
                     @include('includes.ventas.link_mi_impresora')
-                    @if (empty($pedidoTransferido) && $pedido->estadopedido != "Facturado")
+                    @if (empty($pedidoTransferido) && $pedido->estadopedido != "Facturado" && empty($pedidoOrigenAnita))
 					<button type="button" onclick="pesada()" class="btn btn-success btn-sm" title="Pesada por lectura QR de cajas">
                     	<i class="fa fa-fw fa-check"></i> Pesada
 					</button>
@@ -162,7 +173,7 @@
                         </button>
                         @endif
                     @endif
-                    @if ($pedido->estadopedido != "Facturado" && empty($pedidoTransferido))
+                    @if ($pedido->estadopedido != "Facturado" && empty($pedidoTransferido) && empty($pedidoOrigenAnita))
                         <button type="button" onclick="suspendePedido()" id="suspendepedido" class="btn btn-warning btn-sm">
                             <i class="fa fa-fw fa-ban"></i> Suspender
                         </button>
@@ -202,7 +213,7 @@
                     @endif
                 </div>
             </div>
-            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
+            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-pedido-origen-anita="{{ !empty($pedidoOrigenAnita) ? '1' : '0' }}" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
                 @csrf @method("put")
                 @if (!empty($soloConsulta))
                     <input type="hidden" name="origen" value="modal_consulta">

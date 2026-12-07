@@ -235,6 +235,7 @@ final class PedidoListadoSupport
             'estadocliente' => (string) ($pedido->clientes->estado ?? ''),
             'letra_cliente' => FacturacionCircuitoAfipSupport::letraClienteDesdeModelo($pedido->clientes ?? null),
             'descuento' => (string) ($pedido->descuento ?? '0'),
+            'transporte_id' => (int) ($pedido->transporte_id ?? 0) > 0 ? (int) $pedido->transporte_id : '',
             'cliente_entrega_id' => (string) ($pedido->cliente_entrega_id ?? ''),
             'lugarentrega' => (string) ($pedido->lugarentrega ?? ''),
             'entrega_nombre' => (string) ($pedido->entrega_nombre ?? ''),

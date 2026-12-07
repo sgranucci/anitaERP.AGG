@@ -6,8 +6,10 @@ use App\ApiAnita;
 use App\Models\Ventas\Pedido;
 use App\Models\Ventas\Pedido_Articulo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Stock\RecepcionProveedorAnitaEscrituraSupport;
 use App\Support\Ventas\PedidoBierzoAnitaEscrituraSupport;
 use App\Support\Ventas\PedidoBierzoAnitaNumeracionSupport;
+use App\Support\Ventas\PedidoOrigenSupport;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -15,8 +17,13 @@ use RuntimeException;
 /**
  * Réplica ERP → Anita de pedidos El Bierzo (pendmae + pendmov).
  * En otro entorno no hace nada.
- * Al editar: solo si config facturacion.ANITA_PEDIDO_SYNC_AL_EDITAR (env BIERZO_PEDIDO_ANITA_SYNC_AL_EDITAR).
- * El alta desde ERP sigue llamando sincronizar() siempre.
+ *
+ * Pedido nacido en el ERP: sincronizar() reescribe cabecera y líneas (alta siempre; al editar
+ * solo si config facturacion.ANITA_PEDIDO_SYNC_AL_EDITAR). Lo que planta ya cargó en Anita
+ * (kilos/piezas reales por línea, cajas/unidades reales de cabecera) no se pisa con 0 del ERP.
+ *
+ * Pedido nacido en Anita: nunca se reescribe. Solo se actualizan campos puntuales
+ * (reparto, fecha de entrega, cajas reales) con actualizarCamposPedidoAnita().
  */
 class PedidoBierzoAnitaBridgeService
 {
@@ -42,7 +49,7 @@ class PedidoBierzoAnitaBridgeService
 
         $this->eliminarLineas($clave);
 
-        if (! $this->existeCabecera($clave)) {
+        if ($this->leerCabecera($clave) === null) {
             Log::info('pedido.anita.eliminado', [
                 'codigo' => (string) $codigo,
                 'pendmae' => false,
@@ -92,28 +99,35 @@ class PedidoBierzoAnitaBridgeService
 
         $lineas = $this->lineas($pedido);
         $cabeceraNueva = false;
+        $realesConservados = 0;
 
         try {
-            if ($this->existeCabecera($clave)) {
-                $this->actualizarCabecera($pedido, $clave, $lineas);
+            $cabeceraAnita = $this->leerCabecera($clave);
+            if ($cabeceraAnita !== null) {
+                if (PedidoOrigenSupport::esDeAnita($pedido)) {
+                    throw new RuntimeException(
+                        'El pedido '.$pedido->codigo.' nació en Anita: no se reescribe desde el ERP.'
+                    );
+                }
+
+                $lineasAnita = $this->leerLineasAnita($clave);
+                if ($this->algunaLineaEntregadaOFacturada($lineasAnita)) {
+                    $this->actualizarCabecera($pedido, $clave, $lineas, $cabeceraAnita);
+                    Log::info('pedido.anita.lineas_conservadas', [
+                        'pedido_id' => $pedidoId,
+                        'codigo' => $pedido->codigo,
+                    ]);
+                } else {
+                    $piezasReales = [];
+                    [$lineas, $piezasReales, $realesConservados] = $this->aplicarRealesAnitaSiErpVacio($lineas, $lineasAnita);
+                    $this->actualizarCabecera($pedido, $clave, $lineas, $cabeceraAnita);
+                    $this->reescribirLineas($pedido, $clave, $lineas, $piezasReales);
+                }
             } else {
                 $this->insertarCabecera($pedido, $clave, $lineas);
                 $cabeceraNueva = true;
-            }
-
-            // En el alta no hay pendmov: evitar listar pendmov (en El Bierzo esa
-            // consulta puede colgar minutos con el timeout global del bridge y deja
-            // el banner "Grabando pedido…" congelado).
-            if (! $cabeceraNueva && $this->lineasYaEntregadasOFacturadas($clave)) {
-                Log::info('pedido.anita.lineas_conservadas', [
-                    'pedido_id' => $pedidoId,
-                    'codigo' => $pedido->codigo,
-                ]);
-            } else {
-                if (! $cabeceraNueva) {
-                    $this->eliminarLineas($clave);
-                }
-                $this->insertarLineas($pedido, $clave, $lineas);
+                // En el alta no hay pendmov: no listar (en El Bierzo esa consulta puede colgar).
+                $this->insertarLineas($pedido, $clave, $lineas, []);
             }
         } catch (\Throwable $e) {
             if ($cabeceraNueva) {
@@ -131,9 +145,76 @@ class PedidoBierzoAnitaBridgeService
             'codigo' => (string) $pedido->codigo,
             'alta' => $cabeceraNueva,
             'lineas' => $lineas->count(),
+            'reales_conservados' => $realesConservados,
         ]);
 
         return (string) $pedido->codigo;
+    }
+
+    /**
+     * Pedido nacido en Anita: actualiza solo los campos pedidos, sin tocar líneas, pesada ni bonificación.
+     * Reparto y fecha van a cabecera y a cada línea (penv_reparto manda en los listados por reparto).
+     *
+     * @param  array{expreso?: int, fecha_entrega?: int, caja_reales?: int}  $campos  valores Anita (fecha Ymd)
+     */
+    public function actualizarCamposPedidoAnita(string $codigo, array $campos): void
+    {
+        if (! $this->habilitado() || $campos === []) {
+            return;
+        }
+
+        $clave = PedidoBierzoAnitaNumeracionSupport::parsearCodigo($codigo);
+        if ($clave === null) {
+            throw new RuntimeException('Código de pedido inválido para Anita: '.$codigo.'.');
+        }
+        if ($this->leerCabecera($clave) === null) {
+            throw new RuntimeException('El pedido '.$codigo.' no existe en Anita.');
+        }
+
+        $cabecera = [];
+        $lineas = [];
+        if (array_key_exists('expreso', $campos)) {
+            $expreso = RecepcionProveedorAnitaEscrituraSupport::enteroSql(max(0, (int) $campos['expreso']));
+            $cabecera['penm_expreso'] = $expreso;
+            $lineas['penv_reparto'] = $expreso;
+        }
+        if (array_key_exists('fecha_entrega', $campos)) {
+            $fecha = (int) $campos['fecha_entrega'];
+            if ($fecha < 20000101) {
+                throw new RuntimeException('Fecha de entrega inválida para Anita.');
+            }
+            $cabecera['penm_fecha_ent'] = RecepcionProveedorAnitaEscrituraSupport::enteroSql($fecha);
+            $lineas['penv_fecha_ent'] = RecepcionProveedorAnitaEscrituraSupport::enteroSql($fecha);
+        }
+        if (array_key_exists('caja_reales', $campos)) {
+            $cabecera['penm_caja_reales'] = RecepcionProveedorAnitaEscrituraSupport::decimalSql(max(0, (int) $campos['caja_reales']));
+        }
+
+        if ($cabecera !== []) {
+            $this->api()->apiCallEscritura([
+                'acc' => 'update',
+                'sistema' => 'ventas',
+                'tabla' => 'pendmae',
+                'valores' => RecepcionProveedorAnitaEscrituraSupport::updateSet($cabecera),
+                'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
+                'curl_timeout' => 45,
+            ], 'pedido pendmae update campos', 'anita_bridge.fallo', true);
+        }
+        if ($lineas !== []) {
+            $this->api()->apiCallEscritura([
+                'acc' => 'update',
+                'sistema' => 'ventas',
+                'tabla' => 'pendmov',
+                'valores' => RecepcionProveedorAnitaEscrituraSupport::updateSet($lineas),
+                'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereLineas($clave),
+                'curl_timeout' => 45,
+            ], 'pedido pendmov update campos', 'anita_bridge.fallo', true);
+        }
+
+        Log::info('pedido.anita.campos_actualizados', [
+            'codigo' => $codigo,
+            'campos' => $campos,
+        ]);
     }
 
     private function cargar(int $pedidoId): Pedido
@@ -174,31 +255,97 @@ class PedidoBierzoAnitaBridgeService
     /**
      * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
      */
-    private function existeCabecera(array $clave): bool
+    private function leerCabecera(array $clave): ?object
     {
-        $parsed = $this->listar('pendmae', 'penm_nro', PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave), 'pedido pendmae existe');
+        $filas = $this->listar(
+            'pendmae',
+            'penm_nro, penm_caja_reales, penm_unid_reales',
+            PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
+            'pedido pendmae existe'
+        );
 
-        return $parsed !== [];
+        return $filas[0] ?? null;
     }
 
     /**
+     * Una sola lectura de pendmov por grabación (en El Bierzo esa consulta es lenta).
+     *
      * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
+     * @return list<object>
      */
-    private function lineasYaEntregadasOFacturadas(array $clave): bool
+    private function leerLineasAnita(array $clave): array
     {
-        $filas = $this->listar(
+        return $this->listar(
             'pendmov',
-            'penv_cantentr, penv_cantfact',
+            'penv_orden, penv_articulo, penv_kilos_reales, penv_piezas_reales, penv_cantentr, penv_cantfact',
             PedidoBierzoAnitaNumeracionSupport::whereLineas($clave),
-            'pedido pendmov entregado'
+            'pedido pendmov actual'
         );
-        foreach ($filas as $fila) {
+    }
+
+    /**
+     * @param  list<object>  $lineasAnita
+     */
+    private function algunaLineaEntregadaOFacturada(array $lineasAnita): bool
+    {
+        foreach ($lineasAnita as $fila) {
             if ((float) ($fila->penv_cantentr ?? 0) > 0.00001 || (float) ($fila->penv_cantfact ?? 0) > 0.00001) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Si el ERP manda pesada 0 y Anita ya pesó ese SKU, reutilizar kilos y piezas reales de Anita.
+     *
+     * @param  Collection<int, Pedido_Articulo>  $lineas
+     * @param  list<object>  $lineasAnita
+     * @return array{0: Collection<int, Pedido_Articulo>, 1: array<int, float>, 2: int} líneas, piezas reales por id de línea, cantidad conservada
+     */
+    private function aplicarRealesAnitaSiErpVacio(Collection $lineas, array $lineasAnita): array
+    {
+        $porSku = [];
+        foreach ($lineasAnita as $fila) {
+            $sku = $this->skuNormalizado((string) ($fila->penv_articulo ?? ''));
+            $kilos = (float) ($fila->penv_kilos_reales ?? 0);
+            if ($sku === '' || $kilos <= 0.00001) {
+                continue;
+            }
+            $porSku[$sku][] = ['kilos' => $kilos, 'piezas' => (float) ($fila->penv_piezas_reales ?? 0)];
+        }
+        if ($porSku === []) {
+            return [$lineas, [], 0];
+        }
+
+        $piezasReales = [];
+        $conservadas = 0;
+        foreach ($lineas as $linea) {
+            if ((float) ($linea->pesada ?? 0) > 0.00001) {
+                continue;
+            }
+            $sku = $this->skuNormalizado((string) (optional($linea->articulos)->sku ?? ''));
+            if ($sku === '' || empty($porSku[$sku])) {
+                continue;
+            }
+            $real = array_shift($porSku[$sku]);
+            $linea->pesada = $real['kilos'];
+            $piezasReales[(int) $linea->id] = $real['piezas'];
+            $conservadas++;
+        }
+
+        return [$lineas, $piezasReales, $conservadas];
+    }
+
+    private function skuNormalizado(string $sku): string
+    {
+        $sku = trim($sku);
+        if ($sku === '') {
+            return '';
+        }
+
+        return RecepcionProveedorAnitaEscrituraSupport::skuAnita13($sku);
     }
 
     /**
@@ -222,16 +369,55 @@ class PedidoBierzoAnitaBridgeService
      * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
      * @param  Collection<int, Pedido_Articulo>  $lineas
      */
-    private function actualizarCabecera(Pedido $pedido, array $clave, Collection $lineas): void
+    private function actualizarCabecera(Pedido $pedido, array $clave, Collection $lineas, object $cabeceraAnita): void
     {
         $this->api()->apiCallEscritura([
             'acc' => 'update',
             'sistema' => 'ventas',
             'tabla' => 'pendmae',
-            'valores' => PedidoBierzoAnitaEscrituraSupport::cabeceraUpdateSet($pedido, $clave, $lineas),
+            'valores' => PedidoBierzoAnitaEscrituraSupport::cabeceraUpdateSet($pedido, $clave, $lineas, [
+                'caja_reales' => (float) ($cabeceraAnita->penm_caja_reales ?? 0),
+                'unid_reales' => (float) ($cabeceraAnita->penm_unid_reales ?? 0),
+            ]),
             'whereArmado' => PedidoBierzoAnitaNumeracionSupport::whereCabecera($clave),
             'curl_timeout' => 45,
         ], 'pedido pendmae update', 'anita_bridge.fallo', true);
+    }
+
+    /**
+     * Borra y vuelve a insertar las líneas. Si se corta a mitad, reintenta una vez completo
+     * para no dejar el pedido con renglones de menos en Anita.
+     *
+     * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
+     * @param  Collection<int, Pedido_Articulo>  $lineas
+     * @param  array<int, float>  $piezasReales
+     */
+    private function reescribirLineas(Pedido $pedido, array $clave, Collection $lineas, array $piezasReales): void
+    {
+        try {
+            $this->eliminarLineas($clave);
+            $this->insertarLineas($pedido, $clave, $lineas, $piezasReales);
+        } catch (\Throwable $primero) {
+            Log::warning('pedido.anita.lineas_reintento', [
+                'codigo' => (string) $pedido->codigo,
+                'error' => $primero->getMessage(),
+            ]);
+            try {
+                $this->eliminarLineas($clave);
+                $this->insertarLineas($pedido, $clave, $lineas, $piezasReales);
+            } catch (\Throwable $segundo) {
+                Log::error('pedido.anita.lineas_incompletas', [
+                    'codigo' => (string) $pedido->codigo,
+                    'error' => $segundo->getMessage(),
+                ]);
+                throw new RuntimeException(
+                    'Anita puede haber quedado con renglones incompletos del pedido '.$pedido->codigo
+                    .'. Vuelva a guardar el pedido. Detalle: '.$segundo->getMessage(),
+                    0,
+                    $segundo
+                );
+            }
+        }
     }
 
     /**
@@ -251,8 +437,9 @@ class PedidoBierzoAnitaBridgeService
     /**
      * @param  array{tipo: string, letra: string, sucursal: int, nro: int}  $clave
      * @param  Collection<int, Pedido_Articulo>  $lineas
+     * @param  array<int, float>  $piezasReales  id de línea => piezas reales conservadas de Anita
      */
-    private function insertarLineas(Pedido $pedido, array $clave, Collection $lineas): void
+    private function insertarLineas(Pedido $pedido, array $clave, Collection $lineas, array $piezasReales): void
     {
         $cliente6 = PedidoBierzoAnitaEscrituraSupport::cliente6($pedido);
         $vendedor = max(0, (int) (optional($pedido->vendedores)->codigo ?? optional(optional($pedido->clientes)->vendedores)->codigo));
@@ -273,6 +460,7 @@ class PedidoBierzoAnitaBridgeService
                 $reparto,
                 $fecha,
                 $fechaEntrega,
+                $piezasReales[(int) $linea->id] ?? null,
             );
             $this->api()->apiCallEscritura([
                 'acc' => 'insert',

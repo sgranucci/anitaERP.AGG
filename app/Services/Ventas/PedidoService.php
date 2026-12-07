@@ -23,6 +23,8 @@ use App\Support\Ventas\ClienteProvinciaIibbSupport;
 use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
 use App\Support\Ventas\PedidoImpresionErpLogSupport;
+use App\Support\Ventas\PedidoOrigenSupport;
+use App\Models\Ventas\Pedido;
 use App\Support\Ventas\PedidoItemCierreFaltaStockSupport;
 use App\Support\Ventas\PuntoventaEmpresaSupport;
 use App\Services\Configuracion\ImpuestoService;
@@ -49,6 +51,9 @@ use Exception;
 
 class PedidoService 
 {
+	public const MENSAJE_PEDIDO_ORIGEN_ANITA = 'Pedido del sistema viejo: los renglones y la pesada se modifican en Anita. '
+		.'En el ERP solo se cambian reparto, fecha de entrega y cajas reales.';
+
 	protected $pedidoRepository;
 	protected $pedido_articuloRepository;
 	protected $pedido_articulo_talleRepository;
@@ -608,6 +613,10 @@ class PedidoService
 	{
 	  	$pedido_articulo = $this->pedido_articuloRepository->findOrFail($id);
 
+		if (PedidoOrigenSupport::esDeAnita((int) $pedido_articulo->pedido_id)) {
+			return ['retorno' => 'error', 'error' => self::MENSAJE_PEDIDO_ORIGEN_ANITA];
+		}
+
 		// Si el pedido estaba en stock borra el movimiento
 		$flBorraStock = false;
 		if ($pedido_articulo->cliente_id == config("consprod.CLIENTE_STOCK"))
@@ -678,6 +687,14 @@ class PedidoService
 	public function guardaPedido($data, $funcion, $id = null)
 	{
 	  	ini_set('memory_limit', '512M');
+
+		if ($funcion !== 'create' && $id !== null && EntornoEmpresaSupport::esElBierzo()) {
+			$pedidoActual = Pedido::query()->find($id);
+			if ($pedidoActual !== null && PedidoOrigenSupport::esDeAnita($pedidoActual)) {
+				return app(PedidoOrigenAnitaEdicionService::class)->guardar($pedidoActual, $data);
+			}
+		}
+		unset($data['origen']);
 
 		$cliente = $this->clienteQuery->traeClienteporId($data['cliente_id']);
 
@@ -776,6 +793,7 @@ class PedidoService
 						$data['codigo'] = 1;
 				}
 				$data['nro'] = 0;
+				$data['origen'] = PedidoOrigenSupport::ERP;
 
 				// Guarda maestro de pedidos 
 				$pedido = $this->pedidoRepository->create($data);
@@ -1123,6 +1141,12 @@ class PedidoService
 		}
 
 		$codigo = (string) ($data[0]->codigo ?? '');
+
+		if (PedidoOrigenSupport::esDeAnita((int) $id)) {
+			Log::info('pedido.anita.eliminar_bloqueado_origen_anita', ['pedido_id' => (int) $id, 'codigo' => $codigo]);
+
+			return false;
+		}
 
 		// El Bierzo: borrar Anita antes del ERP. Si Anita falla, no se toca el ERP.
 		if (EntornoEmpresaSupport::esElBierzo()) {

@@ -37,6 +37,7 @@
             $('#letra_cliente_factura').val(window.facturacionLetraCliente);
         }
         $('#descuento').val(data.descuento);
+        $('#transporte_id').val(data.transporte_id || '');
         $('#lugarentrega').val(data.lugarentrega);
         $('#cliente_entrega_id').val(data.cliente_entrega_id);
         $('#cliente_entrega_id_previa').val(data.cliente_entrega_id);

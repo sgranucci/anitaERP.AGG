@@ -12,6 +12,7 @@
             <input type="hidden" id="nombrecliente" name="nombrecliente" value="">
             <input type="hidden" id="estadopedido" name="estadopedido" value="">
             <input type="hidden" id="descuento" name="descuento" value="0">
+            <input type="hidden" id="transporte_id" name="transporte_id" value="">
             <input type="hidden" id="lugarentrega" name="lugarentrega" value="">
             <input type="hidden" id="cliente_entrega_id" name="cliente_entrega_id" value="">
             <input type="hidden" id="cliente_entrega_id_previa" value="">
