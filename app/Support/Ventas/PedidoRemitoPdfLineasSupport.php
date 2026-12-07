@@ -14,7 +14,7 @@ use App\Support\Stock\ArticuloSumaKilosSupport;
  *
  * Modo orden de pedido (`mostrar_p_bonif` false, `regalo_renglon_propio` true):
  * - Todo renglón (también precio 0) se imprime igual: Unid / Kg / Cajas / Precio.
- * - P.BONIF. siempre en blanco (los regalos van como segundo renglón a precio 0).
+ * - Sin columna P.BONIF. en el PDF (los regalos van como segundo renglón a precio 0).
  */
 final class PedidoRemitoPdfLineasSupport
 {

@@ -22,6 +22,7 @@ class ComprobanteImpresionPrograma extends Model implements Auditable
         'enviar_automatico_al_facturar',
         'plan_con_envios',
         'pedido_solo_si_cliente_divide',
+        'prevalece_sobre_vendedor',
         'origen_aplicable',
     ];
 
@@ -30,6 +31,7 @@ class ComprobanteImpresionPrograma extends Model implements Auditable
         'enviar_automatico_al_facturar' => 'boolean',
         'plan_con_envios' => 'boolean',
         'pedido_solo_si_cliente_divide' => 'boolean',
+        'prevalece_sobre_vendedor' => 'boolean',
     ];
 
     public function empresa(): BelongsTo

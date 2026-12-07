@@ -51,7 +51,9 @@ final class ComprobanteImpresionSalidaUsuarioSupport
             return false;
         }
 
-        return ($linea['medio'] ?? 'IMPRESORA') !== 'ARCHIVO';
+        $medio = (string) ($linea['medio'] ?? 'IMPRESORA');
+
+        return $medio !== 'ARCHIVO' && $medio !== 'MAIL';
     }
 
     /**

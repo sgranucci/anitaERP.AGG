@@ -140,6 +140,10 @@ class ComprobanteImpresionProgramaRepository implements ComprobanteImpresionProg
                 : true;
         }
 
+        if (Schema::hasColumn('comprobante_impresion_programa', 'prevalece_sobre_vendedor')) {
+            $cabecera['prevalece_sobre_vendedor'] = ! empty($data['prevalece_sobre_vendedor']);
+        }
+
         if (Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable')) {
             $origen = strtoupper(trim((string) ($data['origen_aplicable'] ?? '')));
             $cabecera['origen_aplicable'] = $origen === ComprobanteImpresionFormulario::REMITO

@@ -34,6 +34,29 @@
     </div>
 </div>
 <div class="form-group row">
+    <label class="col-lg-3 col-form-label text-right pr-2" for="sin_impresion">Impresión</label>
+    <div class="col-lg-8">
+        <div class="form-check mt-2">
+            <input type="checkbox" name="sin_impresion" id="sin_impresion" class="form-check-input" value="1"
+                {{ old('sin_impresion', $data->sin_impresion ?? false) ? 'checked' : '' }}>
+            <label class="form-check-label" for="sin_impresion">No imprime</label>
+            <p class="text-muted small mb-0">
+                El pedido se graba y no sale papel. Sirve para asignarla en Configura salida a quien no debe imprimir.
+                Ubicación y comando quedan vacíos.
+            </p>
+        </div>
+        <div class="form-check mt-2">
+            <input type="checkbox" name="envio_mail" id="envio_mail" class="form-check-input" value="1"
+                {{ old('envio_mail', $data->envio_mail ?? false) ? 'checked' : '' }}>
+            <label class="form-check-label" for="envio_mail">Envía por mail al cliente</label>
+            <p class="text-muted small mb-0">
+                En el programa de impresión, la copia con esta salida manda el PDF al email del cliente (subject: factura + nombre).
+                Ubicación y comando quedan vacíos.
+            </p>
+        </div>
+    </div>
+</div>
+<div class="form-group row">
     <label for="uso_salida_impresora_ids" class="col-lg-3 col-form-label">Usos</label>
     <div class="col-lg-8">
         @php
@@ -56,3 +79,41 @@
         </small>
     </div>
 </div>
+<script>
+(function () {
+    var chk = document.getElementById('sin_impresion');
+    var chkMail = document.getElementById('envio_mail');
+    var comando = document.getElementById('comando');
+    var ubicacion = document.getElementById('ubicacion_impresora_id');
+    if (!chk || !comando || !ubicacion) {
+        return;
+    }
+    function sync() {
+        var sinCola = chk.checked || (chkMail && chkMail.checked);
+        if (chk.checked && chkMail && chkMail.checked) {
+            chkMail.checked = false;
+            sinCola = true;
+        }
+        comando.required = !sinCola;
+        ubicacion.required = !sinCola;
+        var labelComando = comando.closest('.form-group').querySelector('label');
+        var labelUbicacion = ubicacion.closest('.form-group').querySelector('label');
+        if (labelComando) {
+            labelComando.classList.toggle('requerido', !sinCola);
+        }
+        if (labelUbicacion) {
+            labelUbicacion.classList.toggle('requerido', !sinCola);
+        }
+    }
+    chk.addEventListener('change', sync);
+    if (chkMail) {
+        chkMail.addEventListener('change', function () {
+            if (chkMail.checked) {
+                chk.checked = false;
+            }
+            sync();
+        });
+    }
+    sync();
+})();
+</script>

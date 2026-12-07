@@ -570,9 +570,14 @@ class ComprobanteImpresionSesionService
         $soloPackIdxs = $this->normalizarPackIdxs($soloPackIdxs, $pack);
         $partes = ComprobanteImpresionPackSupport::idxsPapelYNas($pack, $soloPackIdxs, $soloCopia);
 
-        $nasSync = $soloCopia && $partes['papel'] === [] && $partes['nas'] !== [];
-        if ($nasSync) {
+        $soloBackground = $soloCopia
+            && $partes['papel'] === []
+            && ($partes['nas'] !== [] || ($partes['mail'] ?? []) !== []);
+        if ($soloBackground) {
             foreach ($partes['nas'] as $idx) {
+                $resultados[$idx] = $this->ejecutarLinea($pack[$idx] ?? [], $modo, $usuarioId);
+            }
+            foreach ($partes['mail'] ?? [] as $idx) {
                 $resultados[$idx] = $this->ejecutarLinea($pack[$idx] ?? [], $modo, $usuarioId);
             }
 
@@ -591,6 +596,13 @@ class ComprobanteImpresionSesionService
                 $pack[$idx] ?? [],
                 'Archivando en segundo plano (no va al PDF de Acrobat)',
                 ComprobanteImpresionLog::MEDIO_ARCHIVO
+            );
+        }
+        foreach ($partes['mail'] ?? [] as $idx) {
+            $resultados[$idx] = $this->resultadoPendiente(
+                $pack[$idx] ?? [],
+                'Enviando mail al cliente en segundo plano',
+                ComprobanteImpresionLog::MEDIO_MAIL
             );
         }
 
@@ -649,8 +661,11 @@ class ComprobanteImpresionSesionService
         $codigos = [];
         foreach ($packCabecera as $idx => $linea) {
             $usarPorSeleccion = $idxs === null || in_array((int) $idx, $idxs, true);
-            $usarNasCompleto = $packCompleto && ComprobanteImpresionPackSupport::esNas($linea);
-            if (! $usarPorSeleccion && ! $usarNasCompleto) {
+            $usarBackgroundCompleto = $packCompleto && (
+                ComprobanteImpresionPackSupport::esNas($linea)
+                || ComprobanteImpresionPackSupport::esMail($linea)
+            );
+            if (! $usarPorSeleccion && ! $usarBackgroundCompleto) {
                 continue;
             }
             $codigos[] = strtoupper((string) ($linea['copia_codigo'] ?? ''));
@@ -668,7 +683,10 @@ class ComprobanteImpresionSesionService
                 }
                 $una = $this->armarDesdeVenta($venta, $modo, ComprobanteImpresionFormulario::FACTURA);
                 foreach ($una['pack'] as $linea) {
-                    if (! $packCompleto && ComprobanteImpresionPackSupport::esNas($linea)) {
+                    if (! $packCompleto && (
+                        ComprobanteImpresionPackSupport::esNas($linea)
+                        || ComprobanteImpresionPackSupport::esMail($linea)
+                    )) {
                         continue;
                     }
                     if (in_array(strtoupper((string) ($linea['copia_codigo'] ?? '')), $codigos, true)) {
@@ -742,7 +760,7 @@ class ComprobanteImpresionSesionService
     }
 
     /**
-     * @param  array{papel: list<int>, nas: list<int>}  $partes
+     * @param  array{papel: list<int>, nas: list<int>, mail?: list<int>}  $partes
      */
     public function ejecutarPapelYNasDiferido(array $sesion, array $partes, string $modo, ?int $usuarioId): void
     {
@@ -753,6 +771,7 @@ class ComprobanteImpresionSesionService
         $pdfsSesion = [];
         $idxsPapel = $partes['papel'] ?? [];
         $idxsNas = $partes['nas'] ?? [];
+        $idxsMail = $partes['mail'] ?? [];
 
         try {
             $pdfsLote = $this->generarPdfsLoteFactura($sesion, $idxsPapel === [] ? [] : $idxsPapel);
@@ -772,6 +791,9 @@ class ComprobanteImpresionSesionService
                 $linea = $pack[$idx] ?? [];
                 $reuso = ComprobanteImpresionPackSupport::pdfReusoParaNas($linea, $resultados);
                 $this->ejecutarLinea($linea, $modo, $usuarioId, null, $reuso);
+            }
+            foreach ($idxsMail as $idx) {
+                $this->ejecutarLinea($pack[$idx] ?? [], $modo, $usuarioId);
             }
         } catch (\Throwable $e) {
             report($e);
@@ -807,8 +829,10 @@ class ComprobanteImpresionSesionService
             'estado' => ComprobanteImpresionLog::ESTADO_PENDIENTE,
             'pdf_path' => null,
             'incluir_en_pdf_sesion' => $medio !== ComprobanteImpresionLog::MEDIO_ARCHIVO
+                && $medio !== ComprobanteImpresionLog::MEDIO_MAIL
                 && (bool) ($linea['incluir_en_pdf_sesion'] ?? false),
             'es_nas' => $medio === ComprobanteImpresionLog::MEDIO_ARCHIVO,
+            'es_mail' => $medio === ComprobanteImpresionLog::MEDIO_MAIL,
         ]);
     }
 
@@ -1173,6 +1197,10 @@ class ComprobanteImpresionSesionService
      */
     private function ejecutarLinea(array $linea, string $modo, ?int $usuarioId, ?ComprobanteImpresionLog $logExistente = null, ?string $pdfPrevio = null): array
     {
+        if (ComprobanteImpresionPackSupport::esMail($linea)) {
+            return $this->ejecutarLineaMail($linea, $modo, $usuarioId, $logExistente);
+        }
+
         $formulario = (string) ($linea['formulario'] ?? '');
         $documentoId = (int) ($linea['documento_id'] ?? 0);
         $leyenda = (string) ($linea['leyenda'] ?? 'ORIGINAL');
@@ -1240,6 +1268,71 @@ class ComprobanteImpresionSesionService
             'estado' => $estado,
             'pdf_path' => $pdfPath,
             'incluir_en_pdf_sesion' => (bool) ($linea['incluir_en_pdf_sesion'] ?? false),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $linea
+     * @return array<string, mixed>
+     */
+    private function ejecutarLineaMail(array $linea, string $modo, ?int $usuarioId, ?ComprobanteImpresionLog $logExistente = null): array
+    {
+        $formulario = (string) ($linea['formulario'] ?? '');
+        $documentoId = (int) ($linea['documento_id'] ?? 0);
+        $leyenda = (string) ($linea['leyenda'] ?? 'MAIL');
+        $salida = $this->resolverSalida($linea);
+        $medio = ComprobanteImpresionLog::MEDIO_MAIL;
+        $ok = false;
+        $mensaje = 'Formulario no soporta envío por mail';
+        $destino = null;
+
+        if ($formulario === ComprobanteImpresionFormulario::FACTURA && $documentoId > 0) {
+            $envio = app(FacturaMailEnvioService::class)->enviarDesdeProgramaImpresion($documentoId);
+            $ok = (bool) ($envio['ok'] ?? false);
+            $mensaje = (string) ($envio['mensaje'] ?? 'Error al enviar mail');
+            $destino = isset($envio['destinatarios']) && is_array($envio['destinatarios'])
+                ? implode(', ', $envio['destinatarios'])
+                : null;
+        } elseif ($formulario !== ComprobanteImpresionFormulario::FACTURA) {
+            $mensaje = 'La copia Mail solo aplica a factura';
+        } else {
+            $mensaje = 'Sin documento de factura para enviar por mail';
+        }
+
+        $estado = $ok
+            ? ComprobanteImpresionLog::ESTADO_OK
+            : ComprobanteImpresionLog::ESTADO_PENDIENTE;
+
+        $payloadLog = [
+            'documento_tipo' => $linea['documento_tipo'] ?? $formulario,
+            'documento_id' => $documentoId,
+            'formulario' => $formulario,
+            'copia_codigo' => (string) ($linea['copia_codigo'] ?? 'MAIL'),
+            'copia_leyenda' => $leyenda,
+            'salida_id' => $salida?->id,
+            'destino_path' => $destino,
+            'estado' => $estado,
+            'mensaje' => $mensaje,
+            'intentos' => $logExistente ? ((int) $logExistente->intentos + 1) : 1,
+            'medio' => $medio,
+            'modo' => $modo,
+            'usuario_id' => $usuarioId,
+        ];
+
+        if ($logExistente) {
+            $logExistente->update($payloadLog);
+        } else {
+            ComprobanteImpresionLog::query()->create($payloadLog);
+        }
+
+        return array_merge($linea, [
+            'ok' => $ok,
+            'mensaje' => $mensaje,
+            'estado' => $estado,
+            'pdf_path' => null,
+            'incluir_en_pdf_sesion' => false,
+            'es_mail' => true,
+            'destino_path' => $destino,
         ]);
     }
 
@@ -1385,8 +1478,10 @@ class ComprobanteImpresionSesionService
         $usuarioId = Auth::id() ? (int) Auth::id() : null;
         foreach ($pack as $i => $linea) {
             $esNas = ComprobanteImpresionPackSupport::esNas($linea);
+            $esMail = ComprobanteImpresionPackSupport::esMail($linea);
             $pack[$i]['es_nas'] = $esNas;
-            if ($esNas) {
+            $pack[$i]['es_mail'] = $esMail;
+            if ($esNas || $esMail) {
                 $pack[$i]['incluir_en_pdf_sesion'] = false;
             }
             $hereda = ComprobanteImpresionSalidaUsuarioSupport::heredaImpresoraUsuario($linea);

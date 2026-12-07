@@ -38,12 +38,27 @@ function actualizarLinkEditarVendedor($ctx, vendedorId) {
     }
 }
 
+function alcanceCamposVendedor($ctx) {
+    if (!$ctx || !$ctx.length) {
+        return $();
+    }
+    if ($ctx.find('.nombrevendedor').length) {
+        return $ctx;
+    }
+    var $fila = $ctx.closest('tr');
+    if ($fila.length && $fila.find('.nombrevendedor').length) {
+        return $fila;
+    }
+    return $ctx;
+}
+
 function aplicarVendedorEnContexto($ctx, data) {
     if ($ctx && $ctx.length) {
-        $ctx.find('.vendedor_id').val(data.id);
-        $ctx.find('.codigovendedor').val(data.codigo);
-        $ctx.find('.nombrevendedor').val(data.nombre);
-        actualizarLinkEditarVendedor($ctx, data.id);
+        var $campos = alcanceCamposVendedor($ctx);
+        $campos.find('.vendedor_id').val(data.id);
+        $campos.find('.codigovendedor').val(data.codigo);
+        $campos.find('.nombrevendedor').val(data.nombre);
+        actualizarLinkEditarVendedor($campos, data.id);
         return;
     }
 
@@ -53,12 +68,26 @@ function aplicarVendedorEnContexto($ctx, data) {
     actualizarLinkEditarVendedor($('.tm-vendedor-campo').first(), data.id);
 }
 
+function htmlFilasConsultaVendedor(respuesta) {
+    if (respuesta && typeof respuesta === 'object' && respuesta.data != null) {
+        return respuesta.data;
+    }
+    var texto = String(respuesta || '');
+    try {
+        var parsed = JSON.parse(texto);
+        return parsed && parsed.data != null ? parsed.data : '';
+    } catch (e) {
+        return texto;
+    }
+}
+
 function limpiarVendedorEnContexto($ctx) {
     if ($ctx && $ctx.length) {
-        $ctx.find('.vendedor_id').val('');
-        $ctx.find('.codigovendedor').val('');
-        $ctx.find('.nombrevendedor').val('');
-        actualizarLinkEditarVendedor($ctx, 0);
+        var $campos = alcanceCamposVendedor($ctx);
+        $campos.find('.vendedor_id').val('');
+        $campos.find('.codigovendedor').val('');
+        $campos.find('.nombrevendedor').val('');
+        actualizarLinkEditarVendedor($campos, 0);
         return;
     }
 
@@ -77,26 +106,35 @@ function buscar_datos_vendedor(consulta) {
             'X-CSRF-TOKEN': tokenCsrfVendedor()
         },
         data: {
-            consulta: consulta,
+            consulta: consulta || '',
             _token: tokenCsrfVendedor(),
         },
     })
     .done(function (respuesta) {
-        const resp = respuesta.replace(/\\/g, '');
-        $("#datosvendedor").html("");
-        $("#datosvendedor").html(resp);
+        $("#datosvendedor").html(htmlFilasConsultaVendedor(respuesta));
     })
     .fail(function () {
         console.log("error");
     });
 }
 
-$(document).on('keyup', '#consultavendedor', function () {
+$(document).on('keydown', '#consultavendedor', function (e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        buscar_datos_vendedor($(this).val());
+    }
+});
+
+$(document).on('keyup', '#consultavendedor', function (e) {
+    if (e.key === 'Enter') {
+        return;
+    }
     var valor = $(this).val();
     if (valor != "") {
         buscar_datos_vendedor(valor);
     } else {
-        buscar_datos_vendedor();
+        buscar_datos_vendedor('');
     }
 });
 

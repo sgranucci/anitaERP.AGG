@@ -55,6 +55,7 @@
         <p class="small text-muted mb-0">
             Papel: dejá Impresora del usuario para que cada operador imprima en su cola.
             NAS: elegí la salida de archivo.
+            Mail: elegí «Mail cliente» (envía al email del cliente, subject factura + nombre).
         </p>
     </div>
     <div class="programa-copia-acciones">

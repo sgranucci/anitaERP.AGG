@@ -10,7 +10,12 @@ use OwenIt\Auditing\Contracts\Auditable;
 class Salida extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
-    protected $fillable = ['nombre', 'ubicacion_impresora_id', 'comando'];
+    protected $fillable = ['nombre', 'ubicacion_impresora_id', 'comando', 'sin_impresion', 'envio_mail'];
+
+    protected $casts = [
+        'sin_impresion' => 'boolean',
+        'envio_mail' => 'boolean',
+    ];
 
     protected $table = 'salida';
 
@@ -32,6 +37,16 @@ class Salida extends Model implements Auditable
             'salida_id',
             'uso_salida_impresora_id'
         );
+    }
+
+    public function esSinImpresion(): bool
+    {
+        return (bool) $this->sin_impresion;
+    }
+
+    public function esEnvioMail(): bool
+    {
+        return (bool) ($this->attributes['envio_mail'] ?? false);
     }
 
     public function esUsoGenerico(): bool

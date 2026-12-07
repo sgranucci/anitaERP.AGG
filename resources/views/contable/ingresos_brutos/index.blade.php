@@ -35,7 +35,7 @@
                         Configuración general → Agentes IIBB.
                         CABA (e-ARCIBA): un archivo con retenciones y percepciones; las notas de crédito van en otro.
                         AGIP y Rentas RN son declaración mensual.
-                        Los datos salen de Anita (<code>retibrmov</code> / <code>venibr</code>) y, si no hay, del ERP.
+                        Los datos salen de Anita (<code>retibrmov</code> / <code>retibmov</code> Bierzo / <code>venibr</code>) y, si no hay, del ERP.
                         Las percepciones de IIBB de gastos bancarios (ICO/IDO) no entran en esta liquidación.
                     </p>
                     @if (! empty($sin_agente))
@@ -177,6 +177,20 @@
                                     @checked(! empty($filtros['control_periodo']))>
                                 <label class="custom-control-label" for="control_periodo">
                                     Control del período (IIBB vs movimientos del mayor, sin saldo de ejercicio)
+                                </label>
+                            </div>
+                            <div class="custom-control custom-checkbox mt-1">
+                                <input type="checkbox" class="custom-control-input" name="incluir_anita" id="incluir_anita" value="1"
+                                    @checked(! empty($filtros['incluir_anita']))>
+                                <label class="custom-control-label" for="incluir_anita">
+                                    Incluir Anita bridge (venibr / retibrmov; Bierzo CABA: retibmov). En AGG/Ferli dejar apagado: liquidan desde ERP.
+                                </label>
+                            </div>
+                            <div class="custom-control custom-checkbox mt-1">
+                                <input type="checkbox" class="custom-control-input" name="retencion_por_factura" id="retencion_por_factura" value="1"
+                                    @checked(! empty($filtros['retencion_por_factura']))>
+                                <label class="custom-control-label" for="retencion_por_factura">
+                                    Retenciones e-ARCIBA por factura (letra/sucursal/nro). Sin tilde: por pago/certificado (estilo AGG/Ferli).
                                 </label>
                             </div>
                         </div>

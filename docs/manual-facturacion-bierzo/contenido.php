@@ -126,7 +126,7 @@ return [
             'parrafos' => [
                 'El botón Factura está en el pedido (ventas/pedido/{id}/editar) si el pedido no está Facturado ni Suspendido y no fue transferido al despacho. También está en el listado, en la fila, cuando el pedido está Pendiente, no fue al despacho y hay al menos un ítem pendiente con pesada. Si no cumple, el mensaje es «El pedido no está pesado o no se puede facturar.».',
                 'Se factura la pesada, no los kilos teóricos del pedido. Entran solo ítems pendientes con pesada mayor a cero. Cajas y piezas van las del pedido. El precio es el del pedido; si el renglón tiene descuento, la factura toma el precio de lista menos ese porcentaje. En El Bierzo los descuentos de pie del modal están ocultos: vale el descuento del pedido. Si hay descuento de línea, los kilos bonificados se redondean a un decimal.',
-                'Un renglón sin cargo (precio 0, permiso de regalo o importado desde Anita) no se factura por importe. Si el regalo es del mismo artículo que el renglón con cargo, unid/kg/cajas se acumulan en la columna PEDIDO de esa línea y la pesada del regalo (si hay) va a P.BONIF. Si es otro SKU, el PDF muestra esa línea con Pesada en 0 y los kilos en Bonificación.',
+                'Un renglón sin cargo (precio 0, permiso de regalo o importado desde Anita) no se factura por importe. Si el regalo es del mismo artículo que el renglón con cargo, unid/kg/cajas se acumulan en la columna PEDIDO de esa línea y la pesada del regalo (si hay) va a P.BONIF. del remito. Si es otro SKU, el PDF del remito muestra esa línea con Pesada en 0 y los kilos en Bonificación. En la orden de pedido impresa no hay columna P.BONIF.: el regalo sale como renglón propio a precio 0.',
             ],
             'items' => [
                 'Con la pesada cargada, pulsá Factura. Se abre Facturación de Pedido.',
@@ -202,7 +202,7 @@ return [
             'titulo' => '8. Remito',
             'parrafos' => [
                 'Ventas → Remitos. El alta siempre graba tipo REM, letra R. El código queda REM R {punto de venta}-{número}. El número lo pide Anita. El estado inicial es Pendiente. También se puede generar un remito desde el pedido, con el botón Remito, sin facturar: copia los ítems y queda Pendiente.',
-                'El PDF del remito (y el listado del pedido) muestra columnas PEDIDO (Unid/Kg), Pesada y P.BONIF. La bonificación Anita del mismo SKU que no se fusionó al importar se acumula en PEDIDO; la pesada del regalo va a P.BONIF. Un regalo de otro SKU sigue yendo a Bonificación en su propia línea.',
+                'El PDF del remito muestra columnas PEDIDO (Unid/Kg), Pesada y P.BONIF. La bonificación Anita del mismo SKU que no se fusionó al importar se acumula en PEDIDO; la pesada del regalo va a P.BONIF. Un regalo de otro SKU sigue yendo a Bonificación en su propia línea. La orden de pedido impresa no lleva columna P.BONIF.: los regalos salen como renglón propio a precio 0.',
             ],
             'items' => [
                 'Crear remito. Cliente (código, Enter o F1). No lista morosos ni suspendidos.',

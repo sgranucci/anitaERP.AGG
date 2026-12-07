@@ -300,6 +300,23 @@ class PedidoService
 		}
 
 		$salidaPrincipal = $seteosalida->salidas;
+		if ($salidaPrincipal->esSinImpresion()) {
+			$mensaje = 'No se envió a impresora: la salida configurada no imprime.';
+			PedidoImpresionErpLogSupport::registrar(
+				$id,
+				true,
+				$mensaje,
+				(int) $salidaPrincipal->id,
+				$usuario_id ?: null
+			);
+
+			return [
+				'ok' => true,
+				'omitida' => true,
+				'mensaje' => $mensaje,
+			];
+		}
+
 		if (! SalidaImpresionFallbackSupport::comandoImpresionValido($salidaPrincipal)) {
 			$resultado = [
 				'ok' => false,

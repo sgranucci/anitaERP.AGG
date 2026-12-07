@@ -17,6 +17,7 @@ final class ComprobanteImpresionCopiaPreset
             ['codigo' => 'QUI', 'leyenda' => 'QUINTUPLICADO', 'destinatario' => 'Depósito', 'etiqueta' => 'Quintuplicado'],
             ['codigo' => 'SEX', 'leyenda' => 'SEXTUPLICADO', 'destinatario' => 'Otro', 'etiqueta' => 'Sextuplicado'],
             ['codigo' => 'NAS', 'leyenda' => 'ARCHIVO', 'destinatario' => 'NAS', 'etiqueta' => 'Archivo NAS'],
+            ['codigo' => 'MAIL', 'leyenda' => 'MAIL', 'destinatario' => 'Cliente (mail)', 'etiqueta' => 'Mail al cliente'],
         ];
     }
 

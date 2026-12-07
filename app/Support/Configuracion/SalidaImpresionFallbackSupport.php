@@ -6,6 +6,7 @@ use App\Models\Configuracion\Salida;
 use App\Models\Configuracion\UsoSalidaImpresora;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Impresoras alternativas cuando falla la salida configurada (mismo uso / uso del programa).
@@ -21,7 +22,7 @@ class SalidaImpresionFallbackSupport
         $programa = SeteoSalidaProgramaSupport::resolver($programa);
 
         if ($fallida->esUsoGenerico()) {
-            return Salida::query()
+            return self::excluirSinImpresion(Salida::query())
                 ->with(['ubicacionImpresora', 'usoSalidaImpresoras'])
                 ->whereKeyNot($fallida->id)
                 ->whereDoesntHave('usoSalidaImpresoras')
@@ -43,7 +44,7 @@ class SalidaImpresionFallbackSupport
 
         $usoIdsPrograma = $usosPrograma->pluck('id')->all();
 
-        return Salida::query()
+        return self::excluirSinImpresion(Salida::query())
             ->with(['ubicacionImpresora', 'usoSalidaImpresoras'])
             ->whereKeyNot($fallida->id)
             ->whereHas('usoSalidaImpresoras', function (Builder $q) use ($usoIds) {
@@ -62,6 +63,21 @@ class SalidaImpresionFallbackSupport
             ->values();
     }
 
+    /**
+     * Una salida «Sin impresión» no es cola alternativa de otra impresora.
+     */
+    private static function excluirSinImpresion(Builder $query): Builder
+    {
+        if (Schema::hasColumn('salida', 'sin_impresion')) {
+            $query->where('sin_impresion', false);
+        }
+        if (Schema::hasColumn('salida', 'envio_mail')) {
+            $query->where('envio_mail', false);
+        }
+
+        return $query;
+    }
+
     public static function comandoImpresionValido(?Salida $salida): bool
     {
         return self::comandoPdfCompatible($salida);
@@ -73,7 +89,7 @@ class SalidaImpresionFallbackSupport
      */
     public static function comandoPdfCompatible(?Salida $salida): bool
     {
-        if (! $salida instanceof Salida) {
+        if (! $salida instanceof Salida || $salida->esSinImpresion() || $salida->esEnvioMail()) {
             return false;
         }
 

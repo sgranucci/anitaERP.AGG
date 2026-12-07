@@ -2390,6 +2390,11 @@ Route::put('ventas/vendedor/{id}', 'Ventas\VendedorController@actualizar')->name
 Route::delete('ventas/vendedor/{id}', 'Ventas\VendedorController@eliminar')->name('eliminar_vendedor');
 
 Route::get('ventas/listavendedor/{formato?}/{busqueda?}', 'Ventas\VendedorController@listar')->name('lista_vendedor');
+Route::post('ventas/vendedor/workbench/preview', 'Ventas\VendedorController@previewWorkbench')->name('preview_workbench_vendedor');
+Route::post('ventas/vendedor/workbench/vista', 'Ventas\VendedorController@guardarVistaListado')->name('guardar_vista_listado_vendedor');
+Route::delete('ventas/vendedor/workbench/vista/{id}', 'Ventas\VendedorController@eliminarVistaListado')->name('eliminar_vista_listado_vendedor');
+Route::post('ventas/vendedor/workbench/columnas', 'Ventas\VendedorController@guardarColumnasListado')->name('guardar_columnas_listado_vendedor');
+Route::post('ventas/vendedor/workbench/etiquetas', 'Ventas\VendedorController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_vendedor');
 Route::post('ventas/vendedor/consultavendedor', 'Ventas\VendedorController@consultavendedor')->name('consulta_vendedor');
 Route::get('ventas/leervendedor/{vendedor_id}', 'Ventas\VendedorController@leeUnVendedor')->name('leer_vendedor');
 Route::get('ventas/vendedor/{id}/editarremoto', 'Ventas\VendedorController@editarRemoto')->name('editar_vendedor_remoto');

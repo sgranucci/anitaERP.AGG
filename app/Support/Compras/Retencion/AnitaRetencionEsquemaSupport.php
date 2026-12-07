@@ -11,6 +11,11 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
  * - `retencion` y `retiva` no tienen base / cant_per / valor_unit.
  * - `retmov`, `retimov`, `retsmov` y `retibrmov` no tienen columna `*_empresa`.
  * - `provibr` usa `proib_porc_noins` (sin la "c" final de otras instalaciones).
+ *
+ * El Bierzo (porcinos):
+ * - Retenciones IIBB CABA/Capital viven en `retibmov` (prefijo `retibv_*`),
+ *   no en `retibrmov`. `retibv_tipo_ret = 'C'` = Capital.
+ * - `retibrmov` local no tiene `retibr_empresa` ni `retibr_provincia`.
  */
 final class AnitaRetencionEsquemaSupport
 {
@@ -32,20 +37,32 @@ final class AnitaRetencionEsquemaSupport
     /**
      * Ferli no tiene `*_empresa` en retmov, retimov, retsmov ni retibrmov.
      * Crown no tiene retv_empresa, retiv_empresa ni retibr_empresa (sí retsv_empresa).
-     * El flag apaga el filtro en las cuatro lecturas para no mandar una columna inexistente.
+     * El Bierzo: retibrmov/retibmov tampoco traen columna empresa.
+     * El flag apaga el filtro en las lecturas para no mandar una columna inexistente.
      */
     public static function movimientosTienenColumnaEmpresa(): bool
     {
-        return ! EntornoEmpresaSupport::esFerli() && ! EntornoEmpresaSupport::esCrown();
+        return ! EntornoEmpresaSupport::esFerli()
+            && ! EntornoEmpresaSupport::esCrown()
+            && ! EntornoEmpresaSupport::esElBierzo();
     }
 
     /**
-     * Ferli: `retibrmov` no tiene `retibr_provincia`. El agente es solo CABA,
-     * así que las filas de esa tabla son de esa jurisdicción.
+     * Ferli / El Bierzo: `retibrmov` no tiene `retibr_provincia`.
+     * Ferli: el agente es solo CABA. Bierzo CABA usa `retibmov` (ver usaRetibmovCapital).
      */
     public static function retibrmovTieneProvincia(): bool
     {
-        return ! EntornoEmpresaSupport::esFerli();
+        return ! EntornoEmpresaSupport::esFerli() && ! EntornoEmpresaSupport::esElBierzo();
+    }
+
+    /**
+     * El Bierzo graba retenciones IIBB de Capital (AGIP) en `retibmov` (retibv_*),
+     * tabla distinta a `retibrmov` del resto de instalaciones.
+     */
+    public static function usaRetibmovCapital(): bool
+    {
+        return EntornoEmpresaSupport::esElBierzo();
     }
 
     /**

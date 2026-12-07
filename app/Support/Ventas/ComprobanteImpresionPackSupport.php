@@ -3,7 +3,7 @@
 namespace App\Support\Ventas;
 
 /**
- * Clasifica líneas del pack: papel (impresora / PDF Acrobat) vs NAS (archivo en segundo plano).
+ * Clasifica líneas del pack: papel (impresora / PDF Acrobat), NAS (archivo) y Mail.
  */
 final class ComprobanteImpresionPackSupport
 {
@@ -16,9 +16,18 @@ final class ComprobanteImpresionPackSupport
         return ! empty($linea['es_nas']);
     }
 
+    public static function esMail(array $linea): bool
+    {
+        if (($linea['medio'] ?? '') === 'MAIL') {
+            return true;
+        }
+
+        return ! empty($linea['es_mail']);
+    }
+
     public static function vaAlPdfSesion(array $linea): bool
     {
-        if (self::esNas($linea)) {
+        if (self::esNas($linea) || self::esMail($linea)) {
             return false;
         }
 
@@ -28,18 +37,23 @@ final class ComprobanteImpresionPackSupport
     /**
      * @param  list<array<string, mixed>>  $pack
      * @param  list<int>|null  $idxsElegidos
-     * @return array{papel: list<int>, nas: list<int>}
+     * @return array{papel: list<int>, nas: list<int>, mail: list<int>}
      */
     public static function idxsPapelYNas(array $pack, ?array $idxsElegidos, bool $soloCopia): array
     {
         $papel = [];
         $nas = [];
+        $mail = [];
 
         foreach ($pack as $idx => $linea) {
-            $esNas = self::esNas(is_array($linea) ? $linea : []);
+            $lineaArr = is_array($linea) ? $linea : [];
+            $esNas = self::esNas($lineaArr);
+            $esMail = self::esMail($lineaArr);
             if ($soloCopia) {
                 if ($idxsElegidos !== null && in_array((int) $idx, $idxsElegidos, true)) {
-                    if ($esNas) {
+                    if ($esMail) {
+                        $mail[] = (int) $idx;
+                    } elseif ($esNas) {
                         $nas[] = (int) $idx;
                     } else {
                         $papel[] = (int) $idx;
@@ -49,8 +63,18 @@ final class ComprobanteImpresionPackSupport
                 continue;
             }
 
+            if ($esMail) {
+                $esEnvio = ($lineaArr['formulario'] ?? '') === ComprobanteImpresionFormulario::ENVIO;
+                if ($esEnvio && $idxsElegidos !== null && ! in_array((int) $idx, $idxsElegidos, true)) {
+                    continue;
+                }
+                $mail[] = (int) $idx;
+
+                continue;
+            }
+
             if ($esNas) {
-                $esEnvio = (is_array($linea) ? ($linea['formulario'] ?? '') : '') === ComprobanteImpresionFormulario::ENVIO;
+                $esEnvio = ($lineaArr['formulario'] ?? '') === ComprobanteImpresionFormulario::ENVIO;
                 if ($esEnvio && $idxsElegidos !== null && ! in_array((int) $idx, $idxsElegidos, true)) {
                     continue;
                 }
@@ -64,7 +88,7 @@ final class ComprobanteImpresionPackSupport
             }
         }
 
-        return ['papel' => $papel, 'nas' => $nas];
+        return ['papel' => $papel, 'nas' => $nas, 'mail' => $mail];
     }
 
     /**
@@ -83,7 +107,7 @@ final class ComprobanteImpresionPackSupport
         $cualquiera = null;
 
         foreach ($resultadosPapel as $resultado) {
-            if (self::esNas($resultado)) {
+            if (self::esNas($resultado) || self::esMail($resultado)) {
                 continue;
             }
             if ((string) ($resultado['formulario'] ?? '') !== $formulario) {

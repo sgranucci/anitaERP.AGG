@@ -30,6 +30,7 @@
               <th>Nombre</th>
               <th>Código Anita</th>
               <th>Domicilio</th>
+              <th>C.U.I.T.</th>
               <th>Provincia</th>
               <th>Localidad</th>
               <th>Acciones</th>

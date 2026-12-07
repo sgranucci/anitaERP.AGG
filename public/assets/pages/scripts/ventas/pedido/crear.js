@@ -1447,7 +1447,7 @@
 				return;
 			}
 			marcarCambioCantidadPedido($(this));
-			// Cantidad tipeada = vendida (como alta); el backend reaplica el mismo dto si hay.
+			// Con bonificación ya aplicada, lo tipeado es el total del renglón (no se vuelve a sumar).
 			redondeaCaja(this, 1);
 		});
 
@@ -1498,8 +1498,8 @@
 				$(this).parents("tr").find(".descuentoventaanterior_id").val(descuentoventa_id);
 				$(this).parents("tr").find(".descuentoventa_id").attr('disabled', 'disabled');
 
-				// Redondea caja calculando por pieza el descuento
-				redondeaCaja(this, 2);
+				// Suma la bonificación a las piezas vendidas y redondea caja
+				redondeaCaja(this, 4);
 			}
         });
 

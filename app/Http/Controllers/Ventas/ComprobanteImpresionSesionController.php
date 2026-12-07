@@ -368,7 +368,7 @@ class ComprobanteImpresionSesionController extends Controller
         $request->session()->put('comprobante_impresion_sesion', $sesion);
         $request->session()->put('comprobante_impresion_sesion_resultado', $resultado);
 
-        $mensaje = 'Papel y NAS se envían en segundo plano. La pantalla ya puede usarse.';
+        $mensaje = 'Papel, NAS y mail se envían en segundo plano. La pantalla ya puede usarse.';
         // Impresión automática al facturar: vuelve al index/origen (pedidos, factura, remito, …).
         if ($request->boolean('auto')) {
             return redirect()
@@ -753,7 +753,7 @@ class ComprobanteImpresionSesionController extends Controller
             if (! is_array($linea)) {
                 continue;
             }
-            if (ComprobanteImpresionPackSupport::esNas($linea)) {
+            if (ComprobanteImpresionPackSupport::esNas($linea) || ComprobanteImpresionPackSupport::esMail($linea)) {
                 continue;
             }
             if (! ComprobanteImpresionPackSupport::esOriginal($linea)) {

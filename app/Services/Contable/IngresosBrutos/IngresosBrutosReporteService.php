@@ -85,8 +85,19 @@ final class IngresosBrutosReporteService
         $advertenciaDatos = null;
         $faltantes = [];
 
+        $incluirAnita = ! empty($filtros['incluir_anita']);
+        $retencionPorFactura = ! empty($filtros['retencion_por_factura']);
+
         if ($configRet !== null) {
-            foreach ($this->retencionesDatosService->generar($empresaId, $fechaDesde, $fechaHasta, $configRet, $provincia) as $reg) {
+            foreach ($this->retencionesDatosService->generar(
+                $empresaId,
+                $fechaDesde,
+                $fechaHasta,
+                $configRet,
+                $provincia,
+                $incluirAnita,
+                $retencionPorFactura,
+            ) as $reg) {
                 $reg['es_retencion'] = true;
                 $registros[] = $reg;
             }
@@ -96,7 +107,14 @@ final class IngresosBrutosReporteService
         }
 
         if ($configPerc !== null) {
-            foreach ($this->percepcionesDatosService->generar($empresaId, $fechaDesde, $fechaHasta, $configPerc, $provincia) as $reg) {
+            foreach ($this->percepcionesDatosService->generar(
+                $empresaId,
+                $fechaDesde,
+                $fechaHasta,
+                $configPerc,
+                $provincia,
+                $incluirAnita,
+            ) as $reg) {
                 $reg['es_retencion'] = false;
                 $registros[] = $reg;
             }
@@ -179,10 +197,27 @@ final class IngresosBrutosReporteService
         }
 
         $advertenciaDatos = null;
+        $incluirAnita = ! empty($filtros['incluir_anita']);
+        $retencionPorFactura = ! empty($filtros['retencion_por_factura']);
         if ($tipoConfig === IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES) {
-            $registros = $this->percepcionesDatosService->generar($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
+            $registros = $this->percepcionesDatosService->generar(
+                $empresaId,
+                $fechaDesde,
+                $fechaHasta,
+                $config,
+                $provincia,
+                $incluirAnita,
+            );
         } else {
-            $registros = $this->retencionesDatosService->generar($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
+            $registros = $this->retencionesDatosService->generar(
+                $empresaId,
+                $fechaDesde,
+                $fechaHasta,
+                $config,
+                $provincia,
+                $incluirAnita,
+                $retencionPorFactura,
+            );
             $advertenciaDatos = $this->retencionesDatosService->ultimaAdvertencia();
         }
 
@@ -264,12 +299,13 @@ final class IngresosBrutosReporteService
 
     private function avisoRetencionesVacias(string $fechaDesde, string $fechaHasta): string
     {
-        if (IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta) === null) {
-            return 'No hay retenciones en el ERP para el período, pero el mayor contable tiene movimiento.';
+        if (IngresosBrutosFuenteDatosSupport::prefiereErp($fechaDesde)) {
+            return 'No hay retenciones en el ERP ni en Anita (retibrmov / retibmov) para el período,'
+                .' pero el mayor contable tiene movimiento.';
         }
 
-        return 'Anita (retibrmov) no devolvió retenciones pero el mayor contable tiene movimiento'
-            .' en el período. Reintente la consulta; si sigue vacío, revise el bridge Anita / tabla retibrmov.';
+        return 'Anita (retibrmov / retibmov) no devolvió retenciones pero el mayor contable tiene movimiento'
+            .' en el período. Reintente la consulta; si sigue vacío, revise el bridge Anita.';
     }
 
     /**

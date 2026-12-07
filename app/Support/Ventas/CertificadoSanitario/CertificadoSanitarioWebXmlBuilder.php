@@ -73,18 +73,22 @@ final class CertificadoSanitarioWebXmlBuilder
             $bruto = $neto + $cajasTara;
 
             $codigoProducto = self::codigoProducto($base);
-            $fechaElab = $fecha->copy()->subDays(2);
-            $fechaVto = $base->vencimientoEnDias > 0
-                ? $fechaElab->copy()->addDays($base->vencimientoEnDias)
-                : $fechaElab->copy()->addDays(45);
-            $lote = $this->loteDefault($fecha);
+            $tropa = CertificadoSanitarioLoteAnitaSupport::resolverTropa(
+                $base->sku,
+                $fecha,
+                (int) $base->vencimientoEnDias,
+                $base->articuloId
+            );
+            $lote = $tropa['lote'];
+            $fechaElabIso = $tropa['fecha_elaboracion'];
+            $fechaVtoIso = $tropa['fecha_vencimiento'];
 
             $xml[] = "\t<se:detalle>";
             $xml[] = "\t\t<se:producto>";
             $xml[] = "\t\t\t<se:codigoProducto>".$this->escXml($codigoProducto).'</se:codigoProducto>';
             $xml[] = "\t\t</se:producto>";
-            $xml[] = "\t\t<se:tropa lote=\"".$this->escXml($lote)."\" fechaDeElaboracion=\"".$fechaElab->format('Y-m-d').'"';
-            $xml[] = "\t\t\tfechaDeVencimiento=\"".$fechaVto->format('Y-m-d').'"/>';
+            $xml[] = "\t\t<se:tropa lote=\"".$this->escXml($lote)."\" fechaDeElaboracion=\"".$fechaElabIso.'"';
+            $xml[] = "\t\t\tfechaDeVencimiento=\"".$fechaVtoIso.'"/>';
             $xml[] = "\t\t<se:pesoNeto>".number_format($neto, 2, '.', '').'</se:pesoNeto>';
             $xml[] = "\t\t<se:pesoBruto>".number_format($bruto, 2, '.', '').'</se:pesoBruto>';
             $xml[] = "\t\t<se:cantidad>".number_format($cantidad, 0, '.', '').'</se:cantidad>';
@@ -94,6 +98,9 @@ final class CertificadoSanitarioWebXmlBuilder
             $xml[] = "\t\t<se:codEnvaseSecundarioSENASA>".$this->escXml((string) config('senasa.cod_envase_secundario')).'</se:codEnvaseSecundarioSENASA>';
             $xml[] = "\t\t<se:marca>".$this->escXml($base->marca).'</se:marca>';
             $origen = trim((string) ($grupo['certificadoOrigen'] ?? $base->certificadoOrigen ?? ''));
+            if ($origen === '' && trim($tropa['cert_origen']) !== '') {
+                $origen = trim($tropa['cert_origen']);
+            }
             if ($origen === '' && CertificadoSanitarioOrigenSupport::esProductoTercero($base->prefijoSenasa)) {
                 $origen = CertificadoSanitarioOrigenSupport::resolverParaSku($base->sku, $base->prefijoSenasa);
             }
@@ -286,11 +293,6 @@ final class CertificadoSanitarioWebXmlBuilder
         }
 
         return ((int) config('senasa.establecimiento')).'-'.$registro;
-    }
-
-    private function loteDefault(Carbon $fecha): string
-    {
-        return 'B'.$fecha->format('ymd');
     }
 
     private function escXml(string $valor): string

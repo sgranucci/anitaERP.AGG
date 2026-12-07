@@ -28,7 +28,24 @@ class ConceptoIvaAnitaEsquemaSupportTest extends TestCase
         config(['app.empresa' => EntornoEmpresaSupport::AGG]);
 
         $this->assertTrue(ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene());
+        $this->assertTrue(ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr());
         $this->assertTrue(ConceptoIvaAnitaEsquemaSupport::leeConcciva());
         $this->assertStringContainsString('concc_tipo_conc', ConceptoIvaAnitaEsquemaSupport::sqlCamposCabecera());
+        $this->assertStringContainsString('concc_retiene_ibr', ConceptoIvaAnitaEsquemaSupport::sqlCamposCabecera());
+    }
+
+    public function test_elbierzo_incluye_tipo_y_alicuota_sin_retiene_ibr(): void
+    {
+        config(['app.empresa' => EntornoEmpresaSupport::EL_BIERZO]);
+
+        $this->assertTrue(ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene());
+        $this->assertFalse(ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr());
+        $this->assertTrue(ConceptoIvaAnitaEsquemaSupport::leeConcciva());
+        $this->assertFalse(ConceptoIvaAnitaEsquemaSupport::leeCcostcomp());
+
+        $sql = ConceptoIvaAnitaEsquemaSupport::sqlCamposCabecera();
+        $this->assertStringContainsString('concc_tipo_conc', $sql);
+        $this->assertStringContainsString('concc_alicuota_iva', $sql);
+        $this->assertStringNotContainsString('concc_retiene_ibr', $sql);
     }
 }

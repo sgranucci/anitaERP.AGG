@@ -397,7 +397,7 @@
 			$(this).parents('tr').find('.descuentoventaanterior_id').val($(this).val());
 			$(this).prop('disabled', true);
 			// Igual que el pedido: el bonus se calcula por pieza y, si la unidad es caja, completa cajas.
-			redondeaCajaFactura(this, 2, true);
+			redondeaCajaFactura(this, 4, true);
 		});
 
 		$(document).on('change.facturaBierzo', '#itemspedido-table .precio', function () {

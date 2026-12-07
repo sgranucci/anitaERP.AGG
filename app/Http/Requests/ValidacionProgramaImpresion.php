@@ -51,6 +51,7 @@ class ValidacionProgramaImpresion extends FormRequest
             'enviar_automatico_al_facturar' => 'nullable|boolean',
             'plan_con_envios' => 'nullable|boolean',
             'pedido_solo_si_cliente_divide' => 'nullable|boolean',
+            'prevalece_sobre_vendedor' => 'nullable|boolean',
             'origen_aplicable' => ['nullable', Rule::in([ComprobanteImpresionFormulario::REMITO])],
             'formularios' => 'required|array|min:1',
             'formularios.*.id' => 'nullable|integer',

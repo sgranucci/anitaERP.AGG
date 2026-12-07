@@ -18,6 +18,11 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
  * - no existe compras.ccostcomp. Los centros de costo del tipo están en
  *   compras.ccosvtcomp (ccosvt_tipo + ccosvt_ccosto). t_comp y cont_comp sí.
  *   Ver {@see \App\Support\Compras\AnitaSync\TipotransaccionCompra\TipotransaccionCompraAnitaEsquemaSupport}.
+ *
+ * El Bierzo /usr2/bierzo (verificado 7/dic/2026 contra systables/syscolumns):
+ * - conccomp tiene concc_tipo_conc y concc_alicuota_iva; existe concciva.
+ * - no tiene concc_retiene_ibr. Pedirla rompe el UNLOAD de conccomp.
+ * - no existe compras.ccostcomp (ni ccosvtcomp). t_comp y cont_comp sí.
  */
 final class ConceptoIvaAnitaEsquemaSupport
 {
@@ -41,7 +46,9 @@ final class ConceptoIvaAnitaEsquemaSupport
         if (self::incluyeTipoAlicuotaRetiene()) {
             $campos[] = 'concc_tipo_conc';
             $campos[] = 'concc_alicuota_iva';
-            $campos[] = 'concc_retiene_ibr';
+            if (self::incluyeRetieneIbr()) {
+                $campos[] = 'concc_retiene_ibr';
+            }
         }
 
         return $campos;
@@ -57,18 +64,28 @@ final class ConceptoIvaAnitaEsquemaSupport
         return ! EntornoEmpresaSupport::esFerli();
     }
 
+    /**
+     * El Bierzo tiene tipo y alícuota, pero no la marca concc_retiene_ibr.
+     */
+    public static function incluyeRetieneIbr(): bool
+    {
+        return self::incluyeTipoAlicuotaRetiene()
+            && ! EntornoEmpresaSupport::esElBierzo();
+    }
+
     public static function leeConcciva(): bool
     {
         return ! EntornoEmpresaSupport::esFerli();
     }
 
     /**
-     * Tabla compras.ccostcomp (AGG). Ferli no la tiene. Crown usa ccosvtcomp
-     * en su lugar: no leer ni escribir ccostcomp ahí.
+     * Tabla compras.ccostcomp (AGG). Ferli y El Bierzo no la tienen.
+     * Crown usa ccosvtcomp: no leer ni escribir ccostcomp ahí.
      */
     public static function leeCcostcomp(): bool
     {
         return ! EntornoEmpresaSupport::esFerli()
-            && ! EntornoEmpresaSupport::esCrown();
+            && ! EntornoEmpresaSupport::esCrown()
+            && ! EntornoEmpresaSupport::esElBierzo();
     }
 }

@@ -1364,8 +1364,8 @@
 				$(this).parents("tr").find(".descuentoventaanterior_id").val(descuentoventa_id);
 				$(this).parents("tr").find(".descuentoventa_id").attr('disabled', 'disabled');
 
-				// Redondea caja calculando por pieza el descuento
-				redondeaCaja(this, 2);
+				// Suma la bonificación a las piezas vendidas y redondea caja
+				redondeaCaja(this, 4);
 			}
         });
 
@@ -2739,7 +2739,11 @@
 		let kilo = $(ptr).parents("tr").find(".kilo").val();
 		let articulo_id = $(ptr).parents("tr").find(".articulo_id").val();
 		let descuentoventa_id = $(ptr).parents("tr").find(".descuentoventa_id").val();
-		var unidadmedida = $(ptr).parents("tr").find(".unidadmedida").val();
+		var unidadmedida = (($(ptr).parents("tr").find(".unidadmedida").val() || '') + '').trim();
+		if (!unidadmedida) {
+			// Renglón que vino del servidor: el hidden no se completa hasta tocar el select.
+			unidadmedida = (($(ptr).parents("tr").find(".unidadmedida_id option:selected").text() || '') + '').trim();
+		}
 
 		$(ptr).parents("tr").find(".unidadmedida").val(unidadmedida);
 

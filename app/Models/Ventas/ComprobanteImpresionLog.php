@@ -27,6 +27,8 @@ class ComprobanteImpresionLog extends Model
 
     public const MEDIO_ARCHIVO = 'ARCHIVO';
 
+    public const MEDIO_MAIL = 'MAIL';
+
     public function salida(): BelongsTo
     {
         return $this->belongsTo(Salida::class, 'salida_id');

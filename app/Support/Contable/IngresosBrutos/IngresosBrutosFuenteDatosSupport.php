@@ -6,15 +6,15 @@ namespace App\Support\Contable\IngresosBrutos;
 
 /**
  * Desde el 1/10/2026 las retenciones y percepciones de IIBB se graban en el ERP.
- * Anita (retibrmov / venibr) no tiene movimientos nuevos: consultarla en esos
- * períodos solo demora el listado.
+ * El listado prefiere el ERP; si el período es solo-ERP y el ERP viene vacío
+ * (o faltan comprobantes), se consulta Anita (venibr / retibrmov / retibmov) como fallback.
  */
 final class IngresosBrutosFuenteDatosSupport
 {
     public const ERP_DESDE = '2026-10-01';
 
     /**
-     * Rango a leer en Anita, o null si el período cae entero en el ERP.
+     * Tramo preferido de Anita antes del corte, o null si el período cae entero en el ERP.
      * Si el rango cruza el corte, Anita llega solo hasta el 30/09/2026.
      *
      * @return array{0: string, 1: string}|null
@@ -34,6 +34,29 @@ final class IngresosBrutosFuenteDatosSupport
         }
 
         return [$desde, $hasta];
+    }
+
+    /**
+     * Rango a consultar en Anita cuando el ERP no alcanza (fallback post-corte).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function tramoAnitaFallback(string $fechaDesde, string $fechaHasta): array
+    {
+        $desde = substr(trim($fechaDesde), 0, 10);
+        $hasta = substr(trim($fechaHasta), 0, 10);
+        if (! self::esFecha($desde) || ! self::esFecha($hasta) || $hasta < $desde) {
+            return [$fechaDesde, $fechaHasta];
+        }
+
+        return [$desde, $hasta];
+    }
+
+    public static function prefiereErp(string $fechaDesde): bool
+    {
+        $desde = substr(trim($fechaDesde), 0, 10);
+
+        return self::esFecha($desde) && $desde >= self::ERP_DESDE;
     }
 
     private static function esFecha(string $valor): bool

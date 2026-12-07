@@ -10,25 +10,29 @@ class VentasReenviarImpresionPendiente extends Command
 {
     protected $signature = 'ventas:reenviar-impresion-pendiente
         {--dry-run : Solo lista los pendientes, no reenvía}
-        {--ejecutar : Reenvía copias ARCHIVO pendientes o con error}';
+        {--ejecutar : Reenvía copias ARCHIVO/MAIL pendientes o con error}';
 
-    protected $description = 'Reintenta copias de comprobante archivadas en NAS (nunca papel)';
+    protected $description = 'Reintenta copias de comprobante a NAS o mail (nunca papel)';
 
     public function handle(ComprobanteImpresionSesionService $sesionService): int
     {
         $max = max(1, (int) config('impresion_comprobante.cron_max_intentos', 8));
         $logs = ComprobanteImpresionLog::query()
-            ->where('medio', ComprobanteImpresionLog::MEDIO_ARCHIVO)
+            ->whereIn('medio', [
+                ComprobanteImpresionLog::MEDIO_ARCHIVO,
+                ComprobanteImpresionLog::MEDIO_MAIL,
+            ])
             ->whereIn('estado', [ComprobanteImpresionLog::ESTADO_PENDIENTE, ComprobanteImpresionLog::ESTADO_ERROR])
             ->where('intentos', '<', $max)
             ->orderBy('id')
             ->get();
 
-        $this->info('Pendientes ARCHIVO: '.$logs->count());
+        $this->info('Pendientes ARCHIVO/MAIL: '.$logs->count());
         foreach ($logs as $log) {
             $this->line(sprintf(
-                '#%d %s %s copia %s intentos=%d %s',
+                '#%d %s %s %s copia %s intentos=%d %s',
                 $log->id,
+                $log->medio,
                 $log->formulario,
                 $log->documento_id,
                 $log->copia_codigo,

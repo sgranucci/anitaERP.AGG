@@ -2,7 +2,11 @@
     $salidaSeleccionadaId = old('salida_id', $datas['salida_id'] ?? '');
     $salidaSeleccionada = $salidas_query->firstWhere('id', (int) $salidaSeleccionadaId);
     $salidaSeleccionadaTexto = $salidaSeleccionada
-        ? $salidaSeleccionada->nombre . ' — ' . $salidaSeleccionada->ubicacion
+        ? $salidaSeleccionada->nombre . ' — ' . (
+            $salidaSeleccionada->sin_impresion
+                ? 'No imprime'
+                : ($salidaSeleccionada->envio_mail ? 'Mail al cliente' : $salidaSeleccionada->ubicacion)
+        )
         : '';
     $salidaUbicacionHintClase = $salidaSeleccionada ? '' : 'd-none';
 @endphp
@@ -25,7 +29,13 @@
         </div>
         <small class="form-text text-muted {{ $salidaUbicacionHintClase }}" id="salida_ubicacion_hint">
             @if ($salidaSeleccionada)
-                Ubicación: {{ $salidaSeleccionada->ubicacion }}
+                @if ($salidaSeleccionada->sin_impresion)
+                    Esta salida no envía el pedido a ninguna impresora.
+                @elseif ($salidaSeleccionada->envio_mail)
+                    Esta salida envía el PDF por mail al cliente (programa de impresión).
+                @else
+                    Ubicación: {{ $salidaSeleccionada->ubicacion }}
+                @endif
             @endif
         </small>
     </div>

@@ -243,7 +243,7 @@ return [
                     ['Pto. venta del remito', 'PV para el remito de traslado (predeterminado: PV 1).'],
                     ['Actividad ARCA', 'Actividad fiscal; se completa desde el PV seleccionado.'],
                     ['Cantidad de bultos', 'Entero, no obligatorio. Prioridad: Total cajas editado en el pie del pedido; si no, cajas reales importadas de Anita (penm_caja_reales / caja_reales).'],
-                    ['Bonificación', 'Kilos sin cargo. Mismo SKU: se acumulan en PEDIDO; la pesada del regalo va a P.BONIF. Otro SKU: van a la columna Bonificación de esa línea.'],
+                    ['Bonificación', 'Kilos sin cargo. En remito: mismo SKU acumula en PEDIDO y la pesada del regalo va a P.BONIF.; otro SKU va a Bonificación. En la orden de pedido impresa no hay P.BONIF.: el regalo sale como renglón a precio 0.'],
                     ['Leyendas', 'Texto adicional en la factura.'],
                 ],
             ],

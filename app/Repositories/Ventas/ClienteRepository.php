@@ -3256,9 +3256,11 @@ class ClienteRepository implements ClienteRepositoryInterface
 									'localidad.nombre as localidad')
 							->leftjoin('provincia', 'provincia.id', '=', 'cliente.provincia_id')
 							->leftjoin('localidad', 'localidad.id', '=', 'cliente.localidad_id')
-							->whereNull('cliente.deleted_at');
+							->whereNull('cliente.deleted_at')
+							->where('cliente.nombre', '!=', ' ');
 
-		ClientePoliticaComercialSupport::aplicarFiltroQuery($data, $contexto);
+		// La consulta muestra también a los suspendidos. Elegir se corta según la
+		// política de esta pantalla (pedido, factura, boleta). Consultar y cobranza eligen a todos.
 
 		if ($omitirClienteDespacho && ClienteDespachoSupport::circuitoHabilitado()) {
 			$despachoId = ClienteDespachoSupport::id();
@@ -3310,7 +3312,12 @@ class ClienteRepository implements ClienteRepositoryInterface
 			{
                 $flSinDatos = false;
                 $politica = ClientePoliticaComercialSupport::payload($row);
-                $output['data'] .= '<tr data-politica="'.e($politica['politica']).'">';
+                $puedeElegir = in_array($contexto, [
+                    ClientePoliticaComercialSupport::OP_CONSULTAR,
+                    ClientePoliticaComercialSupport::OP_COBRANZA,
+                ], true) || (bool) ($politica['permite'][$contexto] ?? false);
+                $mensajeNoElegir = trim((string) ($politica['mensajes'][$contexto] ?? ''));
+                $output['data'] .= '<tr data-politica="'.e($politica['politica']).'" data-permite="'.($puedeElegir ? '1' : '0').'">';
                 for ($i = 0; $i < $count; $i++) {
                     $valor = e((string) ($row->{$columnsOut[$i]} ?? ''));
                     if ($columnsOut[$i] === 'nombre' && $politica['politica'] !== ClientePoliticaComercialSupport::NORMAL) {
@@ -3322,7 +3329,14 @@ class ClienteRepository implements ClienteRepositoryInterface
                     $output['data'] .= '<td class="'.$columnsOut[$i].'">'.$valor.'</td>';
                 }
                 $output['data'] .= '<td class="text-nowrap">';
-                $output['data'] .= '<a class="btn btn-warning btn-sm eligeconsultacliente" href="javascript:void(0)">Elegir</a>';
+                if ($puedeElegir) {
+                    $output['data'] .= '<a class="btn btn-warning btn-sm eligeconsultacliente" href="javascript:void(0)">Elegir</a>';
+                } else {
+                    $title = $mensajeNoElegir !== ''
+                        ? $mensajeNoElegir
+                        : 'Este cliente no se puede elegir en esta operación.';
+                    $output['data'] .= '<button type="button" class="btn btn-secondary btn-sm" disabled title="'.e($title).'">Elegir</button>';
+                }
                 if ($puedeAbrirAbm) {
                     $url = route('editar_cliente', [
                         'id' => (int) $row->id,

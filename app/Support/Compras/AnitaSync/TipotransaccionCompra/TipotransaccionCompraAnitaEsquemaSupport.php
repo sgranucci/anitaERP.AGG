@@ -11,7 +11,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
  * | Instalación | Tablas Anita al grabar |
  * |---|---|
  * | AGG / resto | `t_comp`, `ccostcomp`, `cont_comp` |
- * | Ferli | `t_comp`, `cont_comp` (sin centros de costo por tipo) |
+ * | Ferli / El Bierzo | `t_comp`, `cont_comp` (sin centros de costo por tipo) |
  * | Crown (`/usr2/casino`) | `t_comp`, `cont_comp`. Los centros de costo del tipo
  *   viven en `ccosvtcomp` (`a-tcomp.c`, campo «Valida C.Costos»), no en `ccostcomp`.
  *
@@ -57,7 +57,7 @@ final class TipotransaccionCompraAnitaEsquemaSupport
      *
      * AGG: `compras.ccostcomp` (`ccostc_tipo`, `ccostc_ccosto`).
      * Crown: `compras.ccosvtcomp` (`ccosvt_tipo`, `ccosvt_ccosto`), la tabla
-     * que graba `a-tcomp.c`. Ferli no tiene ninguna de las dos.
+     * que graba `a-tcomp.c`. Ferli y El Bierzo no tienen ninguna de las dos.
      *
      * @return array{tabla: string, campo_tipo: string, campo_ccosto: string}|null
      */

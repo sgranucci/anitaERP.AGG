@@ -190,16 +190,18 @@
                                 <input type="text" style="WIDTH: 220px; HEIGHT: 38px" class="descripcionarticulo form-control" name="descripcionarticulos[]" value="{{$remitoitem->articulos->descripcion ?? ''}}" readonly>
                             </td>										
 							<td>
+								@php $abreviaturaUnidadItem = ''; @endphp
 								<select name="unidadmedida_ids[]" data-placeholder="Unidad de Medida" class="unidadmedida_id form-control" data-fouc>
 									@foreach($unidadmedida_query as $key => $value)
 										@if( (int) $value['id'] == (int) old('unidadmedida_ids', $remitoitem->unidadmedida_id ?? ''))
+											@php $abreviaturaUnidadItem = $value['abreviatura']; @endphp
 											<option value="{{ $value['id'] }}" selected="select">{{ $value['abreviatura'] }}</option>    
 										@else
 											<option value="{{ $value['id'] }}">{{ $value['abreviatura'] }}</option>    
 										@endif
 									@endforeach
 								</select>	
-								<input type="hidden" name="unidadmedidas[]" class="form-control unidadmedida" value="" />								
+								<input type="hidden" name="unidadmedidas[]" class="form-control unidadmedida" value="{{ $abreviaturaUnidadItem }}" />								
 							</td>										
                 			<td>
 								<input type="text" name="cajas[]" class="form-control caja" value="{{number_format(old('cajas.'.$loop->index, optional($remitoitem)->caja),2,'.','')}}" />

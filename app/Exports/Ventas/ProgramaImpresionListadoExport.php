@@ -51,7 +51,8 @@ class ProgramaImpresionListadoExport implements FromView, ShouldAutoSize, WithCo
     {
         $columnas = 9
             + (EntornoEmpresaSupport::esElBierzo() ? 1 : 0)
-            + (Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable') ? 1 : 0);
+            + (Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable') ? 1 : 0)
+            + (Schema::hasColumn('comprobante_impresion_programa', 'prevalece_sobre_vendedor') ? 1 : 0);
         $this->colUltima = chr(ord('A') + $columnas - 1);
 
         if ($this->flDesdeIndex) {

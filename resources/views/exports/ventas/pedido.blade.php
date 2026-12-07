@@ -225,15 +225,14 @@
 		<table class="items">
 			<thead>
 				<tr class="anchos">
-					<th style="width: 6%;"></th>
-					<th style="width: 6%;"></th>
 					<th style="width: 7%;"></th>
-					<th style="width: 11%;"></th>
-					<th style="width: 33%;"></th>
 					<th style="width: 7%;"></th>
-					<th style="width: 11%;"></th>
+					<th style="width: 8%;"></th>
+					<th style="width: 12%;"></th>
+					<th style="width: 38%;"></th>
+					<th style="width: 8%;"></th>
 					<th style="width: 10%;"></th>
-					<th style="width: 9%;"></th>
+					<th style="width: 10%;"></th>
 				</tr>
 				<tr class="grupo">
 					<th colspan="3" class="sin-borde">PEDIDO</th>
@@ -242,7 +241,6 @@
 					<th rowspan="2">CAJAS</th>
 					<th rowspan="2">PRECIO</th>
 					<th rowspan="2">PESADA</th>
-					<th rowspan="2">P.BONIF.</th>
 				</tr>
 				<tr class="cols">
 					<th class="sin-borde">Cod</th>
@@ -261,12 +259,11 @@
 					<td class="cen">{{ $n1($item['caja']) }}</td>
 					<td class="cen">{{ $n2($item['precio']) }}</td>
 					<td class="cen">{{ $item['pesada'] > 0 ? $n2($item['pesada']) : '' }}</td>
-					<td class="cen">{{ $item['bonificacion'] > 0 ? $n2($item['bonificacion']) : '' }}</td>
 				</tr>
 			@endforeach
 			@for ($v = 0; $v < $vacias; $v++)
 				<tr>
-					<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+					<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
 				</tr>
 			@endfor
 			</tbody>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Contable\IngresosBrutos;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Http\Request;
 
 final class IngresosBrutosListadoFiltros
@@ -88,6 +89,9 @@ final class IngresosBrutosListadoFiltros
             $hasta = (string) $request->input('fecha_hasta', $hasta);
         }
 
+        $incluirAnitaDefault = self::incluirAnitaDefault();
+        $retencionPorFacturaDefault = self::retencionPorFacturaDefault();
+
         return [
             'empresa_id' => max(0, (int) $request->input('empresa_id', 0)),
             'provincia_id' => max(0, (int) $request->input('provincia_id', 0)),
@@ -98,7 +102,30 @@ final class IngresosBrutosListadoFiltros
             'fecha_hasta' => $hasta,
             'conciliar_contable' => $request->boolean('conciliar_contable', true),
             'control_periodo' => $request->boolean('control_periodo', false),
+            // Solo El Bierzo prende Anita por defecto (venibr/retibmov).
+            // AGG y Ferli post-1/10/2026 ya liquidan desde ERP: default apagado.
+            'incluir_anita' => $request->boolean('incluir_anita', $incluirAnitaDefault),
+            // Bierzo ARCIBA: retención abierta por factura. Resto: por pago/certificado.
+            'retencion_por_factura' => $request->boolean('retencion_por_factura', $retencionPorFacturaDefault),
         ];
+    }
+
+    /**
+     * El Bierzo sigue leyendo Anita (venibr / retibmov). AGG y Ferli, no:
+     * desde el corte ERP el listado era solo venta_impuesto / pagoproveedor.
+     */
+    public static function incluirAnitaDefault(): bool
+    {
+        return EntornoEmpresaSupport::esElBierzo();
+    }
+
+    /**
+     * El Bierzo presenta retenciones e-ARCIBA por factura aplicada (p-ingbruto.c).
+     * AGG/Ferli: por orden de pago / certificado.
+     */
+    public static function retencionPorFacturaDefault(): bool
+    {
+        return EntornoEmpresaSupport::esElBierzo();
     }
 
     /**
@@ -242,6 +269,12 @@ final class IngresosBrutosListadoFiltros
         }
         if (! empty($filtros['control_periodo'])) {
             $out['control_periodo'] = 1;
+        }
+        if (! empty($filtros['incluir_anita'])) {
+            $out['incluir_anita'] = 1;
+        }
+        if (! empty($filtros['retencion_por_factura'])) {
+            $out['retencion_por_factura'] = 1;
         }
 
         return $out;

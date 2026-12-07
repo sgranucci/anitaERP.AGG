@@ -67,7 +67,7 @@ final class ComprasIvaMaestrosAnitaImportService
         $diagnostico = [
             'Orden: columnas IVA → conceptos → tipos de transacción (cont_comp y centros de costo del tipo).',
             'Anita es fuente de verdad en altas y actualización de cabecera; no borra vínculos ERP extra.',
-            'concciva se omite si UNLOAD falla. Centros de costo del tipo: ccostcomp (AGG) o ccosvtcomp (Crown). Ferli no tiene ninguna.',
+            'concciva se omite si UNLOAD falla. Centros de costo del tipo: ccostcomp (AGG) o ccosvtcomp (Crown). Ferli y El Bierzo no tienen ninguna.',
         ];
 
         $columnas = $this->syncColumnas($api, $path, $persistir, $errores);
@@ -412,7 +412,7 @@ final class ComprasIvaMaestrosAnitaImportService
         if ($tipoConc === '') {
             $tipoConc = 'N';
         }
-        if (ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene()) {
+        if (ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr()) {
             $retieneIibb = strtoupper(trim((string) ($fila->concc_retiene_ibr ?? '')));
             $retieneIibb = $retieneIibb === 'S' ? 'S' : 'N';
         } else {
@@ -461,7 +461,11 @@ final class ComprasIvaMaestrosAnitaImportService
     private function diffConcepto(Concepto_Ivacompra $existente, array $payload): array
     {
         $cambios = [];
-        foreach (['nombre', 'formula', 'columna_ivacompra_id', 'tipoconcepto', 'retieneganancia', 'retieneIIBB'] as $campo) {
+        $campos = ['nombre', 'formula', 'columna_ivacompra_id', 'tipoconcepto', 'retieneganancia'];
+        if (ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr()) {
+            $campos[] = 'retieneIIBB';
+        }
+        foreach ($campos as $campo) {
             $nuevo = $payload[$campo] ?? null;
             $actual = $existente->{$campo};
             if ((string) ($actual ?? '') !== (string) ($nuevo ?? '')) {

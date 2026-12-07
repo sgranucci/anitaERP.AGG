@@ -109,7 +109,37 @@ class Menu extends Model implements Auditable
             ]);
         }
 
+        if ($front) {
+            $menuAll = self::podarCarpetasSinDestino($menuAll);
+        }
+
         return $menuAll;
+    }
+
+    /**
+     * Una url «#» es carpeta. Si el rol no tiene ningún hijo visible, el aside
+     * la pintaba como enlace a «#» y el clic no abría nada (Informes de stock
+     * en Despacho, El Bierzo).
+     *
+     * @param  array<int, array<string, mixed>>  $menus
+     * @return array<int, array<string, mixed>>
+     */
+    private static function podarCarpetasSinDestino(array $menus): array
+    {
+        $filtrados = [];
+
+        foreach ($menus as $item) {
+            $hijos = self::podarCarpetasSinDestino(is_array($item['submenu'] ?? null) ? $item['submenu'] : []);
+            $url = trim((string) ($item['url'] ?? ''));
+            if (($url === '' || $url === '#') && $hijos === []) {
+                continue;
+            }
+
+            $item['submenu'] = $hijos;
+            $filtrados[] = $item;
+        }
+
+        return $filtrados;
     }
 
     public function guardarOrden($menu)

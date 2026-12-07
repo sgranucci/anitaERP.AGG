@@ -361,14 +361,25 @@
         if (!$.trim($dest.val()) || $dest.data('manual') !== 1) {
             $dest.val(preset.destinatario || '');
         }
-        if (String(preset.codigo).toUpperCase() === 'NAS') {
-            var $sel = $hoja.find('.copia-salida');
-            $sel.find('option').each(function () {
+        var codigoPreset = String(preset.codigo).toUpperCase();
+        if (codigoPreset === 'NAS') {
+            var $selNas = $hoja.find('.copia-salida');
+            $selNas.find('option').each(function () {
                 if (/NAS/i.test($(this).text())) {
-                    $sel.val($(this).val());
+                    $selNas.val($(this).val());
                     return false;
                 }
             });
+        }
+        if (codigoPreset === 'MAIL') {
+            var $selMail = $hoja.find('.copia-salida');
+            $selMail.find('option').each(function () {
+                if (/mail/i.test($(this).text())) {
+                    $selMail.val($(this).val());
+                    return false;
+                }
+            });
+            $hoja.find('.copia-pdf-sesion').prop('checked', false);
         }
     }
 
@@ -439,13 +450,15 @@
                 }
                 var dest = $.trim($hoja.find('.copia-destinatario').val());
                 var salida = $.trim($hoja.find('.copia-salida option:selected').text());
-                var esNas = /NAS|archivo/i.test(salida) || $hoja.find('.copia-codigo').val() === 'NAS';
+                var codigoCopia = String($hoja.find('.copia-codigo').val() || '');
+                var esNas = /NAS|archivo/i.test(salida) || codigoCopia === 'NAS';
+                var esMail = /mail/i.test(salida) || codigoCopia === 'MAIL';
                 var texto = etiquetaCopia;
                 if (dest) {
                     texto += ' · ' + dest;
                 }
                 html.push('<span class="programa-ruta-flecha" aria-hidden="true">&rarr;</span>');
-                html.push('<span class="programa-ruta-nodo' + (esNas ? ' es-nas' : '') + '">' + textoNodo(texto) + '</span>');
+                html.push('<span class="programa-ruta-nodo' + (esNas ? ' es-nas' : '') + (esMail ? ' es-mail' : '') + '">' + textoNodo(texto) + '</span>');
             });
         });
         if (!html.length) {

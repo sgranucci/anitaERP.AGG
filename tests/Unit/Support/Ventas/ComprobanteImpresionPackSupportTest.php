@@ -49,18 +49,31 @@ final class ComprobanteImpresionPackSupportTest extends TestCase
         ]));
     }
 
+    public function test_mail_no_va_al_pdf_de_sesion(): void
+    {
+        $this->assertTrue(ComprobanteImpresionPackSupport::esMail([
+            'medio' => 'MAIL',
+        ]));
+        $this->assertFalse(ComprobanteImpresionPackSupport::vaAlPdfSesion([
+            'medio' => 'MAIL',
+            'incluir_en_pdf_sesion' => true,
+        ]));
+    }
+
     public function test_ejecutar_sesion_incluye_nas_aunque_no_esten_marcadas(): void
     {
         $pack = [
             0 => ['medio' => 'IMPRESORA', 'formulario' => ComprobanteImpresionFormulario::FACTURA],
             1 => ['medio' => 'IMPRESORA', 'formulario' => ComprobanteImpresionFormulario::REMITO],
             2 => ['medio' => 'ARCHIVO', 'formulario' => ComprobanteImpresionFormulario::FACTURA],
+            3 => ['medio' => 'MAIL', 'formulario' => ComprobanteImpresionFormulario::FACTURA],
         ];
 
         $partes = ComprobanteImpresionPackSupport::idxsPapelYNas($pack, [0], false);
 
         $this->assertSame([0], $partes['papel']);
         $this->assertSame([2], $partes['nas']);
+        $this->assertSame([3], $partes['mail']);
     }
 
     public function test_solo_copia_no_arrastra_el_nas(): void

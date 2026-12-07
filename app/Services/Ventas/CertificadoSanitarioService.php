@@ -13,6 +13,7 @@ use App\Repositories\Stock\CodigosenasaRepositoryInterface;
 use App\Support\Ventas\CertificadoSanitarioListadoFiltros;
 use App\Support\Ventas\CertificadoSanitario\CertificadoSanitarioAnitaNumeracionSupport;
 use App\Support\Ventas\CertificadoSanitario\CertificadoSanitarioDestinoAnitaSupport;
+use App\Support\Ventas\CertificadoSanitario\CertificadoSanitarioLoteAnitaSupport;
 use App\Support\Ventas\CertificadoSanitario\CertificadoSanitarioOrigenSupport;
 use App\Support\Ventas\CertificadoSanitario\CertificadoSanitarioWebXmlBuilder;
 use App\Support\Ventas\CertificadoSanitario\PedidoCertificadoLinea;
@@ -370,6 +371,7 @@ class CertificadoSanitarioService
         $xmlCantidadCajas = $this->xmlCantidadNoEsPiezas($cert, $lineas);
         $xmlDestinoViejo = $this->xmlLugarDestinoDesactualizado($cert);
         $xmlSinLocalidad = $this->xmlSinLocalidadSenasa($cert, $lineas);
+        $xmlLoteInventado = $this->xmlUsaLoteInventadoB($cert);
         if (
             ! $necesitaAmparo
             && ! $destinoAlineado
@@ -379,6 +381,7 @@ class CertificadoSanitarioService
             && ! $xmlCantidadCajas
             && ! $xmlDestinoViejo
             && ! $xmlSinLocalidad
+            && ! $xmlLoteInventado
         ) {
             return $cert;
         }
@@ -660,6 +663,32 @@ class CertificadoSanitarioService
     }
 
     /**
+     * XML generado con lote inventado B+yymmdd (antes de portar busca_lote / tabla lotes).
+     */
+    private function xmlUsaLoteInventadoB(CertificadoSanitario $cert): bool
+    {
+        foreach ([$cert->xml_frio, $cert->xml_sin_frio] as $path) {
+            if (! $this->xmlLegible($path)) {
+                continue;
+            }
+            $xml = (string) Storage::disk('local')->get($path);
+            if ($xml === '') {
+                continue;
+            }
+            if (preg_match_all('/lote="([^"]+)"/', $xml, $m) < 1) {
+                continue;
+            }
+            foreach ($m[1] as $lote) {
+                if (CertificadoSanitarioLoteAnitaSupport::esLoteInventadoB((string) $lote)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * p-certsan.c / certsan.fc: localidad del destino = tabla destino (zona), no el cliente.
      */
     private function alinearDestinosConAnita(CertificadoSanitario $cert): bool
@@ -691,6 +720,7 @@ class CertificadoSanitarioService
         $cert->xml_frio = null;
         $cert->xml_sin_frio = null;
 
+        CertificadoSanitarioLoteAnitaSupport::resetCache();
         foreach (['S', 'N'] as $frio) {
             $contenido = $this->xmlBuilder->build($cert, $lineas, $frio, $cert->camion);
             if ($contenido === '') {

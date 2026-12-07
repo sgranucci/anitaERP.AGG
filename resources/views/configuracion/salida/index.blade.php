@@ -43,7 +43,15 @@ Salidas
                             <td>{{$data->nombre}}</td>
                             <td>{{$data->ubicacion}}</td>
                             <td>{{ $data->usos_etiqueta }}</td>
-                            <td>{{$data->comando}}</td>
+                            <td>
+                                @if ($data->sin_impresion)
+                                    Sin impresión
+                                @elseif ($data->envio_mail)
+                                    Mail al cliente
+                                @else
+                                    {{ $data->comando }}
+                                @endif
+                            </td>
                             <td>
                        			@if (can('editar-salidas', false))
                                 	<a href="{{route('editar_salida', ['id' => $data->id])}}" class="btn-accion-tabla tooltipsC" title="Editar este registro">

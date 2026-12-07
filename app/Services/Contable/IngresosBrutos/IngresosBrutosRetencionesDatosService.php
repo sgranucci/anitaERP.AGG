@@ -12,6 +12,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Models\Configuracion\Provincia;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoAgipSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFuenteDatosSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosProvinciaAnitaSupport;
@@ -25,8 +26,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Retenciones IIBB. Desde el 1/10/2026 solo ERP (pagoproveedor_retencion tipo B).
- * Antes de esa fecha: Anita retibrmov y el ERP completa lo que Anita no tiene.
+ * Retenciones IIBB. Desde el 1/10/2026 el ERP (pagoproveedor_retencion) manda;
+ * Anita retibrmov / retibmov (Bierzo Capital) entra como fallback/complemento.
+ * Antes del corte: Anita primero.
  */
 final class IngresosBrutosRetencionesDatosService
 {
@@ -54,17 +56,54 @@ final class IngresosBrutosRetencionesDatosService
         string $fechaHasta,
         Iibb_Presentacion_Config $config,
         Provincia $provincia,
+        bool $incluirAnita = false,
+        bool $retencionPorFactura = false,
     ): array {
         $this->ultimaAdvertencia = null;
 
-        $tramoAnita = IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta);
-        $anita = $tramoAnita === null
-            ? []
-            : $this->desdeRetibrmovAnita($empresaId, $tramoAnita[0], $tramoAnita[1], $config, $provincia);
         $erp = $this->desdePagoproveedorErp($empresaId, $fechaDesde, $fechaHasta, $config, $provincia);
+        $anita = [];
 
-        // Antes del corte, Anita puede traer la OPP y faltar la devolución solo-ERP (DEV RET).
-        // Se mergea como en SICORE: Anita primero, ERP solo lo que no está.
+        if ($incluirAnita) {
+            $tramoPreferido = IngresosBrutosFuenteDatosSupport::tramoAnita($fechaDesde, $fechaHasta);
+            if ($tramoPreferido !== null) {
+                [$anitaDesde, $anitaHasta] = $tramoPreferido;
+                $curlTimeout = null;
+            } else {
+                // Post-corte con tilde: Anita del período completo (bridge).
+                [$anitaDesde, $anitaHasta] = IngresosBrutosFuenteDatosSupport::tramoAnitaFallback(
+                    $fechaDesde,
+                    $fechaHasta,
+                );
+                $curlTimeout = 45;
+            }
+
+            // El Bierzo: CABA/Capital en retibmov (retibv_*), no en retibrmov.
+            if (
+                AnitaRetencionEsquemaSupport::usaRetibmovCapital()
+                && IngresosBrutosProvinciaAnitaSupport::esCaba($provincia)
+            ) {
+                $anita = $this->desdeRetibmovAnita(
+                    $empresaId,
+                    $anitaDesde,
+                    $anitaHasta,
+                    $config,
+                    $retencionPorFactura,
+                    curlTimeout: $curlTimeout,
+                );
+            } else {
+                $anita = $this->desdeRetibrmovAnita(
+                    $empresaId,
+                    $anitaDesde,
+                    $anitaHasta,
+                    $config,
+                    $provincia,
+                    curlTimeout: $curlTimeout,
+                );
+            }
+        }
+
+        // Con tilde: Anita manda; ERP completa. Sin tilde: solo ERP.
         if ($anita === []) {
             $base = $erp;
         } elseif ($erp === []) {
@@ -95,6 +134,267 @@ final class IngresosBrutosRetencionesDatosService
     }
 
     /**
+     * El Bierzo: retenciones IIBB Capital (AGIP) en `retibmov` (prefijo retibv_*).
+     * Con tilde: una línea por factura aplicada (p-ingbruto.c).
+     * Sin tilde: agrupa por certificado/pago (estilo AGG/Ferli, tipo OP 03).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function desdeRetibmovAnita(
+        int $empresaId,
+        string $fechaDesde,
+        string $fechaHasta,
+        Iibb_Presentacion_Config $config,
+        bool $porFactura = true,
+        ?int $curlTimeout = null,
+    ): array {
+        $desdeAnita = (int) str_replace('-', '', $fechaDesde);
+        $hastaAnita = (int) str_replace('-', '', $fechaHasta);
+
+        // Columnas reales Informix (retibmov.sql). El .def usa alias
+        // retibv_nro_retencion / retibv_porc_retencion; el bridge pide los cortos.
+        $campos = [
+            'retibv_proveedor', 'retibv_tipo', 'retibv_nro', 'retibv_fecha',
+            'retibv_gravado', 'retibv_iva', 'retibv_retencion', 'retibv_porc_ret',
+            'retibv_nro_ret', 'retibv_tipo_comp', 'retibv_letra_comp',
+            'retibv_suc_comp', 'retibv_nro_comp', 'retibv_fecha_comp', 'retibv_tipo_ret',
+        ];
+        $where = ' WHERE retibv_fecha >= '.$desdeAnita
+            .' AND retibv_fecha <= '.$hastaAnita
+            .' AND retibv_retencion <> 0'
+            ." AND (retibv_tipo_ret = 'C' OR retibv_tipo_ret = ' ' OR retibv_tipo_ret IS NULL)";
+
+        $payload = [
+            'acc' => 'list',
+            'sistema' => 'compras',
+            'tabla' => 'retibmov',
+            'campos' => implode(', ', $campos),
+            'whereArmado' => $where,
+            'orderBy' => 'retibv_fecha, retibv_nro_ret, retibv_nro_comp',
+        ];
+        if ($curlTimeout !== null && $curlTimeout > 0) {
+            $payload['curl_timeout'] = $curlTimeout;
+        }
+
+        $parsed = $this->leerRetibrmovConReintento($payload, $empresaId, $fechaDesde, $fechaHasta);
+        $filas = $parsed['filas'];
+        $errorLectura = $parsed['error_lectura'];
+
+        if ($errorLectura !== null) {
+            $this->ultimaAdvertencia = 'No se pudo leer retenciones IIBB desde Anita (retibmov): '.$errorLectura
+                .' Reintente la consulta. Si persiste, revise el bridge Anita.';
+            Log::warning('IIBB retibmov: error de lectura Anita', [
+                'empresa_id' => $empresaId,
+                'desde' => $fechaDesde,
+                'hasta' => $fechaHasta,
+                'error' => $errorLectura,
+            ]);
+
+            return [];
+        }
+
+        if ($filas === []) {
+            return [];
+        }
+
+        return $porFactura
+            ? $this->mapearRetibmovPorFactura($filas, $config, $empresaId)
+            : $this->mapearRetibmovPorPago($filas, $config, $empresaId);
+    }
+
+    /**
+     * @param  list<object|array<string, mixed>>  $filas
+     * @return list<array<string, mixed>>
+     */
+    private function mapearRetibmovPorFactura(array $filas, Iibb_Presentacion_Config $config, int $empresaId): array
+    {
+        $codigosProv = [];
+        foreach ($filas as $fila) {
+            $codigosProv[] = trim((string) (((array) $fila)['retibv_proveedor'] ?? ''));
+        }
+        $this->proveedorSupport->precargar($codigosProv);
+
+        $out = [];
+        foreach ($filas as $fila) {
+            $fila = (array) $fila;
+            $tipoMov = strtoupper(trim((string) ($fila['retibv_tipo'] ?? '')));
+            $tipoComp = strtoupper(trim((string) ($fila['retibv_tipo_comp'] ?? '')));
+            $letra = strtoupper(substr(trim((string) ($fila['retibv_letra_comp'] ?? '')).' ', 0, 1));
+            if ($letra === 'M') {
+                $letra = 'A';
+            }
+            $sujeto = (float) ($fila['retibv_gravado'] ?? 0);
+            $iva = (float) ($fila['retibv_iva'] ?? 0);
+            $retencion = (float) ($fila['retibv_retencion'] ?? 0);
+            if (IngresosBrutosRetencionSignoSupport::movimientoResta($tipoMov)
+                || ($retencion > 0 && $this->esNotaCreditoCompra($tipoComp))) {
+                $sujeto = -abs($sujeto);
+                $iva = -abs($iva);
+                $retencion = -abs($retencion);
+            }
+            if (abs($sujeto) < 0.001 || abs($retencion) < 0.001) {
+                continue;
+            }
+
+            $proveedorCod = trim((string) ($fila['retibv_proveedor'] ?? ''));
+            $proveedor = $this->proveedorSupport->resolverDesdeFila(
+                ['retibv_proveedor' => $proveedorCod],
+                'retibv_proveedor',
+                '',
+                '',
+            );
+            $fechaRet = IngresosBrutosFormatoArbaSupport::fechaIsoDesdeAnita((int) ($fila['retibv_fecha'] ?? 0));
+            $fechaComp = IngresosBrutosFormatoArbaSupport::fechaIsoDesdeAnita((int) ($fila['retibv_fecha_comp'] ?? 0));
+            if ($fechaComp === '' || $fechaComp === '0000-00-00') {
+                $fechaComp = $fechaRet;
+            }
+            $nroFactura = (int) ($fila['retibv_nro_comp'] ?? 0);
+            $nroCert = (int) ($fila['retibv_nro_ret'] ?? 0);
+            $sucursal = (int) ($fila['retibv_suc_comp'] ?? 0);
+
+            $out[] = [
+                'origen' => 'retibmov',
+                'iibb_config_id' => (int) $config->id,
+                'tipo' => 'retenciones',
+                'retencion_por_factura' => true,
+                'fecha_retencion' => $fechaRet,
+                'fecha_comp' => $fechaComp,
+                'nro_comp' => $nroFactura > 0 ? $nroFactura : $nroCert,
+                'nro_cert' => $nroCert,
+                'sucursal' => $sucursal > 0 ? $sucursal : 0,
+                'letra' => $letra !== '' && $letra !== ' ' ? $letra : 'A',
+                'tipo_comp_agip' => IngresosBrutosFormatoAgipSupport::tipoComprobanteRetencionDesdeAnita($tipoComp),
+                'base_calculo' => round($sujeto, 2),
+                'importe_iva' => round($iva, 2),
+                'importe_comprobante' => round($letra === 'B' ? $sujeto : ($sujeto + $iva), 2),
+                'importe' => round($retencion, 2),
+                'alicuota' => round((float) ($fila['retibv_porc_ret'] ?? 0), 2),
+                'nro_documento' => IngresosBrutosFormatoArbaSupport::normalizarCuit((string) ($proveedor['cuit'] ?? '')),
+                'codigo_proveedor' => (string) ($proveedor['codigo_proveedor'] ?? $proveedorCod),
+                'razon_social' => substr((string) ($proveedor['nombre'] ?? ''), 0, 30),
+                'situacion_iva' => IngresosBrutosFormatoAgipSupport::situacionIvaRetencionDesdeSicore(
+                    (int) ($proveedor['cod_condicion'] ?? 1),
+                ),
+                'referencia' => sprintf(
+                    'Ret.IIBB %s %s %s-%08d cert %d',
+                    $proveedorCod,
+                    $tipoComp !== '' ? $tipoComp : 'FAC',
+                    str_pad((string) $sucursal, 4, '0', STR_PAD_LEFT),
+                    $nroFactura,
+                    $nroCert,
+                ),
+            ];
+        }
+
+        if ($filas !== [] && $out === []) {
+            $this->ultimaAdvertencia = 'Anita devolvió filas de retibmov pero quedaron en cero (gravado/retención).';
+            Log::warning('IIBB retibmov: filas Anita descartadas', [
+                'empresa_id' => $empresaId,
+                'filas_anita' => count($filas),
+            ]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Agrupa retibmov por certificado + proveedor (una línea por pago / OP).
+     *
+     * @param  list<object|array<string, mixed>>  $filas
+     * @return list<array<string, mixed>>
+     */
+    private function mapearRetibmovPorPago(array $filas, Iibb_Presentacion_Config $config, int $empresaId): array
+    {
+        $agrupados = [];
+        foreach ($filas as $fila) {
+            $fila = (array) $fila;
+            $nroRet = (int) ($fila['retibv_nro_ret'] ?? 0);
+            $proveedorCod = trim((string) ($fila['retibv_proveedor'] ?? ''));
+            $clave = $nroRet.'|'.$proveedorCod;
+            $tipoMov = strtoupper(trim((string) ($fila['retibv_tipo'] ?? '')));
+            $tipoComp = strtoupper(trim((string) ($fila['retibv_tipo_comp'] ?? '')));
+            $sujeto = (float) ($fila['retibv_gravado'] ?? 0);
+            $iva = (float) ($fila['retibv_iva'] ?? 0);
+            $retencion = (float) ($fila['retibv_retencion'] ?? 0);
+            if (IngresosBrutosRetencionSignoSupport::movimientoResta($tipoMov)
+                || ($retencion > 0 && $this->esNotaCreditoCompra($tipoComp))) {
+                $sujeto = -abs($sujeto);
+                $iva = -abs($iva);
+                $retencion = -abs($retencion);
+            }
+            if (! isset($agrupados[$clave])) {
+                $agrupados[$clave] = [
+                    'proveedor' => $proveedorCod,
+                    'fecha' => (int) ($fila['retibv_fecha'] ?? 0),
+                    'nro_ret' => $nroRet,
+                    'nro_comp' => (int) ($fila['retibv_nro'] ?? 0),
+                    'sujeto' => 0.0,
+                    'iva' => 0.0,
+                    'retencion' => 0.0,
+                    'alicuota' => (float) ($fila['retibv_porc_ret'] ?? 0),
+                ];
+            }
+            $agrupados[$clave]['sujeto'] += $sujeto;
+            $agrupados[$clave]['iva'] += $iva;
+            $agrupados[$clave]['retencion'] += $retencion;
+            $agrupados[$clave]['alicuota'] = (float) ($fila['retibv_porc_ret'] ?? $agrupados[$clave]['alicuota']);
+        }
+
+        $this->proveedorSupport->precargar(array_column($agrupados, 'proveedor'));
+
+        $out = [];
+        foreach ($agrupados as $grupo) {
+            if (abs($grupo['sujeto']) < 0.001 || abs($grupo['retencion']) < 0.001) {
+                continue;
+            }
+            $proveedor = $this->proveedorSupport->resolverDesdeFila(
+                ['retibv_proveedor' => $grupo['proveedor']],
+                'retibv_proveedor',
+                '',
+                '',
+            );
+            $fechaIso = IngresosBrutosFormatoArbaSupport::fechaIsoDesdeAnita((int) $grupo['fecha']);
+
+            $sujeto = round((float) $grupo['sujeto'], 2);
+            $iva = round((float) $grupo['iva'], 2);
+            $out[] = [
+                'origen' => 'retibmov',
+                'iibb_config_id' => (int) $config->id,
+                'tipo' => 'retenciones',
+                'retencion_por_factura' => false,
+                'fecha_retencion' => $fechaIso,
+                'fecha_comp' => $fechaIso,
+                'nro_comp' => (int) ($grupo['nro_comp'] ?: $grupo['nro_ret']),
+                'nro_cert' => (int) $grupo['nro_ret'],
+                'sucursal' => 0,
+                'letra' => 'A',
+                'base_calculo' => $sujeto,
+                'importe_iva' => $iva,
+                'importe_comprobante' => round($sujeto + $iva, 2),
+                'importe' => round((float) $grupo['retencion'], 2),
+                'alicuota' => round((float) $grupo['alicuota'], 2),
+                'nro_documento' => IngresosBrutosFormatoArbaSupport::normalizarCuit((string) ($proveedor['cuit'] ?? '')),
+                'codigo_proveedor' => (string) ($proveedor['codigo_proveedor'] ?? $grupo['proveedor']),
+                'razon_social' => substr((string) ($proveedor['nombre'] ?? ''), 0, 30),
+                'situacion_iva' => IngresosBrutosFormatoAgipSupport::situacionIvaRetencionDesdeSicore(
+                    (int) ($proveedor['cod_condicion'] ?? 1),
+                ),
+                'referencia' => 'Ret.IIBB '.$grupo['proveedor'].' cert '.$grupo['nro_ret'],
+            ];
+        }
+
+        if ($filas !== [] && $out === []) {
+            $this->ultimaAdvertencia = 'Anita devolvió filas de retibmov pero quedaron en cero al agrupar por pago.';
+            Log::warning('IIBB retibmov: filas descartadas al agrupar por pago', [
+                'empresa_id' => $empresaId,
+                'filas_anita' => count($filas),
+            ]);
+        }
+
+        return $out;
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function desdeRetibrmovAnita(
@@ -103,6 +403,7 @@ final class IngresosBrutosRetencionesDatosService
         string $fechaHasta,
         Iibb_Presentacion_Config $config,
         Provincia $provincia,
+        ?int $curlTimeout = null,
     ): array {
         $tieneProvincia = AnitaRetencionEsquemaSupport::retibrmovTieneProvincia();
         $codigosProv = IngresosBrutosProvinciaAnitaSupport::codigosAnita($provincia);
@@ -158,6 +459,9 @@ final class IngresosBrutosRetencionesDatosService
             'whereArmado' => $where,
             'orderBy' => 'retibr_fecha, retibr_nro_ret, retibr_proveedor',
         ];
+        if ($curlTimeout !== null && $curlTimeout > 0) {
+            $payload['curl_timeout'] = $curlTimeout;
+        }
 
         $parsed = $this->leerRetibrmovConReintento($payload, $empresaId, $fechaDesde, $fechaHasta);
         $filas = $parsed['filas'];

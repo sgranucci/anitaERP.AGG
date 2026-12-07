@@ -34,13 +34,18 @@
                         </thead>
                         <tbody id="modal_salida_lista">
                             @foreach ($salidas as $salida)
+                                @php
+                                    $ubicacionModal = $salida->sin_impresion
+                                        ? 'No imprime'
+                                        : ($salida->envio_mail ? 'Mail al cliente' : $salida->ubicacion);
+                                @endphp
                                 <tr class="fila-salida-modal"
                                     data-id="{{ $salida->id }}"
                                     data-nombre="{{ e($salida->nombre) }}"
-                                    data-ubicacion="{{ e($salida->ubicacion) }}"
+                                    data-ubicacion="{{ e($ubicacionModal) }}"
                                     data-usos="{{ e($salida->usos_etiqueta) }}">
                                     <td>{{ $salida->nombre }}</td>
-                                    <td>{{ $salida->ubicacion }}</td>
+                                    <td>{{ $ubicacionModal }}</td>
                                     <td>{{ $salida->usos_etiqueta }}</td>
                                     <td class="text-nowrap">
                                         <button type="button" class="btn btn-warning btn-sm btn-elegir-salida">Elegir</button>

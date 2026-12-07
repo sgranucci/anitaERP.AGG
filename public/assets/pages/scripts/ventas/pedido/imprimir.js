@@ -43,6 +43,10 @@
                     PedidoProcesoOverlay.detener();
                 }
                 if (data && data.ok) {
+                    if (data.omitida) {
+                        toast(data.mensaje || 'No se envió a impresora.', 'info');
+                        return;
+                    }
                     toast(data.mensaje || 'Impresión exitosa.', 'success');
                     return;
                 }

@@ -315,7 +315,7 @@ class Concepto_IvacompraRepository implements Concepto_IvacompraRepositoryInterf
 
             $tipoConc = (string) ($data->concc_tipo_conc ?? 'N');
             $alicuota = $data->concc_alicuota_iva ?? null;
-            if (ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene()) {
+            if (ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr()) {
                 $retieneIibb = strtoupper(trim((string) ($data->concc_retiene_ibr ?? '')));
                 $retieneIibb = $retieneIibb === 'S' ? 'S' : 'N';
             } else {
@@ -441,10 +441,12 @@ class Concepto_IvacompraRepository implements Concepto_IvacompraRepositoryInterf
         if (ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene()) {
             $campos[] = 'concc_tipo_conc';
             $campos[] = 'concc_alicuota_iva';
-            $campos[] = 'concc_retiene_ibr';
             $valores[] = "'".$request['tipoconcepto']."'";
             $valores[] = "'".$alicuotaIva."'";
-            $valores[] = "'".$request['retieneIIBB']."'";
+            if (ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr()) {
+                $campos[] = 'concc_retiene_ibr';
+                $valores[] = "'".$request['retieneIIBB']."'";
+            }
         }
 
         $data = array( 'tabla' => $this->tableAnita, 'acc' => 'insert',
@@ -475,7 +477,9 @@ class Concepto_IvacompraRepository implements Concepto_IvacompraRepositoryInterf
         if (ConceptoIvaAnitaEsquemaSupport::incluyeTipoAlicuotaRetiene()) {
             $asignaciones[] = "concc_tipo_conc = '".$request['tipoconcepto']."'";
             $asignaciones[] = "concc_alicuota_iva = '".$alicuotaIva."'";
-            $asignaciones[] = "concc_retiene_ibr = '".$request['retieneIIBB']."'";
+            if (ConceptoIvaAnitaEsquemaSupport::incluyeRetieneIbr()) {
+                $asignaciones[] = "concc_retiene_ibr = '".$request['retieneIIBB']."'";
+            }
         }
 
 		$data = array( 'acc' => 'update', 'tabla' => $this->tableAnita, 

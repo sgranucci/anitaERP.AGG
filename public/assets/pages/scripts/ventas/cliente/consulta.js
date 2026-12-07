@@ -100,7 +100,7 @@ function enfocarCampoTrasClienteCargado() {
 }
 
 function mensajeInicialConsultaCliente() {
-    return '<tr><td colspan="7" class="text-muted">Ingrese al menos 2 caracteres para buscar.</td></tr>';
+    return '<tr><td colspan="8" class="text-muted">Ingrese al menos 2 caracteres para buscar.</td></tr>';
 }
 
 function modalidadConsultaClienteActual() {
@@ -529,7 +529,7 @@ function buscar_datos_cliente(consulta) {
     })
     .fail (function(jqXHR) {
         console.log('error consulta cliente', jqXHR && jqXHR.status);
-        $("#datoscliente").html('<tr><td colspan="7" class="text-danger">No se pudo consultar clientes. Recargue la pantalla e intente de nuevo.</td></tr>');
+        $("#datoscliente").html('<tr><td colspan="8" class="text-danger">No se pudo consultar clientes. Recargue la pantalla e intente de nuevo.</td></tr>');
     });
 }
 

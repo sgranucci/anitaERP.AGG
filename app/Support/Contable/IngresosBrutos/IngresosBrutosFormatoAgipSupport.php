@@ -16,14 +16,18 @@ namespace App\Support\Contable\IngresosBrutos;
  * - Situación IB: el C la pisaba con 4. En compras además dejaba el número de
  *   inscripción, y AGIP exige 00000000000 cuando la situación es 4. Acá van
  *   situación 4 y ceros: el armado no trae la situación real del padrón.
+ * - Situación IVA: p-ingbruto.c ARCIBA ventas mapea clim_cond_iva (0→1, 1→2,
+ *   4/6→3, 5→1, resto→4). No inferir solo por letra del comprobante: letra B
+ *   de no categorizado debe ir 3, no 4.
  * - Campo 21: AGIP pide que sea igual a la retención/percepción practicada.
  *   El C grababa base × alícuota, que puede diferir por redondeo.
  * - Código de norma 029: es el default del C cuando codarciba no tiene fila.
  *   AGIP admite alícuota 0 en los códigos 028 y 029.
  * - Percepción: AGIP solo acepta tipo de comprobante 01 (factura) o 09 (otro).
  *   Una nota de débito sale como 09. La nota de crédito va al otro archivo.
- * - Retención: tipo 03 (orden de pago), que es el OPP del C, y letra en blanco
- *   (si el tipo no es 01, 06 o 07, AGIP pide un blanco).
+ * - Retención AGG/Ferli: tipo 03 (OP) y letra en blanco.
+ * - Retención Bierzo (retibmov): como p-ingbruto.c, una línea por factura
+ *   aplicada (tipo 01 + letra + sucursal + nro + fecha_comp + nro certificado).
  */
 final class IngresosBrutosFormatoAgipSupport
 {
@@ -91,16 +95,45 @@ final class IngresosBrutosFormatoAgipSupport
      */
     public static function formatearOperacion(array $reg, bool $esRetencion): string
     {
-        $tipoComp = $esRetencion
-            ? '03'
-            : self::tipoComprobantePercepcion((string) ($reg['tipo_documento'] ?? 'F'));
-        $letra = $esRetencion ? ' ' : self::letra((string) ($reg['letra'] ?? ' '));
-        $sucursal = $esRetencion ? 0 : (int) ($reg['sucursal'] ?? 0);
-        $nro = $esRetencion
-            ? (int) ($reg['nro_cert'] ?? $reg['nro_comp'] ?? 0)
-            : (int) ($reg['nro_comp'] ?? 0);
-        $fecha = self::fecha((string) ($reg['fecha_retencion'] ?? $reg['fecha_comp'] ?? ''));
+        // Bierzo / p-ingbruto.c: retención ARCIBA por factura aplicada (01+letra+suc+nro).
+        // AGG/Ferli sin ese detalle: OP (03, letra en blanco, nro = certificado).
+        $porFactura = $esRetencion && ! empty($reg['retencion_por_factura']);
+        if ($esRetencion && $porFactura) {
+            $tipoComp = (string) ($reg['tipo_comp_agip'] ?? '01');
+            if ($tipoComp === '') {
+                $tipoComp = '01';
+            }
+            $letra = self::letra((string) ($reg['letra'] ?? 'A'));
+            $sucursal = (int) ($reg['sucursal'] ?? 0);
+            $nro = (int) ($reg['nro_comp'] ?? 0);
+        } elseif ($esRetencion) {
+            $tipoComp = '03';
+            $letra = ' ';
+            $sucursal = 0;
+            $nro = (int) ($reg['nro_cert'] ?? $reg['nro_comp'] ?? 0);
+        } else {
+            $tipoComp = self::tipoComprobantePercepcion((string) ($reg['tipo_documento'] ?? 'F'));
+            $letra = self::letra((string) ($reg['letra'] ?? ' '));
+            $sucursal = (int) ($reg['sucursal'] ?? 0);
+            $nro = (int) ($reg['nro_comp'] ?? 0);
+        }
+
+        $fechaRet = self::fecha((string) ($reg['fecha_retencion'] ?? $reg['fecha_comp'] ?? ''));
+        $fechaComp = self::fecha((string) ($reg['fecha_comp'] ?? $reg['fecha_retencion'] ?? ''));
         $base = abs((float) ($reg['base_calculo'] ?? 0));
+        $importeIva = abs((float) ($reg['importe_iva'] ?? 0));
+        // p-ingbruto.c: primer importe = sujeto + IVA (+ otros). Letra B: IVA=0 y total=sujeto.
+        if ($letra === 'B') {
+            $importeIva = 0.0;
+            $importeCbte = $base;
+        } else {
+            $suma = round($base + $importeIva, 2);
+            $explicit = array_key_exists('importe_comprobante', $reg)
+                ? abs((float) $reg['importe_comprobante'])
+                : 0.0;
+            // Si el registro trae un total mayor (otros impuestos), se respeta; si no, sujeto+IVA.
+            $importeCbte = ($explicit > $suma + 0.009) ? $explicit : $suma;
+        }
         $practicada = abs((float) ($reg['importe'] ?? 0));
         $certificado = $esRetencion
             ? self::texto((string) (int) ($reg['nro_cert'] ?? 0), 16)
@@ -108,21 +141,21 @@ final class IngresosBrutosFormatoAgipSupport
 
         $linea = ($esRetencion ? '1' : '2')
             .self::CODIGO_NORMA
-            .$fecha
+            .$fechaRet
             .$tipoComp
             .$letra
             .sprintf('%04d%04d%08d', 0, $sucursal, $nro)
-            .$fecha
-            .self::monto16($base)
+            .$fechaComp
+            .self::monto16($importeCbte)
             .$certificado
             .'3'
             .IngresosBrutosFormatoArbaSupport::normalizarCuit((string) ($reg['nro_documento'] ?? ''))
             .'4'
             .str_repeat('0', 11)
-            .self::situacionIva($letra, $esRetencion)
+            .self::situacionIva($reg, $letra, $esRetencion)
             .self::texto((string) ($reg['razon_social'] ?? ''), 30)
             .self::monto16(0)
-            .self::monto16(0)
+            .self::monto16($importeIva)
             .self::monto16($base)
             .self::alicuota5((float) ($reg['alicuota'] ?? 0))
             .self::monto16($practicada)
@@ -131,6 +164,34 @@ final class IngresosBrutosFormatoAgipSupport
             .str_repeat(' ', 10);
 
         return $linea.self::EOL;
+    }
+
+    /**
+     * Tipo de comprobante AGIP para retención abierta por factura (tcomp Anita).
+     * FAB/FAC/FAS → 01; ND → 02; resto factura 01 (p-ingbruto usa tcomp_tipo_comp).
+     */
+    public static function tipoComprobanteRetencionDesdeAnita(string $tipoCompAnita): string
+    {
+        $t = strtoupper(trim($tipoCompAnita));
+        if (str_starts_with($t, 'ND')) {
+            return '02';
+        }
+
+        return '01';
+    }
+
+    /**
+     * Situación IVA e-ARCIBA en retenciones (compras): PROM_* / SICORE proveedor.
+     * Monotributo → 4 (distinto a percepciones, donde el C pone 1).
+     */
+    public static function situacionIvaRetencionDesdeSicore(int $codCondicionSicore): string
+    {
+        return match ($codCondicionSicore) {
+            2 => '2',
+            10 => '3',
+            3 => '4',
+            default => '1',
+        };
     }
 
     /**
@@ -206,17 +267,74 @@ final class IngresosBrutosFormatoAgipSupport
     }
 
     /**
-     * Sin condición de IVA en el armado: A/M se informan como inscripto (1).
-     * El resto, monotributo (4), que es el default del C cuando no hay cliente.
-     * En una orden de pago la letra va en blanco y la situación queda en 1.
+     * Situación frente al IVA (AGIP). Mismo criterio en todos los entornos:
+     * código del registro (clim_cond_iva / condición ERP). Fallback: letra A/M → 1,
+     * resto → 4; retenciones con letra en blanco → 1.
+     *
+     * @param  array<string, mixed>  $reg
      */
-    private static function situacionIva(string $letra, bool $esRetencion): string
+    private static function situacionIva(array $reg, string $letra, bool $esRetencion): string
     {
+        $desdeReg = trim((string) ($reg['situacion_iva'] ?? ''));
+        if ($desdeReg !== '' && preg_match('/^[1-4]$/', $desdeReg) === 1) {
+            return $desdeReg;
+        }
+
         if ($esRetencion && $letra === ' ') {
             return '1';
         }
 
         return in_array($letra, ['A', 'M'], true) ? '1' : '4';
+    }
+
+    /**
+     * Anita clim_cond_iva → situación IVA e-ARCIBA (p-ingbruto.c ventas).
+     * 0 Inscripto→1, 1 No Inscripto→2, 4 Exento / 6 No Categorizado→3,
+     * 5 Monotributo→1, resto (CF / No responsable)→4.
+     */
+    public static function situacionIvaDesdeCondAnita(string $condIvaAnita): string
+    {
+        $cond = trim($condIvaAnita);
+        if ($cond === '') {
+            // Sin dato: el formateo cae al fallback por letra (AGG/Ferli).
+            return '';
+        }
+
+        return match ($cond) {
+            '0' => '1',
+            '1' => '2',
+            '4', '6' => '3',
+            '5' => '1',
+            default => '4',
+        };
+    }
+
+    /**
+     * Condición IVA ERP (codigoexterno AFIP / nombre) → situación AGIP.
+     */
+    public static function situacionIvaDesdeCondicionErp(?object $condicion): string
+    {
+        if ($condicion === null) {
+            return '';
+        }
+        $nombre = mb_strtolower(trim((string) ($condicion->nombre ?? '')));
+        $ext = trim((string) ($condicion->codigoexterno ?? ''));
+
+        if (str_contains($nombre, 'inscripto') && ! str_contains($nombre, 'no')) {
+            return '1';
+        }
+        if (str_contains($nombre, 'no inscripto') || $ext === '2') {
+            return '2';
+        }
+        if (str_contains($nombre, 'exent') || str_contains($nombre, 'no categoriz')) {
+            return '3';
+        }
+        if (str_contains($nombre, 'monotrib')) {
+            // En ventas ARCIBA el C informa monotributo como 1 (igual que RI).
+            return '1';
+        }
+
+        return '4';
     }
 
     private static function fecha(string $iso): string

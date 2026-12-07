@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * La categoría (MOROSO / PROFORMA / BLOQUEADO) es la política.
  * tiposuspensioncliente.nombre / leyenda son el motivo, no el efecto.
+ *
+ * Excepción: el cliente interno DESPACHO puede cargarse en un pedido aunque esté
+ * suspendido. No se factura ni se remite (ClienteDespachoSupport).
  */
 final class ClientePoliticaComercialSupport
 {
@@ -125,6 +128,10 @@ final class ClientePoliticaComercialSupport
     public static function permite(?Cliente $cliente, string $operacion): bool
     {
         $op = self::normalizarOperacion($operacion);
+        if ($op === self::OP_PEDIDO && self::pedidoDespachoAunqueSuspendido($cliente)) {
+            return true;
+        }
+
         $politica = self::politica($cliente);
 
         return (bool) (self::MATRIZ[$politica][$op] ?? false);
@@ -198,6 +205,9 @@ final class ClientePoliticaComercialSupport
     {
         $politica = self::politica($cliente);
         $permite = self::MATRIZ[$politica] ?? self::MATRIZ[self::BLOQUEADO];
+        if (self::pedidoDespachoAunqueSuspendido($cliente)) {
+            $permite[self::OP_PEDIDO] = true;
+        }
         $etiqueta = self::ETIQUETAS[$politica] ?? $politica;
         $motivo = $cliente !== null ? self::motivoDe($cliente) : '';
         $leyenda = $cliente !== null ? trim((string) ($cliente->leyenda ?? '')) : '';
@@ -244,20 +254,28 @@ final class ClientePoliticaComercialSupport
 
         $idsBloquean = self::idsTipoQueNoPermiten($op);
         $idsPermitenHold = self::idsTipoQuePermiten($op);
+        $despachoId = ($op === self::OP_PEDIDO && ClienteDespachoSupport::circuitoHabilitado())
+            ? ClienteDespachoSupport::id()
+            : 0;
 
-        return $query->where(function (Builder $outer) use ($tabla, $idsBloquean, $idsPermitenHold) {
-            $outer->where(function (Builder $q) use ($tabla, $idsBloquean) {
-                $q->whereNull($tabla.'.tiposuspension_id')
-                    ->orWhere($tabla.'.tiposuspension_id', 0);
-                if ($idsBloquean !== []) {
-                    $q->orWhereNotIn($tabla.'.tiposuspension_id', $idsBloquean);
-                }
-            })->where(function (Builder $q) use ($tabla, $idsPermitenHold) {
-                $q->where($tabla.'.estado', '!=', Cliente::ESTADO_SUSPENDIDO);
-                if ($idsPermitenHold !== []) {
-                    $q->orWhereIn($tabla.'.tiposuspension_id', $idsPermitenHold);
-                }
+        return $query->where(function (Builder $outer) use ($tabla, $idsBloquean, $idsPermitenHold, $despachoId) {
+            $outer->where(function (Builder $reglas) use ($tabla, $idsBloquean, $idsPermitenHold) {
+                $reglas->where(function (Builder $q) use ($tabla, $idsBloquean) {
+                    $q->whereNull($tabla.'.tiposuspension_id')
+                        ->orWhere($tabla.'.tiposuspension_id', 0);
+                    if ($idsBloquean !== []) {
+                        $q->orWhereNotIn($tabla.'.tiposuspension_id', $idsBloquean);
+                    }
+                })->where(function (Builder $q) use ($tabla, $idsPermitenHold) {
+                    $q->where($tabla.'.estado', '!=', Cliente::ESTADO_SUSPENDIDO);
+                    if ($idsPermitenHold !== []) {
+                        $q->orWhereIn($tabla.'.tiposuspension_id', $idsPermitenHold);
+                    }
+                });
             });
+            if ($despachoId > 0) {
+                $outer->orWhere($tabla.'.id', $despachoId);
+            }
         });
     }
 
@@ -270,6 +288,18 @@ final class ClientePoliticaComercialSupport
             Cliente::query()->select($campos),
             $contexto
         );
+    }
+
+    /**
+     * Reposición interna: el pedido se carga igual si el cliente DESPACHO está suspendido.
+     */
+    private static function pedidoDespachoAunqueSuspendido(?Cliente $cliente): bool
+    {
+        if ($cliente === null) {
+            return false;
+        }
+
+        return ClienteDespachoSupport::esPedidoDespacho((int) $cliente->id);
     }
 
     private static function tipoDe(Cliente $cliente): ?Tiposuspensioncliente

@@ -129,6 +129,31 @@
         </p>
     </div>
 </div>
+@if (\Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'prevalece_sobre_vendedor'))
+<div class="form-group row">
+    <label class="col-lg-3 control-label text-right pr-2">Transporte</label>
+    <div class="col-lg-6">
+        @php
+            $prevaleceSobreVendedor = (string) old(
+                'prevalece_sobre_vendedor',
+                ($data->prevalece_sobre_vendedor ?? false) ? '1' : '0'
+            ) === '1';
+        @endphp
+        <div class="form-check">
+            <input type="hidden" name="prevalece_sobre_vendedor" value="0">
+            <input type="checkbox" name="prevalece_sobre_vendedor" id="prevalece_sobre_vendedor" class="form-check-input" value="1"
+                {{ $prevaleceSobreVendedor ? 'checked' : '' }}>
+            <label class="form-check-label" for="prevalece_sobre_vendedor">
+                Gana sobre el programa del vendedor
+            </label>
+        </div>
+        <p class="text-muted small mb-0">
+            Si el comprobante es de este transporte, se usa este programa y no el del vendedor.
+            Un programa cargado para el cliente sigue ganando.
+        </p>
+    </div>
+</div>
+@endif
 @endif
 @if (\Illuminate\Support\Facades\Schema::hasColumn('comprobante_impresion_programa', 'origen_aplicable'))
 <div class="form-group row">

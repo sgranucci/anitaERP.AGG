@@ -106,14 +106,14 @@ final class ComprobanteImpresionResolverSupport
             ->filter(fn (ComprobanteImpresionRegla $r) => self::programaAplicaAOrigen($r->programa, $origenDocumento))
             ->values();
 
-        $candidatos = [
-            [ComprobanteImpresionReglaClave::CLIENTE, $clienteId],
-            [ComprobanteImpresionReglaClave::VENDEDOR, $vendedorId],
-            [ComprobanteImpresionReglaClave::PROVINCIA_ENTREGA, $provinciaEntregaId],
-            [ComprobanteImpresionReglaClave::TRANSPORTE, $transporteId],
-            [ComprobanteImpresionReglaClave::EMPRESA, $empresaId],
-            [ComprobanteImpresionReglaClave::DEFAULT, null],
-        ];
+        $candidatos = self::candidatosResolucion(
+            $reglas,
+            $clienteId,
+            $vendedorId,
+            $provinciaEntregaId,
+            $transporteId,
+            $empresaId
+        );
 
         foreach ($candidatos as [$clave, $valor]) {
             if ($clave !== ComprobanteImpresionReglaClave::DEFAULT && ($valor === null || $valor <= 0)) {
@@ -297,10 +297,12 @@ final class ComprobanteImpresionResolverSupport
         array $documento
     ): array {
         $comando = $copia->salida->comando ?? '';
-        $esArchivo = ComprobanteImpresionNasPathSupport::esSalidaArchivo($comando);
+        $esMail = (bool) ($copia->salida?->envio_mail ?? false);
+        $esArchivo = ! $esMail && ComprobanteImpresionNasPathSupport::esSalidaArchivo($comando);
         $destino = $esArchivo
             ? ComprobanteImpresionNasPathSupport::destino($form->formulario, $documento['fecha'], $documento['codigo'])
             : null;
+        $medio = $esMail ? 'MAIL' : ($esArchivo ? 'ARCHIVO' : 'IMPRESORA');
 
         return [
             'formulario' => $form->formulario,
@@ -311,8 +313,10 @@ final class ComprobanteImpresionResolverSupport
             'destinatario' => $copia->destinatario,
             'salida_id' => $copia->salida_id,
             'salida_nombre' => $copia->salida->nombre ?? 'Heredar usuario',
-            'incluir_en_pdf_sesion' => (bool) $copia->incluir_en_pdf_sesion,
-            'medio' => $esArchivo ? 'ARCHIVO' : 'IMPRESORA',
+            'incluir_en_pdf_sesion' => $esMail || $esArchivo ? false : (bool) $copia->incluir_en_pdf_sesion,
+            'medio' => $medio,
+            'es_mail' => $esMail,
+            'es_nas' => $esArchivo,
             'destino_path' => $destino,
             'documento_id' => $documento['id'],
             'documento_codigo' => $documento['codigo'],
@@ -343,6 +347,52 @@ final class ComprobanteImpresionResolverSupport
         }
 
         return $progEmp === (int) $empresaId;
+    }
+
+    /**
+     * El cliente sigue primero. Si el transporte tiene un programa marcado
+     * para prevalecer, ese transporte se resuelve antes que el vendedor.
+     * El resto de los transportes conserva el orden de siempre.
+     *
+     * @param  \Illuminate\Support\Collection<int, ComprobanteImpresionRegla>  $reglas
+     * @return list<array{0: string, 1: ?int}>
+     */
+    private static function candidatosResolucion(
+        $reglas,
+        ?int $clienteId,
+        ?int $vendedorId,
+        ?int $provinciaEntregaId,
+        ?int $transporteId,
+        ?int $empresaId
+    ): array {
+        $transportePrevalece = (int) $transporteId > 0 && $reglas->contains(
+            function (ComprobanteImpresionRegla $regla) use ($transporteId) {
+                if ($regla->clave !== ComprobanteImpresionReglaClave::TRANSPORTE) {
+                    return false;
+                }
+                if ((int) $regla->valor_id !== (int) $transporteId) {
+                    return false;
+                }
+
+                return ! empty($regla->programa?->prevalece_sobre_vendedor);
+            }
+        );
+
+        $candidatos = [
+            [ComprobanteImpresionReglaClave::CLIENTE, $clienteId],
+        ];
+        if ($transportePrevalece) {
+            $candidatos[] = [ComprobanteImpresionReglaClave::TRANSPORTE, $transporteId];
+        }
+        $candidatos[] = [ComprobanteImpresionReglaClave::VENDEDOR, $vendedorId];
+        $candidatos[] = [ComprobanteImpresionReglaClave::PROVINCIA_ENTREGA, $provinciaEntregaId];
+        if (! $transportePrevalece) {
+            $candidatos[] = [ComprobanteImpresionReglaClave::TRANSPORTE, $transporteId];
+        }
+        $candidatos[] = [ComprobanteImpresionReglaClave::EMPRESA, $empresaId];
+        $candidatos[] = [ComprobanteImpresionReglaClave::DEFAULT, null];
+
+        return $candidatos;
     }
 
     /**

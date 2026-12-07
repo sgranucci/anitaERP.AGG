@@ -143,6 +143,76 @@ class FacturaMailEnvioService
     }
 
     /**
+     * Copia Mail del programa de impresión: manda al email del cliente del comprobante.
+     * No exige la config global de factura-mail ni el flag opt-in del cliente; el programa ya decidió.
+     * Subject: número de factura + nombre del cliente.
+     *
+     * @return array{ok: bool, mensaje: string, destinatarios?: list<string>}
+     */
+    public function enviarDesdeProgramaImpresion(int $ventaId): array
+    {
+        $venta = Venta::query()
+            ->with(['clientes', 'puntoventas.empresas'])
+            ->find($ventaId);
+        if (! $venta) {
+            return ['ok' => false, 'mensaje' => 'Venta inexistente'];
+        }
+
+        /** @var Cliente|null $cliente */
+        $cliente = $venta->clientes;
+        $emails = self::emailsDestino($venta, $cliente);
+        if ($emails === []) {
+            return ['ok' => false, 'mensaje' => 'El cliente no tiene un email válido'];
+        }
+
+        $empresaId = (int) ($venta->puntoventas?->empresa_id ?? 0);
+        $cfg = $empresaId > 0
+            ? FacturaMailConfiguracionSupport::paraEmpresa($empresaId)
+            : FacturaMailConfiguracionSupport::defaults(0);
+        if (! $cfg->exists) {
+            $cfg = FacturaMailConfiguracionSupport::defaults($empresaId > 0 ? $empresaId : 0);
+        }
+        $cfg->habilitado = true;
+        $cfg->envio_automatico = true;
+        $cfg->exigir_flag_cliente = false;
+
+        try {
+            $adjuntos = $this->armarAdjuntos($venta, (bool) $cfg->incluir_remito, (bool) $cfg->incluir_envio);
+            if ($adjuntos === []) {
+                return ['ok' => false, 'mensaje' => 'No se pudo generar el PDF de la factura'];
+            }
+
+            $asuntoPlantilla = trim((string) ($cfg->asunto ?? ''));
+            if ($asuntoPlantilla === '' || ! str_contains($asuntoPlantilla, '{cliente}')) {
+                $asuntoPlantilla = 'Comprobante {codigo} - {cliente}';
+            }
+            $cuerpo = $this->renderCuerpo($cfg->cuerpo ?? '', $venta, null);
+            $asunto = $this->renderPlantilla($asuntoPlantilla, $venta);
+
+            $mailable = (new FacturaClienteMail($venta, $cuerpo, $adjuntos))->subject($asunto);
+            $pending = Mail::to($emails);
+            $bcc = self::parseEmails((string) ($cfg->bcc ?? ''));
+            if ($bcc !== []) {
+                $pending->bcc($bcc);
+            }
+            $pending->send($mailable);
+
+            return [
+                'ok' => true,
+                'mensaje' => 'Factura enviada a '.implode(', ', $emails),
+                'destinatarios' => $emails,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('factura.mail.programa_impresion_fallo', [
+                'venta_id' => $ventaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['ok' => false, 'mensaje' => 'Error al enviar mail: '.$e->getMessage()];
+        }
+    }
+
+    /**
      * Envío forzado al email del comprador (canal Tiendanube): no exige flag del cliente contado
      * ni que la empresa tenga habilitación global de mail automático.
      *

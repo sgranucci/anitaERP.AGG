@@ -11,10 +11,10 @@
         </button>
       </div>
       <div class="modal-body">
-        <form action="" method="post">
+        <form action="" method="post" onsubmit="return false;">
 			      <div class="form-group row">
-   				    <label for="consulta_vendedor" class="col-form-label">Buscar:</label>
-              <input type="text" name="consultavendedor" id="consultavendedor" autofocus>
+   				    <label for="consultavendedor" class="col-form-label">Buscar:</label>
+              <input type="text" name="consultavendedor" id="consultavendedor" autocomplete="off" autofocus>
               <input type="hidden" name="consultavendedor_id" id="consultavendedor_id">
 			      </div>
         </form>

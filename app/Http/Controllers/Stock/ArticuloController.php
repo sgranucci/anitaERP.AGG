@@ -2131,8 +2131,16 @@ class ArticuloController extends Controller
         ], 200, [], JSON_UNESCAPED_UNICODE);
     }
 
+    /**
+     * Opción 1/2/3: cajas, piezas o kilos tipeados son el total del renglón (bonificación incluida);
+     * solo convierte unidades. Opción 4: se acaba de elegir la bonificación; las piezas son las
+     * vendidas y se les suma el bonus (10 x 1: 10 → 11).
+     */
     public function redondeaCaja($articulo_id, $unidadmedida, $caja, $pieza, $kilo, $descuentoventa_id, $opcion)
     {
+        $opcion = (int) $opcion;
+        $aplicaBonificacion = $opcion === 4;
+
         // Lee el articulo
         $articulo = $this->articuloRepository->find($articulo_id);
 
@@ -2157,6 +2165,7 @@ class ArticuloController extends Controller
                     $kiloCalculo = $piezaCalculo * $peso;
                     break;
                 case 2: // ingresa unidades
+                case 4: // aplica bonificación sobre las unidades vendidas
                     if ($unidadEsCaja && ! $sinRedondeoCaja) {
                         self::redondeaPieza($pieza, $peso, $unidadesxenvase, $cajaCalculo, $piezaCalculo, $kiloCalculo);
                     } else {
@@ -2206,7 +2215,7 @@ class ArticuloController extends Controller
         }
 
         // Agrega el descuento
-        if ($descuentoventa_id > 0) {
+        if ($aplicaBonificacion && $descuentoventa_id > 0) {
             if ($piezaCalculo != 0) {
                 $descuentoventa = $this->descuentoventaRepository->find($descuentoventa_id);
 
@@ -2216,7 +2225,7 @@ class ArticuloController extends Controller
                         $cantidadDescuento = (float) $descuentoventa->cantidaddescuento;
 
                         if ($cantidadVenta > 0) {
-                            // Calcula el descuento (cantidad tipeada = vendida; se suma bonus como en el alta)
+                            // Calcula el bonus sobre las piezas vendidas
                             $piezaDescuento = ($piezaCalculo / $cantidadVenta) * $cantidadDescuento;
 
                             // Lo suma a las piezas calculadas

@@ -994,9 +994,9 @@ class PedidoController extends Controller
 			// Alta: imprime solo en la impresora del usuario (Configura salida).
 			PedidoImpresoraDefaultSupport::asegurarParaUsuarioActual();
 			$impresion = $this->pedidoService->imprimirPedido((int) $data['id']);
-			if ($impresion['ok'] ?? false) {
+			if (($impresion['ok'] ?? false) && empty($impresion['omitida'])) {
 				$mensaje .= '. '.$impresion['mensaje'];
-			} else {
+			} elseif (empty($impresion['ok'])) {
 				$erroresImpresion[] = $impresion['mensaje']
 					?? 'El pedido se guardó pero no se pudo imprimir.';
 			}
