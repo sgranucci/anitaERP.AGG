@@ -373,8 +373,17 @@ class MovimientoOrdentrabajoService
 						throw new ModelNotFoundException("No puede grabar movimiento tarea ya existente en OT");
 					}
 
-					if ((int) ($data['tarea_id'] ?? 0) === (int) config('consprod.TAREA_TERMINADA')) {
+					$tareaIdMov = (int) ($data['tarea_id'] ?? 0);
+					$operacionIdMov = (int) ($data['operacion_id'] ?? 0);
+					$esFinEmpaque = $tareaIdMov === (int) config('consprod.TAREA_EMPAQUE')
+						&& $operacionIdMov === (int) config('consprod.OPERACION_FIN');
+					$esTerminada = $tareaIdMov === (int) config('consprod.TAREA_TERMINADA');
+
+					if ($esTerminada) {
 						$this->otTerminadaAltaStockFerliSupport->alTerminar($ordentrabajo);
+					} elseif ($esFinEmpaque) {
+						// Colegial: el stock sale de la OT al lote único en fin de empaque.
+						$this->otTerminadaAltaStockFerliSupport->alFinalizarEmpaque($ordentrabajo);
 					}
 
 					DB::commit();
@@ -624,8 +633,8 @@ class MovimientoOrdentrabajoService
 	}
 
 	/**
-	 * Una etiqueta por cada parte que la consulta ya separó:
-	 * lo que queda en stock y lo que se llevó cada cliente del picking.
+	 * Una etiqueta por cada parte pendiente: lo que queda en stock y
+	 * cada picking aún no facturado. Los ya facturados no se reimprimen.
 	 *
 	 * @param  array<string, mixed>  $request
 	 * @param  list<array<string, mixed>>  $tickets
@@ -664,7 +673,7 @@ class MovimientoOrdentrabajoService
 
 		return [
 			'ok' => true,
-			'mensaje' => 'Se imprimieron '.$impresos.' etiquetas, una por cada parte (lo que queda en stock y lo que se llevó cada cliente).',
+			'mensaje' => 'Se imprimieron '.$impresos.' etiquetas (resto en stock y pickings pendientes de facturar).',
 		];
 	}
 
@@ -733,6 +742,9 @@ class MovimientoOrdentrabajoService
 	}
 
 	/**
+	 * OT de clientes asociadas a una OT de stock (ordentrabajo_stock_id).
+	 * No reimprime las que ya tienen tarea Facturada.
+	 *
 	 * @param  array<string, mixed>  $request
 	 * @param  list<int>  $pedidoCombinacionYaImpresos
 	 */
@@ -749,9 +761,16 @@ class MovimientoOrdentrabajoService
 		$reporte = '';
 		$nombreReporte = '';
 		$yaImpresos = array_fill_keys(array_map('intval', $pedidoCombinacionYaImpresos), true);
+		$yaFacturadas = $this->ordentrabajoIdsConTareaFacturada(
+			$otStock->pluck('ordentrabajo_id')->map(static fn ($id) => (int) $id)->all()
+		);
 
 		foreach ($otStock as $otItem) {
-			if ($otItem->ordentrabajo_id == $ordentrabajoId) {
+			$otAsociadaId = (int) $otItem->ordentrabajo_id;
+			if ($otAsociadaId === $ordentrabajoId) {
+				continue;
+			}
+			if (isset($yaFacturadas[$otAsociadaId])) {
 				continue;
 			}
 
@@ -765,7 +784,7 @@ class MovimientoOrdentrabajoService
 				continue;
 			}
 
-			if ($otItem->ordentrabajo_id != $anterOrdenTrabajo_id) {
+			if ($otAsociadaId !== $anterOrdenTrabajo_id) {
 				if ($anterOrdenTrabajo_id != 0 && $reporte !== '') {
 					$reporte .= chr(27).chr(33).chr(32);
 					$reporte .= "\nTotal pares: ".$totalPares."\n\n\n\n\n\n\n\n\n\n\n\n\n";
@@ -773,9 +792,9 @@ class MovimientoOrdentrabajoService
 					$this->enviarTicketTermicoEmpaque($nombreReporte, $reporte);
 				}
 
-				$nombreReporte = 'tmp/OTstock-'.$otItem->ordentrabajo_id.'.txt';
+				$nombreReporte = 'tmp/OTstock-'.$otAsociadaId.'.txt';
 				$reporte = chr(27).chr(33).chr(2);
-				$reporte .= 'ORDEN DE TRABAJO NRO. '.$otItem->ordentrabajo_id."\n";
+				$reporte .= 'ORDEN DE TRABAJO NRO. '.$otAsociadaId."\n";
 				$reporte .= 'ASOCIADA A LA OT DE STOCK NRO. '.$ordentrabajoId."\n";
 				$reporte .= 'PEDIDO NRO: '.$pct->pedidos_combinacion->pedido_id."\n";
 
@@ -790,7 +809,7 @@ class MovimientoOrdentrabajoService
 				$reporte .= 'Combinacion: '.$request['combinacion']."\n\n";
 				$reporte .= "MEDIDAS\n";
 
-				$anterOrdenTrabajo_id = $otItem->ordentrabajo_id;
+				$anterOrdenTrabajo_id = $otAsociadaId;
 				$totalPares = 0;
 			}
 
@@ -806,6 +825,29 @@ class MovimientoOrdentrabajoService
 			$reporte .= chr(27).chr(33).chr(2)."\n";
 			$this->enviarTicketTermicoEmpaque($nombreReporte, $reporte);
 		}
+	}
+
+	/**
+	 * @param  list<int>  $ordentrabajoIds
+	 * @return array<int, true>
+	 */
+	private function ordentrabajoIdsConTareaFacturada(array $ordentrabajoIds): array
+	{
+		$ids = array_values(array_unique(array_filter(array_map('intval', $ordentrabajoIds))));
+		$tareaFacturada = (int) config('consprod.TAREA_FACTURADA');
+		if ($ids === [] || $tareaFacturada <= 0) {
+			return [];
+		}
+
+		$facturados = DB::table('ordentrabajo_tarea')
+			->whereIn('ordentrabajo_id', $ids)
+			->where('tarea_id', $tareaFacturada)
+			->distinct()
+			->pluck('ordentrabajo_id')
+			->map(static fn ($id) => (int) $id)
+			->all();
+
+		return array_fill_keys($facturados, true);
 	}
 
 	/**

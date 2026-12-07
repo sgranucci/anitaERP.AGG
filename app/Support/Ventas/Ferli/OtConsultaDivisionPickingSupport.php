@@ -89,8 +89,11 @@ final class OtConsultaDivisionPickingSupport
     }
 
     /**
-     * Etiquetas de empaque ya partidas como la consulta de la OT.
-     * Vacío si esta línea no fue tomada por un picking: se imprime la curva original.
+     * Etiquetas de empaque partidas como la consulta de la OT.
+     *
+     * Solo parte cuando hay picking pendiente de empaquetar/facturar.
+     * Si el picking ya facturó (u otra OT destino ya tiene tarea Facturada),
+     * no se reimprimen esas etiquetas: vacío = curva original de la línea de la OT.
      *
      * @return list<array{
      *     pedido_combinacion_id: int,
@@ -141,12 +144,7 @@ final class OtConsultaDivisionPickingSupport
 
         $articuloId = (int) ($origen['articulo_id'] ?? 0);
         $combinacionId = (int) ($origen['combinacion_id'] ?? 0);
-        $tickets = [];
-
-        $resto = self::ticketDesdeFila($origen, $origen['medidas_restantes'] ?? []);
-        if ($resto !== null) {
-            $tickets[] = $resto;
-        }
+        $pendientes = [];
 
         foreach ($divididas as $fila) {
             if (empty($fila['es_picking'])) {
@@ -158,13 +156,57 @@ final class OtConsultaDivisionPickingSupport
             if ((int) ($fila['combinacion_id'] ?? 0) !== $combinacionId) {
                 continue;
             }
+            if (self::pickingTicketYaFacturado($fila)) {
+                continue;
+            }
             $ticket = self::ticketDesdeFila($fila, $fila['medidas'] ?? []);
             if ($ticket !== null) {
-                $tickets[] = $ticket;
+                $pendientes[] = $ticket;
             }
         }
 
-        return $tickets;
+        // Sin picking pendiente: no partir. El empaque imprime la curva original (ej. 24 del pedido STOCK).
+        if ($pendientes === []) {
+            return [];
+        }
+
+        $tickets = [];
+        $resto = self::ticketDesdeFila($origen, $origen['medidas_restantes'] ?? []);
+        if ($resto !== null) {
+            $tickets[] = $resto;
+        }
+
+        return array_merge($tickets, $pendientes);
+    }
+
+    /**
+     * Picking ya facturado o con OT destino ya cerrada por facturación: no reimprimir en empaque.
+     *
+     * @param  array<string, mixed>  $fila
+     */
+    private static function pickingTicketYaFacturado(array $fila): bool
+    {
+        if (($fila['picking_facturado'] ?? PedidoPickingFerliSupport::NO_MARCADO) === PedidoPickingFerliSupport::FACTURADO) {
+            return true;
+        }
+
+        $otIds = array_values(array_unique(array_filter(array_map(
+            'intval',
+            is_array($fila['ot_destino_ids'] ?? null) ? $fila['ot_destino_ids'] : []
+        ))));
+        if ($otIds === []) {
+            return false;
+        }
+
+        $tareaFacturada = (int) config('consprod.TAREA_FACTURADA');
+        if ($tareaFacturada <= 0) {
+            return false;
+        }
+
+        return DB::table('ordentrabajo_tarea')
+            ->whereIn('ordentrabajo_id', $otIds)
+            ->where('tarea_id', $tareaFacturada)
+            ->exists();
     }
 
     /**
@@ -353,7 +395,8 @@ final class OtConsultaDivisionPickingSupport
         $fabricacion = (float) ($fila['pares_fabricacion'] ?? $restante);
         $tomados = max(0.0, $fabricacion - $restante);
         if ($tomados > 0.0001) {
-            $fila['pares_titulo'] = 'Quedan en stock (de '.self::fmtPares($fabricacion)
+            $fila['pares_titulo'] = 'Quedan '.self::fmtPares($restante)
+                .' en stock (fabricó '.self::fmtPares($fabricacion)
                 .'; separados '.self::fmtPares($tomados).')';
         } else {
             $fila['pares_titulo'] = 'Quedan en stock';
@@ -494,6 +537,7 @@ final class OtConsultaDivisionPickingSupport
             'picking_id' => $pickingId,
             'picking_codigo' => $codigoPicking,
             'picking_activo' => $pickingActivo,
+            'picking_facturado' => (string) ($linea->picking_facturado ?? PedidoPickingFerliSupport::NO_MARCADO),
             'consumo_lote' => $lote,
             'consumo_fechas' => $fechas,
             'consumo_movimiento_ids' => $movimientoIds,
