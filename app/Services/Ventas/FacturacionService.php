@@ -2877,7 +2877,7 @@ class FacturacionService
 		VentaNotaCreditoPrecioLiteralSupport::aplicarImpuestosFacturaOrigen($data);
 		\App\Support\Ventas\FacturacionLocal\FacturacionLocalNcPrecioSupport::normalizarPayloadNc($data);
 
-		if (empty($data['_sin_guardar_preferencia'])) {
+		if (empty($data['_sin_guardar_preferencia']) && ! $this->esTramoDivisionVillafranca($data)) {
 			UsuarioPreferenciaFacturacionSupport::guardar($data);
 		}
 
@@ -3753,7 +3753,9 @@ class FacturacionService
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
 
-		UsuarioPreferenciaFacturacionSupport::guardar($data);
+		if (! $this->esTramoDivisionVillafranca($data)) {
+			UsuarioPreferenciaFacturacionSupport::guardar($data);
+		}
 
 		$this->activarGrabacionAnitaVillafrancaSiNotaCreditoDivision(
 			(int) ($data['puntoventa_id'] ?? 0),
@@ -9170,6 +9172,10 @@ class FacturacionService
 		if ($this->esEmisionPos($data)) {
 			return null;
 		}
+		// Pata Villafranca: PV manual fijado por el plan de división; la pata Bierzo ya pasó la guarda.
+		if ($this->esTramoDivisionVillafranca($data)) {
+			return null;
+		}
 
 		$this->asegurarPuntoventaFacturaPreferencia($data);
 
@@ -9196,6 +9202,10 @@ class FacturacionService
 	 */
 	private function asegurarPuntoventaFacturaPreferencia(array &$data): void
 	{
+		if ($this->esTramoDivisionVillafranca($data)) {
+			return;
+		}
+
 		$pvId = (int) ($data['puntoventa_id'] ?? 0);
 		$login = (string) (auth()->user()->usuario ?? '');
 		$normalizado = UsuarioPreferenciaFacturacionSupport::normalizarPuntoventaFacturaId(
@@ -9205,6 +9215,17 @@ class FacturacionService
 		if ($normalizado && (int) $normalizado !== $pvId) {
 			$data['puntoventa_id'] = (int) $normalizado;
 		}
+	}
+
+	/**
+	 * Pata Villafranca (PV división 00015 / reparto 101, modo manual): su PV lo fija el plan,
+	 * no la preferencia del usuario. Normalizarlo la manda al PV de prueba y pisa la preferencia.
+	 */
+	private function esTramoDivisionVillafranca(array $data): bool
+	{
+		$pvDivision = (int) ($this->puntoVentaDivision_id ?? 0);
+
+		return $pvDivision > 0 && (int) ($data['puntoventa_id'] ?? 0) === $pvDivision;
 	}
 
 	/**
@@ -13376,6 +13397,82 @@ class FacturacionService
 			$this->flGrabaComprobanteDividido = false;
 			$this->usaNumeradorVillafrancaPropio = false;
 			$this->ventaOrigenIdDivision = 0;
+		}
+	}
+
+	/**
+	 * Mostrador El Bierzo: una pata de la división (Bierzo o Villafranca) de una factura cuya
+	 * pata Bierzo ya existe. Bierzo solo se calcula (control); Villafranca toma el número de
+	 * la factura origen. $soloCalcular = true no graba nada.
+	 *
+	 * @param  array<string, mixed>  $data  payload de mostrador reconstruido de la factura origen
+	 * @return array<string, mixed>
+	 */
+	public function pataDivisionMostradorDesdeFactura(Venta $origen, array $data, bool $villafranca, bool $soloCalcular): array
+	{
+		if (! EntornoEmpresaSupport::esElBierzo()) {
+			return ['error' => 'Solo El Bierzo.'];
+		}
+		if (! $villafranca && ! $soloCalcular) {
+			return ['error' => 'La pata Bierzo ya está emitida: solo se calcula como control.'];
+		}
+
+		$plan = $this->planDivisionMostrador($data);
+		if ($plan === null) {
+			return ['error' => 'Según cliente, reparto y tipo, esta factura no divide.'];
+		}
+		if ($plan['reparto101'] || (float) $plan['porcentaje'] >= 100) {
+			return ['error' => 'Solo se completa la división parcial (no 100 % Villafranca ni reparto 101).'];
+		}
+
+		// venta_emision guarda la parte Bierzo: se vuelve a la cantidad cargada en pantalla.
+		$divides = Articulo::query()
+			->whereIn('id', array_filter(array_map('intval', $data['articulo_ids'] ?? [])))
+			->pluck('divide', 'id');
+		foreach (array_keys($data['articulo_ids'] ?? []) as $off) {
+			$coefLinea = ElBierzoDivisionFacturaSupport::coeficienteLinea(
+				isset($divides[(int) $data['articulo_ids'][$off]]) ? (string) $divides[(int) $data['articulo_ids'][$off]] : null,
+				(float) $plan['porcentaje']
+			);
+			$parteBierzo = (100. - $coefLinea) / 100.;
+			foreach (['cantidades', 'piezas', 'cajas'] as $clave) {
+				if (isset($data[$clave][$off]) && $parteBierzo > 0) {
+					$data[$clave][$off] = round((float) $data[$clave][$off] / $parteBierzo, 4);
+				}
+			}
+		}
+
+		$this->flDivide = true;
+		$this->coeficienteCliente = (float) $plan['porcentaje'];
+		$this->coeficienteExtraCliente = (float) $plan['extra'];
+		$this->tasaImpuesto = (float) $plan['tasa'];
+		$this->usaNumeradorVillafrancaPropio = false;
+		$this->numeroReservadoVillafrancaReparto101 = 0;
+		$this->numeroComprobanteDivision = $villafranca ? (int) $origen->numerocomprobante : 0;
+		$this->ventaOrigenIdDivision = $villafranca ? (int) $origen->id : 0;
+		$this->flGrabaComprobanteDividido = $villafranca;
+		$this->puntoVentaDivision_id = $villafranca ? (int) config('facturacion.PUNTOVENTA_DIVISION_ID') : 0;
+
+		$data['_division_bierzo_en_curso'] = 1;
+		if ($villafranca) {
+			$data['puntoventa_id'] = $this->puntoVentaDivision_id;
+		}
+
+		try {
+			$resultado = $soloCalcular
+				? $this->calculaFacturaGeneral($data)
+				: $this->generaComprobanteGeneral($data);
+
+			return is_array($resultado) ? $resultado + ['plan' => $plan] : ['error' => 'Respuesta inesperada', 'resultado' => $resultado];
+		} finally {
+			$this->flDivide = false;
+			$this->flGrabaComprobanteDividido = false;
+			$this->usaNumeradorVillafrancaPropio = false;
+			$this->ventaOrigenIdDivision = 0;
+			$this->numeroComprobanteDivision = 0;
+			$this->puntoVentaDivision_id = 0;
+			$this->coeficienteCliente = 0;
+			$this->coeficienteExtraCliente = 0;
 		}
 	}
 

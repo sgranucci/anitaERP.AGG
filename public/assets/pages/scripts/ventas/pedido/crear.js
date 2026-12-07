@@ -3969,7 +3969,11 @@
 		let articulo_id = $tr.find(".articulo_id").val();
 		let descuentoventa_id = $tr.find(".descuentoventa_id").val()
 			|| $tr.find(".descuentoventaanterior_id").val();
-		var unidadmedida = $tr.find(".unidadmedida").val();
+		var unidadmedida = (($tr.find(".unidadmedida").val() || '') + '').trim();
+		if (!unidadmedida) {
+			// Renglón que vino del servidor: el hidden no se completa hasta tocar el select.
+			unidadmedida = (($tr.find(".unidadmedida_id option:selected").text() || '') + '').trim();
+		}
 
 		$tr.find(".unidadmedida").val(unidadmedida);
 
@@ -4023,9 +4027,16 @@
 				} else {
 					$tr.find(".descuentoventa_id").focus();
 				}
+			}).fail(function () {
+				// Sin esto el segundo Enter ve el valor como "ya procesado" y no recalcula.
+				$tr.find('.caja, .pieza, .kilo').removeData('pedidoUltimaCantidad');
+				flSaltarFocusDescuentoPedido = false;
+				flAgregarRenglonTrasDescuentoPedido = false;
+				$(ptr).focus();
+				setTimeout(function () {
+					alert('No se pudo recalcular el renglón. Revise la unidad de medida y vuelva a dar Enter.');
+				}, 0);
 			});
-			setTimeout(() => {
-			}, 300);
 		} else if (flAgregarRenglonTrasDescuentoPedido) {
 			flAgregarRenglonTrasDescuentoPedido = false;
 			agregarRenglonPedidoTrasDescuento($(ptr).parents('tr'));

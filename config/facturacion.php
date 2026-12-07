@@ -51,7 +51,7 @@ switch(strtoupper(config('app.empresa')))
             "PUNTOVENTA_REMITO" => 1,
             // Preferencia por usuario (códigos ARCA, no ids). clarisad = producción; resto = prueba.
             "TIPO_FACTURA_ABREVIATURA" => "FAC",
-            "PUNTOVENTA_FACTURACION_CODIGO" => "00008",
+            "PUNTOVENTA_FACTURACION_CODIGO" => (string) env('FACTURACION_PUNTOVENTA_DEFAULT_CODIGO', '00010'),
             "PUNTOVENTA_REMITO_CODIGO" => "00099",
             "PREFERENCIA_FACTURACION_USUARIOS_PRODUCCION" => ["clarisad", "cdacurso"],
             "PUNTOVENTA_FACTURACION_PRODUCCION_CODIGO" => "00010",
