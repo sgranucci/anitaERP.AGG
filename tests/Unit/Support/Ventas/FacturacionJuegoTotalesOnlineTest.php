@@ -46,6 +46,32 @@ final class FacturacionJuegoTotalesOnlineTest extends TestCase
         );
     }
 
+    public function test_resultado_online_desde_valores_del_dia(): void
+    {
+        $valores = [
+            'ol_win' => 100.5,
+            'bs_win' => -20.25,
+            'ad_win' => 3.0,
+        ];
+
+        self::assertSame(
+            100.5,
+            FacturacionJuegoTotalesSupport::resultadoOnlineDesdeValores($valores, FacturacionJuegoTipoSupport::RUBRO_DEL_RIO),
+        );
+        self::assertSame(
+            -20.25,
+            FacturacionJuegoTotalesSupport::resultadoOnlineDesdeValores($valores, FacturacionJuegoTipoSupport::RUBRO_BETSUR),
+        );
+        self::assertSame(
+            3.0,
+            FacturacionJuegoTotalesSupport::resultadoOnlineDesdeValores($valores, FacturacionJuegoTipoSupport::RUBRO_APUESTAS),
+        );
+        self::assertSame(
+            0.0,
+            FacturacionJuegoTotalesSupport::resultadoOnlineDesdeValores($valores, FacturacionJuegoTipoSupport::RUBRO_MESA),
+        );
+    }
+
     public function test_rubros_incluye_online_betsur_y_apuestas(): void
     {
         $rubros = FacturacionJuegoTipoSupport::rubros();

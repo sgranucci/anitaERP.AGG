@@ -6,10 +6,10 @@
 
         return number_format((float) $importe, 2, ',', '.');
     };
-    $cols = 22;
+    $cols = 23;
     $celdasAudit = [
         'cierre_x', 'egresos', 'efectivo', 'tarjeta_credito', 'tarjeta_debito', 'total_qr',
-        'recargo_fin', 'ctacte', 'ingresos', 'hab_fichas', 'rend_fichas', 'fichas_casino',
+        'recargo_fin', 'ctacte', 'transferencia_hotel', 'ingresos', 'hab_fichas', 'rend_fichas', 'fichas_casino',
         'pago_cashless', 'vta_cashless', 'pago_online', 'venta_online', 'online', 'apuestas',
         'resultado', 'diferencia',
     ];
@@ -70,6 +70,7 @@
                                     <th class="text-right">QR</th>
                                     <th class="text-right">Recargo</th>
                                     <th class="text-right">Cta.cte.</th>
+                                    <th class="text-right">Transf. hotel</th>
                                     <th class="text-right">Ingresos</th>
                                     <th class="text-right">Hab. fichas</th>
                                     <th class="text-right">Rend. fichas</th>
@@ -77,7 +78,7 @@
                                     <th class="text-right">Pago cashless</th>
                                     <th class="text-right">Vta. cashless</th>
                                     <th class="text-right">Pagos online</th>
-                                    <th class="text-right">Neto on-line</th>
+                                    <th class="text-right">Ventas online</th>
                                     <th class="text-right">Del Rio ONLINE</th>
                                     <th class="text-right">Apuestas Dep.</th>
                                     <th class="text-right">Resultado</th>

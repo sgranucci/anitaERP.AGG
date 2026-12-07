@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Ventas;
 
 use App\Models\Caja\Flash\FlashCrown;
+use App\Models\Caja\TesoreriaCrownCasinoOnline;
 use App\Models\Contable\Tipoasiento;
 use App\Models\Ventas\FacturacionJuegoSala;
+use App\Models\Ventas\Tipotransaccion;
+use App\Models\Ventas\Venta;
+use App\Support\Caja\Flash\FlashCrownCalculoSupport;
 use App\Repositories\Contable\Asiento_MovimientoRepositoryInterface;
 use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -25,10 +29,14 @@ use RuntimeException;
  * Generación de comprobantes de resultado de juego (paridad p-resultado.c).
  *
  * Rubros de sala (mesa/slot/ruleta): una factura por sala/día.
- * Rubros online (Del Río / Betsur / Apuestas): una sola factura por día (dato global).
+ * Rubros online (Del Río / Betsur / Apuestas): una factura por día y rubro,
+ * con el win de ese día en casino online (no la columna del flash).
  */
 class FacturacionJuegoService
 {
+    /** @var array<string, array<string, mixed>> */
+    private array $winOnlineCache = [];
+
     public function __construct(
         private readonly CierreSalaExentaEmisionService $exentaEmisionService,
         private readonly AsientoRepositoryInterface $asientoRepository,
@@ -56,28 +64,40 @@ class FacturacionJuegoService
             }
         }
 
-        foreach ($this->fechasOnlinePendientes($flashes) as $fecha => $flashRep) {
+        $flashesGlobal = $this->flashesGlobales($fechaDesde, $fechaHasta, $flashes, $salaId);
+        $mesesAnita = array_flip($this->mesesConFacturaMensualAnita($fechaDesde, $fechaHasta));
+        foreach ($this->cargasOnlineEnRango($fechaDesde, $fechaHasta) as $carga) {
+            $fecha = $carga->fecha->toDateString();
+            if (isset($mesesAnita[substr($fecha, 0, 7)])) {
+                continue;
+            }
+            $delDia = $flashesGlobal->filter(
+                fn (FlashCrown $flash) => Carbon::parse((string) $flash->fecha)->toDateString() === $fecha
+            )->values();
+            $flashRep = $delDia->first();
+            $empresaId = $flashRep !== null
+                ? (int) $flashRep->empresa_id
+                : (int) $carga->empresa_id;
             foreach (FacturacionJuegoTipoSupport::rubrosOnline() as $rubro) {
-                if ($this->onlineYaProcesadoEnFecha($flashes, $fecha, $rubro)) {
+                if ($this->onlineYaCubierto($delDia, $fecha, $rubro)) {
                     continue;
                 }
-                $resultado = FacturacionJuegoTotalesSupport::resultadoRubro($flashRep, $rubro);
+                $resultado = $this->winOnlineDelDia($fecha, $rubro);
                 if (FacturacionJuegoTotalesSupport::esCero($resultado)) {
                     continue;
                 }
-                $cfg = FacturacionJuegoConfigSupport::salaParaRubroOnline($rubro)
-                    ?? FacturacionJuegoConfigSupport::salaPorSalaId((int) $flashRep->sala_id);
+                $cfg = FacturacionJuegoConfigSupport::salaParaRubroOnline($rubro);
                 $abrev = FacturacionJuegoTipoSupport::abreviaturaParaResultado($rubro, $resultado);
                 $faltantes = $cfg
                     ? FacturacionJuegoConfigSupport::faltantesSala($cfg, $rubro)
                     : ['Sin configuración de sala'];
                 $filas[] = [
-                    'flash_id' => (int) $flashRep->id,
+                    'flash_id' => (int) ($flashRep->id ?? 0),
                     'fecha' => $fecha,
                     'sala_id' => 0,
                     'sala_codigo' => 'GLOBAL',
                     'sala_nombre' => 'Online (todas las salas)',
-                    'empresa_id' => (int) $flashRep->empresa_id,
+                    'empresa_id' => $empresaId,
                     'rubro' => $rubro,
                     'rubro_label' => FacturacionJuegoTipoSupport::nombreCliente($rubro),
                     'resultado' => $resultado,
@@ -115,17 +135,30 @@ class FacturacionJuegoService
         $errores = [];
 
         $flashes = $this->flashesEnRango($fechaDesde, $fechaHasta, $salaId);
+        $mesesAnita = array_flip($this->mesesConFacturaMensualAnita($fechaDesde, $fechaHasta));
+        $mesYaAvisado = [];
 
-        // 1) Online global: una factura por día y rubro.
-        foreach ($this->fechasOnlinePendientes($flashes) as $fecha => $flashRep) {
+        // 1) Online global: una factura por día y rubro, importe del casino online de ese día.
+        foreach ($this->cargasOnlineEnRango($fechaDesde, $fechaHasta) as $carga) {
+            $fecha = $carga->fecha->toDateString();
+            $ym = substr($fecha, 0, 7);
+            if (isset($mesesAnita[$ym])) {
+                if (! isset($mesYaAvisado[$ym])) {
+                    $mesYaAvisado[$ym] = true;
+                    $omitidos[] = [
+                        'omitido' => true,
+                        'fecha' => $fecha,
+                        'rubro' => 'online',
+                        'motivo' => 'Mes '.$ym.' ya tiene la FOL mensual importada de Anita',
+                    ];
+                }
+                continue;
+            }
             try {
-                $resultadoDia = DB::transaction(function () use ($fecha, $fechaDesde, $fechaHasta, $salaId) {
+                $resultadoDia = DB::transaction(function () use ($fecha, $carga) {
                     $delDia = FlashCrown::query()
                         ->with(['sala:id,codigo,nombre'])
                         ->whereDate('fecha', $fecha)
-                        ->when($salaId !== null && $salaId > 0, fn ($q) => $q->where('sala_id', $salaId))
-                        ->whereDate('fecha', '>=', $fechaDesde)
-                        ->whereDate('fecha', '<=', $fechaHasta)
                         ->lockForUpdate()
                         ->orderBy('sala_id')
                         ->get();
@@ -133,7 +166,9 @@ class FacturacionJuegoService
                     $out = ['generados' => [], 'omitidos' => []];
                     $rep = $delDia->first();
                     if ($rep === null) {
-                        return $out;
+                        $rep = new FlashCrown();
+                        $rep->empresa_id = (int) $carga->empresa_id;
+                        $rep->fecha = $fecha;
                     }
 
                     foreach (FacturacionJuegoTipoSupport::rubrosOnline() as $rubro) {
@@ -218,23 +253,96 @@ class FacturacionJuegoService
     }
 
     /**
-     * Primer flash de cada fecha (para montos online globales).
+     * Meses del rango que ya tienen la FOL/COL mensual importada de Anita.
+     * Esos días no se vuelven a proponer: la factura vieja junta el mes entero.
      *
-     * @param  Collection<int, FlashCrown>  $flashes
-     * @return array<string, FlashCrown>
+     * @return list<string> Y-m
      */
-    private function fechasOnlinePendientes(Collection $flashes): array
+    public function mesesConFacturaMensualAnita(string $fechaDesde, string $fechaHasta): array
     {
-        $porFecha = [];
-        foreach ($flashes as $flash) {
-            $fecha = Carbon::parse((string) $flash->fecha)->toDateString();
-            if (! isset($porFecha[$fecha])) {
-                $porFecha[$fecha] = $flash;
-            }
+        $ids = Tipotransaccion::query()
+            ->whereIn('abreviatura', ['FOL', 'COL'])
+            ->pluck('id');
+        if ($ids->isEmpty()) {
+            return [];
         }
-        ksort($porFecha);
 
-        return $porFecha;
+        $desdeMes = Carbon::parse($fechaDesde)->startOfMonth()->toDateString();
+        $hastaMes = Carbon::parse($fechaHasta)->endOfMonth()->toDateString();
+        $fechas = Venta::query()
+            ->whereIn('tipotransaccion_id', $ids)
+            ->where('leyenda', 'like', 'Importado Anita%')
+            ->whereBetween('fecha', [$desdeMes, $hastaMes])
+            ->pluck('fecha');
+
+        $meses = [];
+        foreach ($fechas as $fecha) {
+            $meses[Carbon::parse((string) $fecha)->format('Y-m')] = true;
+        }
+        $out = array_keys($meses);
+        sort($out);
+
+        return $out;
+    }
+
+    /**
+     * @return Collection<int, TesoreriaCrownCasinoOnline>
+     */
+    private function cargasOnlineEnRango(string $fechaDesde, string $fechaHasta): Collection
+    {
+        return TesoreriaCrownCasinoOnline::query()
+            ->whereBetween('fecha', [$fechaDesde, $fechaHasta])
+            ->orderBy('fecha')
+            ->get();
+    }
+
+    /**
+     * Online es global: el filtro de sala no recorta los días.
+     *
+     * @param  Collection<int, FlashCrown>  $flashesFiltrados
+     * @return Collection<int, FlashCrown>
+     */
+    private function flashesGlobales(
+        string $fechaDesde,
+        string $fechaHasta,
+        Collection $flashesFiltrados,
+        ?int $salaId,
+    ): Collection {
+        if ($salaId === null || $salaId <= 0) {
+            return $flashesFiltrados;
+        }
+
+        return $this->flashesEnRango($fechaDesde, $fechaHasta, null);
+    }
+
+    private function winOnlineDelDia(string $fecha, string $rubro): float
+    {
+        if (! isset($this->winOnlineCache[$fecha])) {
+            $this->winOnlineCache[$fecha] = FlashCrownCalculoSupport::valoresOnlineGlobal($fecha);
+        }
+
+        return FacturacionJuegoTotalesSupport::resultadoOnlineDesdeValores(
+            $this->winOnlineCache[$fecha],
+            $rubro,
+        );
+    }
+
+    /**
+     * @param  Collection<int, FlashCrown>  $flashes
+     */
+    private function onlineYaCubierto(Collection $flashes, string $fecha, string $rubro): bool
+    {
+        if ($this->onlineYaProcesadoEnFecha($flashes, $fecha, $rubro)) {
+            return true;
+        }
+
+        $nombre = FacturacionJuegoTipoSupport::nombreCliente($rubro);
+
+        return Venta::query()
+            ->whereDate('fecha', $fecha)
+            ->where('nombre', $nombre)
+            ->where('leyenda', 'like', '%(global)%')
+            ->exists();
     }
 
     /**
@@ -298,11 +406,12 @@ class FacturacionJuegoService
      */
     private function emitirOnlineGlobalSiCorresponde(Collection $delDia, FlashCrown $rep, string $rubro): ?array
     {
-        if ($this->onlineYaProcesadoEnFecha($delDia, Carbon::parse((string) $rep->fecha)->toDateString(), $rubro)) {
+        $fechaDia = Carbon::parse((string) $rep->fecha)->toDateString();
+        if ($this->onlineYaCubierto($delDia, $fechaDia, $rubro)) {
             return null;
         }
 
-        $resultado = FacturacionJuegoTotalesSupport::resultadoRubro($rep, $rubro);
+        $resultado = $this->winOnlineDelDia($fechaDia, $rubro);
         if (FacturacionJuegoTotalesSupport::esCero($resultado)) {
             return [
                 'omitido' => true,
@@ -329,7 +438,6 @@ class FacturacionJuegoService
         $abrev = FacturacionJuegoTipoSupport::abreviaturaParaResultado($rubro, $resultado);
         $tipo = FacturacionJuegoTipoSupport::tipo($abrev);
         $monto = abs($resultado);
-        $fechaDia = Carbon::parse((string) $rep->fecha)->toDateString();
         $nombreCliente = FacturacionJuegoTipoSupport::nombreCliente($rubro);
         $sucursalAnita = FacturacionJuegoTipoSupport::sucursalAnitaParaRubro(
             $rubro,
@@ -364,6 +472,9 @@ class FacturacionJuegoService
         );
 
         foreach ($delDia as $flash) {
+            if ((int) $flash->id <= 0) {
+                continue;
+            }
             $this->marcarProcesado($flash, $rubro, (int) $venta['venta_id'], $asientoId);
         }
 

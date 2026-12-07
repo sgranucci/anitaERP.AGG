@@ -39,10 +39,18 @@
                 @include('includes.mensaje')
 
                 <p class="text-muted mb-3">
-                    Genera comprobantes internos (letra B) de mesas, tragamonedas, ruleta electr&oacute;nica,
-                    Online global (1 factura/d&iacute;a): Del R&iacute;o, Betsur y Apuestas deportivas (FOL/COL, cada uno con su PV)
-                    a partir del Flash Crown, con asiento contable. Paridad Anita <code>p-resultado</code>.
+                    Mesas, tragamonedas y ruleta electr&oacute;nica: una factura por sala y d&iacute;a, desde el Flash.
+                    Online (Del R&iacute;o, Betsur y Apuestas deportivas): una factura por d&iacute;a y rubro (FOL/COL, cada uno con su PV),
+                    con el win de ese d&iacute;a cargado en Casino online.
                 </p>
+                @if (!empty($mesesAnita))
+                    <div class="alert alert-warning">
+                        Estos meses ya tienen la factura online mensual importada de Anita y no se proponen por d&iacute;a:
+                        @foreach ($mesesAnita as $ym)
+                            <strong>{{ \Carbon\Carbon::createFromFormat('Y-m', $ym)->format('m/Y') }}</strong>@if (! $loop->last), @endif
+                        @endforeach
+                    </div>
+                @endif
 
                 <form method="get" action="{{ route('facturacion_juego') }}" class="mb-3" id="form-facturacion-juego">
                     <input type="hidden" name="consultar" value="1">

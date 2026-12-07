@@ -208,7 +208,7 @@ La pantalla de cierre lo dice y no deja cerrar. Se carga la cotización de esa j
 
 ### Reversa con la caja todavía abierta
 
-Sobre un comprobante conforme, **Revertir** arma otro comprobante, con el número siguiente, las cantidades y los medios al revés, y la observación de qué número revierte. Queda pendiente de las dos firmas. No se puede revertir dos veces, ni revertir una reversa.
+Sobre un comprobante conforme, **Revertir** arma otro comprobante, con el número siguiente, las cantidades y los medios al revés, y la observación de qué número revierte. Queda conforme con la firma de tesorería (sin PIN del cajero). No se puede revertir dos veces, ni revertir una reversa.
 
 Hasta que esa reversa esté conforme, la caja no se cierra. Cuando está conforme, el original y la reversa se compensan en el cierre.
 

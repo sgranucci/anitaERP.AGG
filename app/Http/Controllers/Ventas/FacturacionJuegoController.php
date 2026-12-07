@@ -48,8 +48,10 @@ class FacturacionJuegoController extends Controller
         $consultar = (string) $request->input('consultar', '') === '1';
 
         $preview = [];
+        $mesesAnita = [];
         if ($consultar) {
             $preview = $this->service->preview($fechaDesde, $fechaHasta, $salaId > 0 ? $salaId : null);
+            $mesesAnita = $this->service->mesesConFacturaMensualAnita($fechaDesde, $fechaHasta);
         }
 
         $helpSalas = $this->conciliacionSupport->armarHelpSalas(
@@ -67,6 +69,7 @@ class FacturacionJuegoController extends Controller
             'pendientesConfig' => collect($preview)->where('listo', false)->count(),
             'totalMonto' => collect($preview)->sum('monto'),
             'helpSalas' => $helpSalas,
+            'mesesAnita' => $mesesAnita,
         ]);
     }
 

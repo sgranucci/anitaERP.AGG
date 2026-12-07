@@ -207,6 +207,14 @@ final class TesoreriaCrownCierreFiscalReader
     /**
      * @return array<string, mixed>
      */
+    public static function filaDesdeModelo(TesoreriaCrownCierreFiscal $fila, bool $elegido = false): array
+    {
+        return self::desdeGuardado($fila, $elegido);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     private static function desdeGuardado(TesoreriaCrownCierreFiscal $fila, bool $elegido = true): array
     {
         return [

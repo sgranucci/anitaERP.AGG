@@ -74,7 +74,7 @@ return [
         [
             'herramienta' => 'Solapa Slots',
             'ubicacion' => $escritorio,
-            'accion' => 'Drop y recuento de stacker.',
+            'accion' => 'Drop y recuento de stacker. Nuevo recuento abre directo el billetaje.',
             'permiso' => 'listar-tesoreria-crown-slot',
         ],
         [
@@ -136,7 +136,7 @@ return [
         [
             'herramienta' => 'Revertir',
             'ubicacion' => $comprobante.' (conforme)',
-            'accion' => 'Crea papel inverso pendiente de las dos firmas (una sola vez).',
+            'accion' => 'Crea papel inverso conforme con firma de tesorería, sin PIN del cajero (una sola vez).',
             'permiso' => 'editar-tesoreria-crown-movimiento',
         ],
         [
@@ -170,7 +170,7 @@ return [
         [
             'herramienta' => 'Cargar un cierre a mano',
             'ubicacion' => 'Bloque cierres fiscales (G/H)',
-            'accion' => 'Alta pendiente del día si falta el cierre y Anita no respondió.',
+            'accion' => 'Alta pendiente del día sin recargar la pantalla (conserva billetes y medios).',
             'permiso' => 'editar-tesoreria-crown-movimiento',
         ],
         [

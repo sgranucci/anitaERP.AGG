@@ -145,11 +145,16 @@ class TesoreriaCrownSlotController extends Controller
             return redirect()->to($volver)->with('mensaje-error', TesoreriaCrownSlotSupport::mensajeSinCarga());
         }
 
-        return view('caja.tesoreria_crown.slot.crear', [
-            'jornada' => $jornada,
-            'tipos' => TesoreriaCrownSlot::tiposCarga(),
-            'escritorio' => TesoreriaCrownEscritorioNav::armar($jornada),
-        ]);
+        // Sin pantalla intermedia: abre directo el billetaje (Contadora).
+        // Máquina/nombre se completan en el editar al guardar o confirmar.
+        $slot = $this->crearBorradorRecuento($jornada, TesoreriaCrownSlot::CONTADORA, '', null);
+
+        $destino = ['id' => $slot->id];
+        if ($request->input('origen') === 'menu') {
+            $destino['origen'] = 'menu';
+        }
+
+        return redirect()->route('editar_tesoreria_crown_slot', $destino);
     }
 
     public function crear(Request $request)
@@ -163,24 +168,16 @@ class TesoreriaCrownSlotController extends Controller
         }
         $datos = $request->validate([
             'tipo' => ['required', Rule::in(array_keys(TesoreriaCrownSlot::tiposCarga()))],
-            'maquina' => ['required', 'string', 'max:10'],
+            'maquina' => ['nullable', 'string', 'max:10'],
             'maquina_nombre' => ['nullable', 'string', 'max:30'],
         ]);
 
-        $slot = DB::transaction(function () use ($jornada, $datos) {
-            return TesoreriaCrownSlot::query()->create([
-                'sala_id' => $jornada->sala_id,
-                'empresa_id' => $jornada->empresa_id,
-                'jornada_id' => $jornada->id,
-                'numero' => TesoreriaCrownNumeradorSupport::siguiente((int) $jornada->sala_id, 'S'),
-                'maquina' => mb_strtoupper(trim($datos['maquina'])),
-                'maquina_nombre' => trim((string) ($datos['maquina_nombre'] ?? '')) ?: null,
-                'tipo' => $datos['tipo'],
-                'estado' => TesoreriaCrownSlot::BORRADOR,
-                'total' => 0,
-                'hora' => now()->format('H:i:s'),
-            ]);
-        });
+        $slot = $this->crearBorradorRecuento(
+            $jornada,
+            $datos['tipo'],
+            (string) ($datos['maquina'] ?? ''),
+            $datos['maquina_nombre'] ?? null
+        );
 
         $destino = ['id' => $slot->id];
         if ($request->input('origen') === 'menu') {
@@ -188,6 +185,28 @@ class TesoreriaCrownSlotController extends Controller
         }
 
         return redirect()->route('editar_tesoreria_crown_slot', $destino);
+    }
+
+    private function crearBorradorRecuento(
+        TesoreriaCrownJornada $jornada,
+        string $tipo,
+        string $maquina,
+        ?string $maquinaNombre
+    ): TesoreriaCrownSlot {
+        return DB::transaction(function () use ($jornada, $tipo, $maquina, $maquinaNombre) {
+            return TesoreriaCrownSlot::query()->create([
+                'sala_id' => $jornada->sala_id,
+                'empresa_id' => $jornada->empresa_id,
+                'jornada_id' => $jornada->id,
+                'numero' => TesoreriaCrownNumeradorSupport::siguiente((int) $jornada->sala_id, 'S'),
+                'maquina' => mb_strtoupper(trim($maquina)),
+                'maquina_nombre' => trim((string) ($maquinaNombre ?? '')) ?: null,
+                'tipo' => $tipo,
+                'estado' => TesoreriaCrownSlot::BORRADOR,
+                'total' => 0,
+                'hora' => now()->format('H:i:s'),
+            ]);
+        });
     }
 
     public function editar(int $id)

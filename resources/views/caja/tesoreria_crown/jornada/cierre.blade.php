@@ -242,7 +242,7 @@
                                                 </form>
                                             @endif
                                             @if ($docPanel['puede_revertir'] && can('editar-tesoreria-crown-movimiento', false))
-                                                <form method="POST" target="_blank" action="{{ route('revertir_tesoreria_crown_movimiento', ['id' => $docPanel['id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}" class="d-inline mb-0" onsubmit="return confirm('¿Revertir este comprobante? La reversa queda pendiente de las dos firmas.');">
+                                                <form method="POST" target="_blank" action="{{ route('revertir_tesoreria_crown_movimiento', ['id' => $docPanel['id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}" class="d-inline mb-0" onsubmit="return confirm('¿Revertir este comprobante? La reversa queda conforme con la firma de tesorería (sin firma del cajero).');">
                                                     @csrf
                                                     <input type="hidden" name="origen" value="modal_consulta">
                                                     <input type="hidden" name="vista" value="consulta">

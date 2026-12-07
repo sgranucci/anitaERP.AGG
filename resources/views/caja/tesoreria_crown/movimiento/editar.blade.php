@@ -571,8 +571,14 @@
                         <div class="col-md-6">
                             <div class="border rounded p-3 mb-3 h-100">
                                 <strong>{{ $etiqueta }}</strong>
-                                <p class="mb-2">{{ \App\Support\Caja\TesoreriaCrownFirmaSupport::textoFirma($usuarioFirma, $cuando, $lado === $ladoCajero ? ($cajeroFirma->nombre ?? null) : null) }}</p>
-                                @if ($lado === $ladoCajero && $comprobante->estado === 'P' && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('listar-tesoreria-crown-movimiento', false))
+                                <p class="mb-2">
+                                    @if ($lado === $ladoCajero && $comprobante->revierte_id !== null && $cuando === null)
+                                        No requerida (reversa autorizada por tesorería)
+                                    @else
+                                        {{ \App\Support\Caja\TesoreriaCrownFirmaSupport::textoFirma($usuarioFirma, $cuando, $lado === $ladoCajero ? ($cajeroFirma->nombre ?? null) : null) }}
+                                    @endif
+                                </p>
+                                @if ($lado === $ladoCajero && $comprobante->estado === 'P' && $comprobante->revierte_id === null && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('listar-tesoreria-crown-movimiento', false))
                                     <form method="POST" action="{{ route('firmar_cajero_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" data-enter-boton="1">
                                         @csrf
                                         <p class="small text-muted mb-2">{{ $cajeroFirma->nombre ?? 'El cajero' }} firma en este teclado con su número y su PIN.</p>
@@ -682,9 +688,9 @@
                 @if ($comprobante->estado === 'C' && $comprobante->revierte_id === null && ! $yaRevertido && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('editar-tesoreria-crown-movimiento', false))
                     <details id="tc-revertir" class="mt-2" @if ($errors->has('motivo') || old('motivo')) open @endif>
                         <summary class="btn btn-outline-danger btn-sm"><i class="fa fa-undo"></i> Revertir</summary>
-                        <form method="POST" action="{{ route('revertir_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" class="mt-2" onsubmit="return confirm('¿Revertir este comprobante? La reversa queda pendiente de las dos firmas.');">
+                        <form method="POST" action="{{ route('revertir_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" class="mt-2" onsubmit="return confirm('¿Revertir este comprobante? La reversa queda conforme con la firma de tesorería (sin firma del cajero).');">
                             @csrf
-                            <p class="small text-muted mb-2">Autoriza tesorería con usuario y clave. La reversa no se modifica: si sale mal, se marca no conforme y auditoría la anula.</p>
+                            <p class="small text-muted mb-2">Autoriza tesorería con usuario y clave. La reversa queda conforme de inmediato, sin PIN del cajero. No se modifica: si sale mal, se marca no conforme y auditoría la anula.</p>
                             <div class="form-row">
                                 <div class="col-md-5 mb-2">
                                     <input type="text" name="motivo" class="form-control form-control-sm" maxlength="500" placeholder="Motivo de la reversa" value="{{ old('motivo') }}" required>

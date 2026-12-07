@@ -7,6 +7,7 @@ use App\Models\Configuracion\Sala;
 use App\Models\Seguridad\Usuario;
 use App\Support\Caja\TesoreriaCrownComprobanteSupport;
 use App\Support\Caja\TesoreriaCrownDiaCajeroSupport;
+use App\Support\Caja\TesoreriaCrownFirmaSupport;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -163,6 +164,15 @@ class TesoreriaCrownComprobante extends Model implements Auditable
 
     public function firmasCompletas(): bool
     {
+        // Reversa: solo firma de tesorería (quien autorizó la anulación del original).
+        if ($this->revierte_id !== null) {
+            $lado = TesoreriaCrownFirmaSupport::ladoTesoreria((string) $this->tipo);
+
+            return $lado === 'entrega'
+                ? $this->entrega_at !== null
+                : $this->recibe_at !== null;
+        }
+
         return $this->entrega_at !== null && $this->recibe_at !== null;
     }
 

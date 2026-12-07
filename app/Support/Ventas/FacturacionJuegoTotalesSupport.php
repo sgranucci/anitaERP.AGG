@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Ventas;
 
 use App\Models\Caja\Flash\FlashCrown;
+use App\Support\Caja\Flash\FlashCrownCalculoSupport;
 
 /**
  * Totales por rubro desde flash_crown (paridad genera_datos en p-resultado.c + online/Betsur).
@@ -54,6 +55,34 @@ final class FacturacionJuegoTotalesSupport
     public static function resultadoApuestas(FlashCrown $flash): float
     {
         return round((float) ($flash->ad_win ?? 0), 2);
+    }
+
+    /**
+     * Win online del día. La carga vive en casino online; flash.ol_win no se persiste.
+     *
+     * @param  array<string, mixed>  $valores  claves ol_win / bs_win / ad_win
+     */
+    public static function resultadoOnlineDesdeValores(array $valores, string $rubro): float
+    {
+        $clave = match ($rubro) {
+            FacturacionJuegoTipoSupport::RUBRO_DEL_RIO => 'ol_win',
+            FacturacionJuegoTipoSupport::RUBRO_BETSUR => 'bs_win',
+            FacturacionJuegoTipoSupport::RUBRO_APUESTAS => 'ad_win',
+            default => null,
+        };
+        if ($clave === null) {
+            return 0.0;
+        }
+
+        return round((float) ($valores[$clave] ?? 0), 2);
+    }
+
+    public static function resultadoOnlineVivo(string $fechaYmd, string $rubro): float
+    {
+        return self::resultadoOnlineDesdeValores(
+            FlashCrownCalculoSupport::valoresOnlineGlobal($fechaYmd),
+            $rubro,
+        );
     }
 
     public static function resultadoRubro(FlashCrown $flash, string $rubro): float

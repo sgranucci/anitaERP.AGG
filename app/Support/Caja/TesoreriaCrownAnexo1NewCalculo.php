@@ -167,6 +167,9 @@ final class TesoreriaCrownAnexo1NewCalculo
 
         $ventasXCaja = 0.0;
         $pagosXCaja = 0.0;
+        $ventasOnline = 0.0;
+        $pagosOnline = 0.0;
+        $pagosFichas = 0.0;
         $excedente = 0.0;
         $fallos = 0.0;
         $recargo = 0.0;
@@ -193,17 +196,22 @@ final class TesoreriaCrownAnexo1NewCalculo
             $debito += (float) ($fila['tarjeta_debito'] ?? 0);
             $qr += (float) ($fila['total_qr'] ?? 0);
             $apuestaDeportiva += (float) ($fila['vta_apuesta'] ?? 0) - (float) ($fila['pago_apuesta'] ?? 0);
+            // Recargo financiero: todas las cajas (p. ej. Venta y Pago T), no solo empleados.
+            $recargo += (float) ($fila['recargo_fin'] ?? 0);
+            // Casino on-line separado: ventas → Ingreso de efectivo; pagos → Pagos por caja.
+            $ventasOnline += (float) ($fila['venta_online'] ?? 0);
+            $pagosOnline += (float) ($fila['pago_online'] ?? 0);
+            // Pago de fichas = fichas de rendición conforme (mismo criterio Anexo II / tot_pago Anita).
+            $pagosFichas += (float) ($fila['fichas_casino'] ?? $fila['rend_fichas'] ?? 0);
 
             if (in_array($tipoCaja, ['K', 'L', 'T'], true)) {
                 $ventasXCaja += (float) ($fila['vta_cashless'] ?? 0);
                 $pagosXCaja += (float) ($fila['pago_cashless'] ?? 0);
             }
-            if ($tipoCaja === 'E') {
-                $recargo += (float) ($fila['recargo_fin'] ?? 0);
-            }
             if ($tipoCaja === 'H') {
+                // ResumenCajero: ctacte = solo ctacte_hotel; transferencia_hotel aparte.
                 $transfer = (float) ($fila['transferencia_hotel'] ?? 0);
-                $ctacteHotel += (float) ($fila['ctacte'] ?? 0) - $transfer;
+                $ctacteHotel += (float) ($fila['ctacte'] ?? 0);
                 $transferHotel += $transfer;
             }
         }
@@ -220,7 +228,7 @@ final class TesoreriaCrownAnexo1NewCalculo
 
         $cashbox = self::recuentoCashbox($jornada);
         $dropEfectivo = self::efectivoDropsMesa($jornada);
-        $out['ingreso_efectivo'] = round($ventasXCaja + $cashbox + $dropEfectivo, 2);
+        $out['ingreso_efectivo'] = round($ventasXCaja + $ventasOnline + $cashbox + $dropEfectivo, 2);
         $out['valores_encontrados'] = round((float) ($boveda['valores_encontrados'] ?? 0), 2);
         $out['ingreso_fondo'] = $sumarCod(25);
         $out['otros_ingresos'] = round((float) ($boveda['otros_ingresos'] ?? 0), 2);
@@ -238,7 +246,10 @@ final class TesoreriaCrownAnexo1NewCalculo
         $propinaMesas = self::propinaMesas($jornada);
         $propinaHibrida = self::propinaHibrida($jornada);
         $out['egreso_fondo'] = $sumarCod(30);
-        $out['pagos_por_caja'] = round($sumarCod(39) + $pagosXCaja + $propinaMesas + $propinaHibrida, 2);
+        $out['pagos_por_caja'] = round(
+            $sumarCod(39) + $pagosXCaja + $pagosOnline + $pagosFichas + $propinaMesas + $propinaHibrida,
+            2
+        );
         $out['fondo_fijo'] = $sumarCod(2);
         $out['fallos_caja'] = round($fallos + $sumarCod(16), 2);
         $out['deposito_efectivo'] = $sumarCod(22);

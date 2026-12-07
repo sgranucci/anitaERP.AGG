@@ -293,8 +293,9 @@ final class TesoreriaCrownAnexo1Calculo
             $out['qr'] += (float) ($fila['total_qr'] ?? 0);
             $out['recargo'] += (float) ($fila['recargo_fin'] ?? 0);
             // l-anexo1.c: efe_ctacte_hotel y efe_transferencia_hotel en renglones distintos.
+            // ResumenCajero ya trae ctacte = solo ctacte_hotel (sin transferencia).
             $transferenciaHotel = (float) ($fila['transferencia_hotel'] ?? 0);
-            $out['ctacte'] += (float) ($fila['ctacte'] ?? 0) - $transferenciaHotel;
+            $out['ctacte'] += (float) ($fila['ctacte'] ?? 0);
             $out['transferencia'] += $transferenciaHotel;
             $out['apuestas'] += (float) ($fila['vta_apuesta'] ?? 0) - (float) ($fila['pago_apuesta'] ?? 0);
         }

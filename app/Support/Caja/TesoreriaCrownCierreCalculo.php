@@ -221,8 +221,9 @@ final class TesoreriaCrownCierreCalculo
     }
 
     /**
-     * Neto on-line del cajero: efe_venta_online trae el neto; la carga vieja separaba pagos.
-     * Anita (a-transfefe.c al aprobar, l-anexo1 lee_online) usa venta − pago.
+     * Neto on-line del cajero = ventas − pagos.
+     * Carga actual: campos separados. Histórico Anita a veces dejó el neto en venta_online
+     * con pago_online en 0 (sigue dando el mismo neto).
      */
     private static function onlineNeto(TesoreriaCrownComprobante $doc): float
     {
@@ -448,7 +449,7 @@ final class TesoreriaCrownCierreCalculo
                 ];
                 $renglones['online'] = [
                     ['etiqueta' => 'Pagos casino on-line', 'importe' => (float) $doc->pago_online],
-                    ['etiqueta' => 'Neto casino on-line', 'importe' => (float) $doc->venta_online],
+                    ['etiqueta' => 'Ventas casino on-line', 'importe' => (float) $doc->venta_online],
                 ];
                 $renglones['voucher'] = [
                     ['etiqueta' => 'Pago vouchers', 'importe' => (float) $doc->pago_voucher],

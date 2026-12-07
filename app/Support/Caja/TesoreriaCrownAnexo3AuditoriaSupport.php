@@ -25,6 +25,7 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
         'total_qr' => 'QR',
         'recargo_fin' => 'Recargo',
         'ctacte' => 'Cta.cte.',
+        'transferencia_hotel' => 'Transf. hotel',
         'ingresos' => 'Ingresos',
         'hab_fichas' => 'Hab. fichas',
         'rend_fichas' => 'Rend. fichas',
@@ -519,19 +520,29 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
                     continue;
                 }
                 $ctacte = round((float) $doc->ctacte_hotel, 2);
-                $transf = round((float) $doc->transferencia_hotel, 2);
-                $aporte = round($ctacte + $transf, 2);
-                if (abs($aporte) < 0.001) {
+                if (abs($ctacte) < 0.001) {
                     continue;
                 }
-                $renglones = [];
-                if (abs($ctacte) >= 0.001) {
-                    $renglones[] = ['etiqueta' => 'Cta.cte. hotel', 'importe' => $ctacte];
+                $movimientos[] = self::movimientoComprobante($doc, $ctacte, [
+                    ['etiqueta' => 'Cta.cte. hotel', 'importe' => $ctacte],
+                ]);
+            }
+
+            return compact('movimientos', 'avisos', 'formula');
+        }
+
+        if ($columna === 'transferencia_hotel') {
+            foreach ($conforme as $doc) {
+                if ($doc->tipo !== TesoreriaCrownComprobanteSupport::RENDICION) {
+                    continue;
                 }
-                if (abs($transf) >= 0.001) {
-                    $renglones[] = ['etiqueta' => 'Transferencia hotel', 'importe' => $transf];
+                $transf = round((float) $doc->transferencia_hotel, 2);
+                if (abs($transf) < 0.001) {
+                    continue;
                 }
-                $movimientos[] = self::movimientoComprobante($doc, $aporte, $renglones);
+                $movimientos[] = self::movimientoComprobante($doc, $transf, [
+                    ['etiqueta' => 'Transferencia hotel', 'importe' => $transf],
+                ]);
             }
 
             return compact('movimientos', 'avisos', 'formula');
@@ -582,8 +593,9 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
         }
 
         if ($columna === 'ingresos') {
-            foreach (['efectivo', 'tarjeta_credito', 'tarjeta_debito', 'total_qr', 'recargo_fin', 'ctacte'] as $parteCol) {
-                if ($parteCol === 'ctacte' && ! in_array((string) ($fila['tarea'] ?? ''), ['G', 'H'], true)) {
+            foreach (['efectivo', 'tarjeta_credito', 'tarjeta_debito', 'total_qr', 'recargo_fin', 'ctacte', 'transferencia_hotel'] as $parteCol) {
+                if (in_array($parteCol, ['ctacte', 'transferencia_hotel'], true)
+                    && ! in_array((string) ($fila['tarea'] ?? ''), ['G', 'H'], true)) {
                     continue;
                 }
                 $parte = self::detalleDeDocumentos($docs, $tarea, $parteCol, $fila, $jornada, $cajero);
@@ -705,8 +717,10 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
         return match ($columna) {
             'egresos' => 'Efectivo de habilitaciones conformes (billetes/ME).',
             'ingresos' => in_array($tarea, ['G', 'H'], true)
-                ? 'Efectivo + T.crédito − Recargo + T.débito + QR + Fallo mozo + Cta.cte./transferencia.'
+                ? 'Efectivo + T.crédito − Recargo + T.débito + QR + Fallo mozo + Cta.cte. + Transf. hotel.'
                 : 'Efectivo + T.crédito − Recargo + T.débito + QR.',
+            'ctacte' => 'Campo cta.cte. hotel de cada rendición conforme.',
+            'transferencia_hotel' => 'Campo transferencia hotel de cada rendición conforme.',
             'fichas_casino' => 'Fichas de las rendiciones conformes (tot_rendicion_ficha de Anita).',
             'pago_cashless' => 'Campo pago cashless de cada rendición conforme.',
             'vta_cashless' => 'Campo venta cashless de cada rendición conforme.',
@@ -728,15 +742,15 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
         return match ($columna) {
             'egresos' => 'Abrí cada habilitación conforme de la caja y verificá el efectivo (billetes y ME valorizada).',
             'ingresos' => in_array($tarea, ['G', 'H'], true)
-                ? 'Abrí las rendiciones conformes y sumá efectivo, tarjetas (− recargo), QR, fallo mozo y cta.cte./transferencia.'
+                ? 'Abrí las rendiciones conformes y sumá efectivo, tarjetas (− recargo), QR, fallo mozo, cta.cte. y transferencia hotel.'
                 : 'Abrí las rendiciones conformes y sumá efectivo + tarjetas (− recargo) + QR.',
             'fichas_casino', 'rend_fichas' => 'En cada rendición conforme revisá las líneas de fichas (FVAL/FCOL) y su valuación.',
             'hab_fichas' => 'En cada habilitación conforme revisá las líneas de fichas habilitadas.',
             'pago_cashless', 'vta_cashless', 'pago_voucher', 'venta_voucher',
             'pago_online', 'venta_online', 'cierre_x',
-            'tarjeta_credito', 'tarjeta_debito', 'total_qr', 'recargo_fin' => 'Entrá a cada rendición conforme y controlá el campo homónimo del comprobante.',
+            'tarjeta_credito', 'tarjeta_debito', 'total_qr', 'recargo_fin',
+            'ctacte', 'transferencia_hotel' => 'Entrá a cada rendición conforme y controlá el campo homónimo del comprobante.',
             'efectivo' => 'En cada rendición conforme sumá billetes y moneda extranjera valorizada a la fecha.',
-            'ctacte' => 'En cada rendición conforme sumá cta.cte. hotel + transferencia hotel.',
             'online' => 'En cada rendición conforme restá pago online a venta online; el neto es el aporte.',
             'apuestas' => 'En cada rendición conforme restá venta apuestas a pago apuestas.',
             'resultado' => 'Revisá cada componente (ingresos, egresos, cashless, fichas, online, voucher, apuestas) con el mismo detalle de esta auditoría.',

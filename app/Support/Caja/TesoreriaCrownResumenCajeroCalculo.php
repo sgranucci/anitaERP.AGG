@@ -394,13 +394,18 @@ final class TesoreriaCrownResumenCajeroCalculo
             2
         );
         if (in_array($tarea, ['G', 'H'], true)) {
-            $ingresos = round($ingresos + $detalle['fallo_mozo'] + $detalle['ctacte'], 2);
+            // Cta.cte. y transferencia hotel van en columnas distintas del anexo III;
+            // en ingresos (y resultado) siguen sumando las dos.
+            $ingresos = round(
+                $ingresos + $detalle['fallo_mozo'] + $detalle['ctacte'] + $detalle['transferencia_hotel'],
+                2
+            );
         }
         // l-anexo3new / rescajero.fc: Fichas Casino = tot_rendicion_ficha (columna Rend. Fichas).
         $fichasCasino = round($detalle['rend_fichas'], 2);
         $cashlessNeto = round($detalle['pago_cashless'] - $detalle['vta_cashless'], 2);
-        // a-transfefe.c carga el neto en efe_venta_online; las rendiciones viejas traen además
-        // efe_pago_online. Anita (l-anexo1 lee_online, a-rendfinal) usa venta − pago.
+        // Del Rio ONLINE = ventas − pagos (carga separada en rendición; histórico a veces
+        // dejó el neto en venta_online con pago en 0).
         $onlineListado = round($detalle['venta_online'] - $detalle['pago_online'], 2);
         $voucherNeto = round($detalle['pago_voucher'] - $detalle['venta_voucher'], 2);
         $apuestasNeto = round($detalle['pago_apuesta'] - $detalle['vta_apuesta'], 2);
@@ -506,7 +511,8 @@ final class TesoreriaCrownResumenCajeroCalculo
             $out['tarjeta_debito'] = round($out['tarjeta_debito'] + (float) $doc->tarjeta_debito, 2);
             $out['total_qr'] = round($out['total_qr'] + (float) $doc->total_qr, 2);
             $out['recargo_fin'] = round($out['recargo_fin'] + (float) $doc->recargo_fin, 2);
-            $out['ctacte'] = round($out['ctacte'] + (float) $doc->ctacte_hotel + (float) $doc->transferencia_hotel, 2);
+            // Columnas separadas (como l-anexo1): cta cte hotel ≠ transferencia hotel.
+            $out['ctacte'] = round($out['ctacte'] + (float) $doc->ctacte_hotel, 2);
             $out['transferencia_hotel'] = round($out['transferencia_hotel'] + (float) $doc->transferencia_hotel, 2);
             $out['rend_fichas'] = round($out['rend_fichas'] + $partes['fichas'], 2);
             $out['pago_cashless'] = round($out['pago_cashless'] + (float) $doc->pago_cash, 2);

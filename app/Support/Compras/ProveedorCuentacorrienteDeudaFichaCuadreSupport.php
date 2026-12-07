@@ -497,9 +497,12 @@ final class ProveedorCuentacorrienteDeudaFichaCuadreSupport
     public function esDeudaAbierta(object $fila): bool
     {
         // OPV sin padrón (código 000000 / 0): no forma parte de la deuda.
-        if (ProveedorCuentacorrienteAnitaImportFormatoSupport::esProveedorSinDeuda(
-            (string) ($fila->proveedor_codigo ?? '')
-        )) {
+        // Sin el atributo no se descarta: el código vacío también cae en «sin deuda»
+        // y el delta dejaría la deuda del conjunto en cero.
+        if (property_exists($fila, 'proveedor_codigo')
+            && ProveedorCuentacorrienteAnitaImportFormatoSupport::esProveedorSinDeuda(
+                trim((string) $fila->proveedor_codigo)
+            )) {
             return false;
         }
 

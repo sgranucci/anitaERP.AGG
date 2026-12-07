@@ -55,7 +55,8 @@ return new class extends Migration
         $filas = [
             [1, 'Responsable Inscripto', 'A', 'A', 'S', 'S', '1'],
             [2, 'Exento', 'B', 'C', 'N', 'S', '4'],
-            [3, 'Consumidor Final', 'B', 'B', 'N', 'N', '5'],
+            // coniva=S: Factura B a CF calcula Gravado/IVA (no forzar Exento).
+            [3, 'Consumidor Final', 'B', 'B', 'S', 'N', '5'],
             [4, 'Monotributo', 'A', 'C', 'N', 'S', '6'],
             [5, 'Exento Exportación', 'E', 'E', 'N', 'N', '9'],
             [6, 'Sujeto No Categorizado', 'B', 'B', 'S', 'N', '7'],

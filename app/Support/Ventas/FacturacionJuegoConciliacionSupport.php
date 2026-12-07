@@ -88,6 +88,7 @@ final class FacturacionJuegoConciliacionSupport
 
         $filas = [];
         $clavesUsadasAnita = [];
+        $onlineVisto = [];
 
         foreach ($flashes as $flash) {
             $fechaStr = Carbon::parse((string) $flash->fecha)->toDateString();
@@ -97,14 +98,47 @@ final class FacturacionJuegoConciliacionSupport
             $salaNombre = (string) ($flash->sala->nombre ?? '');
 
             foreach ($this->rubros() as $rubro) {
-                $cuentaId = (int) ($cuentaPorRubroSala[$salaFlashId][$rubro]['id'] ?? 0);
-                $cuentaCodigo = (string) ($cuentaPorRubroSala[$salaFlashId][$rubro]['codigo'] ?? '');
+                $esOnline = FacturacionJuegoTipoSupport::esOnline($rubro);
+                if ($esOnline) {
+                    $claveOnline = $fechaStr.'|'.$rubro;
+                    if (isset($onlineVisto[$claveOnline])) {
+                        continue;
+                    }
+                    $onlineVisto[$claveOnline] = true;
+                }
+
+                $salaCuentaId = (int) $flash->sala_id;
+                $cuentaId = (int) ($cuentaPorRubroSala[$salaCuentaId][$rubro]['id'] ?? 0);
+                $cuentaCodigo = (string) ($cuentaPorRubroSala[$salaCuentaId][$rubro]['codigo'] ?? '');
                 $codigoAnita = (int) preg_replace('/\D+/', '', $cuentaCodigo);
 
-                $flashMonto = FacturacionJuegoTotalesSupport::resultadoRubro($flash, $rubro);
+                $flashMonto = $esOnline
+                    ? FacturacionJuegoTotalesSupport::resultadoOnlineVivo($fechaStr, $rubro)
+                    : FacturacionJuegoTotalesSupport::resultadoRubro($flash, $rubro);
                 $ventaId = $this->ventaIdFlash($flash, $rubro);
                 $asientoId = $this->asientoIdFlash($flash, $rubro);
                 $procesado = FacturacionJuegoTotalesSupport::procesado($flash, $rubro);
+                if ($esOnline) {
+                    foreach ($flashes as $otro) {
+                        if (Carbon::parse((string) $otro->fecha)->toDateString() !== $fechaStr) {
+                            continue;
+                        }
+                        $ventaOtro = $this->ventaIdFlash($otro, $rubro);
+                        if ($ventaOtro > 0) {
+                            $ventaId = $ventaOtro;
+                            $asientoId = $this->asientoIdFlash($otro, $rubro);
+                            $procesado = true;
+                            break;
+                        }
+                    }
+                    $filaSalaId = 0;
+                    $filaSalaCodigo = 'GLOBAL';
+                    $filaSalaNombre = 'Online (todas las salas)';
+                } else {
+                    $filaSalaId = $salaFlashId;
+                    $filaSalaCodigo = $salaCodigo;
+                    $filaSalaNombre = $salaNombre;
+                }
 
                 $ventaMonto = $ventaId > 0 ? (float) ($ventasPorId[$ventaId] ?? 0.0) : 0.0;
                 $erpMonto = 0.0;
@@ -139,9 +173,9 @@ final class FacturacionJuegoConciliacionSupport
 
                 $filas[] = $this->armarFila([
                     'fecha' => $fechaStr,
-                    'sala_id' => $salaFlashId,
-                    'sala_codigo' => $salaCodigo,
-                    'sala_nombre' => $salaNombre,
+                    'sala_id' => $filaSalaId,
+                    'sala_codigo' => $filaSalaCodigo,
+                    'sala_nombre' => $filaSalaNombre,
                     'rubro' => $rubro,
                     'flash_id' => (int) $flash->id,
                     'venta_id' => $ventaId > 0 ? $ventaId : null,

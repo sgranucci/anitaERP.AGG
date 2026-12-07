@@ -144,7 +144,7 @@ return [
                 'Si ya hay una firma: Volver a borrador borra firmas.',
                 'Al quedar Conforme: asiento automático HAB en bóveda (sale efectivo).',
                 'No conforme: pide motivo, estado Auditoría; deja de sumar en el cierre. Hace falta otra rendición conforme.',
-                'Revertir (caja abierta): crea comprobante inverso pendiente de las dos firmas; una sola vez; no se revierte una reversa.',
+                'Revertir (caja abierta): crea comprobante inverso conforme con la firma de tesorería (sin PIN del cajero); una sola vez; no se revierte una reversa.',
                 'Mensaje de firmante genérico (no revela si falló usuario, clave o permiso). Tope de 5 intentos de PIN / usuario.',
                 'Banner amarillo si el cajero aún no tiene PIN propio.',
             ],
@@ -259,6 +259,7 @@ return [
             'captura_id' => 'slots_softcount',
             'parrafos' => [
                 'Solapa Slots / menú Slots: drop de máquinas (tipo Drop = 4) y soft-count del stacker (Contadora = 1, Manual o Corrección en import Anita). Cada movimiento trae número Anita, máquina, total y billetaje.',
+                'Nuevo recuento abre directo el billetaje (tipo Contadora). Máquina y nombre se completan en esa misma pantalla al guardar o confirmar.',
                 'Al confirmar un soft-count / CashBox el sistema puede asentar INGR en bóveda (TesoreriaCrownSlotBovedaSupport) vinculando el slot a la bóveda. El soft-count alimenta el poder público slot vía subtotal_slot en resultado online.',
                 'Fórmula poder slot del día: subtotal_slot − resultado_slots_online − voucher_mesa. Resultado slots = coin_in − coin_out − pago_manual. Voucher de mesa = Σ tesoreria_crown_mesa.voucher.',
             ],

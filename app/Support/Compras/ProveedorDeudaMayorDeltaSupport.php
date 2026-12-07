@@ -667,6 +667,7 @@ final class ProveedorDeudaMayorDeltaSupport
             ->orderBy('id')
             ->chunkById(300, function ($filas) use (&$saldos, $cuadre, $anticipoPorEmpresa, $pagosAnticipo) {
                 foreach ($filas as $cc) {
+                    $proveedor = $cc->proveedores;
                     $fila = (object) [
                         'total' => (float) $cc->total,
                         'aplicado' => (float) ($cc->aplicado ?? 0),
@@ -675,7 +676,7 @@ final class ProveedorDeudaMayorDeltaSupport
                         'tipocomprobante' => (string) ($cc->pagoproveedores?->tipocomprobante ?? ''),
                         'pagoproveedor_estado' => (string) ($cc->pagoproveedores?->estado ?? ''),
                         // Sin código, esDeudaAbierta trata vacío como OPV fantasma y excluye toda la deuda.
-                        'proveedor_codigo' => trim((string) ($cc->proveedores?->codigo ?? '')),
+                        'proveedor_codigo' => trim((string) ($proveedor?->codigo ?? '')),
                     ];
                     if (! $cuadre->esDeudaAbierta($fila)) {
                         continue;
@@ -687,7 +688,6 @@ final class ProveedorDeudaMayorDeltaSupport
                     if (abs($saldo) < 0.01) {
                         continue;
                     }
-                    $proveedor = $cc->proveedores;
                     $empresaId = (int) $cc->empresa_id;
                     $cuentaAnticipoId = $anticipoPorEmpresa[$empresaId] ?? 0;
                     $esAnticipo = $cuentaAnticipoId > 0

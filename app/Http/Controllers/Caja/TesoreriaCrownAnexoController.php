@@ -194,7 +194,7 @@ class TesoreriaCrownAnexoController extends Controller
     {
         return $this->exportar($request, $formato, 'anexo3', function (TesoreriaCrownJornada $jornada) {
             $armado = TesoreriaCrownResumenCajeroCalculo::deJornada($jornada);
-            $vacio = array_fill(0, 22, '');
+            $vacio = array_fill(0, 23, '');
             $filaNums = static function (array $f): array {
                 return [
                     $f['caja'] ?? '',
@@ -207,6 +207,7 @@ class TesoreriaCrownAnexoController extends Controller
                     (float) ($f['total_qr'] ?? 0),
                     (float) ($f['recargo_fin'] ?? 0),
                     (float) ($f['ctacte'] ?? 0),
+                    (float) ($f['transferencia_hotel'] ?? 0),
                     (float) ($f['ingresos'] ?? 0),
                     (float) ($f['hab_fichas'] ?? 0),
                     (float) ($f['rend_fichas'] ?? 0),
@@ -259,6 +260,7 @@ class TesoreriaCrownAnexoController extends Controller
                     ['label' => 'QR', 'ancho' => 9, 'numero' => true],
                     ['label' => 'Recargo', 'ancho' => 9, 'numero' => true],
                     ['label' => 'Cta.cte.', 'ancho' => 9, 'numero' => true],
+                    ['label' => 'Transf. hotel', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Ingresos', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Hab. fichas', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Rend. fichas', 'ancho' => 10, 'numero' => true],
@@ -266,7 +268,7 @@ class TesoreriaCrownAnexoController extends Controller
                     ['label' => 'Pago cashless', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Vta. cashless', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Pagos online', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Neto on-line', 'ancho' => 10, 'numero' => true],
+                    ['label' => 'Ventas online', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Del Rio ONLINE', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Apuestas Dep.', 'ancho' => 10, 'numero' => true],
                     ['label' => 'Resultado', 'ancho' => 10, 'numero' => true],

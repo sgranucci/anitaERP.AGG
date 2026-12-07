@@ -10,6 +10,7 @@ use App\Models\Caja\TesoreriaCrownComprobante;
 use App\Models\Caja\TesoreriaCrownComprobanteLinea;
 use App\Models\Caja\TesoreriaCrownJornada;
 use App\Models\Caja\TesoreriaCrownValor;
+use App\Models\Seguridad\Usuario;
 use App\Support\Caja\TesoreriaCrownAcceso;
 use App\Support\Caja\TesoreriaCrownBorradorSupport;
 use App\Models\Caja\TesoreriaCrownCierreFiscal;
@@ -276,6 +277,15 @@ class TesoreriaCrownComprobanteController extends Controller
         can('listar-tesoreria-crown-movimiento');
 
         $comprobante = $this->comprobanteEnAlcance($id);
+        // Reversas viejas pendientes con firma de tesorería: ya no piden cajero.
+        if ($comprobante->revierte_id !== null
+            && $comprobante->estado === TesoreriaCrownComprobanteSupport::PENDIENTE
+            && $comprobante->firmasCompletas()) {
+            $comprobante->estado = TesoreriaCrownComprobanteSupport::CONFORME;
+            $comprobante->qr_token = null;
+            $comprobante->save();
+            TesoreriaCrownBovedaSupport::asentarCajero($comprobante);
+        }
         $cantidades = $comprobante->lineas->pluck('cantidad', 'valor_id');
         $borradorGuardado = $comprobante->esBorrador()
             && TesoreriaCrownBorradorSupport::comprobanteTieneComposicion($comprobante);
@@ -559,13 +569,20 @@ class TesoreriaCrownComprobanteController extends Controller
         TesoreriaCrownAcceso::abortSiNoEsCrown();
         can('editar-tesoreria-crown-movimiento');
 
+        $quiereJson = $request->expectsJson() || $request->ajax();
         $comprobante = $this->comprobanteEnAlcance($id);
         if ($comprobante->tipo !== TesoreriaCrownComprobanteSupport::RENDICION
             || ! TesoreriaCrownRendicionCampos::esCajaHotel($comprobante->tipoTareaOperativa())) {
-            return back()->with('mensaje-error', 'Solo una rendición de hotel carga cierres de ventas a mano.');
+            $mensaje = 'Solo una rendición de hotel carga cierres de ventas a mano.';
+
+            return $quiereJson
+                ? response()->json(['ok' => false, 'mensaje' => $mensaje], 422)
+                : back()->with('mensaje-error', $mensaje);
         }
         if ($error = $this->errorBorradorAbierto($comprobante)) {
-            return back()->with('mensaje-error', $error);
+            return $quiereJson
+                ? response()->json(['ok' => false, 'mensaje' => $error], 422)
+                : back()->with('mensaje-error', $error);
         }
         $datos = $request->validate([
             'sucursal' => ['required', 'integer', 'min:1'],
@@ -589,9 +606,13 @@ class TesoreriaCrownComprobanteController extends Controller
             ->where('nro_z', $nroZ)
             ->exists();
         if ($existe) {
-            return back()->with('mensaje-error', 'Ese cierre ya está cargado para el día.')->withInput();
+            $mensaje = 'Ese cierre ya está cargado para el día.';
+
+            return $quiereJson
+                ? response()->json(['ok' => false, 'mensaje' => $mensaje], 422)
+                : back()->with('mensaje-error', $mensaje)->withInput();
         }
-        TesoreriaCrownCierreFiscal::query()->create([
+        $fila = TesoreriaCrownCierreFiscal::query()->create([
             'jornada_id' => (int) $comprobante->jornada_id,
             'comprobante_id' => null,
             'sucursal' => (int) $datos['sucursal'],
@@ -607,8 +628,16 @@ class TesoreriaCrownComprobanteController extends Controller
             'tot_iva_cred' => 0,
             'ult_fact_b' => (int) ($datos['ult_ticket'] ?? 0),
         ]);
+        $mensaje = 'Cierre '.$datos['tipo'].' '.$datos['numero'].' cargado. Tilgalo y aplicá a la rendición.';
+        if ($quiereJson) {
+            return response()->json([
+                'ok' => true,
+                'mensaje' => $mensaje,
+                'fila' => TesoreriaCrownCierreFiscalReader::filaDesdeModelo($fila),
+            ]);
+        }
 
-        return back()->with('mensaje', 'Cierre '.$datos['tipo'].' '.$datos['numero'].' cargado. Tilgalo y aplicá a la rendición.');
+        return back()->with('mensaje', $mensaje);
     }
 
     public function firmarCajero(Request $request, int $id)
@@ -617,6 +646,9 @@ class TesoreriaCrownComprobanteController extends Controller
         can('listar-tesoreria-crown-movimiento');
 
         $comprobante = $this->comprobanteEnAlcance($id);
+        if ($comprobante->revierte_id !== null) {
+            return back()->with('mensaje-error', 'Una reversa no pide firma del cajero: alcanza la de tesorería.');
+        }
         if ($error = $this->errorFirmaPendiente($comprobante)) {
             return back()->with('mensaje-error', $error);
         }
@@ -924,17 +956,16 @@ class TesoreriaCrownComprobanteController extends Controller
             return back()->with('mensaje-error', $usuario)->withInput($request->only('motivo'));
         }
 
-        $usuarioId = $usuario->id;
         $motivo = trim($datos['motivo']);
         try {
-            $inverso = DB::transaction(function () use ($comprobante, $usuarioId, $motivo) {
+            $inverso = DB::transaction(function () use ($comprobante, $usuario, $motivo) {
                 $estado = DB::table('tesoreria_crown_comprobante')->where('id', $comprobante->id)->lockForUpdate()->value('estado');
                 if ($estado !== TesoreriaCrownComprobanteSupport::CONFORME
                     || TesoreriaCrownComprobante::query()->where('revierte_id', $comprobante->id)->exists()) {
                     return null;
                 }
 
-                return $this->crearReversa($comprobante, $usuarioId, $motivo);
+                return $this->crearReversa($comprobante, $usuario, $motivo);
             });
         } catch (QueryException) {
             $inverso = null;
@@ -946,11 +977,14 @@ class TesoreriaCrownComprobanteController extends Controller
         TesoreriaCrownAvisoGenerador::alEvento((int) $comprobante->jornada_id);
 
         return redirect()->route('editar_tesoreria_crown_movimiento', $inverso->id)
-            ->with('mensaje', 'Reversa pendiente de firma. El cajero firma con su número y PIN, y tesorería con usuario y clave.');
+            ->with('mensaje', 'Reversa conforme. Quedó con la firma de tesorería; no hace falta la del cajero.');
     }
 
-    private function crearReversa(TesoreriaCrownComprobante $comprobante, int $usuarioId, string $motivo): TesoreriaCrownComprobante
-    {
+    private function crearReversa(
+        TesoreriaCrownComprobante $comprobante,
+        Usuario $usuario,
+        string $motivo
+    ): TesoreriaCrownComprobante {
         $nuevo = TesoreriaCrownComprobante::query()->create([
             'sala_id' => $comprobante->sala_id,
             'empresa_id' => $comprobante->empresa_id,
@@ -959,10 +993,10 @@ class TesoreriaCrownComprobanteController extends Controller
             'asignacion_id' => $comprobante->asignacion_id,
             'tipo' => $comprobante->tipo,
             'numero' => TesoreriaCrownNumeradorSupport::siguiente((int) $comprobante->sala_id, $comprobante->tipo),
-            'estado' => TesoreriaCrownComprobanteSupport::BORRADOR,
+            'estado' => TesoreriaCrownComprobanteSupport::PENDIENTE,
             'observacion' => 'Reversa del comprobante '.TesoreriaCrownNumeradorSupport::visible((int) $comprobante->numero).': '.$motivo,
             'revierte_id' => $comprobante->id,
-            'creado_usuario_id' => $usuarioId,
+            'creado_usuario_id' => $usuario->id,
             'cotiz_dolar' => $comprobante->cotiz_dolar,
             'cotiz_euro' => $comprobante->cotiz_euro,
         ]);
@@ -984,8 +1018,19 @@ class TesoreriaCrownComprobanteController extends Controller
         }
 
         $nuevo->load('lineas');
-        TesoreriaCrownFirmaSupport::pasarAPendiente($nuevo);
-        // Impacto en bóveda al crear la reversa (no espera firmas).
+        TesoreriaCrownComprobanteSupport::sellarCotizacionVigente($nuevo);
+        // Una sola firma: quien autorizó la reversa (tesorería). Sin PIN de cajero.
+        $ladoTesoreria = TesoreriaCrownFirmaSupport::ladoTesoreria($nuevo->tipo);
+        if ($ladoTesoreria === 'entrega') {
+            $nuevo->entrega_usuario_id = $usuario->id;
+            $nuevo->entrega_at = now();
+        } else {
+            $nuevo->recibe_usuario_id = $usuario->id;
+            $nuevo->recibe_at = now();
+        }
+        $nuevo->estado = TesoreriaCrownComprobanteSupport::CONFORME;
+        $nuevo->qr_token = null;
+        $nuevo->save();
         TesoreriaCrownBovedaSupport::asentarCajero($nuevo);
 
         return $nuevo;
