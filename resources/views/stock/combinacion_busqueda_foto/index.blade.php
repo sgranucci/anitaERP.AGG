@@ -106,7 +106,7 @@ window.CBF_CFG = {
     visionModelo: @json((string) ($visionModelo ?? '')),
 };
 </script>
-<script src="{{ asset('assets/pages/scripts/stock/combinacion/busqueda-foto.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/combinacion/busqueda-foto.js')) ?: time() }}&cbf=3"></script>
+<script src="{{ asset('assets/pages/scripts/stock/combinacion/busqueda-foto.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/combinacion/busqueda-foto.js')) ?: time() }}&cbf=4"></script>
 @endsection
 
 @section('contenido')

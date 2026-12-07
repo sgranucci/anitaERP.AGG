@@ -210,6 +210,15 @@
 
         var motor = (resp && resp.motor) ? resp.motor : '';
         var ms = (resp && resp.ms) ? (' · ' + resp.ms + ' ms') : '';
+        var tiempos = (resp && resp.tiempos) ? resp.tiempos : null;
+        var detalleT = '';
+        if (tiempos) {
+            detalleT = ' · describir ' + (tiempos.describir || 0) + ' ms'
+                + ' · candidatos ' + (tiempos.candidatos || 0) + ' ms'
+                + (tiempos.atajo
+                    ? ' · atajo visual'
+                    : (' · rank ' + (tiempos.rankear || 0) + ' ms'));
+        }
         var avisoToken = !consultaToken
             ? ' · (sin «Es este»: no se pudo guardar la foto temporal; avisá a sistemas)'
             : '';
@@ -218,6 +227,7 @@
                 + filas.length + ' candidato(s)'
                 + (motor ? ' · motor ' + motor : '')
                 + ms
+                + detalleT
                 + avisoToken,
             !consultaToken
         );

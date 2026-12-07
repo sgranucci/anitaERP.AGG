@@ -40,7 +40,11 @@ return [
     'vision_candidatos_pool' => max(8, min(60, (int) env('COMBINACION_BUSQUEDA_FOTO_VISION_POOL', 24))),
 
     // Cuántos se mandan a Gemini para elegir (con foto)
-    'vision_rank_max' => max(3, min(8, (int) env('COMBINACION_BUSQUEDA_FOTO_VISION_RANK_MAX', 6))),
+    'vision_rank_max' => max(1, min(8, (int) env('COMBINACION_BUSQUEDA_FOTO_VISION_RANK_MAX', 6))),
+
+    // Atajo: si el índice visual tiene un ganador claro, no llamar a Gemini para rankear
+    'vision_atajo_min' => max(0.5, min(0.95, (float) env('COMBINACION_BUSQUEDA_FOTO_ATAJO_MIN', 0.65))),
+    'vision_atajo_margen' => max(0.05, min(0.5, (float) env('COMBINACION_BUSQUEDA_FOTO_ATAJO_MARGEN', 0.08))),
 
     // Lado máximo al redimensionar para la API
     'vision_max_lado' => max(480, min(1600, (int) env('COMBINACION_BUSQUEDA_FOTO_VISION_MAX_LADO', 1024))),

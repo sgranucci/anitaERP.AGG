@@ -220,12 +220,14 @@ final class CombinacionBusquedaFotoService
     private function buscarConVision(string $bin, array $indice, ?int $topK = null): array
     {
         $topK = $topK ?? (int) config('combinacion_busqueda_foto.top_k', 12);
-        $rankMax = max(3, min(8, (int) config('combinacion_busqueda_foto.vision_rank_max', 6)));
+        $rankMax = max(1, min(8, (int) config('combinacion_busqueda_foto.vision_rank_max', 6)));
         $indiceCantidad = (int) ($indice['cantidad'] ?? 0);
         $msTotal = 0;
+        $tiempos = ['describir' => 0, 'candidatos' => 0, 'rankear' => 0, 'atajo' => false];
 
         $desc = CombinacionFotoVisionSupport::describir($bin);
-        $msTotal += (int) ($desc['ms'] ?? 0);
+        $tiempos['describir'] = (int) ($desc['ms'] ?? 0);
+        $msTotal += $tiempos['describir'];
         if (! ($desc['ok'] ?? false)) {
             return [
                 'ok' => false,
@@ -233,6 +235,7 @@ final class CombinacionBusquedaFotoService
                 'mensaje' => (string) ($desc['mensaje'] ?? 'No se pudo describir la foto.'),
                 'indice_cantidad' => $indiceCantidad,
                 'ms' => $msTotal,
+                'tiempos' => $tiempos,
                 'resultados' => [],
             ];
         }
@@ -240,7 +243,10 @@ final class CombinacionBusquedaFotoService
         /** @var array<string,mixed> $atributos */
         $atributos = $desc['atributos'] ?? [];
         $consultaToken = $this->guardarConsultaTemporal($bin, $atributos);
+        $tPool = microtime(true);
         $pool = $this->poolCandidatos($atributos);
+        $tiempos['candidatos'] = (int) round((microtime(true) - $tPool) * 1000);
+        $msTotal += $tiempos['candidatos'];
 
         // Solo con imagen (catálogo o referencia del local) van a Gemini; los sin foto se avisan por texto.
         $conFoto = array_values(array_filter($pool, static fn ($c) => ! empty($c['tiene_foto']) && ! empty($c['path'])));
@@ -248,14 +254,50 @@ final class CombinacionBusquedaFotoService
 
         $paraRank = array_slice($conFoto, 0, $rankMax);
 
-        $rank = CombinacionFotoVisionSupport::rankear($bin, $paraRank);
-        $msTotal += (int) ($rank['ms'] ?? 0);
+        // Atajo: índice visual con ganador claro → no mandar las 3 fotos a Gemini (ahorra varios segundos).
+        $atajo = $this->atajoIndiceVisual($conFoto);
+        if ($atajo !== null) {
+            $tiempos['atajo'] = true;
+            $ganadorId = (int) $atajo['combinacion_id'];
+            usort($paraRank, static function ($a, $b) use ($ganadorId) {
+                if ((int) $a['combinacion_id'] === $ganadorId) {
+                    return -1;
+                }
+                if ((int) $b['combinacion_id'] === $ganadorId) {
+                    return 1;
+                }
 
-        $eleccion = ($rank['ok'] ?? false) ? ($rank['eleccion'] ?? []) : [];
-        $orden = is_array($eleccion['orden'] ?? null) ? $eleccion['orden'] : [];
-        $mismo = filter_var($eleccion['es_mismo_producto'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $nroElegido = (int) ($eleccion['candidato_nro'] ?? 0);
-        $confElegido = (float) ($eleccion['confianza'] ?? 0);
+                return ($b['score_visual'] ?? 0) <=> ($a['score_visual'] ?? 0);
+            });
+            if ($paraRank === [] || (int) ($paraRank[0]['combinacion_id'] ?? 0) !== $ganadorId) {
+                array_unshift($paraRank, $atajo);
+                $paraRank = array_slice($paraRank, 0, $rankMax);
+            }
+            $orden = range(1, count($paraRank));
+            $mismo = true;
+            $nroElegido = 1;
+            $confElegido = round(max(0.75, min(0.95, (float) ($atajo['score_visual'] ?? 0.8))), 2);
+            $eleccion = [
+                'candidato_nro' => 1,
+                'sku' => (string) ($atajo['sku'] ?? ''),
+                'codigo' => (string) ($atajo['codigo'] ?? ''),
+                'es_mismo_producto' => true,
+                'confianza' => $confElegido,
+                'motivo' => 'Coincidencia fuerte por índice visual (sin re-comparar fotos).',
+                'orden' => $orden,
+            ];
+            $rank = ['ok' => true, 'ms' => 0];
+        } else {
+            $rank = CombinacionFotoVisionSupport::rankear($bin, $paraRank);
+            $tiempos['rankear'] = (int) ($rank['ms'] ?? 0);
+            $msTotal += $tiempos['rankear'];
+
+            $eleccion = ($rank['ok'] ?? false) ? ($rank['eleccion'] ?? []) : [];
+            $orden = is_array($eleccion['orden'] ?? null) ? $eleccion['orden'] : [];
+            $mismo = filter_var($eleccion['es_mismo_producto'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $nroElegido = (int) ($eleccion['candidato_nro'] ?? 0);
+            $confElegido = (float) ($eleccion['confianza'] ?? 0);
+        }
 
         // Si la visión “elige” algo que no coincide con señales fuertes (TEXANA, STRASS…), no confiar.
         // Solo cuando el elegido no tiene respaldo del índice visual: la descripción del artículo suele no nombrar esos rasgos.
@@ -447,6 +489,7 @@ final class CombinacionBusquedaFotoService
             'mensaje' => $mensaje,
             'indice_cantidad' => $indiceCantidad,
             'ms' => $msTotal,
+            'tiempos' => $tiempos,
             'descripcion' => $atributos,
             'sugerencia_busqueda' => $sugerencia,
             'avisos_sin_foto' => $avisosSinFoto,
@@ -530,6 +573,34 @@ final class CombinacionBusquedaFotoService
             'indice_cantidad' => $indiceCantidad,
             'resultados' => $candidatos,
         ];
+    }
+
+    /**
+     * Si el 1° del índice visual supera el mínimo y deja atrás al 2°, se puede omitir Gemini rank.
+     *
+     * @param  list<array<string,mixed>>  $conFoto
+     * @return array<string,mixed>|null
+     */
+    private function atajoIndiceVisual(array $conFoto): ?array
+    {
+        if ($conFoto === []) {
+            return null;
+        }
+        $min = (float) config('combinacion_busqueda_foto.vision_atajo_min', 0.72);
+        $margen = (float) config('combinacion_busqueda_foto.vision_atajo_margen', 0.12);
+        $porVisual = $conFoto;
+        usort($porVisual, static fn ($a, $b) => ((float) ($b['score_visual'] ?? 0)) <=> ((float) ($a['score_visual'] ?? 0)));
+        $primero = $porVisual[0];
+        $score1 = (float) ($primero['score_visual'] ?? 0);
+        if ($score1 < $min) {
+            return null;
+        }
+        $score2 = isset($porVisual[1]) ? (float) ($porVisual[1]['score_visual'] ?? 0) : 0.0;
+        if (($score1 - $score2) < $margen) {
+            return null;
+        }
+
+        return $primero;
     }
 
     /**
