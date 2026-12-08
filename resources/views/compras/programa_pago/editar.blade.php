@@ -122,7 +122,7 @@ window.programaPagoCfg = {
     mostrarResultadoAsignacion: @json(session()->has('pp_asignacion_cheques')),
     programaId: @json((int) $data->id),
     focoLinea: @json((int) request()->query('linea', session('pp_foco_linea', 0))),
-    toleranciaPct: @json(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::faltanteToleranciaPctEntero()),
+    efectivoMaximo: @json(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::efectivoMaximo()),
     anticipoMaximo: @json(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo())
 };
 </script>
@@ -277,11 +277,11 @@ window.programaPagoCfg = {
                                     Siguiente sin marcar
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-dark" id="pp-btn-asignar-cheques-activo"
-                                        title="Asigna CHT al neto priorizando cheques grandes. Faltante ≤{{ \App\Support\Caja\ProgramaPagoAsignarChequesSupport::faltanteToleranciaPctEntero() }}%, anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 0, ',', '.') }}. El resto a transferir queda en TRANSF. Si no entra, propone cheques posteriores">
+                                        title="Asigna CHT al neto del proveedor activo. Si un mes no cuadra, corre la diferencia al mes siguiente para que el efectivo no pase {{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::efectivoMaximo(), 0, ',', '.') }} (anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 0, ',', '.') }}). El resto queda en TRANSF">
                                     <i class="fa fa-money-check"></i> Cheques (este)
                                 </button>
                                 <button type="button" class="btn btn-sm btn-dark" id="pp-btn-asignar-cheques-todos"
-                                        title="Asigna CHT al neto de todos los programados priorizando cheques grandes. Faltante ≤{{ \App\Support\Caja\ProgramaPagoAsignarChequesSupport::faltanteToleranciaPctEntero() }}%, anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 0, ',', '.') }}. Lo que falta a transferir va a TRANSF">
+                                        title="Asigna CHT al neto de todos los programados. Si un mes no cuadra, corre la diferencia al mes siguiente para que el efectivo no pase {{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::efectivoMaximo(), 0, ',', '.') }} por proveedor (anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 0, ',', '.') }}). El resto queda en TRANSF">
                                     <i class="fa fa-money-check-alt"></i> Cheques (todos programados)
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-danger" id="pp-btn-quitar-cheques-activo"
@@ -671,6 +671,7 @@ window.programaPagoCfg = {
         $ppAsignados = $resultadoAsignacion['asignados'] ?? [];
         $ppDiscrepancias = $resultadoAsignacion['discrepancias'] ?? [];
         $ppResumen = $resultadoAsignacion['resumen'] ?? [];
+        $ppCorrimientos = $resultadoAsignacion['corrimientos'] ?? [];
     @endphp
     <div class="modal fade" id="ppAsignacionChequesModal" tabindex="-1" role="dialog" aria-labelledby="ppAsignacionChequesTitulo" aria-hidden="true">
         <div class="modal-dialog modal-xl" role="document">
@@ -687,14 +688,48 @@ window.programaPagoCfg = {
                         · Monto: <strong>{{ number_format((float) ($ppResumen['monto_asignado'] ?? 0), 2, ',', '.') }}</strong>
                         · Discrepancias: <strong class="{{ ((int) ($ppResumen['discrepancias'] ?? 0)) > 0 ? 'text-danger' : '' }}">{{ (int) ($ppResumen['discrepancias'] ?? 0) }}</strong>
                         @if ((float) ($ppResumen['monto_sin_cubrir'] ?? 0) > 0)
-                            · Sin cubrir: <strong class="text-danger">{{ number_format((float) $ppResumen['monto_sin_cubrir'], 2, ',', '.') }}</strong>
+                            · Efectivo sobre el tope: <strong class="text-danger">{{ number_format((float) $ppResumen['monto_sin_cubrir'], 2, ',', '.') }}</strong>
                         @endif
                     </p>
-                    <p class="small text-muted">
-                        Tolerancia: faltante ≤{{ \App\Support\Caja\ProgramaPagoAsignarChequesSupport::faltanteToleranciaPctEntero() }}%
-                        · anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 2, ',', '.') }}
-                        (configurable). Prioriza cheques grandes. Si no entra, se proponen cheques de cualquier mes posterior; esos no se graban hasta aceptarlos.
+                    <p class="mb-2">
+                        Efectivo / transferencia que queda:
+                        <strong>{{ number_format((float) ($ppResumen['efectivo_total'] ?? 0), 2, ',', '.') }}</strong>
+                        · Tope por proveedor: {{ number_format((float) ($ppResumen['efectivo_maximo'] ?? \App\Support\Caja\ProgramaPagoAsignarChequesSupport::efectivoMaximo()), 2, ',', '.') }}
+                        · Anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 2, ',', '.') }}
                     </p>
+                    <p class="small text-muted">
+                        Cada proveedor se planifica completo: si un mes no cuadra con ningún cheque, se paga el paquete
+                        más cercano y la diferencia pasa al mes siguiente. Si con los meses del programa queda más efectivo
+                        que el tope, se proponen cheques posteriores; esos no se graban hasta aceptarlos.
+                    </p>
+
+                    @if (count($ppCorrimientos) > 0)
+                        <h6>Montos corridos entre meses</h6>
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm table-bordered">
+                                <thead style="background:#85C1E9;color:#17202A;">
+                                    <tr>
+                                        <th>Proveedor</th>
+                                        <th>Mes</th>
+                                        <th class="text-right">Programado neto</th>
+                                        <th class="text-right">En cheques</th>
+                                        <th class="text-right">Pasa al mes siguiente</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($ppCorrimientos as $corr)
+                                        <tr>
+                                            <td>{{ $corr['proveedor'] ?? '' }}</td>
+                                            <td>{{ $corr['clave'] ?? '' }}</td>
+                                            <td class="text-right">{{ number_format((float) ($corr['objetivo'] ?? 0), 2, ',', '.') }}</td>
+                                            <td class="text-right">{{ number_format((float) ($corr['cheques'] ?? 0), 2, ',', '.') }}</td>
+                                            <td class="text-right {{ ((float) ($corr['diferencia'] ?? 0)) < 0 ? 'text-success' : '' }}">{{ number_format((float) ($corr['diferencia'] ?? 0), 2, ',', '.') }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
 
                     @if (count($propuestasAdelanto) > 0)
                         @include('compras.programa_pago.partials.propuestas_cheques_adelantados', [

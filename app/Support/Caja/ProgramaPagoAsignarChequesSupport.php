@@ -18,29 +18,32 @@ use RuntimeException;
 
 /**
  * Asigna CHT diferidos en cartera al neto (programado − retenciones estimadas).
- * Prioriza cheques de mayor importe y la menor cantidad posible.
- * Sobrante (anticipo) acotado por configuración; faltante por % configurable.
- * Si el mes no entra, busca en meses posteriores y deja la propuesta para aceptar.
- * Al alinear, TRANSF recibe solo la transferencia (neto − cheques).
+ *
+ * Cada proveedor se planifica entero (ProgramaPagoChequesPlanificadorSupport): si un mes
+ * no cuadra con ningún paquete de cheques, paga el más cercano y la diferencia pasa al
+ * mes siguiente, aunque ese mes no estuviera programado. Lo que queda sin cheque
+ * (efectivo / transferencia) se busca dejar por debajo del tope configurado.
+ * Si con los meses del programa no alcanza, propone cheques posteriores (sin grabar).
+ * Al alinear, cada mes queda igual a sus cheques y TRANSF recibe el resto.
  */
 final class ProgramaPagoAsignarChequesSupport
 {
-    /** @deprecated Usar ProgramaPagoAsignarChequesConfigSupport::faltanteToleranciaRatio() */
-    public const TOLERANCIA = 0.10;
+    /**
+     * Estimación de retenciones por fila dentro de una corrida (objetivos y alineación
+     * piden la misma estimación; cada una consulta deuda y motor de retenciones).
+     *
+     * @var array<string, array{bruto: float, retenciones: float, neto: float, ya_neto: bool}>
+     */
+    private static array $memoRetenciones = [];
 
     public static function anticipoMaximo(): float
     {
         return ProgramaPagoAsignarChequesConfigSupport::anticipoMaximo();
     }
 
-    public static function faltanteToleranciaRatio(): float
+    public static function efectivoMaximo(): float
     {
-        return ProgramaPagoAsignarChequesConfigSupport::faltanteToleranciaRatio();
-    }
-
-    public static function faltanteToleranciaPctEntero(): int
-    {
-        return (int) round(ProgramaPagoAsignarChequesConfigSupport::faltanteToleranciaPct());
+        return ProgramaPagoAsignarChequesConfigSupport::efectivoMaximo();
     }
 
     /**
@@ -49,28 +52,186 @@ final class ProgramaPagoAsignarChequesSupport
      *   discrepancias: list<array<string, mixed>>,
      *   propuestas: list<array<string, mixed>>,
      *   ajustes: list<array<string, mixed>>,
-     *   resumen: array{asignados: int, discrepancias: int, monto_asignado: float, monto_sin_cubrir: float}
+     *   corrimientos: list<array<string, mixed>>,
+     *   resumen: array{asignados: int, discrepancias: int, monto_asignado: float, monto_sin_cubrir: float, efectivo_total: float, efectivo_maximo: float}
      * }
      */
     public static function asignar(ProgramaPago $programa, ?int $lineaId = null): array
     {
-        $columnas = ProgramaPagoMesesSupport::columnas(
-            (string) $programa->anio_mes_inicio,
-            (int) $programa->cantidad_meses,
-            (bool) $programa->incluye_transf
-        );
-        $clavesMes = [];
-        foreach ($columnas as $col) {
-            if (($col['anio_mes'] ?? null) !== null) {
-                $clavesMes[$col['clave']] = true;
+        $lineaId = $lineaId !== null && $lineaId > 0 ? $lineaId : null;
+        self::$memoRetenciones = [];
+
+        return DB::transaction(function () use ($programa, $lineaId) {
+            $borrar = ProgramaPagoCheque::query();
+            if ($lineaId !== null) {
+                $borrar->where('programa_pago_linea_id', $lineaId);
+            } else {
+                $borrar->whereHas('linea', static fn ($q) => $q->where('programa_pago_id', $programa->id));
             }
+            EloquentAuditDeleteSupport::each($borrar);
+
+            $idsYaEnPrograma = ProgramaPagoCheque::query()
+                ->whereHas('linea', static fn ($q) => $q->where('programa_pago_id', $programa->id))
+                ->pluck('cheque_id')
+                ->map(static fn ($id) => (int) $id)
+                ->all();
+
+            $plan = self::planificar($programa, $lineaId, $idsYaEnPrograma);
+            if ($plan['planes'] === []) {
+                return self::resultadoSinProgramacion($lineaId !== null);
+            }
+
+            $efectivoMaximo = self::efectivoMaximo();
+            $asignados = [];
+            $discrepancias = [];
+            $propuestas = [];
+            $corrimientos = [];
+            $montoAsignado = 0.0;
+            $montoSinCubrir = 0.0;
+            $efectivoTotal = 0.0;
+
+            foreach ($plan['planes'] as $p) {
+                $fila = $p['fila'];
+                $proveedor = trim($fila['codigo'].' '.$fila['nombre']);
+                $demanda = [
+                    'linea_id' => $fila['linea_id'],
+                    'codigo' => $fila['codigo'],
+                    'nombre' => $fila['nombre'],
+                ];
+
+                $posteriores = [];
+                $porClave = [];
+                foreach ($p['plan']['por_etapa'] as $idx => $cheques) {
+                    $etapa = $p['etapas'][$idx];
+                    if ($etapa['posterior']) {
+                        $posteriores = $cheques;
+                        continue;
+                    }
+                    $porClave[$etapa['clave']] = round(array_sum(array_column($cheques, 'monto')), 2);
+                    self::grabarElegidos(
+                        $demanda + ['clave' => $etapa['clave']],
+                        $cheques,
+                        (float) $etapa['objetivo'],
+                        $asignados,
+                        $montoAsignado
+                    );
+                }
+
+                foreach ($p['etapas'] as $etapa) {
+                    if ($etapa['posterior']) {
+                        continue;
+                    }
+                    $objetivo = round((float) $etapa['objetivo'], 2);
+                    $enCheques = $porClave[$etapa['clave']] ?? 0.0;
+                    if (abs($enCheques - $objetivo) > 0.009) {
+                        $corrimientos[] = [
+                            'linea_id' => $fila['linea_id'],
+                            'proveedor' => $proveedor,
+                            'clave' => $etapa['clave'],
+                            'objetivo' => $objetivo,
+                            'cheques' => $enCheques,
+                            'diferencia' => round($objetivo - $enCheques, 2),
+                        ];
+                    }
+                }
+
+                $sumaPosteriores = round(array_sum(array_column($posteriores, 'monto')), 2);
+                $remanente = (float) $p['plan']['remanente'];
+                $remanenteSinPropuesta = round($remanente + $sumaPosteriores, 2);
+                $efectivoTotal = round($efectivoTotal + max(0.0, $remanenteSinPropuesta), 2);
+
+                if ($posteriores !== []) {
+                    $propuestas[] = [
+                        'linea_id' => $fila['linea_id'],
+                        'clave' => $p['clave_propuesta'],
+                        'proveedor' => $proveedor,
+                        // Se completa después de alinear: persistirPropuestas lo compara con la celda.
+                        'monto_programado' => 0.0,
+                        'monto_objetivo' => $remanenteSinPropuesta,
+                        'suma' => $sumaPosteriores,
+                        'suma_mes' => 0.0,
+                        'suma_adelante' => $sumaPosteriores,
+                        'efectivo_restante' => $remanente,
+                        'dentro_tolerancia' => $remanente <= $efectivoMaximo + 0.005,
+                        'cheques' => array_map(static fn (array $ch) => $ch + ['adelantado' => true], $posteriores),
+                    ];
+                }
+
+                $detalle = self::detalleDiscrepancia($p, $remanente, $remanenteSinPropuesta, $sumaPosteriores, $efectivoMaximo);
+                if ($detalle !== null) {
+                    $discrepancias[] = [
+                        'tipo' => $detalle['tipo'],
+                        'proveedor' => $proveedor,
+                        'linea_id' => $fila['linea_id'],
+                        'clave' => $p['clave_propuesta'],
+                        'monto_programado' => (float) $fila['total'],
+                        'monto_objetivo' => (float) $fila['total'],
+                        'monto_asignado' => round((float) $p['plan']['pagado'] - $sumaPosteriores, 2),
+                        'monto_propuesto' => $sumaPosteriores,
+                        'detalle' => $detalle['texto'],
+                    ];
+                    $montoSinCubrir = round($montoSinCubrir + max(0.0, $remanente - $efectivoMaximo), 2);
+                }
+            }
+
+            $ajustes = self::alinearProgramado(
+                $programa,
+                array_map(static fn ($p) => (int) $p['fila']['linea_id'], $plan['planes']),
+                [],
+                $plan['fecha_estimacion']
+            );
+
+            foreach ($propuestas as $i => $prop) {
+                $propuestas[$i]['monto_programado'] = round((float) ProgramaPagoAsignacion::query()
+                    ->where('programa_pago_linea_id', $prop['linea_id'])
+                    ->where('clave', $prop['clave'])
+                    ->value('monto'), 2);
+            }
+
+            return [
+                'asignados' => $asignados,
+                'discrepancias' => $discrepancias,
+                'propuestas' => $propuestas,
+                'ajustes' => $ajustes,
+                'corrimientos' => $corrimientos,
+                'resumen' => [
+                    'asignados' => count($asignados),
+                    'discrepancias' => count($discrepancias),
+                    'monto_asignado' => $montoAsignado,
+                    'monto_sin_cubrir' => $montoSinCubrir,
+                    'efectivo_total' => $efectivoTotal,
+                    'efectivo_maximo' => $efectivoMaximo,
+                ],
+            ];
+        });
+    }
+
+    /**
+     * Arma el plan de cheques sin grabar nada.
+     *
+     * Sin $excluirChequeIds toma como libres los cheques que ya tiene el alcance que se
+     * reasigna (todo el programa o la fila indicada), igual que asignar() después de borrarlos.
+     *
+     * @param  list<int>|null  $excluirChequeIds
+     * @return array{
+     *   planes: list<array<string, mixed>>,
+     *   claves: list<string>,
+     *   fecha_estimacion: string
+     * }
+     */
+    public static function planificar(ProgramaPago $programa, ?int $lineaId = null, ?array $excluirChequeIds = null): array
+    {
+        $clavesPrograma = self::clavesMesPrograma($programa);
+        $fechaEstimacion = optional($programa->fecha_base)->format('Y-m-d') ?: date('Y-m-d');
+        $vacio = ['planes' => [], 'claves' => $clavesPrograma, 'fecha_estimacion' => $fechaEstimacion];
+        if ($clavesPrograma === []) {
+            return $vacio;
         }
 
         $lineasQuery = ProgramaPagoLinea::query()
             ->where('programa_pago_id', $programa->id)
             ->with([
                 'asignaciones',
-                'chequesAsignados',
                 'proveedores:id,codigo,nombre,acepta_cheque_fisico,acepta_echeq',
             ]);
         if ($lineaId !== null && $lineaId > 0) {
@@ -79,292 +240,318 @@ final class ProgramaPagoAsignarChequesSupport
         /** @var Collection<int, ProgramaPagoLinea> $lineas */
         $lineas = $lineasQuery->orderBy('orden')->orderBy('id')->get();
 
-        $fechaEstimacion = optional($programa->fecha_base)->format('Y-m-d') ?: date('Y-m-d');
-        $netoPorLinea = self::netosObjetivoPorLinea($programa, $lineas, $clavesMes, $fechaEstimacion);
+        $filas = self::filasAPlanificar($programa, $lineas, array_fill_keys($clavesPrograma, true), $fechaEstimacion);
+        if ($filas === []) {
+            return $vacio;
+        }
 
-        $demandas = [];
-        foreach ($lineas as $linea) {
-            $lineaId = (int) $linea->id;
-            $brutosMes = [];
-            foreach ($linea->asignaciones as $asig) {
-                $clave = (string) $asig->clave;
-                if (! isset($clavesMes[$clave])) {
-                    continue;
+        if ($excluirChequeIds === null) {
+            $excluirChequeIds = $lineaId !== null && $lineaId > 0
+                ? ProgramaPagoCheque::query()
+                    ->whereHas('linea', static fn ($q) => $q->where('programa_pago_id', $programa->id))
+                    ->where('programa_pago_linea_id', '!=', $lineaId)
+                    ->pluck('cheque_id')
+                    ->map(static fn ($id) => (int) $id)
+                    ->all()
+                : [];
+        }
+
+        $empresaId = (int) $programa->empresa_id;
+        $poolPorMes = self::cargarPoolCheques($empresaId, $clavesPrograma, $excluirChequeIds);
+        $desdePosterior = Carbon::createFromFormat('Y-m', $clavesPrograma[count($clavesPrograma) - 1])
+            ->startOfMonth()
+            ->addMonthNoOverflow()
+            ->toDateString();
+        $poolPosterior = self::cargarChequesDesde($empresaId, $desdePosterior, $excluirChequeIds);
+
+        $vacio['planes'] = self::planificarPrograma(
+            $filas,
+            $clavesPrograma,
+            $poolPorMes,
+            $poolPosterior,
+            self::anticipoMaximo(),
+            self::efectivoMaximo()
+        );
+
+        return $vacio;
+    }
+
+    /**
+     * Planifica todas las filas compartiendo los cheques. Prueba más de un orden
+     * (proveedores grandes primero / chicos primero) y se queda con el de menor costo total.
+     *
+     * @param  list<array<string, mixed>>  $filas
+     * @param  list<string>  $clavesPrograma
+     * @param  array<string, list<array<string, mixed>>>  $poolPorMes
+     * @param  list<array<string, mixed>>  $poolPosterior
+     * @return list<array<string, mixed>>
+     */
+    public static function planificarPrograma(
+        array $filas,
+        array $clavesPrograma,
+        array $poolPorMes,
+        array $poolPosterior,
+        float $anticipoMaximo,
+        float $efectivoMaximo,
+    ): array {
+        sort($clavesPrograma);
+        $ordenes = [
+            static fn ($a, $b) => [$b['total'], $a['linea_id']] <=> [$a['total'], $b['linea_id']],
+            static fn ($a, $b) => [$a['total'], $a['linea_id']] <=> [$b['total'], $b['linea_id']],
+        ];
+
+        $mejor = [];
+        $mejorCosto = INF;
+        foreach ($ordenes as $cmp) {
+            $orden = $filas;
+            usort($orden, $cmp);
+            $usados = [];
+            $planes = [];
+            $costo = 0.0;
+            foreach ($orden as $fila) {
+                $r = self::planificarFila($fila, $clavesPrograma, $poolPorMes, $poolPosterior, $usados, $anticipoMaximo, $efectivoMaximo);
+                $costo += (float) $r['plan']['costo'];
+                foreach ($r['plan']['por_etapa'] as $cheques) {
+                    foreach ($cheques as $ch) {
+                        $usados[(int) $ch['id']] = true;
+                    }
                 }
-                $monto = round((float) $asig->monto, 2);
-                if ($monto < 0.01) {
-                    continue;
-                }
-                $brutosMes[$clave] = $monto;
+                $planes[] = $r;
             }
-            if ($brutosMes === []) {
+            if ($costo < $mejorCosto - 0.005) {
+                $mejor = $planes;
+                $mejorCosto = $costo;
+            }
+        }
+
+        usort($mejor, static fn ($a, $b) => [$a['fila']['orden_original'], $a['fila']['linea_id']] <=> [$b['fila']['orden_original'], $b['fila']['linea_id']]);
+
+        return $mejor;
+    }
+
+    /**
+     * Etapas de la fila: desde su primer mes programado hasta el último mes del programa
+     * (los meses sin programar reciben lo que se corre) y, si hay, cheques posteriores.
+     *
+     * @param  array<string, mixed>  $fila
+     * @param  list<string>  $clavesPrograma
+     * @param  array<string, list<array<string, mixed>>>  $poolPorMes
+     * @param  list<array<string, mixed>>  $poolPosterior
+     * @param  array<int, bool>  $usados
+     * @return array<string, mixed>
+     */
+    private static function planificarFila(
+        array $fila,
+        array $clavesPrograma,
+        array $poolPorMes,
+        array $poolPosterior,
+        array $usados,
+        float $anticipoMaximo,
+        float $efectivoMaximo,
+    ): array {
+        $fisico = (bool) $fila['acepta_cheque_fisico'];
+        $echeq = (bool) $fila['acepta_echeq'];
+        $libres = static fn (array $pool) => array_values(array_filter(
+            $pool,
+            static fn ($c) => ! isset($usados[(int) $c['id']])
+        ));
+
+        $primera = array_key_first($fila['objetivos']);
+        $etapas = [];
+        $hayCartera = false;
+        $hayAceptados = false;
+        foreach ($clavesPrograma as $clave) {
+            if ($clave < $primera) {
                 continue;
             }
-            $infoNeto = $netoPorLinea[$lineaId] ?? [
-                'bruto' => round(array_sum($brutosMes), 2),
-                'retenciones' => 0.0,
-                'neto' => round(array_sum($brutosMes), 2),
-                'por_clave' => $brutosMes,
+            $base = $libres($poolPorMes[$clave] ?? []);
+            $pool = self::filtrarPoolPorAceptacion($base, $fisico, $echeq);
+            $hayCartera = $hayCartera || $base !== [];
+            $hayAceptados = $hayAceptados || $pool !== [];
+            $etapas[] = [
+                'clave' => $clave,
+                'objetivo' => (float) ($fila['objetivos'][$clave] ?? 0),
+                'pool' => $pool,
+                'posterior' => false,
             ];
-            foreach ($brutosMes as $clave => $montoBruto) {
-                $objetivo = round((float) ($infoNeto['por_clave'][$clave] ?? 0), 2);
-                if ($objetivo < 0.01) {
-                    continue;
-                }
-                $prov = $linea->proveedores;
-                $demandas[] = [
-                    'linea_id' => $lineaId,
-                    'proveedor_id' => (int) $linea->proveedor_id,
-                    'codigo' => (string) ($prov->codigo ?? ''),
-                    'nombre' => (string) ($prov->nombre ?? ''),
-                    'acepta_cheque_fisico' => $prov ? $prov->aceptaChequeFisico() : true,
-                    'acepta_echeq' => $prov ? $prov->aceptaEcheq() : true,
-                    'clave' => $clave,
-                    'monto_programado' => $montoBruto,
-                    'monto_objetivo' => $objetivo,
-                    'retenciones' => (float) ($infoNeto['retenciones'] ?? 0),
-                    'neto_linea' => (float) ($infoNeto['neto'] ?? $montoBruto),
-                ];
-            }
         }
-
-        if ($demandas === []) {
-            return [
-                'asignados' => [],
-                'discrepancias' => [[
-                    'tipo' => 'sin_programacion',
-                    'proveedor' => '',
-                    'clave' => '',
-                    'monto_programado' => 0.0,
-                    'monto_asignado' => 0.0,
-                    'detalle' => $lineaId
-                        ? 'El proveedor no tiene montos programados en meses (solo TRANSF o vacío).'
-                        : 'No hay montos programados en meses para asignar cheques.',
-                ]],
-                'propuestas' => [],
-                'ajustes' => [],
-                'resumen' => [
-                    'asignados' => 0,
-                    'discrepancias' => 1,
-                    'monto_asignado' => 0.0,
-                    'monto_sin_cubrir' => 0.0,
-                ],
+        $claveUltima = $clavesPrograma[count($clavesPrograma) - 1];
+        $basePosterior = $libres($poolPosterior);
+        $posterior = self::filtrarPoolPorAceptacion($basePosterior, $fisico, $echeq);
+        $hayCartera = $hayCartera || $basePosterior !== [];
+        $hayAceptados = $hayAceptados || $posterior !== [];
+        if ($posterior !== []) {
+            $etapas[] = [
+                'clave' => $claveUltima,
+                'objetivo' => 0.0,
+                'pool' => $posterior,
+                'posterior' => true,
             ];
         }
 
-        $lineaIds = array_values(array_unique(array_map(static fn ($d) => $d['linea_id'], $demandas)));
+        $plan = ProgramaPagoChequesPlanificadorSupport::planificarLinea($etapas, $anticipoMaximo, $efectivoMaximo);
 
-        return DB::transaction(function () use ($programa, $demandas, $lineaIds, $clavesMes, $lineaId, $fechaEstimacion) {
-            if ($lineaId !== null && $lineaId > 0) {
-                EloquentAuditDeleteSupport::each(
-                    ProgramaPagoCheque::query()
-                        ->where('programa_pago_linea_id', $lineaId)
-                );
-            } else {
-                EloquentAuditDeleteSupport::each(
-                    ProgramaPagoCheque::query()
-                        ->whereHas('linea', static fn ($q) => $q->where('programa_pago_id', $programa->id))
-                );
+        return [
+            'fila' => $fila,
+            'etapas' => array_map(static fn ($e) => [
+                'clave' => $e['clave'],
+                'objetivo' => $e['objetivo'],
+                'posterior' => $e['posterior'],
+            ], $etapas),
+            'plan' => $plan,
+            'clave_propuesta' => $claveUltima,
+            'hay_cartera' => $hayCartera,
+            'hay_aceptados' => $hayAceptados,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, ProgramaPagoLinea>  $lineas
+     * @param  array<string, bool>  $clavesMes
+     * @return list<array<string, mixed>>
+     */
+    private static function filasAPlanificar(ProgramaPago $programa, Collection $lineas, array $clavesMes, string $fechaEstimacion): array
+    {
+        $netoPorLinea = self::netosObjetivoPorLinea($programa, $lineas, $clavesMes, $fechaEstimacion);
+        $filas = [];
+        foreach ($lineas->values() as $posicion => $linea) {
+            $brutos = [];
+            foreach ($linea->asignaciones as $asig) {
+                $clave = (string) $asig->clave;
+                $monto = round((float) $asig->monto, 2);
+                if (isset($clavesMes[$clave]) && $monto >= 0.01) {
+                    $brutos[$clave] = $monto;
+                }
             }
-
-            $idsYaEnPrograma = ProgramaPagoCheque::query()
-                ->whereHas('linea', static function ($q) use ($programa) {
-                    $q->where('programa_pago_id', $programa->id);
-                })
-                ->pluck('cheque_id')
-                ->map(static fn ($id) => (int) $id)
-                ->all();
-
-            $clavesOrdenadas = array_keys($clavesMes);
-            sort($clavesOrdenadas);
-            $desdePrograma = Carbon::createFromFormat('Y-m', $clavesOrdenadas[0])->startOfMonth()->toDateString();
-
-            $poolPorMes = self::cargarPoolCheques(
-                (int) $programa->empresa_id,
-                $clavesOrdenadas,
-                $idsYaEnPrograma
-            );
-            $poolDesde = self::cargarChequesDesde(
-                (int) $programa->empresa_id,
-                $desdePrograma,
-                $idsYaEnPrograma
-            );
-
-            $asignados = [];
-            $discrepancias = [];
-            $propuestas = [];
-            $montoAsignado = 0.0;
-            $montoSinCubrir = 0.0;
-            $pendientes = [];
-
-            usort($demandas, static function ($a, $b) {
-                $oa = (float) ($a['monto_objetivo'] ?? $a['monto_programado']);
-                $ob = (float) ($b['monto_objetivo'] ?? $b['monto_programado']);
-                $cmp = $ob <=> $oa;
-                if ($cmp !== 0) {
-                    return $cmp;
-                }
-
-                return [$a['clave'], $a['linea_id']] <=> [$b['clave'], $b['linea_id']];
-            });
-
-            foreach ($demandas as $demanda) {
-                $clave = $demanda['clave'];
-                $target = round((float) ($demanda['monto_objetivo'] ?? $demanda['monto_programado']), 2);
-                $pool = self::filtrarPoolPorAceptacion(
-                    $poolPorMes[$clave] ?? [],
-                    (bool) ($demanda['acepta_cheque_fisico'] ?? true),
-                    (bool) ($demanda['acepta_echeq'] ?? true),
-                );
-                $elegidos = self::seleccionarCheques($target, $pool);
-                $suma = round(array_sum(array_map(static fn ($c) => $c['monto'], $elegidos)), 2);
-
-                if ($elegidos === [] || ! self::dentroTolerancia($suma, $target)) {
-                    $hasta = self::seleccionarHasta($target, $pool);
-                    $sumaHasta = round(array_sum(array_map(static fn ($c) => $c['monto'], $hasta)), 2);
-                    if ($hasta !== [] && self::dentroTolerancia($sumaHasta, $target)) {
-                        $elegidos = $hasta;
-                        $suma = $sumaHasta;
-                    }
-                }
-
-                if ($elegidos === [] || ! self::dentroTolerancia($suma, $target)) {
-                    $tipoPend = $elegidos === [] ? 'sin_cheques' : 'fuera_tolerancia';
-                    if (
-                        $tipoPend === 'sin_cheques'
-                        && ($poolPorMes[$clave] ?? []) !== []
-                        && $pool === []
-                    ) {
-                        $tipoPend = 'sin_aceptacion';
-                    }
-                    $pendientes[] = $demanda + [
-                        'tipo' => $tipoPend,
-                        'disponibles_mes' => count($pool),
-                        'suma_mes' => $suma,
-                    ];
-                    continue;
-                }
-
-                $idsUsados = self::grabarElegidos($demanda, $elegidos, $target, $asignados, $montoAsignado);
-                self::quitarIdsDePools($poolPorMes, $poolDesde, $idsUsados);
+            if ($brutos === []) {
+                continue;
             }
-
-            usort($pendientes, static function ($a, $b) {
-                $cmp = $a['clave'] <=> $b['clave'];
-                if ($cmp !== 0) {
-                    return $cmp;
+            ksort($brutos);
+            $info = $netoPorLinea[(int) $linea->id] ?? ['retenciones' => 0.0, 'por_clave' => $brutos];
+            $objetivos = [];
+            foreach (array_keys($brutos) as $clave) {
+                $objetivo = round((float) ($info['por_clave'][$clave] ?? 0), 2);
+                if ($objetivo >= 0.01) {
+                    $objetivos[$clave] = $objetivo;
                 }
-
-                return $b['monto_programado'] <=> $a['monto_programado'];
-            });
-
-            foreach ($pendientes as $demanda) {
-                $clave = $demanda['clave'];
-                $target = round((float) ($demanda['monto_objetivo'] ?? $demanda['monto_programado']), 2);
-                $brutoCelda = round((float) $demanda['monto_programado'], 2);
-                $aceptaFisico = (bool) ($demanda['acepta_cheque_fisico'] ?? true);
-                $aceptaEcheq = (bool) ($demanda['acepta_echeq'] ?? true);
-                $limite = Carbon::createFromFormat('Y-m', $clave)->addMonth()->startOfMonth();
-                $poolMes = self::filtrarPoolPorAceptacion(
-                    $poolPorMes[$clave] ?? [],
-                    $aceptaFisico,
-                    $aceptaEcheq,
-                );
-                $poolAdelante = self::filtrarPoolPorAceptacion(
-                    array_values(array_filter(
-                        $poolDesde,
-                        static fn ($c) => Carbon::parse((string) $c['fechapago'])->greaterThanOrEqualTo($limite)
-                    )),
-                    $aceptaFisico,
-                    $aceptaEcheq,
-                );
-                $propuesta = self::proponerCobertura($target, $poolMes, $poolAdelante);
-                $detalle = self::mensajeDiscrepancia(
-                    (string) $demanda['tipo'],
-                    $target,
-                    (float) $demanda['suma_mes'],
-                    (int) $demanda['disponibles_mes']
-                );
-                if ((float) ($demanda['retenciones'] ?? 0) > 0.009) {
-                    $detalle .= ' Objetivo neto '
-                        .number_format($target, 2, ',', '.')
-                        .' (bruto '
-                        .number_format($brutoCelda, 2, ',', '.')
-                        .' − retenciones).';
-                }
-                $filaPropuesta = null;
-                if ($propuesta['cheques'] !== []) {
-                    $detalle .= ' Propuesta sin grabar: del mes '
-                        .number_format($propuesta['suma_mes'], 2, ',', '.')
-                        .' + posteriores '
-                        .number_format($propuesta['suma_adelante'], 2, ',', '.')
-                        .'.';
-                    if (! $propuesta['dentro_tolerancia']) {
-                        $detalle .= ' Queda fuera de tolerancia'
-                            .' (faltante ≤'.self::faltanteToleranciaPctEntero().'%'
-                            .', anticipo ≤'.number_format(self::anticipoMaximo(), 2, ',', '.')
-                            .'): se puede aceptar igual.';
-                    }
-                    $filaPropuesta = [
-                        'linea_id' => $demanda['linea_id'],
-                        'clave' => $clave,
-                        'proveedor' => trim($demanda['codigo'].' '.$demanda['nombre']),
-                        'monto_programado' => $brutoCelda,
-                        'monto_objetivo' => $target,
-                        'suma' => $propuesta['suma'],
-                        'suma_mes' => $propuesta['suma_mes'],
-                        'suma_adelante' => $propuesta['suma_adelante'],
-                        'dentro_tolerancia' => $propuesta['dentro_tolerancia'],
-                        'cheques' => $propuesta['cheques'],
-                    ];
-                    $propuestas[] = $filaPropuesta;
-                    self::quitarIdsDePools(
-                        $poolPorMes,
-                        $poolDesde,
-                        array_map(static fn ($c) => (int) $c['id'], $propuesta['cheques'])
-                    );
-                } else {
-                    $detalle .= ' No hay cheques posteriores que acerquen el faltante.';
-                }
-
-                $discrepancias[] = [
-                    'tipo' => $demanda['tipo'],
-                    'proveedor' => trim($demanda['codigo'].' '.$demanda['nombre']),
-                    'linea_id' => $demanda['linea_id'],
-                    'clave' => $clave,
-                    'monto_programado' => $brutoCelda,
-                    'monto_objetivo' => $target,
-                    'monto_asignado' => 0.0,
-                    'monto_propuesto' => $filaPropuesta['suma'] ?? 0.0,
-                    'detalle' => $detalle,
-                ];
-                $montoSinCubrir = round($montoSinCubrir + $target, 2);
             }
-
-            $excluir = [];
-            foreach ($propuestas as $prop) {
-                $excluir[(int) $prop['linea_id']][] = (string) $prop['clave'];
+            if ($objetivos === []) {
+                continue;
             }
-            $ajustes = self::alinearProgramado(
-                $programa,
-                array_values(array_unique(array_map(static fn ($d) => (int) $d['linea_id'], $demandas))),
-                $excluir,
-                $fechaEstimacion
-            );
-
-            return [
-                'asignados' => $asignados,
-                'discrepancias' => $discrepancias,
-                'propuestas' => $propuestas,
-                'ajustes' => $ajustes,
-                'resumen' => [
-                    'asignados' => count($asignados),
-                    'discrepancias' => count($discrepancias),
-                    'monto_asignado' => $montoAsignado,
-                    'monto_sin_cubrir' => $montoSinCubrir,
-                ],
+            $prov = $linea->proveedores;
+            $filas[] = [
+                'linea_id' => (int) $linea->id,
+                'orden_original' => $posicion,
+                'proveedor_id' => (int) $linea->proveedor_id,
+                'codigo' => (string) ($prov->codigo ?? ''),
+                'nombre' => (string) ($prov->nombre ?? ''),
+                'acepta_cheque_fisico' => $prov ? $prov->aceptaChequeFisico() : true,
+                'acepta_echeq' => $prov ? $prov->aceptaEcheq() : true,
+                'brutos' => $brutos,
+                'objetivos' => $objetivos,
+                'total' => round(array_sum($objetivos), 2),
+                'retenciones' => (float) ($info['retenciones'] ?? 0),
             ];
-        });
+        }
+
+        return $filas;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function clavesMesPrograma(ProgramaPago $programa): array
+    {
+        $claves = [];
+        foreach (ProgramaPagoMesesSupport::columnas(
+            (string) $programa->anio_mes_inicio,
+            (int) $programa->cantidad_meses,
+            (bool) $programa->incluye_transf
+        ) as $col) {
+            if (($col['anio_mes'] ?? null) !== null) {
+                $claves[] = (string) $col['clave'];
+            }
+        }
+        sort($claves);
+
+        return array_values(array_unique($claves));
+    }
+
+    /**
+     * @param  array<string, mixed>  $p
+     * @return array{tipo: string, texto: string}|null
+     */
+    private static function detalleDiscrepancia(
+        array $p,
+        float $remanente,
+        float $remanenteSinPropuesta,
+        float $sumaPosteriores,
+        float $efectivoMaximo,
+    ): ?array {
+        if ($remanente <= $efectivoMaximo + 0.005) {
+            return null;
+        }
+        $fmt = static fn (float $v) => number_format($v, 2, ',', '.');
+        $tope = $fmt($efectivoMaximo);
+        $retenciones = (float) $p['fila']['retenciones'];
+        $sufijo = $retenciones > 0.009
+            ? ' Neto a cubrir '.$fmt((float) $p['fila']['total']).' (descontadas retenciones estimadas '.$fmt($retenciones).').'
+            : '';
+
+        if (! $p['hay_cartera']) {
+            return [
+                'tipo' => 'sin_cheques',
+                'texto' => 'No hay cheques en cartera desde el primer mes programado. Quedan '.$fmt($remanente).' a pagar en efectivo / transferencia.'.$sufijo,
+            ];
+        }
+        if (! $p['hay_aceptados']) {
+            return [
+                'tipo' => 'sin_aceptacion',
+                'texto' => 'El proveedor no acepta el tipo de cheque disponible (Físico / e-cheq en el ABM del proveedor). Quedan '.$fmt($remanente).' a pagar en efectivo / transferencia.'.$sufijo,
+            ];
+        }
+        if ($sumaPosteriores > 0.009) {
+            return [
+                'tipo' => 'efectivo_excedido',
+                'texto' => 'Sin la propuesta quedan '.$fmt($remanenteSinPropuesta).' en efectivo / transferencia; aceptándola, '.$fmt($remanente).'. Supera el tope de '.$tope.'.'.$sufijo,
+            ];
+        }
+
+        return [
+            'tipo' => 'efectivo_excedido',
+            'texto' => 'Quedan '.$fmt($remanente).' a pagar en efectivo / transferencia (tope '.$tope.'). Ningún cheque en cartera lo acerca más sin pasar el anticipo máximo.'.$sufijo,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function resultadoSinProgramacion(bool $soloLinea): array
+    {
+        return [
+            'asignados' => [],
+            'discrepancias' => [[
+                'tipo' => 'sin_programacion',
+                'proveedor' => '',
+                'clave' => '',
+                'monto_programado' => 0.0,
+                'monto_asignado' => 0.0,
+                'detalle' => $soloLinea
+                    ? 'El proveedor no tiene montos programados en meses (solo TRANSF o vacío).'
+                    : 'No hay montos programados en meses para asignar cheques.',
+            ]],
+            'propuestas' => [],
+            'ajustes' => [],
+            'corrimientos' => [],
+            'resumen' => [
+                'asignados' => 0,
+                'discrepancias' => 1,
+                'monto_asignado' => 0.0,
+                'monto_sin_cubrir' => 0.0,
+                'efectivo_total' => 0.0,
+                'efectivo_maximo' => self::efectivoMaximo(),
+            ],
+        ];
     }
 
     /**
@@ -486,286 +673,6 @@ final class ProgramaPagoAsignarChequesSupport
         }
 
         return $query;
-    }
-
-    /**
-     * Prioriza cheques grandes y la menor cantidad posible dentro de tolerancia.
-     *
-     * @param  list<array{id:int,monto:float,numerocheque:string,nro_interno_anita:?int,fechapago:string}>  $pool
-     * @return list<array{id:int,monto:float,numerocheque:string,nro_interno_anita:?int,fechapago:string}>
-     */
-    public static function seleccionarCheques(float $target, array $pool): array
-    {
-        if ($target < 0.01 || $pool === []) {
-            return [];
-        }
-
-        $min = round($target * (1 - self::faltanteToleranciaRatio()), 2);
-        $max = round($target + self::anticipoMaximo(), 2);
-
-        $candidatos = [];
-
-        foreach ($pool as $ch) {
-            $monto = (float) $ch['monto'];
-            if ($monto + 0.005 < $min || $monto - 0.005 > $max) {
-                continue;
-            }
-            if (! self::dentroTolerancia($monto, $target)) {
-                continue;
-            }
-            $candidatos[] = [
-                'cheques' => [$ch],
-                'suma' => $monto,
-                'diff' => abs($monto - $target),
-                'cant' => 1,
-                'sobrante' => max(0.0, round($monto - $target, 2)),
-            ];
-        }
-
-        // Solo greedy de mayor a menor: usa primero los cheques grandes.
-        $ordenados = $pool;
-        usort($ordenados, static fn ($a, $b) => $b['monto'] <=> $a['monto']);
-        $seleccion = [];
-        $suma = 0.0;
-        foreach ($ordenados as $ch) {
-            if ($suma + $ch['monto'] > $max + 0.005) {
-                continue;
-            }
-            $seleccion[] = $ch;
-            $suma = round($suma + $ch['monto'], 2);
-            if ($suma >= $target - 0.005) {
-                break;
-            }
-        }
-        if ($seleccion !== [] && self::dentroTolerancia($suma, $target)) {
-            $candidatos[] = [
-                'cheques' => $seleccion,
-                'suma' => $suma,
-                'diff' => abs($suma - $target),
-                'cant' => count($seleccion),
-                'sobrante' => max(0.0, round($suma - $target, 2)),
-            ];
-        }
-
-        if ($candidatos === []) {
-            return [];
-        }
-
-        usort($candidatos, static function ($a, $b) {
-            // 1) Menos cheques
-            $cmp = $a['cant'] <=> $b['cant'];
-            if ($cmp !== 0) {
-                return $cmp;
-            }
-            // 2) Menos anticipo / sobrante
-            $cmp = $a['sobrante'] <=> $b['sobrante'];
-            if ($cmp !== 0) {
-                return $cmp;
-            }
-            // 3) Más cerca del objetivo
-            return $a['diff'] <=> $b['diff'];
-        });
-
-        return $candidatos[0]['cheques'];
-    }
-
-    public static function dentroTolerancia(float $asignado, float $programado): bool
-    {
-        if ($programado < 0.01) {
-            return abs($asignado) < 0.01;
-        }
-        $diff = round($asignado - $programado, 2);
-        if ($diff > 0.005) {
-            return $diff <= self::anticipoMaximo() + 0.005;
-        }
-        if ($diff >= -0.005) {
-            return true;
-        }
-        $ratio = abs($diff) / $programado;
-
-        return $ratio <= self::faltanteToleranciaRatio() + 0.0001;
-    }
-
-    /**
-     * Arma cheques del mes sin pasarse del programado y completa el faltante con cheques posteriores.
-     * No graba nada.
-     *
-     * @param  list<array{id:int,monto:float,numerocheque:string,nro_interno_anita:?int,fechapago:string}>  $poolMes
-     * @param  list<array{id:int,monto:float,numerocheque:string,nro_interno_anita:?int,fechapago:string}>  $poolAdelante
-     * @return array{
-     *   cheques: list<array{id:int,monto:float,numerocheque:string,nro_interno_anita:?int,fechapago:string,adelantado:bool}>,
-     *   suma: float,
-     *   suma_mes: float,
-     *   suma_adelante: float,
-     *   dentro_tolerancia: bool
-     * }
-     */
-    public static function proponerCobertura(float $target, array $poolMes, array $poolAdelante): array
-    {
-        $vacio = [
-            'cheques' => [],
-            'suma' => 0.0,
-            'suma_mes' => 0.0,
-            'suma_adelante' => 0.0,
-            'dentro_tolerancia' => false,
-        ];
-        if ($target < 0.01) {
-            return $vacio;
-        }
-
-        $delMes = self::seleccionarHasta($target, $poolMes);
-        $sumaMes = round(array_sum(array_map(static fn ($c) => $c['monto'], $delMes)), 2);
-        $falta = round($target - $sumaMes, 2);
-        $adelante = [];
-        if ($falta > 0.009 && $poolAdelante !== []) {
-            $adelante = self::seleccionarCheques($falta, $poolAdelante);
-            if ($adelante === []) {
-                $adelante = self::seleccionarMasCercano($falta, $poolAdelante);
-            }
-        }
-
-        $cheques = [];
-        foreach ($delMes as $ch) {
-            $ch['adelantado'] = false;
-            $cheques[] = $ch;
-        }
-        $idsMes = array_map(static fn ($c) => (int) $c['id'], $cheques);
-        foreach ($adelante as $ch) {
-            if (in_array((int) $ch['id'], $idsMes, true)) {
-                continue;
-            }
-            $ch['adelantado'] = true;
-            $cheques[] = $ch;
-        }
-
-        if ($cheques === [] && $poolMes !== []) {
-            $cheques = [];
-            foreach (self::seleccionarMasCercano($target, $poolMes) as $ch) {
-                $ch['adelantado'] = false;
-                $cheques[] = $ch;
-            }
-            $sumaMes = round(array_sum(array_map(static fn ($c) => $c['monto'], $cheques)), 2);
-        }
-
-        $completo = [];
-        if ($poolAdelante !== []) {
-            $completo = self::seleccionarCheques($target, $poolAdelante);
-            if ($completo === []) {
-                $completo = self::seleccionarMasCercano($target, $poolAdelante);
-            }
-        }
-        $sumaActual = round(array_sum(array_map(static fn ($c) => $c['monto'], $cheques)), 2);
-        $sumaCompleto = round(array_sum(array_map(static fn ($c) => $c['monto'], $completo)), 2);
-        $diffActual = $cheques === [] ? INF : abs($sumaActual - $target);
-        $diffCompleto = $completo === [] ? INF : abs($sumaCompleto - $target);
-        if ($diffCompleto + 0.005 < $diffActual) {
-            $cheques = [];
-            foreach ($completo as $ch) {
-                $ch['adelantado'] = true;
-                $cheques[] = $ch;
-            }
-            $sumaMes = 0.0;
-        }
-
-        if ($cheques === []) {
-            return $vacio;
-        }
-
-        $suma = round(array_sum(array_map(static fn ($c) => $c['monto'], $cheques)), 2);
-
-        return [
-            'cheques' => $cheques,
-            'suma' => $suma,
-            'suma_mes' => $sumaMes,
-            'suma_adelante' => round($suma - $sumaMes, 2),
-            'dentro_tolerancia' => self::dentroTolerancia($suma, $target),
-        ];
-    }
-
-    /**
-     * Toma cheques de mayor a menor sin pasar el tope (objetivo + anticipo máximo).
-     *
-     * @param  list<array{id:int,monto:float}>  $pool
-     * @return list<array{id:int,monto:float}>
-     */
-    public static function seleccionarHasta(float $target, array $pool): array
-    {
-        if ($target < 0.01 || $pool === []) {
-            return [];
-        }
-
-        $max = round($target + self::anticipoMaximo(), 2);
-        $ordenados = $pool;
-        usort($ordenados, static fn ($a, $b) => $b['monto'] <=> $a['monto']);
-        $seleccion = [];
-        $suma = 0.0;
-        foreach ($ordenados as $ch) {
-            if ($suma + $ch['monto'] > $max + 0.005) {
-                continue;
-            }
-            $seleccion[] = $ch;
-            $suma = round($suma + $ch['monto'], 2);
-            if ($suma >= $target - 0.005) {
-                break;
-            }
-        }
-
-        return $seleccion;
-    }
-
-    /**
-     * Paquete más cercano al objetivo en todo el pool, aunque quede fuera de la tolerancia.
-     * Recorre todas las fechas: no se queda con el primer cheque que achica la diferencia.
-     *
-     * @param  list<array{id:int,monto:float,fechapago?:string}>  $pool
-     * @return list<array{id:int,monto:float,fechapago?:string}>
-     */
-    public static function seleccionarMasCercano(float $target, array $pool): array
-    {
-        if ($target < 0.01 || $pool === []) {
-            return [];
-        }
-
-        $mejor = [];
-        $mejorDiff = INF;
-        foreach ($pool as $ch) {
-            $diff = abs((float) $ch['monto'] - $target);
-            if ($diff + 0.005 < $mejorDiff) {
-                $mejor = [$ch];
-                $mejorDiff = $diff;
-            }
-        }
-
-        $pack = array_slice(self::seleccionarHasta($target, $pool), 0, 8);
-        $sumaPack = round(array_sum(array_map(static fn ($c) => (float) $c['monto'], $pack)), 2);
-        if ($pack !== [] && abs($sumaPack - $target) + 0.005 < $mejorDiff) {
-            return $pack;
-        }
-
-        return $mejor;
-    }
-
-    /**
-     * @param  array<string, list<array{id:int}>>  $poolPorMes
-     * @param  list<array{id:int}>  $poolDesde
-     * @param  list<int>  $ids
-     */
-    private static function quitarIdsDePools(array &$poolPorMes, array &$poolDesde, array $ids): void
-    {
-        if ($ids === []) {
-            return;
-        }
-        $set = array_fill_keys($ids, true);
-        foreach ($poolPorMes as $mes => $lista) {
-            $poolPorMes[$mes] = array_values(array_filter(
-                $lista,
-                static fn ($c) => ! isset($set[(int) $c['id']])
-            ));
-        }
-        $poolDesde = array_values(array_filter(
-            $poolDesde,
-            static fn ($c) => ! isset($set[(int) $c['id']])
-        ));
     }
 
     /**
@@ -904,7 +811,7 @@ final class ProgramaPagoAsignarChequesSupport
             return null;
         }
 
-        $estimacion = ProgramaPagoRetencionEstimacionSupport::resolverBrutoNeto(
+        $estimacion = self::estimarRetencionesFila(
             $empresaId,
             (int) $linea->proveedor_id,
             $total,
@@ -1006,6 +913,27 @@ final class ProgramaPagoAsignarChequesSupport
     }
 
     /**
+     * @return array{bruto: float, retenciones: float, neto: float, ya_neto: bool}
+     */
+    private static function estimarRetencionesFila(
+        int $empresaId,
+        int $proveedorId,
+        float $totalFila,
+        float $saldoAdeudado,
+        string $fecha,
+    ): array {
+        $clave = $empresaId.'|'.$proveedorId.'|'.round($totalFila, 2).'|'.round($saldoAdeudado, 2).'|'.$fecha;
+
+        return self::$memoRetenciones[$clave] ??= ProgramaPagoRetencionEstimacionSupport::resolverBrutoNeto(
+            $empresaId,
+            $proveedorId,
+            $totalFila,
+            $saldoAdeudado,
+            $fecha
+        );
+    }
+
+    /**
      * Estima retenciones sobre el total de la fila y reparte el neto en los meses
      * (objetivos de CHT). Lo que no cubran los cheques irá a TRANSF al alinear.
      *
@@ -1038,7 +966,7 @@ final class ProgramaPagoAsignarChequesSupport
             if ($brutosMes === [] || $totalFila < 0.01) {
                 continue;
             }
-            $est = ProgramaPagoRetencionEstimacionSupport::resolverBrutoNeto(
+            $est = self::estimarRetencionesFila(
                 (int) $programa->empresa_id,
                 (int) $linea->proveedor_id,
                 $totalFila,
@@ -1283,25 +1211,6 @@ final class ProgramaPagoAsignarChequesSupport
         });
 
         return ['grabados' => $grabados, 'errores' => $errores, 'claves_ok' => $clavesOk];
-    }
-
-    private static function mensajeDiscrepancia(string $tipo, float $target, float $suma, int $disponibles): string
-    {
-        $tolPct = self::faltanteToleranciaPctEntero();
-        $anticipo = number_format(self::anticipoMaximo(), 2, ',', '.');
-        $regla = "faltante ≤{$tolPct}% / anticipo ≤{$anticipo}";
-        if ($tipo === 'sin_aceptacion') {
-            return "El proveedor no acepta el tipo de CHT disponible en el mes para cubrir {$target} ({$regla}). Revisá Físico / e-cheq en el ABM del proveedor.";
-        }
-        if ($tipo === 'sin_cheques') {
-            if ($disponibles <= 0) {
-                return "Sin cheques disponibles en el mes para cubrir {$target} ({$regla}).";
-            }
-
-            return "No se pudo armar un paquete de cheques dentro de tolerancia ({$regla}) del programado ({$target}). Disponibles en el mes: {$disponibles}.";
-        }
-
-        return "Suma asignable {$suma} fuera de tolerancia ({$regla}) respecto de {$target}.";
     }
 
     /**

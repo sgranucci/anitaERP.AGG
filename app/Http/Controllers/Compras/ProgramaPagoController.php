@@ -55,11 +55,11 @@ class ProgramaPagoController extends Controller
         can('editar-programa-pago');
 
         $anticipoMaximo = ProgramaPagoAsignarChequesConfigSupport::anticipoMaximo();
-        $faltanteToleranciaPct = ProgramaPagoAsignarChequesConfigSupport::faltanteToleranciaPct();
+        $efectivoMaximo = ProgramaPagoAsignarChequesConfigSupport::efectivoMaximo();
 
         return view('compras.programa_pago.configuracion', compact(
             'anticipoMaximo',
-            'faltanteToleranciaPct'
+            'efectivoMaximo'
         ));
     }
 
@@ -70,11 +70,11 @@ class ProgramaPagoController extends Controller
 
         $data = $request->validate([
             'cheque_anticipo_maximo' => 'required|numeric|min:0',
-            'cheque_faltante_tolerancia_pct' => 'required|numeric|min:0|max:100',
+            'cheque_efectivo_maximo' => 'required|numeric|min:0',
         ]);
 
         ProgramaPagoAsignarChequesConfigSupport::guardarAnticipoMaximo((float) $data['cheque_anticipo_maximo']);
-        ProgramaPagoAsignarChequesConfigSupport::guardarFaltanteToleranciaPct((float) $data['cheque_faltante_tolerancia_pct']);
+        ProgramaPagoAsignarChequesConfigSupport::guardarEfectivoMaximo((float) $data['cheque_efectivo_maximo']);
 
         return redirect()
             ->route('configuracion_programa_pago')

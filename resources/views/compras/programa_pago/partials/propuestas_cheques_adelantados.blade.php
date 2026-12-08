@@ -1,10 +1,9 @@
 @if (count($propuestas) > 0)
     <p class="small mb-2">
-        El mes no cubre el programado dentro de tolerancia
-        (faltante ≤{{ \App\Support\Caja\ProgramaPagoAsignarChequesSupport::faltanteToleranciaPctEntero() }}%
-        / anticipo ≤{{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::anticipoMaximo(), 2, ',', '.') }}).
-        La propuesta junta cheques de ese mes y, si cubren mejor, de cualquier mes posterior.
-        No se graba hasta que la aceptes. Aceptar graba el paquete completo de la fila.
+        Con los cheques de los meses del programa, a estos proveedores les queda más de
+        {{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesSupport::efectivoMaximo(), 2, ',', '.') }}
+        para pagar en efectivo / transferencia. La propuesta suma cheques con fecha posterior al último mes del programa.
+        No se graba hasta que la aceptes; al aceptarla los cheques van al mes indicado y TRANSF baja.
     </p>
     <form id="{{ $formId }}" method="POST" action="{{ route('aceptar_cheques_adelantados_programa_pago', $programaId) }}">
         @csrf
@@ -15,8 +14,9 @@
                         <th style="width:36px;"></th>
                         <th>Proveedor</th>
                         <th>Mes</th>
-                        <th class="text-right">Programado</th>
+                        <th class="text-right">Efectivo sin propuesta</th>
                         <th class="text-right">Propuesto</th>
+                        <th class="text-right">Efectivo con propuesta</th>
                         <th>Cheques</th>
                     </tr>
                 </thead>
@@ -28,20 +28,23 @@
                             </td>
                             <td>{{ $prop['proveedor'] ?? '' }}</td>
                             <td>{{ $prop['clave'] ?? '' }}</td>
-                            <td class="text-right">{{ number_format((float) ($prop['monto_programado'] ?? 0), 2, ',', '.') }}</td>
+                            <td class="text-right">{{ number_format((float) ($prop['monto_objetivo'] ?? 0), 2, ',', '.') }}</td>
                             <td class="text-right text-nowrap">
                                 {{ number_format((float) ($prop['suma'] ?? 0), 2, ',', '.') }}
+                            </td>
+                            <td class="text-right text-nowrap">
+                                {{ number_format((float) ($prop['efectivo_restante'] ?? ((float) ($prop['monto_objetivo'] ?? 0) - (float) ($prop['suma'] ?? 0))), 2, ',', '.') }}
                                 @if (! empty($prop['dentro_tolerancia']))
-                                    <span class="badge badge-success">en tolerancia</span>
+                                    <span class="badge badge-success">dentro del tope</span>
                                 @else
-                                    <span class="badge badge-warning">fuera de tolerancia</span>
+                                    <span class="badge badge-warning">sobre el tope</span>
                                 @endif
                             </td>
                             <td>
                                 @foreach ($prop['cheques'] ?? [] as $ch)
                                     <div>
                                         @if (! empty($ch['adelantado']))
-                                            <span class="badge badge-warning">Adelanto</span>
+                                            <span class="badge badge-warning">Posterior</span>
                                         @else
                                             <span class="badge badge-secondary">Mes</span>
                                         @endif

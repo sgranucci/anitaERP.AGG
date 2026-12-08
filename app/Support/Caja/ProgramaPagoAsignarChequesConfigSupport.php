@@ -10,20 +10,19 @@ use App\Support\ReglaNegocio\ReglaNegocioConsultaSupport;
  * Parámetros editables de la asignación automática de CHT en programa de pagos.
  * Default solo si aún no hay fila en parametro_sistema; la pantalla los muestra y permite cambiarlos.
  *
- * BRE (punto caja.programa_pago.cheques_param): puede override anticipo_maximo / faltante_tolerancia_pct.
+ * BRE (punto caja.programa_pago.cheques_param): puede override anticipo_maximo / efectivo_maximo.
  */
 final class ProgramaPagoAsignarChequesConfigSupport
 {
     /** Tope de sobrante (anticipo a proveedor) al asignar cheques. */
     public const CLAVE_ANTICIPO_MAXIMO = 'programa_pago_cheque_anticipo_maximo';
 
-    /** % de faltante aceptable respecto del programado neto (cheques por debajo del objetivo). */
-    public const CLAVE_FALTANTE_TOLERANCIA_PCT = 'programa_pago_cheque_faltante_tolerancia_pct';
+    /** Saldo por proveedor que puede quedar para pagar en efectivo / transferencia. */
+    public const CLAVE_EFECTIVO_MAXIMO = 'programa_pago_cheque_efectivo_maximo';
 
     public const ANTICIPO_MAXIMO_DEFAULT = 15000.0;
 
-    /** Porcentaje entero (10 = 10%). */
-    public const FALTANTE_TOLERANCIA_PCT_DEFAULT = 10.0;
+    public const EFECTIVO_MAXIMO_DEFAULT = 60000.0;
 
     public const PUNTO_REGLA = 'caja.programa_pago.cheques_param';
 
@@ -49,34 +48,27 @@ final class ProgramaPagoAsignarChequesConfigSupport
     }
 
     /**
-     * Ratio 0–1 (ej. 0.10).
+     * Saldo máximo por proveedor que se acepta pagar en efectivo / transferencia
+     * después de asignar cheques.
      */
-    public static function faltanteToleranciaRatio(): float
-    {
-        return max(0.0, self::faltanteToleranciaPct() / 100.0);
-    }
-
-    /**
-     * Porcentaje entero/decimal editable (ej. 10).
-     */
-    public static function faltanteToleranciaPct(): float
+    public static function efectivoMaximo(): float
     {
         $d = ReglaNegocioConsultaSupport::decidirSiActivo(self::PUNTO_REGLA, self::contextoRegla());
         if ($d !== null) {
-            $v = ReglaNegocioConsultaSupport::floatDato($d->datos, 'faltante_tolerancia_pct');
+            $v = ReglaNegocioConsultaSupport::floatDato($d->datos, 'efectivo_maximo');
             if ($v !== null) {
                 return max(0.0, $v);
             }
         }
 
-        return self::faltanteToleranciaPctLegacy();
+        return self::efectivoMaximoLegacy();
     }
 
-    public static function faltanteToleranciaPctLegacy(): float
+    public static function efectivoMaximoLegacy(): float
     {
         return max(0.0, ParametroSistemaSupport::decimal(
-            self::CLAVE_FALTANTE_TOLERANCIA_PCT,
-            self::FALTANTE_TOLERANCIA_PCT_DEFAULT
+            self::CLAVE_EFECTIVO_MAXIMO,
+            self::EFECTIVO_MAXIMO_DEFAULT
         ));
     }
 
@@ -87,7 +79,7 @@ final class ProgramaPagoAsignarChequesConfigSupport
     {
         return [
             'anticipo_maximo_legacy' => self::anticipoMaximoLegacy(),
-            'faltante_tolerancia_pct_legacy' => self::faltanteToleranciaPctLegacy(),
+            'efectivo_maximo_legacy' => self::efectivoMaximoLegacy(),
             'punto_param' => 'cheques_param',
         ];
     }
@@ -108,16 +100,16 @@ final class ProgramaPagoAsignarChequesConfigSupport
         ParametroSistemaSupport::olvidarCache();
     }
 
-    public static function guardarFaltanteToleranciaPct(float $porcentaje): void
+    public static function guardarEfectivoMaximo(float $importe): void
     {
         Parametro_Sistema::query()->updateOrCreate(
-            ['clave' => self::CLAVE_FALTANTE_TOLERANCIA_PCT],
+            ['clave' => self::CLAVE_EFECTIVO_MAXIMO],
             [
                 'grupo' => 'Compras',
-                'etiqueta' => 'Programa de pagos: tolerancia de faltante al asignar cheques (%)',
-                'ayuda' => 'Porcentaje máximo en que la suma de cheques puede quedar por debajo del programado neto.',
+                'etiqueta' => 'Programa de pagos: saldo máximo en efectivo por proveedor',
+                'ayuda' => 'Al asignar cheques se busca que lo que queda para pagar en efectivo o transferencia no supere este importe, corriendo diferencias entre meses.',
                 'tipo' => 'decimal',
-                'valor' => (string) max(0.0, round($porcentaje, 2)),
+                'valor' => (string) max(0.0, round($importe, 2)),
                 'orden' => 73,
             ]
         );

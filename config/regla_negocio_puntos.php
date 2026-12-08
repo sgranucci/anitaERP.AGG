@@ -49,10 +49,10 @@ return [
         'caja.programa_pago.cheques_param' => [
             'etiqueta' => 'Caja · Params cheques programa de pagos',
             'dominio' => 'caja',
-            'descripcion' => 'Override anticipo_maximo / faltante_tolerancia_pct. Cableado en ProgramaPagoAsignarChequesConfigSupport.',
+            'descripcion' => 'Override anticipo_maximo / efectivo_maximo. Cableado en ProgramaPagoAsignarChequesConfigSupport.',
             'campos' => [
                 'anticipo_maximo_legacy' => ['etiqueta' => 'Anticipo máx. (parametro_sistema)', 'tipo' => 'numero'],
-                'faltante_tolerancia_pct_legacy' => ['etiqueta' => 'Tolerancia faltante % legacy', 'tipo' => 'numero'],
+                'efectivo_maximo_legacy' => ['etiqueta' => 'Efectivo máx. por proveedor (parametro_sistema)', 'tipo' => 'numero'],
                 'punto_param' => ['etiqueta' => 'Parámetro solicitado', 'tipo' => 'texto'],
             ],
         ],

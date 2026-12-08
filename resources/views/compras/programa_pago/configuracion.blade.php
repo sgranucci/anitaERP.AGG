@@ -22,9 +22,9 @@
                 @method('PUT')
                 <div class="card-body">
                     <p class="text-muted small mb-3">
-                        Al asignar CHT en cartera, el sistema toma primero los cheques de mayor importe
-                        y prioriza usar la menor cantidad posible. El sobrante (cheques por encima del
-                        programado neto) queda como anticipo a proveedores, con el tope de abajo.
+                        Al asignar CHT en cartera, el sistema planifica cada proveedor completo: si un mes no
+                        cuadra con ningún cheque, paga el paquete más cercano y la diferencia pasa al mes siguiente.
+                        El sobrante (cheques por encima del neto) queda como anticipo a proveedores, con el tope de abajo.
                     </p>
                     <div class="form-group row">
                         <label for="cheque_anticipo_maximo" class="col-lg-4 control-label text-right pr-2">
@@ -46,32 +46,32 @@
                             </div>
                             <small class="form-text text-muted">
                                 Default {{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesConfigSupport::ANTICIPO_MAXIMO_DEFAULT, 0, ',', '.') }}.
-                                Si la suma de cheques supera el neto en más que este importe, no se acepta ese paquete.
+                                La suma de cheques de un proveedor nunca supera su neto en más que este importe.
                             </small>
                         </div>
                     </div>
                     <div class="form-group row">
-                        <label for="cheque_faltante_tolerancia_pct" class="col-lg-4 control-label text-right pr-2">
-                            Tolerancia de faltante
+                        <label for="cheque_efectivo_maximo" class="col-lg-4 control-label text-right pr-2">
+                            Saldo máximo en efectivo por proveedor
                         </label>
                         <div class="col-lg-3">
                             <div class="input-group">
+                                <div class="input-group-prepend">
+                                    <span class="input-group-text">$</span>
+                                </div>
                                 <input type="number"
                                        step="0.01"
                                        min="0"
-                                       max="100"
                                        class="form-control"
-                                       id="cheque_faltante_tolerancia_pct"
-                                       name="cheque_faltante_tolerancia_pct"
-                                       value="{{ old('cheque_faltante_tolerancia_pct', number_format((float) $faltanteToleranciaPct, 2, '.', '')) }}"
+                                       id="cheque_efectivo_maximo"
+                                       name="cheque_efectivo_maximo"
+                                       value="{{ old('cheque_efectivo_maximo', number_format((float) $efectivoMaximo, 2, '.', '')) }}"
                                        required>
-                                <div class="input-group-append">
-                                    <span class="input-group-text">%</span>
-                                </div>
                             </div>
                             <small class="form-text text-muted">
-                                Default {{ (int) \App\Support\Caja\ProgramaPagoAsignarChequesConfigSupport::FALTANTE_TOLERANCIA_PCT_DEFAULT }}%.
-                                Máximo que la suma de cheques puede quedar por debajo del programado neto.
+                                Default {{ number_format(\App\Support\Caja\ProgramaPagoAsignarChequesConfigSupport::EFECTIVO_MAXIMO_DEFAULT, 0, ',', '.') }}.
+                                Lo que no cubren los cheques se paga en efectivo o transferencia. Para no pasar este importe,
+                                el sistema corre diferencias entre meses y, si hace falta, propone cheques posteriores.
                             </small>
                         </div>
                     </div>
