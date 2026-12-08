@@ -8,7 +8,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Sueldos y jornales',
-    'version' => '2.0',
+    'version' => '2.1',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -153,17 +153,18 @@ return [
                 'headers' => ['Orden', 'De dónde sale', 'Qué puede pasar después'],
                 'rows' => [
                     ['1. Base', 'Si hay grupos: la unión de sus conceptos activos. Si no hay grupos: catálogo o solo novedades (capítulo 8).', 'Todavía no es el recibo.'],
-                    ['2. Momento del grupo', 'En vacaciones el grupo solo aporta conceptos de momento vacaciones.', 'El resto figura como excluido por momento.'],
+                    ['2. Momento del grupo', 'En vacaciones el grupo solo aporta conceptos de momento vacaciones (más retenciones/bases). En ajuste, complementaria, especial, gratificación y no remunerativo el grupo no aporta el pack mensual: solo retenciones, aportes, contribuciones, descuentos y bases/redondeo (999, 1000, 1501, 1502, 3000).', 'El resto figura como excluido por momento; los haberes puntuales entran por novedad.'],
                     ['3. Novedad vigente', 'Una novedad del período suma el concepto aunque no estuviera en el grupo.', 'Después igual pasa por elegibilidad.'],
                     ['4. Elegibilidad', 'Reglas del concepto contra el perfil del legajo (capítulo 7).', 'Si no cumple, sale del set y se explica el motivo.'],
                     ['5. Explícito +/−', 'Forzar incluir vuelve a meterlo. Forzar excluir lo saca aunque haya pasado todo lo anterior.', 'Respeta desde / hasta.'],
-                    ['6. Momento de la corrida', 'El concepto tiene que aplicar al tipo de liquidación (mensual, SAC, final…).', 'Una novedad de momento “siempre” sí entra en vacaciones.'],
+                    ['6. Momento de la corrida', 'El concepto tiene que aplicar al tipo de liquidación (mensual, SAC, final…). En ajuste y similares, del catálogo solo quedan novedades, explícitos + y soportes.', 'Una novedad de momento “siempre” sí entra en vacaciones y en ajuste.'],
                 ],
             ],
             'items' => [
                 'Anita traía hasta 3 grupos por legajo. Acá no hay tope: se agregan los que hagan falta.',
                 'El origen de cada línea del set se ve como etiqueta: Grupo, Novedad, Catálogo + elegibilidad, Explícito +, Plan de cuotas o Sistema.',
                 'Planes de cuota suman su concepto cuando el plan está vigente; no hace falta repetirlos en el grupo.',
+                'Ajuste / complementaria / especial / gratificación / no remunerativo no arrastran sueldo básico ni presentismo del grupo: solo lo cargado en novedades (más retenciones y bases).',
             ],
         ],
         [
@@ -309,15 +310,17 @@ return [
                     ['Mensual', 'Haberes del mes', 'Envío M, después de las especiales.'],
                     ['1ra / 2da quincena', 'Jornales quincenales', 'Envío Q.'],
                     ['SAC / Aguinaldo', 'Solo conceptos de momento SAC (y los de siempre)', 'Especial E, antes que la mensual.'],
-                    ['Vacaciones', 'Conceptos de momento vacaciones', 'Especial E.'],
+                    ['Vacaciones', 'Conceptos de momento vacaciones. Al crear, elija Plus y adelanto (default), Solo plus o Solo adelanto (LVAC / conceptos 422 y 420).', 'Especial E.'],
                     ['Liquidación final', 'Egreso', 'Especial E. Generarla antes que la mensual del mismo mes.'],
-                    ['Complementaria / ajuste / gratificación / especial', 'Reliquidar o pagar un concepto puntual', 'Según el tipo ARCA que asigne el circuito.'],
+                    ['Ajuste / Complementaria / Gratificación / Especial / No remunerativo', 'Solo novedades cargadas + retenciones/contribuciones/bases. No arrastra el pack mensual del grupo (sueldo básico, antigüedad, presentismo…).', 'Según el tipo ARCA que asigne el circuito.'],
                 ],
             ],
             'items' => [
                 'Estados en los que se puede recalcular: borrador, calculada y revisada. Cerrada, no.',
                 'Ver recibos abre el resultado. El rastro de una línea muestra cómo se evaluó la fórmula.',
-                'Calidad / asiento revisa el devengamiento antes de contabilizar. El asiento se abre en otra solapa.',
+                'Calidad / asiento revisa el devengamiento antes de contabilizar. El asiento se abre en otra solapa. Si Debe ≠ Haber, no deja cerrar.',
+                'Vacaciones: Plus y adelanto liquida 422 y 420 juntos. Solo plus o Solo adelanto restringe a un concepto. En cada ausencia del legajo se marca la modalidad (plus o adelanto).',
+                'Ajuste: cargue las novedades del período y calcule; no hace falta un tipo nuevo. Si la corrida ya estaba calculada con la mensual completa, recalcule.',
                 'Sincronizar desde Anita (si el botón está) trae cabeceras y después novedades. Es un paso de sistemas o de puesta en marcha, no el cierre mensual habitual.',
             ],
         ],
@@ -341,7 +344,7 @@ return [
                 ],
             ],
             'parrafos2' => [
-                'Ejemplo. El sueldo básico está en “siempre”: aparece en la mensual y también en la final. El aguinaldo está en “S.A.C.”: no aparece en la mensual aunque el legajo tenga el grupo. En una corrida de vacaciones, el grupo solo aporta conceptos de momento vacaciones; las novedades de conceptos “siempre” sí se liquidan en esa corrida.',
+                'Ejemplo. El sueldo básico está en “siempre”: aparece en la mensual y también en la final. El aguinaldo está en “S.A.C.”: no aparece en la mensual aunque el legajo tenga el grupo. En una corrida de vacaciones, el grupo solo aporta conceptos de momento vacaciones más retenciones y bases; las novedades de conceptos “siempre” sí se liquidan. En una corrida de ajuste, el sueldo básico del grupo no entra: solo lo que esté en novedades (más retenciones y bases).',
             ],
         ],
         [
@@ -366,12 +369,15 @@ return [
         [
             'titulo' => '15. Vacaciones, ausencias y préstamos',
             'parrafos' => [
-                'Vacaciones (Tablas de Sueldos) define la escala por antigüedad: días que corresponden según los años. El reporte Saldos de vacaciones muestra lo gozado y lo pendiente. La corrida de tipo Vacaciones liquida los conceptos de ese momento.',
+                'Vacaciones (Tablas de Sueldos) define la escala por antigüedad: días que corresponden según los años. El reporte Saldos de vacaciones muestra lo gozado y lo pendiente. La corrida de tipo Vacaciones liquida los conceptos de ese momento (plus 422, adelanto 420 y el resto del set de vacaciones).',
+                'Al crear o editar la corrida de vacaciones, Vacaciones (LVAC) define qué días se pagan: Plus y adelanto (opción por defecto, liquida 422 y 420), Solo plus vacacional (422) o Solo adelanto de vacaciones (420). El 430 (descuento por vacaciones) va en la corrida mensual, no en la de vacaciones.',
+                'En la solapa Vacaciones / Ausencias del legajo, cada tramo de vacaciones lleva modalidad Plus o Adelanto. Esa modalidad arma la novedad 422 o 420. Si no hay novedad explícita, la corrida toma los días de las ausencias según esa modalidad y la opción LVAC de la corrida.',
                 'Tipos de ausencia clasifican licencias. Una ausencia de suspensión (el tipo histórico 41) descuenta días por el circuito de ausencias. Si el tipo de sanción ya genera novedad por los mismos días, no cargue las dos: el descuento se duplica.',
                 'Préstamos / Cuotas en la ficha arman un plan. Cada cuota vigente suma su concepto al set (origen Plan de cuotas) en la corrida que corresponde, hasta agotar el plan.',
             ],
             'items' => [
                 'Ejemplo de vacaciones: categoría con 14 días al año, 10 ya gozados → el saldo informa 4. La liquidación de vacaciones usa los conceptos de momento vacaciones, no el reporte.',
+                'Ejemplo plus y adelanto: un legajo con tramos plus y otros adelanto en el mismo período. Con “Plus y adelanto” una sola corrida liquida ambos. Con “Solo plus” o “Solo adelanto” hace falta otra corrida del otro tipo, o cambiar a ambos y recalcular.',
                 'Ejemplo de préstamo: $ 100.000 en 10 cuotas de $ 10.000 sobre el concepto de préstamo. En cada mensual entra una cuota mientras el plan esté vigente.',
             ],
         ],
@@ -575,10 +581,12 @@ return [
             'parrafos' => [
                 'Imputación contable de conceptos (Tablas de Sueldos) dice a qué cuenta va cada concepto en el asiento de devengamiento. Los tipos que imputan son remunerativo, no remunerativo, descuento, aporte, contribución, retención y asignación. El neto y el informativo no arman una línea de haber por sí mismos. Cuentas automáticas cubre lo que no está concepto por concepto.',
                 'Desde la corrida, Calidad / asiento muestra el devengamiento antes de contabilizar. Hay dos modos por empresa. ERP: un asiento por corrida, centro de costo en todas las líneas. Anita: un asiento por centro de costo, pasivos en centro 0. Lo define la configuración de asiento de esa empresa; no se elige en cada corrida.',
+                'El asiento postea solo conceptos con override de imputación (AS Anita, códigos 35xx y similares). Si en la misma corrida hay un AS informativo cuya fórmula ya suma un concepto de recibo (por ejemplo 3523 incluye jubilación 1510), ese concepto de recibo no se vuelve a postear: evita el doble Haber que desbalanceaba el cierre. Calidad / asiento lo marca como “incluido en AS …”. Si Debe ≠ Haber, no se puede cerrar la corrida.',
                 'Indumentaria no liquida sueldo. Prendas define el artículo y las variantes. Entregas registra lo que se dio al legajo (comprobante). Planificación de compra proyecta lo que hay que comprar. Solicitudes y el árbol de aprobación siguen el mismo circuito de mis aprobaciones, filtrado por indumentaria. La solapa Indumentaria del empleado muestra lo entregado.',
             ],
             'items' => [
                 'Ejemplo de imputación: horas extras al haber de jornales y el aporte sindical al pasivo del sindicato. Si falta la cuenta, la calidad del asiento lo marca antes de contabilizar.',
+                'Ejemplo de cierre: en liquidación final, 1510/1520/1530/1560 salen en el recibo pero el asiento usa 3523/3524/3527. No se duplican; Debe y Haber tienen que cuadrar para cerrar.',
                 'Ejemplo de indumentaria: solicitud de dos camisas, aprobación por el árbol, entrega con comprobante. No genera novedad de sueldo salvo que ustedes carguen un concepto aparte.',
             ],
         ],
@@ -606,6 +614,9 @@ return [
                 'rows' => [
                     ['¿Por qué este concepto no está en el recibo?', 'Mire Por qué no entraron: grupo, elegibilidad, explícito, momento o novedad anulada.'],
                     ['Tiene grupos y también el tilde de no liquidar por elegibilidad', 'Mandan los grupos. El tilde aplica cuando no queda ninguno.'],
+                    ['La corrida de ajuste trae sueldo básico y presentismo', 'No debería. Ajuste solo liquida novedades + retenciones/bases. Recalcule la corrida; si sigue, revise que el tipo sea Ajuste / Retroactivo.'],
+                    ['Vacaciones solo liquida plus y no adelanto', 'En la corrida use Plus y adelanto (default). En cada ausencia marque Plus o Adelanto. Recalcule.'],
+                    ['No puedo cerrar: asiento desbalanceado', 'Abra Calidad / asiento. Si hay AS 35xx y también overrides en 1510–1560, el motor ya omite el duplicado; recalcule el preview. Si sigue mal, revise fórmulas AS o cuentas faltantes.'],
                     ['¿Dónde elijo el concepto de una sanción?', 'En el tipo de sanción, no en la carga.'],
                     ['¿Qué es el importe no cobrado?', 'Salario que no se paga. No es una multa.'],
                     ['La mensual del LSD no deja generar', 'Falta el TXT de una especial con recibos del mismo período.'],

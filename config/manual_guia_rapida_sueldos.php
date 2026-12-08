@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'version' => '1.1',
+    'version' => '1.2',
     'titulo' => 'Guía rápida',
     'subtitulo' => 'Anita ERP — Liquidación de sueldos y jornales',
 

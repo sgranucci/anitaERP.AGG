@@ -9,7 +9,7 @@ return [
     'titulo' => 'Guía rápida',
     'subtitulo' => 'Anita ERP — Liquidación de sueldos y jornales',
     'empresa' => env('EMPRESA', 'AGG'),
-    'version' => '1.1',
+    'version' => '1.2',
     'secciones' => [
         [
             'titulo' => '1. Para qué sirve esta guía',
@@ -91,7 +91,7 @@ return [
         [
             'titulo' => '5. Armar y calcular la corrida',
             'parrafos' => [
-                'Pantalla: Liquidación → Corridas de liquidación. Crear: empresa, período, tipo (mensual, quincena, SAC, vacaciones, final, etc.) y alcance de recibos.',
+                'Pantalla: Liquidación → Corridas de liquidación. Crear: empresa, período, tipo (mensual, quincena, SAC, vacaciones, final, ajuste, etc.) y alcance de recibos.',
                 'Calcular regenera los recibos con el motor ERP (nómina normal y legajos confidenciales en la misma corrida). Estados editables: borrador, calculada, revisada.',
             ],
             'tabla' => [
@@ -101,19 +101,22 @@ return [
                     ['Mensual', 'Haberes del mes'],
                     ['1ra / 2da quincena', 'Jornales'],
                     ['SAC / Vacaciones / Final', 'Especiales (antes que la mensual para LSD)'],
+                    ['Vacaciones (LVAC)', 'Plus y adelanto (default), Solo plus o Solo adelanto — conceptos 422 / 420'],
+                    ['Ajuste / Complementaria / Especial', 'Solo novedades cargadas + retenciones/bases; no arrastra la mensual'],
                 ],
             ],
             'items' => [
                 'Paridad Anita (auxconf) en el resultado es solo migración/contraste, no el armado operativo.',
                 'Si no hay conceptos activos, Calcular avisa y no arma recibos.',
                 'La corrida tipo Liquidación final es la definitiva del egreso: ver capítulo 7 (dar de baja no la genera sola).',
+                'Ajuste o vacaciones ya calculados con criterio viejo: recalcular para ver el recibo correcto.',
             ],
         ],
         [
             'titulo' => '6. Revisar recibos y cerrar',
             'parrafos' => [
                 'Ver recibos abre el resultado de la corrida: legajo, importes, detalle por concepto. PDF de un recibo o de toda la corrida según permiso.',
-                'Cuando esté correcta: Cerrar (candado). Congela para Libro de Sueldos Digital y asiento. Reabrir solo con permiso.',
+                'Cuando esté correcta: Cerrar (candado). Congela para Libro de Sueldos Digital y asiento. Reabrir solo con permiso. Si Calidad / asiento marca desbalanceado, no deja cerrar: revise el preview (los AS 35xx no deben duplicar retenciones del recibo).',
             ],
             'items' => [
                 'Totales en pantalla respetan el permiso de nómina confidencial.',
