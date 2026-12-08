@@ -413,15 +413,19 @@
     gap: 0.4rem;
     align-items: flex-start;
 }
-#fl-medios-rapidos, #ri-medios-rapidos {
+/* Contenedores de medios rápidos (POS y remito POS). El .d-none va en CADA id. */
+#fl-medios-rapidos,
+#ri-medios-rapidos {
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
     align-items: stretch;
     flex: 1 1 auto;
 }
-#fl-medios-rapidos, #ri-medios-rapidos.d-none { display: none !important; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-rapido {
+#fl-medios-rapidos.d-none,
+#ri-medios-rapidos.d-none { display: none !important; }
+#fl-medios-rapidos .fl-medio-rapido,
+#ri-medios-rapidos .fl-medio-rapido {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
@@ -443,14 +447,17 @@
     cursor: pointer;
     transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-rapido:hover {
+#fl-medios-rapidos .fl-medio-rapido:hover,
+#ri-medios-rapidos .fl-medio-rapido:hover {
     transform: translateY(-1px);
     box-shadow: 0 3px 8px rgba(23, 32, 42, 0.12);
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-rapido:active {
+#fl-medios-rapidos .fl-medio-rapido:active,
+#ri-medios-rapidos .fl-medio-rapido:active {
     transform: translateY(0);
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-icon {
+#fl-medios-rapidos .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -461,16 +468,19 @@
     color: #2c3e50;
     font-size: 1.05rem;
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-icon i {
+#fl-medios-rapidos .fl-medio-icon i,
+#ri-medios-rapidos .fl-medio-icon i {
     line-height: 1;
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-nombre {
+#fl-medios-rapidos .fl-medio-nombre,
+#ri-medios-rapidos .fl-medio-nombre {
     font-weight: 700;
     font-size: 0.74rem;
     color: #17202a;
     word-break: break-word;
 }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-icon-mercadopago {
+#fl-medios-rapidos .fl-icon-mercadopago,
+#ri-medios-rapidos .fl-icon-mercadopago {
     width: 2rem;
     height: 2rem;
     border-radius: 999px;
@@ -481,31 +491,56 @@
     background-repeat: no-repeat;
 }
 
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-efectivo { border-color: #a9dfbf; background: #f4fbf7; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-efectivo .fl-medio-icon { background: #d5f5e3; color: #1e8449; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-visa { border-color: #a9cce3; background: #f4f8fc; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-visa .fl-medio-icon { background: #d4e6f1; color: #1a5276; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-master { border-color: #f5b7b1; background: #fdf6f5; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-master .fl-medio-icon { background: #fadbd8; color: #922b21; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-maestro { border-color: #aed6f1; background: #f5fbff; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-maestro .fl-medio-icon { background: #d6eaf8; color: #1b4f72; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-cabal { border-color: #a3e4d7; background: #f3fcfa; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-cabal .fl-medio-icon { background: #d1f2eb; color: #0e6655; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-naranja { border-color: #f5cba7; background: #fef9f3; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-naranja .fl-medio-icon { background: #fdebd0; color: #b9770e; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-amex { border-color: #aed6f1; background: #f4f9fd; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-amex .fl-medio-icon { background: #d4e6f1; color: #154360; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-gocuotas { border-color: #d2b4de; background: #faf5fc; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-gocuotas .fl-medio-icon { background: #e8daef; color: #6c3483; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-mp { border-color: #aed6f1; background: #f3fafd; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-tarjeta { border-color: #aed6f1; background: #f7fbfe; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-tarjeta .fl-medio-icon { background: #d6eaf8; color: #1a5276; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-transfer { border-color: #d5d8dc; background: #f8f9f9; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-transfer .fl-medio-icon { background: #eaecee; color: #566573; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-nube { border-color: #aed6f1; background: #f4f9fd; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-nube .fl-medio-icon { background: #d6eaf8; color: #1a5276; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-ncd { border-color: #f5cba7; background: #fef9f3; }
-#fl-medios-rapidos, #ri-medios-rapidos .fl-medio-tema-ncd .fl-medio-icon { background: #fdebd0; color: #b9770e; }
+#fl-medios-rapidos .fl-medio-tema-efectivo,
+#ri-medios-rapidos .fl-medio-tema-efectivo { border-color: #a9dfbf; background: #f4fbf7; }
+#fl-medios-rapidos .fl-medio-tema-efectivo .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-efectivo .fl-medio-icon { background: #d5f5e3; color: #1e8449; }
+#fl-medios-rapidos .fl-medio-tema-visa,
+#ri-medios-rapidos .fl-medio-tema-visa { border-color: #a9cce3; background: #f4f8fc; }
+#fl-medios-rapidos .fl-medio-tema-visa .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-visa .fl-medio-icon { background: #d4e6f1; color: #1a5276; }
+#fl-medios-rapidos .fl-medio-tema-master,
+#ri-medios-rapidos .fl-medio-tema-master { border-color: #f5b7b1; background: #fdf6f5; }
+#fl-medios-rapidos .fl-medio-tema-master .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-master .fl-medio-icon { background: #fadbd8; color: #922b21; }
+#fl-medios-rapidos .fl-medio-tema-maestro,
+#ri-medios-rapidos .fl-medio-tema-maestro { border-color: #aed6f1; background: #f5fbff; }
+#fl-medios-rapidos .fl-medio-tema-maestro .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-maestro .fl-medio-icon { background: #d6eaf8; color: #1b4f72; }
+#fl-medios-rapidos .fl-medio-tema-cabal,
+#ri-medios-rapidos .fl-medio-tema-cabal { border-color: #a3e4d7; background: #f3fcfa; }
+#fl-medios-rapidos .fl-medio-tema-cabal .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-cabal .fl-medio-icon { background: #d1f2eb; color: #0e6655; }
+#fl-medios-rapidos .fl-medio-tema-naranja,
+#ri-medios-rapidos .fl-medio-tema-naranja { border-color: #f5cba7; background: #fef9f3; }
+#fl-medios-rapidos .fl-medio-tema-naranja .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-naranja .fl-medio-icon { background: #fdebd0; color: #b9770e; }
+#fl-medios-rapidos .fl-medio-tema-amex,
+#ri-medios-rapidos .fl-medio-tema-amex { border-color: #aed6f1; background: #f4f9fd; }
+#fl-medios-rapidos .fl-medio-tema-amex .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-amex .fl-medio-icon { background: #d4e6f1; color: #154360; }
+#fl-medios-rapidos .fl-medio-tema-gocuotas,
+#ri-medios-rapidos .fl-medio-tema-gocuotas { border-color: #d2b4de; background: #faf5fc; }
+#fl-medios-rapidos .fl-medio-tema-gocuotas .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-gocuotas .fl-medio-icon { background: #e8daef; color: #6c3483; }
+#fl-medios-rapidos .fl-medio-tema-mp,
+#ri-medios-rapidos .fl-medio-tema-mp { border-color: #aed6f1; background: #f3fafd; }
+#fl-medios-rapidos .fl-medio-tema-tarjeta,
+#ri-medios-rapidos .fl-medio-tema-tarjeta { border-color: #aed6f1; background: #f7fbfe; }
+#fl-medios-rapidos .fl-medio-tema-tarjeta .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-tarjeta .fl-medio-icon { background: #d6eaf8; color: #1a5276; }
+#fl-medios-rapidos .fl-medio-tema-transfer,
+#ri-medios-rapidos .fl-medio-tema-transfer { border-color: #d5d8dc; background: #f8f9f9; }
+#fl-medios-rapidos .fl-medio-tema-transfer .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-transfer .fl-medio-icon { background: #eaecee; color: #566573; }
+#fl-medios-rapidos .fl-medio-tema-nube,
+#ri-medios-rapidos .fl-medio-tema-nube { border-color: #aed6f1; background: #f4f9fd; }
+#fl-medios-rapidos .fl-medio-tema-nube .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-nube .fl-medio-icon { background: #d6eaf8; color: #1a5276; }
+#fl-medios-rapidos .fl-medio-tema-ncd,
+#ri-medios-rapidos .fl-medio-tema-ncd { border-color: #f5cba7; background: #fef9f3; }
+#fl-medios-rapidos .fl-medio-tema-ncd .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-ncd .fl-medio-icon { background: #fdebd0; color: #b9770e; }
 
 .fl-receptor-manual {
     padding: 0.55rem 0.6rem;
