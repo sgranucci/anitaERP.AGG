@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'version' => '1.5',
+    'version' => '1.6',
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Pedidos, Facturación y Abonos',
 

@@ -6,7 +6,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Pedidos, Facturación y Abonos',
-    'version' => '1.5',
+    'version' => '1.6',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -14,8 +14,8 @@ return [
         [
             'titulo' => '1. Introducción y roles',
             'parrafos' => [
-                'Este manual describe dos circuitos de Ventas en Anita ERP: (A) pedidos de mercadería con pesada y facturación en planta, y (B) abonos / contratos de servicio con conceptos, tags y cola de facturación periódica. Antes de cargar un pedido, una boleta o una factura conviene conocer la política comercial del cliente (capítulo 5): no es un «suspendido sí/no», sino hasta dónde puede avanzar el circuito. Incluye el ajuste fiscal de percepción (NC/ND solo de percepción), válido en todas las instalaciones.',
-                'El circuito de pedidos (EL BIERZO) comercializa en cajas, piezas y kilos; el importe facturado se basa en la pesada real registrada en planta. COT, SENASA, SIRCIP, compensación y remito Z están detallados en el manual de facturación El Bierzo.',
+                'Este manual describe dos circuitos de Ventas en Anita ERP: (A) pedidos de mercadería con pesada y facturación en planta, y (B) abonos / contratos de servicio con conceptos, tags y cola de facturación periódica. Antes de cargar un pedido, una boleta o una factura conviene conocer la política comercial del cliente (capítulo 5): no es un «suspendido sí/no», sino hasta dónde puede avanzar el circuito. Incluye el ajuste fiscal de percepción (NC para devolver / ND para cobrar solo percepción), válido en todas las instalaciones.',
+                'El circuito de pedidos (EL BIERZO) comercializa en cajas, piezas y kilos; el importe facturado se basa en la pesada real registrada en planta. En El Bierzo también aplica el origen del pedido (ERP vs Anita), el redondeo de bonificaciones a cuatro decimales y las salidas de impresión por mail o sin cola: detalle operativo en el manual de facturación El Bierzo (COT, SENASA, SIRCIP, compensación, remito Z, programa de impresión).',
                 'El circuito de abonos (menú Ventas → Abonos) gestiona servicios recurrentes: conceptos con plantillas de texto fiscal, contratos por cliente, períodos a facturar y avisos de vencimiento. No forma parte de «Tablas de ventas»: es un módulo operativo.',
                 'Perfiles del circuito de pedidos:',
             ],
@@ -65,7 +65,8 @@ return [
                 'Si ingresa cajas → calcula piezas = cajas × unidades por envase, y kilos = piezas × peso.',
                 'Si ingresa piezas → calcula kilos = piezas × peso, y deriva cajas cuando corresponde.',
                 'Si ingresa kilos → redondea hacia arriba las piezas y cajas necesarias (no se fraccionan cajas incompletas en unidades CAJ).',
-                'Descuentos por cantidad: al seleccionar un descuento de tipo «por cantidad vendida», el sistema puede sumar piezas bonificadas y recalcular cajas/kilos.',
+                'Descuentos por cantidad: al seleccionar un descuento de tipo «por cantidad vendida», el sistema suma piezas bonificadas y recalcula cajas/kilos. En El Bierzo ese recálculo usa cuatro decimales (no dos), para no perder fracción al pasar de piezas a cajas en Enter o al elegir el descuento.',
+                'Unidad de medida en renglones ya grabados: el campo oculto de abreviatura se completa con la UMD elegida. Si al dar Enter el sistema no recalcula, revise que la unidad esté visible en el desplegable; un fallo de red muestra aviso y deja reintentar el Enter.',
                 'Totales del pie del pedido: Total cajas, Total piezas, Total kilos (pedido teórico) y Total pesados (suma de la columna Pesada).',
                 'Total cajas del pie es editable: en planta suelen usar más cajas que la suma de las líneas. Si el pedido vino de Anita con cajas reales (penm_caja_reales), ese valor se precarga; al tipear otro número se guarda en la cabecera y alimenta los bultos al facturar.',
             ],
@@ -191,6 +192,7 @@ return [
             ],
             'parrafos2' => [
                 'Al importar un pedido desde Anita, un renglón de bonificación (flag o precio 0) con el mismo artículo y ratio del catálogo (10×1, 15×2, etc.) se fusiona en la línea paga como descuento por cantidad (unid/kg acumulados en PEDIDO). Si es otro artículo o no matchea el catálogo, queda como regalo a precio 0; en el PDF del mismo SKU sin fusionar también se acumula en PEDIDO, y si es otro SKU los kilos van a Bonificación.',
+                'Origen del pedido (solo El Bierzo): cada pedido queda marcado ERP (cargado en Anita ERP) o Anita (traído del sistema viejo). Un pedido de origen Anita muestra un aviso amarillo al editar: en el ERP solo se cambian reparto, fecha de entrega y cajas reales. Renglones, kilos y pesada se modifican en el sistema viejo y se actualizan con «Traer pedidos de Anita». No se puede eliminar ese pedido desde el ERP ni usar Pesada / Suspender desde esta pantalla. Si falla Anita al grabar reparto o fecha, no se guarda nada; si fallan solo las cajas reales, el ERP las guarda y avisa para cargarlas también en Anita.',
             ],
         ],
         [
@@ -233,15 +235,17 @@ return [
                 'Revise totales en el modal → Genera Factura. Si todo es correcto, verá el número de factura. El pedido pasa a estado Facturado y ya no admite edición.',
                 'La sesión de impresión (si el programa está en automático) incluye factura y remito. El Pedido se incluye solo si el programa no tiene el filtro de coeficiente, o si el cliente tiene coeficiente de división. Detalle en el manual de facturación El Bierzo (programa de impresión).',
                 'Desde el listado o la edición de una factura ya emitida se puede enviar por mail (permiso enviar-factura-mail) y abrir el ajuste fiscal de percepción (capítulo 11). La marca «Emite NC» del cliente es obligatoria para notas de crédito; en El Bierzo se apaga sola tras una NC de mostrador/cobranza.',
+                'Facturar desde el listado (ícono de factura en la fila): el modal arrastra el transporte/reparto del pedido. En El Bierzo el punto de venta de factura por defecto sale de la preferencia del usuario o, si aún no eligió, del código configurado en el servidor (FACTURACION_PUNTOVENTA_DEFAULT_CODIGO; producción 00010).',
             ],
             'tabla' => [
                 'caption' => 'Campos del modal de factura',
                 'headers' => ['Campo', 'Descripción'],
                 'rows' => [
                     ['Tipo de transacción', 'Factura A, B, etc. según condición IVA del cliente.'],
-                    ['Punto de venta', 'PV fiscal para la factura (predeterminado EL BIERZO: PV 5).'],
-                    ['Pto. venta del remito', 'PV para el remito de traslado (predeterminado: PV 1).'],
+                    ['Punto de venta', 'PV fiscal. En El Bierzo: preferencia del usuario; si no hay, el default del servidor (típicamente 00010 en producción).'],
+                    ['Pto. venta del remito', 'PV para el remito de traslado (predeterminado: PV 1 / 00001).'],
                     ['Actividad ARCA', 'Actividad fiscal; se completa desde el PV seleccionado.'],
+                    ['Reparto / transporte', 'Se precarga desde el pedido al facturar desde el listado o la edición.'],
                     ['Cantidad de bultos', 'Entero, no obligatorio. Prioridad: Total cajas editado en el pie del pedido; si no, cajas reales importadas de Anita (penm_caja_reales / caja_reales).'],
                     ['Bonificación', 'Kilos sin cargo. En remito: mismo SKU acumula en PEDIDO y la pesada del regalo va a P.BONIF.; otro SKU va a Bonificación. En la orden de pedido impresa no hay P.BONIF.: el regalo sale como renglón a precio 0.'],
                     ['Leyendas', 'Texto adicional en la factura.'],
@@ -264,22 +268,24 @@ return [
         [
             'titulo' => '11. Ajuste fiscal de percepción (NC / ND)',
             'parrafos' => [
-                'Pantalla para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB. No modifica mercadería. Vale en todas las instalaciones del ERP (no solo El Bierzo).',
-                'Entrada: Ventas → Facturas → acción de fila «Ajuste de percepción» sobre una factura ajustable (ruta ventas/factura/ajuste-percepcion/{id}).',
+                'Pantalla para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB (y SIRCIP cuando la fila lo trae). No modifica mercadería ni kilos. Vale en todas las instalaciones del ERP (no solo El Bierzo).',
+                'Entrada: Ventas → Facturas → acción de fila «Ajuste de percepción» sobre una factura ajustable (ruta ventas/factura/ajuste-percepcion/{id}). Solo FAC/FCE de mostrador; no desde otra NC/ND ni desde POS de gastronomía/estacionamiento.',
             ],
             'items' => [
-                'Abrir el ajuste desde la factura origen (no desde una NC/ND ni desde POS de gastronomía/estacionamiento).',
-                'Elegir Devolver (NC) o Cobrar (ND).',
-                'Marcar las filas de percepción e importes (sin superar lo disponible menos ajustes previos).',
-                'Confirmar el tipo de comprobante compatible con el código AFIP de la factura.',
+                'Abrir el ajuste desde la factura origen.',
+                'Elegir Devolver (emite NC) o Cobrar (emite ND).',
+                'La grilla lista cada percepción de la factura con importe original, ya ajustado y disponible. Las filas agotadas (disponible 0) siguen visibles: sirven para cobrar de nuevo con una ND (revertir una devolución previa).',
+                'Marcar las filas e importes. Al devolver no se puede superar el disponible. Al cobrar, el sistema propone lo ya devuelto para rearmar el cobro.',
+                'Confirmar el tipo de comprobante compatible con el código AFIP de la factura (NCB/NCA/… o NDB/NDA/…).',
                 'Si Devolver: el cliente debe tener «Emite NC» en la ficha.',
-                'Emitir: solicita CAE. Leyenda «Devolución de percepción — {factura}» o «Cobro de percepción — {factura}».',
+                'Emitir: solicita CAE. Leyenda «Devolución de percepción — {factura}» o «Cobro de percepción — {factura}». El comprobante lleva ítem técnico a tasa 0 y fce_anulacion=N (ajuste, no anulación total).',
             ],
             'tabla' => [
-                'caption' => 'Diferencia con otras NC',
+                'caption' => 'Diferencia con otras NC / ND',
                 'headers' => ['Circuito', 'Qué hace'],
                 'rows' => [
-                    ['Ajuste de percepción', 'Comprobante fiscal solo de percepción (PIVA/IIBB). fce_anulacion=N.'],
+                    ['Ajuste de percepción — Devolver', 'NC fiscal solo de percepción (PIVA / IIBB / SIRCIP de la fila). Baja el saldo disponible de esa percepción.'],
+                    ['Ajuste de percepción — Cobrar', 'ND fiscal solo de percepción. Sirve para cobrar de más o para revertir una NC de percepción anterior.'],
                     ['NC de mercadería (mostrador)', 'Devuelve artículos/kilos y prorratea IIBB desde la factura origen (completo vs parcial; CABA con plazo de dos períodos; SIRCIP solo en anulación completa).'],
                     ['NCP cobranza', 'Descuento de cobranza; sin CABA ni SIRCIP en percepción.'],
                 ],
@@ -385,6 +391,9 @@ return [
                     ['Regalo / bonificación Anita en otro SKU', 'Es correcto: queda precio 0. En el PDF los kilos van a Bonificación (Pesada 0 en esa línea). Mismo SKU: unid/kg quedan acumulados en PEDIDO.'],
                     ['Cliente no autorizado a nota de crédito / Emite NC', 'Habilitar Emite NC en la ficha del cliente; en El Bierzo se apaga tras una NC de mostrador/cobranza.'],
                     ['La factura no admite ajuste de percepción', 'Abrir solo desde FAC/FCE de mostrador ajustable; no desde NC/ND ni POS.'],
+                    ['Pedido del sistema viejo (Anita): no se puede eliminar / editar renglones', 'Es correcto. En el ERP solo reparto, fecha de entrega y cajas reales. Líneas y pesada: Anita + Traer pedidos.'],
+                    ['No se pudo recalcular el renglón / unidad vacía al dar Enter', 'Revise la UMD del renglón (desplegable) y vuelva a Enter; si el descuento por cantidad no cierra cajas, en El Bierzo el recálculo usa 4 decimales.'],
+                    ['Importe de percepción a devolver supera lo disponible', 'Baje el importe o elija otra fila; el tope es la percepción de la factura menos NC de ajuste previas.'],
                 ],
             ],
             'tabla2' => [

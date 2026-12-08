@@ -7,7 +7,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Facturación, remitos, COT y certificados sanitarios',
-    'version' => '1.2',
+    'version' => '1.3',
     'fecha' => null,
     'empresa' => 'EL BIERZO',
     'url_base' => null,
@@ -15,10 +15,10 @@ return [
         [
             'titulo' => '1. Para qué es este manual',
             'parrafos' => [
-                'Este manual es la operatoria de facturación de El Bierzo en Anita ERP: factura a mano, factura desde un pedido, factura desde un remito, remito (incluido el remito Z), código de operación de traslado (COT) ante ARBA y certificado sanitario SENASA. Incluye la réplica a Anita, el numerador de remito, el programa de impresión (pedido solo con coeficiente), las bonificaciones Anita, Emite NC, el ajuste fiscal de percepción (NC/ND solo de percepción), la cobranza al contado en mostrador, el reporte de facturación y cobranzas, SIRCIP y la compensación cliente–proveedor.',
+                'Este manual es la operatoria de facturación de El Bierzo en Anita ERP: factura a mano, factura desde un pedido, factura desde un remito, remito (incluido el remito Z), código de operación de traslado (COT) ante ARBA y certificado sanitario SENASA. Incluye la réplica a Anita, el numerador de remito, el programa de impresión (pedido solo con coeficiente, salidas sin cola y por mail), el origen de pedido ERP vs Anita, el redondeo de bonificaciones a cuatro decimales, Emite NC, el ajuste fiscal de percepción (NC para devolver / ND para cobrar solo percepción), la cobranza al contado en mostrador, el reporte de facturación y cobranzas, SIRCIP y la compensación cliente–proveedor.',
                 'Está en el Centro de ayuda, junto al manual de pedidos. El de pedidos explica la carga, la pesada y la política comercial del cliente. Este empieza cuando ya hay mercadería para documentar, trasladar o facturar.',
                 'La letra del comprobante fiscal no se elige a mano. Sale de la condición de IVA del cliente: A, B u otra. El código visible queda así: FAC A-00010-00001234 (tipo, letra, punto de venta de cinco dígitos y número de ocho).',
-                'Multicheque (cheques de varios clientes en un solo ingreso) se documenta en el manual de Caja → Ingresos y egresos. Este manual solo remite a esa pantalla.',
+                'Multicheque (cheques de varios clientes en un solo ingreso) se documenta en el manual de Caja → Ingresos y egresos. Este manual solo remite a esa pantalla. La división Villafranca (segunda pata de la factura) tiene ejemplar interno aparte hacia /NAS/bierzo/manuales.',
             ],
             'tabla' => [
                 'caption' => 'Pantallas de este manual',
@@ -32,6 +32,8 @@ return [
                     ['Facturación y cobranzas', 'Ventas → Facturación y cobranzas', 'ventas/facturacion-cobranzas'],
                     ['COT electrónico ARBA', 'Ventas → COT electrónico ARBA', 'ventas/cot-electronico'],
                     ['Certificados sanitarios', 'Ventas → Certificados sanitarios', 'ventas/certificado-sanitario'],
+                    ['Programas de impresión', 'Ventas → Programas de impresión', 'ventas/programa-impresion'],
+                    ['Configura salida', 'Configuración → Configura salida', 'configuracion/salida'],
                     ['Configuración COT', 'Configuración → Configuración por módulo → Ventas', 'ventas/cot-configuracion'],
                     ['Configuración mostrador', 'Configuración → por módulo → Ventas', 'ventas/facturacion-mostrador-configuracion'],
                     ['SIRCIP DDJJ', 'Contable → SIRCIP DDJJ', 'contable/sircip-ddjj'],
@@ -91,8 +93,8 @@ return [
                 ],
             ],
             'parrafos2' => [
-                'La primera vez el sistema propone puntos de venta y después recuerda lo que el usuario eligió. Usuarios de producción clarisad y cdacurso: factura 00010 y remito 00001. El resto: factura 00008 y remito 00099.',
-                'Sin artículo hay que indicar alícuota (Exento, 10,5 % o 21 %) y un concepto: en El Bierzo el concepto es obligatorio en ese renglón. El ícono de regalo deja el ítem sin cargo si el usuario tiene el permiso. Tope de la grilla: la misma lógica de cantidades del pedido, con dos decimales en caja, pieza y kilo.',
+                'La primera vez el sistema propone puntos de venta y después recuerda lo que el usuario eligió. Preferencia de producción (clarisad, cdacurso): factura 00010 y remito 00001. Si todavía no hay preferencia, el default de factura sale de FACTURACION_PUNTOVENTA_DEFAULT_CODIGO (producción: 00010; prueba histórica 00008). Remito: 00001 / 00099 según perfil. La pata Villafranca de una factura dividida no pisa esa preferencia: su PV lo fija el plan de división.',
+                'Sin artículo hay que indicar alícuota (Exento, 10,5 % o 21 %) y un concepto: en El Bierzo el concepto es obligatorio en ese renglón. El ícono de regalo deja el ítem sin cargo si el usuario tiene el permiso. En pantalla las cajas, piezas y kilos se muestran con dos decimales; al aplicar un descuento por cantidad (bonificación) el recálculo de cajas usa cuatro decimales para no perder fracción (igual en pedido y remito).',
                 'Abrir un comprobante ya emitido sirve para verlo, reimprimirlo, enviarlo por mail o generar una nota de crédito. El botón Actualizar de esa pantalla no reescribe la factura fiscal. Se pueden copiar ítems entre facturas cuando la pantalla lo ofrece.',
             ],
         ],
@@ -127,10 +129,11 @@ return [
                 'El botón Factura está en el pedido (ventas/pedido/{id}/editar) si el pedido no está Facturado ni Suspendido y no fue transferido al despacho. También está en el listado, en la fila, cuando el pedido está Pendiente, no fue al despacho y hay al menos un ítem pendiente con pesada. Si no cumple, el mensaje es «El pedido no está pesado o no se puede facturar.».',
                 'Se factura la pesada, no los kilos teóricos del pedido. Entran solo ítems pendientes con pesada mayor a cero. Cajas y piezas van las del pedido. El precio es el del pedido; si el renglón tiene descuento, la factura toma el precio de lista menos ese porcentaje. En El Bierzo los descuentos de pie del modal están ocultos: vale el descuento del pedido. Si hay descuento de línea, los kilos bonificados se redondean a un decimal.',
                 'Un renglón sin cargo (precio 0, permiso de regalo o importado desde Anita) no se factura por importe. Si el regalo es del mismo artículo que el renglón con cargo, unid/kg/cajas se acumulan en la columna PEDIDO de esa línea y la pesada del regalo (si hay) va a P.BONIF. del remito. Si es otro SKU, el PDF del remito muestra esa línea con Pesada en 0 y los kilos en Bonificación. En la orden de pedido impresa no hay columna P.BONIF.: el regalo sale como renglón propio a precio 0.',
+                'Desde el listado, el ícono Factura de la fila abre el mismo modal y arrastra el transporte/reparto del pedido. Un pedido de origen Anita se factura igual (con pesada); la edición previa de ese pedido en el ERP está limitada (capítulo 25).',
             ],
             'items' => [
-                'Con la pesada cargada, pulsá Factura. Se abre Facturación de Pedido.',
-                'La fecha es la del día y es solo lectura. Revisá tipo de transacción, punto de venta, cliente, lugar de entrega, punto de venta del remito y actividad ARCA.',
+                'Con la pesada cargada, pulsá Factura (edición o listado). Se abre Facturación de Pedido.',
+                'La fecha es la del día y es solo lectura. Revisá tipo de transacción, punto de venta, cliente, lugar de entrega, punto de venta del remito, actividad ARCA y reparto.',
                 'La grilla muestra artículo, descripción, unidad, cajas, piezas, Pesada, Bonificación y precio. Podés cargar bultos y leyenda.',
                 'El sistema calcula un preview. Si hay error, lo muestra en el aviso del cuadro.',
                 'Genera Factura.',
@@ -209,7 +212,7 @@ return [
                 'Vendedor y reparto, los dos obligatorios, por código y lupa.',
                 'Lugar de entrega. Si el cliente tiene lugares, hay que elegir uno. Fecha del comprobante: hoy, solo lectura. Fecha de entrega: editable y obligatoria.',
                 'Zona de venta y, si hace falta, lote de stock.',
-                'Renglones: artículo facturable, unidad, cajas, piezas, kilos, descuento y precio. Máximo 42 ítems.',
+                'Renglones: artículo facturable, unidad, cajas, piezas, kilos, descuento y precio. Máximo 42 ítems. Al elegir un descuento por cantidad, el recálculo de cajas usa cuatro decimales (igual que en el pedido). En renglones ya grabados, la abreviatura de UMD se completa sola para que Enter recalcule bien.',
                 'Leyenda. El pie muestra totales y el valor asegurado.',
                 'Guardar. El mensaje es «Remito {id} {código} creado con exito» y vuelve al listado.',
             ],
@@ -435,13 +438,15 @@ return [
         [
             'titulo' => '17. Ajuste fiscal de percepción (NC / ND)',
             'parrafos' => [
-                'Pantalla dedicada para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB. No modifica los ítems de mercadería. Vale en todas las instalaciones; en El Bierzo se usa desde el workbench de facturas.',
+                'Pantalla dedicada para emitir una nota de crédito (devolver) o una nota de débito (cobrar) vinculada a una factura, solo por percepción de IVA y/o IIBB (y SIRCIP si la fila lo trae). No modifica los ítems de mercadería. Vale en todas las instalaciones; en El Bierzo se usa desde el workbench de facturas.',
                 'Menú operativo: Ventas → Facturas → en la fila de una factura ajustable, acción Ajuste de percepción (ruta ventas/factura/ajuste-percepcion/{id}).',
+                'Casos típicos: ARCA o AGIP reclama percepción de más → Cobrar (ND). Se cobró de más o hay que devolver al cliente → Devolver (NC). Después de una NC de percepción, si hay que rearmar el cobro → Cobrar otra vez (ND) sobre la misma factura origen.',
             ],
             'items' => [
                 'Abrí el ajuste desde la factura origen (no desde una NC/ND, ni desde gastronomía/estacionamiento).',
                 'Elegí la acción: Devolver (NC) o Cobrar (ND).',
-                'Marcá las filas de percepción a ajustar e importes (no superar lo disponible / ya ajustado).',
+                'La grilla muestra cada percepción: importe original, ya ajustado y disponible. Las filas en disponible 0 siguen listadas: sirven para Cobrar (revertir una devolución previa).',
+                'Marcá las filas e importes. Al Devolver no se supera el disponible. Al Cobrar el sistema propone lo ya devuelto.',
                 'Confirmá tipo de comprobante compatible con la letra/código AFIP de la factura.',
                 'Si Devolver y el cliente no tiene Emite NC, habilitalo en la ficha, guardá y volvé.',
                 'Emitir. Pide CAE. La leyenda queda «Devolución de percepción — {factura}» o «Cobro de percepción — {factura}».',
@@ -455,7 +460,8 @@ return [
                     ['Tipos preferidos NC', 'NCB, NCA, NCC, NCE, NCL (el primero compatible).'],
                     ['Tipos preferidos ND', 'NDB, NDA, NDC, NER, NDE.'],
                     ['Emite NC', 'Obligatorio al devolver.'],
-                    ['Tope', 'No se puede devolver más percepción de la que quedó en la factura menos ajustes previos.'],
+                    ['Tope al devolver', 'No superar la percepción de la factura menos NC de ajuste previas.'],
+                    ['Cobrar (ND)', 'Puede usar filas ya agotadas para revertir una NC de percepción; no inventa percepción que la factura nunca tuvo.'],
                 ],
             ],
             'parrafos2' => [
@@ -552,6 +558,10 @@ return [
                     ['Este cliente no está autorizado a nota de crédito / Emite NC', 'Habilitá Emite NC en la ficha, guardá y reintentá.'],
                     ['La factura no admite ajuste de percepción', 'No es FAC/FCE de mostrador ajustable, o ya es NC/ND / POS.'],
                     ['No hay un tipo de nota de crédito/débito compatible', 'Falta tipo activo alineado al código AFIP de la factura.'],
+                    ['Importe de percepción a devolver supera lo disponible', 'Baje el importe; el tope es la percepción de la FAC menos NC de ajuste previas. Para rearmar un cobro use Cobrar (ND).'],
+                    ['Pedido del sistema viejo (Anita): no se puede eliminar / editar renglones', 'Correcto. Solo reparto, fecha de entrega y cajas reales en el ERP. Líneas y pesada: Anita + Traer pedidos.'],
+                    ['No se pudo recalcular el renglón / unidad vacía', 'Revise la UMD del desplegable y Enter de nuevo; el descuento por cantidad recalcula cajas con 4 decimales.'],
+                    ['La copia Mail cliente no imprime / no llega mail', 'Revise salida Mail cliente en el programa, mail del cliente y permiso/cola de envío. Distinto del botón enviar-factura-mail del listado.'],
                 ],
             ],
         ],
@@ -563,7 +573,7 @@ return [
                 'rows' => [
                     ['listar-factura / crear-factura / editar-factura', 'Listado e impresión, alta, y abrir un comprobante emitido.'],
                     ['generar-nota-de-credito', 'Nota de crédito o de débito de reversión / ajuste de percepción.'],
-                    ['enviar-factura-mail', 'Enviar la factura por mail al cliente desde edición/listado.'],
+                    ['enviar-factura-mail', 'Enviar la factura por mail desde listado/edición (aparte de la salida Mail cliente del programa).'],
                     ['crear-factura o editar-pedidos', 'Botón Factura del pedido y facturar desde el listado.'],
                     ['facturar-reparto-pedidos', 'Facturar todos los pedidos pesados de un reparto. El pedido DESPACHO no entra.'],
                     ['transferir-pedido-despacho', 'Transferir al despacho: mueve el stock del pedido DESPACHO al depósito del reparto.'],
@@ -575,7 +585,7 @@ return [
                     ['procesar-cot-electronico', 'Pantalla COT, envío, constancia y export del histórico.'],
                     ['editar-cot-configuracion / actualizar-cot-configuracion', 'Ver y guardar el modo del COT.'],
                     ['listar-certificado-sanitario / crear-certificado-sanitario / borrar-certificado-sanitario', 'Listado y PDF, generar, y borrar uno o el historial.'],
-                    ['listar-programas-de-impresion / crear- / editar- / actualizar-', 'ABM del programa de impresión (incluye el tilde de pedido con coeficiente).'],
+                    ['listar-programas-de-impresion / crear- / editar- / actualizar-', 'ABM del programa de impresión (coeficiente, salidas sin impresión / mail).'],
                     ['entregar-articulo-sin-cargo-pedido-venta', 'Ítems regalo / sin cargo (precio 0) en el pedido.'],
                     ['listar-sircip-ddjj / exportar-sircip-ddjj', 'DDJJ SIRCIP.'],
                     ['listar / crear / postear / anular / aprobar-compensacion-cliente-proveedor', 'Compensación cliente–proveedor.'],
@@ -587,11 +597,11 @@ return [
             ],
         ],
         [
-            'titulo' => '24. Programa de impresión: pedido solo con coeficiente',
+            'titulo' => '24. Programa de impresión: coeficiente, mail y sin cola',
             'parrafos' => [
-                'Ventas → Programas de impresión (o la ruta del ABM de programas). En El Bierzo cada programa tiene el tilde «Solo imprimir el pedido con cliente con coeficiente». Por defecto está marcado.',
+                'Ventas → Programas de impresión. En El Bierzo cada programa tiene el tilde «Solo imprimir el pedido con cliente con coeficiente». Por defecto está marcado.',
                 'Cuando el tilde está activo y la sesión de impresión sale al facturar (factura + remito + pedido juntos), el formulario Pedido se incluye solo si el cliente tiene coeficiente de división de factura. Sin coeficiente, factura y remito sí salen; el pedido no. Una impresión pedida solo del Pedido (Listar Pedido / Mi impresora con formulario PEDIDO) no se filtra: siempre imprime.',
-                'También existen reglas de programa por cliente, por vendedor/reparto y control horario de impresión de altas: si un alta no imprime, revisá el programa asignado y la franja horaria.',
+                'También existen reglas de programa por cliente, por vendedor/reparto y control horario de impresión de altas: si un alta no imprime, revisá el programa asignado y la franja horaria. Ejemplos cargados: Reparto 90 (factura original + dup NAS; remito solo dup NAS; 2 pedidos) y vendedor 38 con copia Mail.',
             ],
             'tabla' => [
                 'caption' => 'Qué imprime la sesión al facturar',
@@ -603,13 +613,23 @@ return [
                     ['Impresión explícita solo Pedido', 'Sí (no filtra)', 'No aplica'],
                 ],
             ],
+            'tabla2' => [
+                'caption' => 'Salidas especiales (Configura salida)',
+                'headers' => ['Salida', 'Efecto'],
+                'rows' => [
+                    ['Sin impresión', 'La copia no va a cola ni a impresora/NAS. Se asigna en Configura salida o en la fila del programa; el código no hardcodea vendedores.'],
+                    ['Mail cliente', 'Envía el PDF por mail al cliente (sin cola ni NAS). Requiere mail en la ficha. Se usa como salida de una copia del programa (ej. vendedor 38).'],
+                    ['Impresora / NAS / JetDirect', 'Cola normal. Las salidas mail y sin impresión no se ofrecen como fallback de impresora física.'],
+                ],
+            ],
             'parrafos2' => [
-                'El coeficiente es el de la ficha del cliente que habilita la división de factura entre unidades de negocio. No confundir con el descuento de línea ni con la bonificación de kilos del remito.',
+                'El coeficiente es el de la ficha del cliente que habilita la división de factura entre unidades de negocio. No confundir con el descuento de línea ni con la bonificación de kilos del remito. El envío por mail desde el listado/edición de factura (permiso enviar-factura-mail) es independiente de la salida «Mail cliente» del programa.',
             ],
         ],
         [
-            'titulo' => '25. Importar pedido de Anita: bonificación y regalo',
+            'titulo' => '25. Pedido Anita: origen, bonificación y edición acotada',
             'parrafos' => [
+                'Cada pedido El Bierzo queda con origen ERP (alta en Anita ERP) o Anita (import del sistema viejo / Traer pedidos). La columna se graba al crear o importar.',
                 'Cuando un pedido llega desde Anita con renglones de bonificación (flag de bonificación o precio 0 con piezas), el ERP los trata así:',
             ],
             'tabla' => [
@@ -621,8 +641,18 @@ return [
                     ['PDF remito / listado pedido', 'Kilos del regalo en columna Bonificación. Mismo SKU: se suman a la línea paga. Otro SKU: línea con Pesada 0 y kilos en Bonificación.'],
                 ],
             ],
+            'tabla2' => [
+                'caption' => 'Editar un pedido de origen Anita',
+                'headers' => ['Acción', 'Dónde'],
+                'rows' => [
+                    ['Reparto, fecha de entrega, cajas reales', 'ERP (edición del pedido). Reparto y fecha se empujan a Anita; si Anita falla, no se graba. Cajas reales: si Anita falla, el ERP las guarda y avisa.'],
+                    ['Renglones, kilos, precios, pesada, Suspender, Eliminar', 'Sistema viejo (Anita). Después: Traer pedidos de Anita. El ERP muestra aviso amarillo y bloquea pesada/suspender/borrar.'],
+                    ['Pedido nacido en el ERP', 'Se edita completo en el ERP. Al guardar puede sincronizar a Anita (flag BIERZO_PEDIDO_ANITA_SYNC_AL_EDITAR); no pisa kilos/piezas reales de Anita con cero del ERP.'],
+                    ['Reimportar Anita', 'Solo-nuevos / no pisa pedidos ERP. Los de origen Anita actualizan bonificaciones y líneas.'],
+                ],
+            ],
             'parrafos2' => [
-                'En la factura modal, la columna Bonificación anticipa esos kilos. Al facturar, el remito conserva el número reservado en Anita y la sesión de impresión aplica el filtro del capítulo 24 si el programa lo tiene activo. Los pedidos nacidos en el ERP no se pisan al reimportar Anita (solo-nuevos / protección de pesada); los de origen Anita sí se actualizan en bonificaciones y líneas.',
+                'En la factura modal, la columna Bonificación anticipa esos kilos. Al facturar, el remito conserva el número reservado en Anita y la sesión de impresión aplica el filtro del capítulo 24 si el programa lo tiene activo.',
             ],
         ],
     ],
