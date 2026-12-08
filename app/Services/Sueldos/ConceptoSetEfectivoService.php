@@ -172,12 +172,38 @@ class ConceptoSetEfectivoService
         // cheq_momento: recorta el set (novedades SIEMPRE sí pasan en vacaciones).
         // En final, lo que viene del grupo liq. final (ej. 15) no se recorta por momento
         // (ya se excluyó no_liquida arriba): es el pack completo de egreso.
-        $conceptos = $conceptos->filter(function (Concepto_Sueldos $c) use ($tipoCorrida, &$excluidos, &$meta) {
+        // En ajuste/complementaria/…: del catálogo/grupo solo retenciones-soporte;
+        // haberes puntuales entran si vinieron por novedad o asignación explícita.
+        $soloNovedades = ConceptoMomentoCorrida::esCorridaSoloNovedades($tipoCorrida);
+        $conceptos = $conceptos->filter(function (Concepto_Sueldos $c) use ($tipoCorrida, $soloNovedades, &$excluidos, &$meta) {
             $cid = (int) $c->id;
             $origen = (string) ($meta[$cid]['origen'] ?? '');
             if ($tipoCorrida === 'final'
                 && $origen === ConceptoElegibilidadCatalogo::ORIGEN_GRUPO_FINAL) {
                 return true;
+            }
+            if ($soloNovedades) {
+                $porNovedadOExplicito = in_array($origen, [
+                    ConceptoElegibilidadCatalogo::ORIGEN_NOVEDAD,
+                    ConceptoElegibilidadCatalogo::ORIGEN_EXPLICITO_MAS,
+                ], true);
+                $soporte = ConceptoMomentoCorrida::permiteMensualComoSoporte(
+                    (string) $c->tipo,
+                    (int) $c->codigo
+                );
+                if ($porNovedadOExplicito || $soporte) {
+                    return true;
+                }
+                unset($meta[$cid]);
+                $excluidos[] = [
+                    'concepto_id' => $cid,
+                    'codigo' => (int) $c->codigo,
+                    'descripcion' => (string) $c->descripcion,
+                    'motivo' => 'Corrida '.$tipoCorrida.': omitido del grupo/catálogo (solo novedades + retenciones/soportes)',
+                    'etapa' => 'momento',
+                ];
+
+                return false;
             }
             if (ConceptoMomentoCorrida::aplica((string) $c->momento, $tipoCorrida)) {
                 return true;
@@ -362,6 +388,8 @@ class ConceptoSetEfectivoService
         $esVacaciones = in_array('vacaciones', $momentosGrupo, true)
             || in_array('vacaciones_1q', $momentosGrupo, true)
             || in_array('vacaciones_2q', $momentosGrupo, true);
+        // Ajuste/complementaria/etc.: momentosPermitidosEnGrupo = ['mensual'] sin vacaciones*.
+        $esSoloNovedades = $momentosGrupo === ['mensual'] && ! $esVacaciones;
 
         foreach ($conceptoIds as $cid) {
             $c = $momentos->get($cid);
@@ -370,14 +398,15 @@ class ConceptoSetEfectivoService
             }
             $momento = (string) $c->momento;
             if (in_array($momento, $momentosGrupo, true)) {
-                // SIEMPRE en vacaciones: solo retenciones y bases/redondeo.
-                if ($esVacaciones && $momento === 'mensual'
-                    && ! ConceptoMomentoCorrida::permiteMensualEnVacaciones((string) $c->tipo, (int) $c->codigo)) {
+                // SIEMPRE en vacaciones o en ajuste: solo retenciones/soportes; no sueldo básico.
+                if (($esVacaciones || $esSoloNovedades) && $momento === 'mensual'
+                    && ! ConceptoMomentoCorrida::permiteMensualComoSoporte((string) $c->tipo, (int) $c->codigo)) {
                     $excluidos[] = [
                         'concepto_id' => $cid,
                         'codigo' => (int) $c->codigo,
                         'descripcion' => (string) $c->descripcion,
-                        'motivo' => 'Grupo '.$grupo['codigo'].': momento SIEMPRE omitido en vacaciones (no es retención/soporte)',
+                        'motivo' => 'Grupo '.$grupo['codigo'].': momento SIEMPRE omitido en esta corrida (no es retención/soporte)'
+                            .($esSoloNovedades ? '; entra solo por novedad' : ''),
                         'etapa' => 'momento_grupo',
                     ];
 

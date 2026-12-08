@@ -82,7 +82,7 @@
 
 @php
     $tipoActual = old('tipo', $d->tipo ?? 'mensual');
-    $tipoVacActual = (int) old('tipo_vacaciones', $d->tipo_vacaciones ?? Liquidacion_Sueldos::TIPO_VACACIONES_PLUS);
+    $tipoVacActual = (int) old('tipo_vacaciones', $d->tipo_vacaciones ?? Liquidacion_Sueldos::TIPO_VACACIONES_AMBOS);
 @endphp
 <div class="form-group row" id="bloque-tipo-vacaciones" style="{{ $tipoActual === 'vacaciones' ? '' : 'display:none' }}">
     <label for="tipo_vacaciones" class="col-lg-3 col-form-label text-right">Vacaciones (LVAC) <span class="text-danger">*</span></label>
@@ -93,8 +93,8 @@
             @endforeach
         </select>
         <small class="form-text text-muted">
-            Anita <code>LVAC</code>: <em>Plus</em> liquida el 422; <em>Adelanto</em> liquida el 420.
-            El 430 (descuento) va en la corrida mensual.
+            Por defecto <em>Plus y adelanto</em> liquida el 422 y el 420 juntos.
+            «Solo…» restringe a un concepto. El 430 (descuento) va en la corrida mensual.
         </small>
     </div>
 </div>

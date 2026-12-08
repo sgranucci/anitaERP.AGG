@@ -1358,8 +1358,9 @@ class LiquidacionCalculadorService
         $ids = [];
 
         if (Schema::hasTable('novedad_sueldos')) {
+            $conceptosVac = $liq->conceptosDiasVacaciones();
             $novIds = DB::table('novedad_sueldos')
-                ->where('concepto_codigo', $liq->conceptoDiasVacaciones())
+                ->whereIn('concepto_codigo', $conceptosVac)
                 ->where('estado', '!=', NovedadSueldosCatalogo::ESTADO_ANULADA)
                 ->where(function ($q) use ($liq, $periodoYm, $ini, $fin) {
                     if ((int) $liq->id > 0) {
@@ -1390,7 +1391,9 @@ class LiquidacionCalculadorService
 
         if (Schema::hasTable('empleado_ausencia_sueldos') && Schema::hasTable('tipo_ausencia_sueldos')) {
             // Salida (fecha_desde) dentro de la ventana: 1ra=01–15, 2da=16–fin.
-            $ausIds = DB::table('empleado_ausencia_sueldos as a')
+            // Modalidad: solo plus (1/null), solo adelanto (2), o ambos.
+            $lvac = $liq->lvac();
+            $ausQ = DB::table('empleado_ausencia_sueldos as a')
                 ->join('tipo_ausencia_sueldos as t', 't.id', '=', 'a.tipo_ausencia_id')
                 ->whereIn('a.estado', ['planificada', 'aprobada', 'tomada'])
                 ->where(function ($q) {
@@ -1398,7 +1401,16 @@ class LiquidacionCalculadorService
                         ->orWhere('t.afecta_saldo_vacaciones', true);
                 })
                 ->whereDate('a.fecha_desde', '>=', $ini)
-                ->whereDate('a.fecha_desde', '<=', $fin)
+                ->whereDate('a.fecha_desde', '<=', $fin);
+            if ($lvac === Liquidacion_Sueldos::TIPO_VACACIONES_ADELANTO) {
+                $ausQ->where('a.modalidad_vacaciones', Liquidacion_Sueldos::TIPO_VACACIONES_ADELANTO);
+            } elseif ($lvac === Liquidacion_Sueldos::TIPO_VACACIONES_PLUS) {
+                $ausQ->where(function ($q) {
+                    $q->whereNull('a.modalidad_vacaciones')
+                        ->orWhere('a.modalidad_vacaciones', Liquidacion_Sueldos::TIPO_VACACIONES_PLUS);
+                });
+            }
+            $ausIds = $ausQ
                 ->pluck('a.empleado_id')
                 ->map(fn ($v) => (int) $v)
                 ->all();

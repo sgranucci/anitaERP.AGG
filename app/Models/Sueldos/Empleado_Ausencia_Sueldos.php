@@ -50,12 +50,15 @@ class Empleado_Ausencia_Sueldos extends Model implements Auditable
         'anulada' => 'Anulada',
     ];
 
-    /** Anita LVAC: 1 = plus (concepto 422), 2 = adelanto (concepto 420). */
+    /** Por tramo: 1 = plus (422), 2 = adelanto (420). Sin «ambos» (eso es de la corrida). */
     public const MODALIDAD_VACACIONES_PLUS = Liquidacion_Sueldos::TIPO_VACACIONES_PLUS;
 
     public const MODALIDAD_VACACIONES_ADELANTO = Liquidacion_Sueldos::TIPO_VACACIONES_ADELANTO;
 
-    public const MODALIDADES_VACACIONES = Liquidacion_Sueldos::TIPOS_VACACIONES;
+    public const MODALIDADES_VACACIONES = [
+        self::MODALIDAD_VACACIONES_PLUS => 'Plus vacacional',
+        self::MODALIDAD_VACACIONES_ADELANTO => 'Adelanto de vacaciones',
+    ];
 
     /** Estados que efectivamente consumen saldo de vacaciones. */
     public const ESTADOS_CONSUMEN = ['tomada', 'liquidada'];

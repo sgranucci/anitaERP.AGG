@@ -64,6 +64,14 @@ class ConceptoMomentoCorridaTest extends TestCase
         $this->assertNull(ConceptoMomentoCorrida::momentosPermitidosEnGrupo('final'));
     }
 
+    public function test_grupo_ajuste_solo_mensual_soporte(): void
+    {
+        $this->assertSame(['mensual'], ConceptoMomentoCorrida::momentosPermitidosEnGrupo('ajuste'));
+        $this->assertTrue(ConceptoMomentoCorrida::esCorridaSoloNovedades('ajuste'));
+        $this->assertTrue(ConceptoMomentoCorrida::esCorridaSoloNovedades('complementaria'));
+        $this->assertFalse(ConceptoMomentoCorrida::esCorridaSoloNovedades('mensual'));
+    }
+
     public function test_mensual_en_vacaciones_solo_retencion_y_soporte(): void
     {
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('retencion', 1510));
@@ -71,6 +79,8 @@ class ConceptoMomentoCorridaTest extends TestCase
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('remunerativo', 999));
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('no_remunerativo', 3000));
         $this->assertFalse(ConceptoMomentoCorrida::permiteMensualEnVacaciones('remunerativo', 110));
+        $this->assertTrue(ConceptoMomentoCorrida::permiteMensualComoSoporte('contribucion', 3100));
+        $this->assertFalse(ConceptoMomentoCorrida::permiteMensualComoSoporte('remunerativo', 170));
     }
 
     public function test_sac_momento_solo_corrida_sac(): void

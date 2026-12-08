@@ -86,8 +86,9 @@ class ContextoLiquidacion implements EntornoFormula
 
     private string $tipoCorrida = 'mensual';
 
-    /** Concepto de días de vacaciones de la corrida (420 adelanto, 422 plus); 0 si no es vacaciones. */
-    private int $conceptoDiasVacaciones = 0;
+    /** Conceptos de días de vacaciones admitidos (420/422); vacío si no es vacaciones. */
+    /** @var list<int> */
+    private array $conceptosDiasVacaciones = [];
 
     private Carbon $fechaRef;
 
@@ -114,9 +115,9 @@ class ContextoLiquidacion implements EntornoFormula
         $this->empleadoId = (int) $empleado->id;
         $this->empresaId = $liquidacion->empresa_id ? (int) $liquidacion->empresa_id : null;
         $this->tipoCorrida = (string) $liquidacion->tipo;
-        $this->conceptoDiasVacaciones = $this->tipoCorrida === 'vacaciones'
-            ? $liquidacion->conceptoDiasVacaciones()
-            : 0;
+        $this->conceptosDiasVacaciones = $this->tipoCorrida === 'vacaciones'
+            ? $liquidacion->conceptosDiasVacaciones()
+            : [];
         foreach ($acumDefs as $def) {
             $this->acum[strtoupper($def['codigo'])] = 0.0;
         }
@@ -187,8 +188,8 @@ class ContextoLiquidacion implements EntornoFormula
         }
         $codigos = $this->codigosMaestrosEmpleado($emp);
         $vag = $this->variablesAgrupamiento($emp);
-        // Anita LVAC: 1 = plus (422), 2 = adelanto (420). Fuera de vacaciones = 0.
-        $tipoVac = method_exists($liq, 'lvac') ? (int) $liq->lvac() : ($this->tipoCorrida === 'vacaciones' ? 1 : 0);
+        // Anita LVAC: 1 = plus (422), 2 = adelanto (420), 3 = ambos. Fuera de vacaciones = 0.
+        $tipoVac = method_exists($liq, 'lvac') ? (int) $liq->lvac() : ($this->tipoCorrida === 'vacaciones' ? 3 : 0);
 
         $this->vars = [
             'empleado.sueldo_basico' => (float) $emp->sueldo_basico,
@@ -480,10 +481,10 @@ class ContextoLiquidacion implements EntornoFormula
                 if ($cod <= 0) {
                     continue;
                 }
-                // Corrida de vacaciones: solo entran los días del concepto elegido (plus 422 / adelanto 420).
+                // Corrida de vacaciones: solo conceptos admitidos por LVAC (plus 422 / adelanto 420 / ambos).
                 if ($this->tipoCorrida === 'vacaciones'
                     && in_array($cod, [420, 422], true)
-                    && $cod !== $this->conceptoDiasVacaciones) {
+                    && ! in_array($cod, $this->conceptosDiasVacaciones, true)) {
                     continue;
                 }
                 $v1 = (float) $r->valor1;
@@ -552,18 +553,26 @@ class ContextoLiquidacion implements EntornoFormula
 
     /**
      * Anita liquida vacaciones desde el plan/grilla sin novedad ABM obligatoria.
-     * Si no hay novedad explícita 420/422, suma días de ausencias de vacaciones
-     * que solapan la ventana de la corrida → novedad(420|422).
+     * Si no hay novedad explícita 420/422, suma días de ausencias por modalidad
+     * (plus→422, adelanto→420) que solapan la ventana → novedad(420|422).
      */
     private function incorporarDiasVacacionesDesdeAusencias(): void
     {
-        if ($this->tipoCorrida !== 'vacaciones' || $this->empleadoId <= 0 || $this->periodoYm <= 0) {
+        if ($this->tipoCorrida !== 'vacaciones'
+            || $this->empleadoId <= 0
+            || $this->periodoYm <= 0
+            || $this->conceptosDiasVacaciones === []
+        ) {
             return;
         }
 
-        $lvac = (int) ($this->vars['periodo.tipo_vacaciones'] ?? Liquidacion_Sueldos::TIPO_VACACIONES_PLUS);
-        $conceptoDias = $lvac === Liquidacion_Sueldos::TIPO_VACACIONES_ADELANTO ? 420 : 422;
-        if ((float) ($this->novedadesV1[$conceptoDias] ?? 0.0) > 0.5) {
+        $faltan = [];
+        foreach ($this->conceptosDiasVacaciones as $cod) {
+            if ((float) ($this->novedadesV1[$cod] ?? 0.0) <= 0.5) {
+                $faltan[] = $cod;
+            }
+        }
+        if ($faltan === []) {
             return;
         }
 
@@ -577,7 +586,7 @@ class ContextoLiquidacion implements EntornoFormula
             // Solo tramos cuya salida (fecha_desde) cae en la ventana de la corrida:
             // 1ra quincena = salidas 01–15; 2da = 16–fin de mes. Evita liquidar en la
             // 2da a quien salió en la 1ra aunque el tramo solape el día 16.
-            $dias = (float) DB::table('empleado_ausencia_sueldos as a')
+            $filas = DB::table('empleado_ausencia_sueldos as a')
                 ->join('tipo_ausencia_sueldos as t', 't.id', '=', 'a.tipo_ausencia_id')
                 ->where('a.empleado_id', $this->empleadoId)
                 ->whereIn('a.estado', ['planificada', 'aprobada', 'tomada'])
@@ -587,13 +596,29 @@ class ContextoLiquidacion implements EntornoFormula
                 })
                 ->whereDate('a.fecha_desde', '>=', $ini->toDateString())
                 ->whereDate('a.fecha_desde', '<=', $fin->toDateString())
-                ->sum('a.dias');
+                ->get(['a.dias', 'a.modalidad_vacaciones']);
         } catch (\Throwable $e) {
             return;
         }
 
-        if ($dias > 0.5) {
-            $this->novedadesV1[$conceptoDias] = $dias;
+        $sumaPorConcepto = [];
+        foreach ($filas as $fila) {
+            $modalidad = (int) ($fila->modalidad_vacaciones ?? Liquidacion_Sueldos::TIPO_VACACIONES_PLUS);
+            if ($modalidad === Liquidacion_Sueldos::TIPO_VACACIONES_ADELANTO) {
+                $cod = 420;
+            } else {
+                $cod = 422;
+            }
+            if (! in_array($cod, $faltan, true)) {
+                continue;
+            }
+            $sumaPorConcepto[$cod] = ($sumaPorConcepto[$cod] ?? 0.0) + (float) $fila->dias;
+        }
+
+        foreach ($sumaPorConcepto as $cod => $dias) {
+            if ($dias > 0.5) {
+                $this->novedadesV1[$cod] = $dias;
+            }
         }
     }
 

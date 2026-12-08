@@ -81,7 +81,7 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
             'numero' => 'código Anita',
             'descripcion' => 'descripción',
             'tipo' => 'tipo de liquidación',
-            'tipo_vacaciones' => 'tipo de vacaciones (plus/adelanto)',
+            'tipo_vacaciones' => 'tipo de vacaciones (plus/adelanto/ambos)',
             'periodo' => 'período',
             'fecha_pago' => 'fecha de pago',
         ];

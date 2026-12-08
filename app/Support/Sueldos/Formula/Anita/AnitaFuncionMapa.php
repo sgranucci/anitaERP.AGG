@@ -109,7 +109,7 @@ class AnitaFuncionMapa
         'DEGR' => ['tipo' => 'var', 'erp' => 'empleado.dia_egreso', 'exacto' => true, 'nota' => 'día de egreso en el mes de liquidación (0 si no egresa)'],
         'DEGRE' => ['tipo' => 'var', 'erp' => 'empleado.dia_egreso', 'exacto' => true],
         'FLIQ' => ['tipo' => 'var', 'erp' => 'periodo.fecha_liq', 'exacto' => true, 'nota' => 'fecha liquidación YYYYMMDD'],
-        'LVAC' => ['tipo' => 'var', 'erp' => 'periodo.tipo_vacaciones', 'exacto' => false, 'nota' => '1 plus / 2 adelanto vacaciones'],
+        'LVAC' => ['tipo' => 'var', 'erp' => 'periodo.tipo_vacaciones', 'exacto' => false, 'nota' => '1 plus / 2 adelanto / 3 ambos'],
         'FING' => ['tipo' => 'var', 'erp' => 'empleado.fecha_ingreso_n', 'exacto' => false, 'nota' => 'fecha ingreso YYYYMMDD'],
         'FEGR' => ['tipo' => 'var', 'erp' => 'empleado.fecha_egreso_n', 'exacto' => false, 'nota' => 'fecha egreso YYYYMMDD'],
         'MODA' => ['tipo' => 'var', 'erp' => 'empleado.modalidad_sijp', 'exacto' => false, 'nota' => 'modalidad SIJP numérica'],

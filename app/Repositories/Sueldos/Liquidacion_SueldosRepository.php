@@ -305,10 +305,10 @@ class Liquidacion_SueldosRepository implements Liquidacion_SueldosRepositoryInte
         if (array_key_exists('tipo', $data) || array_key_exists('tipo_vacaciones', $data)) {
             $tipo = (string) ($out['tipo'] ?? $data['tipo'] ?? ($existente->tipo ?? ''));
             if ($tipo === 'vacaciones') {
-                $tv = (int) ($data['tipo_vacaciones'] ?? $existente->tipo_vacaciones ?? Liquidacion_Sueldos::TIPO_VACACIONES_PLUS);
+                $tv = (int) ($data['tipo_vacaciones'] ?? $existente->tipo_vacaciones ?? Liquidacion_Sueldos::TIPO_VACACIONES_AMBOS);
                 $out['tipo_vacaciones'] = array_key_exists($tv, Liquidacion_Sueldos::TIPOS_VACACIONES)
                     ? $tv
-                    : Liquidacion_Sueldos::TIPO_VACACIONES_PLUS;
+                    : Liquidacion_Sueldos::TIPO_VACACIONES_AMBOS;
             } else {
                 $out['tipo_vacaciones'] = null;
             }

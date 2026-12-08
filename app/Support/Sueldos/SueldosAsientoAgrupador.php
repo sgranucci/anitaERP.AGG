@@ -16,6 +16,9 @@ use App\Support\Contable\CuentaAutomaticaResolver;
  * Detalle de la corrida → líneas por cuenta + centro de costo + D/H.
  * Solo conceptos con override de imputación (AS Anita). No usa fallback
  * por tipo: eso duplicaría los haberes que ya van dentro de 3501/3502/…
+ * Tampoco postea retenciones/aportes de recibo (1510, 1530, …) si en la
+ * misma corrida ya hay un AS informativo (3523, 3524, …) cuya fórmula los
+ * consolida con im()/im_rango() — ese doble Haber desbalanceaba el cierre.
  * Si falta el AS 3522, el haber a pagar es el neto de los recibos (no el
  * residual del diario): si entonces Debe ≠ Haber, el mapeo está incompleto.
  */
@@ -45,13 +48,16 @@ final class SueldosAsientoAgrupador
             ->where('liquidacion_id', $liq->id)
             ->whereNotNull('concepto_id')
             ->where('importe', '!=', 0)
-            ->with(['concepto:id,codigo,descripcion,tipo'])
+            ->with(['concepto:id,codigo,descripcion,tipo,formula'])
             ->get();
 
         $empleadoIds = $detalles->pluck('empleado_id')->unique()->filter()->values()->all();
         $ccPorEmpleado = $empleadoIds === []
             ? collect()
             : Empleado_Sueldos::query()->whereIn('id', $empleadoIds)->pluck('centrocosto_id', 'id');
+
+        // codigo recibo → codigo AS informativo que ya lo consolida (p. ej. 1510 → 3523).
+        $cubiertosPorAs = self::codigosCubiertosPorAsInformativos($empresaId, $detalles);
 
         $acum = [];
         $restas = [];
@@ -76,6 +82,23 @@ final class SueldosAsientoAgrupador
             if ((string) $detalle->columna === 'neto' || (string) $concepto->tipo === 'neto') {
                 $omitidos++;
                 self::acumularInforme($informe, $concepto, $importe, 'omitido', false, 0, 0, 'Neto: va por sueldos.a_pagar, no se imputa.');
+                continue;
+            }
+
+            $codigoConcepto = (int) $concepto->codigo;
+            $asQueCubre = (int) ($cubiertosPorAs[$codigoConcepto] ?? 0);
+            if ($asQueCubre > 0 && (string) $concepto->tipo !== 'informativo') {
+                $omitidos++;
+                self::acumularInforme(
+                    $informe,
+                    $concepto,
+                    $importe,
+                    'cubierto_as',
+                    false,
+                    0,
+                    0,
+                    'Incluido en AS '.$asQueCubre.': no se postea para no duplicar el Haber/Debe.'
+                );
                 continue;
             }
 
@@ -544,6 +567,90 @@ final class SueldosAsientoAgrupador
         }
 
         return $origen !== '' ? 'Origen '.$origen.': no se postea.' : 'Sin mapeo AS.';
+    }
+
+    /**
+     * AS informativos (3501, 3523, …) con override en la corrida: códigos de recibo
+     * que su fórmula ya suma vía im()/im_rango(). Esos no deben postearse aparte.
+     *
+     * @param  \Illuminate\Support\Collection<int, Liquidacion_Detalle_Sueldos>  $detalles
+     * @return array<int, int> codigo_recibo => codigo_as
+     */
+    private static function codigosCubiertosPorAsInformativos(int $empresaId, $detalles): array
+    {
+        $codigosEnCorrida = [];
+        foreach ($detalles as $detalle) {
+            $c = $detalle->concepto;
+            if ($c === null) {
+                continue;
+            }
+            $imp = abs(round((float) $detalle->importe, 2));
+            if ($imp < 0.01) {
+                continue;
+            }
+            $codigosEnCorrida[(int) $c->codigo] = true;
+        }
+
+        $cubiertos = [];
+        foreach ($detalles as $detalle) {
+            $concepto = $detalle->concepto;
+            if ($concepto === null || (string) $concepto->tipo !== 'informativo') {
+                continue;
+            }
+            if (abs(round((float) $detalle->importe, 2)) < 0.01) {
+                continue;
+            }
+            $resuelto = SueldosAsientoMapeoSupport::resolver($empresaId, $concepto);
+            if ((string) ($resuelto['origen'] ?? '') !== 'concepto') {
+                continue;
+            }
+            $codigoAs = (int) $concepto->codigo;
+            foreach (self::codigosReferenciadosEnFormula((string) ($concepto->formula ?? '')) as $ref) {
+                if ($ref === $codigoAs || ! isset($codigosEnCorrida[$ref])) {
+                    continue;
+                }
+                // El primer AS que lo menciona manda (p. ej. 3523 sobre 1510).
+                if (! isset($cubiertos[$ref])) {
+                    $cubiertos[$ref] = $codigoAs;
+                }
+            }
+        }
+
+        return $cubiertos;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private static function codigosReferenciadosEnFormula(string $formula): array
+    {
+        if ($formula === '') {
+            return [];
+        }
+        $out = [];
+        if (preg_match_all('/\bim\s*\(\s*(\d+)\s*\)/i', $formula, $m)) {
+            foreach ($m[1] as $cod) {
+                $out[] = (int) $cod;
+            }
+        }
+        if (preg_match_all('/\bim_rango\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)/i', $formula, $m, PREG_SET_ORDER)) {
+            foreach ($m as $hit) {
+                $a = (int) $hit[1];
+                $b = (int) $hit[2];
+                if ($a > $b) {
+                    [$a, $b] = [$b, $a];
+                }
+                // Rangos Anita de haberes/cargas son chicos; tope de seguridad.
+                if (($b - $a) > 500) {
+                    continue;
+                }
+                for ($n = $a; $n <= $b; $n++) {
+                    $out[] = $n;
+                }
+            }
+        }
+
+        return array_values(array_unique($out));
     }
 
     /**

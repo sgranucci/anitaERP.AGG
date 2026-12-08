@@ -117,14 +117,23 @@ class Liquidacion_Sueldos extends Model implements Auditable
         'especial' => 'Especial',
     ];
 
-    /** Anita LVAC: 1 = plus, 2 = adelanto. Solo para tipo=vacaciones. */
+    /** Anita LVAC: 1 = plus, 2 = adelanto, 3 = ambos. Solo para tipo=vacaciones. */
     public const TIPO_VACACIONES_PLUS = 1;
 
     public const TIPO_VACACIONES_ADELANTO = 2;
 
+    /** Plus y adelanto en la misma corrida (conceptos 422 y 420). */
+    public const TIPO_VACACIONES_AMBOS = 3;
+
     public const TIPOS_VACACIONES = [
-        self::TIPO_VACACIONES_PLUS => 'Plus vacacional',
-        self::TIPO_VACACIONES_ADELANTO => 'Adelanto de vacaciones',
+        self::TIPO_VACACIONES_AMBOS => 'Plus y adelanto',
+        self::TIPO_VACACIONES_PLUS => 'Solo plus vacacional',
+        self::TIPO_VACACIONES_ADELANTO => 'Solo adelanto de vacaciones',
+    ];
+
+    public const CONCEPTOS_DIAS_VACACIONES = [
+        self::TIPO_VACACIONES_PLUS => 422,
+        self::TIPO_VACACIONES_ADELANTO => 420,
     ];
 
     // Estados en los que la cabecera aun puede editarse / recalcularse.
@@ -208,27 +217,47 @@ class Liquidacion_Sueldos extends Model implements Auditable
 
     /**
      * Valor Anita LVAC para fórmulas (periodo.tipo_vacaciones).
-     * 0 si la corrida no es de vacaciones.
+     * 0 si la corrida no es de vacaciones. 3 = plus y adelanto juntos.
      */
     public function lvac(): int
     {
         if ((string) $this->tipo !== 'vacaciones') {
             return 0;
         }
-        $v = (int) ($this->tipo_vacaciones ?? self::TIPO_VACACIONES_PLUS);
+        $v = (int) ($this->tipo_vacaciones ?? self::TIPO_VACACIONES_AMBOS);
 
-        return in_array($v, [self::TIPO_VACACIONES_PLUS, self::TIPO_VACACIONES_ADELANTO], true)
+        return array_key_exists($v, self::TIPOS_VACACIONES)
             ? $v
-            : self::TIPO_VACACIONES_PLUS;
+            : self::TIPO_VACACIONES_AMBOS;
     }
 
     /**
-     * Concepto de días de vacaciones que paga esta corrida: 420 adelanto, 422 plus.
-     * Las novedades del otro concepto no entran en la corrida.
+     * Conceptos de días de vacaciones que paga esta corrida (420 adelanto, 422 plus).
+     *
+     * @return list<int>
+     */
+    public function conceptosDiasVacaciones(): array
+    {
+        return match ($this->lvac()) {
+            self::TIPO_VACACIONES_ADELANTO => [420],
+            self::TIPO_VACACIONES_PLUS => [422],
+            default => [420, 422],
+        };
+    }
+
+    /**
+     * Primer concepto de días (compat). Preferir {@see conceptosDiasVacaciones()}.
      */
     public function conceptoDiasVacaciones(): int
     {
-        return $this->lvac() === self::TIPO_VACACIONES_ADELANTO ? 420 : 422;
+        $list = $this->conceptosDiasVacaciones();
+
+        return $list[0] ?? 422;
+    }
+
+    public function admiteConceptoDiasVacaciones(int $codigo): bool
+    {
+        return in_array($codigo, $this->conceptosDiasVacaciones(), true);
     }
 
     public function alcanceLabel(): string

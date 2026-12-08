@@ -63,8 +63,8 @@ class AnitaLiquidacionTipoMapa
     }
 
     /**
-     * Anita LVAC a partir del detalle: 1 = plus, 2 = adelanto.
-     * Null si la corrida no es de vacaciones.
+     * Anita LVAC a partir del detalle: 1 = plus, 2 = adelanto, 3 = ambos.
+     * Sin mención explícita → ambos (liquida 420 y 422). Null si no es vacaciones.
      */
     public static function mapearTipoVacaciones(string $tipoErp, ?string $detalle = null): ?int
     {
@@ -72,10 +72,18 @@ class AnitaLiquidacionTipoMapa
             return null;
         }
         $d = mb_strtoupper(trim((string) $detalle));
-        if ($d !== '' && (str_contains($d, 'ADELANT') || str_contains($d, 'ADEL.'))) {
+        $tieneAdelanto = $d !== '' && (str_contains($d, 'ADELANT') || str_contains($d, 'ADEL.'));
+        $tienePlus = $d !== '' && str_contains($d, 'PLUS');
+        if ($tieneAdelanto && $tienePlus) {
+            return 3;
+        }
+        if ($tieneAdelanto) {
             return 2;
         }
+        if ($tienePlus) {
+            return 1;
+        }
 
-        return 1;
+        return 3;
     }
 }

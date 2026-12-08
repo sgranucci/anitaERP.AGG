@@ -116,7 +116,29 @@ class ConceptoMomentoCorrida
             return ['sac', 'mensual'];
         }
 
+        // Ajuste / complementaria / especial / gratificación / no remunerativo:
+        // del grupo solo SIEMPRE (retenciones/bases); los haberes puntuales
+        // entran por novedad, no por el pack mensual.
+        if (self::esCorridaSoloNovedades($tipo)) {
+            return ['mensual'];
+        }
+
         return null;
+    }
+
+    /**
+     * Corridas que no deben arrastrar el sueldo básico/antigüedad del grupo:
+     * solo novedades cargadas + retenciones/contribuciones/bases/redondeo.
+     */
+    public static function esCorridaSoloNovedades(string $tipoCorrida): bool
+    {
+        return in_array(self::normalizarTipoCorrida($tipoCorrida), [
+            'ajuste',
+            'complementaria',
+            'especial',
+            'gratificacion',
+            'no_remunerativo',
+        ], true);
     }
 
     /**
@@ -125,7 +147,16 @@ class ConceptoMomentoCorrida
      */
     public static function permiteMensualEnVacaciones(string $tipoConcepto, int $codigoConcepto): bool
     {
-        if ($tipoConcepto === 'retencion') {
+        return self::permiteMensualComoSoporte($tipoConcepto, $codigoConcepto);
+    }
+
+    /**
+     * Retención/aporte/contribución/descuento o bases/redondeo (999/1000/1501/1502/3000).
+     * Usado en vacaciones y en corridas “solo novedades” (ajuste, etc.).
+     */
+    public static function permiteMensualComoSoporte(string $tipoConcepto, int $codigoConcepto): bool
+    {
+        if (in_array($tipoConcepto, ['retencion', 'aporte', 'contribucion', 'descuento'], true)) {
             return true;
         }
 
