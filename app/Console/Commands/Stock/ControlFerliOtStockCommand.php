@@ -90,15 +90,9 @@ class ControlFerliOtStockCommand extends Command
         }
         $this->table(['Control', 'Tipo', 'Casos', 'Pares', 'Descripción'], $filas);
 
-        foreach ($resultado['controles'] as $clave => $control) {
-            if ($control['cantidad'] === 0 || $control['ejemplos'] === []) {
-                continue;
-            }
-            $this->newLine();
-            $this->line('<comment>'.$clave.'</comment> ('.$control['cantidad'].')');
-            foreach ($control['ejemplos'] as $ejemplo) {
-                $this->line('  '.json_encode($ejemplo, JSON_UNESCAPED_UNICODE));
-            }
+        $this->newLine();
+        foreach (explode("\n", ControlFerliOtStockSupport::detalleLegible($resultado)) as $linea) {
+            $this->line($linea);
         }
 
         $this->newLine();

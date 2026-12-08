@@ -50,7 +50,6 @@ class AvisarControlFerliOtStockCommand extends Command
             DB::statement('SET SESSION TRANSACTION READ WRITE');
         }
 
-        $lineas = [];
         $avisosCant = 0;
         foreach ($resultado['controles'] as $c) {
             if ((int) $c['cantidad'] <= 0) {
@@ -59,26 +58,20 @@ class AvisarControlFerliOtStockCommand extends Command
             if ($c['severidad'] !== ControlFerliOtStockSupport::SEVERIDAD_ERROR) {
                 $avisosCant += (int) $c['cantidad'];
             }
-            $lineas[] = sprintf(
-                '[%s] %s: %d (pares %s)',
-                strtoupper($c['severidad']),
-                $c['descripcion'],
-                (int) $c['cantidad'],
-                number_format((float) $c['pares'], 0, ',', '.')
-            );
-            foreach ($c['ejemplos'] as $ej) {
-                $lineas[] = '    '.json_encode($ej, JSON_UNESCAPED_UNICODE);
-            }
         }
-        foreach ($lineas as $linea) {
-            $this->line($linea);
+
+        $detalle = ControlFerliOtStockSupport::detalleLegible($resultado);
+        if ($detalle !== '') {
+            foreach (explode("\n", $detalle) as $linea) {
+                $this->line($linea);
+            }
         }
 
         $divergencias = (int) $resultado['divergencias'];
         $this->info("Divergencias: {$divergencias} · avisos: {$avisosCant} · buckets: {$resultado['buckets']}"
             .($desde !== null ? " · movimientos desde {$desde}" : ''));
 
-        if ($lineas === []) {
+        if ($divergencias <= 0 && $avisosCant <= 0) {
             $this->info('Control sin novedades: no se manda mail.');
 
             return self::SUCCESS;
@@ -93,7 +86,7 @@ class AvisarControlFerliOtStockCommand extends Command
             'fecha' => now()->timezone('America/Argentina/Buenos_Aires')->format('d/m/Y'),
             'divergencias' => $divergencias,
             'avisos' => $avisosCant,
-            'detalle' => implode("\n", $lineas),
+            'detalle' => $detalle,
         ]);
         $this->info('Aviso encolado.');
 

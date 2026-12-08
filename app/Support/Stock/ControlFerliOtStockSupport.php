@@ -3,6 +3,7 @@
 namespace App\Support\Stock;
 
 use App\Models\Stock\Articulo_Movimiento;
+use App\Models\Stock\Depmae;
 use App\Services\Stock\Articulo_MovimientoService;
 use App\Services\Ventas\OrdentrabajoService;
 use App\Support\Database\SqlDialectSupport;
@@ -122,6 +123,342 @@ final class ControlFerliOtStockSupport
         }
 
         return $total;
+    }
+
+    /**
+     * Resumen listo para mail o para reenviar a un usuario de negocio (sin JSON).
+     * Enriquece con SKU, combinación y depósito cuando hay conexión a BD.
+     *
+     * @param  array{controles: array<string, array{severidad: string, descripcion: string, cantidad: int, pares: float, ejemplos: list<array<string, mixed>>}>, divergencias?: int, buckets?: int}  $resultado
+     * @param  array{articulos?: array<int, string>, combinaciones?: array<int, string>, depositos?: array<int, string>}|null  $lookups  null = resuelve desde BD
+     */
+    public static function detalleLegible(array $resultado, ?array $lookups = null): string
+    {
+        $lookups = $lookups === null
+            ? self::lookupsParaEjemplos($resultado['controles'] ?? [])
+            : $lookups + ['articulos' => [], 'combinaciones' => [], 'depositos' => []];
+        $lineas = [];
+        $errores = 0;
+        $avisos = 0;
+        foreach ($resultado['controles'] ?? [] as $control) {
+            $cantidad = (int) ($control['cantidad'] ?? 0);
+            if ($cantidad <= 0) {
+                continue;
+            }
+            if (($control['severidad'] ?? '') === self::SEVERIDAD_ERROR) {
+                $errores += $cantidad;
+            } else {
+                $avisos += $cantidad;
+            }
+        }
+
+        $lineas[] = 'Control de stock por lote/OT — resumen para análisis';
+        $lineas[] = sprintf(
+            'Errores (hay que corregir): %d · Avisos (revisar antes de ajustar): %d · Buckets: %s',
+            $errores,
+            $avisos,
+            isset($resultado['buckets']) ? number_format((int) $resultado['buckets'], 0, ',', '.') : '—'
+        );
+        $lineas[] = '';
+
+        foreach ($resultado['controles'] ?? [] as $control) {
+            $cantidad = (int) ($control['cantidad'] ?? 0);
+            if ($cantidad <= 0) {
+                continue;
+            }
+            $tipo = strtoupper((string) ($control['severidad'] ?? 'aviso'));
+            $pares = number_format((float) ($control['pares'] ?? 0), 0, ',', '.');
+            $lineas[] = sprintf(
+                '[%s] %s — %d caso%s (pares %s)',
+                $tipo,
+                (string) ($control['descripcion'] ?? ''),
+                $cantidad,
+                $cantidad === 1 ? '' : 's',
+                $pares
+            );
+            $ejemplos = $control['ejemplos'] ?? [];
+            if ($ejemplos === []) {
+                $lineas[] = '';
+                continue;
+            }
+            $lineas[] = '  Ejemplos:';
+            $n = 0;
+            foreach ($ejemplos as $ejemplo) {
+                $n++;
+                $lineas[] = '  '.$n.') '.self::formatearEjemplo($ejemplo, $lookups);
+            }
+            $omitidos = $cantidad - count($ejemplos);
+            if ($omitidos > 0) {
+                $lineas[] = sprintf(
+                    '  … y %d caso%s más (ver comando completo).',
+                    $omitidos,
+                    $omitidos === 1 ? '' : 's'
+                );
+            }
+            $lineas[] = '';
+        }
+
+        return rtrim(implode("\n", $lineas));
+    }
+
+    /**
+     * Una línea legible por ejemplo (campos en español, sin JSON).
+     *
+     * @param  array<string, mixed>  $ejemplo
+     * @param  array{articulos: array<int, string>, combinaciones: array<int, string>, depositos: array<int, string>}  $lookups
+     */
+    public static function formatearEjemplo(array $ejemplo, array $lookups = []): string
+    {
+        $lookups += ['articulos' => [], 'combinaciones' => [], 'depositos' => []];
+        $partes = self::partesEjemplo($ejemplo, $lookups);
+
+        return implode(' · ', $partes);
+    }
+
+    /**
+     * @param  array<string, array{ejemplos?: list<array<string, mixed>>}>  $controles
+     * @return array{articulos: array<int, string>, combinaciones: array<int, string>, depositos: array<int, string>}
+     */
+    public static function lookupsParaEjemplos(array $controles): array
+    {
+        $articuloIds = [];
+        $combinacionIds = [];
+        $depositoIds = [];
+        foreach ($controles as $control) {
+            foreach ($control['ejemplos'] ?? [] as $ejemplo) {
+                self::recolectarIdsEjemplo($ejemplo, $articuloIds, $combinacionIds, $depositoIds);
+            }
+        }
+
+        $articulos = [];
+        if ($articuloIds !== []) {
+            foreach (DB::table('articulo')->whereIn('id', array_keys($articuloIds))->get(['id', 'sku', 'descripcion']) as $row) {
+                $sku = trim((string) $row->sku);
+                $desc = trim((string) $row->descripcion);
+                $articulos[(int) $row->id] = $sku.($desc !== '' ? ' — '.$desc : '');
+            }
+        }
+        $combinaciones = [];
+        if ($combinacionIds !== []) {
+            foreach (DB::table('combinacion')->whereIn('id', array_keys($combinacionIds))->get(['id', 'codigo', 'nombre']) as $row) {
+                $codigo = trim((string) $row->codigo);
+                $nombre = trim((string) $row->nombre);
+                $combinaciones[(int) $row->id] = $codigo.($nombre !== '' ? ' — '.$nombre : '');
+            }
+        }
+        $depositos = [];
+        if ($depositoIds !== []) {
+            foreach (DB::table('depmae')->whereIn('id', array_keys($depositoIds))->get(['id', 'codigo', 'nombre']) as $row) {
+                $depositos[(int) $row->id] = Depmae::etiquetaDesdePartes(
+                    (string) $row->codigo,
+                    (string) $row->nombre,
+                    (int) $row->id
+                );
+            }
+        }
+
+        return [
+            'articulos' => $articulos,
+            'combinaciones' => $combinaciones,
+            'depositos' => $depositos,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $ejemplo
+     * @param  array{articulos: array<int, string>, combinaciones: array<int, string>, depositos: array<int, string>}  $lookups
+     * @return list<string>
+     */
+    public static function partesEjemplo(array $ejemplo, array $lookups = []): array
+    {
+        $lookups += ['articulos' => [], 'combinaciones' => [], 'depositos' => []];
+        $ejemplo = self::expandirBucketEnEjemplo($ejemplo);
+        $etiquetas = [
+            'id' => 'Movimiento',
+            'fecha' => 'Fecha',
+            'articulo_id' => 'Artículo',
+            'combinacion_id' => 'Combinación',
+            'lote' => 'Lote',
+            'lote_ot' => 'Lote/OT',
+            'ordentrabajo_id' => 'OT',
+            'deposito_id' => 'Depósito',
+            'cantidad' => 'Cantidad',
+            'suma_talles' => 'Suma talles',
+            'concepto' => 'Concepto',
+            'bucket' => 'Bucket',
+            'saldo' => 'Saldo',
+            'residuo' => 'Residuo',
+            'reporte' => 'Stock por OT',
+            'canonico' => 'Canónico',
+            'picking' => 'Picking',
+            'f1' => 'F1',
+            'evento' => 'Evento',
+            'cuando' => 'Cuándo',
+            'origen' => 'Origen',
+            'reemplazo_id' => 'Reemplazo',
+            'graba_en_lote' => 'Graba en lote',
+            'error' => 'Error',
+            'bucket_tra' => 'Bucket TRA',
+            'saldo_tra' => 'Saldo TRA',
+            'otros_buckets_con_saldo' => 'Otros buckets con saldo',
+            'articulo_combinacion_deposito' => 'Art./comb./dep.',
+            'articulo_combinacion_ot' => 'Art./comb./OT',
+            'deposito_informado' => 'Depósito informado',
+            'saldo_informado' => 'Saldo informado',
+            'saldos_por_deposito' => 'Saldos por depósito',
+            'talles' => 'Talles',
+        ];
+        $omitir = ['articulo_id' => true, 'combinacion_id' => true, 'deposito_id' => true];
+        $partes = [];
+
+        $articuloId = (int) ($ejemplo['articulo_id'] ?? 0);
+        if ($articuloId > 0) {
+            $partes[] = 'Artículo: '.($lookups['articulos'][$articuloId] ?? '#'.$articuloId);
+        }
+        $combinacionId = (int) ($ejemplo['combinacion_id'] ?? 0);
+        if ($combinacionId > 0) {
+            $partes[] = 'Combinación: '.($lookups['combinaciones'][$combinacionId] ?? '#'.$combinacionId);
+        }
+        $depositoId = (int) ($ejemplo['deposito_id'] ?? 0);
+        if ($depositoId > 0) {
+            $partes[] = 'Depósito: '.($lookups['depositos'][$depositoId] ?? '#'.$depositoId);
+        }
+
+        foreach ($etiquetas as $clave => $etiqueta) {
+            if (isset($omitir[$clave]) || ! array_key_exists($clave, $ejemplo)) {
+                continue;
+            }
+            $valor = $ejemplo[$clave];
+            if ($valor === null || $valor === '' || $valor === []) {
+                continue;
+            }
+            if ($clave === 'fecha' && is_string($valor) && preg_match('/^\d{4}-\d{2}-\d{2}/', $valor)) {
+                $valor = date('d/m/Y', strtotime(substr($valor, 0, 10)));
+            } elseif ($clave === 'graba_en_lote') {
+                $valor = $valor ? 'sí' : 'no';
+            } elseif ($clave === 'talles' && is_array($valor)) {
+                $trozos = [];
+                foreach ($valor as $talle => $cant) {
+                    $trozos[] = $talle.'='.self::numeroLegible($cant);
+                }
+                $valor = implode(', ', $trozos);
+            } elseif ($clave === 'saldos_por_deposito' && is_array($valor)) {
+                $trozos = [];
+                foreach ($valor as $dep => $cant) {
+                    $depId = (int) $dep;
+                    $depLabel = $lookups['depositos'][$depId] ?? '#'.$depId;
+                    $trozos[] = $depLabel.'='.self::numeroLegible($cant);
+                }
+                $valor = implode(', ', $trozos);
+            } elseif (is_bool($valor)) {
+                $valor = $valor ? 'sí' : 'no';
+            } elseif (in_array($clave, ['id', 'ordentrabajo_id', 'reemplazo_id', 'articulo_id', 'combinacion_id', 'deposito_id', 'deposito_informado'], true)) {
+                $valor = (string) (int) $valor;
+            } elseif (is_float($valor) || is_int($valor)) {
+                $valor = self::numeroLegible($valor);
+            } elseif (is_array($valor)) {
+                $valor = json_encode($valor, JSON_UNESCAPED_UNICODE);
+            }
+            $partes[] = $etiqueta.': '.$valor;
+        }
+
+        return $partes;
+    }
+
+    /**
+     * @param  array<string, mixed>  $ejemplo
+     * @return array<string, mixed>
+     */
+    public static function expandirBucketEnEjemplo(array $ejemplo): array
+    {
+        $bucket = (string) ($ejemplo['bucket'] ?? '');
+        if ($bucket === '' || ! str_contains($bucket, '|')) {
+            return $ejemplo;
+        }
+        // articulo|combinacion|OT:n|D:n  ó  articulo|combinacion|L:lote|D:n
+        $partes = explode('|', $bucket);
+        if (count($partes) < 4) {
+            return $ejemplo;
+        }
+        if (! isset($ejemplo['articulo_id']) && ctype_digit($partes[0])) {
+            $ejemplo['articulo_id'] = (int) $partes[0];
+        }
+        if (! isset($ejemplo['combinacion_id']) && ctype_digit($partes[1])) {
+            $ejemplo['combinacion_id'] = (int) $partes[1];
+        }
+        $clave = $partes[2];
+        if (! isset($ejemplo['lote_ot']) && ! isset($ejemplo['lote'])) {
+            if (str_starts_with($clave, 'OT:')) {
+                $ejemplo['lote_ot'] = substr($clave, 3);
+                if (! isset($ejemplo['ordentrabajo_id'])) {
+                    $ejemplo['ordentrabajo_id'] = (int) substr($clave, 3);
+                }
+            } elseif (str_starts_with($clave, 'L:')) {
+                $ejemplo['lote_ot'] = substr($clave, 2);
+            } else {
+                $ejemplo['lote_ot'] = $clave;
+            }
+        }
+        $dep = $partes[3];
+        if (! isset($ejemplo['deposito_id']) && str_starts_with($dep, 'D:') && ctype_digit(substr($dep, 2))) {
+            $ejemplo['deposito_id'] = (int) substr($dep, 2);
+        }
+        unset($ejemplo['bucket']);
+
+        return $ejemplo;
+    }
+
+    private static function numeroLegible(mixed $valor): string
+    {
+        if (is_int($valor) || (is_float($valor) && floor($valor) == $valor)) {
+            return number_format((float) $valor, 0, ',', '.');
+        }
+
+        return number_format((float) $valor, 2, ',', '.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $ejemplo
+     * @param  array<int, true>  $articuloIds
+     * @param  array<int, true>  $combinacionIds
+     * @param  array<int, true>  $depositoIds
+     */
+    private static function recolectarIdsEjemplo(array $ejemplo, array &$articuloIds, array &$combinacionIds, array &$depositoIds): void
+    {
+        $ejemplo = self::expandirBucketEnEjemplo($ejemplo);
+        $articuloId = (int) ($ejemplo['articulo_id'] ?? 0);
+        if ($articuloId > 0) {
+            $articuloIds[$articuloId] = true;
+        }
+        $combinacionId = (int) ($ejemplo['combinacion_id'] ?? 0);
+        if ($combinacionId > 0) {
+            $combinacionIds[$combinacionId] = true;
+        }
+        $depositoId = (int) ($ejemplo['deposito_id'] ?? 0);
+        if ($depositoId > 0) {
+            $depositoIds[$depositoId] = true;
+        }
+        if (isset($ejemplo['saldos_por_deposito']) && is_array($ejemplo['saldos_por_deposito'])) {
+            foreach (array_keys($ejemplo['saldos_por_deposito']) as $dep) {
+                $id = (int) $dep;
+                if ($id > 0) {
+                    $depositoIds[$id] = true;
+                }
+            }
+        }
+        $grupo = (string) ($ejemplo['articulo_combinacion_deposito'] ?? $ejemplo['articulo_combinacion_ot'] ?? '');
+        if ($grupo !== '') {
+            $partes = explode('|', $grupo);
+            if (isset($partes[0]) && ctype_digit($partes[0])) {
+                $articuloIds[(int) $partes[0]] = true;
+            }
+            if (isset($partes[1]) && ctype_digit($partes[1])) {
+                $combinacionIds[(int) $partes[1]] = true;
+            }
+            if (isset($partes[2]) && str_starts_with($partes[2], 'D:') && ctype_digit(substr($partes[2], 2))) {
+                $depositoIds[(int) substr($partes[2], 2)] = true;
+            }
+        }
     }
 
     /**

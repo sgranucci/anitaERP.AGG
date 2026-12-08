@@ -444,9 +444,11 @@ class Kernel extends ConsoleKernel
             ->when(fn () => (bool) config('gastronomia.auditoria_anita_diaria.habilitada', true));
 
         // Los errores de talles se miran solo desde ayer; el histórico ya está relevado.
+        // Formato tabla (legible) para reenviar el log a usuarios de negocio.
         $schedule->command('stock:control-ferli-ot', [
             '--desde' => Carbon::yesterday()->toDateString(),
-            '--formato' => 'json',
+            '--locales-por-articulo' => true,
+            '--formato' => 'tabla',
         ])
             ->dailyAt('06:30')
             ->runInBackground()
