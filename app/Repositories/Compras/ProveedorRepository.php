@@ -1484,7 +1484,8 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 			[$this->tableAnita[1], 'prol_proveedor', 'proley delete previo alta', true],
 			['promadic', 'proad_proveedor', 'promadic delete previo alta', ProveedorAnitaEsquemaSupport::escribeTablasHijasAgg()],
 			[$this->tableAnita[2], 'proex_proveedor', 'proexcl delete previo alta', ProveedorAnitaEsquemaSupport::escribeTablasHijasAgg()],
-			[$this->tableAnita[3], 'prop_proveedor', 'propago delete previo alta', ProveedorAnitaEsquemaSupport::escribePropago()],
+			// Crown: la clave de propago es solo el proveedor. No se borra antes; se actualiza.
+			[$this->tableAnita[3], 'prop_proveedor', 'propago delete previo alta', ProveedorAnitaEsquemaSupport::escribePropago() && ! ProveedorAnitaEsquemaSupport::esCrown()],
 			[$this->tableAnita[4], 'serv_proveedor', 'servicios delete previo alta', ProveedorAnitaEsquemaSupport::escribeTablasHijasAgg()],
 			['procasino', 'proca_proveedor', 'procasino delete previo alta', ProveedorAnitaEsquemaSupport::escribeProcasino()],
 		];
@@ -1772,6 +1773,8 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 		);
 
 		$offsetAnita = 0;
+		$filaCrown = null;
+		$codigoAnitaCrown = ProveedorExclusionAnitaSupport::codigoAnitaParaBridge((string) ($request['codigo'] ?? ''));
 		for ($i_formapago = 0; $i_formapago < $qFormaPago; $i_formapago++) {
 			$nombre = trim((string) ($nombres[$i_formapago] ?? ''));
 			$formapagoId = (int) ($formapago_ids[$i_formapago] ?? 0);
@@ -1812,45 +1815,139 @@ class ProveedorRepository implements ProveedorRepositoryInterface
 			$emailEsc = ProveedorExclusionAnitaSupport::escaparSqlAnita((string) ($emails[$i_formapago] ?? ''));
 			$formaPagoEsc = ProveedorExclusionAnitaSupport::escaparSqlAnita((string) $formaPago);
 
-			$campos = '
-						prop_proveedor,
-						prop_nombre,
-						prop_forma_pago,
-						prop_cbu,
-						prop_tipo_cta,
-						prop_cod_mon,
-						prop_nro_cuenta,
-						prop_cuit,
-						prop_cod_banco,
-						prop_tipo_comp,
-						prop_e_mail_conf
-					';
-			$valores = "
-						'".str_pad($request['codigo'], 6, '0', STR_PAD_LEFT)."',
-						'".$nombreEsc."',
-						'".$formaPagoEsc."',
-						'".$cbuEsc."',
-						'".$tipoCuenta."',
-						'".$monedaId."',
-						'".$nroCuentaEsc."',
-						'".$cuitEsc."',
-						'".$codigoBanco."',
-						'".$tipoComprobante."',
-						'".$emailEsc."' ";
-			if (ProveedorAnitaEsquemaSupport::propagoTieneOffset()) {
-				$campos .= ",\n\t\t\t\t\t\tprop_offset";
-				$valores .= ",\n\t\t\t\t\t\t'".$offsetAnita."' ";
+			$asignaciones = $this->asignacionesPropagoAnita(
+				ProveedorAnitaEsquemaSupport::esCrown()
+					? $codigoAnitaCrown
+					: str_pad((string) $request['codigo'], 6, '0', STR_PAD_LEFT),
+				$nombreEsc,
+				$formaPagoEsc,
+				$cbuEsc,
+				(string) $tipoCuenta,
+				(string) $monedaId,
+				$nroCuentaEsc,
+				$cuitEsc,
+				(string) $codigoBanco,
+				(string) $tipoComprobante,
+				$emailEsc
+			);
+
+			// Crown: índice único prop_clave1 = prop_proveedor. Una fila; si ya está, se actualiza.
+			if (ProveedorAnitaEsquemaSupport::esCrown()) {
+				$tieneCbu = trim((string) ($cbus[$i_formapago] ?? '')) !== '';
+				if ($filaCrown === null || ($tieneCbu && ! $filaCrown['tiene_cbu'])) {
+					$filaCrown = [
+						'tiene_cbu' => $tieneCbu,
+						'asignaciones' => $asignaciones,
+					];
+				}
+				continue;
 			}
 
-			$data = [
+			if (ProveedorAnitaEsquemaSupport::propagoTieneOffset()) {
+				$asignaciones['prop_offset'] = "'".$offsetAnita."'";
+			}
+
+			$this->apiCallAnitaEscritura($apiAnita, [
 				'tabla' => $this->tableAnita[3],
 				'acc' => 'insert',
 				'sistema' => 'compras',
-				'campos' => $campos,
-				'valores' => $valores,
-			];
-			$this->apiCallAnitaEscritura($apiAnita, $data, 'propago insert');
+				'campos' => implode(",\n", array_keys($asignaciones)),
+				'valores' => implode(",\n", array_values($asignaciones)),
+			], 'propago insert');
 			$offsetAnita++;
+		}
+
+		if (ProveedorAnitaEsquemaSupport::esCrown()) {
+			$this->persistirPropagoCrown($apiAnita, $codigoAnitaCrown, $filaCrown['asignaciones'] ?? null);
+		}
+	}
+
+	/**
+	 * Literales SQL de una fila propago (valores ya escapados).
+	 *
+	 * @return array<string, string>
+	 */
+	private function asignacionesPropagoAnita(
+		string $codigoAnita,
+		string $nombreEsc,
+		string $formaPagoEsc,
+		string $cbuEsc,
+		string $tipoCuenta,
+		string $monedaId,
+		string $nroCuentaEsc,
+		string $cuitEsc,
+		string $codigoBanco,
+		string $tipoComprobante,
+		string $emailEsc
+	): array {
+		return [
+			'prop_proveedor' => "'".$codigoAnita."'",
+			'prop_nombre' => "'".$nombreEsc."'",
+			'prop_forma_pago' => "'".$formaPagoEsc."'",
+			'prop_cbu' => "'".$cbuEsc."'",
+			'prop_tipo_cta' => "'".$tipoCuenta."'",
+			'prop_cod_mon' => "'".$monedaId."'",
+			'prop_nro_cuenta' => "'".$nroCuentaEsc."'",
+			'prop_cuit' => "'".$cuitEsc."'",
+			'prop_cod_banco' => "'".$codigoBanco."'",
+			'prop_tipo_comp' => "'".$tipoComprobante."'",
+			'prop_e_mail_conf' => "'".$emailEsc."'",
+		];
+	}
+
+	/**
+	 * Crown guarda una sola forma de pago por proveedor. Actualiza la fila; si no existe, la inserta.
+	 *
+	 * @param  array<string, string>|null  $asignaciones
+	 */
+	private function persistirPropagoCrown(ApiAnita $apiAnita, string $codigoAnita, ?array $asignaciones): void
+	{
+		if ($asignaciones === null) {
+			$this->borrarDependienteAnitaVerificado(
+				$apiAnita,
+				$this->tableAnita[3],
+				'prop_proveedor',
+				$codigoAnita,
+				'propago delete'
+			);
+
+			return;
+		}
+
+		$updates = [];
+		foreach ($asignaciones as $campo => $literal) {
+			if ($campo === 'prop_proveedor') {
+				continue;
+			}
+			$updates[] = $campo.' = '.$literal;
+		}
+		$update = [
+			'tabla' => $this->tableAnita[3],
+			'acc' => 'update',
+			'sistema' => 'compras',
+			'valores' => implode(",\n", $updates),
+			'whereArmado' => " WHERE prop_proveedor = '".$codigoAnita."' ",
+		];
+
+		$raw = $this->apiCallAnitaEscritura($apiAnita, $update, 'propago update');
+		$filas = ApiAnita::extraerFilasAfectadas($raw);
+		if ($filas !== null && $filas >= 1) {
+			return;
+		}
+
+		try {
+			$this->apiCallAnitaEscritura($apiAnita, [
+				'tabla' => $this->tableAnita[3],
+				'acc' => 'insert',
+				'sistema' => 'compras',
+				'campos' => implode(",\n", array_keys($asignaciones)),
+				'valores' => implode(",\n", array_values($asignaciones)),
+			], 'propago insert');
+		} catch (\RuntimeException $e) {
+			if (stripos($e->getMessage(), 'duplicate') === false) {
+				throw $e;
+			}
+			$this->apiCallAnitaEscritura($apiAnita, $update, 'propago update');
 		}
 	}
 
