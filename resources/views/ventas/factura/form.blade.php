@@ -578,8 +578,12 @@
 			@php
 				$motivosNcFabrica = \App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport::paraFabrica();
 				$motivoNcSel = (int) old('motivo_devolucion_id', $data->motivo_devolucion_id ?? 0);
-				$mostrarMotivoNc = ! empty($modoNc) || ! empty($flGeneraNotaDeCredito)
-					|| (isset($tipotransaccionSel) && strtoupper((string) ($tipotransaccionSel->operacion ?? '')) === 'C');
+				$abrevTipoNc = strtoupper(trim((string) ($tipotransaccionSel->abreviatura ?? '')));
+				// NCP = descuento de cobranza / crédito financiero: sin motivo ni reingreso de stock.
+				$esNcStockMostrador = (! empty($modoNc) || ! empty($flGeneraNotaDeCredito)
+					|| (isset($tipotransaccionSel) && strtoupper((string) ($tipotransaccionSel->operacion ?? '')) === 'C'))
+					&& $abrevTipoNc !== 'NCP';
+				$mostrarMotivoNc = $esNcStockMostrador;
 			@endphp
 			<div class="form-group row {{ $mostrarMotivoNc ? '' : 'd-none' }}" id="nc-motivo-fabrica-wrap">
 				<label for="motivo_devolucion_id" class="col-lg-3 control-label text-right pr-2 requerido">Motivo devoluci&oacute;n</label>

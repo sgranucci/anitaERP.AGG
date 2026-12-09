@@ -7,17 +7,50 @@ namespace App\Support\Ventas\Ferli;
 use App\Models\Ventas\MotivoDevolucion;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
+use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
 use InvalidArgumentException;
 
 /**
- * NC mostrador: motivo de devolución → depósito de reingreso y flags de emisión.
+ * NC mostrador con devolución de stock: motivo → depósito de reingreso y flags de emisión.
  * Se activa con Configuración general → Ventas → «NC: motivo de devolución…».
+ *
+ * No aplica a NCP/NCL de descuento de cobranza (FLAG_NCP): son crédito financiero,
+ * sin mercadería ni motivo de devolución.
  */
 final class NotaCreditoMotivoFabricaSupport
 {
     public static function habilitado(): bool
     {
         return ParametroSistemaSupport::ncMotivoDevolucionFabricaHabilitado();
+    }
+
+    /**
+     * ¿Esta NC debe exigir motivo de devolución?
+     * Solo NC de stock de mostrador; no Local/POS/marketplace ni NCP de cobranza.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $opcionesEmision
+     */
+    public static function correspondeExigirMotivo(array $data, array $opcionesEmision, bool $esNotaCredito): bool
+    {
+        if (! self::habilitado() || ! $esNotaCredito) {
+            return false;
+        }
+
+        // NCP/NCL de descuento en cobranza: sin stock ni motivo.
+        if (! empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP])
+            || ! empty($opcionesEmision[NotaCreditoPercepcionIibbSupport::FLAG_NCP])) {
+            return false;
+        }
+
+        // Facturación Local / marketplace ya manejan motivo por línea.
+        if (! empty($opcionesEmision['origen_facturacion_local'])
+            || ! empty($opcionesEmision['origen_tiendanube'])
+            || ! empty($opcionesEmision['origen_mercadolibre'])) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -29,14 +62,7 @@ final class NotaCreditoMotivoFabricaSupport
      */
     public static function aplicarAOpciones(array $data, array $opcionesEmision, bool $esNotaCredito): array
     {
-        if (! self::habilitado() || ! $esNotaCredito) {
-            return ['opciones' => $opcionesEmision, 'motivo' => null];
-        }
-
-        // Facturación Local / marketplace ya manejan motivo por línea.
-        if (! empty($opcionesEmision['origen_facturacion_local'])
-            || ! empty($opcionesEmision['origen_tiendanube'])
-            || ! empty($opcionesEmision['origen_mercadolibre'])) {
+        if (! self::correspondeExigirMotivo($data, $opcionesEmision, $esNotaCredito)) {
             return ['opciones' => $opcionesEmision, 'motivo' => null];
         }
 

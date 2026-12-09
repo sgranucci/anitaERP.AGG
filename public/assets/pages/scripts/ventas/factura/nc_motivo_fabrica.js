@@ -1,6 +1,7 @@
 /**
- * Motivo de devolución en NC de mostrador (flag nc_motivo_devolucion_fabrica).
+ * Motivo de devolución en NC de stock de mostrador (flag nc_motivo_devolucion_fabrica).
  * Si el motivo fija depósito, precarga y bloquea el campo; si no, deja el del formulario.
+ * No aplica a NCP (descuento de cobranza / crédito financiero sin mercadería).
  */
 (function (window, $) {
     'use strict';
@@ -11,12 +12,35 @@
         return !!document.getElementById('nc-motivo-fabrica-wrap');
     }
 
+    function abreviaturaTipoFactura() {
+        var $meta = $('#tipotransaccion_id');
+        if ($meta.length) {
+            var abr = String($meta.attr('data-abreviatura') || '').toUpperCase();
+            if (abr) {
+                return abr;
+            }
+        }
+        return String($('#tipotransaccion_id_abreviatura').val() || '').toUpperCase();
+    }
+
     function esNotaCredito() {
         if (typeof window.facturaTipoEsNotaCreditoMostrador === 'function') {
             return !!window.facturaTipoEsNotaCreditoMostrador();
         }
         var proceso = ($('#formgeneral').attr('data-factura-proceso') || '').toLowerCase();
         return proceso === 'nc';
+    }
+
+    /** NC con devolución de stock (no NCP de cobranza). */
+    function esNotaCreditoConMotivoDevolucion() {
+        if (!esNotaCredito()) {
+            return false;
+        }
+        // NCP = crédito por descuento financiero; no pide motivo ni depósito de reingreso.
+        if (abreviaturaTipoFactura() === 'NCP') {
+            return false;
+        }
+        return true;
     }
 
     function guardarDepositoFormulario() {
@@ -80,7 +104,7 @@
     }
 
     function aplicarMotivoSobreDeposito() {
-        if (!esFerliNcMotivoActivo() || !esNotaCredito()) {
+        if (!esFerliNcMotivoActivo() || !esNotaCreditoConMotivoDevolucion()) {
             return;
         }
         var motivo = opcionMotivoSeleccionada();
@@ -108,10 +132,11 @@
         if (!$wrap.length) {
             return;
         }
-        var mostrar = esNotaCredito();
+        var mostrar = esNotaCreditoConMotivoDevolucion();
         $wrap.toggleClass('d-none', !mostrar);
         $('#motivo_devolucion_id').prop('required', !!mostrar);
         if (!mostrar) {
+            $('#motivo_devolucion_id').val('');
             restaurarDepositoFormulario();
             return;
         }
@@ -122,7 +147,7 @@
     }
 
     window.validarMotivoNcFabricaAntesSubmit = function () {
-        if (!esFerliNcMotivoActivo() || !esNotaCredito()) {
+        if (!esFerliNcMotivoActivo() || !esNotaCreditoConMotivoDevolucion()) {
             return true;
         }
         var id = parseInt(String($('#motivo_devolucion_id').val() || '0'), 10) || 0;
