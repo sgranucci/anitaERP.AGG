@@ -26,6 +26,44 @@ return [
         FILTER_VALIDATE_BOOLEAN
     ),
 
+    /*
+    | Grabación Anita al grabar / actualizar / confirmar la OP.
+    | false (default): el ERP asienta ya; Anita va a cola + barrido de respaldo.
+    | true: sync síncrono en el request (bloquea la pantalla, como antes).
+    */
+    'grabacion_en_linea' => filter_var(
+        env('PAGOPROVEEDOR_ANITA_GRABACION_EN_LINEA', false),
+        FILTER_VALIDATE_BOOLEAN
+    ),
+
+    'cola' => [
+        'habilitada' => filter_var(env('PAGOPROVEEDOR_ANITA_COLA_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
+        'nombre' => env('PAGOPROVEEDOR_ANITA_COLA', 'default'),
+        'job_tries' => max(1, (int) env('PAGOPROVEEDOR_ANITA_JOB_TRIES', 3)),
+        'job_backoff_segundos' => array_values(array_filter(array_map(
+            'intval',
+            explode(',', (string) env('PAGOPROVEEDOR_ANITA_JOB_BACKOFF', '60,300,900'))
+        ), static fn (int $s): bool => $s > 0)),
+        'job_timeout' => max(60, (int) env('PAGOPROVEEDOR_ANITA_JOB_TIMEOUT', 300)),
+        // Mientras una factura aplicada siga en cola, la OP se reprograma (no cuenta como error).
+        // Agotadas las esperas queda PENDIENTE para el barrido (facturas primero, después OP).
+        'espera_factura_reintentos' => max(0, (int) env('PAGOPROVEEDOR_ANITA_ESPERA_FACTURA_REINTENTOS', 20)),
+        'espera_factura_segundos' => max(15, (int) env('PAGOPROVEEDOR_ANITA_ESPERA_FACTURA_SEGUNDOS', 90)),
+    ],
+
+    /*
+    | Barrido ERP → bridge (respaldo de la cola). Horas HH:MM separadas por coma.
+    | A esa hora el comando compras:sincronizar-bridge-anita graba primero
+    | las facturas pendientes y después estas órdenes de pago.
+    */
+    'sync_bridge' => [
+        'habilitada' => filter_var(env('PAGOPROVEEDOR_ANITA_SYNC_BRIDGE_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
+        'horas' => array_values(array_filter(array_map(
+            static fn (string $hora): string => trim($hora),
+            explode(',', (string) env('PAGOPROVEEDOR_ANITA_SYNC_BRIDGE_HORAS', '13:10,16:10'))
+        ), static fn (string $hora): bool => preg_match('/^\d{1,2}:\d{2}$/', $hora) === 1)),
+    ],
+
     /**
      * Empresas Anita al importar OPP/OPA desde che_ban.pago.
      * Vacío = multi → 1,2,3; mono → 0 (Crown: pag_empresa=0).

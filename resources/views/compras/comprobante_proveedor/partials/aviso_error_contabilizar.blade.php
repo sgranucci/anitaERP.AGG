@@ -5,9 +5,9 @@
     $esErrorErp = \App\Support\Compras\ComprobanteProveedorAnitaSyncEstado::esErrorErp($syncEstado);
     $contabilizadoConErrorAnita = $esErrorAnita
         && ($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO;
-    $horasBridgeAviso = config('comprobante_proveedor_anita.sync_bridge.horas', ['13:00', '16:00']);
+    $horasBridgeAviso = config('comprobante_proveedor_anita.sync_bridge.horas', ['13:10', '16:10']);
     if (! is_array($horasBridgeAviso) || $horasBridgeAviso === []) {
-        $horasBridgeAviso = ['13:00', '16:00'];
+        $horasBridgeAviso = ['13:10', '16:10'];
     }
     $textoHorasBridgeAviso = implode(' y ', $horasBridgeAviso);
 @endphp

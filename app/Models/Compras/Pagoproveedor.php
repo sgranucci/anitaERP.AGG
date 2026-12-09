@@ -32,7 +32,8 @@ class Pagoproveedor extends Model implements Auditable
 
     protected $fillable = [
         'empresa_id', 'tipotransaccion_caja_id', 'tipocomprobante', 'letra', 'sucursal',
-        'numerotransaccion', 'fecha', 'caja_id', 'proveedor_id', 'detalle', 'estado',
+        'numerotransaccion', 'fecha', 'caja_id', 'proveedor_id',         'detalle', 'estado',
+        'anita_sync_estado', 'anita_sync_error', 'anita_sync_at', 'anita_sync_marca',
         'anita_impresion_json',
         'monto', 'cotizacion', 'moneda_id', 'modo_cotizacion', 'usuario_id',
         'asiento_id', 'caja_movimiento_id',
@@ -52,6 +53,8 @@ class Pagoproveedor extends Model implements Auditable
         'cotizacion' => 'float',
         'bloqueado_banco' => 'boolean',
         'anita_impresion_json' => 'array',
+        'anita_sync_at' => 'datetime',
+        'anita_sync_marca' => 'integer',
         'retencion_activa' => 'boolean',
         'retencion_neto_gravado' => 'float',
         'retencion_tasa_iva' => 'float',

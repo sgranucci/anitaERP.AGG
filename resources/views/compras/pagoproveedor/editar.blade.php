@@ -77,6 +77,16 @@
         && ! $opSoloLectura
         && in_array($estado, ['CONFIRMADA', 'PAGADA'], true);
     $cantArchivosOp = $data->pagoproveedor_archivos?->count() ?? 0;
+    $syncAnitaOp = (string) ($data->anita_sync_estado ?? '');
+    $anitaEnLineaOp = \App\Support\Compras\PagoproveedorAnitaBridgeGate::grabacionEnLineaHabilitada();
+    $horasBridgeOp = config('pagoproveedor.sync_bridge.horas', ['13:10', '16:10']);
+    if (! is_array($horasBridgeOp) || $horasBridgeOp === []) {
+        $horasBridgeOp = ['13:10', '16:10'];
+    }
+    $textoHorasBridgeOp = implode(' y ', $horasBridgeOp);
+    $textoConfirmOp = $anitaEnLineaOp
+        ? '¿Confirmar esta orden de pago?'
+        : '¿Confirmar esta orden de pago? Anita se graba en segundo plano.';
 @endphp
 <div class="row" id="editar">
     <div class="col-lg-12">
@@ -101,7 +111,14 @@
         @endif
         <div class="card card-primary">
             <div class="card-header">
-                <h3 class="card-title">{{ $opSoloLectura ? 'Consultar' : 'Editar' }} orden de pago — {{ $estado }}</h3>
+                <h3 class="card-title">
+                    {{ $opSoloLectura ? 'Consultar' : 'Editar' }} orden de pago — {{ $estado }}
+                    @if (\App\Support\Compras\PagoproveedorAnitaSyncEstado::esPendiente($syncAnitaOp))
+                        <span class="badge badge-warning ml-1" title="Se graba en Anita en segundo plano (cola; respaldo {{ $textoHorasBridgeOp }})">Anita pendiente</span>
+                    @elseif (\App\Support\Compras\PagoproveedorAnitaSyncEstado::esError($syncAnitaOp))
+                        <span class="badge badge-danger ml-1" title="{{ $data->anita_sync_error }}">Error Anita</span>
+                    @endif
+                </h3>
                 <div class="card-tools">
                     <a href="{{ route('imprimir_pagoproveedor', $data->id) }}"
                        class="btn btn-outline-light btn-sm mr-1"
@@ -169,7 +186,7 @@
                     </button>
                 @endif
                 @if ($puedeConfirmar)
-                    <form action="{{ route('confirmar_pagoproveedor', $data->id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Confirmar esta orden de pago?');">
+                    <form action="{{ route('confirmar_pagoproveedor', $data->id) }}" method="POST" class="d-inline" onsubmit="return confirm('{{ $textoConfirmOp }}');">
                         @csrf
                         <button type="submit" class="btn btn-primary"><i class="fa fa-check"></i> Confirmar</button>
                     </form>

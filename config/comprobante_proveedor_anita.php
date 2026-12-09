@@ -35,14 +35,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Barrido ERP → bridge (respaldo de la cola). Horas HH:MM separadas por coma.
+    | Barrido ERP → bridge (respaldo de la cola).
+    | El reloj lo marca PAGOPROVEEDOR_ANITA_SYNC_BRIDGE_HORAS: a esa hora
+    | corren primero estas facturas y después las órdenes de pago.
+    | Estas horas solo arman el texto de la pantalla.
     |--------------------------------------------------------------------------
     */
     'sync_bridge' => [
         'habilitada' => filter_var(env('COMPROBANTE_PROVEEDOR_ANITA_SYNC_BRIDGE_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
         'horas' => array_values(array_filter(array_map(
             static fn (string $hora): string => trim($hora),
-            explode(',', (string) env('COMPROBANTE_PROVEEDOR_ANITA_SYNC_BRIDGE_HORAS', '13:00,16:00'))
+            explode(',', (string) env('COMPROBANTE_PROVEEDOR_ANITA_SYNC_BRIDGE_HORAS', '13:10,16:10'))
         ), static fn (string $hora): bool => preg_match('/^\d{1,2}:\d{2}$/', $hora) === 1)),
     ],
 

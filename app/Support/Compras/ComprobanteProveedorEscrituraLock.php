@@ -2,6 +2,7 @@
 
 namespace App\Support\Compras;
 
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
@@ -56,8 +57,10 @@ final class ComprobanteProveedorEscrituraLock
         }
 
         $lock = Cache::lock(self::clave($comprobanteId), self::segundosBloqueo());
-        if (! $lock->block(self::segundosEspera())) {
-            throw new RuntimeException(
+        try {
+            $lock->block(self::segundosEspera());
+        } catch (LockTimeoutException) {
+            throw new ComprobanteProveedorEscrituraLockOcupadoException(
                 'Otro operador está modificando este comprobante. Espere un momento y reintente.'
             );
         }
@@ -89,7 +92,9 @@ final class ComprobanteProveedorEscrituraLock
             'compras:comprobante-proveedor:desde-precarga:'.$precargaId,
             self::segundosBloqueo()
         );
-        if (! $lock->block(self::segundosEspera())) {
+        try {
+            $lock->block(self::segundosEspera());
+        } catch (LockTimeoutException) {
             throw new RuntimeException(
                 'Otro operador está generando el comprobante desde esta precarga. Reintente.'
             );

@@ -4,6 +4,7 @@ namespace App\Console;
 
 use App\Support\Caja\TesoreriaCrownAvisoSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
+use App\Support\Compras\PagoproveedorAnitaBridgeGate;
 use App\Support\Configuracion\EmpresaJurisdiccionIibbSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -502,17 +503,21 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/comprobante-proveedor-anita-auditoria-schedule.log'))
             ->when(fn () => (bool) config('comprobante_proveedor_anita.auditoria_diaria.habilitada', true));
 
-        $horasSyncBridge = config('comprobante_proveedor_anita.sync_bridge.horas', ['13:00', '16:00']);
+        // Una corrida: facturas pendientes y, recién después, órdenes de pago.
+        // El reloj es el de la OP (13:10 y 16:10). Cada tramo se apaga solo
+        // si su sync_bridge.habilitada está en false.
+        $horasSyncBridge = config('pagoproveedor.sync_bridge.horas', ['13:10', '16:10']);
         if (! is_array($horasSyncBridge) || $horasSyncBridge === []) {
-            $horasSyncBridge = ['13:00', '16:00'];
+            $horasSyncBridge = ['13:10', '16:10'];
         }
         foreach ($horasSyncBridge as $horaSyncBridge) {
-            $schedule->command('comprobante-proveedor:sincronizar-bridge')
+            $schedule->command('compras:sincronizar-bridge-anita')
                 ->dailyAt((string) $horaSyncBridge)
                 ->runInBackground()
                 ->withoutOverlapping(180)
-                ->appendOutputTo(storage_path('logs/comprobante-proveedor-sincronizar-bridge-schedule.log'))
-                ->when(fn () => ComprobanteProveedorAnitaBridgeGate::syncBridgeProgramadoHabilitado());
+                ->appendOutputTo(storage_path('logs/compras-sincronizar-bridge-anita-schedule.log'))
+                ->when(fn () => ComprobanteProveedorAnitaBridgeGate::syncBridgeProgramadoHabilitado()
+                    || PagoproveedorAnitaBridgeGate::syncBridgeProgramadoHabilitado());
         }
 
         $ventanaAuditoriaOp = max(1, (int) config('pagoproveedor.auditoria_diaria.ventana_dias', 7));

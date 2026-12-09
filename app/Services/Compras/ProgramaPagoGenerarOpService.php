@@ -102,6 +102,7 @@ class ProgramaPagoGenerarOpService
         $generadas = [];
         $errores = [];
         $avisos = [];
+        $anitaDiferida = false;
         foreach ($aGenerar as $fila) {
             $etiqueta = trim($fila['codigo'].' '.$fila['nombre']);
             try {
@@ -162,9 +163,16 @@ class ProgramaPagoGenerarOpService
                 if (! empty($resultado['aviso'])) {
                     $avisos[] = (string) $resultado['aviso'];
                 }
+                if (! empty($resultado['anita_diferida'])) {
+                    $anitaDiferida = true;
+                }
             } catch (\Throwable $e) {
                 $errores[] = $etiqueta.': '.$e->getMessage();
             }
+        }
+
+        if ($anitaDiferida) {
+            $avisos[] = 'Anita se graba en segundo plano.';
         }
 
         return [

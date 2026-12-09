@@ -16,6 +16,10 @@ final class PagoproveedorListadoFila
 
     public string $nombreempresa;
 
+    public string $anitaSyncEstado = '';
+
+    public string $anitaSyncError = '';
+
     public function __construct(
         public readonly string $origen,
         public readonly int $id,

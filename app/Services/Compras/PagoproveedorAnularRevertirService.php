@@ -20,6 +20,9 @@ use App\Support\Caja\ChequeTerceroEndosoAnitaSupport;
 use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\IngresoEgresoCajaMontoSignoSupport;
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaRetencionEscrituraSupport;
+use App\Support\Compras\PagoproveedorAnitaBridgeGate;
+use App\Support\Compras\PagoproveedorAnitaSyncEstado;
+use App\Support\Compras\PagoproveedorAnitaSyncLock;
 use App\Support\Compras\PagoproveedorAplicacionCuentacorrienteSupport;
 use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
 use App\Support\Compras\PagoproveedorOpaSobranteSupport;
@@ -29,6 +32,7 @@ use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use Auth;
 use DB;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -52,6 +56,14 @@ class PagoproveedorAnularRevertirService
      * @return array{mensaje: string, pagoproveedor_id: int}
      */
     public function anularFisicamente(int $id): array
+    {
+        return $this->conLockAnita($id, fn () => $this->anularFisicamenteBloqueada($id));
+    }
+
+    /**
+     * @return array{mensaje: string, pagoproveedor_id: int}
+     */
+    private function anularFisicamenteBloqueada(int $id): array
     {
         $pago = $this->pagoproveedorRepository->findOrFail($id);
         $this->assertNoEsCompensatorio($pago);
@@ -162,6 +174,68 @@ class PagoproveedorAnularRevertirService
      * @return array{mensaje: string, pagoproveedor_id: int, pagoproveedor_reverso_id: int, numerotransaccion: string, aviso?: string}
      */
     public function revertir(int $id, ?string $fecha = null): array
+    {
+        return $this->conLockAnita($id, function () use ($id, $fecha) {
+            $this->asegurarOpEnAnitaAntesDeRevertir($id);
+
+            return $this->revertirBloqueada($id, $fecha);
+        });
+    }
+
+    /**
+     * Mientras se anula o revierte, ni el job de cola ni el barrido escriben esta OP en Anita.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    private function conLockAnita(int $id, callable $callback): mixed
+    {
+        try {
+            return PagoproveedorAnitaSyncLock::conLock($id, 60, $callback);
+        } catch (LockTimeoutException) {
+            throw new RuntimeException('La OP se está grabando en Anita en este momento. Reintente en un minuto.');
+        }
+    }
+
+    /**
+     * El AOP compensa en Anita la OPP original (tesmov, cheques propios, aplmovp).
+     * Si la OPP todavía está en cola, se graba ahora; si no, el job la escribiría
+     * después del AOP y Anita quedaría con la OP viva.
+     */
+    private function asegurarOpEnAnitaAntesDeRevertir(int $id): void
+    {
+        $pago = Pagoproveedor::query()->find($id);
+        if ($pago === null || ! PagoproveedorAnitaBridgeGate::escrituraHabilitada()) {
+            return;
+        }
+        $estado = (string) ($pago->anita_sync_estado ?? '');
+        if (! PagoproveedorAnitaSyncEstado::esPendiente($estado) && ! PagoproveedorAnitaSyncEstado::esError($estado)) {
+            return;
+        }
+
+        try {
+            $resultado = app(PagoproveedorAnitaSyncBridgeService::class)
+                ->sincronizarId($id, true, (int) ($pago->anita_sync_marca ?? 0));
+        } catch (\Throwable $e) {
+            throw new RuntimeException(
+                'La OP todavía no está en Anita y no se pudo grabar antes de revertir: '.$e->getMessage()
+            );
+        }
+
+        if (($resultado['estado'] ?? '') !== PagoproveedorAnitaSyncEstado::SYNC_OK) {
+            throw new RuntimeException(
+                'La OP todavía no está en Anita; no se puede revertir hasta grabarla. '
+                .($resultado['mensaje'] ?? '')
+            );
+        }
+    }
+
+    /**
+     * @return array{mensaje: string, pagoproveedor_id: int, pagoproveedor_reverso_id: int, numerotransaccion: string, aviso?: string}
+     */
+    private function revertirBloqueada(int $id, ?string $fecha): array
     {
         $pago = $this->pagoproveedorRepository->findOrFail($id);
         $this->assertNoEsCompensatorio($pago);

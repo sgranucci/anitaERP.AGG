@@ -1,4 +1,5 @@
 @php
+    use App\Support\Compras\PagoproveedorAnitaSyncEstado;
     use App\Support\Compras\PagoproveedorListadoColumnas;
     use App\Support\Listado\ListadoGrillaConfigSupport;
 
@@ -79,6 +80,16 @@
     @case ('monto')
         <td class="{{ $cls }} text-nowrap" @if ($titleTexto !== '') title="{{ $titleTexto }}" @endif>
             <span class="lw-celda-texto">{{ $titleTexto }}</span>
+        </td>
+        @break
+    @case ('estado')
+        <td class="{{ $cls }}" @if ($titleTexto !== '') title="{{ $titleTexto }}" @endif>
+            <span class="lw-celda-texto">{{ $titleTexto }}</span>
+            @if (! $esIeOpp && PagoproveedorAnitaSyncEstado::esPendiente($fila->anitaSyncEstado))
+                <span class="badge badge-warning ml-1" title="Se graba en Anita en segundo plano (cola / barrido)">Anita pendiente</span>
+            @elseif (! $esIeOpp && PagoproveedorAnitaSyncEstado::esError($fila->anitaSyncEstado))
+                <span class="badge badge-danger ml-1" title="{{ $fila->anitaSyncError }}">Error Anita</span>
+            @endif
         </td>
         @break
     @default

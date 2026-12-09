@@ -20,9 +20,9 @@
         && \App\Support\Compras\PrecargaComprobanteOrigenEntrada::esLecturaIa($origenPrecarga);
     $pideCuentaGastoIa = $desdeIaErp && (int) ($data->ordencompra_id ?? 0) <= 0;
     $anitaEnLinea = \App\Support\Compras\ComprobanteProveedorAnitaBridgeGate::grabacionEnLineaHabilitada();
-    $horasBridge = config('comprobante_proveedor_anita.sync_bridge.horas', ['13:00', '16:00']);
+    $horasBridge = config('comprobante_proveedor_anita.sync_bridge.horas', ['13:10', '16:10']);
     if (! is_array($horasBridge) || $horasBridge === []) {
-        $horasBridge = ['13:00', '16:00'];
+        $horasBridge = ['13:10', '16:10'];
     }
     $textoHorasBridge = implode(' y ', $horasBridge);
     $generaAsientoTipoConfirm = (bool) ($generaAsientoTipo ?? true);

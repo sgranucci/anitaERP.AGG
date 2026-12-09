@@ -16,6 +16,7 @@ use App\Support\Compras\AnitaImport\ProveedorCuentacorrienteAnitaImportFormatoSu
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaCrownClaveSupport;
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaRetencionNumeracionSupport;
 use App\Support\Compras\PagoproveedorAnitaAuditoriaCompareSupport as Compare;
+use App\Support\Compras\PagoproveedorAnitaSyncLock;
 use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
@@ -182,7 +183,12 @@ final class PagoproveedorAnitaAuditoriaDiariaService
                     $fila['acciones'][] = 'No se pudo crear el medio de caja: '.$eMedio->getMessage();
                 }
             }
-            $this->pagoproveedorService->sincronizarAnitaTesoreria($pago->fresh(), true);
+            PagoproveedorAnitaSyncLock::conLock((int) $pago->id, 10, function () use ($pago) {
+                $actual = $pago->fresh();
+                $marcaAnita = (int) ($actual->anita_sync_marca ?? 0);
+                $this->pagoproveedorService->sincronizarAnitaTesoreria($actual, true);
+                $this->pagoproveedorService->cerrarReplicaAnita((int) $pago->id, $marcaAnita, true, null);
+            });
             $fila['acciones'][] = 'Resincronizó tesorería Anita';
             $pago->refresh()->load([
                 'proveedores',

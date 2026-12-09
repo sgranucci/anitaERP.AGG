@@ -21,8 +21,6 @@ use Auth;
 use DB;
 use Exception;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
-
 class PropuestaPagoService
 {
     public function __construct(
@@ -357,23 +355,19 @@ class PropuestaPagoService
             return ['ok' => false, 'mensaje' => $e->getMessage()];
         }
 
-        // Anita DESPUÉS del commit local: si falla, aviso (no reejecutar).
+        // Anita DESPUÉS del commit local. En diferido no bloquea la pantalla.
+        $anitaDiferida = false;
         foreach ($ops as $opId) {
-            try {
-                $pago = \App\Models\Compras\Pagoproveedor::query()->find((int) $opId);
-                if ($pago === null) {
-                    continue;
-                }
-                $this->pagoproveedorService->sincronizarAnitaTesoreria($pago, false);
-            } catch (\Throwable $eAnita) {
-                Log::error('propuesta_pago.anita.sync_post_commit.fallo', [
-                    'propuesta_pago_id' => $id,
-                    'pagoproveedor_id' => $opId,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $avisos[] = 'OP #'.$opId.' grabada en ERP pero falló la réplica Anita: '
-                    .$eAnita->getMessage()
-                    .'. No reejecute la propuesta; revise sincronización/auditoría.';
+            $pago = \App\Models\Compras\Pagoproveedor::query()->find((int) $opId);
+            if ($pago === null) {
+                continue;
+            }
+            $replica = $this->pagoproveedorService->replicarAnitaTrasCommit($pago, false, 'propuesta');
+            if (! empty($replica['aviso'])) {
+                $avisos[] = (string) $replica['aviso'];
+            }
+            if (! empty($replica['anita_diferida'])) {
+                $anitaDiferida = true;
             }
         }
 
@@ -387,6 +381,9 @@ class PropuestaPagoService
         }
         if ($avisos !== []) {
             $msg .= ' — Atención: '.implode(' | ', $avisos);
+        }
+        if ($anitaDiferida) {
+            $msg .= ' Anita se graba en segundo plano.';
         }
 
         $bridge = PropuestaPagoBridgeBancarioSupport::intentarConciliarLote($id);

@@ -5,6 +5,8 @@ namespace App\Services\Compras;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
+use App\Support\Compras\ComprobanteProveedorEscrituraLock;
+use App\Support\Compras\ComprobanteProveedorEscrituraLockOcupadoException;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -23,6 +25,19 @@ final class ComprobanteProveedorAnitaSyncBridgeService
      * @return array{estado: string, mensaje: ?string}
      */
     public function sincronizarId(int $comprobanteId): array
+    {
+        // Mismo candado que contabilizar / descontabilizar / editar / eliminar: sin él,
+        // descontabilizar borra Anita mientras el job la está escribiendo.
+        return ComprobanteProveedorEscrituraLock::ejecutar(
+            $comprobanteId,
+            fn () => $this->sincronizarIdBloqueado($comprobanteId),
+        );
+    }
+
+    /**
+     * @return array{estado: string, mensaje: ?string}
+     */
+    private function sincronizarIdBloqueado(int $comprobanteId): array
     {
         if (! ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada()) {
             return ['estado' => 'omitido', 'mensaje' => 'Escritura Anita apagada.'];
@@ -144,21 +159,24 @@ final class ComprobanteProveedorAnitaSyncBridgeService
             }
 
             try {
-                $this->contabilizarService->sincronizarAnitaTrasContabilizado($cp);
-                $vacio['sincronizadas']++;
+                $resultado = $this->sincronizarId((int) $cp->id);
+                if (($resultado['estado'] ?? '') === ComprobanteProveedorAnitaSyncEstado::SYNC_OK) {
+                    $vacio['sincronizadas']++;
+                }
                 $vacio['filas'][] = [
                     'id' => (int) $cp->id,
                     'etiqueta' => $etiqueta,
-                    'estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK,
+                    'estado' => (string) ($resultado['estado'] ?? ''),
+                ];
+            } catch (ComprobanteProveedorEscrituraLockOcupadoException) {
+                $vacio['filas'][] = [
+                    'id' => (int) $cp->id,
+                    'etiqueta' => $etiqueta,
+                    'estado' => 'en_curso',
                 ];
             } catch (Throwable $e) {
+                // sincronizarId ya dejó el comprobante en ERROR.
                 $mensaje = mb_substr($e->getMessage(), 0, 2000);
-                $cp->refresh();
-                $cp->forceFill([
-                    'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::ERROR,
-                    'anita_sync_error' => $mensaje,
-                    'anita_sync_at' => now(),
-                ])->save();
                 $vacio['errores'][] = [
                     'id' => (int) $cp->id,
                     'etiqueta' => $etiqueta,

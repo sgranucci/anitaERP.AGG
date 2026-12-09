@@ -333,6 +333,9 @@ class PagoproveedorController extends Controller
         if (! empty($resultado['aviso'])) {
             $mensaje .= ' '.$resultado['aviso'];
         }
+        if (! empty($resultado['anita_diferida'])) {
+            $mensaje .= ' Anita se graba en segundo plano.';
+        }
 
         return redirect()
             ->route('pagoproveedor', ['empresa_id' => $empresaId])
@@ -371,6 +374,9 @@ class PagoproveedorController extends Controller
         if (! empty($resultado['aviso'])) {
             $mensaje .= ' '.$resultado['aviso'];
         }
+        if (! empty($resultado['anita_diferida'])) {
+            $mensaje .= ' Anita se graba en segundo plano.';
+        }
         if ((string) $request->input('sincronizar_archivos_op') === '1') {
             try {
                 PagoproveedorArchivoSupport::sincronizar(
@@ -403,6 +409,9 @@ class PagoproveedorController extends Controller
         $mensaje = 'Orden de pago confirmada.';
         if (! empty($resultado['aviso'])) {
             $mensaje .= ' '.$resultado['aviso'];
+        }
+        if (! empty($resultado['anita_diferida'])) {
+            $mensaje .= ' Anita se graba en segundo plano.';
         }
 
         return redirect()->route('pagoproveedor')->with('mensaje', $mensaje);

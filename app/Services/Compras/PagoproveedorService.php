@@ -34,6 +34,11 @@ use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaCrownClaveSupp
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaNumeracionSupport;
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaRetencionEscrituraSupport;
 use App\Support\Compras\AnitaSync\Pagoproveedor\PagoproveedorAnitaRetencionNumeracionSupport;
+use App\Jobs\Compras\PagoproveedorAnitaSyncJob;
+use App\Support\Compras\PagoproveedorAnitaBridgeGate;
+use App\Support\Compras\PagoproveedorAnitaSyncEstado;
+use App\Support\Compras\PagoproveedorAnitaSyncLock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use App\Support\Compras\PagoproveedorAplicacionCuentacorrienteSupport;
 use App\Support\Compras\PagoproveedorAsientoArmadoSupport;
 use App\Support\Compras\PagoproveedorLiquidacionSupport;
@@ -203,29 +208,14 @@ class PagoproveedorService
                 return $pago;
             });
 
-            $avisoAnita = null;
-            try {
-                $this->sincronizarAnitaTesoreria($pago->fresh(), false);
-            } catch (\Throwable $eAnita) {
-                // La OP ya está commitida en ERP; no fingir que "no grabó" (evita reintentos duplicados).
-                Log::error('pagoproveedor.anita.sync_post_commit.fallo', [
-                    'pagoproveedor_id' => $pago->id,
-                    'numero' => $pago->numerotransaccion,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $avisoAnita = 'OP grabada en ERP (#'.$pago->numerotransaccion
-                    .') pero falló la réplica Anita: '.$eAnita->getMessage()
-                    .'. No vuelva a grabar la misma OP; revise sincronización/auditoría.';
-            }
+            $replica = $this->replicarAnitaTrasCommit($pago->fresh(), false, 'grabar');
 
             $out = [
                 'mensaje' => 'ok',
                 'pagoproveedor_id' => $pago->id,
                 'numerotransaccion' => (string) $pago->numerotransaccion,
             ];
-            if ($avisoAnita !== null) {
-                $out['aviso'] = $avisoAnita;
-            }
+            $out = $this->aplicarReplicaEnResultado($out, $replica);
 
             return $out;
         } catch (\Throwable $e) {
@@ -312,24 +302,10 @@ class PagoproveedorService
             });
 
             $pago = $this->pagoproveedorRepository->findOrFail($id);
-            $avisoAnita = null;
-            try {
-                $this->sincronizarAnitaTesoreria($pago, true);
-            } catch (\Throwable $eAnita) {
-                Log::error('pagoproveedor.actualizar.anita.sync_post_commit.fallo', [
-                    'pagoproveedor_id' => $pago->id,
-                    'numero' => $pago->numerotransaccion,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $avisoAnita = 'OP actualizada en ERP (#'.$pago->numerotransaccion
-                    .') pero falló la réplica Anita: '.$eAnita->getMessage()
-                    .'. No vuelva a grabar la misma OP; revise sincronización/auditoría.';
-            }
+            $replica = $this->replicarAnitaTrasCommit($pago, true, 'actualizar');
 
             $out = ['mensaje' => 'ok'];
-            if ($avisoAnita !== null) {
-                $out['aviso'] = $avisoAnita;
-            }
+            $out = $this->aplicarReplicaEnResultado($out, $replica);
 
             return $out;
         } catch (\Throwable $e) {
@@ -1838,6 +1814,168 @@ class PagoproveedorService
     }
 
     /**
+     * Réplica Anita después del commit ERP.
+     * En línea: escribe ahora y devuelve aviso si falla (la OP ya está en el ERP).
+     * Diferida: marca PENDIENTE y encola. El barrido horario es el respaldo.
+     *
+     * @return array{aviso: ?string, anita_diferida: bool}
+     */
+    public function replicarAnitaTrasCommit(Pagoproveedor $pago, bool $reemplazar, string $contexto = 'grabar'): array
+    {
+        $vacio = ['aviso' => null, 'anita_diferida' => false];
+
+        if ((string) $pago->estado === 'PRE CARGA') {
+            return $vacio;
+        }
+
+        if (! PagoproveedorAnitaBridgeGate::escrituraHabilitada()) {
+            $this->marcarReplicaAnitaDirecta($pago, PagoproveedorAnitaSyncEstado::OMITIDO, null);
+
+            return $vacio;
+        }
+
+        if (PagoproveedorAnitaBridgeGate::grabacionEnLineaHabilitada()) {
+            try {
+                // La marca nueva deja "superado" cualquier job anterior todavía en cola.
+                PagoproveedorAnitaSyncLock::conLock((int) $pago->id, 30, function () use ($pago, $reemplazar) {
+                    $this->marcarPendienteAnita($pago);
+                    $this->sincronizarAnitaTesoreria($pago->fresh() ?? $pago, $reemplazar);
+                });
+                $this->marcarReplicaAnitaDirecta(
+                    $pago->fresh() ?? $pago,
+                    PagoproveedorAnitaSyncEstado::SYNC_OK,
+                    null
+                );
+
+                return $vacio;
+            } catch (LockTimeoutException) {
+                // Otro proceso está escribiendo esta OP en Anita: se difiere a la cola.
+                $marca = $this->marcarPendienteAnita($pago);
+                $this->encolarAnita((int) $pago->id, $reemplazar, $marca);
+
+                return ['aviso' => null, 'anita_diferida' => true];
+            } catch (\Throwable $e) {
+                $this->marcarReplicaAnitaDirecta(
+                    $pago->fresh() ?? $pago,
+                    PagoproveedorAnitaSyncEstado::ERROR,
+                    $e->getMessage()
+                );
+                Log::error('pagoproveedor.anita.sync_post_commit.fallo', [
+                    'contexto' => $contexto,
+                    'pagoproveedor_id' => $pago->id,
+                    'numero' => $pago->numerotransaccion,
+                    'mensaje' => $e->getMessage(),
+                ]);
+
+                return [
+                    'aviso' => $this->avisoFalloReplicaAnita($pago, $contexto, $e->getMessage()),
+                    'anita_diferida' => false,
+                ];
+            }
+        }
+
+        $marca = $this->marcarPendienteAnita($pago);
+        $this->encolarAnita((int) $pago->id, $reemplazar, $marca);
+
+        return ['aviso' => null, 'anita_diferida' => true];
+    }
+
+    /**
+     * Cierra el estado de réplica solo si nadie grabó la OP de nuevo (misma marca).
+     * Lo usa la auditoría diaria después de reescribir Anita.
+     */
+    public function cerrarReplicaAnita(int $id, int $marca, bool $ok, ?string $error): void
+    {
+        Pagoproveedor::query()
+            ->whereKey($id)
+            ->where('anita_sync_marca', $marca)
+            ->update([
+                'anita_sync_estado' => $ok
+                    ? PagoproveedorAnitaSyncEstado::SYNC_OK
+                    : PagoproveedorAnitaSyncEstado::ERROR,
+                'anita_sync_error' => $ok ? null : mb_substr((string) $error, 0, 2000),
+                'anita_sync_at' => now(),
+            ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $out
+     * @param  array{aviso: ?string, anita_diferida: bool}  $replica
+     * @return array<string, mixed>
+     */
+    private function aplicarReplicaEnResultado(array $out, array $replica): array
+    {
+        if ($replica['aviso'] !== null) {
+            $out['aviso'] = $replica['aviso'];
+        }
+        if ($replica['anita_diferida']) {
+            $out['anita_diferida'] = true;
+        }
+
+        return $out;
+    }
+
+    private function marcarReplicaAnitaDirecta(Pagoproveedor $pago, string $estado, ?string $error): void
+    {
+        $pago->forceFill([
+            'anita_sync_estado' => $estado,
+            'anita_sync_error' => $error === null ? null : mb_substr($error, 0, 2000),
+            'anita_sync_at' => now(),
+        ])->save();
+    }
+
+    private function marcarPendienteAnita(Pagoproveedor $pago): int
+    {
+        Pagoproveedor::query()->whereKey((int) $pago->id)->update([
+            'anita_sync_marca' => DB::raw('COALESCE(anita_sync_marca, 0) + 1'),
+            'anita_sync_estado' => PagoproveedorAnitaSyncEstado::PENDIENTE,
+            'anita_sync_error' => null,
+            'anita_sync_at' => now(),
+        ]);
+        $marca = (int) Pagoproveedor::query()->whereKey((int) $pago->id)->value('anita_sync_marca');
+        $pago->forceFill([
+            'anita_sync_marca' => $marca,
+            'anita_sync_estado' => PagoproveedorAnitaSyncEstado::PENDIENTE,
+            'anita_sync_error' => null,
+        ])->syncOriginal();
+
+        return $marca;
+    }
+
+    private function encolarAnita(int $pagoproveedorId, bool $reemplazar, int $marca): void
+    {
+        if ($pagoproveedorId <= 0 || ! PagoproveedorAnitaBridgeGate::colaHabilitada()) {
+            return;
+        }
+
+        PagoproveedorAnitaSyncJob::dispatch($pagoproveedorId, $reemplazar, $marca);
+
+        Log::info('pagoproveedor.anita.cola.encolada', [
+            'pagoproveedor_id' => $pagoproveedorId,
+            'reemplazar' => $reemplazar,
+            'marca' => $marca,
+        ]);
+    }
+
+    private function avisoFalloReplicaAnita(Pagoproveedor $pago, string $contexto, string $mensaje): string
+    {
+        $cierre = match ($contexto) {
+            'confirmar' => 'No vuelva a confirmar; revise sincronización/auditoría.',
+            'propuesta' => 'No reejecute la propuesta; revise sincronización/auditoría.',
+            'programa' => 'No vuelva a generarla; revise sincronización/auditoría.',
+            default => 'No vuelva a grabar la misma OP; revise sincronización/auditoría.',
+        };
+        $verbo = match ($contexto) {
+            'actualizar' => 'actualizada',
+            'confirmar' => 'confirmada',
+            default => 'grabada',
+        };
+
+        return 'OP '.$verbo.' en ERP (#'.$pago->numerotransaccion
+            .') pero falló la réplica Anita: '.$mensaje.'. '.$cierre;
+    }
+
+    /**
      * Replica pago/auxpag/tesmov en Anita (mismo camino que Ingreso/Egreso OPP).
      */
     public function sincronizarAnitaTesoreria(Pagoproveedor $pago, bool $reemplazar): void
@@ -2218,24 +2356,10 @@ class PagoproveedorService
             });
 
             $pago = $this->pagoproveedorRepository->findOrFail($id);
-            $avisoAnita = null;
-            try {
-                $this->sincronizarAnitaTesoreria($pago, true);
-            } catch (\Throwable $eAnita) {
-                Log::error('pagoproveedor.confirmar.anita.sync_post_commit.fallo', [
-                    'pagoproveedor_id' => $pago->id,
-                    'numero' => $pago->numerotransaccion,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $avisoAnita = 'OP confirmada en ERP (#'.$pago->numerotransaccion
-                    .') pero falló la réplica Anita: '.$eAnita->getMessage()
-                    .'. No vuelva a confirmar; revise sincronización/auditoría.';
-            }
+            $replica = $this->replicarAnitaTrasCommit($pago, true, 'confirmar');
 
             $out = ['mensaje' => 'ok'];
-            if ($avisoAnita !== null) {
-                $out['aviso'] = $avisoAnita;
-            }
+            $out = $this->aplicarReplicaEnResultado($out, $replica);
 
             return $out;
         } catch (\Throwable $e) {
@@ -2756,21 +2880,8 @@ class PagoproveedorService
                 return $out;
             }
 
-            try {
-                $this->sincronizarAnitaTesoreria($pago->fresh(), false);
-            } catch (\Throwable $eAnita) {
-                // La OP ya está commitida. Devolver error haría que la propuesta no marque
-                // sus líneas como ejecutadas y las mismas facturas se vuelvan a pagar.
-                Log::error('pagoproveedor.propuesta.anita.sync_post_commit.fallo', [
-                    'pagoproveedor_id' => $pago->id,
-                    'numero' => $pago->numerotransaccion,
-                    'propuesta_pago_id' => $propuestaPagoId,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $out['aviso'] = 'OP grabada en ERP (#'.$pago->numerotransaccion
-                    .') pero falló la réplica Anita: '.$eAnita->getMessage()
-                    .'. No reejecute la propuesta; revise sincronización/auditoría.';
-            }
+            $replica = $this->replicarAnitaTrasCommit($pago->fresh(), false, 'propuesta');
+            $out = $this->aplicarReplicaEnResultado($out, $replica);
 
             return $out;
         } catch (\Throwable $e) {
@@ -3024,18 +3135,8 @@ class PagoproveedorService
                 return $out;
             }
 
-            try {
-                $this->sincronizarAnitaTesoreria($pago['pago']->fresh(), false);
-            } catch (\Throwable $eAnita) {
-                Log::error('pagoproveedor.programa.anita.sync_post_commit.fallo', [
-                    'pagoproveedor_id' => $pago['pago']->id,
-                    'numero' => $pago['pago']->numerotransaccion,
-                    'mensaje' => $eAnita->getMessage(),
-                ]);
-                $out['aviso'] = 'OP grabada en ERP (#'.$pago['pago']->numerotransaccion
-                    .') pero falló la réplica Anita: '.$eAnita->getMessage()
-                    .'. No vuelva a generarla; revise sincronización/auditoría.';
-            }
+            $replica = $this->replicarAnitaTrasCommit($pago['pago']->fresh(), false, 'programa');
+            $out = $this->aplicarReplicaEnResultado($out, $replica);
 
             return $out;
         } catch (\Throwable $e) {

@@ -57,7 +57,7 @@ final class PagoproveedorListadoUnificadoSupport
                 ->values();
 
             return new PaginatorImpl(
-                $this->hidratarMailEnviado($this->hidratarCuentasCaja($filas)),
+                $this->hidratarAnitaSync($this->hidratarMailEnviado($this->hidratarCuentasCaja($filas))),
                 $total,
                 $perPage,
                 $page,
@@ -74,7 +74,7 @@ final class PagoproveedorListadoUnificadoSupport
             ->map(fn ($row) => PagoproveedorListadoFila::desdeUnionRow($row))
             ->values();
 
-        return $this->hidratarMailEnviado($this->hidratarCuentasCaja($filas));
+        return $this->hidratarAnitaSync($this->hidratarMailEnviado($this->hidratarCuentasCaja($filas)));
     }
 
     /**
@@ -326,6 +326,46 @@ final class PagoproveedorListadoUnificadoSupport
         ], PagoproveedorListadoFila::ORIGEN_IE_OPP);
 
         return $query;
+    }
+
+    /**
+     * Estado de la réplica Anita, solo para las filas de pagoproveedor de la página.
+     *
+     * @param  Collection<int, PagoproveedorListadoFila>  $filas
+     * @return Collection<int, PagoproveedorListadoFila>
+     */
+    private function hidratarAnitaSync(Collection $filas): Collection
+    {
+        $ids = $filas
+            ->filter(static fn (PagoproveedorListadoFila $f) => ! $f->esIeOpp())
+            ->map(static fn (PagoproveedorListadoFila $f) => $f->id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($ids === []) {
+            return $filas;
+        }
+
+        $porId = [];
+        foreach (array_chunk($ids, 1000) as $lote) {
+            $encontrados = DB::table('pagoproveedor')
+                ->whereIn('id', $lote)
+                ->get(['id', 'anita_sync_estado', 'anita_sync_error']);
+            foreach ($encontrados as $row) {
+                $porId[(int) $row->id] = $row;
+            }
+        }
+
+        return $filas->map(function (PagoproveedorListadoFila $fila) use ($porId) {
+            if ($fila->esIeOpp() || ! isset($porId[$fila->id])) {
+                return $fila;
+            }
+            $fila->anitaSyncEstado = (string) ($porId[$fila->id]->anita_sync_estado ?? '');
+            $fila->anitaSyncError = (string) ($porId[$fila->id]->anita_sync_error ?? '');
+
+            return $fila;
+        })->values();
     }
 
     /**
