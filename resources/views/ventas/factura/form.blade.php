@@ -624,13 +624,26 @@
 		@elseif (empty($flGeneraNotaDeDebito))
 			@php
 				$conceptoPrecioNetoMarcado = (string) old('concepto_precio_neto', ($conceptoPrecioNeto ?? false) ? '1' : '0') === '1';
+				$mostrarKilosFinalesBonificacion = \App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo()
+					&& ($layoutItemsPedido ?? facturaUsaLayoutItemsPedido());
+				$kilosFinalesBonificacionMarcado = (string) old(
+					'kilos_finales_bonificacion',
+					($kilosFinalesBonificacion ?? true) ? '1' : '0'
+				) === '1';
 			@endphp
-			<div class="card-tools">
+			<div class="card-tools d-flex align-items-center flex-wrap" style="gap:.75rem;">
 				<input type="hidden" name="concepto_precio_neto" id="factura_concepto_precio_neto_valor" value="{{ $conceptoPrecioNetoMarcado ? '1' : '0' }}">
 				<div class="custom-control custom-checkbox mb-0" title="Tildado: el precio del renglón sin artículo es neto y el IVA se suma. Sin tildar: el precio ya incluye el IVA. Se recuerda para este usuario.">
 					<input type="checkbox" class="custom-control-input" id="factura_concepto_precio_neto" onchange="if (window.facturaAlCambiarPrecioNeto) { window.facturaAlCambiarPrecioNeto(); }" @checked($conceptoPrecioNetoMarcado)>
 					<label class="custom-control-label font-weight-normal" for="factura_concepto_precio_neto">Precio neto</label>
 				</div>
+				@if ($mostrarKilosFinalesBonificacion)
+					<input type="hidden" name="kilos_finales_bonificacion" id="factura_kilos_finales_bonificacion_valor" value="{{ $kilosFinalesBonificacionMarcado ? '1' : '0' }}">
+					<div class="custom-control custom-checkbox mb-0" title="Tildado: lo que tipean en kilos, piezas o cajas ya es el total a entregar (bonificación incluida); al elegir el descuento el sistema detrae y reaplica el mismo cálculo. Sin tildar: lo tipeado es lo vendido y la bonificación se suma arriba, como en el pedido. Se recuerda para este usuario.">
+						<input type="checkbox" class="custom-control-input" id="factura_kilos_finales_bonificacion" onchange="if (window.facturaAlCambiarKilosFinalesBonificacion) { window.facturaAlCambiarKilosFinalesBonificacion(); }" @checked($kilosFinalesBonificacionMarcado)>
+						<label class="custom-control-label font-weight-normal" for="factura_kilos_finales_bonificacion">Kilos finales con bonificaci&oacute;n incluida</label>
+					</div>
+				@endif
 			</div>
 		@endif
     </div>
@@ -689,6 +702,7 @@
 					@foreach ($data->venta_emisiones as $item)
 						@php
 							$articuloItem = $item->articulos;
+							$sumaKilosItem = \App\Support\Stock\ArticuloSumaKilosSupport::articuloSuma($articuloItem);
 							$unidadMedidaIdItem = old('unidadmedida_ids.'.$loop->index, $articuloItem?->unidadmedida_id ?? '');
 							$unidadMedidaAbrevItem = $articuloItem?->unidadesdemedidas?->abreviatura ?? '';
 							$kiloItem = old('kilos.'.$loop->index, old('cantidades.'.$loop->index, $item->cantidad ?? 0));
@@ -835,6 +849,7 @@
 							);
 						@endphp
             			<tr class="{{ $layoutItemsPedido ? 'item-pedido' : 'item-factura' }}{{ $esLineaConcepto ? ' item-concepto-venta' : '' }}{{ $pideIvaLinea ? ' item-pide-iva' : '' }}{{ $trNcClass }}"
+							data-suma-kilos="{{ $sumaKilosItem ? '1' : '0' }}"
 							data-articulo-id="{{ (int) ($item->articulo_id ?? 0) }}"
 							data-combinacion-id="{{ (int) ($item->combinacion_id ?? 0) }}"
 							data-modulo-id="{{ (int) ($item->modulo_id ?? 0) }}"

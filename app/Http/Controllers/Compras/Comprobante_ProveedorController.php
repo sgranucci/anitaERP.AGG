@@ -38,6 +38,7 @@ use App\Support\Compras\ComprobanteProveedorControlesConfigSupport;
 use App\Support\Compras\ComprobanteProveedorCotizacionSupport;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorDuplicadoException;
+use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\ComprobanteProveedorYaExistenteEnAnitaException;
@@ -2282,9 +2283,13 @@ class Comprobante_ProveedorController extends Controller
     private function mensajeContabilizadoConLegajo(mixed $comprobante): string
     {
         $id = (int) ($comprobante->id ?? 0);
+        $anitaEnLinea = ComprobanteProveedorAnitaBridgeGate::grabacionEnLineaHabilitada();
+        $anitaMsg = $anitaEnLinea
+            ? 'asiento, cuenta corriente y sync Anita.'
+            : 'asiento y cuenta corriente. Anita en segundo plano.';
         $base = $id > 0
-            ? 'Comprobante ID '.$id.' contabilizado: asiento, cuenta corriente y sync Anita.'
-            : 'Comprobante contabilizado: asiento, cuenta corriente y sync Anita.';
+            ? 'Comprobante ID '.$id.' contabilizado: '.$anitaMsg
+            : 'Comprobante contabilizado: '.$anitaMsg;
         $ocId = (int) ($comprobante->ordencompra_id ?? 0);
         if ($ocId <= 0) {
             return $base;

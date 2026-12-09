@@ -10,14 +10,15 @@ use App\Support\Compras\AnitaSync\ComprobanteProveedor\Ferli\CompraCabeceraAnita
 use App\Support\Configuracion\EntornoEmpresaSupport;
 
 /**
- * Cabecera tabla Informix compra (esquema real: 26 columnas, sin com_subtotal/com_total).
- * Ferli: CompraCabeceraAnitaFerliMapper. Crown: CompraCabeceraAnitaCrownMapper.
+ * Cabecera tabla Informix compra (esquema AGG: 26 columnas, sin com_subtotal/com_total).
+ * Ferli y El Bierzo: CompraCabeceraAnitaFerliMapper (18 columnas, sin com_provincia_ibr).
+ * Crown: CompraCabeceraAnitaCrownMapper.
  */
 final class CompraCabeceraAnitaMapper
 {
     public static function camposInsert(): string
     {
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return CompraCabeceraAnitaFerliMapper::camposInsert();
         }
 
@@ -57,7 +58,7 @@ final class CompraCabeceraAnitaMapper
 
     public static function valoresInsert(ComprobanteProveedorAnitaContext $ctx): string
     {
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return CompraCabeceraAnitaFerliMapper::valoresInsert($ctx);
         }
 
@@ -97,7 +98,7 @@ final class CompraCabeceraAnitaMapper
 
     public static function valoresUpdate(ComprobanteProveedorAnitaContext $ctx): string
     {
-        if (EntornoEmpresaSupport::esFerli()) {
+        if (EntornoEmpresaSupport::esFerli() || EntornoEmpresaSupport::esElBierzo()) {
             return CompraCabeceraAnitaFerliMapper::valoresUpdate($ctx);
         }
 
@@ -196,7 +197,8 @@ final class CompraCabeceraAnitaMapper
     }
 
     /**
-     * Código Anita (provi_provincia) del destino de mercadería. Default Buenos Aires = 2.
+     * Código Anita (provi_provincia) del destino de mercadería.
+     * Si el comprobante no trae provincia, cae en el default de la instalación.
      */
     private static function provinciaIbr(ComprobanteProveedorAnitaContext $ctx): int
     {

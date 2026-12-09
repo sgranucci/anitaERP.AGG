@@ -613,6 +613,15 @@ final class CobranzaAnitaCheBanEsquemaSupport
     }
 
     /**
+     * El Bierzo: ctermae no tiene cter_nro_e_cheq (Informix 217).
+     * El número del e-cheq queda en cter_nro_cheque y el instrumento en cter_interior = 3.
+     */
+    public static function omitirNroEcheqEnCtermae(): bool
+    {
+        return EntornoEmpresaSupport::esElBierzo();
+    }
+
+    /**
      * Ferli / Crown / El Bierzo: sin axp_empresa / axp_concepto / axp_cbu.
      */
     public static function omitirEmpresaConceptoCbuEnAuxpag(): bool
@@ -793,12 +802,16 @@ final class CobranzaAnitaCheBanEsquemaSupport
             cter_cod_pos_bco,
             cter_cta_libradora,
             cter_cod_banco,
-            cter_cuit_emisor,
-            cter_nro_e_cheq';
+            cter_cuit_emisor';
 
         $nroEcheq = trim((string) ($ctx['nroEcheq'] ?? ''));
         if ($nroEcheq === '') {
             $nroEcheq = ' ';
+        }
+
+        if (! self::omitirNroEcheqEnCtermae()) {
+            $baseCampos .= ',
+            cter_nro_e_cheq';
         }
 
         $baseValores = "
@@ -831,8 +844,12 @@ final class CobranzaAnitaCheBanEsquemaSupport
             '0',
             '".($ctx['cuentaLibradora'] ?? '0')."',
             '".($ctx['codigoBanco'] ?? '0')."',
-            '".($ctx['cuit'] ?? '0')."',
+            '".($ctx['cuit'] ?? '0')."'";
+
+        if (! self::omitirNroEcheqEnCtermae()) {
+            $baseValores .= ",
             '".self::escSql($nroEcheq)."'";
+        }
 
         if (self::omitirEmpresaEnCtermae()) {
             return [

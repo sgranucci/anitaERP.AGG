@@ -2,13 +2,12 @@
 
 namespace App\Support\Compras;
 
-use App\Support\Configuracion\EntornoEmpresaSupport;
-
 /**
  * Escritura Anita de la factura de proveedor.
+ *
  * El flag global del bridge habilita o corta toda escritura.
- * Aplazar la grabación (cron 13 y 16) es solo Crown. El resto de las
- * instalaciones sigue grabando Anita al contabilizar.
+ * Con grabacion_en_linea=false (default) el ERP asienta y Anita va a cola /
+ * barrido programado. true fuerza sync síncrono al contabilizar.
  */
 final class ComprobanteProveedorAnitaBridgeGate
 {
@@ -23,17 +22,29 @@ final class ComprobanteProveedorAnitaBridgeGate
             return false;
         }
 
-        if (! EntornoEmpresaSupport::esCrown()) {
-            return true;
-        }
-
         return filter_var(config('comprobante_proveedor_anita.grabacion_en_linea', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     public static function syncBridgeProgramadoHabilitado(): bool
     {
-        return EntornoEmpresaSupport::esCrown()
-            && self::escrituraHabilitada()
+        return self::escrituraHabilitada()
             && filter_var(config('comprobante_proveedor_anita.sync_bridge.habilitada', true), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public static function colaHabilitada(): bool
+    {
+        if (! self::escrituraHabilitada()) {
+            return false;
+        }
+
+        if (self::grabacionEnLineaHabilitada()) {
+            return false;
+        }
+
+        if (! filter_var(config('comprobante_proveedor_anita.cola.habilitada', true), FILTER_VALIDATE_BOOLEAN)) {
+            return false;
+        }
+
+        return config('queue.default') !== 'sync';
     }
 }

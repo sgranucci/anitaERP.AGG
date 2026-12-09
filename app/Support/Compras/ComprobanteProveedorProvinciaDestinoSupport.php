@@ -11,10 +11,12 @@ use App\Support\Contable\IngresosBrutos\IngresosBrutosProvinciaAnitaSupport;
 /**
  * Destino de la mercadería / servicio en la factura de proveedor.
  *
- * Alimenta com_provincia_ibr (código Anita) y el recorte de base IIBB en el pago.
+ * En AGG y Crown alimenta com_provincia_ibr. El Bierzo no tiene esa columna en Anita:
+ * el destino queda en anitaERP y define el recorte de base IIBB en el pago.
  *
  * Default:
  * - Crown: Río Negro (id 3, código Anita 3, AFIP 916) — flete del proveedor.
+ * - El Bierzo: Capital Federal (id 1, código Anita 1, AFIP 901).
  * - Resto: Buenos Aires (id 2 en AGG = BA; no usar el id 2 de Crown = Neuquén).
  */
 final class ComprobanteProveedorProvinciaDestinoSupport
@@ -32,25 +34,47 @@ final class ComprobanteProveedorProvinciaDestinoSupport
 
     public const JURISDICCION_AFIP_CROWN = 916;
 
+    /** El Bierzo: Capital Federal. */
+    public const DEFAULT_PROVINCIA_ID_EL_BIERZO = 1;
+
+    public const DEFAULT_CODIGO_ANITA_EL_BIERZO = 1;
+
+    public const JURISDICCION_AFIP_EL_BIERZO = 901;
+
     public static function defaultProvinciaId(): int
     {
-        return EntornoEmpresaSupport::esCrown()
-            ? self::DEFAULT_PROVINCIA_ID_CROWN
-            : self::DEFAULT_PROVINCIA_ID;
+        if (EntornoEmpresaSupport::esCrown()) {
+            return self::DEFAULT_PROVINCIA_ID_CROWN;
+        }
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            return self::DEFAULT_PROVINCIA_ID_EL_BIERZO;
+        }
+
+        return self::DEFAULT_PROVINCIA_ID;
     }
 
     public static function defaultCodigoAnita(): int
     {
-        return EntornoEmpresaSupport::esCrown()
-            ? self::DEFAULT_CODIGO_ANITA_CROWN
-            : self::DEFAULT_CODIGO_ANITA;
+        if (EntornoEmpresaSupport::esCrown()) {
+            return self::DEFAULT_CODIGO_ANITA_CROWN;
+        }
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            return self::DEFAULT_CODIGO_ANITA_EL_BIERZO;
+        }
+
+        return self::DEFAULT_CODIGO_ANITA;
     }
 
     public static function defaultJurisdiccionAfip(): int
     {
-        return EntornoEmpresaSupport::esCrown()
-            ? self::JURISDICCION_AFIP_CROWN
-            : self::JURISDICCION_AFIP;
+        if (EntornoEmpresaSupport::esCrown()) {
+            return self::JURISDICCION_AFIP_CROWN;
+        }
+        if (EntornoEmpresaSupport::esElBierzo()) {
+            return self::JURISDICCION_AFIP_EL_BIERZO;
+        }
+
+        return self::JURISDICCION_AFIP;
     }
 
     public static function idDesdeRequest(mixed $raw): int
@@ -137,7 +161,11 @@ final class ComprobanteProveedorProvinciaDestinoSupport
     {
         $id = self::defaultProvinciaId();
         $p = Provincia::query()->find($id);
-        $nombreDefault = EntornoEmpresaSupport::esCrown() ? 'Rio Negro' : 'Buenos Aires';
+        $nombreDefault = match (true) {
+            EntornoEmpresaSupport::esCrown() => 'Rio Negro',
+            EntornoEmpresaSupport::esElBierzo() => 'Capital Federal',
+            default => 'Buenos Aires',
+        };
 
         return [
             'id' => $id,

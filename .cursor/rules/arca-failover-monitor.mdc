@@ -29,10 +29,11 @@ Comentario explícito en `ArcaFailoverStore`: **no modifica `.env`**.
 
 ## Errores internos ARCA = transporte (no datos)
 
-`[500] Error interno de aplicación` y `[501] Error interno de base de datos` son **caída/intermitencia del servicio**, no rechazo del comprobante.
+`[500] Error interno de aplicación`, `[501] Error interno de base de datos` y MTXCA **`Error de conexión DB [Cód. A002]`** son **caída/intermitencia del servicio**, no rechazo del comprobante.
 
 - Clasificar como `CLASE_TRANSPORTE` **antes** de patrones de datos (p. ej. `"no pudo asignar cae"`).
 - Permiten reintento CAEA y notificación al failover store.
+- Incidente 9/dic/2026 (pedido 517808): A002 venía envuelto en `No pudo asignar CAE…` y se clasificaba mal como datos → no saltaba a PV CAEA.
 
 ## Prohibido al diagnosticar
 

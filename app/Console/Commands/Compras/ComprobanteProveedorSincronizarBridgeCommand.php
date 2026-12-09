@@ -18,7 +18,7 @@ class ComprobanteProveedorSincronizarBridgeCommand extends Command
     public function handle(ComprobanteProveedorAnitaSyncBridgeService $service): int
     {
         if (! ComprobanteProveedorAnitaBridgeGate::syncBridgeProgramadoHabilitado()) {
-            $this->warn('Barrido solo corre en Crown, o está deshabilitado (sync_bridge.habilitada).');
+            $this->warn('Barrido deshabilitado (sync_bridge.habilitada) o escritura Anita apagada.');
 
             return self::SUCCESS;
         }

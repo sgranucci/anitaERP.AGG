@@ -895,17 +895,46 @@ function facturaSincronizarPrecioConcepto(recalcular) {
 
 window.facturaAlCambiarPrecioNeto = function () {
     facturaSincronizarPrecioConcepto(true);
-    facturaRecordarPrecioConcepto();
+    facturaRecordarPreferenciasMostrador();
 };
 
-function facturaRecordarPrecioConcepto() {
-    if (!facturaHayTildePrecioConcepto() || !window.FACTURA_URLS || !window.FACTURA_URLS.preferencias) {
+function facturaHayTildeKilosFinales() {
+    return $('#factura_kilos_finales_bonificacion').length > 0;
+}
+
+function facturaKilosFinalesEsIncluidos() {
+    return facturaHayTildeKilosFinales() && $('#factura_kilos_finales_bonificacion').is(':checked');
+}
+
+window.facturaAlCambiarKilosFinalesBonificacion = function () {
+    if (facturaHayTildeKilosFinales()) {
+        $('#factura_kilos_finales_bonificacion_valor').val(facturaKilosFinalesEsIncluidos() ? '1' : '0');
+    }
+    facturaRecordarPreferenciasMostrador();
+};
+
+function facturaRecordarPreferenciasMostrador() {
+    if (!window.FACTURA_URLS || !window.FACTURA_URLS.preferencias) {
         return;
     }
-    $.post(window.FACTURA_URLS.preferencias, {
-        _token: $('meta[name="csrf-token"]').attr('content') || $('#csrf_token').val() || '',
-        concepto_precio_neto: facturaConceptoPrecioEsNeto() ? 1 : 0
-    });
+    if (!facturaHayTildePrecioConcepto() && !facturaHayTildeKilosFinales()) {
+        return;
+    }
+    var payload = {
+        _token: $('meta[name="csrf-token"]').attr('content') || $('#csrf_token').val() || ''
+    };
+    if (facturaHayTildePrecioConcepto()) {
+        payload.concepto_precio_neto = facturaConceptoPrecioEsNeto() ? 1 : 0;
+    }
+    if (facturaHayTildeKilosFinales()) {
+        payload.kilos_finales_bonificacion = facturaKilosFinalesEsIncluidos() ? 1 : 0;
+    }
+    $.post(window.FACTURA_URLS.preferencias, payload);
+}
+
+/** @deprecated usar facturaRecordarPreferenciasMostrador */
+function facturaRecordarPrecioConcepto() {
+    facturaRecordarPreferenciasMostrador();
 }
 
 function aplicarPrecioConceptoSiVacio($tr, precio) {

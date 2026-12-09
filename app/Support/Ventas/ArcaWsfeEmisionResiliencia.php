@@ -271,15 +271,22 @@ final class ArcaWsfeEmisionResiliencia
             // AFIP/ARCA indisponible (error interno del servicio, no rechazo de comprobante)
             'error interno de base de datos',
             'error interno de aplicación',
+            'error de conexión db',
+            'error de conexion db',
+            '[cód. a002]',
+            '[cod. a002]',
             '[500]',
             '[501]',
         ];
     }
 
     /**
-     * Errores HTTP/capa interna de ARCA (caída o intermitencia WSFE/WSAA).
+     * Errores HTTP/capa interna de ARCA (caída o intermitencia WSFE/WSAA/MTXCA).
      * Se evalúan antes de patrones de datos porque suelen venir envueltos en
-     * "No pudo asignar CAE. WSFE — FECAESolicitar: …".
+     * "No pudo asignar CAE. WSFE — FECAESolicitar: …" / "autorizarComprobante: …".
+     *
+     * MTXCA A002 ("Error de conexión DB") es falla de infraestructura de ARCA,
+     * no rechazo del comprobante (incidente El Bierzo pedido 517808, 2026-12-09).
      *
      * @return list<string>
      */
@@ -290,6 +297,10 @@ final class ArcaWsfeEmisionResiliencia
             '[501]',
             'error interno de aplicación',
             'error interno de base de datos',
+            'error de conexión db',
+            'error de conexion db',
+            '[cód. a002]',
+            '[cod. a002]',
         ];
     }
 

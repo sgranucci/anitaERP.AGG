@@ -19,7 +19,19 @@
         'nombretransporte',
         ($transporteGrabado->nombre ?? null) ?: ($transportePrefill['nombre'] ?? '')
     );
+    $esAltaCob = ! isset($data) || empty($data->id);
+    $empresaEstadoCob = (int) old(
+        'empresa_id',
+        (isset($data) ? ($data->empresa_id ?? null) : null) ?? ($empresa_id ?? session('empresa_id') ?? 0)
+    );
+    $estadoDefaultAlta = \App\Support\Caja\CobranzaGrabacionConfigSupport::estadoAlta($empresaEstadoCob);
+    $cobranzaGrabacionPorEmpresa = \App\Support\Caja\CobranzaGrabacionConfigSupport::mapaPorEmpresas($empresa_query ?? []);
+    $cobranzaGrabacionDefault = \App\Support\Caja\CobranzaGrabacionConfigSupport::valorInstalacion();
 @endphp
+<script>
+window.COBRANZA_GRABACION_POR_EMPRESA = @json($cobranzaGrabacionPorEmpresa);
+window.COBRANZA_GRABACION_DEFAULT = @json($cobranzaGrabacionDefault);
+</script>
 <script>
 window.NC_EXIGE_APROBACION_CLIENTE = @json($ncExigeAprobacionCliente);
 window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
@@ -61,12 +73,12 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
             <label for="estado" class="col-lg-2 control-label text-right pr-2">Estado</label>
             <div class="col-lg-2">
                 @php
-                    $estadoFormCob = old('estado', $data->estado ?? (config('cobranza.GRABACION') === 'CON_PRECARGA' ? 'PRE CARGA' : 'CONFIRMADA'));
+                    $estadoFormCob = old('estado', $esAltaCob ? $estadoDefaultAlta : ($data->estado ?? $estadoDefaultAlta));
                 @endphp
                 <input type="text" name="estado" id="estado" class="form-control" value="{{ $estadoFormCob }}" readonly>
             </div>
-            @if ($estadoFormCob === 'PRE CARGA')
-            <div class="col-lg-2" id="div-botonconfirmar">
+            @if ($esAltaCob || $estadoFormCob === 'PRE CARGA')
+            <div class="col-lg-2" id="div-botonconfirmar" @if ($estadoFormCob !== 'PRE CARGA') style="display:none;" @endif>
                 <button type="button" id="botonconfirmar" class="btn btn-success btn-sm btn-block">
                     <span class="fa fa-check"></span> Confirmar
                 </button>
@@ -336,8 +348,7 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                                             <i class="fa fa-edit"></i>
                                         </a>
                                     @endif
-                                    @if (($puede_descuento_cobranza ?? false)
-                                        && \App\Support\Ventas\NotaCreditoClienteAprobacionSupport::habilitadaParaCliente($data->clientes->emitenotadecredito ?? null))
+                                    @if ($puede_descuento_cobranza ?? false)
                                         <button type="button" class="btn-accion-tabla tooltipsC btn-descuento-comprobante" title="Descuento (genera NC al confirmar)">
                                             <i class="fa fa-percent {{ $tieneDescuentoPendiente ? 'text-success' : 'text-warning' }}"></i>
                                         </button>

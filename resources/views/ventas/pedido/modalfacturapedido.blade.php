@@ -85,7 +85,14 @@
                 <div id="aviso-deposito-facturacion-pedido" class="aviso-deposito-facturacion small text-muted d-none mb-2" role="status" style="font-size: 11px; line-height: 1.3;"></div>
                 <div id="alert-preview-factura-pedido" class="alert alert-warning d-none mb-2" role="alert"></div>
                 <div class="form-group">
-                    <label for="recipient-name" class="col-form-label">Items a Facturar</label>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between mb-1">
+                        <label for="recipient-name" class="col-form-label mb-0">Items a Facturar</label>
+                        @if (\App\Support\Ventas\PedidoFacturaFleteSupport::habilitado())
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="btn-agregar-flete-factura-pedido" title="Agrega el artículo de flete configurado">
+                                <i class="fa fa-truck"></i> Agregar flete
+                            </button>
+                        @endif
+                    </div>
                     <table class="table table-sm" id="factura-pedido-table">
                         <thead>
                             <tr>
@@ -196,3 +203,12 @@
     </div>
   </div>
 </div>
+@if (\App\Support\Ventas\PedidoFacturaFleteSupport::habilitado())
+    @include('ventas.pedido.partials.modal_agregar_flete')
+    <script>
+        window.pedidoFacturaFlete = {
+            habilitado: true,
+            sku: @json(\App\Support\Ventas\PedidoFacturaFleteSupport::skuConfigurado())
+        };
+    </script>
+@endif

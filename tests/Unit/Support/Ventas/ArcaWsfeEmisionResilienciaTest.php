@@ -48,6 +48,15 @@ class ArcaWsfeEmisionResilienciaTest extends TestCase
                 'No pudo asignar CAE. WSFE — FECAESolicitar: [500] Error interno de aplicación',
                 R::CLASE_TRANSPORTE,
             ],
+            // MTXCA: A002 envuelto en "No pudo asignar CAE" no debe caer en CLASE_DATOS
+            'mtxca a002 conexion db' => [
+                'No pudo asignar CAE. autorizarComprobante: Error de conexión DB [Cód. A002] | Última respuesta (recorte): <soapenv:Fault>',
+                R::CLASE_TRANSPORTE,
+            ],
+            'mtxca a002 sin wrapper' => [
+                'autorizarComprobante: Error de conexión DB [Cód. A002]',
+                R::CLASE_TRANSPORTE,
+            ],
 
             // ===== DATOS (ARCA respondió: NO reintentar) =====
             'falta dato obligatorio' => ['WSFE — FECAESolicitar: 10015 Falta dato obligatorio: DocTipo', R::CLASE_DATOS],
@@ -118,6 +127,10 @@ class ArcaWsfeEmisionResilienciaTest extends TestCase
             ],
             'afip 500 fecaesolicitar reintenta' => [
                 'No pudo asignar CAE. WSFE — FECAESolicitar: [500] Error interno de aplicación',
+                true,
+            ],
+            'mtxca a002 reintenta' => [
+                'No pudo asignar CAE. autorizarComprobante: Error de conexión DB [Cód. A002]',
                 true,
             ],
             'no pudo numerar comprobate reintenta' => ['No pudo numerar comprobate', true],

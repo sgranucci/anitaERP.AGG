@@ -3,26 +3,76 @@
 namespace App\Services\Compras;
 
 use App\Models\Compras\Comprobante_Proveedor;
-use App\Models\Contable\Asiento;
-use App\Repositories\Contable\AsientoRepository;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Throwable;
 
 /**
- * Crown: manda al bridge las facturas contabilizadas que todavía no están en Anita.
- * Lo dispara el cron de las 13 y las 16. En el resto de las instalaciones no corre.
+ * Dispara la grabación Anita diferida (cola / barrido) por el mismo camino
+ * que {@see ComprobanteProveedorContabilizarService::sincronizarAnitaTrasContabilizado()}.
  */
 final class ComprobanteProveedorAnitaSyncBridgeService
 {
     public function __construct(
-        private readonly ComprobanteProveedorAnitaSyncService $anitaSync,
-        private readonly ComprobanteProveedorAsientoService $asientoService,
-        private readonly AsientoRepository $asientoRepository,
+        private readonly ComprobanteProveedorContabilizarService $contabilizarService,
     ) {}
+
+    /**
+     * @return array{estado: string, mensaje: ?string}
+     */
+    public function sincronizarId(int $comprobanteId): array
+    {
+        if (! ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada()) {
+            return ['estado' => 'omitido', 'mensaje' => 'Escritura Anita apagada.'];
+        }
+
+        $cp = Comprobante_Proveedor::query()
+            ->with(['proveedores', 'tipotransaccion_compras'])
+            ->find($comprobanteId);
+        if ($cp === null) {
+            return ['estado' => 'omitido', 'mensaje' => 'Comprobante inexistente.'];
+        }
+
+        if ((string) ($cp->estado ?? '') !== ComprobanteProveedorEstados::CONTABILIZADO) {
+            return ['estado' => 'omitido', 'mensaje' => 'El comprobante no está contabilizado.'];
+        }
+
+        $estado = strtoupper(trim((string) ($cp->anita_sync_estado ?? '')));
+        if ($estado === ComprobanteProveedorAnitaSyncEstado::SYNC_OK
+            && (int) ($cp->anita_nro_interno ?? 0) > 0) {
+            return ['estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK, 'mensaje' => null];
+        }
+
+        if (! in_array($estado, [
+            ComprobanteProveedorAnitaSyncEstado::PENDIENTE,
+            ComprobanteProveedorAnitaSyncEstado::ERROR,
+            '',
+        ], true)) {
+            return ['estado' => 'omitido', 'mensaje' => 'Estado Anita no pendiente: '.$estado];
+        }
+
+        try {
+            $this->contabilizarService->sincronizarAnitaTrasContabilizado($cp);
+
+            return ['estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK, 'mensaje' => null];
+        } catch (Throwable $e) {
+            $mensaje = mb_substr($e->getMessage(), 0, 2000);
+            $cp->refresh();
+            $cp->forceFill([
+                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::ERROR,
+                'anita_sync_error' => $mensaje,
+                'anita_sync_at' => now(),
+            ])->save();
+            Log::warning('comprobante_proveedor.anita.cola.sync_fallo', [
+                'comprobante_id' => $comprobanteId,
+                'error' => $mensaje,
+            ]);
+
+            throw $e;
+        }
+    }
 
     /**
      * @return array{
@@ -49,7 +99,7 @@ final class ComprobanteProveedorAnitaSyncBridgeService
 
         if (! ComprobanteProveedorAnitaBridgeGate::syncBridgeProgramadoHabilitado()) {
             $vacio['omitida'] = true;
-            $vacio['motivo'] = 'El barrido al bridge es solo de Crown, o la escritura Anita está apagada.';
+            $vacio['motivo'] = 'El barrido al bridge está deshabilitado, o la escritura Anita está apagada.';
 
             return $vacio;
         }
@@ -94,7 +144,7 @@ final class ComprobanteProveedorAnitaSyncBridgeService
             }
 
             try {
-                $this->sincronizarUno($cp);
+                $this->contabilizarService->sincronizarAnitaTrasContabilizado($cp);
                 $vacio['sincronizadas']++;
                 $vacio['filas'][] = [
                     'id' => (int) $cp->id,
@@ -122,30 +172,6 @@ final class ComprobanteProveedorAnitaSyncBridgeService
         }
 
         return $vacio;
-    }
-
-    private function sincronizarUno(Comprobante_Proveedor $cp): void
-    {
-        if ((int) ($cp->anita_nro_interno ?? 0) > 0) {
-            $this->anitaSync->syncUpdate($cp);
-        } else {
-            $this->anitaSync->syncCreate($cp);
-        }
-
-        $cp->refresh();
-        $asiento = Asiento::query()->with('asiento_movimientos')->find((int) $cp->asiento_id);
-        if ($asiento === null) {
-            throw new RuntimeException('La factura '.$cp->id.' no tiene asiento para ctamov.');
-        }
-
-        $payload = $this->asientoRepository->armarPayloadAnitaDesdeModelo($asiento);
-        $this->asientoService->sincronizarCtamovAnita($cp, $payload);
-
-        $cp->forceFill([
-            'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK,
-            'anita_sync_error' => null,
-            'anita_sync_at' => now(),
-        ])->save();
     }
 
     private function etiqueta(Comprobante_Proveedor $cp): string

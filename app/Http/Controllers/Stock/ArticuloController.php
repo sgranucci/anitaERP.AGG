@@ -2135,6 +2135,9 @@ class ArticuloController extends Controller
      * Opción 1/2/3: cajas, piezas o kilos tipeados son el total del renglón (bonificación incluida);
      * solo convierte unidades. Opción 4: se acaba de elegir la bonificación; las piezas son las
      * vendidas y se les suma el bonus (10 x 1: 10 → 11).
+     *
+     * Con kilos_finales=1 (mostrador El Bierzo): en opción 4 lo tipeado ya es el total a entregar;
+     * se detrae la bonificación a piezas vendidas y se reaplica el mismo cálculo.
      */
     public function redondeaCaja($articulo_id, $unidadmedida, $caja, $pieza, $kilo, $descuentoventa_id, $opcion)
     {
@@ -2146,6 +2149,8 @@ class ArticuloController extends Controller
 
         // Facturación mostrador (El Bierzo): vende por kilo y no debe completar a caja/pieza.
         $sinRedondeoCaja = request()->boolean('sin_redondeo_caja');
+        $kilosFinales = request()->boolean('kilos_finales')
+            && EntornoEmpresaSupport::esElBierzo();
         $unidadEsCaja = $this->unidadMedidaEsCaja($unidadmedida);
 
         $cajaCalculo = $piezaCalculo = $kiloCalculo = 0;
@@ -2225,6 +2230,14 @@ class ArticuloController extends Controller
                         $cantidadDescuento = (float) $descuentoventa->cantidaddescuento;
 
                         if ($cantidadVenta > 0) {
+                            if ($kilosFinales) {
+                                // Lo tipeado es el total a entregar (bonificación incluida).
+                                $denominador = $cantidadVenta + $cantidadDescuento;
+                                if ($denominador > 0) {
+                                    $piezaCalculo = ($piezaCalculo / $denominador) * $cantidadVenta;
+                                }
+                            }
+
                             // Calcula el bonus sobre las piezas vendidas
                             $piezaDescuento = ($piezaCalculo / $cantidadVenta) * $cantidadDescuento;
 

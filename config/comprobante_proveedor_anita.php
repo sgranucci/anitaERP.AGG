@@ -7,9 +7,9 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Grabación en el momento de contabilizar. Solo Crown consulta este flag.
-    | En AGG y el resto la factura se graba en Anita al contabilizar.
-    | false en Crown: el ERP asienta y el cron de las 13 y 16 manda al bridge.
+    | Grabación Anita al contabilizar.
+    | false (default): el ERP asienta ya; Anita va a cola + barrido de respaldo.
+    | true: sync síncrono en el request (bloquea la pantalla, como antes).
     |--------------------------------------------------------------------------
     */
     'grabacion_en_linea' => filter_var(
@@ -19,8 +19,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Barrido ERP → bridge. Solo se agenda en Crown.
-    | Horas separadas por coma, formato HH:MM. Default 13:00 y 16:00.
+    | Cola Laravel: un job por factura pendiente, al estilo ventas.
+    |--------------------------------------------------------------------------
+    */
+    'cola' => [
+        'habilitada' => filter_var(env('COMPROBANTE_PROVEEDOR_ANITA_COLA_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
+        'nombre' => env('COMPROBANTE_PROVEEDOR_ANITA_COLA', 'default'),
+        'job_tries' => max(1, (int) env('COMPROBANTE_PROVEEDOR_ANITA_JOB_TRIES', 3)),
+        'job_backoff_segundos' => array_values(array_filter(array_map(
+            'intval',
+            explode(',', (string) env('COMPROBANTE_PROVEEDOR_ANITA_JOB_BACKOFF', '60,300,900'))
+        ), static fn (int $s): bool => $s > 0)),
+        'job_timeout' => max(60, (int) env('COMPROBANTE_PROVEEDOR_ANITA_JOB_TIMEOUT', 300)),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Barrido ERP → bridge (respaldo de la cola). Horas HH:MM separadas por coma.
     |--------------------------------------------------------------------------
     */
     'sync_bridge' => [

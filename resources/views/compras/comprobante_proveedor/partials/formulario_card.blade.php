@@ -28,11 +28,11 @@
     $generaAsientoTipoConfirm = (bool) ($generaAsientoTipo ?? true);
     $textoConfirmContabilizarConAsiento = $anitaEnLinea
         ? '¿Confirmar / contabilizar el comprobante? Genera asiento, cuenta corriente y sync Anita.'
-        : '¿Confirmar / contabilizar el comprobante? Genera asiento y cuenta corriente. Anita se graba a las '.$textoHorasBridge.'.';
+        : '¿Confirmar / contabilizar el comprobante? Genera asiento y cuenta corriente. Anita se graba en segundo plano.';
     $textoConfirmContabilizarSinAsiento = '¿Confirmar / contabilizar el comprobante? Genera cuenta corriente (este tipo no lleva asiento contable).';
     $textoConfirmGuardarYContabilizarConAsiento = $anitaEnLinea
         ? '¿Guardar y contabilizar el comprobante? Genera asiento, cuenta corriente y sync Anita.'
-        : '¿Guardar y contabilizar el comprobante? Genera asiento y cuenta corriente. Anita se graba a las '.$textoHorasBridge.'.';
+        : '¿Guardar y contabilizar el comprobante? Genera asiento y cuenta corriente. Anita se graba en segundo plano.';
     $textoConfirmGuardarYContabilizarSinAsiento = '¿Guardar y contabilizar el comprobante? Genera cuenta corriente (este tipo no lleva asiento contable).';
     $textoConfirmContabilizar = $generaAsientoTipoConfirm
         ? $textoConfirmContabilizarConAsiento
@@ -42,7 +42,7 @@
         : $textoConfirmGuardarYContabilizarSinAsiento;
     $textoConfirmActualizarContabilizado = $anitaEnLinea
         ? 'El comprobante está contabilizado. Al guardar se regenerará el asiento, la cuenta corriente y Anita. ¿Continuar?'
-        : 'El comprobante está contabilizado. Al guardar se regenera el asiento y la cuenta corriente. Si ya estaba en Anita se borra ahora y se vuelve a grabar a las '.$textoHorasBridge.'. ¿Continuar?';
+        : 'El comprobante está contabilizado. Al guardar se regenera el asiento y la cuenta corriente. Si ya estaba en Anita se borra ahora y se vuelve a grabar en segundo plano. ¿Continuar?';
     if (! $generaAsientoTipoConfirm) {
         $textoConfirmActualizarContabilizado = 'El comprobante está contabilizado. Al guardar se regenerará la cuenta corriente (este tipo no lleva asiento). ¿Continuar?';
     }
@@ -128,7 +128,7 @@
                             {{ \App\Support\Compras\ComprobanteProveedorAnitaSyncEstado::etiquetaBadge($syncAnita, $data->estado ?? '') }}
                         </span>
                         @elseif ($syncAnita === \App\Support\Compras\ComprobanteProveedorAnitaSyncEstado::PENDIENTE)
-                        <span class="badge badge-warning ml-1" title="Se graba en Anita a las {{ $textoHorasBridge }}">Anita pendiente</span>
+                        <span class="badge badge-warning ml-1" title="Se graba en Anita en segundo plano (cola; respaldo {{ $textoHorasBridge }})">Anita pendiente</span>
                         @endif
                     @else
                         Nuevo comprobante de proveedor
@@ -508,13 +508,13 @@
                             · Anita nro interno {{ $data->anita_nro_interno }}
                         @endif
                         @if ($syncAnita === \App\Support\Compras\ComprobanteProveedorAnitaSyncEstado::PENDIENTE)
-                            · Anita pendiente: se graba a las {{ $textoHorasBridge }}.
+                            · Anita pendiente: se graba en segundo plano.
                         @endif
                         · Puede corregir conceptos o centros de costo (Prorratear CC en la solapa Asiento).
                         @if ($anitaEnLinea)
                             Al actualizar se regenerará asiento, cuenta corriente y sync Anita.
                         @else
-                            Al actualizar se regenera el asiento y la cuenta corriente. Anita queda para el barrido de las {{ $textoHorasBridge }}.
+                            Al actualizar se regenera el asiento y la cuenta corriente. Anita se vuelve a grabar en segundo plano.
                         @endif
                     </div>
                 @endif

@@ -30,6 +30,7 @@ use App\Repositories\Configuracion\Retencion_CobranzaRepositoryInterface;
 use App\Repositories\Configuracion\MonedaRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Models\Caja\Tipotransaccion_Caja;
+use App\Support\Caja\CobranzaGrabacionConfigSupport;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
 use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
@@ -58,7 +59,6 @@ use App\Models\Ventas\Cliente_Cuentacorriente;
 use App\Services\Ventas\ClienteRetenidoAfipAvisoService;
 use App\Support\Ventas\ArcaPadronClienteOperacionValidacionSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
-use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
@@ -172,9 +172,9 @@ class CobranzaService
 			);
 			$this->assertPadronClienteCobranza($data);
 
-			// Crea estado
+			// Crea estado según la empresa (Configuración → Caja → Configuración de cobranzas).
 			$data['fechas'][] = Carbon::now();
-			if (config('cobranza.GRABACION') == "CON_PRECARGA")
+			if (CobranzaGrabacionConfigSupport::esConPrecarga((int) ($data['empresa_id'] ?? 0)))
 			{
 				$data['estados'][] = Cobranza_Estado::$enumEstado[1]['nombre'];
 				$data['observacionestados'][] = "Alta de Pre Carga";
@@ -722,15 +722,6 @@ class CobranzaService
 
 		if (! can('generar-nota-de-credito', false)) {
 			throw new Exception('No tiene permiso para generar notas de crédito por descuento en cobranza.');
-		}
-
-		$clienteDescuentoId = (int) ($data['cliente_id'] ?? 0);
-		if ($clienteDescuentoId > 0) {
-			$clienteDescuento = Cliente::query()->find($clienteDescuentoId, ['id', 'emitenotadecredito']);
-			$rechazoNc = NotaCreditoClienteAprobacionSupport::errorSiNoAutoriza($clienteDescuento);
-			if ($rechazoNc !== null) {
-				throw new Exception($rechazoNc['error']);
-			}
 		}
 
 		$data['_cobranza_descuentos'] = $descuentos;

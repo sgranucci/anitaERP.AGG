@@ -1,4 +1,4 @@
-{{-- Destino de mercadería / servicio (retención IIBB). Default Buenos Aires. --}}
+{{-- Destino de mercadería / servicio (retención IIBB). Default según instalación. --}}
 @php
     $cpDestinoSupport = \App\Support\Compras\ComprobanteProveedorProvinciaDestinoSupport::class;
     $cpDestinoDefault = $cpDestinoSupport::defaultParaFormulario();

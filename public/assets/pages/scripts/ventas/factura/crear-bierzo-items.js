@@ -25,11 +25,16 @@
 
 	function sumaCampoCantidadFactura(selector) {
 		var total = 0;
-		$('#tbody-tabla tr').not('.nc-linea-excluida').find(selector).each(function () {
-			var n = parseFloat(String($(this).val() || '').replace(',', '.'));
-			if (!isNaN(n)) {
-				total += n;
+		$('#tbody-tabla tr').not('.nc-linea-excluida').each(function () {
+			if (selector === '.kilo' && $(this).attr('data-suma-kilos') === '0') {
+				return;
 			}
+			$(this).find(selector).each(function () {
+				var n = parseFloat(String($(this).val() || '').replace(',', '.'));
+				if (!isNaN(n)) {
+					total += n;
+				}
+			});
 		});
 		return total;
 	}
@@ -160,6 +165,13 @@
 		});
 	}
 
+	function facturaKilosFinalesBonificacionIncluida() {
+		return $('#factura_kilos_finales_bonificacion').length > 0
+			&& $('#factura_kilos_finales_bonificacion').is(':checked');
+	}
+
+	window.facturaKilosFinalesBonificacionIncluida = facturaKilosFinalesBonificacionIncluida;
+
 	function redondeaCajaFactura(ptr, opcion, comoPedido) {
 		var caja = $(ptr).parents('tr').find('.caja').val();
 		var pieza = $(ptr).parents('tr').find('.pieza').val();
@@ -167,6 +179,7 @@
 		var articulo_id = $(ptr).parents('tr').find('.articulo_id').val();
 		var descuentoventa_id = $(ptr).parents('tr').find('.descuentoventa_id').val();
 		var unidadmedida = $(ptr).parents('tr').find('.unidadmedida').val();
+		var kilosFinales = opcion === 4 && facturaKilosFinalesBonificacionIncluida();
 
 		if (caja === '') {
 			caja = 0;
@@ -191,9 +204,17 @@
 
 		if (opcion > 0 && articulo_id > 0) {
 			var url = carpetaBase + '/stock/redondeacaja/' + articulo_id + '/' + encodeURIComponent(unidadmedida || 'KG') + '/' + caja + '/' + pieza + '/' + kilo + '/' + descuentoventa_id + '/' + opcion;
+			var params = [];
 			// El pedido, al elegir el descuento, redondea a caja. El resto de la factura mostrador no.
-			if (!comoPedido) {
-				url += '?sin_redondeo_caja=1';
+			// Con kilos finales no completar a caja: lo tipeado ya es lo pesado/entregado.
+			if (!comoPedido || kilosFinales) {
+				params.push('sin_redondeo_caja=1');
+			}
+			if (kilosFinales) {
+				params.push('kilos_finales=1');
+			}
+			if (params.length) {
+				url += '?' + params.join('&');
 			}
 
 			$.get(url, function (data) {
@@ -397,6 +418,7 @@
 			$(this).parents('tr').find('.descuentoventaanterior_id').val($(this).val());
 			$(this).prop('disabled', true);
 			// Igual que el pedido: el bonus se calcula por pieza y, si la unidad es caja, completa cajas.
+			// Con «Kilos finales…» tildado: no completa cajas; el backend detrae y reaplica el mismo cálculo.
 			redondeaCajaFactura(this, 4, true);
 		});
 

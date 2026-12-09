@@ -26,6 +26,23 @@ var saldoFinalCobranza = 0;
 		flCrear = document.getElementById("crear");
 		flModificaAsiento = false;
 
+		function aplicarEstadoAltaSegunEmpresa() {
+			if (!flCrear) {
+				return;
+			}
+			var empresaId = String($('#empresa_id').val() || '');
+			var mapa = window.COBRANZA_GRABACION_POR_EMPRESA || {};
+			var modo = mapa[empresaId] || window.COBRANZA_GRABACION_DEFAULT || 'SIN_PRECARGA';
+			var estado = modo === 'SIN_PRECARGA' ? 'CONFIRMADA' : 'PRE CARGA';
+			$('#estado').val(estado);
+			if (estado === 'PRE CARGA') {
+				$('#botonconfirmar, #div-botonconfirmar').show();
+				flModificaAsiento = true;
+			} else {
+				$('#botonconfirmar, #div-botonconfirmar').hide();
+			}
+		}
+
 		// Confirmar solo aplica a PRE CARGA
 		if ($('#estado').val() !== 'PRE CARGA') {
 			$('#botonconfirmar, #div-botonconfirmar').hide();
@@ -1149,6 +1166,7 @@ var saldoFinalCobranza = 0;
 		});
 		
 		$('#empresa_id').on('change', function (event) {
+			aplicarEstadoAltaSegunEmpresa();
 			leeCuentaCorriente();
 		});
 
@@ -1544,7 +1562,7 @@ var saldoFinalCobranza = 0;
 		}
 		var ok = window.NC_CLIENTE_AUTORIZA === true;
 		var $raiz = ($scope && $scope.length) ? $scope : $(document);
-		$raiz.find('.generarnotadecredito, .btn-descuento-comprobante').toggle(ok);
+		$raiz.find('.generarnotadecredito').toggle(ok);
 	}
 
 	function refrescarAutorizacionNotaCreditoCliente(clienteId) {

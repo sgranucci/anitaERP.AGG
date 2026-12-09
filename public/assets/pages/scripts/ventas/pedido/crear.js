@@ -36,6 +36,7 @@
 	var itemAnulacionOt;
 	var flFactura;
 	var pedido_articulo_ids=[];
+	var facturaPedidoFleteKilos = null;
 	var cliente_id;
 	var modulo_actual = 1;
 	var ordentrabajo_ids=[];
@@ -2565,6 +2566,13 @@
 			return $(this).text().indexOf('Items a') === 0;
 		}).text(esRemito ? 'Items a Remitir' : 'Items a Facturar');
 
+		var fleteOk = !esRemito && !!(window.pedidoFacturaFlete && window.pedidoFacturaFlete.habilitado);
+		$modal.find('#btn-agregar-flete-factura-pedido').toggle(fleteOk);
+		if (!fleteOk) {
+			facturaPedidoFleteKilos = null;
+			$modal.find('#tbody-tabla-factura tr.item-factura-flete').remove();
+		}
+
 		$modal.find('#aceptaFacturarOrdenTrabajoModal').text(esRemito ? 'Genera Remito' : 'Genera Factura');
 
 		// Interforming: columnas Cantidad (no caja/pieza/pesada) + moneda/cotización editables.
@@ -2634,7 +2642,8 @@
 			leyendafactura: String($m.find('#leyendafactura').val() || ''),
 			leyendaexportacion: String($m.find('#leyendaexportacion').val() || ''),
 			cliente_entrega_id: String($m.find('#factura_pedido_cliente_entrega_id').val() || ''),
-			lugarentrega: String($m.find('#factura_pedido_lugarentrega').val() || '')
+			lugarentrega: String($m.find('#factura_pedido_lugarentrega').val() || ''),
+			flete_kilos: facturaPedidoFleteKilos
 		};
 	}
 
@@ -2695,6 +2704,12 @@
 		if (e.puntoventa_id) {
 			leePuntoVenta(e.puntoventa_id);
 		}
+		if (e.flete_kilos != null && parseFloat(e.flete_kilos) > 0) {
+			restaurarFleteFacturaPedidoTrasPreservar(e.flete_kilos);
+		} else {
+			facturaPedidoFleteKilos = null;
+			quitarFleteFacturaPedidoUi($modal);
+		}
 		return true;
 	}
 
@@ -2743,17 +2758,179 @@
 		$modal.find('.th-fac-cantidad').text('Cantidad');
 	}
 
+	function pedidoFacturaFleteHabilitado() {
+		return !!(window.pedidoFacturaFlete && window.pedidoFacturaFlete.habilitado)
+			&& window.modoEmisionPedido !== 'remito';
+	}
+
+	function payloadFletePedido() {
+		if (!pedidoFacturaFleteHabilitado() || !(parseFloat(facturaPedidoFleteKilos) > 0)) {
+			return {};
+		}
+		return { flete_kilos: facturaPedidoFleteKilos };
+	}
+
+	function quitarFleteFacturaPedidoUi($modal) {
+		$modal = $modal && $modal.length ? $modal : $('#facturarPedidoModal');
+		$modal.find('#tbody-tabla-factura tr.item-factura-flete').remove();
+	}
+
+	function pintarFleteFacturaPedidoUi(preview) {
+		var $modal = $('#facturarPedidoModal');
+		quitarFleteFacturaPedidoUi($modal);
+		var renglon = $('#template-renglon-factura').html();
+		var $tr = $(renglon);
+		$tr.addClass('item-factura-flete');
+		$tr.find('.id_fac').val('0');
+		$tr.find('.articulo_id_fac').val(preview.articulo_id);
+		$tr.find('.codigoarticulo_fac').val(preview.sku);
+		$tr.find('.descripcionarticulo_fac').val(preview.descripcion);
+		$tr.find('.unidadmedida_fac').val(preview.unidadmedida || 'KG');
+		$tr.find('.unidadmedida_id_fac').val(preview.unidadmedida_id || '');
+		$tr.find('.caja_fac').val('');
+		$tr.find('.pieza_fac').val('');
+		$tr.find('.pesada_fac').val(parseFloat(preview.kilos).toFixed(2));
+		$tr.find('.porcentajedescuento_fac').val('');
+		$tr.find('.descuentoventa_id_fac').val('0');
+		$tr.find('.precio_fac').val(parseFloat(preview.precio).toFixed(2));
+		$tr.find('.listaprecio_id_fac').val(preview.listaprecio_id || '');
+		$tr.find('.moneda_id_fac').val(preview.moneda_id || '');
+		$tr.find('.incluyeimpuesto_fac').val(preview.incluyeimpuesto || '');
+		var $totales = $modal.find('#tbody-tabla-factura tr.renglon-total-item-factura').first();
+		if ($totales.length) {
+			$totales.before($tr);
+		} else {
+			$modal.find('#tbody-tabla-factura').append($tr);
+		}
+		aplicarColumnasFacturaInterforming($modal);
+	}
+
+	function restaurarFleteFacturaPedidoTrasPreservar(kilos) {
+		kilos = parseFloat(kilos);
+		if (!(kilos > 0) || !pedidoFacturaFleteHabilitado()) {
+			facturaPedidoFleteKilos = null;
+			return;
+		}
+		facturaPedidoFleteKilos = kilos;
+		$.ajax({
+			type: 'POST',
+			url: carpetaBase + '/ventas/pedido/preview-flete',
+			data: {
+				cliente_id: $('#cliente_id').val(),
+				flete_kilos: kilos,
+				fechafactura: $('#facturarPedidoModal').find('#fechafactura').val(),
+				_token: $('#csrf_token').val()
+			}
+		}).done(function (data) {
+			if (data && data.ok !== false && !data.error) {
+				pintarFleteFacturaPedidoUi(data);
+				programarRecalculoPreviewFacturaPedido();
+			}
+		});
+	}
+
+	function abrirModalAgregarFletePedido() {
+		if (!pedidoFacturaFleteHabilitado()) {
+			return;
+		}
+		var sku = (window.pedidoFacturaFlete && window.pedidoFacturaFlete.sku) || '903';
+		$('#agregar-flete-pedido-sku').text(sku);
+		$('#agregar-flete-pedido-error').addClass('d-none').text('');
+		var kilosPrev = parseFloat(facturaPedidoFleteKilos);
+		$('#agregar_flete_pedido_kilos').val(kilosPrev > 0 ? kilosPrev : '');
+		$('#agregarFletePedidoModal').modal('show');
+		setTimeout(function () {
+			$('#agregar_flete_pedido_kilos').trigger('focus').select();
+		}, 200);
+	}
+
+	function confirmarAgregarFletePedido() {
+		if (!pedidoFacturaFleteHabilitado()) {
+			return;
+		}
+		var kilos = parseFloat(String($('#agregar_flete_pedido_kilos').val() || '').replace(',', '.'));
+		var $err = $('#agregar-flete-pedido-error');
+		if (!(kilos > 0)) {
+			$err.removeClass('d-none').text('Indique los kilos de flete (mayor a cero).');
+			$('#agregar_flete_pedido_kilos').focus();
+			return;
+		}
+		var token = $('#csrf_token').val();
+		var clienteId = $('#cliente_id').val();
+		var fechafactura = $('#facturarPedidoModal').find('#fechafactura').val();
+		$('#aceptaAgregarFletePedido').prop('disabled', true);
+		$.ajax({
+			type: 'POST',
+			url: carpetaBase + '/ventas/pedido/preview-flete',
+			data: {
+				cliente_id: clienteId,
+				flete_kilos: kilos,
+				fechafactura: fechafactura,
+				_token: token
+			}
+		}).done(function (data) {
+			if (!data || data.error || data.ok === false) {
+				var msg = (data && (data.error || data.message)) || 'No se pudo agregar el flete.';
+				$err.removeClass('d-none').text(msg);
+				return;
+			}
+			facturaPedidoFleteKilos = parseFloat(data.kilos);
+			pintarFleteFacturaPedidoUi(data);
+			$('#agregarFletePedidoModal').modal('hide');
+			programarRecalculoPreviewFacturaPedido();
+		}).fail(function (xhr) {
+			var msg = 'No se pudo agregar el flete.';
+			if (xhr && xhr.responseJSON && xhr.responseJSON.error) {
+				msg = String(xhr.responseJSON.error);
+			}
+			$err.removeClass('d-none').text(msg);
+		}).always(function () {
+			$('#aceptaAgregarFletePedido').prop('disabled', false);
+		});
+	}
+
+	$(document).on('click', '#btn-agregar-flete-factura-pedido', function (e) {
+		e.preventDefault();
+		abrirModalAgregarFletePedido();
+	});
+
+	$(document).on('click', '#aceptaAgregarFletePedido', function (e) {
+		e.preventDefault();
+		confirmarAgregarFletePedido();
+	});
+
+	$(document).on('keydown', '#agregar_flete_pedido_kilos', function (e) {
+		if (e.key === 'Enter' || e.which === 13) {
+			e.preventDefault();
+			confirmarAgregarFletePedido();
+		}
+	});
+
+	$(document).on('shown.bs.modal', '#agregarFletePedidoModal', function () {
+		$(this).css('z-index', 1060);
+		$('.modal-backdrop').last().css('z-index', 1055);
+	});
+
 	// Carga modal de facturacion / remito
 	$(document).on('shown.bs.modal', '#facturarPedidoModal', function() {
 		var modal = $(this);
 		var esRemito = window.modoEmisionPedido === 'remito';
 
+		var preservarFleteKilos = window._facturaPedidoModalPreservar
+			&& window._facturaPedidoModalPreservar.flete_kilos != null
+			? window._facturaPedidoModalPreservar.flete_kilos
+			: null;
+		facturaPedidoFleteKilos = null;
 		modal.find('#tbody-tabla-factura').empty();
 		modal.find('#tbody-tabla-total-factura').empty();
 		modal.find('#alert-preview-factura-pedido').addClass('d-none').text('');
 
 		modalActivo = "facturarPedidoModal";
 		aplicarUiModalEmisionPedido(modal);
+		if (preservarFleteKilos != null && parseFloat(preservarFleteKilos) > 0) {
+			// Se restaura en restaurarEstadoModalFacturaPedido (más abajo).
+			facturaPedidoFleteKilos = parseFloat(preservarFleteKilos);
+		}
 
 		var numeroPedido = $('#codigopedido').val();
 		let sel_puntoventa = JSON.parse(document.querySelector('#datosfactura').dataset.puntoventa);
@@ -3117,7 +3294,7 @@
 		previewFacturaPedidoXhr = $.ajax({
 			type: 'POST',
 			url: carpetaBase+"/ventas/calculafacturaporpedido",
-			data: {
+			data: $.extend({
 				pedido_id: pedido_id,
 				pedido_articulo_ids: pedido_articulo_ids,
 				cliente_id: clienteIdPreview,
@@ -3134,7 +3311,7 @@
 				moneda_id: monedaCotizPreview.moneda_id,
 				cotizacion: monedaCotizPreview.cotizacion,
 				_token: token
-			},
+			}, payloadFletePedido()),
 			success: function(data){
 				if (seq !== previewFacturaPedidoSeq) {
 					return;
@@ -3622,7 +3799,7 @@
 			url: carpetaBase + '/ventas/facturarporpedido',
 			method: 'POST',
 			dataType: 'json',
-			data: {
+			data: $.extend({
 				pedido_articulo_ids: pedido_articulo_ids,
 				cliente_id: cliente_id,
 				pedido_id: pedido_id,
@@ -3648,7 +3825,7 @@
 				cotizacion: monedaCotizFactura.cotizacion,
 				retorno_index: pathRetornoIndexPedidos(),
 				_token: token
-			},
+			}, payloadFletePedido()),
 		})
 			.done(function (data) {
 				var resumen = analizarResultadoFacturaPedido(data);

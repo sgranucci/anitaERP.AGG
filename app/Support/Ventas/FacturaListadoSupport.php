@@ -2,6 +2,8 @@
 
 namespace App\Support\Ventas;
 
+use App\Support\Stock\ArticuloSumaKilosSupport;
+
 final class FacturaListadoSupport
 {
     /**
@@ -41,7 +43,9 @@ final class FacturaListadoSupport
         $caja = $pieza = $kilo = 0.0;
 
         foreach ($venta->venta_emisiones ?? [] as $item) {
-            $kilo += (float) ($item->cantidad ?? 0);
+            if (self::emisionSumaKilos($item)) {
+                $kilo += (float) ($item->cantidad ?? 0);
+            }
             $caja += (float) ($item->caja ?? 0);
             $pieza += (float) ($item->pieza ?? 0);
         }
@@ -51,6 +55,24 @@ final class FacturaListadoSupport
             'pieza' => $pieza,
             'kilo' => $kilo,
         ];
+    }
+
+    /**
+     * El flete (suma_kilos apagado) entra en el importe y no en los kilos.
+     */
+    private static function emisionSumaKilos(object $item): bool
+    {
+        $articulo = null;
+        if (method_exists($item, 'relationLoaded') && $item->relationLoaded('articulos')) {
+            $articulo = $item->articulos;
+        }
+        if ($articulo !== null) {
+            return ArticuloSumaKilosSupport::articuloSuma($articulo);
+        }
+
+        $articuloId = (int) ($item->articulo_id ?? 0);
+
+        return ArticuloSumaKilosSupport::articuloIdSuma($articuloId > 0 ? $articuloId : null);
     }
 
     public static function etiquetaReparto($venta): string

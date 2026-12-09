@@ -15,6 +15,7 @@ use App\Support\Stock\ArticuloSumaKilosSupport;
  * Modo orden de pedido (`mostrar_p_bonif` false, `regalo_renglon_propio` true):
  * - Todo renglón (también precio 0) se imprime igual: Unid / Kg / Cajas / Precio.
  * - Sin columna P.BONIF. en el PDF (los regalos van como segundo renglón a precio 0).
+ * - `pieza_sin_bonif`: piezas a cobrar (0 en regalos; con % NxM resta la fracción bonificada).
  */
 final class PedidoRemitoPdfLineasSupport
 {
@@ -49,7 +50,7 @@ final class PedidoRemitoPdfLineasSupport
             if ($precio <= 0.00001) {
                 if ($regaloRenglonPropio) {
                     // Pedido: renglón propio a precio 0 (mismo u otro SKU), P.BONIF. vacío.
-                    $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, $pesadaBruta, 0.0);
+                    $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, $pesadaBruta, 0.0, 0.0);
                     if ($sumaEnTotales) {
                         $totales['pieza'] += $pieza;
                         $totales['kilo'] += $kiloParaTotal;
@@ -81,7 +82,7 @@ final class PedidoRemitoPdfLineasSupport
                 }
 
                 // Regalo de otro artículo (remito): kilos en Bonificación.
-                $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, 0.0, $mostrarPBonif ? $extra : 0.0);
+                $filas[] = self::filaBase($item, $articuloId, $pieza, $kilo, $caja, 0.0, 0.0, $mostrarPBonif ? $extra : 0.0, 0.0);
                 if ($sumaEnTotales) {
                     $totales['pieza'] += $pieza;
                     $totales['kilo'] += $kiloParaTotal;
@@ -95,8 +96,8 @@ final class PedidoRemitoPdfLineasSupport
 
             $bonificacion = 0.;
             $pesadaNeta = $pesadaBruta;
+            $pctBonificacion = self::porcentajeBonificacion($item);
             if ($mostrarPBonif) {
-                $pctBonificacion = self::porcentajeBonificacion($item);
                 if ($pctBonificacion > 0 && $pesadaBruta > 0) {
                     $bonificacion = round($pesadaBruta * $pctBonificacion / 100, 1);
                     $pesadaNeta = $pesadaBruta - $bonificacion;
@@ -111,7 +112,8 @@ final class PedidoRemitoPdfLineasSupport
                 $caja,
                 $precio,
                 $pesadaNeta,
-                $mostrarPBonif ? $bonificacion : 0.0
+                $mostrarPBonif ? $bonificacion : 0.0,
+                self::piezasSinBonificacion($pieza, $precio, $pctBonificacion)
             );
             if ($sumaEnTotales) {
                 $totales['pieza'] += $pieza;
@@ -143,12 +145,14 @@ final class PedidoRemitoPdfLineasSupport
         float $caja,
         float $precio,
         float $pesada,
-        float $bonificacion
+        float $bonificacion,
+        float $piezaSinBonif
     ): array {
         return [
             'articulo_id' => $articuloId,
             'sku' => $item->articulos->sku ?? '',
             'pieza' => $pieza,
+            'pieza_sin_bonif' => $piezaSinBonif,
             'kilo' => $kilo,
             'descuento' => $item->descuentoventa_ids->nombre ?? '',
             'descripcion' => $item->articulos->descripcion ?? '',
@@ -160,6 +164,23 @@ final class PedidoRemitoPdfLineasSupport
             'pesada' => $pesada,
             'bonificacion' => $bonificacion,
         ];
+    }
+
+    /**
+     * Piezas a cobrar: regalo → 0; con % de bonificación (10x1, etc.) resta esa fracción.
+     */
+    public static function piezasSinBonificacion(float $pieza, float $precio, float $pctBonificacion): float
+    {
+        if ($precio <= 0.00001) {
+            return 0.;
+        }
+        if ($pctBonificacion <= 0) {
+            return $pieza;
+        }
+
+        $bonifPiezas = round($pieza * $pctBonificacion / 100, 2);
+
+        return max(0., round($pieza - $bonifPiezas, 2));
     }
 
     /**

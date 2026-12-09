@@ -6,6 +6,7 @@ namespace App\Support\Ventas;
 
 use App\ApiAnita;
 use App\Support\Compras\AnitaImport\PagoproveedorAnitaImportEmpresaSupport;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportClaveSupport;
 use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportFormatoSupport;
@@ -72,6 +73,55 @@ final class FacturacionCobranzasAnitaBridgeReader
                 continue;
             }
             $out[] = $fila;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Kilos de compaux del período, por clave tipo|letra|sucursal|número.
+     * El flete (suma_kilos apagado, SKU 903) y las líneas texto no entran.
+     * La cantidad del renglón sigue grabada: es la base del importe.
+     *
+     * @param  list<string>  $errores
+     * @return array<string, float>
+     */
+    public function kilosPorClave(
+        string $fechaDesdeYmd,
+        string $fechaHastaYmd,
+        array &$errores = [],
+    ): array {
+        $desde = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaDesdeYmd);
+        $hasta = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaHastaYmd);
+        if ($desde <= 0 || $hasta <= 0) {
+            return [];
+        }
+
+        $filas = $this->listar(
+            'ventas',
+            'compaux',
+            'compa_tipo, compa_letra, compa_sucursal, compa_nro_fact, compa_articulo, compa_cantidad',
+            ' WHERE compa_fecha BETWEEN '.$desde.' AND '.$hasta,
+            'compa_fecha, compa_tipo, compa_nro_fact',
+            $errores,
+            'factycobr-compaux',
+        );
+
+        $out = [];
+        foreach ($filas as $fila) {
+            $sku = (string) ($fila['compa_articulo'] ?? '');
+            if (ArticuloSumaKilosSupport::excluyeSkuDeKilos($sku)) {
+                continue;
+            }
+            $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($fila['compa_tipo'] ?? ''));
+            $letra = ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['compa_letra'] ?? ''));
+            $suc = (int) ($fila['compa_sucursal'] ?? 0);
+            $nro = (int) ($fila['compa_nro_fact'] ?? 0);
+            if ($tipo === '' || $nro <= 0) {
+                continue;
+            }
+            $clave = ClienteCuentacorrienteAnitaImportClaveSupport::claveDocumento($tipo, $letra, $suc, $nro);
+            $out[$clave] = round(($out[$clave] ?? 0) + (float) ($fila['compa_cantidad'] ?? 0), 2);
         }
 
         return $out;

@@ -10,8 +10,10 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Artículos que no suman kilos (p. ej. flete 903 en El Bierzo).
  *
- * Usar solo en remito / COT / certificado / abasto / Villafranca F5 —
- * no en reportes generales de kilos de pedidos ni totales de facturación.
+ * Remito, COT, certificado, abasto, Villafranca F5 y el total de kilos
+ * de la factura (renglón, subtotal de reparto y total del listado).
+ * El importe de la factura no cambia. Los reportes de kilos de pedidos
+ * siguen sumando lo cargado en el pedido.
  */
 final class ArticuloSumaKilosSupport
 {

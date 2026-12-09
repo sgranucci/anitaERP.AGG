@@ -116,7 +116,9 @@ class ValidacionConfiguracionGeneral extends FormRequest
                         }
                     }
                 }],
-                'texto' => 'required|string|max:120',
+                'texto' => $clave === ParametroSistemaSupport::CLAVE_VENTAS_ARTICULO_FLETE_SKU
+                    ? 'nullable|string|max:30'
+                    : 'required|string|max:120',
                 'select' => 'required|in:'.implode(',', array_keys($def['opciones'] ?? [])),
                 default => 'required|numeric|min:0',
             };

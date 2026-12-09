@@ -22,11 +22,18 @@ final class UsuarioPreferenciaFacturacionSupport
     /** Precio de concepto: true = neto (el IVA se suma); false = el importe ya incluye IVA. */
     public const COL_PRECIO_NETO = 'factura_concepto_precio_neto';
 
+    /**
+     * El Bierzo mostrador: true = kilos/piezas/cajas tipeados ya incluyen la bonificación
+     * (al elegir el descuento se detrae y se reaplica el mismo cálculo).
+     * Default ON cuando la columna está vacía.
+     */
+    public const COL_KILOS_FINALES = 'factura_kilos_finales_bonificacion';
+
     /** @var array<string, int|null> */
     private static array $idPorCodigoPv = [];
 
     /**
-     * @return array{tipotransaccion_id: int|null, puntoventa_id: int|null, puntoventaremito_id: int|null, concepto_precio_neto: bool}
+     * @return array{tipotransaccion_id: int|null, puntoventa_id: int|null, puntoventaremito_id: int|null, concepto_precio_neto: bool, kilos_finales_bonificacion: bool}
      */
     public static function leer(?int $usuarioId = null): array
     {
@@ -37,12 +44,16 @@ final class UsuarioPreferenciaFacturacionSupport
             'puntoventaremito_id' => null,
         ];
         $precioNeto = false;
+        $kilosFinales = true;
         $login = null;
 
         if ($usuarioId > 0 && self::tieneColumnas()) {
             $columnas = ['id', 'usuario', self::COL_TIPO, self::COL_PV, self::COL_PV_REMITO];
             if (self::tieneColumnaPrecioNeto()) {
                 $columnas[] = self::COL_PRECIO_NETO;
+            }
+            if (self::tieneColumnaKilosFinales()) {
+                $columnas[] = self::COL_KILOS_FINALES;
             }
             $usuario = Usuario::query()->whereKey($usuarioId)->first($columnas);
             if ($usuario) {
@@ -52,6 +63,11 @@ final class UsuarioPreferenciaFacturacionSupport
                 $desdeUsuario['puntoventaremito_id'] = self::idPositivo($usuario->{self::COL_PV_REMITO} ?? null);
                 if (self::tieneColumnaPrecioNeto()) {
                     $precioNeto = (bool) ($usuario->{self::COL_PRECIO_NETO} ?? false);
+                }
+                if (self::tieneColumnaKilosFinales()) {
+                    $rawKilos = $usuario->{self::COL_KILOS_FINALES};
+                    // null = nunca eligió → default ON (mostrador Bierzo).
+                    $kilosFinales = $rawKilos === null ? true : (bool) $rawKilos;
                 }
             }
         }
@@ -93,6 +109,7 @@ final class UsuarioPreferenciaFacturacionSupport
         }
 
         $resuelto['concepto_precio_neto'] = $precioNeto;
+        $resuelto['kilos_finales_bonificacion'] = $kilosFinales;
 
         return $resuelto;
     }
@@ -152,6 +169,9 @@ final class UsuarioPreferenciaFacturacionSupport
         if (self::tieneColumnaPrecioNeto() && array_key_exists('concepto_precio_neto', $data)) {
             $update[self::COL_PRECIO_NETO] = filter_var($data['concepto_precio_neto'], FILTER_VALIDATE_BOOLEAN);
         }
+        if (self::tieneColumnaKilosFinales() && array_key_exists('kilos_finales_bonificacion', $data)) {
+            $update[self::COL_KILOS_FINALES] = filter_var($data['kilos_finales_bonificacion'], FILTER_VALIDATE_BOOLEAN);
+        }
         if ($update === []) {
             return;
         }
@@ -166,6 +186,16 @@ final class UsuarioPreferenciaFacturacionSupport
             if ($col === self::COL_PRECIO_NETO) {
                 if ((bool) ($usuario->{$col} ?? false) !== (bool) $valor) {
                     $usuario->{$col} = (bool) $valor;
+                    $cambio = true;
+                }
+                continue;
+            }
+            if ($col === self::COL_KILOS_FINALES) {
+                // null (default ON) debe persistirse al tildar/destildar la primera vez.
+                $actual = $usuario->{$col};
+                $nuevo = (bool) $valor;
+                if ($actual === null || (bool) $actual !== $nuevo) {
+                    $usuario->{$col} = $nuevo;
                     $cambio = true;
                 }
                 continue;
@@ -357,6 +387,11 @@ final class UsuarioPreferenciaFacturacionSupport
     private static function tieneColumnaPrecioNeto(): bool
     {
         return Schema::hasColumn('usuario', self::COL_PRECIO_NETO);
+    }
+
+    private static function tieneColumnaKilosFinales(): bool
+    {
+        return Schema::hasColumn('usuario', self::COL_KILOS_FINALES);
     }
 
     private static function idPositivo(mixed $valor): ?int

@@ -88,7 +88,7 @@
             @if ($errorSyncPersistente)
                 <span class="badge badge-danger" title="{{ $data->anita_sync_error }}">{{ $labelErrorSync }}</span>
             @elseif ($pendienteAnita)
-                <span class="badge badge-warning ml-1" title="Se graba en Anita en el barrido de las 13 y las 16">Anita pendiente</span>
+                <span class="badge badge-warning ml-1" title="Se graba en Anita en segundo plano (cola / barrido)">Anita pendiente</span>
             @endif
         </td>
         @break

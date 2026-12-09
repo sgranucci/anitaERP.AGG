@@ -83,7 +83,11 @@
 		table.items tbody td.der { text-align: right; }
 		table.items tbody td.cen { text-align: center; }
 		.pie-pedido { font-size: 9pt; margin-top: 4px; }
-		.continua { text-align: right; font-size: 9pt; margin-top: 2px; }
+		.continua {
+			margin-top: 6px; padding: 5px 8px; text-align: center;
+			font-size: 11pt; font-weight: bold; letter-spacing: 0.3px;
+			border: 2px solid #000; background-color: #e6e6e6; border-radius: 6px;
+		}
 		td.division { font-size: 8pt; text-align: right; vertical-align: top; line-height: 1.25; }
 	</style>
 </head>
@@ -225,17 +229,19 @@
 		<table class="items">
 			<thead>
 				<tr class="anchos">
+					<th style="width: 6%;"></th>
+					<th style="width: 6%;"></th>
 					<th style="width: 7%;"></th>
 					<th style="width: 7%;"></th>
-					<th style="width: 8%;"></th>
-					<th style="width: 12%;"></th>
-					<th style="width: 38%;"></th>
+					<th style="width: 11%;"></th>
+					<th style="width: 35%;"></th>
 					<th style="width: 8%;"></th>
 					<th style="width: 10%;"></th>
 					<th style="width: 10%;"></th>
 				</tr>
 				<tr class="grupo">
 					<th colspan="3" class="sin-borde">PEDIDO</th>
+					<th rowspan="2">S/BONIF</th>
 					<th rowspan="2">Descuento</th>
 					<th rowspan="2">DESCRIPCION</th>
 					<th rowspan="2">CAJAS</th>
@@ -254,6 +260,7 @@
 					<td>{{ $item['sku'] }}</td>
 					<td>{{ $n1($item['pieza']) }}</td>
 					<td>{{ $n1($item['kilo']) }}</td>
+					<td class="cen">{{ $n1($item['pieza_sin_bonif'] ?? $item['pieza']) }}</td>
 					<td class="cen">{{ $item['descuento'] }}</td>
 					<td class="desc">{{ $item['descripcion'] }}</td>
 					<td class="cen">{{ $n1($item['caja']) }}</td>
@@ -263,14 +270,14 @@
 			@endforeach
 			@for ($v = 0; $v < $vacias; $v++)
 				<tr>
-					<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+					<td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
 				</tr>
 			@endfor
 			</tbody>
 		</table>
 
 		@if (! $esUltima)
-			<p class="continua">Continúa en la página siguiente…</p>
+			<div class="continua">CONTINÚA EN LA PÁGINA SIGUIENTE</div>
 		@elseif (trim((string) ($pedido->leyenda ?? '')) !== '')
 			<div class="pie-pedido"><strong>Leyendas:</strong> {{ $pedido->leyenda }}</div>
 		@endif

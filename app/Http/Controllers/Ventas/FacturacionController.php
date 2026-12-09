@@ -48,6 +48,7 @@ use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
 use App\Support\Ventas\RinBorradoFisicoSupport;
+use App\Support\Ventas\PedidoFacturaFleteSupport;
 use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
 use App\Services\Ventas\AjustePercepcionComprobanteService;
@@ -289,6 +290,7 @@ class FacturacionController extends Controller
         $puntoventadefault_id = $prefsFacturacion['puntoventa_id'];
         $puntoventaremitodefault_id = $prefsFacturacion['puntoventaremito_id'];
         $conceptoPrecioNeto = (bool) ($prefsFacturacion['concepto_precio_neto'] ?? false);
+        $kilosFinalesBonificacion = (bool) ($prefsFacturacion['kilos_finales_bonificacion'] ?? true);
 
         $data = new \stdClass();
         $layoutItemsPedido = facturaUsaLayoutItemsPedido();
@@ -319,7 +321,7 @@ class FacturacionController extends Controller
             'deposito_query', 'lote_query', 'cliente_query', 'vendedor_query', 'condicionventa_query',
             'transporte_query', 'formapago_query', 'incoterm_query', 'moneda_query', 'actividad_arca_query',
             'layoutItemsPedido', 'descuentoventa_query', 'unidadmedida_query', 'impuesto_query',
-            'modoNc', 'conceptoPrecioNeto'));
+            'modoNc', 'conceptoPrecioNeto', 'kilosFinalesBonificacion'));
     }
 
     public function preferencias(Request $request): JsonResponse
@@ -338,6 +340,7 @@ class FacturacionController extends Controller
             'puntoventa_id',
             'puntoventaremito_id',
             'concepto_precio_neto',
+            'kilos_finales_bonificacion',
         ]));
 
         return response()->json(['ok' => true]);
@@ -553,6 +556,30 @@ class FacturacionController extends Controller
         }
 
         return $this->facturacionService->calculaFacturaPorPedido($request->all());
+    }
+
+    /**
+     * Preview del artículo de flete (SKU configurable) × kilos × precio de lista.
+     */
+    public function previewFletePedido(Request $request): JsonResponse
+    {
+        if (! PedidoFacturaFleteSupport::habilitado()) {
+            return response()->json(['error' => 'El flete en facturación de pedidos no está habilitado.'], 422);
+        }
+
+        $clienteId = (int) $request->input('cliente_id', 0);
+        $kilos = PedidoFacturaFleteSupport::kilosDesdeRequest($request->all());
+        $fecha = trim((string) $request->input('fechafactura', ''));
+        $preview = PedidoFacturaFleteSupport::preview(
+            $clienteId,
+            $kilos,
+            $fecha !== '' ? $fecha : null
+        );
+        if (! ($preview['ok'] ?? false)) {
+            return response()->json(['error' => $preview['error'] ?? 'No se pudo armar el flete.'], 422);
+        }
+
+        return response()->json($preview);
     }
 
     public function facturarPorPedido(Request $request)

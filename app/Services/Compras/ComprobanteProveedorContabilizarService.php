@@ -2,6 +2,7 @@
 
 namespace App\Services\Compras;
 
+use App\Jobs\Compras\ComprobanteProveedorAnitaSyncJob;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Comprobante_Proveedor_Concepto;
 use App\Models\Compras\Comprobante_Proveedor_Estado;
@@ -10,6 +11,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Models\Compras\Concepto_Ivacompra;
 use App\Models\Compras\Ordencompra;
 use App\Models\Compras\Proveedor_Cuentacorriente;
+use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
@@ -57,7 +59,88 @@ class ComprobanteProveedorContabilizarService
         private ComprobanteProveedorCuentacorrienteService $cuentacorrienteService,
         private ComprobanteProveedorAnitaSyncService $anitaSyncService,
         private ComprobanteProveedorBloqueoPagoService $bloqueoPago,
+        private AsientoRepositoryInterface $asientoRepository,
     ) {}
+
+    /**
+     * Camino único ERP → Anita tras asentar: compra/concmov/promov/aplicped + ctamov.
+     * Lo usan el contabilizar en línea, la cola y el barrido.
+     *
+     * @param  array<string, mixed>|null  $payloadAnita  Si viene null se arma desde el asiento ERP.
+     * @return array{anita_nro_interno: int}
+     */
+    public function sincronizarAnitaTrasContabilizado(
+        Comprobante_Proveedor $comprobante,
+        ?array $payloadAnita = null,
+    ): array {
+        if (! $this->anitaEscrituraHabilitada()) {
+            throw new RuntimeException('Escritura Anita apagada.');
+        }
+
+        if ((string) ($comprobante->estado ?? '') !== ComprobanteProveedorEstados::CONTABILIZADO) {
+            throw new RuntimeException('El comprobante no está contabilizado.');
+        }
+
+        // Limpia ctamov huérfanos de intentos previos (mismo patrón que la grabación en línea).
+        $this->asientoService->eliminarCtamovAnitaDeComprobante($comprobante);
+
+        $paraAnita = $comprobante->fresh([
+            'comprobante_proveedor_conceptos.concepto_ivacompras',
+            'comprobante_proveedor_cuotas',
+            'empresas', 'proveedores.condicionivas', 'proveedores.provincias',
+            'proveedor_condicioniva_eventual', 'condicionpagos',
+            'tipotransaccion_compras', 'monedas', 'ordencompras',
+        ]);
+        if ($paraAnita === null) {
+            throw new RuntimeException('Comprobante de proveedor inexistente al sincronizar Anita.');
+        }
+
+        if ((int) ($paraAnita->anita_nro_interno ?? 0) > 0) {
+            $this->anitaSyncService->syncUpdate($paraAnita);
+        } else {
+            $this->anitaSyncService->syncCreate($paraAnita);
+        }
+
+        $anitaNroInterno = (int) ($paraAnita->fresh()->anita_nro_interno ?? 0);
+        if ($anitaNroInterno <= 0) {
+            throw new RuntimeException('Anita no devolvió nro interno para el comprobante '.$comprobante->id.'.');
+        }
+
+        $payload = $payloadAnita;
+        if ($payload === null) {
+            $payload = $this->payloadAnitaDesdeAsientoErp($comprobante);
+        }
+
+        $this->asientoService->sincronizarCtamovAnita($comprobante->fresh() ?? $comprobante, $payload);
+
+        $comprobante->refresh();
+        $comprobante->forceFill([
+            'anita_nro_interno' => $anitaNroInterno,
+            'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK,
+            'anita_sync_error' => null,
+            'anita_sync_at' => now(),
+        ])->save();
+
+        return ['anita_nro_interno' => $anitaNroInterno];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payloadAnitaDesdeAsientoErp(Comprobante_Proveedor $comprobante): array
+    {
+        $asientoId = (int) ($comprobante->asiento_id ?? 0);
+        if ($asientoId <= 0) {
+            throw new RuntimeException('La factura '.$comprobante->id.' no tiene asiento para ctamov.');
+        }
+
+        $asiento = Asiento::query()->with('asiento_movimientos')->find($asientoId);
+        if ($asiento === null) {
+            throw new RuntimeException('La factura '.$comprobante->id.' no tiene asiento para ctamov.');
+        }
+
+        return $this->asientoRepository->armarPayloadAnitaDesdeModelo($asiento);
+    }
 
     private function assertEstadoPermiteContabilizar(Comprobante_Proveedor $comprobante): void
     {
@@ -320,11 +403,6 @@ class ComprobanteProveedorContabilizarService
             && $this->anitaEscrituraHabilitada()
             && ! $escribeAnita;
 
-        // Limpia ctamov huérfanos de intentos previos (mismo patrón que recepción COM).
-        if ($escribeAnita) {
-            $this->asientoService->eliminarCtamovAnitaDeComprobante($comprobante);
-        }
-
         $numeroAsientoAnita = null;
         $anitaNroInternoEscrito = null;
         $ctamovEscrito = false;
@@ -382,7 +460,7 @@ class ComprobanteProveedorContabilizarService
                         'usuario_id' => Auth::id(),
                         'observacion' => 'Contabilizado en ERP (asiento #'.$asientoErp['asiento_id']
                             .' / Anita '.$asientoErp['numeroasiento'].')'
-                            .($diferirAnita ? '. Bridge Anita pendiente del barrido programado.' : ''),
+                            .($diferirAnita ? '. Anita en segundo plano (cola / barrido).' : ''),
                     ]);
 
                     return $asientoErp;
@@ -426,6 +504,10 @@ class ComprobanteProveedorContabilizarService
                     'anita_sync_at' => now(),
                 ])->save();
 
+                if ($diferirAnita) {
+                    $this->encolarAnitaTrasContabilizar((int) $comprobante->id);
+                }
+
                 $this->enviarLegajoAPagosTrasContabilizar($comprobante);
 
                 app(\App\Services\Compras\ComprobanteProveedorDiferenciaCambioAvisoService::class)
@@ -439,27 +521,13 @@ class ComprobanteProveedorContabilizarService
                 return $fresh;
             }
 
-            // 2) Anita compra/concmov/promov (fuera del TX MySQL: si falla, compensamos abajo).
-            $paraAnita = $comprobante->fresh([
-                'comprobante_proveedor_conceptos.concepto_ivacompras',
-                'comprobante_proveedor_cuotas',
-                'empresas', 'proveedores.condicionivas', 'proveedores.provincias',
-                'proveedor_condicioniva_eventual', 'condicionpagos',
-                'tipotransaccion_compras', 'monedas', 'ordencompras',
-            ]);
-            $this->anitaSyncService->syncCreate($paraAnita);
-            $anitaNroInternoEscrito = (int) ($paraAnita->fresh()->anita_nro_interno ?? 0) ?: null;
-
-            // 3) ctamov al final: solo si compra Anita ya está OK.
-            $this->asientoService->sincronizarCtamovAnita($comprobante, $resultadoErp['payload_anita']);
+            // 2-3) Anita compra/concmov/promov/aplicped + ctamov (mismo método que cola/barrido).
+            $anitaEscrito = $this->sincronizarAnitaTrasContabilizado(
+                $comprobante,
+                $resultadoErp['payload_anita'] ?? null,
+            );
+            $anitaNroInternoEscrito = (int) ($anitaEscrito['anita_nro_interno'] ?? 0) ?: null;
             $ctamovEscrito = true;
-
-            $comprobante->forceFill([
-                'anita_nro_interno' => $anitaNroInternoEscrito,
-                'anita_sync_estado' => ComprobanteProveedorAnitaSyncEstado::SYNC_OK,
-                'anita_sync_error' => null,
-                'anita_sync_at' => now(),
-            ])->save();
 
             $this->enviarLegajoAPagosTrasContabilizar($comprobante);
 
@@ -900,6 +968,19 @@ class ComprobanteProveedorContabilizarService
     private function anitaEscrituraHabilitada(): bool
     {
         return ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada();
+    }
+
+    private function encolarAnitaTrasContabilizar(int $comprobanteId): void
+    {
+        if ($comprobanteId <= 0 || ! ComprobanteProveedorAnitaBridgeGate::colaHabilitada()) {
+            return;
+        }
+
+        ComprobanteProveedorAnitaSyncJob::dispatch($comprobanteId);
+
+        Log::info('comprobante_proveedor.anita.cola.encolada', [
+            'comprobante_id' => $comprobanteId,
+        ]);
     }
 
     private function emitEventoContabilizado(?Comprobante_Proveedor $comprobante): void

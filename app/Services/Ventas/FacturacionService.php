@@ -194,6 +194,7 @@ use App\Support\Ventas\NotaDebitoReversionNotaCreditoSupport;
 use App\Support\Ventas\VentaNotaCreditoPrecioLiteralSupport;
 use App\Support\Ventas\FacturaLineaPrecioImpresionSupport;
 use App\Support\Ventas\FacturacionAnitaGrabacionSupport;
+use App\Support\Ventas\PedidoFacturaFleteSupport;
 use App\Support\Ventas\IvaVentas\IvaVentasDesgloseSupport;
 use App\Support\Ventas\VentaImporteDosDecimalesSupport;
 use App\Support\Ventas\VentaNumerocomprobanteUnicidadSupport;
@@ -744,6 +745,12 @@ class FacturacionService
 				$dataFactura[$i]['descuentofinal'] = 0;
 			}
 		}
+
+		$errorFlete = $this->anexarFletePedidoSiCorresponde($dataFactura, $data, (int) $cliente->id, (string) $fechaFactura);
+		if ($errorFlete !== null) {
+			return $errorFlete;
+		}
+
 		// Arma datos del cliente
 		$provinciaPercepcion = $this->provinciaPercepcionDesdePedido($cliente, $pedido);
 		if (EntornoEmpresaSupport::esElBierzo())
@@ -1991,6 +1998,53 @@ class FacturacionService
 
 		$this->descuentoPie = 0;
 		$this->descuentoImportePie = 0;
+	}
+
+	/**
+	 * El Bierzo: agrega el artículo de flete (SKU configurable) con los kilos del request.
+	 *
+	 * @param  list<array<string, mixed>>  $dataFactura
+	 * @param  array<string, mixed>  $data
+	 * @return array{error: string}|null
+	 */
+	private function anexarFletePedidoSiCorresponde(array &$dataFactura, array $data, int $clienteId, string $fechaFactura): ?array
+	{
+		$kilos = PedidoFacturaFleteSupport::kilosDesdeRequest($data);
+		if ($kilos <= 0 || ! PedidoFacturaFleteSupport::habilitado()) {
+			return null;
+		}
+
+		$division = null;
+		if ($this->flDivide) {
+			$division = [
+				'activo' => true,
+				'coeficiente_division' => (float) $this->coeficienteCliente,
+				'graba_dividido' => (bool) $this->flGrabaComprobanteDividido,
+				'coeficiente_extra' => (float) $this->coeficienteExtraCliente,
+			];
+		}
+
+		$resultado = PedidoFacturaFleteSupport::construirLineaFactura(
+			$clienteId,
+			$kilos,
+			(float) $this->descuentoPie,
+			$fechaFactura,
+			$division
+		);
+		if (! ($resultado['ok'] ?? false)) {
+			return ['error' => (string) ($resultado['error'] ?? 'No se pudo agregar el flete.')];
+		}
+		if (! empty($resultado['omitida']) || empty($resultado['linea'])) {
+			return null;
+		}
+
+		$linea = $resultado['linea'];
+		if ($this->omiteDescuentoPieVillafranca()) {
+			$linea['descuentofinal'] = 0;
+		}
+		$dataFactura[] = $linea;
+
+		return null;
 	}
 
 	private function activarGrabacionAnitaVillafrancaSiNotaCreditoDivision(int $puntoventaId, int $tipotransaccionId): void
@@ -3846,7 +3900,9 @@ class FacturacionService
 			}
 		}
 
-		if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)) {
+		if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)
+			&& empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP])
+		) {
 			if ($errorNcCliente = NotaCreditoClienteAprobacionSupport::errorSiNoAutoriza($clientePolitica)) {
 				return $errorNcCliente;
 			}
@@ -5898,8 +5954,14 @@ class FacturacionService
 			// Arma tabla de emision del comprobante
 			$numeroItem = 0;
 			$dataArticuloMovimiento = [];
+			// NETEA_DESCUENTO_LINEA=true (Ferli): el % ya va en el precio del renglón.
+			// false (Bierzo/AGG): se guarda precio de lista; la bonificación baja kilos.
+			$neteaDescuentoLinea = (bool) config('facturacion.NETEA_DESCUENTO_LINEA');
 			foreach($dataFactura as $itemEmision)
 			{
+				$precioPersistir = $neteaDescuentoLinea
+					? (float) ($itemEmision['precio'] ?? 0)
+					: (float) ($itemEmision['preciosindescuento'] ?? $itemEmision['precio'] ?? 0);
 				$omitirStockLinea = ! empty($itemEmision['omitir_stock_linea']);
 				if (! $omitirMovimientoStock && ! $omitirStockLinea && isset($itemEmision['articulo_id']))
 				{
@@ -5919,7 +5981,7 @@ class FacturacionService
 						'color_id' => $itemEmision['color_id'] ?? null,
 						'concepto' => $tipotransaccion->nombre,
 						'cantidad' => $itemEmision['cantidad'],
-						'precio' => $itemEmision['precio'],
+						'precio' => $precioPersistir,
 						'costo' => 0,
 						'despacho' => $itemEmision['despacho'] ?? null,
 						'loteimportacion_id' => $itemEmision['loteimportacion_id'] ?? null,
@@ -5949,7 +6011,7 @@ class FacturacionService
 					'cantidad' => abs($itemEmision['cantidad']),
 					'pieza' => $itemEmision['pieza'] ?? 0,
 					'caja' => $itemEmision['caja'] ?? 0,
-					'precio' => $itemEmision['precio'],
+					'precio' => $precioPersistir,
 					'impuesto_id' => $itemEmision['impuesto_id'],
 					'incluyeimpuesto' => $itemEmision['incluyeimpuesto'], 
 					'moneda_id' => $itemEmision['moneda_id'], 
@@ -5989,7 +6051,7 @@ class FacturacionService
 							'id' => null,
 							'talle_id' => $talleIdEmision,
 							'cantidad' => abs((float) $itemEmision['cantidad']),
-							'precio' => $itemEmision['precio'],
+							'precio' => $precioPersistir,
 						];
 					}
 					$dataFirmado = \App\Support\Ventas\TipotransaccionOperacionStockSupport::firmarPayloadMovimiento(
@@ -6248,8 +6310,10 @@ class FacturacionService
 				$commitRealizado = true;
 			}
 
-			// El Bierzo: NC de mostrador/cobranza apaga «Emite NC» (hay que reactivar en la ficha).
-			if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)) {
+			// El Bierzo: NC de mostrador apaga «Emite NC». La NCP/NCL de descuento en cobranza no.
+			if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)
+				&& empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP])
+			) {
 				try {
 					NotaCreditoClienteAprobacionSupport::revocarTrasEmitirSiCorresponde((int) $cliente->id);
 				} catch (\Throwable $e) {
@@ -11638,7 +11702,13 @@ class FacturacionService
 					$precio *= (1 - ($descuento / 100));
 				}
 			}
-			$precioArticulo = $descuentoLinea > 0 ? $precio * (1 - ($descuentoLinea / 100)) : $precio;
+			// El Bierzo: bonificación de renglón baja kilos; el precio guardado es de lista.
+			// Reaplicar el % acá + bajar kilos = doble descuento en la impresión.
+			if (EntornoEmpresaSupport::esElBierzo()) {
+				$precioArticulo = $precio;
+			} else {
+				$precioArticulo = $descuentoLinea > 0 ? $precio * (1 - ($descuentoLinea / 100)) : $precio;
+			}
 			if ($netearPrecioImpreso) {
 				$impuestoImpresionId = (int) $ventaItem->impuesto_id;
 				if (! array_key_exists($impuestoImpresionId, $tasasIvaImpresion)) {
@@ -12141,7 +12211,9 @@ class FacturacionService
 			$fceComprobanteReferenciado = trim((string) ($data->codigo ?? ''));
 		}
 
-		$conceptoPrecioNeto = (bool) (UsuarioPreferenciaFacturacionSupport::leer()['concepto_precio_neto'] ?? false);
+		$prefsFacturacionEditar = UsuarioPreferenciaFacturacionSupport::leer();
+		$conceptoPrecioNeto = (bool) ($prefsFacturacionEditar['concepto_precio_neto'] ?? false);
+		$kilosFinalesBonificacion = (bool) ($prefsFacturacionEditar['kilos_finales_bonificacion'] ?? true);
 		if (empty($flGeneraNotaDeCredito) && ! $flGeneraNotaDeDebito) {
 			foreach ($data->venta_emisiones ?? [] as $emPref) {
 				if (! empty($emPref->articulo_id) || empty($emPref->concepto_venta_id)) {
@@ -12178,7 +12250,7 @@ class FacturacionService
 			'layoutItemsPedido', 'descuentoventa_query', 'unidadmedida_query', 'impuesto_query',
 			'ncOrigenEsFce', 'fceComprobanteReferenciado', 'fceAnulacion',
 			'ncPendientesPorEmision', 'articuloNcFiltro', 'articuloNcCodigo', 'articuloNcDescripcion',
-			'flGeneraNotaDeDebito', 'tipoNd', 'conceptoPrecioNeto',
+			'flGeneraNotaDeDebito', 'tipoNd', 'conceptoPrecioNeto', 'kilosFinalesBonificacion',
 			'asientoCuentasEditables', 'asientoCuentasMensaje', 'asientoCuentasUrl',
 			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado')); 
 	}

@@ -3205,6 +3205,7 @@ if (strtoupper((string) config('app.empresa')) !== 'INTERFORMING') {
 }
 Route::get('ventas/estadoitempedido/{pedido_articulo_id?}', 'Ventas\PedidoController@estadoItemPedido')->name('estado_item_pedido');
 Route::post('ventas/calculafacturaporpedido', 'Ventas\FacturacionController@calculaFacturaPorPedido')->name('calcula_factura_por_pedido');
+Route::post('ventas/pedido/preview-flete', 'Ventas\FacturacionController@previewFletePedido')->name('preview_flete_pedido');
 Route::post('ventas/facturarporpedido', 'Ventas\FacturacionController@facturarPorPedido')->name('facturar_por_pedido');
 Route::post('ventas/calculafacturaporremito', 'Ventas\FacturacionController@calculaFacturaPorRemito')->name('calcula_factura_por_remito');
 Route::post('ventas/facturarporremito', 'Ventas\FacturacionController@facturarPorRemito')->name('facturar_por_remito');
@@ -4432,6 +4433,8 @@ Route::post('caja/ingresoegreso/sugerir-detalle-canje-cheque', 'Caja\IngresoEgre
  * Cobranzas
  */
 
+Route::get('caja/cobranza/configuracion', 'Caja\CobranzaConfiguracionController@editar')->name('editar_configuracion_cobranza');
+Route::put('caja/cobranza/configuracion', 'Caja\CobranzaConfiguracionController@actualizar')->name('actualizar_configuracion_cobranza');
 Route::get('caja/cobranza', 'Caja\CobranzaController@index')->name('cobranza');
 Route::post('caja/cobranza/workbench/preview', 'Caja\CobranzaController@previewWorkbench')->name('preview_workbench_cobranza');
 Route::post('caja/cobranza/workbench/vista', 'Caja\CobranzaController@guardarVistaListado')->name('guardar_vista_listado_cobranza');

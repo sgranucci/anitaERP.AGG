@@ -51,22 +51,19 @@ $ncTipotransaccionPorLetra = (static function (): array {
 })();
 
 return [
-	/**
-	 * CON_PRECARGA = alta en estado PRE CARGA (sin asiento hasta confirmar; circuito AGG).
-	 * Cualquier otro valor = CONFIRMADA + asiento al grabar (Ferli y similares).
-	 */
-	'GRABACION' => (static function (): string {
-		$override = env('COBRANZA_GRABACION');
-		if ($override !== null && trim((string) $override) !== '') {
-			return strtoupper(trim((string) $override));
-		}
-		$empresa = strtoupper(trim((string) env('EMPRESA', '')));
-		if ($empresa === 'CALZADOS FERLI' || str_contains($empresa, 'FERLI')) {
-			return 'SIN_PRECARGA';
-		}
+    /**
+     * Respaldo si la empresa todavía no tiene fila en cobranza_config.
+     * Vacío: lo resuelve CobranzaGrabacionConfigSupport (AGG = precarga, resto = confirmada).
+     * La pantalla Configuración → Caja → Configuración de cobranzas pisa este valor.
+     */
+    'GRABACION' => (static function (): ?string {
+        $override = env('COBRANZA_GRABACION');
+        if ($override === null || trim((string) $override) === '') {
+            return null;
+        }
 
-		return 'CON_PRECARGA';
-	})(),
+        return strtoupper(trim((string) $override));
+    })(),
 
     /** Descuentos en cobranza → NC fiscal en ARCA al confirmar/grabar */
     'descuento_nc_habilitado' => filter_var(env('COBRANZA_DESCUENTO_NC_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),

@@ -13,7 +13,6 @@ use App\Services\Ventas\FacturacionCobranzasReporteService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use App\Support\Ventas\FacturacionCobranzasListadoFiltros;
-use App\Support\Ventas\FacturacionCobranzasReporteCacheSupport;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Excel;
 
@@ -66,7 +65,7 @@ class FacturacionCobranzasReporteController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->resultadoConCache($filtros, $request->boolean('refrescar'));
+            $resultado = $this->reporteService->generar($filtros);
             $totales = $resultado['totales'];
             $errores = $resultado['errores'] ?? [];
             $avisos = $resultado['avisos'] ?? [];
@@ -133,18 +132,16 @@ class FacturacionCobranzasReporteController extends Controller
             return redirect()->route('facturacion_cobranzas');
         }
 
-        $resultado = $this->resultadoConCache($filtros, false);
-        $filas = $resultado['filas'];
-        $totales = $resultado['totales'];
         $empresaTexto = $this->etiquetaEmpresa((int) ($filtros['empresa_id'] ?? 0), $empresaQuery);
         $titulo = 'Facturación y cobranzas';
         $subtitulo = $this->reporteService->armarSubtitulo($filtros, $empresaTexto);
 
         switch (strtoupper($formato)) {
             case 'PDF':
+                $resultado = $this->reporteService->generar($filtros);
                 $view = \View::make('ventas.facturacion_cobranzas.listado', [
-                    'filas' => $filas,
-                    'totales' => $totales,
+                    'filas' => $resultado['filas'],
+                    'totales' => $resultado['totales'],
                     'filtros' => $filtros,
                     'titulo' => $titulo,
                     'subtitulo' => $subtitulo,
@@ -336,28 +333,5 @@ class FacturacionCobranzasReporteController extends Controller
         $pdf->loadHTML($view, 'UTF-8')->save($path.'/'.$nombrePdf.'.pdf');
 
         return response()->download($path.'/'.$nombrePdf.'.pdf')->deleteFileAfterSend(true);
-    }
-
-    /**
-     * Primera consulta / cambio de filtros: genera. Páginas siguientes y export: sesión.
-     *
-     * @param  array<string, mixed>  $filtros
-     * @return array{filas: list<array<string, mixed>>, totales: array<string, float|int>, errores?: list<string>, avisos?: list<string>}
-     */
-    private function resultadoConCache(array $filtros, bool $forzarRefresco): array
-    {
-        if ($forzarRefresco) {
-            FacturacionCobranzasReporteCacheSupport::limpiar();
-        }
-
-        $cached = FacturacionCobranzasReporteCacheSupport::recuperar($filtros);
-        if ($cached !== null) {
-            return $cached;
-        }
-
-        $resultado = $this->reporteService->generar($filtros);
-        FacturacionCobranzasReporteCacheSupport::guardar($filtros, $resultado);
-
-        return $resultado;
     }
 }

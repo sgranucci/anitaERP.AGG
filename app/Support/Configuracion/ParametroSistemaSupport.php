@@ -52,6 +52,9 @@ final class ParametroSistemaSupport
     /** Pedido de ventas: imprimir IVA y percepciones de IIBB además de exento y descuentos. */
     public const CLAVE_PEDIDO_IMPRIME_IVA_IIBB = 'pedido_imprime_iva_iibb';
 
+    /** El Bierzo: SKU del artículo de flete al facturar un pedido (default 903). */
+    public const CLAVE_VENTAS_ARTICULO_FLETE_SKU = 'ventas_articulo_flete_sku';
+
     /** Exigir motivo de devolución en NC de mostrador y depósito según tabla de motivos. */
     public const CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA = 'nc_motivo_devolucion_fabrica';
     public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
@@ -344,6 +347,13 @@ final class ParametroSistemaSupport
         ];
 
         if (EntornoEmpresaSupport::esElBierzo()) {
+            $defs[self::CLAVE_VENTAS_ARTICULO_FLETE_SKU] = [
+                'grupo' => 'Ventas',
+                'etiqueta' => 'Artículo de flete al facturar pedido',
+                'ayuda' => 'SKU del artículo que se agrega con el botón «Agregar flete» en el modal de facturación del pedido. Se multiplica por el precio de lista del cliente. Default: 903 (Flete). Vacío desactiva el botón.',
+                'tipo' => 'texto',
+                'orden' => 40,
+            ];
             $defs[self::CLAVE_OC_SOLICITANTE_EDITABLE] = [
                 'grupo' => 'Compras',
                 'etiqueta' => 'Solicitante editable en orden de compra',
@@ -678,6 +688,23 @@ final class ParametroSistemaSupport
     }
 
     /**
+     * El Bierzo: SKU del flete al facturar pedido. Sin fila en BD → 903.
+     * Fila vacía → deshabilitado (botón oculto).
+     */
+    public static function ventasArticuloFleteSku(): string
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return '';
+        }
+        $mapa = self::mapa();
+        if (! array_key_exists(self::CLAVE_VENTAS_ARTICULO_FLETE_SKU, $mapa)) {
+            return '903';
+        }
+
+        return trim((string) $mapa[self::CLAVE_VENTAS_ARTICULO_FLETE_SKU]);
+    }
+
+    /**
      * NC mostrador con motivo → depósito del formulario o el fijado en el motivo.
      */
     public static function ncMotivoDevolucionFabricaHabilitado(): bool
@@ -910,6 +937,7 @@ final class ParametroSistemaSupport
             self::CLAVE_NCP_PRONTO_PAGO_CUENTACONTABLE_ID => '',
             self::CLAVE_PROVEEDOR_ALTA_CUENTACONTABLE_ID => '',
             self::CLAVE_PEDIDO_IMPRIME_IVA_IIBB => '0',
+            self::CLAVE_VENTAS_ARTICULO_FLETE_SKU => EntornoEmpresaSupport::esElBierzo() ? '903' : '',
             self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA => '0',
             self::CLAVE_MAIL_CONSULTA_PROVEEDOR => '',
             self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => '2',

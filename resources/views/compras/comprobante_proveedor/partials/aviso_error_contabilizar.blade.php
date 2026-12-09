@@ -27,7 +27,7 @@
     <p class="mb-1">{{ $errorSyncMsg }}</p>
     <p class="mb-0">
         El comprobante quedó <strong>contabilizado</strong> en el ERP.
-        El barrido de las {{ $textoHorasBridgeAviso }} vuelve a intentar.
+        La cola Anita reintenta; el barrido de las {{ $textoHorasBridgeAviso }} es el respaldo.
     </p>
     @else
     <h4 class="mb-2"><i class="icon fa fa-ban"></i> No se pudo contabilizar (Anita)</h4>

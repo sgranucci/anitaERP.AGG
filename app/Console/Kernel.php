@@ -844,6 +844,8 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(20)
             ->appendOutputTo(storage_path('logs/impresion-comprobante-reintento.log'));
 
+        // ventas:verificar-impresion-nas → avisos:despachar-programados (ventas.impresion_nas, El Bierzo 16:00).
+
         // Ferli: Tiendanube — health del token (no se renueva solo) + sync pedidos.
         $schedule->command('tiendanube:verificar-api --forzar')
             ->hourly()

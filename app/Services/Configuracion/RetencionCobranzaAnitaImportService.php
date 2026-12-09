@@ -123,8 +123,21 @@ final class RetencionCobranzaAnitaImportService
                 continue;
             }
 
-            $cuenta = $this->resolverCuentacontable($imputacion);
-            if ($cuenta === null) {
+            if ($mapeo['tiporetencion'] === Retencion_Cobranza::$enumTipoRetencion['B']
+                && (int) ($mapeo['provincia_id'] ?? 0) <= 0
+            ) {
+                $resultado['omitidos']++;
+                $resultado['filas'][] = [
+                    'accion' => 'omitir',
+                    'clave' => $clave,
+                    'nombre' => $desc,
+                    'motivo' => 'IIBB sin provincia reconocida',
+                ];
+                continue;
+            }
+
+            $cuentas = $this->resolverCuentasContables($imputacion);
+            if ($cuentas === []) {
                 $resultado['omitidos']++;
                 $resultado['errores'][] = "{$clave}: sin cuentacaja/cuentacontable para imputación {$imputacion}";
                 $resultado['filas'][] = [
@@ -146,9 +159,11 @@ final class RetencionCobranzaAnitaImportService
                 'tiporetencion' => $mapeo['tiporetencion'],
                 'provincia_id' => $mapeo['provincia_id'],
                 'provincia' => $mapeo['provincia_nombre'],
-                'cuentacontable_id' => $cuenta['id'],
-                'cuentacontable' => $cuenta['codigo'].' '.$cuenta['nombre'],
-                'empresa_id' => $cuenta['empresa_id'],
+                'cuentas' => $cuentas,
+                'cuentacontable' => implode('; ', array_map(
+                    static fn (array $cuenta): string => $cuenta['codigo'].' '.$cuenta['nombre'].' (emp '.$cuenta['empresa_id'].')',
+                    $cuentas
+                )),
             ];
 
             if ($existente === null) {
@@ -220,12 +235,12 @@ final class RetencionCobranzaAnitaImportService
             $tipo = Retencion_Cobranza::$enumTipoRetencion['G'];
         } elseif ($clave === 'RSC' || str_contains($descUp, 'SUSS') || str_contains($descUp, 'SEGURIDAD')) {
             $tipo = Retencion_Cobranza::$enumTipoRetencion['S'];
-        } elseif (
-            in_array($clave, ['RIB', 'RBB', 'RTF', 'RCO'], true)
-            || str_contains($descUp, 'IIBB')
-            || str_contains($descUp, 'INGRESOS BRUTOS')
-            || str_contains($descUp, 'I.B.')
-        ) {
+        }
+
+        $provincia = $this->resolverProvincia($clave, $descUp);
+        if ($tipo === null && $provincia !== null) {
+            $tipo = Retencion_Cobranza::$enumTipoRetencion['B'];
+        } elseif ($tipo === null && $this->textoEsIngresosBrutos($descUp)) {
             $tipo = Retencion_Cobranza::$enumTipoRetencion['B'];
         }
 
@@ -235,15 +250,9 @@ final class RetencionCobranzaAnitaImportService
 
         $provinciaId = null;
         $provinciaNombre = '';
-        if ($tipo === Retencion_Cobranza::$enumTipoRetencion['B']) {
-            $codigoJuris = $this->inferirCodigoProvincia($clave, $descUp);
-            if ($codigoJuris !== null) {
-                $prov = Provincia::query()->where('codigo', $codigoJuris)->first();
-                if ($prov) {
-                    $provinciaId = (int) $prov->id;
-                    $provinciaNombre = (string) $prov->nombre;
-                }
-            }
+        if ($tipo === Retencion_Cobranza::$enumTipoRetencion['B'] && $provincia !== null) {
+            $provinciaId = (int) $provincia->id;
+            $provinciaNombre = (string) $provincia->nombre;
         }
 
         return [
@@ -253,25 +262,160 @@ final class RetencionCobranzaAnitaImportService
         ];
     }
 
-    private function inferirCodigoProvincia(string $clave, string $descUp): ?string
+    private function textoEsIngresosBrutos(string $descUp): bool
     {
-        return match (true) {
-            $clave === 'RIB', str_contains($descUp, 'CABA'), str_contains($descUp, 'CAPITAL') => '901',
-            $clave === 'RBB', str_contains($descUp, 'BS AS'), str_contains($descUp, 'BUENOS AIRES'), str_contains($descUp, ' BA') => '902',
-            $clave === 'RCO', str_contains($descUp, 'CORDOBA'), str_contains($descUp, 'CÓRDOBA') => '904',
-            $clave === 'RTF', str_contains($descUp, 'TIERRA DEL FUEGO'), str_contains($descUp, 'TDF') => '923',
-            default => null,
-        };
+        $texto = $this->normalizar($descUp);
+
+        return str_contains($texto, 'IIBB')
+            || str_contains($texto, 'INGRESOS BRUTOS')
+            || str_contains($texto, 'ING BRUTOS')
+            || str_contains($texto, 'I.B.')
+            || str_contains($texto, 'I.B ')
+            || preg_match('/(^|[^A-Z])IB([^A-Z]|$)/', $texto) === 1;
     }
 
     /**
-     * @return array{id: int, codigo: string, nombre: string, empresa_id: int}|null
+     * La jurisdicción AFIP vive en provincia.jurisdiccion (901, 902…).
+     * provincia.codigo es el orden interno (1, 2, 4) y no sirve para tctes.
      */
-    private function resolverCuentacontable(string $imputacion): ?array
+    private function resolverProvincia(string $clave, string $descUp): ?Provincia
+    {
+        $porClave = match ($clave) {
+            'RIB' => '901',
+            'RBB' => '902',
+            'RCO' => '904',
+            'RTF' => '923',
+            default => null,
+        };
+        if ($porClave !== null) {
+            $prov = $this->provinciaPorJurisdiccion($porClave);
+            if ($prov !== null) {
+                return $prov;
+            }
+        }
+
+        $texto = $this->normalizar($clave.' '.$descUp);
+        $mejor = null;
+        $mejorLargo = 0;
+
+        foreach ($this->aliasJurisdiccion() as $alias => $jurisdiccion) {
+            if (! $this->textoContiene($texto, $alias) || mb_strlen($alias) <= $mejorLargo) {
+                continue;
+            }
+            $prov = $this->provinciaPorJurisdiccion($jurisdiccion);
+            if ($prov === null) {
+                continue;
+            }
+            $mejor = $prov;
+            $mejorLargo = mb_strlen($alias);
+        }
+
+        $provincias = Provincia::query()->get(['id', 'nombre', 'jurisdiccion', 'codigo']);
+        foreach ($provincias as $provincia) {
+            $nombre = $this->normalizar((string) $provincia->nombre);
+            if ($nombre === '' || ! $this->textoContiene($texto, $nombre) || mb_strlen($nombre) <= $mejorLargo) {
+                continue;
+            }
+            $mejor = $provincia;
+            $mejorLargo = mb_strlen($nombre);
+        }
+
+        if ($mejor === null && preg_match('/(?:IIBB|INGRESOS BRUTOS|(?:^|[^A-Z])IB\.?)\s+(.+)$/', $texto, $coincidencia) === 1) {
+            $resto = trim((string) $coincidencia[1]);
+            if (mb_strlen($resto) >= 7) {
+                foreach ($provincias as $provincia) {
+                    $nombre = $this->normalizar((string) $provincia->nombre);
+                    if ($nombre !== '' && (str_starts_with($nombre, $resto) || str_starts_with($resto, $nombre))) {
+                        $mejor = $provincia;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $mejor;
+    }
+
+    /**
+     * @return array<string, string> texto normalizado => jurisdicción AFIP
+     */
+    private function aliasJurisdiccion(): array
+    {
+        return [
+            'CIUDAD AUTONOMA DE BUENOS AIRES' => '901',
+            'CIUDAD AUTONOMA' => '901',
+            'CAPITAL FEDERAL' => '901',
+            'CAP FED' => '901',
+            'CABA' => '901',
+            'BUENOS AIRES' => '902',
+            'BS AS' => '902',
+            'BS.AS' => '902',
+            'CATAMARCA' => '903',
+            'CORDOBA' => '904',
+            'CORRIENTES' => '905',
+            'CHACO' => '906',
+            'CHUBUT' => '907',
+            'ENTRE RIOS' => '908',
+            'FORMOSA' => '909',
+            'JUJUY' => '910',
+            'LA PAMPA' => '911',
+            'LA RIOJA' => '912',
+            'MENDOZA' => '913',
+            'MISIONES' => '914',
+            'NEUQUEN' => '915',
+            'RIO NEGRO' => '916',
+            'SALTA' => '917',
+            'SAN JUAN' => '918',
+            'SAN LUIS' => '919',
+            'SANTA CRUZ' => '920',
+            'SANTA FE' => '921',
+            'STA FE' => '921',
+            'SANTIAGO DEL ESTERO' => '922',
+            'TIERRA DEL FUEGO' => '923',
+            'TDF' => '923',
+            'TUCUMAN' => '924',
+        ];
+    }
+
+    private function provinciaPorJurisdiccion(string $jurisdiccion): ?Provincia
+    {
+        return Provincia::query()
+            ->where('jurisdiccion', $jurisdiccion)
+            ->orWhere('codigo', $jurisdiccion)
+            ->orderByRaw('CASE WHEN jurisdiccion = ? THEN 0 ELSE 1 END', [$jurisdiccion])
+            ->first();
+    }
+
+    private function normalizar(string $texto): string
+    {
+        $texto = mb_strtoupper(trim($texto), 'UTF-8');
+
+        return strtr($texto, [
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N',
+        ]);
+    }
+
+    private function textoContiene(string $texto, string $needle): bool
+    {
+        $needle = $this->normalizar($needle);
+        if ($needle === '' || mb_strlen($needle) < 4) {
+            return false;
+        }
+        if (mb_strlen($needle) >= 8) {
+            return str_contains($texto, $needle);
+        }
+
+        return preg_match('/(^|[^A-Z])'.preg_quote($needle, '/').'([^A-Z]|$)/', $texto) === 1;
+    }
+
+    /**
+     * @return list<array{id: int, codigo: string, nombre: string, empresa_id: int}>
+     */
+    private function resolverCuentasContables(string $imputacion): array
     {
         $codigo = ltrim($imputacion, '0');
         if ($codigo === '') {
-            return null;
+            return [];
         }
 
         $variantes = array_values(array_unique(array_filter([
@@ -281,28 +425,44 @@ final class RetencionCobranzaAnitaImportService
             (string) (int) $codigo,
         ], static fn ($v) => $v !== '' && $v !== null)));
 
-        $caja = Cuentacaja::query()->whereIn('codigo', $variantes)->first();
-
-        if ($caja === null || ! $caja->cuentacontable_id) {
-            return null;
+        $porEmpresa = [];
+        foreach (Cuentacaja::query()->whereIn('codigo', $variantes)->get() as $caja) {
+            if (! $caja->cuentacontable_id) {
+                continue;
+            }
+            $cc = Cuentacontable::query()->find($caja->cuentacontable_id);
+            if ($cc === null) {
+                continue;
+            }
+            $empresaId = (int) ($cc->empresa_id ?: $caja->empresa_id ?: 0);
+            if ($empresaId <= 0 || isset($porEmpresa[$empresaId])) {
+                continue;
+            }
+            $porEmpresa[$empresaId] = [
+                'id' => (int) $cc->id,
+                'codigo' => (string) $cc->codigo,
+                'nombre' => (string) $cc->nombre,
+                'empresa_id' => $empresaId,
+            ];
         }
 
-        $cc = Cuentacontable::query()->find($caja->cuentacontable_id);
-        if ($cc === null) {
-            return null;
+        foreach (array_values($porEmpresa) as $cuenta) {
+            $hermanas = Cuentacontable::query()->where('codigo', $cuenta['codigo'])->get();
+            foreach ($hermanas as $cc) {
+                $empresaId = (int) ($cc->empresa_id ?: 0);
+                if ($empresaId <= 0 || isset($porEmpresa[$empresaId])) {
+                    continue;
+                }
+                $porEmpresa[$empresaId] = [
+                    'id' => (int) $cc->id,
+                    'codigo' => (string) $cc->codigo,
+                    'nombre' => (string) $cc->nombre,
+                    'empresa_id' => $empresaId,
+                ];
+            }
         }
 
-        $empresaId = (int) ($cc->empresa_id ?: $caja->empresa_id ?: 0);
-        if ($empresaId <= 0) {
-            return null;
-        }
-
-        return [
-            'id' => (int) $cc->id,
-            'codigo' => (string) $cc->codigo,
-            'nombre' => (string) $cc->nombre,
-            'empresa_id' => $empresaId,
-        ];
+        return array_values($porEmpresa);
     }
 
     /**
@@ -317,12 +477,14 @@ final class RetencionCobranzaAnitaImportService
                 'provincia_id' => $detalle['provincia_id'],
             ]);
 
-            Retencion_Cobranza_Cuentacontable::query()->create([
-                'retencion_cobranza_id' => $retencion->id,
-                'empresa_id' => $detalle['empresa_id'],
-                'cuentacontable_id' => $detalle['cuentacontable_id'],
-                'creousuario_id' => auth()->id() ?: 1,
-            ]);
+            foreach ($detalle['cuentas'] as $cuenta) {
+                Retencion_Cobranza_Cuentacontable::query()->create([
+                    'retencion_cobranza_id' => $retencion->id,
+                    'empresa_id' => $cuenta['empresa_id'],
+                    'cuentacontable_id' => $cuenta['id'],
+                    'creousuario_id' => auth()->id() ?: 1,
+                ]);
+            }
         });
     }
 
@@ -345,25 +507,27 @@ final class RetencionCobranzaAnitaImportService
             }
         }
 
-        $link = Retencion_Cobranza_Cuentacontable::query()
-            ->where('retencion_cobranza_id', $existente->id)
-            ->where('empresa_id', $detalle['empresa_id'])
-            ->first();
+        foreach ($detalle['cuentas'] as $cuenta) {
+            $link = Retencion_Cobranza_Cuentacontable::query()
+                ->where('retencion_cobranza_id', $existente->id)
+                ->where('empresa_id', $cuenta['empresa_id'])
+                ->first();
 
-        if ($link === null) {
-            $cambios = true;
-            if (! $dryRun) {
-                Retencion_Cobranza_Cuentacontable::query()->create([
-                    'retencion_cobranza_id' => $existente->id,
-                    'empresa_id' => $detalle['empresa_id'],
-                    'cuentacontable_id' => $detalle['cuentacontable_id'],
-                    'creousuario_id' => auth()->id() ?: 1,
-                ]);
-            }
-        } elseif ((int) $link->cuentacontable_id !== (int) $detalle['cuentacontable_id']) {
-            $cambios = true;
-            if (! $dryRun) {
-                $link->update(['cuentacontable_id' => $detalle['cuentacontable_id']]);
+            if ($link === null) {
+                $cambios = true;
+                if (! $dryRun) {
+                    Retencion_Cobranza_Cuentacontable::query()->create([
+                        'retencion_cobranza_id' => $existente->id,
+                        'empresa_id' => $cuenta['empresa_id'],
+                        'cuentacontable_id' => $cuenta['id'],
+                        'creousuario_id' => auth()->id() ?: 1,
+                    ]);
+                }
+            } elseif ((int) $link->cuentacontable_id !== (int) $cuenta['id']) {
+                $cambios = true;
+                if (! $dryRun) {
+                    $link->update(['cuentacontable_id' => $cuenta['id']]);
+                }
             }
         }
 

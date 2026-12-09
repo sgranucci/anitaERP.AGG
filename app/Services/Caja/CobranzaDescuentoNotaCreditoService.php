@@ -4,6 +4,7 @@ namespace App\Services\Caja;
 
 use App\Models\Caja\Cobranza_Descuento;
 use App\Models\Configuracion\Impuesto;
+use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
 use App\Repositories\Ventas\Cliente_CuentacorrienteRepositoryInterface;
 use App\Services\Ventas\CobranzaNclDescuentoAvisoService;
@@ -103,7 +104,10 @@ final class CobranzaDescuentoNotaCreditoService
         );
         $usarNcl = CobranzaDescuentoConfigSupport::correspondeNclPorFce($ventaOrigen, $importe);
         $tipoNcId = CobranzaDescuentoConfigSupport::tipotransaccionNotaCreditoId($empresaId, $letra, $usarNcl);
-        $articuloId = CobranzaDescuentoConfigSupport::articuloIdParaDescuento($empresaId);
+        $conceptoVentaId = (int) (Tipotransaccion::query()->whereKey($tipoNcId)->value('concepto_venta_id') ?? 0);
+        $articuloId = $conceptoVentaId > 0
+            ? 0
+            : CobranzaDescuentoConfigSupport::articuloIdParaDescuento($empresaId);
 
         $emisionReferencia = $ventaOrigen->venta_emisiones
             ->first(fn ($e) => (int) ($e->articulo_id ?? 0) > 0)
@@ -142,6 +146,7 @@ final class CobranzaDescuentoNotaCreditoService
             'descuentopie' => 0.,
             'descuentoimportepie' => 0.,
             'articulo_ids' => [$articuloId],
+            'concepto_venta_ids' => $conceptoVentaId > 0 ? [$conceptoVentaId] : [],
             'cantidades' => [1.],
             'precios' => [$precioConIva],
             'descripcionarticulos' => ['Descuento por cobranza — '.$referenciaCompro],

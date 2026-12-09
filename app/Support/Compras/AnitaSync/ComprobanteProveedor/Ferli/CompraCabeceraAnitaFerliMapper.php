@@ -8,11 +8,12 @@ use App\Support\Compras\AnitaSync\ComprobanteProveedor\ComprobanteProveedorAnita
 use Illuminate\Support\Facades\Auth;
 
 /**
- * Cabecera compra Anita — solo Calzados Ferli (/usr2/ferli).
+ * Cabecera compra Anita — Calzados Ferli (/usr2/ferli) y El Bierzo (/usr2/bierzo).
  *
- * Verificado 15/sep/2026: sin com_empresa, com_carpeta, com_concepto, com_documento_id,
- * com_fecha_prox_vto, com_cliente, com_es_fce, com_provincia_ibr.
- * AGG sigue en CompraCabeceraAnitaMapper.
+ * Ferli verificado 15/sep/2026. El Bierzo verificado 9/dic/2026 contra syscolumns:
+ * 18 columnas, sin com_empresa, com_carpeta, com_concepto, com_documento_id,
+ * com_fecha_prox_vto, com_cliente, com_es_fce ni com_provincia_ibr.
+ * El destino de mercadería queda solo en anitaERP. AGG sigue en CompraCabeceraAnitaMapper.
  */
 final class CompraCabeceraAnitaFerliMapper
 {

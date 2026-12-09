@@ -11,6 +11,7 @@ use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\ListadoOrdenamientoSupport;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\FacturaListadoColumnas;
 use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\FacturacionAnitaGrabacionSupport;
@@ -78,6 +79,7 @@ class VentaRepository implements VentaRepositoryInterface
         $query = $this->queryListadoFiltrado($filtros)
             ->leftJoin('transporte', 'transporte.id', '=', 'venta.transporte_id')
             ->leftJoin('venta_emision', 'venta_emision.venta_id', '=', 'venta.id');
+        $this->aplicarJoinArticuloSumaKilos($query);
 
         $this->aplicarJoinsOrdenIndex($query, $filtros);
 
@@ -86,7 +88,7 @@ class VentaRepository implements VentaRepositoryInterface
             'transporte.codigo as codigotransporte',
             'transporte.nombre as nombretransporte',
             DB::raw('COUNT(DISTINCT venta.id) as cantidad_comprobantes'),
-            DB::raw('COALESCE(SUM(venta_emision.cantidad), 0) as kilo'),
+            DB::raw($this->sqlSumKilosEmision().' as kilo'),
             DB::raw($this->sqlUltimoVentaIdPorReparto($filtros).' as ultimo_venta_id'),
         ];
 
@@ -117,7 +119,7 @@ class VentaRepository implements VentaRepositoryInterface
 
         $selectEmision = [
             DB::raw('COUNT(DISTINCT venta.id) as cantidad_comprobantes'),
-            DB::raw('COALESCE(SUM(venta_emision.cantidad), 0) as kilo'),
+            DB::raw($this->sqlSumKilosEmision().' as kilo'),
         ];
         if (VentaEmisionCajaPiezaSupport::columnasDisponibles()) {
             $selectEmision[] = DB::raw('COALESCE(SUM(venta_emision.caja), 0) as caja');
@@ -127,8 +129,10 @@ class VentaRepository implements VentaRepositoryInterface
             $selectEmision[] = DB::raw('0 as pieza');
         }
 
-        $totalesEmision = $this->queryListadoFiltrado($filtros)
-            ->leftJoin('venta_emision', 'venta_emision.venta_id', '=', 'venta.id')
+        $queryEmision = $this->queryListadoFiltrado($filtros)
+            ->leftJoin('venta_emision', 'venta_emision.venta_id', '=', 'venta.id');
+        $this->aplicarJoinArticuloSumaKilos($queryEmision);
+        $totalesEmision = $queryEmision
             ->select($selectEmision)
             ->first();
 
@@ -144,6 +148,33 @@ class VentaRepository implements VentaRepositoryInterface
             'kilo' => (float) ($totalesEmision->kilo ?? 0),
             'total' => $totalImporte,
         ];
+    }
+
+    /**
+     * El flete (articulo.suma_kilos = false) no entra en el total de kilos.
+     * El importe del comprobante no se toca.
+     */
+    private function aplicarJoinArticuloSumaKilos(Builder $query): void
+    {
+        if (! ArticuloSumaKilosSupport::columnaDisponible()) {
+            return;
+        }
+
+        $query->leftJoin(
+            'articulo as articulo_suma_kilos',
+            'articulo_suma_kilos.id',
+            '=',
+            'venta_emision.articulo_id'
+        );
+    }
+
+    private function sqlSumKilosEmision(): string
+    {
+        if (! ArticuloSumaKilosSupport::columnaDisponible()) {
+            return 'COALESCE(SUM(venta_emision.cantidad), 0)';
+        }
+
+        return 'COALESCE(SUM(CASE WHEN articulo_suma_kilos.suma_kilos IS FALSE THEN 0 ELSE venta_emision.cantidad END), 0)';
     }
 
     /**

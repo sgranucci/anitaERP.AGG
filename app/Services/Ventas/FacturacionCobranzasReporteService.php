@@ -8,6 +8,7 @@ use App\Models\Caja\Cobranza;
 use App\Models\Ventas\Transporte;
 use App\Models\Ventas\Venta;
 use App\Support\Configuracion\CotizacionVigenteSupport;
+use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportClaveSupport;
 use App\Support\Ventas\FacturacionCobranzasAnitaBridgeReader;
 use App\Support\Ventas\FacturacionCobranzasListadoFiltros;
@@ -327,6 +328,11 @@ class FacturacionCobranzasReporteService
             (string) $filtros['fecha_hasta'],
             $errores,
         );
+        $kilosPorClave = $this->anitaReader->kilosPorClave(
+            (string) $filtros['fecha_desde'],
+            (string) $filtros['fecha_hasta'],
+            $errores,
+        );
 
         $out = [];
         foreach ($filas as $fila) {
@@ -360,6 +366,7 @@ class FacturacionCobranzasReporteService
             }
 
             $signo = $this->signoTipoAnita($tipo);
+            $kilos = round((float) ($kilosPorClave[$clave] ?? 0) * $signo, 2);
             $gravado = $signo * $coef * ((float) ($fila['ven_gravado'] ?? 0) + (float) ($fila['ven_gravado_ot'] ?? 0));
             $total = $signo * $coef * (float) ($fila['ven_monto'] ?? 0);
             // Abastos (ven_tot_abasto) se pliega en Varios.
@@ -374,6 +381,7 @@ class FacturacionCobranzasReporteService
                 'fecha_ymd' => $fechaIso,
                 'cliente_codigo' => ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoErp((string) ($fila['ven_cliente'] ?? '')),
                 'cliente_nombre' => trim((string) ($fila['ven_nombre_cliente'] ?? '')),
+                'kilos' => $kilos,
                 'abastos' => 0.0,
                 'gravado' => round($gravado, 2),
                 'varios_comp' => $varios,
@@ -715,10 +723,24 @@ class FacturacionCobranzasReporteService
             return [];
         }
 
-        return DB::table('venta_emision')
-            ->whereIn('venta_id', $ventaIds)
-            ->groupBy('venta_id')
-            ->selectRaw('venta_id, COALESCE(SUM(cantidad), 0) as kilos')
+        $query = DB::table('venta_emision')
+            ->whereIn('venta_emision.venta_id', $ventaIds);
+
+        if (ArticuloSumaKilosSupport::columnaDisponible()) {
+            $query->leftJoin(
+                'articulo as articulo_suma_kilos',
+                'articulo_suma_kilos.id',
+                '=',
+                'venta_emision.articulo_id'
+            );
+            $expr = 'COALESCE(SUM(CASE WHEN articulo_suma_kilos.suma_kilos IS FALSE THEN 0 ELSE venta_emision.cantidad END), 0)';
+        } else {
+            $expr = 'COALESCE(SUM(venta_emision.cantidad), 0)';
+        }
+
+        return $query
+            ->groupBy('venta_emision.venta_id')
+            ->selectRaw('venta_emision.venta_id, '.$expr.' as kilos')
             ->pluck('kilos', 'venta_id')
             ->map(fn ($v) => (float) $v)
             ->all();

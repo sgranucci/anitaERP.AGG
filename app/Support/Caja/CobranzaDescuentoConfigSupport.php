@@ -144,16 +144,14 @@ final class CobranzaDescuentoConfigSupport
         $letra = strtoupper(trim((string) $letraFacturaOrigen));
         if ($letra !== '' && isset($mapaLetra[$letra])) {
             $porLetra = self::tipoNotaCreditoCobranza((int) $mapaLetra[$letra]);
-            if ($porLetra) {
+            if ($porLetra && self::esTipoProntoPago($porLetra, false)) {
                 return (int) $porLetra->id;
             }
-
-            throw new InvalidArgumentException(self::mensajeTipoNcInvalido((int) $mapaLetra[$letra], $letra));
         }
 
         $id = (int) config('cobranza.nc_tipotransaccion_id', 0);
         $tipo = self::tipoNotaCreditoCobranza($id);
-        if ($tipo) {
+        if ($tipo && self::esTipoProntoPago($tipo, false)) {
             return (int) $tipo->id;
         }
 
@@ -185,6 +183,13 @@ final class CobranzaDescuentoConfigSupport
         }
 
         return $tipo;
+    }
+
+    private static function esTipoProntoPago(Tipotransaccion $tipo, bool $ncl): bool
+    {
+        $abreviatura = strtoupper(trim((string) ($tipo->abreviatura ?? '')));
+
+        return $abreviatura === ($ncl ? 'NCL' : 'NCP');
     }
 
     private static function tipoNcpPorAbreviatura(): ?Tipotransaccion
