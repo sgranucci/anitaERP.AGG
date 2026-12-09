@@ -75,7 +75,10 @@ final class ControlFerliOtStockSupport
             'combinacion_id' => (int) ($opciones['combinacion_id'] ?? 0),
             'deposito_id' => (int) ($opciones['deposito_id'] ?? 0),
         ];
-        $this->maxEjemplos = max(0, (int) ($opciones['ejemplos'] ?? 20));
+        // ejemplos < 0 = todos los casos (mail / análisis); 0 = solo conteos; default 20.
+        $this->maxEjemplos = array_key_exists('ejemplos', $opciones)
+            ? (int) $opciones['ejemplos']
+            : 20;
         $this->depositosLocales = ! empty($opciones['locales_por_articulo'])
             ? DB::table('depmae')->where('canal', 'LOCAL')->pluck('id')
                 ->mapWithKeys(static fn ($id) => [(int) $id => true])->all()
@@ -190,7 +193,7 @@ final class ControlFerliOtStockSupport
             $omitidos = $cantidad - count($ejemplos);
             if ($omitidos > 0) {
                 $lineas[] = sprintf(
-                    '  … y %d caso%s más (ver comando completo).',
+                    '  … y %d caso%s más (php artisan stock:control-ferli-ot --ejemplos=-1).',
                     $omitidos,
                     $omitidos === 1 ? '' : 's'
                 );
@@ -552,7 +555,50 @@ final class ControlFerliOtStockSupport
             }
         }
 
+        foreach ($this->fechasUltimoMovimientoBuckets() as $k => $fecha) {
+            if (isset($buckets[$k])) {
+                $buckets[$k]['fecha'] = $fecha;
+            }
+        }
+
         return $buckets;
+    }
+
+    /**
+     * Fecha del último movimiento de cada bucket (para avisos de saldo).
+     *
+     * @return array<string, string>
+     */
+    private function fechasUltimoMovimientoBuckets(): array
+    {
+        $q = DB::table('articulo_movimiento as am')
+            ->where('am.combinacion_id', '>', 0)
+            ->where('am.deposito_id', '>', 0)
+            ->where(fn ($w) => $w->where('am.lote', '>', 0)->orWhere('am.ordentrabajo_id', '>', 0));
+        $this->aplicarFiltro($q);
+        OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($q, 'am');
+
+        $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
+        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+            $columnasClave[] = 'am.ot_bucket_id';
+        }
+        $rows = $q->groupBy(...$columnasClave)
+            ->select(array_merge($columnasClave, [DB::raw('MAX(am.fecha) as fecha')]))
+            ->get();
+        OtBucketStockSupport::precargar($rows);
+
+        $out = [];
+        foreach ($rows as $row) {
+            $otBucket = OtBucketStockSupport::ordentrabajoIdDeFila($row);
+            $clave = OtBucketStockSupport::claveDesdeOtResuelta($row->lote, $otBucket);
+            $k = (int) $row->articulo_id.'|'.(int) $row->combinacion_id.'|'.$clave.'|D:'.(int) $row->deposito_id;
+            $fecha = (string) ($row->fecha ?? '');
+            if ($fecha !== '') {
+                $out[$k] = $fecha;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -655,6 +701,7 @@ final class ControlFerliOtStockSupport
 
             $this->registrar('baja_previa_reemplazo', -(float) ($mov['cantidad'] ?? 0), [
                 'id' => $id,
+                'fecha' => (string) ($mov['fecha'] ?? ''),
                 'evento' => (string) $audit->event,
                 'cuando' => (string) $audit->created_at,
                 'origen' => (string) ($audit->url ?? ''),
@@ -728,7 +775,7 @@ final class ControlFerliOtStockSupport
     }
 
     /**
-     * @return array<string, list<array{id: int, concepto: string, cantidad: float, tra: bool}>>
+     * @return array<string, list<array{id: int, fecha: string, concepto: string, cantidad: float, tra: bool}>>
      */
     private function movimientosDeBuckets(): array
     {
@@ -761,6 +808,7 @@ final class ControlFerliOtStockSupport
                 .'|D:'.(int) $row->deposito_id;
             $out[$k][] = [
                 'id' => (int) $row->id,
+                'fecha' => (string) ($row->fecha ?? ''),
                 'concepto' => (string) $row->concepto,
                 'cantidad' => (float) $row->cantidad,
                 'tra' => isset($tras[(int) ($row->movimientostock_id ?? 0)]),
@@ -771,15 +819,26 @@ final class ControlFerliOtStockSupport
     }
 
     /**
-     * @param  array<string, list<array{concepto: string, cantidad: float}>>  $filas
+     * @param  array<string, list<array{fecha?: string, concepto: string, cantidad: float}>>  $filas
      */
     private function controlarResiduoReemplazoExcel(array $filas): void
     {
         foreach ($filas as $k => $movs) {
             $r = self::residuoReemplazoExcel($movs);
             if ($r['tiene_reemplazo'] && $r['residuo'] > self::TOLERANCIA && $r['saldo'] > self::TOLERANCIA) {
+                $fecha = '';
+                foreach ($movs as $mov) {
+                    if (CorteReemplazoExcelFerliSupport::esReemplazo((string) $mov['concepto'])) {
+                        $fecha = (string) ($mov['fecha'] ?? '');
+                        break;
+                    }
+                }
+                if ($fecha === '' && $movs !== []) {
+                    $fecha = (string) ($movs[array_key_last($movs)]['fecha'] ?? '');
+                }
                 $this->registrar('residuo_reemplazo_excel', min($r['residuo'], $r['saldo']), [
                     'bucket' => $k,
+                    'fecha' => $fecha,
                     'residuo' => $r['residuo'],
                     'saldo' => $r['saldo'],
                 ]);
@@ -838,9 +897,10 @@ final class ControlFerliOtStockSupport
         $this->aplicarFiltro($q);
         OtClienteCompartidoStockSupport::soloDevolucionDeConsumoCompanero($q, 'am');
 
-        foreach ($q->orderBy('am.id')->get(['am.id', 'am.ordentrabajo_id', 'am.deposito_id', 'am.cantidad', 'am.concepto']) as $row) {
+        foreach ($q->orderBy('am.id')->get(['am.id', 'am.fecha', 'am.ordentrabajo_id', 'am.deposito_id', 'am.cantidad', 'am.concepto']) as $row) {
             $this->registrar('devolucion_companero', (float) $row->cantidad, [
                 'id' => (int) $row->id,
+                'fecha' => (string) ($row->fecha ?? ''),
                 'ordentrabajo_id' => (int) ($row->ordentrabajo_id ?? 0),
                 'deposito_id' => (int) ($row->deposito_id ?? 0),
                 'concepto' => (string) $row->concepto,
@@ -1016,7 +1076,7 @@ final class ControlFerliOtStockSupport
      */
     private function etiqueta(array $bucket): array
     {
-        return [
+        $out = [
             'articulo_id' => $bucket['articulo_id'],
             'combinacion_id' => $bucket['combinacion_id'],
             'bucket' => $bucket['clave'],
@@ -1024,6 +1084,11 @@ final class ControlFerliOtStockSupport
             'deposito_id' => $bucket['deposito_id'],
             'saldo' => $bucket['saldo'],
         ];
+        if (! empty($bucket['fecha'])) {
+            $out['fecha'] = (string) $bucket['fecha'];
+        }
+
+        return $out;
     }
 
     /**
@@ -1033,7 +1098,7 @@ final class ControlFerliOtStockSupport
     {
         $this->controles[$control]['cantidad']++;
         $this->controles[$control]['pares'] += $pares;
-        if (count($this->controles[$control]['ejemplos']) < $this->maxEjemplos) {
+        if ($this->maxEjemplos < 0 || count($this->controles[$control]['ejemplos']) < $this->maxEjemplos) {
             $this->controles[$control]['ejemplos'][] = $ejemplo;
         }
     }

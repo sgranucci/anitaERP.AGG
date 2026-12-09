@@ -2386,6 +2386,12 @@ Route::post('ventas/crearrepcliente', 'Ventas\ClienteController@crearReporteClie
 Route::get('ventas/reparticulovendido', 'Ventas\RepArticuloVendidoController@index')->name('rep_articulovendido');
 Route::post('ventas/crearreparticulovendido', 'Ventas\RepArticuloVendidoController@crearReporteArticuloVendido')->name('crear_reparticulovendido');
 
+// Estadística de ventas por línea y artículos (Ferli: fábrica / locales / tiendas)
+Route::get('ventas/estadistica-ventas-linea-articulos', 'Ventas\EstadisticaVentasLineaArticulosController@index')
+    ->name('estadistica_ventas_linea_articulos');
+Route::get('ventas/listar-estadistica-ventas-linea-articulos/{formato}', 'Ventas\EstadisticaVentasLineaArticulosController@exportar')
+    ->name('listar_estadistica_ventas_linea_articulos');
+
 /*
  * Vendedores
  */

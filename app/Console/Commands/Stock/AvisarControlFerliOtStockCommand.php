@@ -40,7 +40,7 @@ class AvisarControlFerliOtStockCommand extends Command
         DB::beginTransaction();
         try {
             $resultado = $control->ejecutar([
-                'ejemplos' => 5,
+                'ejemplos' => -1, // todos los casos en el mail (con fecha)
                 'desde' => $desde,
                 'validadores' => true,
                 'locales_por_articulo' => true,

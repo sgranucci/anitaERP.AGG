@@ -14,7 +14,7 @@ class ControlFerliOtStockCommand extends Command
         {--combinacion= : ID de combinación}
         {--deposito= : ID de depósito}
         {--desde= : Fecha Y-m-d desde la que se controlan los talles de los movimientos}
-        {--ejemplos=20 : Ejemplos por control}
+        {--ejemplos=20 : Ejemplos por control (-1 = todos)}
         {--sin-validadores : No compara picking, egresos, consumo de OT ni F1 (más rápido)}
         {--locales-por-articulo : No cuenta buckets de lote negativos en depósitos de canal LOCAL}
         {--formato=tabla : tabla o json}';

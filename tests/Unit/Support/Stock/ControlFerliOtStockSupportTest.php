@@ -160,7 +160,25 @@ class ControlFerliOtStockSupportTest extends TestCase
         self::assertStringContainsString('Errores (hay que corregir): 2', $detalle);
         self::assertStringContainsString('[ERROR] Movimiento de lote/OT', $detalle);
         self::assertStringContainsString('1) Artículo: #10', $detalle);
+        self::assertStringContainsString('Fecha: 17/11/2026', $detalle);
         self::assertStringContainsString('… y 1 caso más', $detalle);
         self::assertStringNotContainsString('bucket_negativo', $detalle);
+    }
+
+    public function test_aviso_con_fecha_en_ejemplo(): void
+    {
+        $texto = ControlFerliOtStockSupport::formatearEjemplo([
+            'bucket' => '12299|16464|OT:21199|D:1',
+            'fecha' => '2026-11-20',
+            'saldo' => -12,
+        ], [
+            'articulos' => [12299 => 'SKU — Demo'],
+            'combinaciones' => [16464 => '01 — Beige'],
+            'depositos' => [1 => '01 — Planta'],
+        ]);
+
+        self::assertStringContainsString('Fecha: 20/11/2026', $texto);
+        self::assertStringContainsString('Saldo: -12', $texto);
+        self::assertStringContainsString('Lote/OT: 21199', $texto);
     }
 }

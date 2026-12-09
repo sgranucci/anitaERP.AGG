@@ -71,7 +71,7 @@ class StockControlFerliOtAvisoHandler implements ModuloAvisoDespachoHandlerInter
             'divergencias' => '0',
             'avisos' => '0',
             'detalle' => '',
-            'comando' => 'php artisan stock:control-ferli-ot --locales-por-articulo',
+            'comando' => 'php artisan stock:control-ferli-ot --locales-por-articulo --ejemplos=-1',
         ];
     }
 
