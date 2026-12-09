@@ -32,9 +32,10 @@ final class IngresosBrutosFormatoRioNegroSupport
     {
         $out = '';
         $renglon = 0;
-        foreach ($registros as $reg) {
+        foreach (self::analizarDevoluciones($registros)['registros'] as $reg) {
             // Devoluciones / créditos: el C usa ABS() y las sumaría como retención.
-            // No se informan acá (mismo criterio que ARBA).
+            // No se informan acá. Si el certificado está en el mismo período, el
+            // importe ya quedó descontado en analizarDevoluciones().
             if ((float) ($reg['importe'] ?? 0) < -0.001) {
                 continue;
             }
@@ -42,6 +43,139 @@ final class IngresosBrutosFormatoRioNegroSupport
         }
 
         return $out;
+    }
+
+    /**
+     * Rentas Río Negro no tiene renglón de crédito. Una devolución del mismo
+     * certificado y el mismo período se resta de esa retención (si queda en
+     * cero, la línea no va al TXT). Así la suma del detalle coincide con el
+     * neto de la pantalla, que es el monto de la cabecera de la DDJJ.
+     *
+     * Un crédito cuyo certificado no está en el período no se descuenta de
+     * otra retención: queda en `sin_certificado_c` para avisar.
+     *
+     * @param  list<array<string, mixed>>  $registros
+     * @return array{
+     *     registros: list<array<string, mixed>>,
+     *     descontado_c: int,
+     *     sin_certificado_c: int,
+     *     certificados: list<int>
+     * }
+     */
+    public static function analizarDevoluciones(array $registros): array
+    {
+        $creditoPorCert = [];
+        foreach ($registros as $reg) {
+            $importe = (float) ($reg['importe'] ?? 0);
+            if ($importe >= -0.001) {
+                continue;
+            }
+            $clave = self::claveCertificado($reg);
+            $centavos = IngresosBrutosNeteoCalculoSupport::centavos(abs($importe));
+            if ($clave === null || $centavos <= 0) {
+                continue;
+            }
+            $creditoPorCert[$clave] = ($creditoPorCert[$clave] ?? 0) + $centavos;
+        }
+
+        $out = [];
+        $descontado = 0;
+        $certs = [];
+        foreach ($registros as $reg) {
+            $importe = (float) ($reg['importe'] ?? 0);
+            if ($importe < -0.001) {
+                continue;
+            }
+            $clave = self::claveCertificado($reg);
+            $credito = $clave !== null ? (int) ($creditoPorCert[$clave] ?? 0) : 0;
+            if ($credito <= 0) {
+                $out[] = $reg;
+
+                continue;
+            }
+
+            $importeC = IngresosBrutosNeteoCalculoSupport::centavos($importe);
+            $tomo = min($credito, $importeC);
+            $creditoPorCert[$clave] -= $tomo;
+            $descontado += $tomo;
+            $nro = (int) ($reg['nro_cert'] ?? 0);
+            if ($nro > 0 && ! in_array($nro, $certs, true)) {
+                $certs[] = $nro;
+            }
+            $restante = $importeC - $tomo;
+            if ($restante <= 0) {
+                continue;
+            }
+
+            $ali = IngresosBrutosNeteoCalculoSupport::alicuotaCentesimas((float) ($reg['alicuota'] ?? 0));
+            $reg['importe'] = IngresosBrutosNeteoCalculoSupport::pesos($restante);
+            if ($ali > 0) {
+                $reg['base_calculo'] = IngresosBrutosNeteoCalculoSupport::pesos(
+                    IngresosBrutosNeteoCalculoSupport::baseCentavos($restante, $ali)
+                );
+            }
+            $out[] = $reg;
+        }
+
+        $sinCertificado = 0;
+        foreach ($registros as $reg) {
+            if ((float) ($reg['importe'] ?? 0) >= -0.001) {
+                continue;
+            }
+            $clave = self::claveCertificado($reg);
+            $centavos = IngresosBrutosNeteoCalculoSupport::centavos(abs((float) $reg['importe']));
+            if ($clave === null) {
+                $sinCertificado += $centavos;
+
+                continue;
+            }
+            $sinCertificado += (int) ($creditoPorCert[$clave] ?? 0);
+            $creditoPorCert[$clave] = 0;
+        }
+
+        return [
+            'registros' => $out,
+            'descontado_c' => $descontado,
+            'sin_certificado_c' => $sinCertificado,
+            'certificados' => $certs,
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $registros
+     */
+    public static function avisoDevoluciones(array $registros): ?string
+    {
+        $res = self::analizarDevoluciones($registros);
+        $partes = [];
+        if ($res['descontado_c'] > 0) {
+            $monto = number_format(IngresosBrutosNeteoCalculoSupport::pesos($res['descontado_c']), 2, ',', '.');
+            $certs = implode(', ', $res['certificados']);
+            $partes[] = 'Rentas Río Negro no acepta el crédito en el archivo de detalle. '
+                .'La devolución del certificado '.$certs.' ($'.$monto.') se descuenta de esa retención: el TXT no la incluye. '
+                .'El monto de la cabecera de la declaración jurada es el total de esta pantalla.';
+        }
+        if ($res['sin_certificado_c'] > 0) {
+            $monto = number_format(IngresosBrutosNeteoCalculoSupport::pesos($res['sin_certificado_c']), 2, ',', '.');
+            $partes[] = 'Quedó una devolución de $'.$monto.' cuyo certificado no está en este período. '
+                .'Ese crédito no entra en el TXT y la cabecera no va a coincidir con el detalle.';
+        }
+
+        return $partes === [] ? null : implode(' ', $partes);
+    }
+
+    /**
+     * @param  array<string, mixed>  $reg
+     */
+    private static function claveCertificado(array $reg): ?string
+    {
+        $nro = (int) ($reg['nro_cert'] ?? 0);
+        $digits = preg_replace('/\D/', '', (string) ($reg['nro_documento'] ?? '')) ?? '';
+        if ($nro <= 0 || $digits === '') {
+            return null;
+        }
+
+        return $digits.'|'.$nro;
     }
 
     /**

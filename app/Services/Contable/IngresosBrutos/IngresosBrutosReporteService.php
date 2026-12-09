@@ -248,6 +248,10 @@ final class IngresosBrutosReporteService
         if (IngresosBrutosListadoFiltros::esPresentacionRioNegro($tipo)) {
             $nombre = IngresosBrutosFormatoRioNegroSupport::nombreArchivo($cuitAgente, $periodo);
             $nombreNc = '';
+            $avisoRn = IngresosBrutosFormatoRioNegroSupport::avisoDevoluciones($registros);
+            if ($avisoRn !== null) {
+                $advertenciaDatos = trim((string) $advertenciaDatos.' '.$avisoRn);
+            }
         } else {
             $actividad = (int) ($config->codigo_actividad_arba
                 ?? ($tipoConfig === IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES
