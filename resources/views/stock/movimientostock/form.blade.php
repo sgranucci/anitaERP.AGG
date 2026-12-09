@@ -521,7 +521,7 @@
                 				])
                 			</td>
                 			<td class="align-middle col-desc-celda">
-                				<input type="text" class="descripcionarticulo form-control form-control-sm" value="{{ old('descripcion.' . $loop->index, optional($pedidoitem->articulos)->descripcion ?? '') }}" readonly title="{{ old('descripcion.' . $loop->index, optional($pedidoitem->articulos)->descripcion ?? '') }}">
+                				<input type="text" class="descripcionarticulo form-control form-control-sm notranslate" translate="no" value="{{ old('descripcion.' . $loop->index, optional($pedidoitem->articulos)->descripcion ?? '') }}" readonly title="{{ old('descripcion.' . $loop->index, optional($pedidoitem->articulos)->descripcion ?? '') }}">
                 			</td>
                             @include('stock.movimientostock.partials.fila_celda_npu_baja', [
                                 'numeroparte' => old('numeropartes.'.$loop->index, $pedidoitem->numeroparte ?? ''),

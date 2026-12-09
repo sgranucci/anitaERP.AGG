@@ -53,9 +53,9 @@
                 <input type="hidden" name="{{ $inputName }}" id="{{ $inputId }}" class="deposito_id"
                     value="{{ $depositoId }}" @if ($required && ! $soloLectura) required @endif>
                 @if ($soloLectura)
-                    <input type="text" class="form-control codigodeposito"
+                    <input type="text" class="form-control codigodeposito notranslate" translate="no"
                         id="{{ $inputId }}_codigo" value="{{ $codigo }}" readonly style="width: 5.5rem; flex-shrink: 0;">
-                    <input type="text" class="form-control descripciondeposito text-truncate"
+                    <input type="text" class="form-control descripciondeposito text-truncate notranslate" translate="no"
                         id="{{ $inputId }}_descripcion" value="{{ $descripcion }}" readonly
                         style="min-width: 0; flex: 1 1 auto;">
                 @else
@@ -69,13 +69,13 @@
                             <i class="fa fa-edit"></i>
                         </a>
                     @endif
-                    <input type="text" class="form-control codigodeposito{{ $codigoExtraClass !== '' ? ' '.$codigoExtraClass : '' }}"
+                    <input type="text" class="form-control codigodeposito notranslate{{ $codigoExtraClass !== '' ? ' '.$codigoExtraClass : '' }}" translate="no"
                         id="{{ $inputId }}_codigo" value="{{ $codigo }}"
                         @if ($codigoName) name="{{ $codigoName }}" @endif
                         placeholder="C&oacute;d." title="C&oacute;digo; Enter valida; F1 consulta" autocomplete="off"
                         style="width: 5.5rem; flex-shrink: 0;"
                         @if ($siguiente !== '') data-siguiente="{{ $siguiente }}" @endif>
-                    <input type="text" class="form-control descripciondeposito text-truncate"
+                    <input type="text" class="form-control descripciondeposito text-truncate notranslate" translate="no"
                         id="{{ $inputId }}_descripcion" value="{{ $descripcion }}"
                         placeholder="Descripci&oacute;n" readonly
                         style="min-width: 0; flex: 1 1 auto;">
@@ -110,18 +110,18 @@
                         <i class="fa fa-edit"></i>
                     </a>
                 @endif
-                <input type="text" class="form-control form-control-sm codigodeposito flex-shrink-0"
+                <input type="text" class="form-control form-control-sm codigodeposito notranslate flex-shrink-0" translate="no"
                     id="{{ $inputId }}_codigo" value="{{ $codigo }}"
                     @if ($codigoName) name="{{ $codigoName }}" @endif
                     placeholder="C&oacute;d." title="C&oacute;digo; Enter valida; F1 consulta" autocomplete="off"
                     style="width: 5.5rem;">
-                <input type="text" class="form-control form-control-sm descripciondeposito text-truncate"
+                <input type="text" class="form-control form-control-sm descripciondeposito text-truncate notranslate" translate="no"
                     id="{{ $inputId }}_descripcion" value="{{ $descripcion }}"
                     placeholder="Descripci&oacute;n" readonly style="min-width: 0; flex: 1 1 auto;">
             @else
-                <input type="text" class="form-control form-control-sm codigodeposito flex-shrink-0"
+                <input type="text" class="form-control form-control-sm codigodeposito notranslate flex-shrink-0" translate="no"
                     value="{{ $codigo }}" readonly style="width: 5.5rem;">
-                <input type="text" class="form-control form-control-sm descripciondeposito text-truncate"
+                <input type="text" class="form-control form-control-sm descripciondeposito text-truncate notranslate" translate="no"
                     value="{{ $descripcion }}" readonly style="min-width: 0; flex: 1 1 auto;">
             @endif
         </div>

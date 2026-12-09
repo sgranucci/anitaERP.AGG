@@ -208,6 +208,35 @@ class PedidoPickingFerliSupportTest extends TestCase
         self::assertCount(1, S::preciosPorCurva($linea));
     }
 
+    public function test_impresion_deja_un_precio_en_una_sola_columna(): void
+    {
+        $precios = S::preciosParaImpresion([
+            ['precio' => 42100.0, 'talles' => ['27', '33'], 'medidas' => ['27' => 1, '33' => 1]],
+        ]);
+
+        self::assertSame([['etiqueta' => 'Precio', 'precio' => 42100.0]], $precios);
+        self::assertSame(['Precio'], S::etiquetasPrecioImpresion([
+            ['precios' => $precios],
+        ]));
+    }
+
+    public function test_impresion_abre_una_columna_por_tramo_de_precio(): void
+    {
+        $precios = S::preciosParaImpresion([
+            ['precio' => 44800.0, 'talles' => ['40', '34', '35'], 'medidas' => []],
+            ['precio' => 42100.0, 'talles' => ['27', '28', '33'], 'medidas' => []],
+        ]);
+
+        self::assertSame([
+            ['etiqueta' => '27/33', 'precio' => 42100.0],
+            ['etiqueta' => '34/40', 'precio' => 44800.0],
+        ], $precios);
+        self::assertSame(['Precio', '27/33', '34/40'], S::etiquetasPrecioImpresion([
+            ['precios' => [['etiqueta' => 'Precio', 'precio' => 50000]]],
+            ['precios' => $precios],
+        ]));
+    }
+
     public function test_mensaje_ot_asignada_a_otro_pedido(): void
     {
         $msg = S::mensajeOtAsignadaAOtroPedido('30797', '5042', 'CALZADOS LOS GALLEGOS');

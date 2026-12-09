@@ -439,15 +439,18 @@ function activa_eventos_consultadeposito() {
         .off('click.eligeconsultadeposito')
         .on('click', '.eligeconsultadeposito', function () {
             var $tr = $(this).parents('tr');
-            var id = $tr.find('.id').html();
-            var codigo = $tr.find('.codigo').html();
-            var descripcion = $tr.find('.descripcion').html();
-            var tipodeposito = $tr.find('.tipodeposito').html() || '';
-            var canal = $tr.find('.canal').text() || '';
-            var empresaIdDep = $tr.find('.empresa-id').html() || '';
-            var empresaNombreDep = $tr.find('.empresa-nombre').html() || '';
-            var salaIdDep = $tr.find('.sala-id').html() || '';
-            var salaNombreDep = $tr.find('.sala-nombre').html() || '';
+            var textoCelda = window.textoCeldaConsulta || function ($el) {
+                return $el && $el.length ? String($el.text() || '').trim() : '';
+            };
+            var id = textoCelda($tr.find('.id'));
+            var codigo = textoCelda($tr.find('.codigo'));
+            var descripcion = textoCelda($tr.find('.descripcion'));
+            var tipodeposito = textoCelda($tr.find('.tipodeposito'));
+            var canal = textoCelda($tr.find('.canal'));
+            var empresaIdDep = textoCelda($tr.find('.empresa-id'));
+            var empresaNombreDep = textoCelda($tr.find('.empresa-nombre'));
+            var salaIdDep = textoCelda($tr.find('.sala-id'));
+            var salaNombreDep = textoCelda($tr.find('.sala-nombre'));
             descripcion = descripcionDepositoConEmpresa(descripcion, empresaNombreDep, salaNombreDep);
 
             if (esFormularioDepmaeAbm()
@@ -500,7 +503,7 @@ function activa_eventos_consultadeposito() {
             aplicarEmpresaDesdeDeposito(empresaIdDep);
 
             if (ptrDeposito_id && ptrDeposito_id.length && ptrDeposito_id.closest('#tbody-usuario-deposito-table').length) {
-                ptrDeposito_id.closest('tr').find('.empresa-deposito-nombre').val($tr.find('.empresa-nombre').html() || '');
+                ptrDeposito_id.closest('tr').find('.empresa-deposito-nombre').val(textoCelda($tr.find('.empresa-nombre')));
             }
 
             var payloadDep = {

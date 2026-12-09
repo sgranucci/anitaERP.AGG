@@ -136,18 +136,21 @@ function activarCapturaEnterAbreviaturaTipotransaccionStock() {
         .off('click.eligeconsultatipotransaccionstock')
         .on('click', '.eligeconsultatipotransaccionstock', function () {
             var $tr = $(this).parents('tr');
-            var id = $tr.find('.id').html();
-            var abreviatura = $tr.find('.abreviatura').html();
-            var nombre = $tr.find('.nombre').html();
-            var operacionCodigo = $tr.find('.operacion-codigo').html() || '';
-            var manejaCont = $tr.find('.maneja-contabilidad').html() || '0';
-            var origenBien = $tr.find('.origen-bien-uso').html() || '0';
-            var destinoBien = $tr.find('.destino-bien-uso').html() || '0';
-            var requiereAprobacion = $tr.find('.requiere-aprobacion').html() || '0';
-            var avisoOpcional = $tr.find('.aviso-opcional').html() || '0';
-            var bajaNpu = $tr.find('.baja-npu').html() || '0';
-            var altaNpu = $tr.find('.alta-npu').html() || '0';
-            var pidePrecio = $tr.find('.pide-precio').html() || '0';
+            var textoCelda = window.textoCeldaConsulta || function ($el) {
+                return $el && $el.length ? String($el.text() || '').trim() : '';
+            };
+            var id = textoCelda($tr.find('.id'));
+            var abreviatura = textoCelda($tr.find('.abreviatura'));
+            var nombre = textoCelda($tr.find('.nombre'));
+            var operacionCodigo = textoCelda($tr.find('.operacion-codigo'));
+            var manejaCont = textoCelda($tr.find('.maneja-contabilidad')) || '0';
+            var origenBien = textoCelda($tr.find('.origen-bien-uso')) || '0';
+            var destinoBien = textoCelda($tr.find('.destino-bien-uso')) || '0';
+            var requiereAprobacion = textoCelda($tr.find('.requiere-aprobacion')) || '0';
+            var avisoOpcional = textoCelda($tr.find('.aviso-opcional')) || '0';
+            var bajaNpu = textoCelda($tr.find('.baja-npu')) || '0';
+            var altaNpu = textoCelda($tr.find('.alta-npu')) || '0';
+            var pidePrecio = textoCelda($tr.find('.pide-precio')) || '0';
 
             if ($('#tipotransaccion_stock_id').length && ptrTipotransaccionStock_id
                 && ptrTipotransaccionStock_id.attr('id') === 'tipotransaccion_stock_id'
@@ -200,7 +203,7 @@ function activarCapturaEnterAbreviaturaTipotransaccionStock() {
                 ptrNombreTipotransaccionStock.val(nombre);
             }
             if (ptrTipotransaccionStock_id && ptrTipotransaccionStock_id.length) {
-                ptrTipotransaccionStock_id.closest('tr').find('.operacion-tipotransaccion-stock').val($tr.find('.operacion').html() || '');
+                ptrTipotransaccionStock_id.closest('tr').find('.operacion-tipotransaccion-stock').val(textoCelda($tr.find('.operacion')));
             }
 
             $('#consultatipotransaccionstockModal').modal('hide');

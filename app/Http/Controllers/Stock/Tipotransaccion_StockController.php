@@ -130,7 +130,7 @@ class Tipotransaccion_StockController extends Controller
         } else {
             foreach ($data as $row) {
                 $operacionEtiqueta = $operacionEnum[$row->operacion] ?? $row->operacion;
-                $output['data'] .= '<tr>';
+                $output['data'] .= '<tr translate="no" class="notranslate">';
                 $output['data'] .= '<td class="id">'.e($row->id).'</td>';
                 $output['data'] .= '<td class="abreviatura">'.e($row->abreviatura).'</td>';
                 $output['data'] .= '<td class="nombre">'.e($row->nombre).'</td>';

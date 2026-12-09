@@ -517,3 +517,22 @@ window.aplicarSucursalesRemito = function (lista, defaultId) {
     }
     return { lista: usada, defaultId: elegido };
 };
+
+// El traductor del navegador envuelve el texto del modal en <font>. .html() copia esas
+// etiquetas al input y el id deja de ser un número. .text() devuelve solo el texto.
+window.textoCeldaConsulta = function ($el) {
+    if (!$el || !$el.length) {
+        return '';
+    }
+    return String($el.text() || '').trim();
+};
+
+window.textoSinMarcasTraduccion = function (valor) {
+    var s = valor == null ? '' : String(valor);
+    if (s.indexOf('<') === -1) {
+        return s.trim();
+    }
+    var nodo = document.createElement('div');
+    nodo.innerHTML = s;
+    return String(nodo.textContent || '').trim();
+};

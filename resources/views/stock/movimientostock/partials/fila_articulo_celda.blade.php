@@ -23,7 +23,7 @@
             <i class="fa fa-external-link text-primary"></i>
         </a>
         <input type="text"
-               class="codigoarticulo form-control form-control-sm flex-grow-1"
+               class="codigoarticulo form-control form-control-sm flex-grow-1 notranslate" translate="no"
                value="{{ $sku }}"
                autocomplete="off"
                placeholder="SKU">

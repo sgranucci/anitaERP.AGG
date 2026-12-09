@@ -13,6 +13,13 @@
         return val === true || val === 1 || val === '1';
     }
 
+    function textoPlano(valor) {
+        if (typeof window.textoSinMarcasTraduccion === 'function') {
+            return window.textoSinMarcasTraduccion(valor);
+        }
+        return String(valor == null ? '' : valor).trim();
+    }
+
     window.msTipoTransaccionMeta = function () {
         var $h = $hiddenTipo();
         if (!$h.length) {
@@ -74,9 +81,9 @@
             return false;
         }
 
-        var id = parseInt(data.id, 10) || 0;
+        var id = parseInt(textoPlano(data.id), 10) || 0;
         $hidden.val(id > 0 ? id : '');
-        $hidden.attr('data-operacion', String(data.operacion || ''));
+        $hidden.attr('data-operacion', textoPlano(data.operacion || ''));
         $hidden.attr('data-maneja-contabilidad', normalizarFlag(data.maneja_contabilidad) ? '1' : '0');
         $hidden.attr('data-origen-bien-uso', normalizarFlag(data.origen_bien_uso) ? '1' : '0');
         $hidden.attr('data-destino-bien-uso', normalizarFlag(data.destino_bien_uso) ? '1' : '0');
@@ -86,8 +93,8 @@
         $hidden.attr('data-alta-npu', normalizarFlag(data.alta_npu) ? '1' : '0');
         $hidden.attr('data-pide-precio', normalizarFlag(data.pide_precio) ? '1' : '0');
 
-        $('#tipotransaccion_stock_id_abreviatura').val(data.abreviatura || '');
-        $('#tipotransaccion_stock_id_descripcion').val(data.nombre || data.descripcion || '');
+        $('#tipotransaccion_stock_id_abreviatura').val(textoPlano(data.abreviatura || ''));
+        $('#tipotransaccion_stock_id_descripcion').val(textoPlano(data.nombre || data.descripcion || ''));
 
         actualizarLinkEditarTipotransaccionStock($ctx, id);
         $hidden.trigger('change');
@@ -242,11 +249,58 @@
             });
     }
 
+    function valorTieneMarcaTraduccion(valor) {
+        return String(valor || '').indexOf('<') !== -1;
+    }
+
+    // Si el traductor ya ensució código o nombre, se recupera el tipo por id o por abreviatura.
+    function recuperarTipoSiTraductorLoEnsucio() {
+        var $h = $hiddenTipo();
+        var $abrev = $('#tipotransaccion_stock_id_abreviatura');
+        var $nombre = $('#tipotransaccion_stock_id_descripcion');
+        var idRaw = String($h.val() || '');
+        var abrevRaw = String($abrev.val() || '');
+        var nombreRaw = String($nombre.val() || '');
+        if (!valorTieneMarcaTraduccion(idRaw)
+            && !valorTieneMarcaTraduccion(abrevRaw)
+            && !valorTieneMarcaTraduccion(nombreRaw)) {
+            return false;
+        }
+
+        var id = parseInt(textoPlano(idRaw), 10) || 0;
+        var abrev = textoPlano(abrevRaw);
+        $h.val(id > 0 ? id : '');
+        $abrev.val(abrev);
+        $nombre.val(textoPlano(nombreRaw));
+
+        if (id > 0) {
+            $.get(carpetaBase + '/stock/leertipotransaccion_stock/' + id)
+                .done(function (data) {
+                    if (data && data.id) {
+                        msAplicarTipotransaccionStockEnCampo(data);
+                    }
+                });
+            return true;
+        }
+
+        if (abrev && typeof leerTipotransaccionStockPorAbreviatura === 'function') {
+            leerTipotransaccionStockPorAbreviatura(abrev, $abrev.get(0));
+            return true;
+        }
+
+        return true;
+    }
+
     $(function () {
         if (!$hiddenTipo().length) {
             return;
         }
-        actualizarLinkEditarTipotransaccionStock($ctxTipo(), parseInt($hiddenTipo().val(), 10) || 0);
+        actualizarLinkEditarTipotransaccionStock($ctxTipo(), parseInt(textoPlano($hiddenTipo().val()), 10) || 0);
+
+        if (recuperarTipoSiTraductorLoEnsucio()) {
+            programarFocoInicialMovimientoStock();
+            return;
+        }
 
         cargarTipoTransaccionSiIncompleto(function () {
             programarFocoInicialMovimientoStock();

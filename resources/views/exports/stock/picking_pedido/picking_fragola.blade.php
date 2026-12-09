@@ -2,7 +2,8 @@
     $desdeMedida = (int) ($desdeMedida ?? config('consprod.DESDE_MEDIDA'));
     $hastaMedida = (int) ($hastaMedida ?? config('consprod.HASTA_MEDIDA'));
     $conFoto = (bool) ($conFoto ?? true);
-    $totalColumnas = (int) ($totalColumnas ?? (($conFoto ? 1 : 0) + 5 + ($hastaMedida - $desdeMedida + 1) + 9));
+    $preciosCols = $precios_columnas ?? ['Precio'];
+    $totalColumnas = (int) ($totalColumnas ?? (($conFoto ? 1 : 0) + 5 + ($hastaMedida - $desdeMedida + 1) + 8 + count($preciosCols)));
     $lineasMeta = $lineasMeta ?? [];
 @endphp
 <table>
@@ -44,7 +45,9 @@
             <th>T</th>
             <th>Q M</th>
             <th>TT</th>
-            <th>Precio</th>
+            @foreach ($preciosCols as $etiquetaPrecio)
+                <th>{{ $etiquetaPrecio }}</th>
+            @endforeach
             <th>SITUACION</th>
             <th>NUMERO OT</th>
             <th>deposito</th>
@@ -66,6 +69,16 @@
                 $tt = $fila['total'] ?? 0;
                 $sumaModulos += (float) $qm;
                 $sumaPares += (float) $tt;
+                $precioPorEtiqueta = [];
+                foreach ($fila['precios'] ?? [] as $precioCol) {
+                    if (! is_array($precioCol)) {
+                        continue;
+                    }
+                    $precioPorEtiqueta[(string) ($precioCol['etiqueta'] ?? '')] = $precioCol['precio'] ?? null;
+                }
+                if ($precioPorEtiqueta === [] && array_key_exists('precio', $fila)) {
+                    $precioPorEtiqueta['Precio'] = $fila['precio'];
+                }
             @endphp
             <tr>
                 @if ($conFoto)
@@ -89,7 +102,16 @@
                 <td>{{ $t }}</td>
                 <td>{{ $qm }}</td>
                 <td>{{ $tt }}</td>
-                <td>{{ $fila['precio'] ?? '' }}</td>
+                @foreach ($preciosCols as $etiquetaPrecio)
+                    @php $precioCelda = $precioPorEtiqueta[$etiquetaPrecio] ?? null; @endphp
+                    <td>
+                        @if ($precioCelda !== null && (float) $precioCelda != 0.0)
+                            {{ (float) $precioCelda }}
+                        @else
+                            &#160;
+                        @endif
+                    </td>
+                @endforeach
                 <td>{{ $fila['situacion'] ?? 'ENTREGA INMEDIATA' }}</td>
                 <td>{{ $fila['numero_ot'] ?? '' }}</td>
                 <td>{{ $fila['deposito'] ?? '' }}</td>
@@ -112,7 +134,9 @@
             <td>&#160;</td>
             <td><strong>{{ $sumaModulos }}</strong></td>
             <td><strong>{{ $sumaPares }}</strong></td>
-            <td>&#160;</td>
+            @foreach ($preciosCols as $etiquetaPrecio)
+                <td>&#160;</td>
+            @endforeach
             <td>&#160;</td>
             <td>&#160;</td>
             <td>&#160;</td>

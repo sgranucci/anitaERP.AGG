@@ -3166,44 +3166,44 @@ final class PedidoPickingFerliSupport
             $codigoComb = (string) ($linea->combinaciones->codigo ?? '');
             $fotoNombre = (string) ($linea->combinaciones->foto ?? '');
             $fechaPicking = $linea->pickingCabecera?->fecha?->format('d/m/Y') ?? '';
-            // Una fila por curva cuando los talles tienen precios distintos.
+            // La impresión no parte la numeración: una fila con todos los talles.
+            // Si el precio cambia, cada tramo va en su columna (27/33, 34/40).
             $curvas = self::preciosPorCurva($linea);
-            if (count($curvas) <= 1) {
-                $curvas = [['precio' => self::precioUnitarioLinea($linea), 'medidas' => $medidas]];
-            }
+            $precios = self::preciosParaImpresion(
+                $curvas,
+                count($curvas) <= 1 ? self::precioUnitarioLinea($linea) : null
+            );
+            $presentacion = CurvaModuloPresentacionSupport::presentar($medidas);
             $fotoPath = ArticuloCombinacionFotoSupport::rutaAbsoluta($fotoNombre, $sku, $codigoComb);
+            $precioUnico = count($precios) === 1 ? (float) $precios[0]['precio'] : 0.0;
 
-            foreach ($curvas as $idxCurva => $curva) {
-                $presentacion = CurvaModuloPresentacionSupport::presentar($curva['medidas']);
-
-                $filas[] = [
-                    'pedido_combinacion_id' => $linea->id,
-                    'pedido_id' => $linea->pedido_id,
-                    'pedido_codigo' => $linea->pedidos->codigo ?? '',
-                    'cliente' => $linea->pedidos->clientes->nombre ?? '',
-                    'nombrelinea' => $linea->articulos->lineas->nombre ?? '',
-                    'sku' => $sku,
-                    'descripcion' => $linea->combinaciones->nombre ?? ($linea->articulos->descripcion ?? ''),
-                    'medidas' => $presentacion['medidas'],
-                    'total' => $presentacion['total'],
-                    'pares_modulo' => $presentacion['pares_modulo'],
-                    'cantidad_modulos' => $presentacion['modulos'],
-                    'cantidadmodulo' => $presentacion['pares_modulo'],
-                    'precio' => $curva['precio'],
-                    'situacion' => $situaciones[(int) $linea->id]['situacion'],
-                    'en_produccion' => $situaciones[(int) $linea->id]['en_produccion'],
-                    'numero_ot' => $loteTxt,
-                    'deposito' => $depositoTxt,
-                    'observacion' => trim((string) ($linea->observacion ?? '')),
-                    'factura' => self::etiquetaFacturaDesdeVenta($linea->pickingVenta),
-                    'picking_codigo' => (int) ($linea->pickingCabecera->codigo ?? 0),
-                    'fecha_picking' => $fechaPicking,
-                    'modulo_id' => $linea->modulo_id,
-                    'nombreempresa' => $nombreEmpresa,
-                    // La foto va una sola vez por línea (en la primera curva).
-                    'foto_path' => $idxCurva === 0 ? $fotoPath : null,
-                ];
-            }
+            $filas[] = [
+                'pedido_combinacion_id' => $linea->id,
+                'pedido_id' => $linea->pedido_id,
+                'pedido_codigo' => $linea->pedidos->codigo ?? '',
+                'cliente' => $linea->pedidos->clientes->nombre ?? '',
+                'nombrelinea' => $linea->articulos->lineas->nombre ?? '',
+                'sku' => $sku,
+                'descripcion' => $linea->combinaciones->nombre ?? ($linea->articulos->descripcion ?? ''),
+                'medidas' => $presentacion['medidas'],
+                'total' => $presentacion['total'],
+                'pares_modulo' => $presentacion['pares_modulo'],
+                'cantidad_modulos' => $presentacion['modulos'],
+                'cantidadmodulo' => $presentacion['pares_modulo'],
+                'precio' => $precioUnico,
+                'precios' => $precios,
+                'situacion' => $situaciones[(int) $linea->id]['situacion'],
+                'en_produccion' => $situaciones[(int) $linea->id]['en_produccion'],
+                'numero_ot' => $loteTxt,
+                'deposito' => $depositoTxt,
+                'observacion' => trim((string) ($linea->observacion ?? '')),
+                'factura' => self::etiquetaFacturaDesdeVenta($linea->pickingVenta),
+                'picking_codigo' => (int) ($linea->pickingCabecera->codigo ?? 0),
+                'fecha_picking' => $fechaPicking,
+                'modulo_id' => $linea->modulo_id,
+                'nombreempresa' => $nombreEmpresa,
+                'foto_path' => $fotoPath,
+            ];
         }
 
         return $filas;
@@ -3531,7 +3531,7 @@ final class PedidoPickingFerliSupport
      * La cabecera de la línea puede quedar desactualizada (se copia el precio
      * de la línea anterior si la pantalla no espera la lista).
      * Con precios distintos entre talles no hay un único precio de línea:
-     * el picking los muestra por curva (ver preciosPorCurva).
+     * la pantalla los lista por curva y la impresión abre una columna por tramo.
      */
     public static function precioUnitarioLinea(object $linea): float
     {
@@ -3580,6 +3580,119 @@ final class PedidoPickingFerliSupport
         }
 
         return array_values($grupos);
+    }
+
+    /**
+     * Columnas de precio de la impresión del picking.
+     * Un solo precio: la columna «Precio». Varios: una columna por tramo (27/33, 34/40).
+     * La pantalla y la factura siguen partiendo por curva; esto es solo el ticket.
+     *
+     * @param  list<array{precio: float, medidas?: array<string, float>, talles?: list<string>}>  $curvas
+     * @return list<array{etiqueta: string, precio: float}>
+     */
+    public static function preciosParaImpresion(array $curvas, ?float $precioSiUnico = null): array
+    {
+        if (count($curvas) <= 1) {
+            $precio = count($curvas) === 1
+                ? (float) ($curvas[0]['precio'] ?? 0)
+                : (float) ($precioSiUnico ?? 0);
+
+            return [['etiqueta' => 'Precio', 'precio' => $precio]];
+        }
+
+        $out = [];
+        foreach ($curvas as $curva) {
+            $talles = $curva['talles'] ?? array_keys($curva['medidas'] ?? []);
+            $out[] = [
+                'etiqueta' => self::etiquetaTramoTalles(is_array($talles) ? $talles : []),
+                'precio' => (float) ($curva['precio'] ?? 0),
+            ];
+        }
+
+        usort($out, static function (array $a, array $b): int {
+            return ((int) $a['etiqueta']) <=> ((int) $b['etiqueta'])
+                ?: strcmp($a['etiqueta'], $b['etiqueta']);
+        });
+
+        return $out;
+    }
+
+    /**
+     * Encabezados de precio del ticket, de menor talle a mayor.
+     * «Precio» queda primero cuando hay filas de un solo importe.
+     *
+     * @param  list<array<string, mixed>>  $filas
+     * @return list<string>
+     */
+    public static function etiquetasPrecioImpresion(array $filas): array
+    {
+        $out = [];
+        foreach ($filas as $fila) {
+            foreach ($fila['precios'] ?? [] as $precio) {
+                if (! is_array($precio)) {
+                    continue;
+                }
+                $etiqueta = trim((string) ($precio['etiqueta'] ?? ''));
+                if ($etiqueta !== '' && ! in_array($etiqueta, $out, true)) {
+                    $out[] = $etiqueta;
+                }
+            }
+        }
+
+        if ($out === []) {
+            return ['Precio'];
+        }
+
+        usort($out, static function (string $a, string $b): int {
+            if ($a === 'Precio') {
+                return -1;
+            }
+            if ($b === 'Precio') {
+                return 1;
+            }
+
+            return ((int) $a) <=> ((int) $b) ?: strcmp($a, $b);
+        });
+
+        return $out;
+    }
+
+    /**
+     * @param  list<int|string>  $talles
+     */
+    public static function etiquetaTramoTalles(array $talles): string
+    {
+        $numeros = [];
+        $textos = [];
+        foreach ($talles as $talle) {
+            $nombre = trim((string) $talle);
+            if ($nombre === '') {
+                continue;
+            }
+            if (is_numeric($nombre)) {
+                $numeros[] = (int) $nombre;
+            } else {
+                $textos[] = $nombre;
+            }
+        }
+
+        if ($numeros !== []) {
+            sort($numeros);
+            $desde = $numeros[0];
+            $hasta = $numeros[count($numeros) - 1];
+
+            return $desde === $hasta ? (string) $desde : $desde.'/'.$hasta;
+        }
+
+        if ($textos === []) {
+            return 'Precio';
+        }
+
+        sort($textos);
+        $desde = $textos[0];
+        $hasta = $textos[count($textos) - 1];
+
+        return $desde === $hasta ? $desde : $desde.'/'.$hasta;
     }
 
     /**

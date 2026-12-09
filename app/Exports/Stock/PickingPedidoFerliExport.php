@@ -3,6 +3,7 @@
 namespace App\Exports\Stock;
 
 use App\Support\Configuracion\EmpresaLogoArchivo;
+use App\Support\Ventas\PedidoPickingFerliSupport;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\Exportable;
@@ -42,6 +43,9 @@ class PickingPedidoFerliExport implements FromView, ShouldAutoSize, WithColumnFo
     /** @var list<string> */
     private array $rutasLogosExcel = [];
 
+    /** @var list<string>|null */
+    private ?array $etiquetasPrecio = null;
+
     /**
      * @param  list<array<string, mixed>>  $filas
      * @param  list<string>  $lineasMeta
@@ -77,6 +81,7 @@ class PickingPedidoFerliExport implements FromView, ShouldAutoSize, WithColumnFo
             'hastaMedida' => $hasta,
             'conFoto' => $this->conFoto,
             'reservarFilaLogoExcel' => $this->hayFilaLogos,
+            'precios_columnas' => $this->preciosColumnas(),
             'totalColumnas' => $this->totalColumnas(),
         ]);
     }
@@ -106,8 +111,16 @@ class PickingPedidoFerliExport implements FromView, ShouldAutoSize, WithColumnFo
             $widths[$col] = 5;
             $col++;
         }
-        // T, QM, TT, Precio, SITUACION, NUMERO OT, deposito, Observacion, Bultos
-        foreach ([6, 6, 6, 10, 18, 18, 12, 28, 10] as $w) {
+        foreach ([6, 6, 6] as $w) {
+            $widths[$col] = $w;
+            $col++;
+        }
+        foreach ($this->preciosColumnas() as $_) {
+            $widths[$col] = 12;
+            $col++;
+        }
+        // SITUACION, NUMERO OT, deposito, Observacion, Bultos
+        foreach ([18, 18, 12, 28, 10] as $w) {
             $widths[$col] = $w;
             $col++;
         }
@@ -283,7 +296,25 @@ class PickingPedidoFerliExport implements FromView, ShouldAutoSize, WithColumnFo
             $sheet->setCellValue(Coordinate::stringFromColumnIndex($c++).$excelRow, $t);
             $sheet->setCellValue(Coordinate::stringFromColumnIndex($c++).$excelRow, $qm);
             $sheet->setCellValue(Coordinate::stringFromColumnIndex($c++).$excelRow, $tt);
-            $sheet->setCellValue(Coordinate::stringFromColumnIndex($c++).$excelRow, (float) ($fila['precio'] ?? 0));
+            $precioPorEtiqueta = [];
+            foreach ($fila['precios'] ?? [] as $precioCol) {
+                if (! is_array($precioCol)) {
+                    continue;
+                }
+                $precioPorEtiqueta[(string) ($precioCol['etiqueta'] ?? '')] = $precioCol['precio'] ?? null;
+            }
+            if ($precioPorEtiqueta === [] && array_key_exists('precio', $fila)) {
+                $precioPorEtiqueta['Precio'] = $fila['precio'];
+            }
+            foreach ($this->preciosColumnas() as $etiqueta) {
+                $valor = $precioPorEtiqueta[$etiqueta] ?? null;
+                $cell = Coordinate::stringFromColumnIndex($c++).$excelRow;
+                if ($valor !== null && (float) $valor != 0.0) {
+                    $sheet->setCellValue($cell, (float) $valor);
+                } else {
+                    $sheet->setCellValueExplicit($cell, '', DataType::TYPE_STRING);
+                }
+            }
             $this->celdaTexto($sheet, $c++, $excelRow, (string) ($fila['situacion'] ?? 'ENTREGA INMEDIATA'));
             $this->celdaTexto($sheet, $c++, $excelRow, (string) ($fila['numero_ot'] ?? ''));
             if (ReporteStockOtSituacionSupport::colorearRojoEnExcel(
@@ -334,8 +365,20 @@ class PickingPedidoFerliExport implements FromView, ShouldAutoSize, WithColumnFo
         $hasta = (int) config('consprod.HASTA_MEDIDA');
         $colsMedidas = ($hasta - $desde) + 1;
 
-        // Foto? + Linea Art Desc Cliente Pedido + medidas + T QM TT Precio SITUACION NUMERO OT deposito Observacion Bultos
-        return ($this->conFoto ? 1 : 0) + 5 + $colsMedidas + 9;
+        // Foto? + Linea Art Desc Cliente Pedido + medidas + T QM TT + precios + SITUACION NUMERO OT deposito Observacion Bultos
+        return ($this->conFoto ? 1 : 0) + 5 + $colsMedidas + 3 + count($this->preciosColumnas()) + 5;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function preciosColumnas(): array
+    {
+        if ($this->etiquetasPrecio === null) {
+            $this->etiquetasPrecio = PedidoPickingFerliSupport::etiquetasPrecioImpresion($this->filas);
+        }
+
+        return $this->etiquetasPrecio;
     }
 
     private function indiceColumnaObservacion(): int

@@ -1,5 +1,5 @@
 @once('anita-modal-consulta-tipotransaccion-stock')
-<div class="modal fade" id="consultatipotransaccionstockModal" role="dialog" aria-labelledby="consultatipotransaccionstockModalLabel" aria-hidden="true">
+<div class="modal fade notranslate" id="consultatipotransaccionstockModal" role="dialog" aria-labelledby="consultatipotransaccionstockModalLabel" aria-hidden="true" translate="no">
   <div class="modal-dialog modal-xl" role="document">
     <div class="modal-content">
       <div class="modal-header">

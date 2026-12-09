@@ -31,11 +31,11 @@
 @endphp
 
 @if ($layout === 'form_row')
-<div class="form-group row mb-2 tm-tipotransaccion-stock-campo" id="tm_tipotransaccion_{{ $prefix }}">
+<div class="form-group row mb-2 tm-tipotransaccion-stock-campo notranslate" id="tm_tipotransaccion_{{ $prefix }}" translate="no">
     <label for="{{ $inputId }}_abreviatura" class="{{ $colLabel }} {{ $required ? 'requerido' : '' }}">{!! $label !!}</label>
     <div class="{{ $colInput }}">
         <div class="d-flex flex-nowrap align-items-center tm-tipotransaccion-stock-campo-inputs w-100" style="gap: 4px;">
-            <input type="hidden" name="{{ $inputName }}" id="{{ $inputId }}" class="tipotransaccion_stock_id"
+            <input type="hidden" name="{{ $inputName }}" id="{{ $inputId }}" class="tipotransaccion_stock_id notranslate" translate="no"
                 value="{{ $tipoId > 0 ? $tipoId : '' }}"
                 data-operacion="{{ $operacion }}"
                 data-maneja-contabilidad="{{ $manejaContabilidad ? '1' : '0' }}"
@@ -48,9 +48,9 @@
                 data-pide-precio="{{ $pidePrecio ? '1' : '0' }}"
                 @if ($required && ! $soloLectura) required @endif>
             @if ($soloLectura)
-                <input type="text" class="form-control abreviaturatipotransaccionstock"
+                <input type="text" class="form-control abreviaturatipotransaccionstock notranslate" translate="no"
                     id="{{ $inputId }}_abreviatura" value="{{ $abreviatura }}" readonly style="width: 5.5rem; flex-shrink: 0;">
-                <input type="text" class="form-control nombretipotransaccionstock text-truncate"
+                <input type="text" class="form-control nombretipotransaccionstock text-truncate notranslate" translate="no"
                     id="{{ $inputId }}_descripcion" value="{{ $nombre }}" readonly
                     style="min-width: 0; flex: 1 1 auto;">
             @else
@@ -64,10 +64,10 @@
                         <i class="fa fa-edit"></i>
                     </a>
                 @endif
-                <input type="text" class="form-control abreviaturatipotransaccionstock"
+                <input type="text" class="form-control abreviaturatipotransaccionstock notranslate" translate="no"
                     id="{{ $inputId }}_abreviatura" value="{{ $abreviatura }}"
                     placeholder="Abrev." title="Abreviatura; Enter valida; F1 consulta" autocomplete="off" style="width: 5.5rem; flex-shrink: 0;">
-                <input type="text" class="form-control nombretipotransaccionstock text-truncate"
+                <input type="text" class="form-control nombretipotransaccionstock text-truncate notranslate" translate="no"
                     id="{{ $inputId }}_descripcion" value="{{ $nombre }}"
                     placeholder="Descripci&oacute;n" readonly
                     style="min-width: 0; flex: 1 1 auto;">

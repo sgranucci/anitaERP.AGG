@@ -826,10 +826,14 @@ function activa_eventos_consultaarticulo()
     });
 
     $(document).on('click', '.eligeconsultaarticulo', function () {
-        let seleccion = $(this).parents("tr").children().html();
-        let codigo = $(this).parents("tr").find(".sku").html();
-        let nombre = $(this).parents("tr").find(".descripcion").html();
-        let unidadmedida = $(this).parents("tr").find(".unidadmedida").html();
+        var $trArt = $(this).parents('tr');
+        var textoCelda = window.textoCeldaConsulta || function ($el) {
+            return $el && $el.length ? String($el.text() || '').trim() : '';
+        };
+        let seleccion = textoCelda($trArt.children('td').first());
+        let codigo = textoCelda($trArt.find('.sku'));
+        let nombre = textoCelda($trArt.find('.descripcion'));
+        let unidadmedida = textoCelda($trArt.find('.unidadmedida'));
         let unidadmedida_id = $(this).parents("tr").find(".idunidadmedida").val();
         let categoria_id = $(this).parents("tr").find(".categoria_id").val();
         let subcategoria_id = $(this).parents("tr").find(".subcategoria_id").val();

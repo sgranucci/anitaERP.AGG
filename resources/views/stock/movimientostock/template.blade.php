@@ -31,14 +31,14 @@
 					<a href="#" class="btn btn-xs btn-link-articulo d-none flex-shrink-0" target="_blank" rel="noopener" title="Consultar artículo">
 						<i class="fa fa-external-link text-primary"></i>
 					</a>
-					<input type="text" class="codigoarticulo form-control form-control-sm flex-grow-1" value="" autocomplete="off" placeholder="SKU">
+					<input type="text" class="codigoarticulo form-control form-control-sm flex-grow-1 notranslate" translate="no" value="" autocomplete="off" placeholder="SKU">
 				</div>
 				<input type="hidden" class="ms-articulo-compra-elegido" value="">
 				<div class="ms-conversion-formula small text-primary mt-1 d-none" aria-live="polite"></div>
 			</div>
         </td>
         <td class="align-middle col-desc-celda">
-        	<input type="text" class="descripcionarticulo form-control form-control-sm" value="" readonly>
+        	<input type="text" class="descripcionarticulo form-control form-control-sm notranslate" translate="no" value="" readonly>
         </td>
         @include('stock.movimientostock.partials.fila_celda_npu_baja')
         @include('stock.movimientostock.partials.fila_saldo_origen')
@@ -83,14 +83,14 @@
 					<a href="#" class="btn btn-xs btn-link-articulo d-none flex-shrink-0" target="_blank" rel="noopener" title="Consultar artículo">
 						<i class="fa fa-external-link text-primary"></i>
 					</a>
-					<input type="text" class="codigoarticulo form-control form-control-sm flex-grow-1" value="" autocomplete="off" placeholder="SKU">
+					<input type="text" class="codigoarticulo form-control form-control-sm flex-grow-1 notranslate" translate="no" value="" autocomplete="off" placeholder="SKU">
 				</div>
 				<input type="hidden" class="ms-articulo-compra-elegido" value="">
 				<div class="ms-conversion-formula small text-primary mt-1 d-none" aria-live="polite"></div>
 			</div>
         </td>
         <td class="align-middle col-desc-celda">
-        	<input type="text" class="descripcionarticulo form-control form-control-sm" value="" readonly>
+        	<input type="text" class="descripcionarticulo form-control form-control-sm notranslate" translate="no" value="" readonly>
         </td>
         @include('stock.movimientostock.partials.fila_celda_npu_baja')
         @include('stock.movimientostock.partials.fila_saldo_origen')
