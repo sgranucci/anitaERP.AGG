@@ -189,7 +189,7 @@
         });
     }
 
-    function esFormularioDeGrabado(form) {
+    function esFormularioDeGrabado(form, event) {
         if (!form || form.nodeName !== 'FORM') {
             return false;
         }
@@ -200,8 +200,16 @@
         if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') {
             return false;
         }
-        // Si abre en otra pestaña, esta pantalla no navega y el banner quedaría pegado.
+        // Si abre en otra pestaña o en un iframe (descarga), esta pantalla no navega
+        // y el banner quedaría pegado. formtarget del botón no cambia el atributo target del form.
         var target = (form.getAttribute('target') || '').toLowerCase();
+        var submitter = event && event.submitter;
+        if (submitter && typeof submitter.getAttribute === 'function') {
+            var delBoton = submitter.getAttribute('formtarget') || '';
+            if (delBoton !== '') {
+                target = delBoton.toLowerCase();
+            }
+        }
         return target === '' || target === '_self';
     }
 
@@ -258,7 +266,7 @@
 
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        if (!esFormularioDeGrabado(form)) {
+        if (!esFormularioDeGrabado(form, event)) {
             return;
         }
 

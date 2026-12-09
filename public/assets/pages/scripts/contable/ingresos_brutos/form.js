@@ -223,6 +223,175 @@
         $('#arba-agrega-renglon-archivo').on('click', agregarRenglonAdjuntoArba);
         $(document).on('click', '.arba-eliminararchivo', eliminarRenglonAdjuntoArba);
 
+        // ZIP ARBA: el POST responde un archivo. Si viaja en la ventana principal,
+        // el banner "Grabando…" no se cierra y tapa "Generar solicitud de pago".
+        var overlayZip = document.getElementById('arba-liquidacion-overlay');
+        var marcoZip = document.getElementById('arba-liq-dl-frame');
+
+        function ocultarOverlayZip() {
+            if (!overlayZip) {
+                return;
+            }
+            overlayZip.classList.add('d-none');
+            overlayZip.style.display = '';
+            overlayZip.setAttribute('aria-hidden', 'true');
+        }
+
+        function mostrarOverlayZip() {
+            if (!overlayZip) {
+                return;
+            }
+            overlayZip.classList.remove('d-none');
+            overlayZip.style.display = 'flex';
+            overlayZip.setAttribute('aria-hidden', 'false');
+        }
+
+        function cookieArba(token) {
+            var partes = document.cookie ? document.cookie.split(';') : [];
+            var i;
+            for (i = 0; i < partes.length; i++) {
+                var item = partes[i].replace(/^\s+/, '');
+                if (item.indexOf('arba_liq_descarga=') === 0) {
+                    return decodeURIComponent(item.substring('arba_liq_descarga='.length)) === token;
+                }
+            }
+            return false;
+        }
+
+        function mostrarErrorZip(mensaje) {
+            ocultarOverlayZip();
+            var panel = document.getElementById('iibb-arba-panel');
+            var previo = document.getElementById('arba-zip-error');
+            if (previo) {
+                previo.parentNode.removeChild(previo);
+            }
+            if (!panel) {
+                window.alert(mensaje);
+                return;
+            }
+            var aviso = document.createElement('div');
+            aviso.id = 'arba-zip-error';
+            aviso.className = 'alert alert-danger';
+            aviso.textContent = mensaje;
+            var cuerpo = panel.querySelector('.card-body');
+            if (cuerpo) {
+                cuerpo.insertBefore(aviso, cuerpo.firstChild);
+            } else {
+                panel.insertBefore(aviso, panel.firstChild);
+            }
+        }
+
+        var arbaZipPorClick = false;
+        $(document).on('click', '.js-arba-zip', function () {
+            arbaZipPorClick = true;
+        });
+
+        $('#form-arba').on('submit', function (e) {
+            var boton = e.originalEvent && e.originalEvent.submitter;
+            var esZip = boton
+                ? !!(boton.classList && boton.classList.contains('js-arba-zip'))
+                : arbaZipPorClick;
+            arbaZipPorClick = false;
+            if (!esZip) {
+                return;
+            }
+            if (!marcoZip) {
+                return;
+            }
+
+            var token = String(Date.now());
+            var campo = this.querySelector('input[name="descarga_token"]');
+            if (!campo) {
+                campo = document.createElement('input');
+                campo.type = 'hidden';
+                campo.name = 'descarga_token';
+                this.appendChild(campo);
+            }
+            campo.value = token;
+
+            var listo = false;
+            var poll = null;
+            var tope = null;
+
+            function cortarEspera() {
+                if (poll) {
+                    window.clearInterval(poll);
+                    poll = null;
+                }
+                if (tope) {
+                    window.clearTimeout(tope);
+                    tope = null;
+                }
+            }
+
+            function finalizarOk() {
+                if (listo) {
+                    return;
+                }
+                listo = true;
+                cortarEspera();
+                document.cookie = 'arba_liq_descarga=; Max-Age=0; path=/';
+                // El archivo ya está armado cuando llega la cookie. Un instante para que
+                // el navegador tome el ZIP antes de recargar y habilitar la solicitud.
+                window.setTimeout(function () {
+                    window.location.reload();
+                }, 2000);
+            }
+
+            function finalizarError(mensaje) {
+                if (listo) {
+                    return;
+                }
+                listo = true;
+                cortarEspera();
+                mostrarErrorZip(mensaje);
+            }
+
+            mostrarOverlayZip();
+
+            $(marcoZip).off('load.arbaZip').on('load.arbaZip', function () {
+                if (cookieArba(token)) {
+                    finalizarOk();
+                    return;
+                }
+                var doc;
+                try {
+                    doc = this.contentDocument;
+                } catch (err) {
+                    return;
+                }
+                if (!doc || !doc.body) {
+                    return;
+                }
+                var href = '';
+                try {
+                    href = this.contentWindow.location.href || '';
+                } catch (errHref) {
+                    href = '';
+                }
+                if (!href || href === 'about:blank') {
+                    return;
+                }
+                if (doc.body.getAttribute('data-arba-error') === '1') {
+                    finalizarError((doc.body.textContent || '').trim() || 'No se pudo generar la liquidación ARBA.');
+                    return;
+                }
+                if ((doc.body.innerText || '').trim().length > 40) {
+                    finalizarError('No se pudo generar la liquidación ARBA.');
+                }
+            });
+
+            poll = window.setInterval(function () {
+                if (cookieArba(token)) {
+                    finalizarOk();
+                }
+            }, 400);
+
+            tope = window.setTimeout(function () {
+                finalizarError('La liquidación está tardando demasiado. Si el ZIP no se descargó, recargue la pantalla antes de volver a generarla.');
+            }, 180000);
+        });
+
         $('#form-ingresos-brutos').on('submit', function () {
             var form = this;
             syncPeriodoFromSelects();
@@ -233,7 +402,10 @@
             return true;
         });
 
-        window.addEventListener('pageshow', ocultarOverlay);
+        window.addEventListener('pageshow', function () {
+            ocultarOverlay();
+            ocultarOverlayZip();
+        });
 
         if (typeof activa_eventos_consultaprovincia === 'function') {
             activa_eventos_consultaprovincia();

@@ -14,6 +14,7 @@ use App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Cookie;
 
 /**
  * Acciones de la liquidación ARBA quincenal: recalcular con decisiones del operador,
@@ -59,7 +60,7 @@ class IngresosBrutosArbaController extends Controller
 
         $filtros = $this->filtrosDesdeRequest($request);
         if (! IngresosBrutosLiquidacionArbaService::esArbaLiquidable($filtros)) {
-            return $this->volver($filtros, 'mensaje_error', 'La liquidación ARBA solo aplica a retenciones por quincena.');
+            return $this->responderErrorLiquidacion($request, $filtros, 'La liquidación ARBA solo aplica a retenciones por quincena.');
         }
 
         ini_set('memory_limit', '-1');
@@ -74,7 +75,7 @@ class IngresosBrutosArbaController extends Controller
                 auth()->id(),
             );
         } catch (RuntimeException $e) {
-            return $this->volver($filtros, 'mensaje_error', $e->getMessage());
+            return $this->responderErrorLiquidacion($request, $filtros, $e->getMessage());
         }
 
         session()->put(
@@ -82,7 +83,23 @@ class IngresosBrutosArbaController extends Controller
             $this->decisionesDesdeRequest($request),
         );
 
-        return response()->download($res['zip_path'], $res['nombre_zip'])->deleteFileAfterSend(true);
+        $respuesta = response()->download($res['zip_path'], $res['nombre_zip'])->deleteFileAfterSend(true);
+        $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $request->input('descarga_token', '')) ?? '';
+        if ($token !== '') {
+            $respuesta->headers->setCookie(Cookie::create(
+                'arba_liq_descarga',
+                $token,
+                time() + 120,
+                '/',
+                null,
+                false,
+                false,
+                false,
+                Cookie::SAMESITE_LAX,
+            ));
+        }
+
+        return $respuesta;
     }
 
     /**
@@ -191,6 +208,23 @@ class IngresosBrutosArbaController extends Controller
         }
 
         return $out;
+    }
+
+    /**
+     * El ZIP se pide desde un iframe. Un redirect de error quedaría ahí y el banner
+     * de la pantalla original no se enteraría. Con token, devolvemos un HTML chico.
+     */
+    private function responderErrorLiquidacion(Request $request, array $filtros, string $mensaje)
+    {
+        if ((string) $request->input('descarga_token', '') === '') {
+            return $this->volver($filtros, 'mensaje_error', $mensaje);
+        }
+
+        $html = '<!doctype html><html><head><meta charset="utf-8"></head><body data-arba-error="1">'
+            .e($mensaje)
+            .'</body></html>';
+
+        return response($html, 422, ['Content-Type' => 'text/html; charset=UTF-8']);
     }
 
     private function volver(array $filtros, string $clave, string $mensaje)

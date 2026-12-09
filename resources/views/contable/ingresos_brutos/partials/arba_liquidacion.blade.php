@@ -397,8 +397,9 @@
                 <button type="submit" class="btn btn-sm btn-outline-primary mr-2 mb-1" name="accion" value="recalcular">
                     <i class="fa fa-sync"></i> Recalcular neteo
                 </button>
-                <button type="submit" class="btn btn-sm btn-success mr-2 mb-1"
+                <button type="submit" class="btn btn-sm btn-success mr-2 mb-1 js-arba-zip"
                     formaction="{{ route('ingresos_brutos_arba_liquidar') }}"
+                    formtarget="arba_liq_dl"
                     @disabled(empty($arba['puede_liquidar']) || ! can('exportar-ingresos-brutos', false))
                     title="Persiste devoluciones y neteos, y descarga el ZIP (TXT + PDF)">
                     <i class="fa fa-file-archive"></i> Liquidación ARBA (ZIP)
@@ -416,6 +417,17 @@
         </form>
     </div>
 </div>
+
+{{-- El ZIP no navega la pantalla: iframe + aviso propio, para no dejar pegado el banner de Grabando. --}}
+<iframe name="arba_liq_dl" id="arba-liq-dl-frame" title="Descarga liquidación ARBA"
+    style="position:absolute;width:0;height:0;border:0;visibility:hidden;"></iframe>
+@include('includes.proceso_overlay_aviso', [
+    'overlayId' => 'arba-liquidacion-overlay',
+    'tituloId' => 'arba-liquidacion-overlay-titulo',
+    'subtituloId' => 'arba-liquidacion-overlay-subtitulo',
+    'titulo' => 'Generando liquidación ARBA…',
+    'subtitulo' => 'Al terminar se descarga el ZIP. Después se actualiza la pantalla para poder generar la solicitud de pago.',
+])
 
 {{-- Solicitud de pago: fuera del form de liquidación para no anidar formularios --}}
 @if ($puedeSolicitud)
