@@ -25,14 +25,6 @@
             </div>
         @endif
         <div class="form-row align-items-end">
-            @include('includes.listado.filtro_empresa_asignada', [
-                'empresa_query' => $empresas ?? $empresa_query ?? collect(),
-                'empresa_id' => $f['empresa_id'] ?? null,
-                'name' => 'filtro_empresa_id',
-                'id' => 'filtro_empresa_id',
-                'col_class' => 'col-md-2 col-sm-6 mb-2',
-                'opcion_todas' => 'Todas',
-            ])
             <div class="form-group col-md-2 col-sm-6 mb-2">
                 <label class="small mb-1" for="filtro_tipo">Tipo</label>
                 <select name="filtro_tipo" id="filtro_tipo" class="form-control form-control-sm">

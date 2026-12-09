@@ -24,8 +24,8 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 | Fase 3 carga masiva ABM | Solo proveedores **Activos** (no Suspendidos / Alta Pendiente). |
 | Alta pendiente en pago | **Bloqueo duro** (no pagar). |
 | Flag mapeo actividad ARCA | Parámetro de sistema `retencion_ganancias_mapeo_actividad_arca` (Configuración general → Compras). **Default apagado** en cada instalación. |
-| Motor en el pago | Flag **apagado**: régimen del ABM (como hoy). Flag **encendido**: consulta ARCA → tabla de mapeo → código; si ARCA falla → fallback ABM. |
-| Tipificaciones | **Globales** (todas las instalaciones): Factura A con leyenda, monotributo → sin retención. No dependen del flag. |
+| Motor en el pago | Flag **apagado**: régimen del ABM (como hoy). Flag **encendido**: consulta ARCA → tabla de mapeo → código; si ARCA falla → fallback ABM. ABM **No retiene** prevalece sobre el mapeo. |
+| Tipificaciones | **Globales** (todas las instalaciones): Factura A con leyenda, monotributo → sin retención, ABM No retiene. No dependen del flag. |
 | Mapeo de actividades | **Por cliente/instalación** (Ferli, Crown, AGG…): cada uno importa su Excel y prende el flag cuando esté listo. |
 | Factura A con leyenda | Flag ABM `retencion_factura_a_leyenda` → código `12`. Vale con el mapeo apagado. |
 | Artículo → actividad | Guillermo tipifica artículos después; **mientras**, régimen = actividad ARCA (si flag on) / ABM / tipificación. |
@@ -44,9 +44,10 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 
 1. Tipificado Factura A con leyenda → régimen `12` (global).
 2. Monotributo ABM → sin retención código 0 (global).
-3. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
-4. Flag **encendido** → consultar ARCA → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
-5. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
+3. ABM **No retiene ganancias** → ABM (prevalece sobre mapeo ARCA; proveedores de servicios del listado Impuestos).
+4. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
+5. Flag **encendido** → consultar ARCA → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
+6. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
 
 Fase 3 (`--ejecutar`) exige el flag prendido; el dry-run corre igual.
 

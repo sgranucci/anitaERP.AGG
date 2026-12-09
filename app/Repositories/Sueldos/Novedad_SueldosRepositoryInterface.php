@@ -10,6 +10,14 @@ interface Novedad_SueldosRepositoryInterface
      */
     public function leeNovedad($filtros, $flPaginando = null);
 
+    /**
+     * Conteo y suma de valor 1 / valor 2 por corte sobre el universo filtrado.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    public function cortesNovedad(array $filtros): array;
+
     public function findOrFail($id);
 
     public function create(array $data);

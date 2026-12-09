@@ -91,11 +91,6 @@ class AnitaVacacionPlanImportService
             }
         }
 
-        $vacacionPorCodigo = [];
-        foreach (DB::table('vacacion_sueldos')->select('id', 'codigo')->get() as $r) {
-            $vacacionPorCodigo[(int) $r->codigo] = (int) $r->id;
-        }
-
         $api = new ApiAnita();
         $desdePeriodo = $anioDesde * 100;
         $hastaPeriodo = ($anioHasta + 1) * 100;
@@ -103,7 +98,7 @@ class AnitaVacacionPlanImportService
             'acc' => 'list',
             'sistema' => 'sueldos',
             'tabla' => 'vacempl',
-            'campos' => 'vace_empresa, vace_legajo, vace_periodo, vace_sale_vac, vace_dias_tomados, vace_tabla_vac, vace_dias_atomar',
+            'campos' => 'vace_empresa, vace_legajo, vace_periodo, vace_sale_vac, vace_dias_tomados, vace_dias_atomar',
             'whereArmado' => ' WHERE vace_periodo >= '.$desdePeriodo.' AND vace_periodo < '.$hastaPeriodo,
             'orderBy' => 'vace_empresa, vace_legajo, vace_periodo, vace_sale_vac',
         ]));
@@ -136,16 +131,16 @@ class AnitaVacacionPlanImportService
         }
 
         $idPorKey = [];
-        foreach (DB::table('empleado_sueldos')->select('id', 'empresa_id', 'legajo', 'vacacion_id')->get() as $e) {
+        foreach (DB::table('empleado_sueldos')->select('id', 'empresa_id', 'legajo')->get() as $e) {
             $idPorKey[$e->empresa_id.':'.$e->legajo] = [
                 'id' => (int) $e->id,
-                'vacacion_id' => $e->vacacion_id !== null ? (int) $e->vacacion_id : null,
             ];
         }
 
         // Una fila por salida. Si Anita repite el mismo tramo, queda el que tiene días tomados.
+        // El código de tabla del legajo (emp_cantvac) lo sincroniza el alta de empleados;
+        // vace_tabla_vac es el de ese período y no pisa el del legajo.
         $tramos = [];
-        $tablaPorEmpleado = [];
         foreach ($parsed['filas'] as $f) {
             $res['leidas']++;
             $empresaCodigo = $this->normCodigo($f->vace_empresa ?? null);
@@ -159,10 +154,6 @@ class AnitaVacacionPlanImportService
             if (! isset($idPorKey[$empKey])) {
                 $res['sin_empleado']++;
                 continue;
-            }
-            $tabla = (int) ($f->vace_tabla_vac ?? 0);
-            if ($tabla > 0) {
-                $tablaPorEmpleado[$empKey] = $tabla;
             }
             $sale = (int) ($f->vace_sale_vac ?? 0);
             $dedupe = $empKey.':'.$periodo.':'.$sale;
@@ -363,19 +354,6 @@ class AnitaVacacionPlanImportService
             $res['errores'][] = $bloqueo;
 
             return $res;
-        }
-
-        foreach ($tablaPorEmpleado as $empKey => $codigo) {
-            $vacacionId = $vacacionPorCodigo[$codigo] ?? null;
-            $actual = $idPorKey[$empKey] ?? null;
-            if ($vacacionId === null || $actual === null || $actual['vacacion_id'] === $vacacionId) {
-                continue;
-            }
-            DB::table('empleado_sueldos')->where('id', $actual['id'])->update([
-                'vacacion_id' => $vacacionId,
-                'updated_at' => $ahora,
-            ]);
-            $res['tablas']++;
         }
 
         if ($recalcular !== []) {

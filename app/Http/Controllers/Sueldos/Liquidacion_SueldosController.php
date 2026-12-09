@@ -23,6 +23,8 @@ use App\Services\Sueldos\PlanCuotaLiquidacionService;
 use App\Services\Sueldos\ReciboAnexoIIIArmadorService;
 use App\Services\Sueldos\ReciboLotePdfService;
 use App\Services\Sueldos\ReciboMultiempresaService;
+use App\Support\Listado\ListadoFiltrosMemoriaSupport;
+use App\Support\Listado\RecuerdaFiltrosListado;
 use App\Support\Sueldos\Formula\FormulaException;
 use App\Support\Sueldos\LiquidacionConfidencialSeguridadSupport;
 use App\Support\Sueldos\LiquidacionSueldosListadoFiltros;
@@ -36,6 +38,15 @@ use Maatwebsite\Excel\Excel;
 
 class Liquidacion_SueldosController extends Controller
 {
+    use RecuerdaFiltrosListado;
+
+    private const SESSION_FILTROS = 'filtros_liquidacion_sueldos';
+
+    protected function sessionFiltrosClave(): string
+    {
+        return self::SESSION_FILTROS;
+    }
+
     public function __construct(
         private Liquidacion_SueldosRepositoryInterface $repository,
         private EmpresaRepositoryInterface $empresaRepository,
@@ -86,16 +97,37 @@ class Liquidacion_SueldosController extends Controller
     {
         can('listar-liquidacion-sueldos');
 
+        // Limpiar saca texto, tipo y estado, y deja el chip de empresa que el usuario tenía.
+        if (ListadoFiltrosMemoriaSupport::solicitudLimpia($request)) {
+            $empresa = LiquidacionSueldosListadoFiltros::querySoloEmpresa(
+                LiquidacionSueldosListadoFiltros::resolverDesdeRequest($request)
+            );
+            ListadoFiltrosMemoriaSupport::olvidar(self::SESSION_FILTROS);
+
+            return redirect()->route('consultar_liquidacion_sueldos', $empresa);
+        }
+
+        $redir = $this->redirigirMemoriaOLimpiar($request, 'consultar_liquidacion_sueldos', ['empresa_todas' => 1]);
+        if ($redir) {
+            return $redir;
+        }
+
         $filtros = LiquidacionSueldosListadoFiltros::resolverDesdeRequest($request);
         $datas = $this->repository->leeLiquidacion($filtros, true);
         LiquidacionConfidencialSeguridadSupport::aplicarTotalesVisiblesColeccion($datas);
+        $empresas = $this->empresas();
+        $filtrosQuery = $this->recordarFiltrosListadoSiCorresponde(
+            $request,
+            LiquidacionSueldosListadoFiltros::paraQueryString($filtros)
+        );
 
         return view('sueldos.liquidacion.index', [
             'datas' => $datas,
             'filtros' => $filtros,
-            'filtrosQuery' => LiquidacionSueldosListadoFiltros::paraQueryString($filtros),
+            'filtrosQuery' => $filtrosQuery,
             'camposFiltro' => LiquidacionSueldosListadoFiltros::CAMPOS,
-            'empresas' => $this->empresas(),
+            'empresas' => $empresas,
+            'empresa_query' => $empresas,
         ]);
     }
 
@@ -320,11 +352,23 @@ class Liquidacion_SueldosController extends Controller
                 || $liq->estado === 'contabilizada') {
                 return back()->with('error', 'La corrida no puede reabrirse (está contabilizada).');
             }
+            // Confirmación fuerte: hay que tipear el código Anita (evita unlock accidental).
+            $confirmacion = trim((string) $request->input('confirmacion', ''));
+            $numeroEsperado = (string) (int) $liq->numero;
+            if ($confirmacion === '' || $confirmacion !== $numeroEsperado) {
+                return back()->with(
+                    'error',
+                    'Para reabrir la corrida cerrada '.((int) $liq->numero)
+                    .' tenés que confirmar escribiendo ese código Anita. '
+                    .'Reabrir no borra asientos (solo corridas aún no contabilizadas); '
+                    .'vuelve el estado a calculada y permite recalcular.'
+                );
+            }
             $this->repository->cambiarEstado((int) $id, 'calculada');
             // Retrocede el contador de cuotas confirmadas al cerrar.
             $planCuotas->revertir($liq);
 
-            return back()->with('mensaje', 'Corrida reabierta (calculada).');
+            return back()->with('mensaje', 'Corrida '.((int) $liq->numero).' reabierta (calculada).');
         }
 
         if (! isset($permitidas[$destino]) || ! in_array($liq->estado, $permitidas[$destino], true)) {
@@ -638,22 +682,28 @@ class Liquidacion_SueldosController extends Controller
         return redirect()->route('resultado_liquidacion_sueldos', ['id' => $id]);
     }
 
-    public function contabilizar($id)
+    public function contabilizar(Request $request, $id)
     {
         can(SueldosAsientoSupport::PERMISO_CONTABILIZAR);
 
         $liq = $this->repository->findOrFail($id);
         LiquidacionConfidencialSeguridadSupport::assertLiquidacionVisible($liq);
 
+        $fecha = trim((string) $request->input('fecha', ''));
+        if ($fecha === '') {
+            return redirect()->route('resultado_liquidacion_sueldos', ['id' => $id])
+                ->with('error', 'Indicá la fecha del asiento.');
+        }
+
         try {
-            $asientoId = app(LiquidacionAsientoService::class)->generar($liq);
+            $asientoId = app(LiquidacionAsientoService::class)->generar($liq, $fecha);
         } catch (\Throwable $e) {
             return redirect()->route('resultado_liquidacion_sueldos', ['id' => $id])
                 ->with('error', $e->getMessage());
         }
 
         return redirect()->route('resultado_liquidacion_sueldos', ['id' => $id])
-            ->with('mensaje', 'Corrida contabilizada. Asiento #'.$asientoId.'.');
+            ->with('mensaje', 'Corrida contabilizada. Asiento #'.$asientoId.' (fecha '.$fecha.').');
     }
 
     public function descontabilizar($id)
@@ -941,7 +991,7 @@ class Liquidacion_SueldosController extends Controller
     }
 
     /**
-     * Permisos para elegir liquidación en formularios operativos (reporte definible, etc.).
+     * Permisos para elegir liquidación en formularios operativos (reporte definible, novedades, etc.).
      */
     private function puedeConsultarLiquidacionOperativa(): bool
     {
@@ -952,7 +1002,11 @@ class Liquidacion_SueldosController extends Controller
             || can('editar-reporte-sueldos-definible', false)
             || can('actualizar-reporte-sueldos-definible', false)
             || can('crear-reporte-sueldos-definible', false)
-            || can('ejecutar-reporte-sueldos-definible', false);
+            || can('ejecutar-reporte-sueldos-definible', false)
+            || can('listar-novedad-sueldos', false)
+            || can('crear-novedad-sueldos', false)
+            || can('editar-novedad-sueldos', false)
+            || can('actualizar-novedad-sueldos', false);
     }
 
     public function consultaLiquidacion(Request $request)

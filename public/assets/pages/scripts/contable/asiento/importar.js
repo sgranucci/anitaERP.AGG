@@ -215,8 +215,12 @@
         }
 
         var hayErroresFila = data.filas_error && data.filas_error.length;
-        var paraCompletar = data.ok && data.resumen && (!data.resumen.balanceado || (data.resumen.sin_importe || 0) > 0);
-        if (paraCompletar) {
+        var desbalanceado = data.resumen && !data.resumen.balanceado && (data.resumen.importables || 0) > 0;
+        var paraCompletar = data.ok && data.resumen && data.resumen.balanceado && (data.resumen.sin_importe || 0) > 0;
+        $('#btn-importar-asiento').prop('disabled', !!desbalanceado);
+        if (desbalanceado) {
+            $estado.removeClass().addClass('badge badge-danger').text('No se importa: no balancea');
+        } else if (paraCompletar) {
             $estado.removeClass().addClass('badge badge-warning').text('Se abre el asiento para completar');
         } else if (data.ok) {
             $estado.removeClass().addClass('badge badge-success').text('Listo para importar');
@@ -406,6 +410,7 @@
         $('#file').on('change', function () {
             var tieneArchivo = archivoSeleccionado();
             $('#btn-preview-import-asiento').prop('disabled', !tieneArchivo);
+            $('#btn-importar-asiento').prop('disabled', false);
             sincronizarPanelCsvSeparador();
             if (tieneArchivo) {
                 $('#hoja_indice').val(1);

@@ -617,6 +617,22 @@ class ModuloAvisoController extends Controller
             ]);
         }
 
+        if ($modulo === 'ticket' && $codigo === 'incidente_mayor_declaracion') {
+            return array_merge($comunes, [
+                '{id}', '{numero}', '{titulo}', '{sala}', '{sector}',
+                '{categoria}', '{subcategoria}', '{usuario}', '{declarado_por}',
+                '{comentario}', '{fecha}', '{estado}', '{area}',
+            ]);
+        }
+
+        if ($modulo === 'ticket' && $codigo === 'incidente_mayor_avance') {
+            return array_merge($comunes, [
+                '{id}', '{numero}', '{titulo}', '{sala}', '{sector}', '{area}',
+                '{estado}', '{hecho}', '{pendiente}', '{proximo_aviso}',
+                '{fecha_avance}', '{registrado_por}',
+            ]);
+        }
+
         if ($modulo === 'compras' && $codigo === 'ordencompra_alertas_abiertas') {
             return array_merge($comunes, [
                 '{fecha}', '{dias_sin_recepcion}',

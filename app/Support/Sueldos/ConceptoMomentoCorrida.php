@@ -151,12 +151,18 @@ class ConceptoMomentoCorrida
     }
 
     /**
-     * Retención/aporte/contribución/descuento o bases/redondeo (999/1000/1501/1502/3000).
-     * Usado en vacaciones y en corridas “solo novedades” (ajuste, etc.).
+     * Retención/aporte/contribución/descuento, informativos AS (35xx y bases de
+     * neto/bruto) o bases/redondeo (999/1000/1501/1502/3000).
+     * Usado en vacaciones y en corridas “solo novedades” (ajuste, etc.): el pack
+     * AS tiene que entrar al set para que el asiento cuadre al cerrar.
      */
     public static function permiteMensualComoSoporte(string $tipoConcepto, int $codigoConcepto): bool
     {
         if (in_array($tipoConcepto, ['retencion', 'aporte', 'contribucion', 'descuento'], true)) {
+            return true;
+        }
+        // AS Anita y totales que alimentan 3501/3522 (im(3013), etc.).
+        if ($tipoConcepto === 'informativo') {
             return true;
         }
 

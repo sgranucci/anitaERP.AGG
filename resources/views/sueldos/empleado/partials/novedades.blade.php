@@ -25,8 +25,8 @@
             @endphp
             <div class="text-right">
                 <button type="button" class="btn btn-outline-primary btn-sm" id="btn-replicar-novedades-multiempresa"
-                        title="Copia las novedades seleccionadas (o todas las no anuladas) al mismo legajo activo en otras empresas">
-                    <i class="fa fa-copy"></i> Replicar a otras empresas
+                        title="Copia solo novedades de vacaciones (420/422/423/430) al mismo legajo activo en otras empresas">
+                    <i class="fa fa-copy"></i> Replicar vacaciones a otras empresas
                 </button>
                 <div class="text-muted small mt-1" id="novedades-multiempresa-destino"
                      data-empresas="{{ e($empresasHermano) }}">

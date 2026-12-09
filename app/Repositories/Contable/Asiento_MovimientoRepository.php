@@ -6,6 +6,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 use Auth;
@@ -125,6 +126,25 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 		];
 	}
 
+	/**
+	 * Presupuesto carga imputaciones de un solo lado. El resto de los tipos
+	 * tiene que cerrar en pesos antes de grabar, venga de la pantalla, de un
+	 * Excel o de un proceso.
+	 */
+	private function exigeBalance(int $asientoId): bool
+	{
+		if ($asientoId <= 0) {
+			return true;
+		}
+
+		$nombre = DB::table('asiento as a')
+			->join('tipoasiento as t', 't.id', '=', 'a.tipoasiento_id')
+			->where('a.id', $asientoId)
+			->value('t.nombre');
+
+		return mb_strtolower(trim((string) $nombre)) !== 'presupuesto';
+	}
+
 	private function normalizarCentrocostoId($centrocostoId)
 	{
 		if ($centrocostoId === null || $centrocostoId === '' || $centrocostoId === 0 || $centrocostoId === '0') {
@@ -136,6 +156,10 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 
 	private function guardarAsiento_Movimiento($data, $funcion, $id = null)
 	{
+		if (is_array($data) && array_key_exists('cuentacontable_ids', $data) && $this->exigeBalance((int) $id)) {
+			AsientoBalanceSupport::assertNetoEnPesosDesdePayload($data);
+		}
+
 		// En create, si todas las líneas se omiten (monto ~0 / sin cuenta), no se asignaba
 		// y el return disparaba "Undefined variable $asiento_movimiento".
 		$asiento_movimiento = null;

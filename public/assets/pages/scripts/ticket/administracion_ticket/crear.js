@@ -32,6 +32,17 @@
 			}
 		});
 
+		$('a[data-toggle="tab"][href="#tab-incidente-mayor"]').on('shown.bs.tab', function () {
+			sincronizarPanelIncidenteMayor();
+			if ($('#id').val() && $('#es_incidente_mayor').is(':checked')) {
+				leeAvancesIncidenteMayor();
+			}
+		});
+
+		$(document).on('change', '#es_incidente_mayor', sincronizarPanelIncidenteMayor);
+		$(document).on('click', '#btn-guardar-avance-im', guardarAvanceIncidenteMayor);
+		sincronizarPanelIncidenteMayor();
+
 		$(document).on('change', '#estado_ticket', function () {
 			let estado = $(this).val();
 			if (estado === 'Finalizado') {
@@ -410,6 +421,9 @@
 				}
 
 				$select.attr('data-estado-previo', estado);
+				if (resp.estado_ticket) {
+					$('#estado_ticket').val(resp.estado_ticket);
+				}
 				calculaEstadoTicket();
 			},
 			error: function (xhr) {
@@ -422,6 +436,123 @@
 			},
 			complete: function () {
 				$select.prop('disabled', false);
+			}
+		});
+	}
+
+	function sincronizarPanelIncidenteMayor() {
+		let activo = $('#es_incidente_mayor').is(':checked');
+		$('#im-panel-activo').toggleClass('d-none', !activo);
+		$('#im-panel-desactivado').toggleClass('d-none', activo);
+		$('#im-estado-badge')
+			.toggleClass('badge-danger', activo)
+			.toggleClass('badge-secondary', !activo)
+			.text(activo ? 'Activo' : 'Inactivo');
+	}
+
+	function urlAvancesIncidenteMayor() {
+		let base = $('#url_avances_incidente_mayor').val() || (carpetaBase + '/ticket/incidente_mayor');
+		let ticketId = $('#id').val();
+		return base.replace(/\/$/, '') + '/' + ticketId + '/avances';
+	}
+
+	function escapeHtmlIm(texto) {
+		return String(texto == null ? '' : texto)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
+	}
+
+	function renderAvancesIncidenteMayor(avances) {
+		let $tbody = $('#tbody-im-avances');
+		if (!$tbody.length) {
+			return;
+		}
+		$tbody.empty();
+		if (!avances || !avances.length) {
+			$tbody.append('<tr class="im-avances-vacio"><td colspan="5" class="text-muted text-center">Sin avances cargados.</td></tr>');
+			return;
+		}
+		$.each(avances, function (_i, avance) {
+			$tbody.append(
+				'<tr>' +
+					'<td>' + escapeHtmlIm(avance.created_at_display || '') + '</td>' +
+					'<td>' + escapeHtmlIm(avance.usuario || '') + '</td>' +
+					'<td style="white-space: pre-wrap;">' + escapeHtmlIm(avance.hecho || '') + '</td>' +
+					'<td style="white-space: pre-wrap;">' + escapeHtmlIm(avance.pendiente || '') + '</td>' +
+					'<td>' + escapeHtmlIm(avance.proximo_aviso_display || '') + '</td>' +
+				'</tr>'
+			);
+		});
+	}
+
+	function leeAvancesIncidenteMayor() {
+		if (!$('#id').val()) {
+			return;
+		}
+		$.get(urlAvancesIncidenteMayor(), function (avances) {
+			renderAvancesIncidenteMayor(avances);
+		});
+	}
+
+	function guardarAvanceIncidenteMayor() {
+		if (!$('#id').val()) {
+			alert('Guardá el ticket antes de cargar un avance.');
+			return;
+		}
+		if (!$('#es_incidente_mayor').is(':checked')) {
+			alert('Marcá el ticket como incidente mayor y guardá antes de cargar avances.');
+			return;
+		}
+
+		let hecho = $.trim($('#im_hecho').val() || '');
+		if (!hecho) {
+			alert('Indicá qué se hizo en el avance.');
+			$('#im_hecho').focus();
+			return;
+		}
+
+		let $btn = $('#btn-guardar-avance-im');
+		let $feedback = $('#im-avance-feedback');
+		$btn.prop('disabled', true);
+		$feedback.text('Guardando…');
+
+		$.ajax({
+			url: urlAvancesIncidenteMayor(),
+			method: 'POST',
+			data: {
+				_token: $('#csrf_token').val(),
+				hecho: hecho,
+				pendiente: $('#im_pendiente').val() || '',
+				proximo_aviso_at: $('#im_proximo_aviso_at').val() || ''
+			},
+			success: function (resp) {
+				if (resp.mensaje !== 'ok') {
+					alert(resp.error || 'No se pudo guardar el avance.');
+					$feedback.text('');
+					return;
+				}
+				$('#im_hecho').val('');
+				$('#im_pendiente').val('');
+				$('#im_proximo_aviso_at').val('');
+				renderAvancesIncidenteMayor(resp.avances || []);
+				$feedback.text('Avance guardado y notificado.');
+			},
+			error: function (xhr) {
+				let msg = 'No se pudo guardar el avance.';
+				if (xhr.responseJSON && xhr.responseJSON.error) {
+					msg = xhr.responseJSON.error;
+				} else if (xhr.responseJSON && xhr.responseJSON.errors) {
+					let errs = xhr.responseJSON.errors;
+					msg = Object.keys(errs).map(function (k) { return errs[k][0]; }).join('\n');
+				}
+				alert(msg);
+				$feedback.text('');
+			},
+			complete: function () {
+				$btn.prop('disabled', false);
 			}
 		});
 	}
@@ -441,20 +572,23 @@
 				return [value];
 			});
 			$.each(hist, function(index,value){
-				fecha = value.fecha;
+				let fechaHora = value.fecha_hora_display
+					|| value.fecha_hora
+					|| (value.fecha ? String(value.fecha).substring(0, 10) : '');
+				let usuarioNombre = (value.usuarios && value.usuarios.nombre) ? value.usuarios.nombre : '';
 
 				$(wrapper).append('<tr class="item-ticket-historia">'+
                             '<td>'+
-                                '<input type="date" name="estadofechas[]" class="form-control estadofecha" value="'+fecha.substring(0,10)+'" readonly>'+
+                                '<input type="text" name="estadofechas[]" class="form-control estadofecha" value="'+fechaHora+'" readonly>'+
                             '</td>'+
                             '<td>'+
-                                '<input type="text" name="estados[]" class="form-control estado" value="'+value.estado+'" readonly>'+
+                                '<input type="text" name="estados[]" class="form-control estado" value="'+(value.estado || '')+'" readonly>'+
                             '</td>'+
                             '<td>'+
-                                '<input type="text" name="estadousuarios[]" class="form-control estadousuario" value="'+value.usuarios.nombre+'" readonly>'+
+                                '<input type="text" name="estadousuarios[]" class="form-control estadousuario" value="'+usuarioNombre+'" readonly>'+
                             '</td>'+
                             '<td>'+
-                                '<input type="text" name="estadoobservaciones[]" class="form-control estadoobservacion" value="'+value.observacion+'" readonly>'+
+                                '<input type="text" name="estadoobservaciones[]" class="form-control estadoobservacion" value="'+(value.observacion || '')+'" readonly>'+
                             '</td>'+
                         '</tr>');
 			});

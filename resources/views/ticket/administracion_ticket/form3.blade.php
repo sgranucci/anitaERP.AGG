@@ -6,7 +6,7 @@
         <table class="table table-sm table-bordered" id="ticket-historia-table">
             <thead style="background:#85C1E9;color:#17202A;">
                 <tr>
-                    <th style="width: 15%;">Fecha</th>
+                    <th style="width: 18%;">Fecha/hora</th>
                     <th>Estado</th>
                     <th>Usuario</th>
                     <th>Observaci&oacute;n</th>

@@ -31,6 +31,8 @@ final class ListadoMedidaSupport
             'tiempo_insumido' => ['Suma de minutos', false],
             'saldo' => ['Suma de saldo dep.', false],
             'sueldo_basico' => ['Suma de sueldo básico', false],
+            'valor1' => ['Suma de valor 1', false],
+            'valor2' => ['Suma de valor 2', false],
             'cant_dias' => ['Suma de días', false],
             'importe_perdida' => ['Suma de importe no cobrado', false],
             'cantidad' => ['Suma de cantidad', false],

@@ -17,7 +17,7 @@ class SueldosImportarAsientoAnitaCommand extends Command
                             {--dry-run : Solo analiza, no persiste}
                             {--ejecutar : Persiste el mapeo}';
 
-    protected $description = 'Importa asimae/asicon/asicta de Anita a imputación contable de conceptos (dry-run por defecto)';
+    protected $description = 'Importa asimae/asicon/asicta de Anita (solo asiento nro 1 ASIENTO DE SUELDOS) a imputación contable de conceptos (dry-run por defecto)';
 
     public function handle(SueldosAsientoAnitaImportService $service): int
     {

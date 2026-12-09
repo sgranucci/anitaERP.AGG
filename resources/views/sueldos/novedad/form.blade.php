@@ -2,7 +2,12 @@
     use App\Support\Sueldos\NovedadSueldosCatalogo;
     $d = $data ?? null;
     $empresaId = old('empresa_id', $d->empresa_id ?? optional($liquidacionPrefill ?? null)->empresa_id);
-    $liqId = old('liquidacion_id', $d->liquidacion_id ?? optional($liquidacionPrefill ?? null)->id);
+    $liqSel = $liquidacionSeleccionada ?? null;
+    $liqEstado = $liqSel ? (\App\Models\Sueldos\Liquidacion_Sueldos::ESTADOS[$liqSel->estado] ?? (string) ($liqSel->estado ?? '')) : '';
+    $liqDesc = trim((string) ($liqSel->descripcion ?? ''));
+    $liqTexto = $liqSel
+        ? trim(($liqSel->periodo ?? '').($liqDesc !== '' ? ' · '.$liqDesc : '').($liqEstado !== '' ? ' ('.$liqEstado.')' : ''))
+        : '';
 @endphp
 
 @include('includes.form-empresa-asignada', [
@@ -13,19 +18,20 @@
     'required' => true,
 ])
 
-<div class="form-group row">
-    <label for="liquidacion_id" class="col-lg-3 control-label text-right pr-2">Corrida de liquidaci&oacute;n</label>
-    <div class="col-lg-6">
-        <select name="liquidacion_id" id="liquidacion_id" class="form-control">
-            <option value="">— Sin corrida (solo per&iacute;odo) —</option>
-            @foreach(($liquidaciones ?? []) as $liq)
-                <option value="{{ $liq->id }}" {{ (int) $liqId === (int) $liq->id ? 'selected' : '' }}>
-                    N&deg; {{ $liq->numero }} · {{ $liq->periodo }} · {{ $liq->descripcion }} ({{ $liq->estado }})
-                </option>
-            @endforeach
-        </select>
-    </div>
-</div>
+@include('sueldos.partials.campo_consulta_liquidacion_sueldos', [
+    'layout' => 'form_row',
+    'label' => 'Corrida de liquidaci&oacute;n',
+    'inputName' => 'liquidacion_id',
+    'inputId' => 'liquidacion_sueldos_id',
+    'liquidacionId' => $liqSel->id ?? '',
+    'numero' => $liqSel->numero ?? '',
+    'descripcion' => $liqTexto,
+    'required' => false,
+    'empresaSelector' => '#empresa_id',
+    'col_label' => 'col-lg-3 control-label text-right pr-2',
+    'col_input' => 'col-lg-6',
+    'ayuda' => 'Vac&iacute;o = sin corrida (solo per&iacute;odo). N&uacute;mero + Enter, o F1 / lupa para buscar.',
+])
 
 @if (!empty($liquidacionPrefill))
     <input type="hidden" name="retorno_liquidacion_id" value="{{ $liquidacionPrefill->id }}">
@@ -125,32 +131,3 @@
                value="{{ old('observacion', $d->observacion ?? '') }}">
     </div>
 </div>
-
-<script>
-(function () {
-    var urlLiq = @json(route('liquidaciones_empresa_novedad_sueldos'));
-    var $empresa = $('#empresa_id');
-    var $liq = $('#liquidacion_id');
-    var liqSel = @json((int) $liqId);
-
-    function cargarLiquidaciones() {
-        var eid = $empresa.val();
-        if (!eid) {
-            $liq.html('<option value="">— Sin corrida —</option>');
-            return;
-        }
-        $.get(urlLiq, { empresa_id: eid }).done(function (items) {
-            var html = '<option value="">— Sin corrida (solo período) —</option>';
-            (items || []).forEach(function (it) {
-                html += '<option value="' + it.id + '"' + (parseInt(it.id, 10) === liqSel ? ' selected' : '') + '>' + it.texto + '</option>';
-            });
-            $liq.html(html);
-        });
-    }
-
-    $empresa.on('change', function () {
-        liqSel = 0;
-        cargarLiquidaciones();
-    });
-})();
-</script>

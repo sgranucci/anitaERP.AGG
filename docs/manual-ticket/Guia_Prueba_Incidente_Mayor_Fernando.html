@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Guia prueba incidente mayor</title></head><body><style>
+body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 11pt; color: #222; line-height: 1.35; }
+h1 { color: #1F4E79; font-size: 18pt; margin: 0 0 8px; }
+h2 { color: #2E75B6; font-size: 13pt; margin: 18px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 2px; }
+h3 { color: #2E75B6; font-size: 11.5pt; margin: 12px 0 4px; }
+p, li { margin: 4px 0; }
+.meta { color: #555; margin: 2px 0; }
+code { font-family: DejaVu Sans Mono, monospace; font-size: 9.5pt; background: #f3f3f3; padding: 1px 4px; }
+ul { margin: 4px 0 8px 18px; padding: 0; }
+</style>
+
+<h1>Probar incidente mayor nativo en Tickets (Anita)</h1>
+<p class="meta"><strong>Para:</strong> Fernando</p>
+<p class="meta"><strong>Fecha:</strong> 9 de diciembre de 2026</p>
+<p class="meta"><strong>De:</strong> Sergio</p>
+
+<p>Qued&oacute; implementado el soporte nativo de incidente mayor en el m&oacute;dulo de Tickets.
+Reemplaza el workaround de poner <code>[IM]</code> en el t&iacute;tulo. Abajo: qu&eacute; cambi&oacute;, c&oacute;mo probarlo y qu&eacute; mirar.</p>
+
+<h2>1. Qu&eacute; se hizo</h2>
+<ul>
+<li>Marca nativa en Adm. de Tickets (tilde &quot;Incidente mayor&quot;). No es un estado m&aacute;s: el ticket sigue Pendiente / En ejecuci&oacute;n / Finalizado.</li>
+<li>Solapa &quot;Incidente mayor&quot; con bit&aacute;cora: qu&eacute; se hizo, qu&eacute; queda pendiente, pr&oacute;ximo aviso (fecha/hora).</li>
+<li>Mails configurables (sin tocar c&oacute;digo) en Configuraci&oacute;n -&gt; Avisos por m&oacute;dulo: Declaraci&oacute;n de incidente mayor y Avance de incidente mayor. Destinatario inicial: soporte@grupoagg.com.</li>
+<li>Historia con fecha y hora (antes solo d&iacute;a).</li>
+<li>Si una tarea pasa a En ejecuci&oacute;n, la cabecera del ticket tambi&eacute;n (y queda en historia).</li>
+<li>En el listado: columna IM y filtro QBE.</li>
+<li>Endpoint para el Dashboard KPI (ya no hace falta leer el t&iacute;tulo [IM]).</li>
+<li>Manual de tickets actualizado a v1.1 (secci&oacute;n 9).</li>
+</ul>
+<p>Los 2 tickets viejos con <code>[IM]</code> ya se migraron a la marca nativa y se les limpi&oacute; el prefijo del t&iacute;tulo.</p>
+
+<h2>2. C&oacute;mo probarlo (paso a paso)</h2>
+
+<h3>A. Declarar un IM</h3>
+<ul>
+<li>Entrar a M&oacute;dulo de Tickets -&gt; Adm. de Tickets.</li>
+<li>Abrir un ticket en curso (o crear uno de prueba).</li>
+<li>En Datos principales, tildar Incidente mayor -&gt; Actualizar.</li>
+<li>Verificar: en Historia aparece &quot;Ticket marcado como incidente mayor&quot; con fecha/hora; llega mail de Declaraci&oacute;n de incidente mayor; en el listado, columna IM = S&iacute;.</li>
+</ul>
+
+<h3>B. Cargar un avance</h3>
+<ul>
+<li>En el mismo ticket, solapa Incidente mayor.</li>
+<li>Completar: Qu&eacute; se hizo (obligatorio), Qu&eacute; queda pendiente, Pr&oacute;ximo aviso (fecha/hora).</li>
+<li>Guardar avance y notificar.</li>
+<li>Verificar: aparece en la tabla de la solapa; queda resumen en Historia; llega mail de Avance de incidente mayor con hecho / pendiente / pr&oacute;ximo aviso.</li>
+</ul>
+
+<h3>C. Sync de &quot;En ejecuci&oacute;n&quot;</h3>
+<ul>
+<li>En una tarea del ticket, cambiar el estado a En ejecuci&oacute;n.</li>
+<li>Verificar que el Estado del ticket (cabecera) tambi&eacute;n pasa a En ejecuci&oacute;n y que hay entrada en Historia tipo &quot;sincronizado desde tarea&quot;.</li>
+</ul>
+
+<h3>D. Filtro en listado</h3>
+<ul>
+<li>En Adm. de Tickets, filtrar por incidente mayor (QBE: IM / es_incidente_mayor = 1).</li>
+<li>Deber&iacute;an verse solo los marcados.</li>
+</ul>
+
+<h3>E. Destinatarios (opcional)</h3>
+<ul>
+<li>Ir a Configuraci&oacute;n -&gt; Avisos por m&oacute;dulo.</li>
+<li>Editar destinatarios de Declaraci&oacute;n de incidente mayor y Avance de incidente mayor.</li>
+<li>Volver a declarar o cargar un avance y confirmar que llega a las nuevas direcciones.</li>
+</ul>
+
+<h3>F. KPI / Dashboard (si lo van a cablear)</h3>
+<p>Interno (logueado): <code>GET /ticket/incidente_mayor/kpi</code></p>
+<p>Externo: <code>GET /api/v1/ticket/incidente-mayor/kpi</code></p>
+<p>Header: <code>Authorization: Bearer &lt;TICKET_IM_KPI_TOKEN&gt;</code> (variable de entorno <code>TICKET_IM_KPI_TOKEN</code>).</p>
+<p>El JSON trae: abiertos, sin avance, con pr&oacute;ximo aviso vencido, &uacute;ltimo avance y link a la ficha.</p>
+
+<h3>G. Manual</h3>
+<p>M&oacute;dulo de Tickets -&gt; Manual (o <code>/ticket/manual</code>), versi&oacute;n 1.1, secci&oacute;n 9. Incidente mayor.</p>
+
+<h2>3. Qu&eacute; no deber&iacute;a pasar</h2>
+<ul>
+<li>No hace falta escribir <code>[IM]</code> en el t&iacute;tulo.</li>
+<li>Marcar IM no deber&iacute;a cambiar solo el estado del ticket.</li>
+<li>Desde Carga de Tickets (usuario final) no se marca/desmarca IM; solo desde Administraci&oacute;n.</li>
+<li>Al desmarcar IM, debe quedar en Historia &quot;Se quit&oacute; la marca...&quot; (probar tambi&eacute;n ese caso).</li>
+</ul>
+
+<h2>4. Casos borde &uacute;tiles</h2>
+<ul>
+<li>Marcar IM -&gt; guardar avance -&gt; desmarcar IM -&gt; intentar otro avance (deber&iacute;a rechazar hasta volver a marcar y guardar).</li>
+<li>Ticket Finalizado/Suspendido: una tarea en En ejecuci&oacute;n no deber&iacute;a pisar ese estado de cabecera.</li>
+<li>Ticket IM finalizado: deja de figurar como abierto en el KPI (solo_abiertos).</li>
+</ul>
+
+<p>Si algo falla, anot&aacute;: n&uacute;mero de ticket, paso, y si el mail sali&oacute; o no.</p>
+<p>Gracias,<br>Sergio</p></body></html>

@@ -92,7 +92,8 @@
         <tr>
             <td class="lbl">ID interno</td>
             <td>{{ $data->id }}</td>
-            <td colspan="2"></td>
+            <td class="lbl">Hora de carga</td>
+            <td>{{ $data->created_at ? $data->created_at->format('d/m/Y H:i') : '—' }}</td>
         </tr>
         <tr>
             <td class="lbl">Observaciones</td>

@@ -164,7 +164,33 @@
                         @endif
                     @endforeach
                 </select>
-            </div>            
+            </div>
+            @php
+                $esIncidenteMayorVal = (int) old(
+                    'es_incidente_mayor',
+                    ! empty($data->es_incidente_mayor) ? 1 : 0
+                ) === 1;
+            @endphp
+            <div class="form-group row">
+                <label for="es_incidente_mayor" class="col-lg-3 control-label text-right pr-2">Incidente mayor</label>
+                <div class="col-lg-8">
+                    <input type="hidden" name="es_incidente_mayor" value="0">
+                    <div class="custom-control custom-checkbox mt-1">
+                        <input type="checkbox"
+                               class="custom-control-input"
+                               id="es_incidente_mayor"
+                               name="es_incidente_mayor"
+                               value="1"
+                               @checked($esIncidenteMayorVal)>
+                        <label class="custom-control-label" for="es_incidente_mayor">
+                            Marcar como incidente mayor
+                        </label>
+                    </div>
+                    <small class="form-text text-muted">
+                        Activa bit&aacute;cora de avances y avisos configurables. No cambia el estado del ticket.
+                    </small>
+                </div>
+            </div>
         </div>        
     </div>
     @include('ticket.partials.estadisticas_resolucion')
@@ -312,6 +338,7 @@
     @endif
     <input type="hidden" id="permiso_usuario" name="permiso_usuario" value="{{ can('supervisor-ticket', false) }}" />
     <input type="hidden" id="url_cambia_estado_tarea" value="{{ url('ticket/cambiar_estado_tarea') }}" />
+    <input type="hidden" id="url_avances_incidente_mayor" value="{{ url('ticket/incidente_mayor') }}" />
     @if (! empty($data->id))
         <input type="hidden" id="url_guarda_comentario_tarea_admin" value="{{ url('ticket/ticket/'.$data->id.'/tarea') }}" />
         @include('ticket.partials.comentario_enviando_overlay', [

@@ -13,6 +13,7 @@ window.empleadoSueldosConsultaUrls = {
 </script>
 <script src="{{ asset('assets/pages/scripts/sueldos/empleado/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/sueldos/empleado/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/sueldos/concepto/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/sueldos/concepto/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/sueldos/liquidacion/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/sueldos/liquidacion/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/sueldos/novedad/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/sueldos/novedad/form.js')) ?: time() }}"></script>
 @endsection
 
@@ -49,4 +50,5 @@ window.empleadoSueldosConsultaUrls = {
 </div>
 @include('includes.sueldos.modalconsultaempleado_sueldos')
 @include('includes.sueldos.modalconsultaconcepto_sueldos')
+@include('includes.sueldos.modalconsultaliquidacion_sueldos')
 @endsection

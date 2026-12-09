@@ -68,6 +68,7 @@ class ValidacionTicket extends FormRequest
             'usuario_id' => 'nullable|integer',
             'titulo' => 'required|string|max:255',
             'comentario' => 'required|string',
+            'es_incidente_mayor' => 'nullable|boolean',
         ];
     }
 
@@ -82,6 +83,7 @@ class ValidacionTicket extends FormRequest
             'subcategoria_ticket_id' => 'subcategoría',
             'titulo' => 'título',
             'comentario' => 'comentario',
+            'es_incidente_mayor' => 'incidente mayor',
         ];
     }
 }

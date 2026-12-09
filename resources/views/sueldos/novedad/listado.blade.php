@@ -1,8 +1,35 @@
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
-    use App\Support\Sueldos\NovedadSueldosCatalogo;
-    $logosCabecera = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($datas);
-    $totalFilas = is_countable($datas) ? count($datas) : 0;
+    use App\Support\Listado\ListadoAgrupacionSupport;
+    use App\Support\Listado\ListadoExportPresentacionSupport;
+    use App\Support\Listado\ListadoPdfRapidoSupport;
+    use App\Support\Sueldos\NovedadSueldosListadoColumnas;
+    use App\Support\Sueldos\NovedadSueldosListadoFiltros;
+
+    $logosCabecera = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($datas ?? collect());
+    $catalogo = NovedadSueldosListadoColumnas::catalogoActivo();
+    $etiquetas = $etiquetasColumnas ?? [];
+    $columnas = array_values(array_filter(
+        $columnasVisibles ?? NovedadSueldosListadoColumnas::defaultsVisibles(),
+        static fn ($k) => isset($catalogo[$k]) && ! empty($catalogo[$k]['export'])
+    ));
+    if ($columnas === []) {
+        $columnas = NovedadSueldosListadoColumnas::defaultsVisibles();
+    }
+    $colspan = max(1, count($columnas));
+    $campos = NovedadSueldosListadoFiltros::camposOrdenables();
+    $agrupar = ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $campos);
+    $filasSegmentadas = ListadoAgrupacionSupport::segmentar(
+        $datas ?? [],
+        $agrupar,
+        static fn ($row, string $campo): string => NovedadSueldosListadoColumnas::valorCelda($row, $campo),
+        $etiquetas
+    );
+    $lotesPdf = ListadoPdfRapidoSupport::lotes($filasSegmentadas);
+    $filtrosPdf = $filtros ?? [];
+    $filtrosPdf['orden'] = $filtrosPdf['orden'] ?? ($filtrosPdf['sort'] ?? []);
+    $subtitulo = ListadoExportPresentacionSupport::subtitulo($filtrosPdf, $etiquetas, $campos);
+    $totalFilas = is_countable($datas ?? null) ? count($datas) : 0;
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -12,65 +39,61 @@
 	<title>Novedades de liquidación</title>
 	<style>
 		body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 8px; color: #1a1a1a; }
-		table.data { border-collapse: collapse; width: 100%; table-layout: fixed; }
-		table.data td, table.data th { border: 1px solid #cccccc; text-align: left; padding: 4px; vertical-align: top; word-wrap: break-word; }
-		table.data tbody tr:nth-child(even) { background-color: #f5f5f5; }
-		table.data thead tr { background-color: #85C1E9; }
-		table.data th { font-size: 7px; font-weight: bold; color: #17202A; }
-		.listado-header { width: 100%; margin-bottom: 10px; border-bottom: 2px solid #333; padding-bottom: 6px; }
-		.listado-header td { vertical-align: middle; border: none; }
-		.meta { font-size: 8px; color: #444; margin-top: 4px; }
+		table.data { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; page-break-inside: auto; }
+		table.data thead { display: table-header-group; }
+		table.data td, table.data th {
+			border: 1px solid #cccccc;
+			text-align: left;
+			padding: 2px 3px;
+			vertical-align: top;
+			word-wrap: break-word;
+		}
+		table.data thead tr.columnas > th { background-color: #85C1E9; font-size: 7px; font-weight: bold; color: #17202A; }
+		tr.lw-export-grupo td { background: #D6EAF8; font-weight: bold; color: #1B4F72; }
+		tr.lw-export-grupo-1 td { background: #EAF2F8; }
+		.meta { font-size: 8px; color: #444; margin-top: 3px; }
 		.text-right { text-align: right; }
 	</style>
 </head>
 <body>
-	<table class="listado-header">
-		<tr>
-			<td style="width: 35%;">
-				@foreach ($logosCabecera as $logo)
-					<img src="{{ $logo['uri'] }}" alt="{{ $logo['nombre'] }}" style="max-height: 56px; max-width: 180px; margin-right: 10px; margin-bottom: 4px; vertical-align: middle;">
-				@endforeach
-			</td>
-			<td style="width: 40%; text-align: center;">
-				<h2 style="margin: 0; font-size: 20px; font-weight: bold;">Novedades de liquidaci&oacute;n</h2>
-				<div class="meta">Generado {{ date('d/m/Y H:i') }}</div>
-			</td>
-			<td style="width: 25%; text-align: right; font-size: 8px;">
-				@if ($totalFilas > 0)
-					Registros: {{ $totalFilas }}
+	@foreach ($lotesPdf as $indiceLote => $lotePdf)
+		<table class="data">
+			<thead>
+				@if ($indiceLote === 0)
+					@include('includes.reportes.pdf_thead_cabecera', [
+						'titulo' => 'Novedades de liquidación',
+						'subtitulo' => $subtitulo,
+						'logosCabecera' => $logosCabecera,
+						'totalFilas' => $totalFilas,
+						'colspan' => $colspan,
+					])
 				@endif
-			</td>
-		</tr>
-	</table>
-	<table class="data">
-		<thead>
-			<tr>
-				<th>Corrida</th>
-				<th>Período</th>
-				<th>Legajo</th>
-				<th>Empleado</th>
-				<th>Concepto</th>
-				<th>Valor 1</th>
-				<th>Valor 2</th>
-				<th>Estado</th>
-				<th>Origen</th>
-			</tr>
-		</thead>
-		<tbody>
-			@foreach ($datas as $data)
-				<tr>
-					<td>{{ optional($data->liquidacion)->numero }}</td>
-					<td>{{ $data->periodo }}</td>
-					<td>{{ optional($data->empleado)->legajo }}</td>
-					<td>{{ optional($data->empleado)->nombre }}</td>
-					<td>{{ optional($data->concepto)->codigo }} — {{ optional($data->concepto)->descripcion }}</td>
-					<td class="text-right">{{ number_format((float) $data->valor1, 2, ',', '.') }}</td>
-					<td class="text-right">{{ number_format((float) $data->valor2, 2, ',', '.') }}</td>
-					<td>{{ NovedadSueldosCatalogo::etiquetaEstado($data->estado) }}</td>
-					<td>{{ NovedadSueldosCatalogo::etiquetaOrigen($data->origen) }}</td>
+				<tr class="columnas">
+					@foreach ($columnas as $key)
+						<th class="{{ NovedadSueldosListadoColumnas::esNumerica($key) ? 'text-right' : '' }}">{{ $etiquetas[$key] ?? ($catalogo[$key]['label'] ?? $key) }}</th>
+					@endforeach
 				</tr>
-			@endforeach
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				@foreach ($lotePdf as $filaVista)
+					@if (($filaVista['type'] ?? '') === 'header')
+						<tr class="lw-export-grupo lw-export-grupo-{{ (int) ($filaVista['nivel'] ?? 0) }}">
+							<td colspan="{{ $colspan }}">
+								{{ $filaVista['label'] ?? '' }}: {{ $filaVista['valor'] ?? '' }}
+								({{ number_format((int) ($filaVista['count'] ?? 0), 0, ',', '.') }})
+							</td>
+						</tr>
+					@else
+						@php $data = $filaVista['row']; @endphp
+						<tr>
+							@foreach ($columnas as $key)
+								<td class="{{ NovedadSueldosListadoColumnas::esNumerica($key) ? 'text-right' : '' }}">{{ NovedadSueldosListadoColumnas::valorCelda($data, $key) }}</td>
+							@endforeach
+						</tr>
+					@endif
+				@endforeach
+			</tbody>
+		</table>
+	@endforeach
 </body>
 </html>

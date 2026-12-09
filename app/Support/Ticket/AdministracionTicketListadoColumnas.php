@@ -29,6 +29,7 @@ final class AdministracionTicketListadoColumnas
             'categoria' => self::col('Categoría', 'texto', 'categoria_ticket.nombre', 'nombrecategoria_ticket', true, 96),
             'subcategoria' => self::col('Subcategoría', 'texto', 'subcategoria_ticket.nombre', 'nombresubcategoria_ticket', true, 100),
             'estado' => self::col('Estado', 'texto', 'ticket.estado_ticket', 'estado', true, 86),
+            'incidente_mayor' => self::col('IM', 'entero', 'ticket.es_incidente_mayor', 'es_incidente_mayor', true, 48),
             'titulo' => self::col('Título', 'texto', 'ticket.titulo', 'titulo', true, 120),
             // Comentario / resolución / tiempo: se suman desde Diseñar vista (activa sticky Acciones).
             'comentario' => self::col('Comentario', 'texto', 'ticket.comentario', 'comentario', false, 160),
@@ -104,6 +105,7 @@ final class AdministracionTicketListadoColumnas
             ),
             'tiempo_insumido' => TicketEstadisticaSupport::formatearTiempoInsumido($row->tiempo_insumido_total ?? null),
             'tecnico' => self::tecnicos($row),
+            'incidente_mayor' => ((int) ($row->es_incidente_mayor ?? 0) === 1) ? 'Sí' : '',
             default => trim((string) ($row->{self::catalogo()[$key]['attr'] ?? 'id'} ?? '')),
         };
     }

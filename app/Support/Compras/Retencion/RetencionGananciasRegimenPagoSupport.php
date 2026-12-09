@@ -19,8 +19,9 @@ use Throwable;
  * Orden:
  * 1) Tipificación Factura A con leyenda (global, sin flag).
  * 2) Monotributo ABM → sin retención (global).
- * 3) Flag apagado → ABM del proveedor (histórico).
- * 4) Flag encendido → consulta ARCA → tabla actividad_arca_retencion_ganancia;
+ * 3) ABM "No retiene ganancias" → ABM (prevalece sobre mapeo ARCA; listado servicios).
+ * 4) Flag apagado → ABM del proveedor (histórico).
+ * 5) Flag encendido → consulta ARCA → tabla actividad_arca_retencion_ganancia;
  *    si ARCA falla o no hay mapeo → fallback ABM.
  */
 final class RetencionGananciasRegimenPagoSupport
@@ -53,6 +54,11 @@ final class RetencionGananciasRegimenPagoSupport
                 ProveedorActividadRetencionGananciasSupport::proponerSinRetencion(),
                 'monotributo'
             );
+        }
+
+        // Listado Impuestos (servicios): ABM "No retiene" gana al mapeo por actividad ARCA.
+        if (strtoupper((string) ($proveedor->retieneganancia ?? '')) === 'N') {
+            return self::desdeAbm($proveedor, 'abm_no_retiene');
         }
 
         if (! ParametroSistemaSupport::retencionGananciasMapeoActividadArcaHabilitado()) {

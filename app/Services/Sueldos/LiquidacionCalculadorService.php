@@ -1359,29 +1359,49 @@ class LiquidacionCalculadorService
 
         if (Schema::hasTable('novedad_sueldos')) {
             $conceptosVac = $liq->conceptosDiasVacaciones();
+            $tieneVentana = ! empty($liq->periodo_desde) && ! empty($liq->periodo_hasta);
             $novIds = DB::table('novedad_sueldos')
                 ->whereIn('concepto_codigo', $conceptosVac)
                 ->where('estado', '!=', NovedadSueldosCatalogo::ESTADO_ANULADA)
-                ->where(function ($q) use ($liq, $periodoYm, $ini, $fin) {
+                ->where(function ($q) use ($liq, $periodoYm, $ini, $fin, $tieneVentana) {
+                    // Amarrada a esta corrida (recalcular / one-shot).
                     if ((int) $liq->id > 0) {
                         $q->orWhere('liquidacion_id', (int) $liq->id);
                     }
-                    $q->orWhere(function ($q2) use ($periodoYm) {
-                        $q2->where(function ($q3) {
-                            $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
-                        })->where('periodo', $periodoYm);
-                    });
-                    $q->orWhere(function ($q2) use ($ini, $fin) {
-                        $q2->where(function ($q3) {
-                            $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
-                        })
-                            ->whereNotNull('fecha_desde')
-                            ->whereDate('fecha_desde', '<=', $fin)
-                            ->where(function ($q3) use ($ini) {
-                                $q3->whereNull('fecha_hasta')
-                                    ->orWhereDate('fecha_hasta', '>=', $ini);
-                            });
-                    });
+                    // Pendientes sueltas: con ventana 1q/2q la salida debe caer adentro
+                    // (igual que ausencias). Si solo se filtra por periodo YYYYMM, las
+                    // novedades de la 2ª quincena reentran en la corrida de la 1ª.
+                    if ($tieneVentana) {
+                        $q->orWhere(function ($q2) use ($ini, $fin) {
+                            $q2->where(function ($q3) {
+                                $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
+                            })
+                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
+                                ->whereNotNull('fecha_desde')
+                                ->whereDate('fecha_desde', '>=', $ini)
+                                ->whereDate('fecha_desde', '<=', $fin);
+                        });
+                    } else {
+                        $q->orWhere(function ($q2) use ($periodoYm) {
+                            $q2->where(function ($q3) {
+                                $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
+                            })
+                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
+                                ->where('periodo', $periodoYm);
+                        });
+                        $q->orWhere(function ($q2) use ($ini, $fin) {
+                            $q2->where(function ($q3) {
+                                $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
+                            })
+                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
+                                ->whereNotNull('fecha_desde')
+                                ->whereDate('fecha_desde', '<=', $fin)
+                                ->where(function ($q3) use ($ini) {
+                                    $q3->whereNull('fecha_hasta')
+                                        ->orWhereDate('fecha_hasta', '>=', $ini);
+                                });
+                        });
+                    }
                 })
                 ->pluck('empleado_id')
                 ->map(fn ($v) => (int) $v)

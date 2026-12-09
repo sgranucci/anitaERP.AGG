@@ -20,7 +20,7 @@ class AsientoOrigenProcesoSupportTest extends TestCase
         $this->assertSame(['ordencompra_id' => 25202], AsientoOrigenProcesoSupport::fksActivas($asiento));
     }
 
-    public function test_recepcion_con_orden_de_compra_sigue_bloqueando(): void
+    public function test_recepcion_con_orden_de_compra_permite_editar_pero_bloquea_revertir(): void
     {
         $asiento = [
             'ordencompra_id' => 25202,
@@ -28,10 +28,13 @@ class AsientoOrigenProcesoSupportTest extends TestCase
         ];
 
         $this->assertTrue(AsientoOrigenProcesoSupport::tieneOrigenProceso($asiento));
+        $this->assertFalse(AsientoOrigenProcesoSupport::bloqueaEdicion($asiento));
         $this->assertSame(
             ['recepcionproveedor_id' => 68532],
             AsientoOrigenProcesoSupport::fksOrigenProceso($asiento)
         );
+        $this->assertSame([], AsientoOrigenProcesoSupport::fksQueBloqueanEdicion($asiento));
+        $this->assertSame('', AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'editar'));
         $this->assertStringContainsString(
             'Recepción proveedor #68532',
             AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'revertir')
@@ -39,6 +42,22 @@ class AsientoOrigenProcesoSupportTest extends TestCase
         $this->assertStringNotContainsString(
             'Orden de compra',
             AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'revertir')
+        );
+    }
+
+    public function test_comprobante_proveedor_permite_editar_desde_contable(): void
+    {
+        $asiento = (object) [
+            'comprobante_proveedor_id' => 9101,
+            'ordencompra_id' => null,
+        ];
+
+        $this->assertTrue(AsientoOrigenProcesoSupport::tieneOrigenProceso($asiento));
+        $this->assertFalse(AsientoOrigenProcesoSupport::bloqueaEdicion($asiento));
+        $this->assertSame('', AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'editar'));
+        $this->assertStringContainsString(
+            'Comprobante proveedor #9101',
+            AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'borrar')
         );
     }
 
@@ -50,6 +69,7 @@ class AsientoOrigenProcesoSupportTest extends TestCase
         ];
 
         $this->assertTrue(AsientoOrigenProcesoSupport::tieneOrigenProceso($asiento));
+        $this->assertTrue(AsientoOrigenProcesoSupport::bloqueaEdicion($asiento));
         $mensaje = AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'editar');
         $this->assertStringContainsString('No se puede editar', $mensaje);
         $this->assertStringContainsString('Pago a proveedor #7242', $mensaje);

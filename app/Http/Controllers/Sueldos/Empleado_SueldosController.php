@@ -299,6 +299,7 @@ class Empleado_SueldosController extends Controller
                 .($r['actualizados_egreso'] ?? 0).' egreso/estado actualizados, '
                 .($r['actualizados_sueldo'] ?? 0).' sueldos/jornales actualizados, '
                 .($r['actualizados_datos'] ?? 0).' datos organizativos actualizados (CC, categoría, etc.), '
+                .($r['actualizados_vacacion'] ?? 0).' códigos de vacaciones, '
                 .$r['sin_empresa'].' sin empresa ERP (de '.$r['en_anita'].' en Anita). '
                 .'Historia: '.$r['historia'].' · Leyendas: '.$r['leyendas'].' · Bases: '.$r['bases'].'.'
         );

@@ -14,6 +14,7 @@ use App\Support\Logistica\SolicitudLogisticaListadoColumnas;
 use App\Support\Stock\ArticuloListadoColumnas;
 use App\Support\Sueldos\EmpleadoSueldosListadoColumnas;
 use App\Support\Sueldos\EntregaPrendaListadoColumnas;
+use App\Support\Sueldos\NovedadSueldosListadoColumnas;
 use App\Support\Sueldos\SancionReporteListadoColumnas;
 use App\Support\Ticket\AdministracionTicketListadoColumnas;
 use App\Support\Ventas\ClienteListadoColumnas;
@@ -83,6 +84,10 @@ class ListadoVisualController extends Controller
             EmpleadoSueldosListadoColumnas::RECURSO => [
                 'permiso' => 'listar-empleado-sueldos',
                 'ruta' => 'consultar_empleado_sueldos',
+            ],
+            NovedadSueldosListadoColumnas::RECURSO => [
+                'permiso' => 'listar-novedad-sueldos',
+                'ruta' => 'consultar_novedad_sueldos',
             ],
             SancionReporteListadoColumnas::RECURSO => [
                 'permiso' => 'listar-sancion-reporte-sueldos',

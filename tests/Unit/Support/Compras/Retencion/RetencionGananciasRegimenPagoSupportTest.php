@@ -60,6 +60,49 @@ class RetencionGananciasRegimenPagoSupportTest extends TestCase
         $this->assertSame('12', $res['codigo']);
     }
 
+    public function test_abm_no_retiene_prevalece_con_flag_encendido(): void
+    {
+        $this->forzarFlag(true);
+        $sinCodigo = Retencionganancia::query()->where('codigo', '0')->first(['id', 'codigo', 'nombre']);
+        if ($sinCodigo === null) {
+            $this->markTestSkipped('Falta maestro código 0');
+        }
+
+        $prov = $this->proveedorRiConCodigo('0', (string) $sinCodigo->nombre, (int) $sinCodigo->id);
+        $prov->retieneganancia = 'N';
+        $prov->condicionganancia = 'I';
+        $prov->retencionganancia_id = (int) $sinCodigo->id;
+        $prov->setRelation('retencionganancias', $sinCodigo);
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('abm_no_retiene', $res['origen']);
+        $this->assertFalse($res['retiene']);
+        $this->assertSame((int) $sinCodigo->id, (int) $res['retencionganancia_id']);
+        $this->assertSame('0', $res['codigo']);
+        $this->assertFalse($res['bloquea_pago']);
+    }
+
+    public function test_leyenda_sigue_ganando_sobre_abm_no_retiene(): void
+    {
+        $this->forzarFlag(true);
+        $maestro = Retencionganancia::query()->where('codigo', '12')->first(['id', 'codigo', 'nombre']);
+        if ($maestro === null) {
+            $this->markTestSkipped('Falta maestro código 12');
+        }
+
+        ProveedorActividadRetencionGananciasSupport::resetCatalogoCache();
+        $prov = $this->proveedorRiConCodigo('0', 'Sin código', 25);
+        $prov->retieneganancia = 'N';
+        $prov->retencion_factura_a_leyenda = true;
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('factura_a_leyenda', $res['origen']);
+        $this->assertTrue($res['retiene']);
+        $this->assertSame('12', $res['codigo']);
+    }
+
     private function forzarFlag(bool $on): void
     {
         Cache::put('parametro_sistema.mapa', [

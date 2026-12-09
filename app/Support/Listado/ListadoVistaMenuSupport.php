@@ -43,6 +43,11 @@ final class ListadoVistaMenuSupport
             'icono' => 'fa-bookmark',
             'etiqueta_padre' => 'Empleados',
         ],
+        'sueldos.novedad' => [
+            'url_base' => 'sueldos/novedad',
+            'icono' => 'fa-bookmark',
+            'etiqueta_padre' => 'Novedades',
+        ],
         'sueldos.sancion_reporte' => [
             'url_base' => 'sueldos/sancion-reporte',
             'icono' => 'fa-bookmark',

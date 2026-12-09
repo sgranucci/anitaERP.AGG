@@ -4,6 +4,9 @@ namespace App\Exports\Sueldos;
 
 use App\Repositories\Sueldos\Novedad_SueldosRepositoryInterface;
 use App\Support\Configuracion\EmpresaLogoArchivo;
+use App\Support\Listado\ListadoExportPresentacionSupport;
+use App\Support\Sueldos\NovedadSueldosListadoColumnas;
+use App\Support\Sueldos\NovedadSueldosListadoFiltros;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -23,9 +26,13 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
 {
     use Exportable;
 
-    private const COL_ULTIMA = 'M';
-
     private Novedad_SueldosRepositoryInterface $repository;
+
+    /** @var list<string> */
+    private array $columnas = [];
+
+    /** @var array<string, string> */
+    private array $etiquetas = [];
 
     /** @var array<string, mixed>|string|null */
     private $filtros;
@@ -55,13 +62,23 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
 
             $this->rutasLogosExcel = EmpresaLogoArchivo::rutasLogosCabeceraDesdeColeccion($datas);
             $this->hayFilaLogos = count($this->rutasLogosExcel) > 0;
+            $filtrosPdf = is_array($this->filtros) ? $this->filtros : [];
+            $filtrosPdf['orden'] = $filtrosPdf['orden'] ?? ($filtrosPdf['sort'] ?? []);
+            $subtitulo = ListadoExportPresentacionSupport::subtitulo(
+                $filtrosPdf,
+                $this->etiquetas,
+                NovedadSueldosListadoFiltros::camposOrdenables()
+            );
             $this->filaTituloExcel = $this->hayFilaLogos ? 2 : 1;
-            $this->filaCabecerasExcel = $this->hayFilaLogos ? 3 : 2;
+            $this->filaCabecerasExcel = $this->filaTituloExcel + 1 + ($subtitulo !== '' ? 1 : 0);
             $this->filaPrimeraDatosExcel = $this->filaCabecerasExcel + 1;
 
             return view('exports.sueldos.novedadindex', [
                 'datas' => $datas,
                 'reservarFilaLogoExcel' => $this->hayFilaLogos,
+                'columnasVisibles' => $this->columnasExport(),
+                'etiquetasColumnas' => $this->etiquetas,
+                'subtitulo' => $subtitulo,
             ]);
         }
 
@@ -74,73 +91,65 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
         return view('exports.sueldos.novedadindex', [
             'datas' => collect(),
             'reservarFilaLogoExcel' => false,
+            'columnasVisibles' => $this->columnasExport(),
+            'etiquetasColumnas' => $this->etiquetas,
         ]);
     }
 
     public function columnFormats(): array
     {
-        if ($this->flDesdeIndex) {
-            return [
-                'A' => NumberFormat::FORMAT_TEXT,
-                'B' => NumberFormat::FORMAT_TEXT,
-                'C' => NumberFormat::FORMAT_TEXT,
-                'D' => NumberFormat::FORMAT_TEXT,
-                'E' => NumberFormat::FORMAT_TEXT,
-                'F' => NumberFormat::FORMAT_TEXT,
-                'G' => NumberFormat::FORMAT_TEXT,
-                'H' => NumberFormat::FORMAT_TEXT,
-                'I' => NumberFormat::FORMAT_TEXT,
-                'J' => NumberFormat::FORMAT_TEXT,
-                'K' => NumberFormat::FORMAT_TEXT,
-                'L' => NumberFormat::FORMAT_TEXT,
-            ];
+        if (! $this->flDesdeIndex) {
+            return [];
         }
 
-        return [];
+        $formatos = [];
+        foreach ($this->columnasExport() as $i => $key) {
+            $formatos[ListadoExportPresentacionSupport::columnaLetra($i)] = NovedadSueldosListadoColumnas::esNumerica($key)
+                ? NumberFormat::FORMAT_NUMBER_00
+                : NumberFormat::FORMAT_TEXT;
+        }
+
+        return $formatos;
     }
 
     public function styles(Worksheet $sheet)
     {
-        if ($this->flDesdeIndex) {
-            return [
-                $this->filaCabecerasExcel => [
-                    'font' => [
-                        'bold' => true,
-                        'color' => ['rgb' => '17202A'],
-                        'size' => 11,
-                        'name' => 'Arial',
-                    ],
-                    'fill' => [
-                        'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
-                        'color' => ['rgb' => '85C1E9'],
-                    ],
-                ],
-            ];
+        if (! $this->flDesdeIndex) {
+            return [];
         }
 
-        return [];
+        return [
+            $this->filaCabecerasExcel => [
+                'font' => [
+                    'bold' => true,
+                    'color' => ['rgb' => '17202A'],
+                    'size' => 11,
+                    'name' => 'Arial',
+                ],
+                'fill' => [
+                    'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                    'color' => ['rgb' => '85C1E9'],
+                ],
+            ],
+        ];
     }
 
     public function columnWidths(): array
     {
-        if ($this->flDesdeIndex) {
-            return [
-                'A' => 10,
-                'B' => 22,
-                'C' => 10,
-                'D' => 22,
-                'E' => 10,
-                'F' => 28,
-                'G' => 12,
-                'H' => 12,
-                'I' => 12,
-                'J' => 12,
-                'K' => 12,
-                'L' => 14,
-            ];
+        if (! $this->flDesdeIndex) {
+            return [];
         }
 
-        return [];
+        $anchos = [];
+        foreach ($this->columnasExport() as $i => $key) {
+            $anchos[ListadoExportPresentacionSupport::columnaLetra($i)] = match ($key) {
+                'empleado', 'concepto', 'observacion' => 32,
+                'empresa', 'vigencia', 'estado', 'origen' => 22,
+                default => 12,
+            };
+        }
+
+        return $anchos;
     }
 
     public function registerEvents(): array
@@ -176,9 +185,10 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
                 }
 
                 $filaTit = $this->filaTituloExcel;
-                $sheet->mergeCells('A'.$filaTit.':'.self::COL_ULTIMA.$filaTit);
+                $ultima = $this->columnaUltima();
+                $sheet->mergeCells('A'.$filaTit.':'.$ultima.$filaTit);
                 $sheet->getRowDimension($filaTit)->setRowHeight(30);
-                $sheet->getStyle('A'.$filaTit.':'.self::COL_ULTIMA.$filaTit)->applyFromArray([
+                $sheet->getStyle('A'.$filaTit.':'.$ultima.$filaTit)->applyFromArray([
                     'font' => [
                         'bold' => true,
                         'size' => 16,
@@ -203,12 +213,37 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
 
     /**
      * @param  array<string, mixed>|string|null  $filtros
+     * @param  list<string>|null  $columnas
+     * @param  array<string, string>|null  $etiquetas
      */
-    public function parametros($filtros)
+    public function parametros($filtros, ?array $columnas = null, ?array $etiquetas = null)
     {
         $this->filtros = $filtros;
         $this->flDesdeIndex = true;
+        $this->columnas = NovedadSueldosListadoColumnas::normalizarVisibles($columnas);
+        $this->etiquetas = is_array($etiquetas) ? $etiquetas : [];
 
         return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function columnasExport(): array
+    {
+        $catalogo = NovedadSueldosListadoColumnas::catalogoActivo();
+        $columnas = array_values(array_filter(
+            $this->columnas,
+            static fn ($k) => isset($catalogo[$k]) && ! empty($catalogo[$k]['export'])
+        ));
+
+        return $columnas !== [] ? $columnas : NovedadSueldosListadoColumnas::defaultsVisibles();
+    }
+
+    private function columnaUltima(): string
+    {
+        $n = count($this->columnasExport());
+
+        return ListadoExportPresentacionSupport::columnaLetra(max(0, $n - 1));
     }
 }

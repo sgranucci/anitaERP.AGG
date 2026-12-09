@@ -119,10 +119,11 @@
 @php
     $volverListadoUrl = route('asiento', $filtrosQuery ?? []);
     $asientoConOrigenProceso = \App\Support\Contable\AsientoOrigenProcesoSupport::tieneOrigenProceso($data ?? []);
-    $mensajeBloqueoEdicion = $asientoConOrigenProceso
+    $asientoBloqueaEdicion = \App\Support\Contable\AsientoOrigenProcesoSupport::bloqueaEdicion($data ?? []);
+    $mensajeBloqueoEdicion = $asientoBloqueaEdicion
         ? \App\Support\Contable\AsientoOrigenProcesoSupport::mensajeBloqueo($data ?? [], 'editar')
         : '';
-    $enlacesOrigenAsiento = $asientoConOrigenProceso
+    $enlacesOrigenAsiento = $asientoBloqueaEdicion
         ? \App\Support\Contable\AsientoOrigenProcesoSupport::enlacesOrigen($data ?? [])
         : [];
 @endphp
@@ -133,7 +134,7 @@
         <div class="card card-primary">
             <div class="card-header">
                 <h3 class="card-title">
-                    @if ($asientoConOrigenProceso)
+                    @if ($asientoBloqueaEdicion)
                         Consultar Asiento — {{ $data->tipoasientos->nombre ?? '' }} N° {{ $data->numeroasiento }}
                     @else
                         Editar Asiento — {{ $data->tipoasientos->nombre ?? '' }} N° {{ $data->numeroasiento }}
@@ -205,7 +206,7 @@
                             </li>
                         </ul>
                     </div>
-                    <div class="tab-content pt-3 {{ $asientoConOrigenProceso ? 'pe-none' : '' }}" @if ($asientoConOrigenProceso) aria-disabled="true" @endif>
+                    <div class="tab-content pt-3 {{ $asientoBloqueaEdicion ? 'pe-none' : '' }}" @if ($asientoBloqueaEdicion) aria-disabled="true" @endif>
                         <div class="tab-pane fade show active" id="tab-asiento-datos" role="tabpanel">
                             @include('contable.asiento.form')
                         </div>
@@ -218,7 +219,7 @@
                     <div class="row">
                         <div class="col-lg-3"></div>
                         <div class="col-lg-6">
-                            @if ($asientoConOrigenProceso)
+                            @if ($asientoBloqueaEdicion)
                                 <p class="mb-2 text-danger">
                                     <i class="fa fa-lock mr-1"></i>{{ $mensajeBloqueoEdicion }}
                                 </p>

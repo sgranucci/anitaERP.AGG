@@ -9,13 +9,24 @@
     $empresaIdFiltro = $empresaIdFiltro ?? null;
     $empresaSelector = $empresaSelector ?? null;
     $labelClass = $labelClass ?? 'd-block';
+    $layout = $layout ?? 'compact';
+    $esFormRow = $layout === 'form_row';
+    $colLabel = $col_label ?? 'col-lg-3 control-label text-right pr-2';
+    $colInput = $col_input ?? 'col-lg-6';
+    $controlClass = $esFormRow ? 'form-control' : 'form-control form-control-sm';
+    $ayuda = $ayuda ?? '';
     $titleNumero = 'N&uacute;mero + Enter para validar; F1 o lupa para buscar';
 @endphp
 
-<div class="form-group mb-0 tm-liquidacion-sueldos-campo" data-liquidacion-sueldos-campo="1"
+<div class="{{ $esFormRow ? 'form-group row' : 'form-group mb-0' }} tm-liquidacion-sueldos-campo" data-liquidacion-sueldos-campo="1"
      @if ($empresaIdFiltro !== null && $empresaIdFiltro !== '') data-empresa-id="{{ $empresaIdFiltro }}" @endif
      @if (! empty($empresaSelector)) data-empresa-selector="{{ $empresaSelector }}" @endif>
-    @if ($label !== '')
+    @if ($esFormRow)
+        @if ($label !== '')
+            <label class="{{ $colLabel }}{{ $required ? ' requerido' : '' }}" for="{{ $inputId }}_numero" title="{!! $titleNumero !!}">{!! $label !!}</label>
+        @endif
+        <div class="{{ $colInput }}">
+    @elseif ($label !== '')
         <label class="{{ $labelClass }}" for="{{ $inputId }}_numero" title="{!! $titleNumero !!}">
             {!! $label !!}@if($required)<span class="text-danger">*</span>@endif
         </label>
@@ -28,15 +39,21 @@
                 title="Consultar liquidaciones (F1)">
             <i class="fa fa-search text-primary"></i>
         </button>
-        <input type="text" class="form-control form-control-sm numeroliquidacion_sueldos"
+        <input type="text" class="{{ $controlClass }} numeroliquidacion_sueldos"
                id="{{ $inputId }}_numero" value="{{ $numero }}"
                placeholder="N&deg;" autocomplete="off" title="{!! $titleNumero !!}"
                style="width:6.5rem;flex-shrink:0;">
-        <input type="text" class="form-control form-control-sm nombreliquidacion_sueldos text-truncate"
+        <input type="text" class="{{ $controlClass }} nombreliquidacion_sueldos text-truncate"
                id="{{ $inputId }}_nombre" value="{{ $descripcion }}"
                placeholder="Per&iacute;odo y descripci&oacute;n" readonly
                style="min-width:0;flex:1 1 auto;">
     </div>
+    @if ($ayuda !== '')
+        <small class="form-text text-muted">{!! $ayuda !!}</small>
+    @endif
+    @if ($esFormRow)
+        </div>
+    @endif
 </div>
 
 

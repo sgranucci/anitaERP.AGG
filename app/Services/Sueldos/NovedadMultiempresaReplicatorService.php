@@ -2,6 +2,7 @@
 
 namespace App\Services\Sueldos;
 
+use App\Models\Sueldos\Concepto_Sueldos;
 use App\Models\Sueldos\Empleado_Ausencia_Sueldos;
 use App\Models\Sueldos\Empleado_Sueldos;
 use App\Models\Sueldos\Novedad_Sueldos;
@@ -10,12 +11,21 @@ use App\Support\Sueldos\NovedadSueldosCatalogo;
 use Illuminate\Support\Collection;
 
 /**
- * Replica novedades y ausencias al mismo legajo en otras empresas.
+ * Replica novedades y ausencias de vacaciones al mismo legajo en otras empresas.
+ * No replica conceptos ajenos (p. ej. 196 guardería): solo vacaciones.
  * Evita recursión con el flag estático $replicando.
  */
 class NovedadMultiempresaReplicatorService
 {
     private static bool $replicando = false;
+
+    /**
+     * Códigos de vacaciones que se propagan multiempresa aunque el momento
+     * no sea vacaciones* (p. ej. 430 descuento en mensual).
+     *
+     * @var list<int>
+     */
+    public const CONCEPTOS_VACACIONES = [420, 422, 423, 430];
 
     private AusenciaNovedadSyncService $novedadSync;
 
@@ -27,6 +37,33 @@ class NovedadMultiempresaReplicatorService
     ) {
         $this->novedadSync = $novedadSync;
         $this->devengamiento = $devengamiento;
+    }
+
+    /**
+     * ¿Esta novedad es de vacaciones y debe copiarse a otras empresas?
+     * Incluye 420/422/423/430 y cualquier concepto con momento vacaciones*.
+     */
+    public static function esNovedadVacacionesReplicable(Novedad_Sueldos $novedad): bool
+    {
+        $codigo = (int) ($novedad->concepto_codigo ?? 0);
+        if (in_array($codigo, self::CONCEPTOS_VACACIONES, true)) {
+            return true;
+        }
+
+        $momento = null;
+        if ($novedad->relationLoaded('concepto') && $novedad->concepto) {
+            $momento = (string) ($novedad->concepto->momento ?? '');
+        } elseif ($codigo > 0) {
+            $momento = (string) (Concepto_Sueldos::query()
+                ->where('codigo', $codigo)
+                ->value('momento') ?? '');
+        } elseif ((int) ($novedad->concepto_id ?? 0) > 0) {
+            $momento = (string) (Concepto_Sueldos::query()
+                ->where('id', (int) $novedad->concepto_id)
+                ->value('momento') ?? '');
+        }
+
+        return $momento !== '' && str_starts_with($momento, 'vacaciones');
     }
 
     /**
@@ -47,9 +84,10 @@ class NovedadMultiempresaReplicatorService
     }
 
     /**
-     * Replica novedades del empleado a legajos activos del mismo legajo en otras empresas.
+     * Replica novedades de vacaciones del empleado a legajos activos del mismo legajo en otras empresas.
+     * Ignora conceptos ajenos (guardería, horas, etc.).
      *
-     * @param  list<int>|null  $novedadIds  null/vacío = todas las no anuladas del empleado
+     * @param  list<int>|null  $novedadIds  null/vacío = todas las no anuladas de vacaciones
      * @return array{hermanos: int, replicadas: int, empresas: list<string>}
      */
     public function replicarNovedadesEmpleado(Empleado_Sueldos $empleado, ?array $novedadIds = null): array
@@ -73,6 +111,7 @@ class NovedadMultiempresaReplicatorService
         }
 
         $query = Novedad_Sueldos::query()
+            ->with('concepto:id,codigo,momento')
             ->where('empleado_id', (int) $empleado->id)
             ->where('estado', '!=', NovedadSueldosCatalogo::ESTADO_ANULADA);
 
@@ -81,7 +120,10 @@ class NovedadMultiempresaReplicatorService
             $query->whereIn('id', $ids);
         }
 
-        $novedades = $query->orderBy('id')->get();
+        $novedades = $query->orderBy('id')->get()
+            ->filter(fn (Novedad_Sueldos $n) => self::esNovedadVacacionesReplicable($n))
+            ->values();
+
         foreach ($novedades as $novedad) {
             $this->replicarNovedad($novedad);
         }
@@ -96,6 +138,10 @@ class NovedadMultiempresaReplicatorService
     public function replicarNovedad(Novedad_Sueldos $origen): void
     {
         if (self::$replicando) {
+            return;
+        }
+
+        if (! self::esNovedadVacacionesReplicable($origen)) {
             return;
         }
 
@@ -180,6 +226,11 @@ class NovedadMultiempresaReplicatorService
     public function replicarAusencia(Empleado_Ausencia_Sueldos $origen): void
     {
         if (self::$replicando) {
+            return;
+        }
+
+        $origen->loadMissing('tipo');
+        if (! optional($origen->tipo)->esVacaciones()) {
             return;
         }
 

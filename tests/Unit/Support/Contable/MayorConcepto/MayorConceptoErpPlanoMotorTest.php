@@ -123,6 +123,68 @@ class MayorConceptoErpPlanoMotorTest extends TestCase
         $this->assertSame(100.0, $auditoria['filas'][0]['haber_concepto']);
     }
 
+    public function test_concepto_nulo_usa_el_concepto_de_la_ficha_del_proveedor(): void
+    {
+        $motor = new MayorConceptoErpPlanoMotor;
+        $asiento = $this->asiento(70, 910, [
+            $this->mov(112010001, 'Banco', 53, 'MOVIMIENTOS COMPENSABLES', 1000, false),
+            $this->mov(114040001, 'Anticipos a proveedores', 0, 'SIN CLASIFICAR', 1000, true),
+        ]);
+        $asiento['concepto_proveedor_id'] = 20;
+        $asiento['concepto_proveedor_nombre'] = 'VARIOS';
+
+        $clasificado = $motor->clasificar([$asiento], [], self::LIMITE);
+
+        $this->assertSame(114040001, $clasificado['lineas'][0]['cuenta']);
+        $this->assertSame(20, $clasificado['lineas'][0]['concepto_id']);
+        $this->assertSame('VARIOS', $clasificado['lineas'][0]['concepto_nombre']);
+        $this->assertSame(1000.0, $clasificado['lineas'][0]['haber']);
+    }
+
+    public function test_concepto_nulo_en_proveedores_sin_com_usa_la_ficha(): void
+    {
+        $motor = new MayorConceptoErpPlanoMotor;
+        $asiento = $this->asiento(71, 911, [
+            $this->mov(112010001, 'Banco', 53, 'MOVIMIENTOS COMPENSABLES', 400, false),
+            $this->mov(211010011, 'Proveedores moneda extranjera', 0, 'SIN CLASIFICAR', 400, true),
+        ]);
+        $asiento['concepto_proveedor_id'] = 2;
+        $asiento['concepto_proveedor_nombre'] = 'BIENES DE USO';
+
+        $clasificado = $motor->clasificar([$asiento], [], self::LIMITE);
+
+        $this->assertSame(211010011, $clasificado['lineas'][0]['cuenta']);
+        $this->assertSame(2, $clasificado['lineas'][0]['concepto_id']);
+        $this->assertSame('BIENES DE USO', $clasificado['lineas'][0]['concepto_nombre']);
+    }
+
+    public function test_un_concepto_ya_cargado_no_se_pisa_con_el_del_proveedor(): void
+    {
+        $motor = new MayorConceptoErpPlanoMotor;
+        $asiento = $this->asiento(72, 912, [
+            $this->mov(112010001, 'Banco', 53, 'MOVIMIENTOS COMPENSABLES', 1000, false),
+            $this->mov(211010004, 'Proveedores', 9, 'PROVEEDORES', 1000, true),
+        ]);
+        $asiento['concepto_proveedor_id'] = 20;
+        $asiento['concepto_proveedor_nombre'] = 'VARIOS';
+
+        $clasificado = $motor->clasificar([
+            $asiento,
+        ], [
+            72 => [
+                $this->mov(521210004, 'Honorarios', 13, 'HONORARIOS VARIOS', 0, true, 600),
+                $this->mov(114040001, 'Anticipos a proveedores', 0, 'SIN CLASIFICAR', 0, true, 400),
+            ],
+        ], self::LIMITE);
+
+        $porCuenta = [];
+        foreach ($clasificado['lineas'] as $ln) {
+            $porCuenta[$ln['cuenta']] = $ln['concepto_id'];
+        }
+        $this->assertSame(13, $porCuenta[521210004]);
+        $this->assertSame(20, $porCuenta[114040001]);
+    }
+
     public function test_sin_gasto_de_comprobante_la_pata_queda_en_proveedores(): void
     {
         $motor = new MayorConceptoErpPlanoMotor;

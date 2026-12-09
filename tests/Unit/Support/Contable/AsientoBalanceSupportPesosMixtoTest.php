@@ -24,6 +24,31 @@ class AsientoBalanceSupportPesosMixtoTest extends TestCase
         $this->assertSame(0.0, AsientoBalanceSupport::netoFirmadoEnPesos($lineas));
     }
 
+    public function test_payload_en_pesos_rechaza_el_desbalance_del_iibb(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('no balancea');
+
+        AsientoBalanceSupport::assertNetoEnPesosDesdePayload([
+            'debes' => [84437479.39, 635423.89],
+            'haberes' => [0, 73272.52],
+            'moneda_ids' => [1, 1],
+            'cotizaciones' => [1, 1],
+        ]);
+    }
+
+    public function test_payload_mixto_que_cierra_en_pesos_pasa(): void
+    {
+        AsientoBalanceSupport::assertNetoEnPesosDesdePayload([
+            'debes' => [225.22, 2145.0, 0, 0],
+            'haberes' => [0, 0, 2370.22, 32175],
+            'moneda_ids' => [2, 2, 2, 1],
+            'cotizaciones' => [1610, 1625, 1610, 1],
+        ]);
+
+        $this->assertTrue(true);
+    }
+
     public function test_suma_cruda_sin_cotizacion_da_falso_descuadre(): void
     {
         $lineas = [

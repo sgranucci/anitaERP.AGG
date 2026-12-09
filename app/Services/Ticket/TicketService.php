@@ -14,9 +14,11 @@ use App\Models\Ticket\Ticket_Estado;
 use App\Models\Ticket\Ticket_Tarea_Novedad;
 use App\Services\Configuracion\ModuloAvisoService;
 use App\Support\Seguridad\UsuarioOperativoSupport;
+use App\Models\Ticket\Ticket_Incidente_Mayor_Avance;
 use App\Support\Ticket\AdministracionTicketListadoFiltros;
 use App\Support\Ticket\TicketEmpresaSupport;
 use App\Support\Ticket\TicketEstadisticaSupport;
+use App\Support\Ticket\TicketIncidenteMayorSupport;
 use App\Support\Ticket\TicketModoOperacionSupport;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
@@ -82,6 +84,21 @@ class TicketService
 		$data['estado_ticket'] = $estadoAlta;
 		$data['usuario_id'] = $this->resolverUsuarioIdAlta($data, $origen);
 		$data['empresa_id'] = $this->resolverEmpresaIdAlta($data);
+		$cambioImAlta = null;
+		if ($origen === 'administracion') {
+			$data = TicketIncidenteMayorSupport::aplicarMarcaAlGuardar(
+				null,
+				$data,
+				(int) Auth::id()
+			);
+			$cambioImAlta = TicketIncidenteMayorSupport::cambioFlag(null, $data);
+		} else {
+			unset(
+				$data['es_incidente_mayor'],
+				$data['im_marcado_at'],
+				$data['im_marcado_por_usuario_id']
+			);
+		}
 
 		// Carga de usuario en área claim: no crear tareas/técnicos desde el alta.
 		if ($esClaim && $origen !== 'administracion') {
@@ -120,9 +137,22 @@ class TicketService
 				$this->asegurarTareaStubClaim($ticket);
 			}
 
+			if ($ticket && $cambioImAlta === 'declaracion') {
+				$this->ticket_estadoRepository->creaEstado(
+					(int) $ticket->id,
+					Carbon::now(),
+					TicketIncidenteMayorSupport::estadoHistoriaFlag($cambioImAlta),
+					Auth::user()->id,
+					TicketIncidenteMayorSupport::observacionHistoriaFlag($cambioImAlta)
+				);
+			}
+
 			DB::commit();
 
 			$this->avisarAltaTecnologiaSiCorresponde($ticket);
+			if ($cambioImAlta === 'declaracion') {
+				$this->avisarIncidenteMayorDeclaracion((int) $ticket->id);
+			}
 
 			if ($origen === 'administracion') {
 				$this->ticketTareaAsignadaNotificacionService->notificar($ticket->id, $tareasNotificar);
@@ -321,6 +351,7 @@ class TicketService
 		$data = $request->all();
 		$tareasNotificar = [];
 		$tareasAsignacion = [];
+		$cambioIm = null;
 
 		// Crea estado
 		$data['fechas'][] = Carbon::now();
@@ -334,8 +365,13 @@ class TicketService
 			$resultadoTareas = Self::actualiza($data, $id, $request, $origen);
 			$tareasNotificar = $resultadoTareas['tareas_recien_creadas'] ?? [];
 			$tareasAsignacion = $resultadoTareas['tareas_asignacion_tecnico'] ?? [];
+			$cambioIm = $resultadoTareas['cambio_im'] ?? null;
 
 			DB::commit();
+
+			if ($cambioIm === 'declaracion') {
+				$this->avisarIncidenteMayorDeclaracion((int) $id);
+			}
 
 			if ($origen === 'administracion') {
 				$this->ticketTareaAsignadaNotificacionService->notificar($id, $tareasNotificar);
@@ -365,12 +401,37 @@ class TicketService
 			$data['empresa_id'] = $resuelto;
 		}
 		$data = TicketEstadisticaSupport::aplicarAlGuardar($ticketActual, $data);
+		$cambioIm = null;
+		if ($origen === 'administracion') {
+			$data = TicketIncidenteMayorSupport::aplicarMarcaAlGuardar(
+				$ticketActual,
+				$data,
+				(int) Auth::id()
+			);
+			$cambioIm = TicketIncidenteMayorSupport::cambioFlag($ticketActual, $data);
+		} else {
+			unset(
+				$data['es_incidente_mayor'],
+				$data['im_marcado_at'],
+				$data['im_marcado_por_usuario_id']
+			);
+		}
 
 		// Graba ticket
 		$ticket = $this->ticketRepository->update($data, $id);
 
 		if ($ticket === 'Error')
 			throw new Exception('Error en grabacion ticket.');
+
+		if ($cambioIm !== null) {
+			$this->ticket_estadoRepository->creaEstado(
+				$id,
+				Carbon::now(),
+				TicketIncidenteMayorSupport::estadoHistoriaFlag($cambioIm),
+				Auth::user()->id,
+				TicketIncidenteMayorSupport::observacionHistoriaFlag($cambioIm)
+			);
+		}
 
 		if ($estadoNuevo === TicketEstadisticaSupport::ESTADO_FINALIZADO
 			&& $estadoAnterior !== TicketEstadisticaSupport::ESTADO_FINALIZADO) {
@@ -406,6 +467,7 @@ class TicketService
 		return [
 			'tareas_recien_creadas' => $result['tareas_recien_creadas'] ?? [],
 			'tareas_asignacion_tecnico' => $result['tareas_asignacion_tecnico'] ?? [],
+			'cambio_im' => $cambioIm,
 		];
 	}
 
@@ -583,7 +645,13 @@ class TicketService
 
 		$estadoActual = $ticket_tarea->estadoVisual();
 		if ($estadoActual === $estado) {
-			return ['mensaje' => 'ok', 'estado' => $estado];
+			$ticket = $this->ticketRepository->find($ticket_tarea->ticket_id);
+
+			return [
+				'mensaje' => 'ok',
+				'estado' => $estado,
+				'estado_ticket' => (string) ($ticket->estado_ticket ?? ''),
+			];
 		}
 
 		$novedad = [
@@ -605,6 +673,119 @@ class TicketService
 			$tarea_novedad->comentario.' '.($ticket_tarea->tareas->nombre ?? '')
 		);
 
-		return ['mensaje' => 'ok', 'estado' => $estado];
+		$estadoTicket = '';
+		$estadoEnEjecucion = Ticket_Estado::$enumEstado[2]['nombre'] ?? 'En ejecución';
+		if ($estado === $estadoEnEjecucion) {
+			$ticket = $this->ticketRepository->find($ticket_tarea->ticket_id);
+			$sync = TicketIncidenteMayorSupport::sincronizarCabeceraEnEjecucion($ticket);
+			$estadoTicket = $sync['estado_ticket'];
+			if ($sync['sincronizo']) {
+				$this->ticket_estadoRepository->creaEstado(
+					(int) $ticket->id,
+					Carbon::now(),
+					$estadoEnEjecucion,
+					Auth::user()->id,
+					'Ticket en ejecución (sincronizado desde tarea)'
+				);
+			}
+		} else {
+			$ticket = $this->ticketRepository->find($ticket_tarea->ticket_id);
+			$estadoTicket = (string) ($ticket->estado_ticket ?? '');
+		}
+
+		return [
+			'mensaje' => 'ok',
+			'estado' => $estado,
+			'estado_ticket' => $estadoTicket,
+		];
+	}
+
+	/**
+	 * @return list<array<string, mixed>>
+	 */
+	public function leeAvancesIncidenteMayor(int $ticketId): array
+	{
+		return TicketIncidenteMayorSupport::serializarAvances($ticketId);
+	}
+
+	/**
+	 * @param  array{hecho?: string, pendiente?: string|null, proximo_aviso_at?: string|null}  $data
+	 * @return array<string, mixed>
+	 */
+	public function registrarAvanceIncidenteMayor(int $ticketId, array $data): array
+	{
+		$ticket = $this->ticketRepository->find($ticketId);
+		if (! $ticket) {
+			throw new \InvalidArgumentException('Ticket no encontrado.');
+		}
+		if (! (bool) $ticket->es_incidente_mayor) {
+			throw new \InvalidArgumentException('El ticket no está marcado como incidente mayor.');
+		}
+
+		$hecho = trim((string) ($data['hecho'] ?? ''));
+		if ($hecho === '') {
+			throw new \InvalidArgumentException('Indicá qué se hizo en el avance.');
+		}
+
+		$pendiente = trim((string) ($data['pendiente'] ?? ''));
+		$proximoRaw = trim((string) ($data['proximo_aviso_at'] ?? ''));
+		$proximo = null;
+		if ($proximoRaw !== '') {
+			try {
+				$proximo = Carbon::parse($proximoRaw);
+			} catch (\Throwable $e) {
+				throw new \InvalidArgumentException('La fecha/hora del próximo aviso no es válida.');
+			}
+		}
+
+		$avance = Ticket_Incidente_Mayor_Avance::query()->create([
+			'ticket_id' => $ticketId,
+			'hecho' => $hecho,
+			'pendiente' => $pendiente !== '' ? $pendiente : null,
+			'proximo_aviso_at' => $proximo,
+			'usuario_id' => (int) Auth::id(),
+		]);
+
+		$obs = 'Avance IM: '.$hecho;
+		if ($pendiente !== '') {
+			$obs .= ' | Pendiente: '.$pendiente;
+		}
+		if ($proximo) {
+			$obs .= ' | Próximo aviso: '.$proximo->format('d/m/Y H:i');
+		}
+
+		$this->ticket_estadoRepository->creaEstado(
+			$ticketId,
+			Carbon::now(),
+			TicketIncidenteMayorSupport::ESTADO_HISTORIA_DECLARACION,
+			Auth::user()->id,
+			$obs
+		);
+
+		$this->avisarIncidenteMayorAvance((int) $avance->id);
+
+		$serializados = TicketIncidenteMayorSupport::serializarAvances($ticketId);
+
+		return [
+			'mensaje' => 'ok',
+			'avance' => $serializados[0] ?? null,
+			'avances' => $serializados,
+		];
+	}
+
+	private function avisarIncidenteMayorDeclaracion(int $ticketId): void
+	{
+		if ($ticketId <= 0) {
+			return;
+		}
+		$this->moduloAvisoService->enviar('ticket', 'incidente_mayor_declaracion', $ticketId);
+	}
+
+	private function avisarIncidenteMayorAvance(int $avanceId): void
+	{
+		if ($avanceId <= 0) {
+			return;
+		}
+		$this->moduloAvisoService->enviar('ticket', 'incidente_mayor_avance', $avanceId);
 	}
 }

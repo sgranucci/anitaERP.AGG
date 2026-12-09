@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\DB;
  * abre en la cuenta de la COM de la orden de compra de la factura. Si la
  * factura no tiene la orden cargada, usa la COM que trae ese número de
  * factura. Si no hay COM, queda en la cuenta de la factura. Si no es proveedores,
- * queda en la contrapartida con el concepto de esa cuenta. Las OPP llevan
+ * queda en la contrapartida con el concepto de esa cuenta. Si ese concepto queda
+ * en cero y el pago tiene proveedor con concepto en la ficha, usa ese concepto.
+ * Las OPP llevan
  * además el total de retenciones del pago, prorrateado con el mismo criterio.
  *
  * Cierre «Venta maquinas» (flag venta_maquinas_lineas_nativas) y cierre bingo
@@ -83,6 +85,7 @@ class MayorConceptoErpPlanoMotor
         $asientos = $empresaId > 0
             ? $this->cargarAsientos($empresaId, $fechaDesdeYmd, $fechaHastaYmd, $monedaReporteId, $soloMonedaOrigen, $monedaConverter)
             : [];
+        $asientos = $this->adjuntarConceptoProveedor($asientos);
 
         $conProveedor = [];
         foreach ($asientos as $asiento) {
@@ -772,9 +775,26 @@ class MayorConceptoErpPlanoMotor
             $descripcion = (string) ($pata['descripcion'] ?? $asiento['observacion'] ?? '');
         }
 
+        $conceptoId = (int) ($destino['concepto_id'] ?? 0);
+        $conceptoNombre = (string) ($destino['concepto_nombre'] ?? 'SIN CLASIFICAR');
+        $origen = $origenForzado
+            ?? (string) ($destino['origen_linea']
+                ?? ($desdeGasto ? 'Gasto del comprobante de compra' : 'Contrapartida de la pata hasta el límite'));
+        if ($conceptoId <= 0) {
+            $conceptoProveedor = (int) ($asiento['concepto_proveedor_id'] ?? 0);
+            if ($conceptoProveedor > 0) {
+                $conceptoId = $conceptoProveedor;
+                $conceptoNombre = trim((string) ($asiento['concepto_proveedor_nombre'] ?? ''));
+                if ($conceptoNombre === '') {
+                    $conceptoNombre = 'Concepto '.$conceptoProveedor;
+                }
+                $origen .= ' · concepto del proveedor';
+            }
+        }
+
         return [
-            'concepto_id' => (int) ($destino['concepto_id'] ?? 0),
-            'concepto_nombre' => (string) ($destino['concepto_nombre'] ?? 'SIN CLASIFICAR'),
+            'concepto_id' => $conceptoId,
+            'concepto_nombre' => $conceptoNombre,
             'cuenta' => (int) $destino['cuenta'],
             'cuenta_codigo' => (string) $destino['cuenta_codigo'],
             'cuenta_nombre' => (string) ($destino['cuenta_nombre'] ?? ''),
@@ -803,12 +823,83 @@ class MayorConceptoErpPlanoMotor
             'retenciones' => 0.0,
             'disp_debe' => $debe,
             'disp_haber' => $haber,
-            'origen' => $origenForzado
-                ?? (string) ($destino['origen_linea']
-                    ?? ($desdeGasto ? 'Gasto del comprobante de compra' : 'Contrapartida de la pata hasta el límite')),
+            'origen' => $origen,
             'desde_operacion_disponibilidad' => true,
             'empresa_id' => (int) ($asiento['empresa_id'] ?? 0),
         ];
+    }
+
+    /**
+     * Concepto de la ficha del proveedor del pago, para usarlo cuando la cuenta
+     * del renglón no tiene concepto.
+     *
+     * @param  list<array<string, mixed>>  $asientos
+     * @return list<array<string, mixed>>
+     */
+    private function adjuntarConceptoProveedor(array $asientos): array
+    {
+        $ids = [];
+        foreach ($asientos as $asiento) {
+            $id = (int) ($asiento['id'] ?? 0);
+            if ($id > 0) {
+                $ids[$id] = true;
+            }
+        }
+        if ($ids === []) {
+            return $asientos;
+        }
+
+        $porAsiento = [];
+        foreach (array_chunk(array_keys($ids), 800) as $lote) {
+            $filas = DB::table('pagoproveedor as p')
+                ->join('proveedor as pr', 'pr.id', '=', 'p.proveedor_id')
+                ->leftJoin('conceptogasto as cg', 'cg.id', '=', 'pr.conceptogasto_id')
+                ->whereIn('p.asiento_id', $lote)
+                ->where('pr.conceptogasto_id', '>', 0)
+                ->get(['p.asiento_id', 'pr.conceptogasto_id', 'cg.nombre']);
+            foreach ($filas as $fila) {
+                $porAsiento[(int) $fila->asiento_id] = [
+                    'id' => (int) $fila->conceptogasto_id,
+                    'nombre' => trim((string) ($fila->nombre ?? '')),
+                ];
+            }
+        }
+
+        $sinPago = array_values(array_filter(
+            array_keys($ids),
+            fn (int $id) => ! isset($porAsiento[$id]),
+        ));
+        foreach (array_chunk($sinPago, 800) as $lote) {
+            if ($lote === []) {
+                continue;
+            }
+            $filas = DB::table('asiento as a')
+                ->join('pagoproveedor as p', 'p.id', '=', 'a.pagoproveedor_id')
+                ->join('proveedor as pr', 'pr.id', '=', 'p.proveedor_id')
+                ->leftJoin('conceptogasto as cg', 'cg.id', '=', 'pr.conceptogasto_id')
+                ->whereIn('a.id', $lote)
+                ->where('pr.conceptogasto_id', '>', 0)
+                ->get(['a.id as asiento_id', 'pr.conceptogasto_id', 'cg.nombre']);
+            foreach ($filas as $fila) {
+                $porAsiento[(int) $fila->asiento_id] = [
+                    'id' => (int) $fila->conceptogasto_id,
+                    'nombre' => trim((string) ($fila->nombre ?? '')),
+                ];
+            }
+        }
+
+        foreach ($asientos as $indice => $asiento) {
+            $meta = $porAsiento[(int) ($asiento['id'] ?? 0)] ?? null;
+            if ($meta === null) {
+                continue;
+            }
+            $asientos[$indice]['concepto_proveedor_id'] = $meta['id'];
+            $asientos[$indice]['concepto_proveedor_nombre'] = $meta['nombre'] !== ''
+                ? $meta['nombre']
+                : 'Concepto '.$meta['id'];
+        }
+
+        return $asientos;
     }
 
     /**

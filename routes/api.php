@@ -25,6 +25,15 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 Route::post('ai/mcp/tools/list', 'Api\AiMcpController@listTools');
 Route::post('ai/mcp/tools/call', 'Api\AiMcpController@callTool');
 
+/*
+ * KPI de incidentes mayores para Dashboard externo.
+ * Auth: Bearer TICKET_IM_KPI_TOKEN, o Sanctum PAT con permiso listar-ticket.
+ * curl -H "Authorization: Bearer $TICKET_IM_KPI_TOKEN" "$APP_URL/api/v1/ticket/incidente-mayor/kpi"
+ */
+Route::get('v1/ticket/incidente-mayor/kpi', 'Ticket\TicketIncidenteMayorKpiController@api')
+    ->middleware('throttle:60,1')
+    ->name('api_v1_ticket_incidente_mayor_kpi');
+
 require base_path('routes/precarga_proveedor_api.php');
 
 /*

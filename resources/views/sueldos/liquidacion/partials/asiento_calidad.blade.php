@@ -16,6 +16,9 @@
             </thead>
             <tbody>
                 @foreach ($cuadre as $fila)
+                    @if (array_key_exists('visible', $fila) && empty($fila['visible']))
+                        @continue
+                    @endif
                     <tr>
                         <td>
                             {{ $fila['label'] }}

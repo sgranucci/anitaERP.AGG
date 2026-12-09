@@ -147,13 +147,27 @@ class Ticket_EstadoRepository implements Ticket_EstadoRepositoryInterface
 	{
 		return $this->model->select('id',
 							'ticket_id',
-							'fecha', 
-							'estado', 
+							'fecha',
+							'estado',
 							'usuario_id',
-							'observacion')
+							'observacion',
+							'created_at')
 					->where('ticket_id', $ticket_id)
 					->with('usuarios')
-					->get();
+					->orderBy('id')
+					->get()
+					->map(function ($fila) {
+						$createdAt = $fila->created_at
+							? Carbon::parse($fila->created_at)->format('Y-m-d H:i:s')
+							: null;
+						$fila->fecha_hora = $createdAt
+							?: (($fila->fecha ? Carbon::parse($fila->fecha)->format('Y-m-d') : '').' 00:00:00');
+						$fila->fecha_hora_display = $createdAt
+							? Carbon::parse($createdAt)->format('d/m/Y H:i')
+							: ($fila->fecha ? Carbon::parse($fila->fecha)->format('d/m/Y') : '');
+
+						return $fila;
+					});
 	}
 
 }

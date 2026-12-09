@@ -35,6 +35,7 @@
         <th style="@if($paraPdf) width: 8%; @endif">Categor&iacute;a</th>
         <th style="@if($paraPdf) width: 8%; @endif">Subcategor&iacute;a</th>
         <th style="@if($paraPdf) width: 6%; @endif">Estado</th>
+        <th style="@if($paraPdf) width: 4%; @endif">IM</th>
         <th style="@if($paraPdf) width: 10%; @endif">T&iacute;tulo</th>
         <th style="@if($paraPdf) width: 10%; @endif">Comentario</th>
         <th style="@if($paraPdf) width: 8%; @endif">T&eacute;cnico asignado</th>
@@ -69,6 +70,7 @@
             <td>{{ $data->nombrecategoria_ticket ?? '' }}</td>
             <td>{{ $data->nombresubcategoria_ticket ?? '' }}</td>
             <td>{{ $data->estado }}</td>
+            <td>{{ ((int) ($data->es_incidente_mayor ?? 0) === 1) ? 'Sí' : '' }}</td>
             <td>{{ $data->titulo }}</td>
             <td>{{ $data->comentario }}</td>
             <td>{{ $nombresTecnicos($data) }}</td>

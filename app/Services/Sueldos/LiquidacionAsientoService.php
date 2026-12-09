@@ -15,6 +15,7 @@ use App\Support\Sueldos\SueldosAsientoCalidadCierreSupport;
 use App\Support\Sueldos\SueldosAsientoCuadreSupport;
 use App\Support\Sueldos\SueldosAsientoModoSupport;
 use App\Support\Sueldos\SueldosAsientoSupport;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -45,7 +46,18 @@ class LiquidacionAsientoService
         return SueldosAsientoCalidadCierreSupport::evaluar($liq);
     }
 
-    public function generar(Liquidacion_Sueldos $liq): int
+    /**
+     * Fecha sugerida del asiento: fin de ventana de la corrida (periodo_hasta).
+     * En 1ª quincena / vacaciones 1RA suele ser el día 15.
+     */
+    public function fechaAsientoSugerida(Liquidacion_Sueldos $liq): string
+    {
+        return $liq->periodo_hasta?->format('Y-m-d')
+            ?? $liq->fecha_liquidacion?->format('Y-m-d')
+            ?? date('Y-m-d');
+    }
+
+    public function generar(Liquidacion_Sueldos $liq, ?string $fechaAsiento = null): int
     {
         $this->assertPuedeContabilizar($liq);
 
@@ -59,9 +71,7 @@ class LiquidacionAsientoService
             throw new RuntimeException('No existe el tipo de asiento '.$abrev.'.');
         }
 
-        $fecha = $liq->periodo_hasta?->format('Y-m-d')
-            ?? $liq->fecha_liquidacion?->format('Y-m-d')
-            ?? date('Y-m-d');
+        $fecha = $this->resolverFechaAsiento($liq, $fechaAsiento);
         $periodoLabel = $liq->periodo_mes
             ? sprintf('%02d/%04d', (int) $liq->periodo_mes, (int) $liq->periodo_anio)
             : (string) ($liq->periodo ?? '');
@@ -285,6 +295,27 @@ class LiquidacionAsientoService
             'sucursal' => 0,
             'nro' => (int) $liq->numero,
         ];
+    }
+
+    private function resolverFechaAsiento(Liquidacion_Sueldos $liq, ?string $fechaAsiento): string
+    {
+        $fecha = trim((string) $fechaAsiento);
+        if ($fecha === '') {
+            return $this->fechaAsientoSugerida($liq);
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
+            throw new RuntimeException('La fecha del asiento debe ser AAAA-MM-DD.');
+        }
+        try {
+            $parsed = Carbon::createFromFormat('Y-m-d', $fecha);
+        } catch (\Throwable $e) {
+            throw new RuntimeException('La fecha del asiento no es válida.');
+        }
+        if ($parsed === false || $parsed->format('Y-m-d') !== $fecha) {
+            throw new RuntimeException('La fecha del asiento no es válida.');
+        }
+
+        return $fecha;
     }
 
     private function assertPuedePrevisualizar(Liquidacion_Sueldos $liq): void

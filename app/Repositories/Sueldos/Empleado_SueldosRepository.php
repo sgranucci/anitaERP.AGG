@@ -910,7 +910,7 @@ class Empleado_SueldosRepository implements Empleado_SueldosRepositoryInterface
      * datos organizativos (centro de costo, categoría, lugar de trabajo, etc.)
      * y el CBU (con cuenta y banco) en los ya existentes. No genera auditoría ni observers.
      *
-     * @return array{en_anita:int, importados:int, ya_existia:int, actualizados_egreso:int, actualizados_datos:int, actualizados_sueldo:int, actualizados_banco:int, actualizados_cuenta:int, sin_empresa:int, omitidos:int, historia:int, leyendas:int, bases:int, errores:list<string>}
+     * @return array{en_anita:int, importados:int, ya_existia:int, actualizados_egreso:int, actualizados_datos:int, actualizados_sueldo:int, actualizados_banco:int, actualizados_vacacion:int, actualizados_cuenta:int, sin_empresa:int, omitidos:int, historia:int, leyendas:int, bases:int, errores:list<string>}
      */
     public function sincronizarConAnita(): array
     {
@@ -919,7 +919,7 @@ class Empleado_SueldosRepository implements Empleado_SueldosRepositoryInterface
 
         $res = [
             'en_anita' => 0, 'importados' => 0, 'ya_existia' => 0, 'actualizados_egreso' => 0,
-            'actualizados_datos' => 0, 'actualizados_sueldo' => 0, 'actualizados_banco' => 0, 'actualizados_cuenta' => 0,
+            'actualizados_datos' => 0, 'actualizados_sueldo' => 0, 'actualizados_banco' => 0, 'actualizados_vacacion' => 0, 'actualizados_cuenta' => 0,
             'sin_empresa' => 0,
             'omitidos' => 0, 'historia' => 0, 'leyendas' => 0, 'bases' => 0, 'errores' => [],
         ];
@@ -1245,9 +1245,98 @@ class Empleado_SueldosRepository implements Empleado_SueldosRepositoryInterface
             $api, $empresaIdPorCodigo, $idPorKey, $maps['motivoegreso_id'], $now, $meta, $keysHistoria
         );
         $res['leyendas'] = $this->importarEmpleyInicial($api, $empresaIdPorCodigo, $idPorKey, $now);
+        $vacacion = $this->sincronizarCodigoVacacionDesdeAnita($empresaPorCodigo);
+        $res['actualizados_vacacion'] = $vacacion['actualizados'];
+        if ($vacacion['errores'] !== []) {
+            $res['errores'] = array_merge($res['errores'], $vacacion['errores']);
+        }
         $res['actualizados_cuenta'] = $this->sincronizarCuentaEmpresaDesdeAnita($empresaPorCodigo);
         // Textos Anita → IDs de país / provincia / localidad (no pisa IDs ya cargados).
         $res['domicilios'] = $this->vincularDomicilios(true);
+
+        return $res;
+    }
+
+    /**
+     * Código de tabla de vacaciones del legajo: Anita emp_cantvac → vacacion_sueldos.
+     * No viaja en el listado grande de empleado (el bridge mapea ese CSV por posición).
+     * Un 0 o un código sin maestro en el ERP no pisa una tabla ya asignada.
+     *
+     * @param  array<string,int>|null  $empresaPorCodigo
+     * @return array{leidos:int, actualizados:int, sin_maestro:int, errores:list<string>}
+     */
+    public function sincronizarCodigoVacacionDesdeAnita(?array $empresaPorCodigo = null): array
+    {
+        $res = ['leidos' => 0, 'actualizados' => 0, 'sin_maestro' => 0, 'errores' => []];
+        $empresaPorCodigo = $empresaPorCodigo ?? $this->mapaCodigoId('empresa');
+        if ($empresaPorCodigo === []) {
+            $res['errores'][] = 'No hay empresas cargadas en el ERP.';
+
+            return $res;
+        }
+
+        $vacacionPorCodigo = $this->mapaCodigoId('vacacion_sueldos');
+        $api = new ApiAnita();
+        $parsed = ApiAnita::parsearRespuestaLista($api->apiCall([
+            'acc' => 'list',
+            'sistema' => 'sueldos',
+            'tabla' => 'empleado',
+            'campos' => 'emp_empresa, emp_legajo, emp_cantvac',
+            'orderBy' => 'emp_empresa, emp_legajo',
+        ]));
+        if (! empty($parsed['error_lectura'])) {
+            $res['errores'][] = 'Lectura código de vacaciones: '.$parsed['error_lectura'];
+
+            return $res;
+        }
+
+        $actual = [];
+        foreach (DB::table('empleado_sueldos')->select('id', 'empresa_id', 'legajo', 'vacacion_id')->get() as $e) {
+            $actual[$e->empresa_id.':'.$e->legajo] = [
+                'id' => (int) $e->id,
+                'vacacion_id' => $e->vacacion_id !== null ? (int) $e->vacacion_id : null,
+            ];
+        }
+
+        $porVacacion = [];
+        foreach ($parsed['filas'] as $f) {
+            $res['leidos']++;
+            $codEmp = $this->normCodigo($f->emp_empresa ?? null);
+            $empresaId = $codEmp !== null ? ($empresaPorCodigo[$codEmp] ?? null) : null;
+            $legajo = (int) ($f->emp_legajo ?? 0);
+            if ($empresaId === null || $legajo <= 0) {
+                continue;
+            }
+            $key = $empresaId.':'.$legajo;
+            if (! isset($actual[$key])) {
+                continue;
+            }
+            $codigo = $this->normCodigo($f->emp_cantvac ?? null);
+            if ($codigo === null || $codigo === '0') {
+                continue;
+            }
+            $vacacionId = $vacacionPorCodigo[$codigo] ?? null;
+            if ($vacacionId === null) {
+                $res['sin_maestro']++;
+
+                continue;
+            }
+            if ($vacacionId === $actual[$key]['vacacion_id']) {
+                continue;
+            }
+            $porVacacion[$vacacionId][] = $actual[$key]['id'];
+            $actual[$key]['vacacion_id'] = $vacacionId;
+        }
+
+        $now = now();
+        foreach ($porVacacion as $vacacionId => $ids) {
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $res['actualizados'] += DB::table('empleado_sueldos')->whereIn('id', $chunk)->update([
+                    'vacacion_id' => $vacacionId,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
 
         return $res;
     }

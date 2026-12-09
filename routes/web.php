@@ -5605,6 +5605,9 @@ Route::get('ticket/leer_historia_ticket/{ticket_id}', 'Ticket\Administracion_Tic
 Route::get('ticket/cambiar_tecnico/{ticket_tarea_id}/{tecnico_ticket_id}', 'Ticket\Administracion_TicketController@cambiarTecnico')->name('cambiar_tecnico');
 Route::get('ticket/finalizar_tarea/{ticket_tarea_id}/{fechafinalizacion}/{tiempoinsumido}', 'Ticket\Administracion_TicketController@finalizarTarea')->name('finalizar_tarea');
 Route::post('ticket/cambiar_estado_tarea/{ticket_tarea_id}', 'Ticket\Administracion_TicketController@cambiarEstadoTarea')->name('cambia_estado_tarea');
+Route::get('ticket/incidente_mayor/kpi', 'Ticket\TicketIncidenteMayorKpiController@web')->name('kpi_incidente_mayor');
+Route::get('ticket/incidente_mayor/{ticket_id}/avances', 'Ticket\Administracion_TicketController@leerAvancesIncidenteMayor')->name('lee_avances_incidente_mayor');
+Route::post('ticket/incidente_mayor/{ticket_id}/avances', 'Ticket\Administracion_TicketController@guardarAvanceIncidenteMayor')->name('guarda_avance_incidente_mayor');
 Route::post('ticket/administracion_ticket/limpiafiltro', 'Ticket\Administracion_TicketController@limpiafiltro')->name('administracion_ticket_limpiafiltro');
 
 Route::get('ticket/informe-estadistico', 'Ticket\TicketEstadisticaReporteController@index')->name('informe_estadistico_ticket');
@@ -6284,6 +6287,11 @@ Route::delete('sueldos/liquidacion/{id}', 'Sueldos\Liquidacion_SueldosController
  */
 Route::get('sueldos/novedad', 'Sueldos\Novedad_SueldosController@index')->name('consultar_novedad_sueldos');
 Route::get('sueldos/listanovedad/{formato?}/{busqueda?}', 'Sueldos\Novedad_SueldosController@listar')->name('lista_novedad_sueldos');
+Route::post('sueldos/novedad/workbench/vista', 'Sueldos\Novedad_SueldosController@guardarVistaListado')->name('guardar_vista_listado_novedad_sueldos');
+Route::delete('sueldos/novedad/workbench/vista/{id}', 'Sueldos\Novedad_SueldosController@eliminarVistaListado')->name('eliminar_vista_listado_novedad_sueldos');
+Route::post('sueldos/novedad/workbench/columnas', 'Sueldos\Novedad_SueldosController@guardarColumnasListado')->name('guardar_columnas_listado_novedad_sueldos');
+Route::post('sueldos/novedad/workbench/etiquetas', 'Sueldos\Novedad_SueldosController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_novedad_sueldos');
+Route::post('sueldos/novedad/workbench/preview', 'Sueldos\Novedad_SueldosController@previewWorkbench')->name('preview_workbench_novedad_sueldos');
 Route::post('sueldos/novedad/sincronizar-anita', 'Sueldos\Novedad_SueldosController@sincronizarAnita')->name('sincronizar_novedad_sueldos');
 Route::get('sueldos/novedad/importar', 'Sueldos\Novedad_SueldosController@importarForm')->name('importar_novedad_sueldos');
 Route::get('sueldos/novedad/importar/plantilla', 'Sueldos\Novedad_SueldosController@plantillaImportacion')->name('plantilla_importar_novedad_sueldos');

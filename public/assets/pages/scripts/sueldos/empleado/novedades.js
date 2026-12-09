@@ -395,9 +395,9 @@
         var empresas = String($('#novedades-multiempresa-destino').data('empresas') || '').trim();
         var destino = empresas !== '' ? empresas : 'las otras empresas donde el legajo está activo';
         var alcance = ids.length > 0
-            ? ('las ' + ids.length + ' novedad(es) seleccionada(s)')
-            : 'todas las novedades no anuladas';
-        if (!confirm('¿Replicar ' + alcance + ' a ' + destino + '?')) {
+            ? ('las ' + ids.length + ' seleccionada(s) que sean de vacaciones')
+            : 'las novedades de vacaciones (420/422/423/430)';
+        if (!confirm('¿Replicar ' + alcance + ' a ' + destino + '? (No se copia guardería ni otros conceptos.)')) {
             return;
         }
 

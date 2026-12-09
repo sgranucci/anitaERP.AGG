@@ -325,7 +325,7 @@
                                             <input type="checkbox" class="custom-control-input" id="vista_menu_grilla" name="crear_en_menu" value="1"
                                                    @if ($vistaActiva && (int) ($vistaActiva->menu_id ?? 0) > 0) checked @endif>
                                             <label class="custom-control-label" for="vista_menu_grilla">
-                                                Agregar atajo en el menú (junto a Empleados)
+                                                Agregar atajo en el menú (junto a {{ $etiquetaMenuPadre ?? 'Empleados' }})
                                             </label>
                                         </div>
                                     @endif

@@ -411,7 +411,7 @@ class AsientoController extends Controller
         if (! $existente) {
             return ['errores' => 'Asiento no encontrado.'];
         }
-        if (AsientoOrigenProcesoSupport::tieneOrigenProceso($existente)) {
+        if (AsientoOrigenProcesoSupport::bloqueaEdicion($existente)) {
             return [
                 'errores' => AsientoOrigenProcesoSupport::mensajeBloqueo($existente, 'editar'),
             ];

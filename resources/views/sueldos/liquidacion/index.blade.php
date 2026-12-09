@@ -7,6 +7,39 @@
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/includes/listado-filtros.js")}}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/sueldos/liquidacion/filtro.js")}}" type="text/javascript"></script>
+<script type="text/javascript">
+window.anitaConfirmarReabrirLiquidacion = function (form) {
+    var numero = String(form.getAttribute('data-numero') || '');
+    if (!numero) {
+        return false;
+    }
+    if (!window.confirm(
+        'Vas a REABRIR la corrida cerrada ' + numero + '.\n\n'
+        + 'Queda en estado Calculada y se puede recalcular.\n'
+        + 'No borra asientos contables (solo se puede reabrir si aún NO está contabilizada).\n\n'
+        + '¿Seguro?'
+    )) {
+        return false;
+    }
+    var tipeado = window.prompt(
+        'Confirmá escribiendo el código Anita de la corrida:\n' + numero,
+        ''
+    );
+    if (tipeado === null) {
+        return false;
+    }
+    tipeado = String(tipeado).trim();
+    if (tipeado !== numero) {
+        window.alert('Código incorrecto. No se reabrió la corrida.');
+        return false;
+    }
+    var input = form.querySelector('input[name="confirmacion"]');
+    if (input) {
+        input.value = tipeado;
+    }
+    return true;
+};
+</script>
 @endsection
 
 <?php use App\Support\Sueldos\LiquidacionSueldosListadoFiltros; use App\Models\Sueldos\Liquidacion_Sueldos; ?>
@@ -14,6 +47,13 @@
 @section('contenido')
 @php
     $retornoListadoQuery = \App\Support\Listado\QueryRetornoListado::retornoLinksDesdeFiltrosQuery($filtrosQuery ?? []);
+    $limpiarQuery = ['limpiar_filtros' => 1];
+    if (($filtros['empresa_scope'] ?? 'todas') !== 'todas' && (int) ($filtros['empresa_id'] ?? 0) > 0) {
+        $limpiarQuery['empresa_id'] = (int) $filtros['empresa_id'];
+    } else {
+        $limpiarQuery['empresa_todas'] = 1;
+    }
+    $limpiarUrl = route('consultar_liquidacion_sueldos', $limpiarQuery);
     $estadoBadge = [
         'borrador' => 'secondary', 'calculada' => 'info', 'revisada' => 'primary',
         'cerrada' => 'success', 'contabilizada' => 'dark', 'pagada' => 'success', 'anulada' => 'danger',
@@ -29,22 +69,11 @@
             <div class="card-header">
                 <h3 class="card-title">Corridas de liquidaci&oacute;n</h3>
                 <div class="card-tools d-flex flex-wrap align-items-center justify-content-end">
-                    @if (can('crear-liquidacion-sueldos', false))
-                        <form action="{{ route('sincronizar_liquidacion_sueldos') }}" method="POST" class="d-inline mr-1"
-                              onsubmit="return confirm('¿Sincronizar liquidaciones maeliq + novedades desde Anita?\nEmpresa 1 · mael_fecha_liq &gt;= 20260700');">
-                            @csrf
-                            <input type="hidden" name="empresa_id" value="1">
-                            <input type="hidden" name="fecha_liq_desde" value="20260700">
-                            <button type="submit" class="btn btn-outline-secondary btn-sm" title="Trae maeliq y luego novedades">
-                                <i class="fa fa-cloud-download-alt"></i> Sync Anita (julio)
-                            </button>
-                        </form>
-                    @endif
                     @include('includes.listado.filtros_toolbar', [
                         'formId' => 'form-filtros-liquidacion-sueldos',
                         'filtroValor' => $filtros['valor'] ?? '',
                         'tieneCriterios' => LiquidacionSueldosListadoFiltros::tieneCriteriosAplicados($filtros ?? []),
-                        'limpiarUrl' => route('consultar_liquidacion_sueldos'),
+                        'limpiarUrl' => $limpiarUrl,
                         'placeholder' => 'Búsqueda rápida (cód. Anita, descripción, período)…',
                         'toggleTarget' => '#panel-filtros-liquidacion-sueldos',
                         'toggleId' => 'btn-toggle-filtros-liquidacion-sueldos',
@@ -54,16 +83,18 @@
                     ])
                 </div>
             </div>
+            @include('sueldos.liquidacion.partials.filtros_externos')
             <form method="get" action="{{ route('consultar_liquidacion_sueldos') }}" id="form-filtros-liquidacion-sueldos" class="mb-0">
+                @if (($filtros['empresa_scope'] ?? 'todas') !== 'todas' && (int) ($filtros['empresa_id'] ?? 0) > 0)
+                    <input type="hidden" name="empresa_id" value="{{ (int) $filtros['empresa_id'] }}">
+                @else
+                    <input type="hidden" name="empresa_todas" value="1">
+                @endif
                 @include('sueldos.liquidacion.partials.filtros_listado', [
-                    'limpiarUrl' => route('consultar_liquidacion_sueldos'),
+                    'limpiarUrl' => $limpiarUrl,
                 ])
             </form>
             <div class="card-body table-responsive p-0">
-                @include('includes.exportar-tabla-queryparams', [
-                    'ruta' => 'lista_liquidacion_sueldos',
-                    'queryparams' => $filtrosQuery ?? [],
-                ])
                 <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
                     <thead>
                         <tr>
@@ -114,15 +145,22 @@
                                     </a>
                                 @endif
                                 @if (can('cerrar-liquidacion-sueldos', false) && $data->estado === 'calculada')
-                                    <form action="{{route('estado_liquidacion_sueldos', ['id' => $data->id])}}" method="POST" class="d-inline">
+                                    <form action="{{route('estado_liquidacion_sueldos', ['id' => $data->id])}}" method="POST" class="d-inline"
+                                          onsubmit="return confirm('¿Cerrar la corrida {{ (int) $data->numero }}?');">
                                         @csrf <input type="hidden" name="estado" value="cerrada">
                                         <button type="submit" class="btn-accion-tabla tooltipsC" title="Cerrar corrida"><i class="fa fa-lock text-success"></i></button>
                                     </form>
                                 @endif
                                 @if (can('cerrar-liquidacion-sueldos', false) && $data->estado === 'cerrada' && ! $data->contabilizado)
-                                    <form action="{{route('estado_liquidacion_sueldos', ['id' => $data->id])}}" method="POST" class="d-inline">
-                                        @csrf <input type="hidden" name="estado" value="reabrir">
-                                        <button type="submit" class="btn-accion-tabla tooltipsC" title="Reabrir corrida"><i class="fa fa-unlock text-warning"></i></button>
+                                    <form action="{{route('estado_liquidacion_sueldos', ['id' => $data->id])}}" method="POST" class="d-inline form-reabrir-liq"
+                                          data-numero="{{ (int) $data->numero }}"
+                                          onsubmit="return window.anitaConfirmarReabrirLiquidacion(this);">
+                                        @csrf
+                                        <input type="hidden" name="estado" value="reabrir">
+                                        <input type="hidden" name="confirmacion" value="">
+                                        <button type="submit" class="btn-accion-tabla tooltipsC" title="Reabrir corrida (pide confirmar el código Anita)">
+                                            <i class="fa fa-unlock text-warning"></i>
+                                        </button>
                                     </form>
                                 @endif
                                 @if (empty($data->simulacion) && in_array((string) $data->estado, ['calculada', 'revisada', 'cerrada', 'contabilizada'], true) && (int) $data->cantidad_recibos > 0)

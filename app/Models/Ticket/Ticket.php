@@ -17,18 +17,32 @@ class Ticket extends Model implements Auditable
     use \OwenIt\Auditing\Auditable;
     protected $fillable = ['fecha', 'sala_id', 'subcategoria_ticket_id', 'areadestino_id', 'sector_id', 'titulo', 'comentario',
 							'usuario_id', 'empresa_id', 'bienuso_id', 'observacion', 'estado_ticket',
+							'es_incidente_mayor', 'im_marcado_at', 'im_marcado_por_usuario_id',
 							'fecha_resolucion', 'hora_resolucion', 'tiempo_insumido_total'];
     protected $table = 'ticket';
 
     protected $casts = [
         'fecha_resolucion' => 'date',
         'tiempo_insumido_total' => 'float',
+        'es_incidente_mayor' => 'boolean',
+        'im_marcado_at' => 'datetime',
     ];
 
     public function ticket_estados()
 	{
     	return $this->hasMany(Ticket_Estado::class, 'ticket_id');
 	}
+
+    public function ticket_incidente_mayor_avances()
+    {
+        return $this->hasMany(Ticket_Incidente_Mayor_Avance::class, 'ticket_id')
+            ->orderByDesc('id');
+    }
+
+    public function imMarcadoPor()
+    {
+        return $this->belongsTo(Usuario::class, 'im_marcado_por_usuario_id');
+    }
 
     public function ticket_tareas()
 	{

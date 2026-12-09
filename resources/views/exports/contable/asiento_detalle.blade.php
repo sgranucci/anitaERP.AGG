@@ -49,6 +49,7 @@
                 | Fecha: {{ $data->fecha ? date('d/m/Y', strtotime($data->fecha)) : '—' }}
                 | Generado por: {{ optional($data->usuarios)->nombre ?? optional($data->usuarios)->usuario ?? '—' }}
                 | ID: {{ $data->id }}
+                | Hora de carga: {{ $data->created_at ? $data->created_at->format('d/m/Y H:i') : '—' }}
             </td>
         </tr>
         <tr>

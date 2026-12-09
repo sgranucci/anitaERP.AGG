@@ -355,13 +355,13 @@ class AsientoImportPreviewService
 
         if ($columnasOk && $resumen['importables'] > 0 && ! $resumen['balanceado']) {
             if ($desbalancePorOmitidas) {
-                $advertencias[] = 'El Excel puede estar balanceado: la diferencia '
+                $advertencias[] = 'El Excel puede estar balanceado, pero la diferencia '
                     .AsientoImportColumnasSupport::formatearImporte(abs($resumen['diferencia']))
                     .' coincide con el neto de las filas que no entran (Debe '
                     .$resumenOmitidas['debe_texto']
                     .' menos Haber '
                     .$resumenOmitidas['haber_texto']
-                    .'). Se graba igual y se abre la edición. No se envía a Anita hasta que cierre.';
+                    .'). No se importa: un asiento desbalanceado no puede entrar a la contabilidad.';
             } else {
                 $advertencias[] = 'El asiento no balancea: Debe '
                     .AsientoImportColumnasSupport::formatearImporte($resumen['total_debe'])
@@ -369,7 +369,7 @@ class AsientoImportPreviewService
                     .AsientoImportColumnasSupport::formatearImporte($resumen['total_haber'])
                     .' (diferencia '
                     .AsientoImportColumnasSupport::formatearImporte(abs($resumen['diferencia']))
-                    .'). Se graba igual y se abre la edición. No se envía a Anita hasta que cierre.';
+                    .'). No se importa: un asiento desbalanceado no puede entrar a la contabilidad.';
             }
         }
 
@@ -380,7 +380,8 @@ class AsientoImportPreviewService
         $ok = $columnasOk
             && $sinCentrocostoObligatorio === 0
             && $centroNoHabilitado === 0
-            && $resumen['importables'] >= 2;
+            && $resumen['importables'] >= 2
+            && $resumen['balanceado'];
 
         $metaColumnas = [
             'cuenta' => $this->metaColumna($cols['cuenta'], $colCuentaInfo, true),
@@ -455,11 +456,15 @@ class AsientoImportPreviewService
                 ? null
                 : ($sinCentrocostoObligatorio > 0
                     ? 'Complete el centro de costo en las cuentas que lo manejan antes de importar.'
-                    : ($columnasOk
-                        ? ($resumen['importables'] < 2
-                            ? 'Se necesitan al menos dos movimientos válidos para armar el asiento.'
-                            : 'No hay filas importables con la configuración actual.')
-                        : 'Configure empresa, columna de cuenta e importes (Debe/Haber o monto + D/H) antes de importar.')),
+                    : ($columnasOk && $resumen['importables'] >= 2 && ! $resumen['balanceado']
+                        ? 'El asiento no balancea (diferencia '
+                            .AsientoImportColumnasSupport::formatearImporte(abs($resumen['diferencia']))
+                            .'). Corrija el archivo antes de importar.'
+                        : ($columnasOk
+                            ? ($resumen['importables'] < 2
+                                ? 'Se necesitan al menos dos movimientos válidos para armar el asiento.'
+                                : 'No hay filas importables con la configuración actual.')
+                            : 'Configure empresa, columna de cuenta e importes (Debe/Haber o monto + D/H) antes de importar.'))),
         ], $hojas, $hojaSeleccionada);
     }
 

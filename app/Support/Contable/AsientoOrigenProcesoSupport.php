@@ -9,10 +9,14 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * FKs de asiento que apuntan a la operación de un subsistema.
- * Esos asientos no deben editarse, revertirse ni borrarse desde el ABM de
- * asientos: el cambio corresponde al proceso origen (pago, I/E, remesa, etc.).
+ * Esos asientos no deben revertirse ni borrarse desde el ABM de asientos:
+ * el cambio corresponde al proceso origen (pago, I/E, remesa, etc.).
  * Incidente Crown 02/12/2026: edición del asiento OPA 6798 (+90.000) sin
  * tocar pago/CC → alerta de delta conjunto.
+ *
+ * Excepción de edición (AGG): recepción y factura/comprobante de proveedor
+ * sí se pueden corregir desde Contable (cuentas / centros). Revertir y borrar
+ * siguen bloqueados; hay que hacerlo desde el documento origen.
  *
  * ordencompra_id es una referencia (también acompaña recepción o comprobante).
  * Un asiento contable puede quedar asociado a una OC anterior sin que la OC
@@ -21,7 +25,7 @@ use Illuminate\Support\Facades\DB;
 final class AsientoOrigenProcesoSupport
 {
     /**
-     * @var array<string, array{label: string, route: string|null, permiso: list<string>, bloquea?: bool}>
+     * @var array<string, array{label: string, route: string|null, permiso: list<string>, bloquea?: bool, bloquea_editar?: bool}>
      */
     public const FKS = [
         'remesa_id' => [
@@ -64,10 +68,12 @@ final class AsientoOrigenProcesoSupport
             'route' => 'editar_pagoproveedor',
             'permiso' => ['listar-pagoproveedor', 'editar-pagoproveedor'],
         ],
+        // AGG: se puede corregir el asiento desde Contable; no revertir/borrar acá.
         'recepcionproveedor_id' => [
             'label' => 'Recepción proveedor',
             'route' => 'editar_recepcion_proveedor',
             'permiso' => ['listar-recepcion-proveedor', 'editar-recepcion-proveedor'],
+            'bloquea_editar' => false,
         ],
         'movimientostock_id' => [
             'label' => 'Movimiento de stock',
@@ -79,10 +85,12 @@ final class AsientoOrigenProcesoSupport
             'route' => 'editar_factura',
             'permiso' => ['listar-factura', 'editar-factura'],
         ],
+        // AGG: factura/comprobante de proveedor editable desde Contable.
         'comprobante_proveedor_id' => [
             'label' => 'Comprobante proveedor',
             'route' => 'editar_comprobante_proveedor',
             'permiso' => ['listar-comprobante-proveedor', 'editar-comprobante-proveedor'],
+            'bloquea_editar' => false,
         ],
         // Referencia del asiento, no el proceso que lo genera. No bloquea revertir/borrar.
         'ordencompra_id' => [
@@ -152,6 +160,17 @@ final class AsientoOrigenProcesoSupport
     }
 
     /**
+     * True si alguna FK de proceso impide editar desde el ABM de asientos.
+     * Recepción y comprobante proveedor permiten edición (bloquea_editar=false).
+     *
+     * @param  object|array<string, mixed>  $asiento
+     */
+    public static function bloqueaEdicion(object|array $asiento): bool
+    {
+        return self::fksQueBloqueanEdicion($asiento) !== [];
+    }
+
+    /**
      * FKs con id, incluidas las de referencia (orden de compra).
      *
      * @param  object|array<string, mixed>  $asiento
@@ -191,24 +210,45 @@ final class AsientoOrigenProcesoSupport
     }
 
     /**
+     * Subconjunto de fksOrigenProceso que también bloquean editar desde Contable.
+     *
+     * @param  object|array<string, mixed>  $asiento
+     * @return array<string, int> fk => id
+     */
+    public static function fksQueBloqueanEdicion(object|array $asiento): array
+    {
+        $out = [];
+        foreach (self::fksOrigenProceso($asiento) as $fk => $id) {
+            if ((self::FKS[$fk]['bloquea_editar'] ?? true) === false) {
+                continue;
+            }
+            $out[$fk] = $id;
+        }
+
+        return $out;
+    }
+
+    /**
      * @param  object|array<string, mixed>  $asiento
      */
     public static function mensajeBloqueo(object|array $asiento, string $accion = 'revertir'): string
     {
-        $activas = self::fksOrigenProceso($asiento);
+        $accion = strtolower(trim($accion));
+        $esEdicion = in_array($accion, ['editar', 'modificar', 'actualizar'], true);
+        $activas = $esEdicion
+            ? self::fksQueBloqueanEdicion($asiento)
+            : self::fksOrigenProceso($asiento);
         if ($activas === []) {
             return '';
         }
 
         $etiquetas = [];
         foreach ($activas as $fk => $id) {
-            $meta = self::FKS[$fk];
             $etiquetas[] = self::etiqueta($fk, $id).' #'.$id;
         }
 
         $lista = implode(', ', $etiquetas);
-        $accion = strtolower(trim($accion));
-        if ($accion === 'editar' || $accion === 'modificar' || $accion === 'actualizar') {
+        if ($esEdicion) {
             return 'No se puede editar este asiento desde Contable porque está asociado a: '.$lista
                 .'. Abrí la operación de origen (pago, I/E, factura, etc.) y hacé el cambio ahí.';
         }

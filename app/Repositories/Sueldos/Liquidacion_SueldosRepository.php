@@ -51,9 +51,8 @@ class Liquidacion_SueldosRepository implements Liquidacion_SueldosRepositoryInte
 
         $this->empresaRepository->aplicarFiltroEmpresasAsignadas($query, 'liquidacion_sueldos.empresa_id');
 
-        if (LiquidacionSueldosListadoFiltros::tieneCriteriosAplicados($filtros)) {
-            LiquidacionSueldosListadoFiltros::aplicar($query, $filtros);
-        }
+        // El chip de empresa no cuenta como criterio del panel, pero igual acota el listado.
+        LiquidacionSueldosListadoFiltros::aplicar($query, $filtros);
 
         $query->orderByDesc('liquidacion_sueldos.periodo')
             ->orderByDesc('liquidacion_sueldos.numero');

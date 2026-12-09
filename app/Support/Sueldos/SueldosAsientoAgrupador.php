@@ -19,11 +19,19 @@ use App\Support\Contable\CuentaAutomaticaResolver;
  * Tampoco postea retenciones/aportes de recibo (1510, 1530, …) si en la
  * misma corrida ya hay un AS informativo (3523, 3524, …) cuya fórmula los
  * consolida con im()/im_rango() — ese doble Haber desbalanceaba el cierre.
- * Si falta el AS 3522, el haber a pagar es el neto de los recibos (no el
- * residual del diario): si entonces Debe ≠ Haber, el mapeo está incompleto.
+ * Si no hay AS consolidadores (p. ej. ajuste sin pack 35xx), postea por
+ * cuentas automáticas / rubro / tipo los conceptos imputables; si no, el
+ * Debe queda vacío y solo el neto al Haber (incidente ajustes 11/2026).
+ * Con pack AS presente (3501/3522/…), el fallback queda apagado: postear
+ * 230/997/520 por automática duplicaba el Debe y desbalanceaba el cierre.
+ * Si falta el AS 3522 —o difiere del neto de recibos—, el haber a pagar es
+ * el neto de los recibos (el neto manda).
  */
 final class SueldosAsientoAgrupador
 {
+    /** Bases/totales/auxiliares: no postear por fallback (van dentro de AS 3501 / brutos). */
+    private const CODIGOS_BASE_NO_POSTEAR = [230, 997, 999, 1000, 1501, 1502];
+
     /**
      * @return array{
      *   empresa_id: int,
@@ -58,6 +66,7 @@ final class SueldosAsientoAgrupador
 
         // codigo recibo → codigo AS informativo que ya lo consolida (p. ej. 1510 → 3523).
         $cubiertosPorAs = self::codigosCubiertosPorAsInformativos($empresaId, $detalles);
+        $hayPackAs = self::hayPackAsEnCorrida($empresaId, $detalles);
 
         $acum = [];
         $restas = [];
@@ -86,45 +95,60 @@ final class SueldosAsientoAgrupador
             }
 
             $codigoConcepto = (int) $concepto->codigo;
-            $asQueCubre = (int) ($cubiertosPorAs[$codigoConcepto] ?? 0);
-            if ($asQueCubre > 0 && (string) $concepto->tipo !== 'informativo') {
-                $omitidos++;
-                self::acumularInforme(
-                    $informe,
-                    $concepto,
-                    $importe,
-                    'cubierto_as',
-                    false,
-                    0,
-                    0,
-                    'Incluido en AS '.$asQueCubre.': no se postea para no duplicar el Haber/Debe.'
-                );
-                continue;
-            }
-
             $resuelto = SueldosAsientoMapeoSupport::resolver($empresaId, $concepto);
             $origen = (string) ($resuelto['origen'] ?? '');
             $debeId = (int) ($resuelto['cuenta_debe_id'] ?? 0);
             $haberId = (int) ($resuelto['cuenta_haber_id'] ?? 0);
+            $asQueCubre = (int) ($cubiertosPorAs[$codigoConcepto] ?? 0);
+            // Si un AS (p. ej. 3518) ya suma el concepto vía im()/im_rango(), no lo
+            // postees otra vez… salvo línea propia del asiento Anita nro 1
+            // (observación "Anita ASIENTO…"): caso 301 ART → Haber 114030002.
+            // No aplica a overrides locales (p. ej. vacaciones sobre 1510/1520).
+            if ($asQueCubre > 0 && (string) $concepto->tipo !== 'informativo') {
+                $obsMapa = (string) ($resuelto['observacion'] ?? '');
+                $tieneLineaAnitaAsiento = $origen === 'concepto'
+                    && ($debeId > 0 || $haberId > 0)
+                    && str_starts_with($obsMapa, 'Anita ASIENTO');
+                if (! $tieneLineaAnitaAsiento) {
+                    $omitidos++;
+                    self::acumularInforme(
+                        $informe,
+                        $concepto,
+                        $importe,
+                        'cubierto_as',
+                        false,
+                        0,
+                        0,
+                        'Incluido en AS '.$asQueCubre.': no se postea para no duplicar el Haber/Debe.'
+                    );
+                    continue;
+                }
+            }
+
+            $usaFallback = false;
 
             if ($origen !== 'concepto') {
-                $omitidos++;
-                self::acumularInforme(
-                    $informe,
-                    $concepto,
-                    $importe,
-                    $origen !== '' ? $origen : 'sin_as',
-                    false,
-                    $debeId,
-                    $haberId,
-                    self::motivoOmitido($concepto, $origen)
-                );
-                continue;
+                if (self::permiteFallbackImputacion($concepto, $origen, $debeId, $haberId, $cubiertosPorAs, $hayPackAs)) {
+                    $usaFallback = true;
+                } else {
+                    $omitidos++;
+                    self::acumularInforme(
+                        $informe,
+                        $concepto,
+                        $importe,
+                        $origen !== '' ? $origen : 'sin_as',
+                        false,
+                        $debeId,
+                        $haberId,
+                        self::motivoOmitido($concepto, $origen)
+                    );
+                    continue;
+                }
             }
 
             if ($debeId <= 0 && $haberId <= 0) {
                 $errores[] = 'Concepto AS '.$concepto->codigo.' ('.$concepto->descripcion.') sin cuenta debe/haber.';
-                self::acumularInforme($informe, $concepto, $importe, 'concepto', false, 0, 0, 'Override sin cuenta.');
+                self::acumularInforme($informe, $concepto, $importe, $origen !== '' ? $origen : 'concepto', false, 0, 0, 'Override sin cuenta.');
                 continue;
             }
 
@@ -149,7 +173,18 @@ final class SueldosAsientoAgrupador
             }
 
             $conceptosUsados[$cid] = true;
-            self::acumularInforme($informe, $concepto, $importe, 'concepto', true, $debeId, $haberId, 'Override AS.');
+            self::acumularInforme(
+                $informe,
+                $concepto,
+                $importe,
+                $usaFallback ? $origen : 'concepto',
+                true,
+                $debeId,
+                $haberId,
+                $usaFallback
+                    ? 'Sin AS 35xx en la corrida: imputación por '.$origen.'.'
+                    : 'Override AS.'
+            );
         }
 
         foreach ($restas as $resta) {
@@ -205,10 +240,20 @@ final class SueldosAsientoAgrupador
         $haberAPagarExistente = round($haberAPagarExistente, 2);
         $netoCab = round((float) ($liq->total_neto ?? 0), 2);
         $advertencias = [];
+        $tolNeto = SueldosAsientoCalidadCierreSupport::toleranciaCabecera();
 
         if ($netoCab >= 0.01 && $aPagarId <= 0) {
             $errores[] = 'Falta la cuenta automática sueldos.a_pagar para cerrar el neto.';
-        } elseif ($netoCab >= 0.01 && $haberAPagarExistente < 0.01) {
+        } elseif ($netoCab >= 0.01 && (
+            $haberAPagarExistente < 0.01
+            || abs($haberAPagarExistente - $netoCab) >= $tolNeto
+        )) {
+            // El neto de recibos manda: si falta 3522 o difiere (p. ej. 3009 resta
+            // im(520) sin haberlo sumado), reemplazamos el Haber a pagar.
+            if ($haberAPagarExistente >= 0.01) {
+                self::quitarCuentaDh($acum, $aPagarId, 'H');
+                self::quitarCuentaDh($acum, $aPagarId, 'D');
+            }
             foreach ($netoPorCc as $ccId => $impNeto) {
                 $impNeto = round((float) $impNeto, 2);
                 if ($impNeto >= 0.01) {
@@ -217,7 +262,13 @@ final class SueldosAsientoAgrupador
                     self::sumar($acum, $aPagarId, (int) $ccId, 'D', abs($impNeto), 'Sueldos a pagar (neto de recibos)');
                 }
             }
-            $advertencias[] = 'No vino el AS 3522: se imputó el neto de los recibos en sueldos a pagar.';
+            if ($haberAPagarExistente < 0.01) {
+                $advertencias[] = 'No vino el AS 3522: se imputó el neto de los recibos en sueldos a pagar.';
+            } else {
+                $advertencias[] = 'AS 3522 ('.number_format($haberAPagarExistente, 2, ',', '.')
+                    .') difiere del neto de recibos ('.number_format($netoCab, 2, ',', '.')
+                    .'): se imputó el neto en sueldos a pagar.';
+            }
         }
 
         // Centavos por CC al sumar AS unilaterales redondeados por legajo.
@@ -559,14 +610,98 @@ final class SueldosAsientoAgrupador
     private static function motivoOmitido($concepto, string $origen): string
     {
         $tipo = (string) ($concepto->tipo ?? '');
+        $codigo = (int) ($concepto->codigo ?? 0);
         if ($tipo === 'informativo') {
             return 'Informativo sin override AS: no entra al asiento.';
+        }
+        if (in_array($codigo, self::CODIGOS_BASE_NO_POSTEAR, true)) {
+            return 'Base/total '.$codigo.': no se postea (va dentro de AS / brutos).';
         }
         if (SueldosAsientoMapeoSupport::esTipoImputable($tipo)) {
             return 'Sin override AS: se asume incluido en 35xx (no se postea para no duplicar).';
         }
 
         return $origen !== '' ? 'Origen '.$origen.': no se postea.' : 'Sin mapeo AS.';
+    }
+
+    /**
+     * Corridas sin pack AS (ajuste, etc.): postear por automática/rubro/tipo
+     * si el concepto es imputable y no está consolidado por un 35xx presente.
+     * Con pack AS en la corrida, nunca fallback: 230/997/520 duplicaban el Debe.
+     *
+     * @param  array<int, int>  $cubiertosPorAs
+     */
+    private static function permiteFallbackImputacion(
+        $concepto,
+        string $origen,
+        int $debeId,
+        int $haberId,
+        array $cubiertosPorAs,
+        bool $hayPackAs = false
+    ): bool {
+        if ($hayPackAs) {
+            return false;
+        }
+        if (! in_array($origen, ['automatica', 'rubro', 'tipo'], true)) {
+            return false;
+        }
+        if ($debeId <= 0 && $haberId <= 0) {
+            return false;
+        }
+        $codigo = (int) ($concepto->codigo ?? 0);
+        if ($codigo <= 0 || isset($cubiertosPorAs[$codigo])) {
+            return false;
+        }
+        if (in_array($codigo, self::CODIGOS_BASE_NO_POSTEAR, true)) {
+            return false;
+        }
+        $tipo = (string) ($concepto->tipo ?? '');
+
+        return SueldosAsientoMapeoSupport::esTipoImputable($tipo);
+    }
+
+    /**
+     * ¿Hay al menos un AS informativo con override de concepto en la corrida?
+     *
+     * @param  \Illuminate\Support\Collection<int, Liquidacion_Detalle_Sueldos>  $detalles
+     */
+    private static function hayPackAsEnCorrida(int $empresaId, $detalles): bool
+    {
+        foreach ($detalles as $detalle) {
+            $concepto = $detalle->concepto;
+            if ($concepto === null || (string) $concepto->tipo !== 'informativo') {
+                continue;
+            }
+            if (abs(round((float) $detalle->importe, 2)) < 0.01) {
+                continue;
+            }
+            $codigo = (int) $concepto->codigo;
+            if ($codigo < 3500 || $codigo > 3799) {
+                continue;
+            }
+            $resuelto = SueldosAsientoMapeoSupport::resolver($empresaId, $concepto);
+            if ((string) ($resuelto['origen'] ?? '') === 'concepto') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, array{cuenta_id: int, cc_id: int, dh: string, importe: float, observacion: string}>  $acum
+     */
+    private static function quitarCuentaDh(array &$acum, int $cuentaId, string $dh): void
+    {
+        if ($cuentaId <= 0) {
+            return;
+        }
+        foreach (array_keys($acum) as $clave) {
+            $fila = $acum[$clave];
+            if ((int) $fila['cuenta_id'] === $cuentaId && (string) $fila['dh'] === $dh) {
+                unset($acum[$clave]);
+            }
+        }
     }
 
     /**

@@ -16,6 +16,10 @@ class LiquidacionSueldosListadoFiltros
 
     public const MODO_CAMPO = 'campo';
 
+    public const SCOPE_TODAS = 'todas';
+
+    public const SCOPE_UNA = 'una';
+
     /** @var array<string, array{column: string, type: string, label: string}> */
     public const CAMPOS = [
         'numero' => ['column' => 'liquidacion_sueldos.numero', 'type' => 'entero', 'label' => 'Número'],
@@ -51,8 +55,10 @@ class LiquidacionSueldosListadoFiltros
 
     public static function resolverDesdeRequest(Request $request, ?string $busquedaRuta = null): array
     {
+        $empresa = self::resolverEmpresa($request);
+
         if (FiltrosListadoRequest::solicitudLimpiaFiltros($request)) {
-            return self::filtrosVacios();
+            return array_merge(self::filtrosVacios(), $empresa);
         }
 
         $valor = FiltrosListadoRequest::valorBusqueda($request, $busquedaRuta);
@@ -85,10 +91,53 @@ class LiquidacionSueldosListadoFiltros
             'valor_hasta' => trim((string) $request->input('filtro_valor_hasta', '')),
             'busqueda' => $valor,
             'busqueda_rapida' => $busquedaRapida,
-            'empresa_id' => (int) $request->input('filtro_empresa_id', 0),
+            'empresa_id' => $empresa['empresa_id'],
+            'empresa_scope' => $empresa['empresa_scope'],
             'estado' => (string) $request->input('filtro_estado', ''),
             'tipo' => (string) $request->input('filtro_tipo', ''),
         ];
+    }
+
+    /**
+     * Chips externos: Todas por defecto. `empresa_todas=1` gana sobre `empresa_id`.
+     * `filtro_empresa_id` queda por los enlaces viejos del select del panel.
+     *
+     * @return array{empresa_id: ?int, empresa_scope: string}
+     */
+    public static function resolverEmpresa(Request $request): array
+    {
+        if ($request->boolean('empresa_todas') || $request->input('empresa_scope') === self::SCOPE_TODAS) {
+            return ['empresa_id' => null, 'empresa_scope' => self::SCOPE_TODAS];
+        }
+
+        $id = 0;
+        if ($request->filled('empresa_id')) {
+            $id = (int) $request->input('empresa_id');
+        } elseif ($request->filled('filtro_empresa_id')) {
+            $id = (int) $request->input('filtro_empresa_id');
+        }
+
+        if ($id > 0) {
+            return ['empresa_id' => $id, 'empresa_scope' => self::SCOPE_UNA];
+        }
+
+        return ['empresa_id' => null, 'empresa_scope' => self::SCOPE_TODAS];
+    }
+
+    /**
+     * Query con solo el chip de empresa (al limpiar texto/tipo/estado se conserva).
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, int>
+     */
+    public static function querySoloEmpresa(array $filtros): array
+    {
+        if (($filtros['empresa_scope'] ?? self::SCOPE_TODAS) !== self::SCOPE_TODAS
+            && (int) ($filtros['empresa_id'] ?? 0) > 0) {
+            return ['empresa_id' => (int) $filtros['empresa_id']];
+        }
+
+        return ['empresa_todas' => 1];
     }
 
     public static function tieneCriteriosAplicados(array $filtros): bool
@@ -103,9 +152,6 @@ class LiquidacionSueldosListadoFiltros
             return true;
         }
         if (($filtros['operador'] ?? 'contiene') !== 'contiene') {
-            return true;
-        }
-        if ((int) ($filtros['empresa_id'] ?? 0) > 0) {
             return true;
         }
         if (trim((string) ($filtros['estado'] ?? '')) !== '') {
@@ -130,7 +176,8 @@ class LiquidacionSueldosListadoFiltros
             'valor' => '',
             'valor_hasta' => '',
             'busqueda' => '',
-            'empresa_id' => 0,
+            'empresa_id' => null,
+            'empresa_scope' => self::SCOPE_TODAS,
             'estado' => '',
             'tipo' => '',
         ];
@@ -154,8 +201,11 @@ class LiquidacionSueldosListadoFiltros
         if (! empty($filtros['valor'])) {
             $params['filtro_valor'] = $filtros['valor'];
         }
-        if ((int) ($filtros['empresa_id'] ?? 0) > 0) {
-            $params['filtro_empresa_id'] = (int) $filtros['empresa_id'];
+        if (($filtros['empresa_scope'] ?? self::SCOPE_TODAS) !== self::SCOPE_TODAS
+            && (int) ($filtros['empresa_id'] ?? 0) > 0) {
+            $params['empresa_id'] = (int) $filtros['empresa_id'];
+        } else {
+            $params['empresa_todas'] = 1;
         }
         if (! empty($filtros['estado'])) {
             $params['filtro_estado'] = $filtros['estado'];

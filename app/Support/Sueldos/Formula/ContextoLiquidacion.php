@@ -796,7 +796,9 @@ class ContextoLiquidacion implements EntornoFormula
      *   de noviembre toman la mensual de noviembre aunque no esté cerrada. En el
      *   resto de las corridas solo cuenta si está cerrada. Si la mensual es
      *   borrador o no existe, IC=0 y la fórmula cae al mes anterior, como Anita.
-     * - En períodos históricos: prioriza recibo motor_erp, luego cerrada, luego id.
+     * - En períodos históricos (mes anterior): manda la mensual cerrada (o
+     *   contabilizada/pagada). No preferir una calculada motor_erp sobre la
+     *   cerrada oficial — eso inflaba 761 AJUSTE DIA (incidente BAEZ 11/2026).
      */
     private function importeConceptoEnPeriodo(int $conceptoCodigo, int $periodoYm): float
     {
@@ -816,14 +818,26 @@ class ContextoLiquidacion implements EntornoFormula
                     'l.estado',
                     $this->tipoCorrida === 'vacaciones'
                         ? ['calculada', 'revisada', 'cerrada', 'contabilizada', 'pagada']
-                        : ['cerrada']
+                        : ['cerrada', 'contabilizada', 'pagada']
                 ))
                 ->orderByRaw("CASE l.tipo WHEN 'mensual' THEN 0 WHEN 'quincena_2' THEN 1 ELSE 2 END")
+                ->orderByRaw("CASE l.estado WHEN 'pagada' THEN 0 WHEN 'contabilizada' THEN 1 WHEN 'cerrada' THEN 2 WHEN 'revisada' THEN 3 WHEN 'calculada' THEN 4 ELSE 5 END")
                 ->orderByDesc('l.id')
                 ->get(['l.id', 'l.estado', 'l.tipo']);
 
             if ($candidatas->isEmpty()) {
                 return 0.0;
+            }
+
+            // Si hay al menos una cerrada/contabilizada/pagada, descartar borradores
+            // y calculadas del mismo período (duplicados de prueba / reimport).
+            $oficiales = $candidatas->filter(fn ($c) => in_array(
+                (string) $c->estado,
+                ['cerrada', 'contabilizada', 'pagada'],
+                true
+            ));
+            if ($oficiales->isNotEmpty()) {
+                $candidatas = $oficiales->values();
             }
 
             $ids = $candidatas->pluck('id')->map(fn ($v) => (int) $v)->all();

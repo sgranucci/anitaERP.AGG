@@ -5,7 +5,7 @@
     $campoActivo = $f['campo'] ?? 'empleado';
     $operadorActivo = $f['operador'] ?? 'contiene';
     $operadoresJson = [];
-    foreach (NovedadSueldosListadoFiltros::CAMPOS as $key => $meta) {
+    foreach (NovedadSueldosListadoFiltros::campos() as $key => $meta) {
         $operadoresJson[$key] = NovedadSueldosListadoFiltros::operadoresParaCampo($key);
     }
     $tieneCriteriosPanel = NovedadSueldosListadoFiltros::tieneCriteriosAplicados($f);
@@ -40,7 +40,7 @@
             <div class="form-group col-md-2 col-sm-6 mb-2 filtro-campo-wrap" style="{{ $modo !== NovedadSueldosListadoFiltros::MODO_CAMPO ? 'display:none' : '' }}">
                 <label class="small mb-1" for="filtro_campo">Campo</label>
                 <select name="filtro_campo" id="filtro_campo" class="form-control form-control-sm">
-                    @foreach($camposFiltro ?? NovedadSueldosListadoFiltros::CAMPOS as $key => $meta)
+                    @foreach($camposFiltro ?? NovedadSueldosListadoFiltros::campos() as $key => $meta)
                         <option value="{{ $key }}" data-type="{{ $meta['type'] }}" {{ $campoActivo === $key ? 'selected' : '' }}>{{ $meta['label'] }}</option>
                     @endforeach
                 </select>

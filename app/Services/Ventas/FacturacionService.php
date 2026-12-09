@@ -62,6 +62,7 @@ use App\Models\Stock\Linea;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\TransferenciaCrown\CrownFacturaAsientoFechaSupport;
+use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCentrocostoObligatorioSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Contable\CuentacontableInhabilitadaSupport;
@@ -11158,6 +11159,9 @@ class FacturacionService
 		$data['path_sistema'] = PedidoFacturaAnitaArchivosSupport::pathSistemaParaSucursal($sucursal);
 
 		$data['modofacturacion_pv'] = $modoFacturacionPv;
+
+		// Esta factura graba línea por línea (no pasa por el guardado de la grilla).
+		AsientoBalanceSupport::assertNetoEnPesosDesdePayload($data, 'asiento de la factura');
 
 		$asiento = $this->asientoRepository->create($data);
 

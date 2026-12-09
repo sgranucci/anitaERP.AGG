@@ -242,6 +242,7 @@ class TicketQuery implements TicketQueryInterface
             'ticket.usuario_id as usuario_id',
             'usuario.nombre as nombreusuario',
             'ticket.estado_ticket as estado',
+            'ticket.es_incidente_mayor as es_incidente_mayor',
             'ticket.fecha_resolucion as fecha_resolucion',
             'ticket.hora_resolucion as hora_resolucion',
             'ticket.tiempo_insumido_total as tiempo_insumido_total',

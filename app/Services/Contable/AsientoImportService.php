@@ -9,6 +9,7 @@ use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Repositories\Contable\TipoasientoRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Archivo\TextoUtf8Support;
+use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoImportColumnasSupport;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -351,7 +352,16 @@ class AsientoImportService
 
         $diferencia = round($totalDebe - $totalHaber, 4);
         $balanceado = abs($diferencia) <= self::TOLERANCIA_BALANCE;
-        $incompleto = ! $balanceado || $sinImporte > 0;
+        if (! $balanceado) {
+            throw new \InvalidArgumentException(implode("\n", $this->lineasDesbalance(
+                $totalDebe,
+                $totalHaber,
+                $diferencia,
+                $filasOmitidas,
+                $erroresFila
+            )));
+        }
+        $incompleto = $sinImporte > 0;
 
         $cuentacontableIds = array_map(static fn ($m) => (int) $m['cuentacontable_id'], $movimientos);
         $evaluacionCuentas = $this->asientoAprobacionService->evaluarCuentas(
@@ -407,6 +417,10 @@ class AsientoImportService
         if ($sinImporte > 0) {
             $payloadMovimientos['conservar_sin_importe'] = true;
         }
+
+        // Moneda mezclada o línea con Debe y Haber a la vez: el neto crudo puede
+        // coincidir y el asiento igual no cierra en una sola moneda.
+        AsientoBalanceSupport::assertBalanceadoDesdePayload($payloadMovimientos);
 
         // Anita espera códigos de moneda en el payload de cabecera al grabar ctamov.
         $payloadAnita = array_merge($payloadCabecera, $payloadMovimientos);

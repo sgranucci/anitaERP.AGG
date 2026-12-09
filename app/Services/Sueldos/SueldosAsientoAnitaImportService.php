@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Migra asimae/asicon/asicta de Anita a concepto_imputacion_sueldos
  * y completa las patas fijas de sueldos en cuentas automáticas.
+ *
+ * AGG usa siempre el asiento Anita nro 1 (ASIENTO DE SUELDOS).
+ * El nro 2 (PREVISION) no se importa ni se mantiene como fallback.
  */
 class SueldosAsientoAnitaImportService
 {
@@ -69,6 +72,8 @@ class SueldosAsientoAnitaImportService
                         ->update($payload + ['updated_at' => now()]);
                 }
             }
+
+            $this->eliminarImputacionesPrevision($plan['empresa_ids']);
 
             foreach ($plan['automaticas'] as $fila) {
                 if (! in_array($fila['accion'], ['crear', 'actualizar'], true)) {
@@ -294,27 +299,17 @@ class SueldosAsientoAnitaImportService
      */
     private function consolidarConceptos(array $anita): array
     {
+        $origen = SueldosAsientoAnitaReader::ASIENTO_SUELDOS;
         $porConcepto = [];
         foreach ($anita['conceptos'] as $fila) {
+            if ((int) $fila['nro'] !== $origen) {
+                continue;
+            }
             $porConcepto[(int) $fila['concepto']][] = $fila;
         }
 
         $mapeos = [];
-        foreach ($porConcepto as $codigo => $filas) {
-            $desdeSueldos = array_values(array_filter(
-                $filas,
-                fn (array $f) => (int) $f['nro'] === SueldosAsientoAnitaReader::ASIENTO_SUELDOS
-            ));
-            $origen = $desdeSueldos !== []
-                ? SueldosAsientoAnitaReader::ASIENTO_SUELDOS
-                : SueldosAsientoAnitaReader::ASIENTO_PREVISION;
-            $usar = $origen === SueldosAsientoAnitaReader::ASIENTO_SUELDOS
-                ? $desdeSueldos
-                : array_values(array_filter(
-                    $filas,
-                    fn (array $f) => (int) $f['nro'] === $origen
-                ));
-
+        foreach ($porConcepto as $codigo => $usar) {
             $debe = '';
             $haber = '';
             $restaDe = '';
@@ -359,5 +354,23 @@ class SueldosAsientoAnitaImportService
         ksort($mapeos);
 
         return $mapeos;
+    }
+
+    /**
+     * Quita imputaciones heredadas del asiento Anita PREVISION (nro 2).
+     *
+     * @param  list<int>  $empresaIds
+     */
+    private function eliminarImputacionesPrevision(array $empresaIds): void
+    {
+        if ($empresaIds === []) {
+            return;
+        }
+
+        Concepto_Imputacion_Sueldos::query()
+            ->whereIn('empresa_id', $empresaIds)
+            ->where('alcance', SueldosAsientoMapeoSupport::ALCANCE_CONCEPTO)
+            ->where('observacion', 'like', 'Anita PREVISION%')
+            ->delete();
     }
 }

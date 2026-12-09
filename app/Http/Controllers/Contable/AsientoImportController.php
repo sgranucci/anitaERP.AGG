@@ -192,7 +192,7 @@ class AsientoImportController extends Controller
             $mensaje .= ' '.(int) $resumen['sin_importe'].' sin importe: completalos en esta pantalla.';
         }
         if (! empty($resumen['incompleto'])) {
-            $mensaje .= ' No se envió a Anita hasta que el asiento balancee.';
+            $mensaje .= ' No se envió a Anita hasta completar los importes en cero.';
         }
         if (! empty($resumen['filas_omitidas'])) {
             $mensaje .= ' Quedaron '.(int) $resumen['filas_omitidas'].' fila(s) afuera.';

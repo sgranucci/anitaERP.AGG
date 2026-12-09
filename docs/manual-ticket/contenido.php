@@ -6,7 +6,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Módulo de tickets',
-    'version' => '1.0',
+    'version' => '1.1',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -16,6 +16,7 @@ return [
             'parrafos' => [
                 'El módulo de tickets es el pedido de atención a un área. Quien tiene un problema carga el ticket. El área lo recibe, lo asigna o lo toma, lo trabaja y lo cierra. El solicitante sigue el estado, comenta y, si el trabajo ya se cerró y hace falta seguir, pide que se reabra.',
                 'Hay un solo documento, el ticket. Lo que cambia entre áreas es quién se hace cargo. Sistemas y Tecnología son la misma área destino: se llama Tecnología y trabaja por asignación. Un responsable elige al técnico. Mantenimiento trabaja por cola: el ticket entra sin técnico y alguien del área lo toma.',
+                'Cuando el impacto es alto, Administración puede marcar el ticket como incidente mayor. Esa marca no cambia el estado del ticket: activa una bitácora de avances, avisos por mail y el dato nativo que consume el Dashboard KPI.',
                 'Logística y Laboratorio figuran como áreas destino, suspendidas. No tienen circuito propio en este manual.',
             ],
         ],
@@ -30,9 +31,10 @@ return [
                 'rows' => [
                     ['Carga de Tickets', 'Módulo de Tickets → Carga de Tickets', 'Alta, consulta de los propios y comentario del solicitante.'],
                     ['Bandeja de tickets', 'Módulo de Tickets → Bandeja de tickets', 'Cola de Mantenimiento, tickets tomados y, para el encargado, toda el área.'],
-                    ['Adm. de Tickets', 'Módulo de Tickets → Adm. de Tickets', 'Listado de Tecnología, asignación de técnico, novedades y cierre.'],
+                    ['Adm. de Tickets', 'Módulo de Tickets → Adm. de Tickets', 'Listado de Tecnología, asignación de técnico, novedades, incidente mayor y cierre.'],
                     ['Informe estadístico', 'Módulo de Tickets → Informe estadístico', 'Cantidad y tiempo insumido por sala, técnico y estado.'],
                     ['Configuración de tickets', 'Módulo de Tickets, o Configuración → Configuración por módulo → Tickets', 'Modo de cada área, aviso al centro de costo y exclusiones de copia.'],
+                    ['Avisos por módulo', 'Configuración → Avisos por módulo', 'Destinatarios de mails de alta, asignación e incidente mayor.'],
                     ['Tablas de tickets', 'Módulo de Tickets → Tablas de tickets', 'Turnos, áreas de destino, tareas, sectores, técnicos y categorías.'],
                 ],
             ],
@@ -43,12 +45,14 @@ return [
                 'En la carga se completan fecha, empresa, sala, sector, área de destino, categoría, subcategoría, título y comentario. El título es el resumen. El comentario es el detalle. Se pueden adjuntar archivos.',
                 'El ticket guarda quién lo generó y la empresa. En Administración se puede abrir a nombre de otra persona. En Carga de Tickets el dueño es siempre quien está logueado. También puede indicarse el bien de uso intervenido.',
                 'La categoría y la subcategoría salen de las tablas del módulo. El sector es el lugar de origen del pedido, no el área que lo va a atender. El área de destino es quien lo atiende: Tecnología o Mantenimiento.',
+                'En Adm. de Tickets, debajo del estado, está la tilde Incidente mayor. Solo se marca o se quita desde Administración. No hace falta poner [IM] en el título: el sistema lo muestra en la columna IM del listado.',
             ],
         ],
         [
             'titulo' => '4. Estados',
             'parrafos' => [
-                'El ticket y cada novedad de la tarea tienen su propio estado. El de la grilla es el del ticket. La historia queda en la ficha, con fecha, usuario y observación.',
+                'El ticket y cada novedad de la tarea tienen su propio estado. El de la grilla es el del ticket. La historia queda en la ficha, con fecha y hora, usuario y observación.',
+                'Si una tarea pasa a En ejecución y el ticket no está Finalizado ni Suspendido, la cabecera del ticket también pasa a En ejecución y queda registrado en la historia. Así el listado y los KPI “en curso” quedan alineados con el trabajo real.',
             ],
             'tabla' => [
                 'caption' => 'Estado del ticket',
@@ -56,7 +60,7 @@ return [
                 'rows' => [
                     ['Sin asignar', 'Recién cargado, o devuelto a la cola. Todavía no tiene técnico.'],
                     ['Pendiente', 'Ya tiene técnico y todavía no se está ejecutando.'],
-                    ['En ejecución', 'El técnico lo está trabajando.'],
+                    ['En ejecución', 'El técnico lo está trabajando. También se sincroniza cuando una tarea pasa a En ejecución.'],
                     ['Finalizado', 'Cerrado. Sale de la bandeja. Guarda fecha, hora y tiempo insumido.'],
                     ['Suspendido', 'Frenado, sin cerrar.'],
                     ['Reasignar', 'Hay que pasarlo a otro técnico.'],
@@ -106,7 +110,7 @@ return [
                 'headers' => ['Paso', 'Quién', 'Pantalla', 'Qué pasa'],
                 'rows' => [
                     ['1. Pedir', 'Cualquier usuario', 'Carga de Tickets', 'Elige área Tecnología, completa título y comentario, y guarda. Queda Sin asignar.'],
-                    ['2. Ver el listado', 'Tecnología', 'Adm. de Tickets', 'Abre en curso: Pendiente y En ejecución. Se puede filtrar por estado, fechas, sala, técnico, título y el resto de columnas.'],
+                    ['2. Ver el listado', 'Tecnología', 'Adm. de Tickets', 'Abre en curso: Pendiente y En ejecución. Se puede filtrar por estado, fechas, sala, técnico, título, IM y el resto de columnas.'],
                     ['3. Alcance', 'Técnico del área', 'Tilte Ver todos', 'Con la tilde se ven los tickets del área. Sin la tilde, solo los asignados al usuario que está logueado.'],
                     ['4. Asignar', 'Quien administra', 'Ficha del ticket', 'Carga la tarea, el técnico y, si corresponde, el turno. El estado pasa a Pendiente.'],
                     ['5. Avisar', 'Sistema', 'Mail y aviso interno', 'El solicitante recibe que hay una tarea asignada. El técnico recibe el aviso de asignación, si tiene correo en su usuario.'],
@@ -115,7 +119,7 @@ return [
                 ],
             ],
             'parrafos2' => [
-                'El listado de Administración tiene la misma consulta del resto de Anita: búsqueda, QBE, diseño de columnas, vistas guardadas, cortes, gráfico y envío programado del listado por mail. Pdf, Excel y Csv salen con el filtro activo.',
+                'El listado de Administración tiene la misma consulta del resto de Anita: búsqueda, QBE, diseño de columnas, vistas guardadas, cortes, gráfico y envío programado del listado por mail. Pdf, Excel y Csv salen con el filtro activo. La columna IM marca los incidentes mayores.',
                 'La bandeja también está en el menú de Tecnología. Como el área no es de cola, no aparece la solapa Cola ni el botón Tomar. El número del menú cuenta los tickets asignados al usuario. El trabajo se hace en Adm. de Tickets.',
             ],
         ],
@@ -164,18 +168,56 @@ return [
                     ['Asignación o toma', 'Mail y aviso interno al solicitante. Aviso al técnico si tiene correo.', 'Tecnología y Mantenimiento'],
                     ['Comentario del técnico', 'Quien generó el ticket, y la copia del centro si está activa', 'Las dos'],
                     ['Comentario del solicitante', 'El técnico asignado', 'Las dos'],
+                    ['Declaración de incidente mayor', 'Destinatarios del aviso Declaración de incidente mayor', 'Cuando se marca la tilde en Administración'],
+                    ['Avance de incidente mayor', 'Destinatarios del aviso Avance de incidente mayor', 'Al guardar un avance en la bitácora'],
+                ],
+            ],
+            'parrafos2' => [
+                'Los destinatarios de los avisos de incidente mayor se editan en Configuración → Avisos por módulo, sin tocar código. El destinatario inicial de ambos es soporte@grupoagg.com.',
+            ],
+        ],
+        [
+            'titulo' => '9. Incidente mayor',
+            'parrafos' => [
+                'Un incidente mayor es un ticket de alto impacto. No es un estado más del ciclo: es una marca encima del ticket. Puede estar Pendiente o En ejecución, igual que cualquier otro. La marca la pone Administración en la ficha, con la tilde Incidente mayor, y guarda quién y cuándo la declaró.',
+                'Al marcarla, el sistema deja una entrada en la historia y envía el aviso de declaración. Al quitarla, también queda registrado. Ya no se usa el prefijo [IM] en el título: los tickets viejos que lo tenían se migraron a la marca nativa.',
+            ],
+            'tabla' => [
+                'caption' => 'Bitácora de avances',
+                'headers' => ['Campo', 'Para qué'],
+                'rows' => [
+                    ['Qué se hizo', 'Acciones realizadas o hallazgos del momento. Obligatorio.'],
+                    ['Qué queda pendiente', 'Próximos pasos todavía abiertos.'],
+                    ['Próximo aviso', 'Fecha y hora comprometida del siguiente update.'],
+                    ['Usuario y fecha/hora', 'Quedan grabados automáticamente al guardar el avance.'],
+                ],
+            ],
+            'parrafos2' => [
+                'En la ficha, la solapa Incidente mayor muestra la bitácora. Solo se habilita si la tilde está activa y el ticket ya está guardado. Cada avance nuevo envía el mail de avance a la lista configurada y también queda resumido en la historia del ticket.',
+                'En el listado de Adm. de Tickets la columna IM muestra Sí cuando el ticket está marcado. Se puede filtrar por incidente mayor con QBE (valor 1 = sí, 0 = no).',
+                'El Dashboard KPI lee los datos nativos: abiertos, sin avance, con próximo aviso vencido, último avance y link a la ficha. Internamente: ticket/incidente_mayor/kpi. Para un tablero externo: api/v1/ticket/incidente-mayor/kpi, con el token TICKET_IM_KPI_TOKEN o un token Sanctum con permiso de tickets.',
+            ],
+            'tabla2' => [
+                'caption' => 'Cómo se opera un incidente mayor',
+                'headers' => ['Paso', 'Quién', 'Qué hace'],
+                'rows' => [
+                    ['1. Declarar', 'Administración', 'Abre el ticket, tilda Incidente mayor y actualiza. Sale el mail de declaración.'],
+                    ['2. Trabajar', 'Técnicos', 'Siguen con tareas y estados como siempre. Si una tarea pasa a En ejecución, la cabecera también.'],
+                    ['3. Informar', 'Administración', 'En la solapa Incidente mayor carga hecho, pendiente y próximo aviso. Sale el mail de avance.'],
+                    ['4. Cerrar', 'Técnico o administración', 'Finalizan el ticket como siempre. Deja de figurar como IM abierto en el KPI.'],
                 ],
             ],
         ],
         [
-            'titulo' => '9. Informe y configuración',
+            'titulo' => '10. Informe y configuración',
             'parrafos' => [
                 'Informe estadístico consulta por sala, técnico y estado, y separa el tiempo del ticket del tiempo del técnico. Se exporta en el formato del listado. Hace falta el permiso del informe.',
                 'Configuración de tickets tiene tres bloques. El modo de cada área: Asignación por administrador, o Cola / el técnico toma el ticket. Si un área no tiene modo cargado, queda en asignación. Hoy Tecnología está en asignación y Mantenimiento en cola. El segundo bloque prende el aviso de comentario al centro de costo. El tercero excluye usuarios de esa copia.',
+                'Los mails de incidente mayor (declaración y avance) se administran junto al resto de avisos del módulo, en Configuración → Avisos por módulo.',
             ],
         ],
         [
-            'titulo' => '10. Tablas',
+            'titulo' => '11. Tablas',
             'parrafos' => [
                 'Las tablas están en Módulo de Tickets, Tablas de tickets. Sin ellas la carga no tiene sector, categoría ni técnico para asignar.',
             ],

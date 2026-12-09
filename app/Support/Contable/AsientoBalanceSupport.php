@@ -442,6 +442,59 @@ final class AsientoBalanceSupport
     }
 
     /**
+     * Exige que el payload de la grilla (debes/haberes) cierre en pesos.
+     * Moneda extranjera se pasa con la cotización de la línea: sumar el monto
+     * crudo mezcla dólares con pesos y marca un desbalance que no existe.
+     *
+     * @param  array<string, mixed>  $payload
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function assertNetoEnPesosDesdePayload(array $payload, string $contexto = 'asiento'): void
+    {
+        self::assertLineasSinDebeYHaber($payload, $contexto);
+
+        $debes = array_values(is_array($payload['debes'] ?? null) ? $payload['debes'] : []);
+        $haberes = array_values(is_array($payload['haberes'] ?? null) ? $payload['haberes'] : []);
+        $monedas = array_values(is_array($payload['moneda_ids'] ?? null) ? $payload['moneda_ids'] : []);
+        $cotizaciones = array_values(is_array($payload['cotizaciones'] ?? null) ? $payload['cotizaciones'] : []);
+        $q = max(count($debes), count($haberes));
+
+        $totalDebe = 0.0;
+        $totalHaber = 0.0;
+        for ($i = 0; $i < $q; $i++) {
+            $debe = self::parseMonto($debes[$i] ?? null);
+            $haber = self::parseMonto($haberes[$i] ?? null);
+            if ($debe <= 0 && $haber <= 0) {
+                continue;
+            }
+
+            $monto = $debe > 0 ? $debe : -$haber;
+            $monedaId = self::monedaIdDesdeValor($monedas[$i] ?? null);
+            if ($monedaId <= 0) {
+                $monedaId = 1;
+            }
+            $enPesos = self::montoFirmadoEnPesos($monto, $monedaId, self::parseMonto($cotizaciones[$i] ?? null));
+            if ($enPesos >= 0) {
+                $totalDebe += $enPesos;
+            } else {
+                $totalHaber += abs($enPesos);
+            }
+        }
+
+        $totalDebe = round($totalDebe, 2);
+        $totalHaber = round($totalHaber, 2);
+        $diferencia = round($totalDebe - $totalHaber, 2);
+        if (abs($diferencia) > self::TOLERANCIA) {
+            throw new \InvalidArgumentException(self::mensajeDesbalance([
+                'total_debe' => $totalDebe,
+                'total_haber' => $totalHaber,
+                'diferencia' => $diferencia,
+            ], $contexto));
+        }
+    }
+
+    /**
      * Detalle corto de líneas para el mensaje de desbalance: cuenta y centro de costo.
      *
      * @param  iterable<int, object>  $lineas  con relaciones cuentacontables / centrocostos cargadas

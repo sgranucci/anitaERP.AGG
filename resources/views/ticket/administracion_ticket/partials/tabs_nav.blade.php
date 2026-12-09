@@ -10,6 +10,11 @@
         </a>
     </li>
     <li class="nav-item">
+        <a class="nav-link" id="tab-incidente-mayor-link" data-toggle="tab" href="#tab-incidente-mayor" role="tab">
+            <i class="fa fa-exclamation-triangle"></i> Incidente mayor
+        </a>
+    </li>
+    <li class="nav-item">
         <a class="nav-link" id="tab-historia-link" data-toggle="tab" href="#tab-historia" role="tab">
             <i class="fa fa-history"></i> Historia
         </a>

@@ -75,7 +75,8 @@
                                     <select name="periodo_mes_num" id="periodo_mes_num" class="form-control" required
                                         title="Mes del período" aria-label="Mes del período">
                                         @foreach ($mesesPeriodo as $num => $nombre)
-                                            <option value="{{ $num }}" @selected($periodoMes === $num)>{{ $nombre }}</option>
+                                            @php $mesNum = sprintf('%02d', (int) $num); @endphp
+                                            <option value="{{ $mesNum }}" @selected($periodoMes === $mesNum)>{{ $nombre }}</option>
                                         @endforeach
                                     </select>
                                 </div>

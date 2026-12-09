@@ -120,6 +120,11 @@ final class SueldosAsientoCalidadCierreSupport
         $diffNeto = round($haber - $netoCab, 2);
         $netoOk = abs($diffNeto) < $tol || ($netoCab < 0.01 && $haber < 0.01);
 
+        // Vacaciones (y similares): el bruto/contrib del recibo no mapea 1:1 a 5xx
+        // (vacaciones a pasivo, adelanto a activo, cargas vía AS 35xx). Esos cuadres
+        // solo confunden; el gate real es sueldos a pagar vs neto.
+        $cuadresSecundarios = self::mostrarCuadresSecundarios($liq);
+
         $gastoAsiento = 0.0;
         foreach ($preview['lineas'] ?? [] as $linea) {
             $codigo = (string) ($linea['cuenta_codigo'] ?? '');
@@ -132,9 +137,15 @@ final class SueldosAsientoCalidadCierreSupport
         $diffBruto = round($gastoAsiento - $brutoCab, 2);
         $brutoOk = abs($diffBruto) < $tol || $brutoCab < 0.01;
 
+        // Cargas suelen ir por AS informativos (3502, …), no por tipo=contribucion.
         $contribAsiento = 0.0;
         foreach ($preview['informe_conceptos'] ?? [] as $fila) {
-            if (($fila['tipo'] ?? '') === 'contribucion' && ! empty($fila['en_asiento'])) {
+            if (empty($fila['en_asiento'])) {
+                continue;
+            }
+            $tipo = (string) ($fila['tipo'] ?? '');
+            $codigo = (int) ($fila['codigo'] ?? 0);
+            if ($tipo === 'contribucion' || self::esAsCargasPatronales($codigo)) {
                 $contribAsiento += (float) ($fila['importe'] ?? 0);
             }
         }
@@ -149,14 +160,14 @@ final class SueldosAsientoCalidadCierreSupport
             $preview['errores'][] = $msg;
         }
 
-        if (! $brutoOk) {
+        if ($cuadresSecundarios && ! $brutoOk) {
             $preview['advertencias'][] = 'Gastos del asiento (cuentas 5xx '
                 .number_format($gastoAsiento, 2, ',', '.')
                 .') vs bruto de cabecera ('
                 .number_format($brutoCab, 2, ',', '.')
                 .'). Las 5xx incluyen cargas patronales; no bloquea el cierre.';
         }
-        if (! $contribOk && $contribRec >= 0.01 && $contribAsiento >= 0.01) {
+        if ($cuadresSecundarios && ! $contribOk && $contribRec >= 0.01 && $contribAsiento >= 0.01) {
             $preview['advertencias'][] = 'Contribuciones imputadas ('
                 .number_format($contribAsiento, 2, ',', '.')
                 .') vs total de recibos ('
@@ -164,7 +175,7 @@ final class SueldosAsientoCalidadCierreSupport
                 .').';
         }
 
-        $preview['cuadre'] = [
+        $cuadre = [
             'neto' => [
                 'label' => 'Sueldos a pagar vs neto',
                 'cabecera' => $netoCab,
@@ -172,28 +183,51 @@ final class SueldosAsientoCalidadCierreSupport
                 'diff' => $diffNeto,
                 'ok' => $netoOk,
                 'bloquea' => true,
+                'visible' => true,
                 'mensaje' => $netoOk ? null : 'El pasivo a pagar tiene que pegar con el neto de los recibos.',
             ],
-            'bruto' => [
+        ];
+
+        if ($cuadresSecundarios) {
+            $cuadre['bruto'] = [
                 'label' => 'Gastos 5xx vs bruto',
                 'cabecera' => $brutoCab,
                 'asiento' => $gastoAsiento,
                 'diff' => $diffBruto,
                 'ok' => $brutoOk,
                 'bloquea' => false,
+                'visible' => true,
                 'mensaje' => $brutoOk ? null : 'Informativo: el gasto incluye cargas además del bruto.',
-            ],
-            'contribuciones' => [
+            ];
+            $cuadre['contribuciones'] = [
                 'label' => 'Contribuciones vs recibos',
                 'cabecera' => $contribRec,
                 'asiento' => $contribAsiento,
                 'diff' => $diffContrib,
                 'ok' => $contribOk,
                 'bloquea' => false,
+                'visible' => true,
                 'mensaje' => $contribOk ? null : 'Revisar AS de cargas patronales.',
-            ],
-        ];
+            ];
+        }
+
+        $preview['cuadre'] = $cuadre;
 
         return $preview;
+    }
+
+    /**
+     * Cuadres informativos bruto/contrib: útiles en mensual; en vacaciones el AS
+     * reparte a pasivo/activo y confunden al operador.
+     */
+    private static function mostrarCuadresSecundarios(Liquidacion_Sueldos $liq): bool
+    {
+        return ! in_array((string) $liq->tipo, ['vacaciones', 'sac'], true);
+    }
+
+    /** AS Anita típicos de cargas (no son tipo=contribucion en el catálogo). */
+    private static function esAsCargasPatronales(int $codigo): bool
+    {
+        return in_array($codigo, [3502, 3710], true);
     }
 }

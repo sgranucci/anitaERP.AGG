@@ -45,6 +45,7 @@ class AdministracionTicketListadoFiltros
         'usuario' => ['column' => 'usuario.nombre', 'type' => 'texto', 'label' => 'Generó usuario'],
         'tecnico' => ['column' => 'tickets_tarea.nombretecnico', 'type' => 'texto', 'label' => 'Técnico asignado'],
         'estado' => ['column' => 'ticket.estado_ticket', 'type' => 'texto', 'label' => 'Estado'],
+        'incidente_mayor' => ['column' => 'ticket.es_incidente_mayor', 'type' => 'entero', 'label' => 'Incidente mayor'],
         'fecha_resolucion' => ['column' => 'ticket.fecha_resolucion', 'type' => 'fecha', 'label' => 'Fecha resolución'],
         'tiempo_insumido' => ['column' => 'ticket.tiempo_insumido_total', 'type' => 'entero', 'label' => 'Tiempo insumido (min)'],
     ];

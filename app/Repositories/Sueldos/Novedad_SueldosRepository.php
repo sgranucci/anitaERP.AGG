@@ -7,8 +7,13 @@ use App\Models\Sueldos\Concepto_Sueldos;
 use App\Models\Sueldos\Empleado_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
 use App\Models\Sueldos\Novedad_Sueldos;
+use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Listado\ListadoAgrupacionSupport;
+use App\Support\Listado\ListadoColumnaEtiquetaSupport;
+use App\Support\Listado\ListadoCortesSupport;
 use App\Support\Sueldos\NovedadSueldosCatalogo;
+use App\Support\Sueldos\NovedadSueldosListadoColumnas;
 use App\Support\Sueldos\NovedadSueldosListadoFiltros;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -19,8 +24,10 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
 
     protected string $tablaAnita = 'novedad';
 
-    public function __construct(Novedad_Sueldos $model)
-    {
+    public function __construct(
+        Novedad_Sueldos $model,
+        protected EmpresaRepositoryInterface $empresaRepository,
+    ) {
         $this->model = $model;
     }
 
@@ -32,22 +39,66 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
     {
         if (is_string($filtros)) {
             $texto = trim($filtros);
-            $filtros = [
-                'modo' => NovedadSueldosListadoFiltros::MODO_TODOS,
-                'campo' => 'empleado',
-                'operador' => 'contiene',
+            $filtros = array_merge(NovedadSueldosListadoFiltros::filtrosVacios(), [
                 'valor' => $texto,
-                'valor_hasta' => '',
                 'busqueda' => $texto,
-                'liquidacion_id' => null,
-                'empleado_id' => null,
-            ];
+            ]);
         } elseif (! is_array($filtros)) {
             $filtros = NovedadSueldosListadoFiltros::filtrosVacios();
         }
 
+        $query = $this->queryNovedadListado($filtros);
+
+        $perPage = (int) ($filtros['_per_page'] ?? 15);
+        if ($perPage < 1) {
+            $perPage = 15;
+        }
+
+        return isset($flPaginando) && $flPaginando
+            ? $query->paginate($perPage)
+            : $query->get();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    public function cortesNovedad(array $filtros): array
+    {
+        $campos = NovedadSueldosListadoFiltros::camposOrdenables();
+        $agrupar = ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $campos);
+        $etiquetas = ListadoColumnaEtiquetaSupport::etiquetasEfectivas(
+            NovedadSueldosListadoColumnas::RECURSO,
+            NovedadSueldosListadoColumnas::catalogoActivo()
+        );
+
+        return ListadoCortesSupport::calcular(
+            $this->queryNovedadListado($filtros),
+            $agrupar,
+            $campos,
+            'novedad_sueldos.id',
+            static fn (object $row, string $key): string => NovedadSueldosListadoColumnas::valorCelda($row, $key),
+            static fn (string $key): ?array => NovedadSueldosListadoColumnas::sqlAgrupacion($key),
+            $etiquetas,
+            NovedadSueldosListadoColumnas::MEDIDAS
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function queryNovedadListado(array $filtros)
+    {
         $query = $this->model->newQuery()
-            ->select('novedad_sueldos.*')
+            ->select([
+                'novedad_sueldos.*',
+                'empresa.nombre as nombreempresa',
+                'liquidacion_sueldos.numero as liquidacion_numero',
+                'empleado_sueldos.legajo as empleado_legajo',
+                'empleado_sueldos.nombre as empleado_nombre',
+                'concepto_sueldos.codigo as concepto_maestro_codigo',
+                'concepto_sueldos.descripcion as concepto_descripcion',
+            ])
             ->leftJoin('empleado_sueldos', 'empleado_sueldos.id', '=', 'novedad_sueldos.empleado_id')
             ->leftJoin('concepto_sueldos', 'concepto_sueldos.id', '=', 'novedad_sueldos.concepto_id')
             ->leftJoin('liquidacion_sueldos', 'liquidacion_sueldos.id', '=', 'novedad_sueldos.liquidacion_id')
@@ -57,24 +108,13 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
                 'concepto:id,codigo,descripcion',
                 'liquidacion:id,numero,descripcion,periodo,estado',
                 'empresa:id,nombre',
-            ])
-            ->addSelect(DB::raw('empresa.nombre as nombreempresa'));
+            ]);
 
-        if (NovedadSueldosListadoFiltros::tieneCriteriosAplicados($filtros)) {
-            NovedadSueldosListadoFiltros::aplicar($query, $filtros);
-        }
+        $this->empresaRepository->aplicarFiltroEmpresasAsignadas($query, 'novedad_sueldos.empresa_id');
+        NovedadSueldosListadoFiltros::aplicar($query, $filtros);
+        NovedadSueldosListadoFiltros::aplicarOrden($query, $filtros);
 
-        $query->orderByDesc('novedad_sueldos.id');
-
-        if (isset($flPaginando)) {
-            if ($flPaginando) {
-                return $query->paginate(15);
-            }
-
-            return $query->get();
-        }
-
-        return $query->get();
+        return $query;
     }
 
     public function findOrFail($id)

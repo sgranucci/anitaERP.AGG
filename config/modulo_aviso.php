@@ -215,6 +215,8 @@ return [
         'caja.flash_validacion' => App\Services\Configuracion\Handlers\CajaFlashValidacionAvisoHandler::class,
         'ticket.alta_tecnologia' => App\Services\Configuracion\Handlers\TicketAltaTecnologiaAvisoHandler::class,
         'ticket.asignacion_tecnico' => App\Services\Configuracion\Handlers\TicketAsignacionTecnicoAvisoHandler::class,
+        'ticket.incidente_mayor_declaracion' => App\Services\Configuracion\Handlers\TicketIncidenteMayorDeclaracionAvisoHandler::class,
+        'ticket.incidente_mayor_avance' => App\Services\Configuracion\Handlers\TicketIncidenteMayorAvanceAvisoHandler::class,
         'seguridad.ingreso_proveedor_creado' => App\Services\Configuracion\Handlers\SeguridadIngresoProveedorAvisoHandler::class,
         'seguridad.ingreso_proveedor_rechazado' => App\Services\Configuracion\Handlers\SeguridadIngresoProveedorAvisoHandler::class,
         'seguridad.ingreso_proveedor_recordatorio' => App\Services\Configuracion\Handlers\SeguridadIngresoProveedorAvisoHandler::class,

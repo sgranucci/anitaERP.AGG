@@ -103,7 +103,8 @@ class Empleado_NovedadSueldosController extends Controller
     }
 
     /**
-     * Replica novedades seleccionadas (o todas las no anuladas) a legajos activos del mismo legajo en otras empresas.
+     * Replica novedades de vacaciones seleccionadas (o todas las de vacaciones no anuladas)
+     * a legajos activos del mismo legajo en otras empresas. No copia guardería ni otros conceptos.
      */
     public function replicar(Request $request, $empleadoId)
     {
@@ -128,7 +129,7 @@ class Empleado_NovedadSueldosController extends Controller
         if ($resultado['replicadas'] === 0) {
             return $this->responderPanel(
                 $empleado,
-                'No hay novedades para replicar (seleccioná filas o cargá novedades no anuladas).'
+                'No hay novedades de vacaciones para replicar (420/422/423/430). Guardería y el resto no se copian.'
             );
         }
 
@@ -138,7 +139,7 @@ class Empleado_NovedadSueldosController extends Controller
 
         return $this->responderPanel(
             $empleado,
-            'Se replicaron '.$resultado['replicadas'].' novedad(es) a: '.$destino.'.'
+            'Se replicaron '.$resultado['replicadas'].' novedad(es) de vacaciones a: '.$destino.'.'
         );
     }
 

@@ -13,9 +13,28 @@
     $esModoAnita = $modoPreview === \App\Support\Sueldos\SueldosAsientoModoSupport::ANITA;
     $asientosHijos = $liq->asientosSueldos ?? collect();
     $confirmContabilizar = $esModoAnita
-        ? '¿Contabilizar esta corrida? Se genera un asiento PER por centro de costo (pasivos en CC 0) y se escribe ctamov en Anita.'
-        : '¿Contabilizar esta corrida? Se genera el asiento SUEL en el ERP y se escribe ctamov en Anita.';
+        ? 'Se genera un asiento PER por centro de costo (pasivos en CC 0) y se escribe ctamov en Anita.'
+        : 'Se genera el asiento SUEL en el ERP y se escribe ctamov en Anita.';
     $tieneDetalleAsiento = $errorPrev || is_array($preview);
+    $fechaAsientoSugerida = $liq->periodo_hasta?->format('Y-m-d')
+        ?? $liq->fecha_liquidacion?->format('Y-m-d')
+        ?? date('Y-m-d');
+    $tablasAsiento = [];
+    if (is_array($preview)) {
+        $tablasAsiento = ($esModoAnita && count($preview['grupos'] ?? []) > 0)
+            ? $preview['grupos']
+            : [[
+                'etiqueta' => null,
+                'lineas' => $preview['lineas'] ?? [],
+                'total_debe' => $preview['total_debe'] ?? 0,
+                'total_haber' => $preview['total_haber'] ?? 0,
+            ]];
+    }
+    $puedeAbrirModalContabilizar = $puedeContabilizar
+        && $liq->estado === 'cerrada'
+        && ! $liq->contabilizado
+        && is_array($preview)
+        && ! empty($preview['ok']);
 @endphp
 @if ($muestraAsiento)
 <div class="card card-outline card-info mt-3 {{ $tieneDetalleAsiento ? 'collapsed-card' : '' }}">
@@ -83,14 +102,14 @@
                     </a>
                 </div>
             @endif
-            @if ($puedeContabilizar && $liq->estado === 'cerrada' && ! $liq->contabilizado)
-                <form action="{{ route('contabilizar_liquidacion_sueldos', ['id' => $liq->id]) }}" method="POST" class="d-inline"
-                      onsubmit="return confirm(@json($confirmContabilizar));">
-                    @csrf
-                    <button type="submit" class="btn btn-sm btn-primary" @if (! empty($preview) && empty($preview['ok'])) disabled @endif>
-                        <i class="fa fa-balance-scale"></i> Contabilizar
-                    </button>
-                </form>
+            @if ($puedeAbrirModalContabilizar)
+                <button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#modal-contabilizar-asiento-sueldos">
+                    <i class="fa fa-balance-scale"></i> Contabilizar
+                </button>
+            @elseif ($puedeContabilizar && $liq->estado === 'cerrada' && ! $liq->contabilizado)
+                <button type="button" class="btn btn-sm btn-primary" disabled title="El preview del asiento no está listo">
+                    <i class="fa fa-balance-scale"></i> Contabilizar
+                </button>
             @endif
             @if ($puedeSp && $liq->estado === 'contabilizada' && empty($liq->solicitudpago_id))
                 <form action="{{ route('solicitudpago_liquidacion_sueldos', ['id' => $liq->id]) }}" method="POST" class="d-inline"
@@ -145,18 +164,9 @@
                 · renglones no imputados: {{ $preview['renglones_omitidos'] ?? 0 }}
                 · Neto corrida $ {{ number_format((float) ($preview['total_neto_cabecera'] ?? 0), 2, ',', '.') }}
                 · Haber a pagar $ {{ number_format((float) ($preview['haber_a_pagar'] ?? 0), 2, ',', '.') }}
+                · Fecha sugerida asiento {{ \Carbon\Carbon::parse($fechaAsientoSugerida)->format('d/m/Y') }}
             </p>
             @include('sueldos.liquidacion.partials.asiento_calidad', ['preview' => $preview])
-            @php
-                $tablasAsiento = ($esModoAnita && count($preview['grupos'] ?? []) > 0)
-                    ? $preview['grupos']
-                    : [[
-                        'etiqueta' => null,
-                        'lineas' => $preview['lineas'] ?? [],
-                        'total_debe' => $preview['total_debe'] ?? 0,
-                        'total_haber' => $preview['total_haber'] ?? 0,
-                    ]];
-            @endphp
             <details class="mb-0">
                 <summary class="small mb-1" style="cursor:pointer;">
                     Lista de cuentas del asiento
@@ -164,57 +174,72 @@
                         ({{ collect($tablasAsiento)->sum(fn ($g) => count($g['lineas'] ?? [])) }} renglones)
                     @endif
                 </summary>
-                @foreach ($tablasAsiento as $grupoVista)
-                    @if (! empty($grupoVista['etiqueta']) && $esModoAnita)
-                        <p class="small font-weight-bold mb-1 mt-2">{{ $grupoVista['etiqueta'] }}</p>
-                    @endif
-                    <div class="table-responsive {{ ! $loop->last ? 'mb-2' : '' }}">
-                        <table class="table table-sm table-bordered mb-0">
-                            <thead style="background:#85C1E9;color:#17202A;">
-                                <tr>
-                                    <th>Cuenta</th>
-                                    <th>Nombre</th>
-                                    <th>Centro de costo</th>
-                                    <th class="text-right">Debe</th>
-                                    <th class="text-right">Haber</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @forelse ($grupoVista['lineas'] ?? [] as $linea)
-                                    <tr>
-                                        <td>{{ $linea['cuenta_codigo'] }}</td>
-                                        <td>{{ $linea['cuenta_nombre'] }}</td>
-                                        <td>
-                                            @if (($linea['centrocosto_codigo'] ?? '') !== '')
-                                                {{ $linea['centrocosto_codigo'] }} {{ $linea['centrocosto_nombre'] }}
-                                            @else
-                                                <span class="text-muted">—</span>
-                                            @endif
-                                        </td>
-                                        <td class="text-right">{{ $linea['debe'] > 0 ? number_format($linea['debe'], 2, ',', '.') : '' }}</td>
-                                        <td class="text-right">{{ $linea['haber'] > 0 ? number_format($linea['haber'], 2, ',', '.') : '' }}</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="5" class="text-center text-muted">
-                                            No hay conceptos AS con importe en esta corrida. Recalcule o verifique el mapeo.
-                                        </td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                            <tfoot>
-                                <tr class="font-weight-bold">
-                                    <td colspan="3" class="text-right">Totales</td>
-                                    <td class="text-right">{{ number_format((float) ($grupoVista['total_debe'] ?? 0), 2, ',', '.') }}</td>
-                                    <td class="text-right">{{ number_format((float) ($grupoVista['total_haber'] ?? 0), 2, ',', '.') }}</td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                @endforeach
+                @include('sueldos.liquidacion.partials.asiento_lineas_tablas', [
+                    'tablasAsiento' => $tablasAsiento,
+                    'mostrarEtiquetaGrupo' => $esModoAnita,
+                ])
             </details>
         @endif
     </div>
     @endif
 </div>
+
+@if ($puedeAbrirModalContabilizar)
+<div class="modal fade" id="modal-contabilizar-asiento-sueldos" tabindex="-1" role="dialog" aria-labelledby="modal-contabilizar-asiento-sueldos-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
+        <div class="modal-content">
+            <form action="{{ route('contabilizar_liquidacion_sueldos', ['id' => $liq->id]) }}" method="POST"
+                  onsubmit="return confirm(@json('¿Confirmás contabilizar con la fecha indicada? '.$confirmContabilizar));">
+                @csrf
+                <div class="modal-header bg-primary">
+                    <h5 class="modal-title text-white" id="modal-contabilizar-asiento-sueldos-titulo">
+                        Contabilizar corrida N&deg; {{ $liq->numero }}
+                    </h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Cerrar">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-row align-items-end mb-3">
+                        <div class="form-group col-md-4 mb-2 mb-md-0">
+                            <label for="fecha-asiento-sueldos">Fecha del asiento</label>
+                            <input type="date" name="fecha" id="fecha-asiento-sueldos" class="form-control"
+                                   value="{{ $fechaAsientoSugerida }}" required>
+                        </div>
+                        <div class="col-md-8">
+                            <p class="small text-muted mb-0">
+                                Por defecto usa el fin de ventana de la corrida
+                                (<strong>periodo_hasta</strong>
+                                ({{ $liq->periodo_hasta ? $liq->periodo_hasta->format('d/m/Y') : '—' }}).
+                                En 1ª quincena / vacaciones 1RA suele caer el día 15.
+                                Fecha liquidación: {{ $liq->fecha_liquidacion ? $liq->fecha_liquidacion->format('d/m/Y') : '—' }}.
+                            </p>
+                        </div>
+                    </div>
+
+                    <p class="small mb-2">
+                        Preview del asiento completo · Neto corrida
+                        $ {{ number_format((float) ($preview['total_neto_cabecera'] ?? 0), 2, ',', '.') }}
+                        · Haber a pagar
+                        $ {{ number_format((float) ($preview['haber_a_pagar'] ?? 0), 2, ',', '.') }}
+                    </p>
+                    @foreach ($preview['advertencias'] ?? [] as $adv)
+                        <div class="alert alert-warning mb-1 py-1">{{ $adv }}</div>
+                    @endforeach
+                    @include('sueldos.liquidacion.partials.asiento_lineas_tablas', [
+                        'tablasAsiento' => $tablasAsiento,
+                        'mostrarEtiquetaGrupo' => $esModoAnita,
+                    ])
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fa fa-balance-scale"></i> Confirmar contabilización
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
 @endif

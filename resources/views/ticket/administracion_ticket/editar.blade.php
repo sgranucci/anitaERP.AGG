@@ -43,6 +43,9 @@
                         <div class="tab-pane fade" id="tab-articulos" role="tabpanel">
                             @include('ticket.administracion_ticket.form2')
                         </div>
+                        <div class="tab-pane fade" id="tab-incidente-mayor" role="tabpanel">
+                            @include('ticket.administracion_ticket.form_incidente_mayor')
+                        </div>
                         <div class="tab-pane fade" id="tab-historia" role="tabpanel">
                             @include('ticket.administracion_ticket.form3')
                         </div>

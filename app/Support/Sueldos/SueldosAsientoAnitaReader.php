@@ -8,11 +8,15 @@ use RuntimeException;
 /**
  * Lee el asiento de sueldos de Anita (asimae / asicon / asicta).
  * asimae = cabecera; asicta = cuenta + D/H por línea; asicon = conceptos que alimentan cada línea.
+ *
+ * AGG opera solo con el asiento nro 1. El nro 2 (PREVISION) existe en Anita
+ * pero el ERP no lo usa al armar imputaciones.
  */
 final class SueldosAsientoAnitaReader
 {
     public const ASIENTO_SUELDOS = 1;
 
+    /** Conservado por compatibilidad de lectura; el import no lo aplica. */
     public const ASIENTO_PREVISION = 2;
 
     /**

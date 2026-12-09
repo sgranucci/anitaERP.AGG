@@ -706,6 +706,36 @@ class Administracion_TicketController extends Controller
         }
     }
 
+    public function leerAvancesIncidenteMayor($ticket_id)
+    {
+        return response()->json(
+            $this->ticketService->leeAvancesIncidenteMayor((int) $ticket_id)
+        );
+    }
+
+    public function guardarAvanceIncidenteMayor(Request $request, $ticket_id)
+    {
+        $request->validate([
+            'hecho' => 'required|string|max:5000',
+            'pendiente' => 'nullable|string|max:5000',
+            'proximo_aviso_at' => 'nullable|date',
+        ]);
+
+        try {
+            return response()->json(
+                $this->ticketService->registrarAvanceIncidenteMayor((int) $ticket_id, [
+                    'hecho' => (string) $request->input('hecho'),
+                    'pendiente' => $request->input('pendiente'),
+                    'proximo_aviso_at' => $request->input('proximo_aviso_at'),
+                ])
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['mensaje' => 'ng', 'error' => $e->getMessage()], 422);
+        } catch (Exception $e) {
+            return response()->json(['mensaje' => 'ng', 'error' => 'No se pudo guardar el avance.'], 500);
+        }
+    }
+
     public function limpiafiltro(Request $request) {
         ListadoFiltrosMemoriaSupport::olvidar(self::SESSION_FILTROS);
 

@@ -45,13 +45,14 @@ class SueldosImportarCierreAnitaCommand extends Command
         $this->line('Bases de categoría: '.json_encode($res['bases_categoria'], JSON_UNESCAPED_UNICODE));
         $emp = $res['empleados'];
         $this->line(sprintf(
-            'Empleados en Anita %s · nuevos %s · egreso %s · datos %s · bases %s · CBU %s',
+            'Empleados en Anita %s · nuevos %s · egreso %s · datos %s · bases %s · CBU %s · vacaciones %s',
             $emp['en_anita'] ?? 0,
             $emp['importados'] ?? 0,
             $emp['actualizados_egreso'] ?? 0,
             $emp['actualizados_datos'] ?? 0,
             $emp['bases'] ?? 0,
-            $emp['actualizados_banco'] ?? 0
+            $emp['actualizados_banco'] ?? 0,
+            $emp['actualizados_vacacion'] ?? 0
         ));
         if (isset($res['vacaciones'])) {
             $this->line('Vacaciones: '.json_encode($res['vacaciones'], JSON_UNESCAPED_UNICODE));

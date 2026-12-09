@@ -11,6 +11,7 @@ use App\Models\Contable\Asiento;
 use App\Models\Contable\Asiento_Movimiento;
 use App\Models\Contable\Iibb_Presentacion_Config;
 use App\Models\Configuracion\Provincia;
+use App\Support\Compras\PagoproveedorImputacionApSupport;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoAgipSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
@@ -628,7 +629,9 @@ final class IngresosBrutosRetencionesDatosService
             ->whereHas('pagoproveedores', function ($q) use ($empresaId, $fechaDesde, $fechaHasta) {
                 $q->where('empresa_id', $empresaId)
                     ->whereBetween('fecha', [$fechaDesde, $fechaHasta])
-                    ->where('estado', 'CONFIRMADA');
+                    // PAGADA/CONCILIADA son OP ya confirmadas que avanzaron en banco;
+                    // si solo se pide CONFIRMADA, desaparecen del listado ARBA al conciliar.
+                    ->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS);
             })
             ->with(['pagoproveedores.proveedores'])
             ->get();
@@ -929,7 +932,7 @@ final class IngresosBrutosRetencionesDatosService
             ->whereHas('pagoproveedores', function ($q) use ($proveedorId, $fechaIsoHasta) {
                 $q->where('proveedor_id', $proveedorId)
                     ->where('fecha', '<=', $fechaIsoHasta)
-                    ->where('estado', 'CONFIRMADA');
+                    ->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS);
             })
             ->with(['pagoproveedores' => static fn ($q) => $q->orderByDesc('fecha')])
             ->get()

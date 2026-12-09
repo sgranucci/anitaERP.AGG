@@ -8,12 +8,14 @@
 
     function modalConsultaAbierto() {
         return $('#consultaempleado_sueldosModal').hasClass('show')
-            || $('#consultaconcepto_sueldosModal').hasClass('show');
+            || $('#consultaconcepto_sueldosModal').hasClass('show')
+            || $('#consultaliquidacion_sueldosModal').hasClass('show');
     }
 
     function esCampoConsulta(el) {
         return el.classList.contains('codigoempleado_sueldos')
-            || el.classList.contains('codigoconcepto_sueldos');
+            || el.classList.contains('codigoconcepto_sueldos')
+            || el.classList.contains('numeroliquidacion_sueldos');
     }
 
     function camposEditables($form) {
@@ -161,6 +163,18 @@
             if (typeof this.setCustomValidity === 'function') {
                 this.setCustomValidity('');
             }
+        });
+
+        $form.on('change.novedadLiqEmpresa', '#empresa_id', function () {
+            var $campo = $form.find('.tm-liquidacion-sueldos-campo');
+            if (!$campo.length || typeof window.resolverLiquidacionSueldos !== 'function') {
+                return;
+            }
+            var id = parseInt($campo.find('.liquidacion_sueldos_id').val(), 10) || 0;
+            if (id <= 0) {
+                return;
+            }
+            window.resolverLiquidacionSueldos($campo, id, null, false);
         });
     });
 })(jQuery);

@@ -933,9 +933,16 @@ final class AiConsultaCoberturaModulosSupport
             ];
         }
 
+        $imAbiertos = (int) Ticket::query()
+            ->where('es_incidente_mayor', 1)
+            ->whereIn('estado_ticket', AdministracionTicketListadoFiltros::ESTADOS_EN_CURSO)
+            ->count();
+        $imTotal = (int) Ticket::query()->where('es_incidente_mayor', 1)->count();
+
         $parrafos = [
             'Resumen de tickets por estado',
             'Total: '.$total.' · En curso (Pendiente / En ejecución): '.$enCurso,
+            'Incidentes mayores abiertos: '.$imAbiertos.' · IM totales: '.$imTotal,
         ];
         if ($filas === []) {
             $parrafos[] = 'No hay tickets.';
@@ -962,6 +969,8 @@ final class AiConsultaCoberturaModulosSupport
             'datos' => [
                 'total' => $total,
                 'en_curso' => $enCurso,
+                'incidente_mayor_abiertos' => $imAbiertos,
+                'incidente_mayor_total' => $imTotal,
             ],
         ];
     }
@@ -998,7 +1007,7 @@ final class AiConsultaCoberturaModulosSupport
         }
 
         $totalAbiertos = (int) (clone $q)->count();
-        $rows = $q->limit($max)->get(['id', 'fecha', 'estado_ticket', 'titulo']);
+        $rows = $q->limit($max)->get(['id', 'fecha', 'estado_ticket', 'titulo', 'es_incidente_mayor']);
 
         $filas = [];
         $parrafos = [
@@ -1017,12 +1026,16 @@ final class AiConsultaCoberturaModulosSupport
                 }
             }
             $titulo = mb_substr(trim((string) ($t->titulo ?? '')), 0, 60);
+            if ((bool) ($t->es_incidente_mayor ?? false)) {
+                $titulo = '[IM] '.($titulo !== '' ? $titulo : '(sin título)');
+            }
             $filas[] = [
                 'id' => (string) $t->id,
                 'fecha' => $fecha ? date('d/m/Y', strtotime(substr($fecha, 0, 10))) : '',
                 'dias' => (string) $dias,
                 'estado' => (string) ($t->estado_ticket ?? ''),
                 'titulo' => $titulo !== '' ? $titulo : '(sin título)',
+                'incidente_mayor' => (bool) ($t->es_incidente_mayor ?? false) ? '1' : '0',
             ];
         }
         if ($filas === []) {

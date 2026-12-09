@@ -335,7 +335,7 @@
     <strong>Encabezados:</strong> con títulos, el sistema busca la fila
     (<code>cuenta</code>, <code>debe</code>/<code>haber</code> o <code>monto</code>+<code>dh</code>) en las primeras 15 filas y
     <strong>no la importa</strong>. Sin títulos, configure por número de columna.
-    El archivo arma <strong>un solo asiento</strong>. Las filas sin importe se cargan igual y la pantalla pasa a la edición del asiento para completarlas. Si no balancea, no se envía a Anita hasta que cierre.
+    El archivo arma <strong>un solo asiento</strong>. Si el Debe no cierra con el Haber, no se importa: un asiento desbalanceado no entra a la contabilidad. Las filas en cero se cargan y la pantalla pasa a la edición para completarlas; ese asiento no se envía a Anita hasta que tenga importe.
     Formatos: <strong>CSV</strong> y <strong>Excel</strong>. Siempre revise la <strong>vista previa</strong>.
     <br><br>
     <strong>Ejemplo con Debe/Haber:</strong>
