@@ -22,13 +22,24 @@ detectar_ver() {
         echo "$PHP_VER"
         return
     fi
-    # Preferir el FPM en servicio; si hay varios, el más alto.
-    local ver=""
-    local cand
+    # Preferir el FPM activo (systemd). Si hay varios activos, el más alto.
+    local ver="" cand unit
     for cand in /etc/php/*/fpm/conf.d; do
         [[ -d "$cand" ]] || continue
-        ver="$(basename "$(dirname "$(dirname "$cand")")")"
+        local v
+        v="$(basename "$(dirname "$(dirname "$cand")")")"
+        unit="php${v}-fpm"
+        if systemctl is-active --quiet "$unit" 2>/dev/null; then
+            ver="$v"
+        fi
     done
+    # Fallback: última versión instalada con conf.d
+    if [[ -z "$ver" ]]; then
+        for cand in /etc/php/*/fpm/conf.d; do
+            [[ -d "$cand" ]] || continue
+            ver="$(basename "$(dirname "$(dirname "$cand")")")"
+        done
+    fi
     if [[ -z "$ver" ]]; then
         echo "No hay /etc/php/*/fpm/conf.d — ¿FPM instalado?" >&2
         exit 1

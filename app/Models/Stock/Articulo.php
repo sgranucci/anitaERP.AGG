@@ -9,6 +9,7 @@ use App\Support\Stock\ArticuloAnitaAbmSupport;
 use App\Support\Stock\ArticuloCuentacontableEmpresasSupport;
 use App\Support\Stock\ArticuloImpuestoAnitaSupport;
 use App\Support\Stock\ArticuloStkmaeAnitaBridgeSupport;
+use App\Support\Stock\ArticuloUnidadmedidaAnitaSupport;
 use App\Support\Stock\StockAnitaBridgeSupport;
 use App\Support\Stock\InterformingArticuloAnitaMapperSupport;
 use App\Support\Stock\CrownArticuloTipoUsoAsignacionSupport;
@@ -622,19 +623,16 @@ class Articulo extends Model implements Auditable
 
             $usoarticulo_id = $data->stkm_tipo_articulo ?? 1;
 
-            $unidadmedida = Unidadmedida::select('id')->where('id', $data->stkm_cod_umd)->first();
-            if ($unidadmedida) {
-                $unidadmedida_id = $unidadmedida->id;
-            } else {
-                $unidadmedida_id = null;
-            }
+            $unidadmedida_id = ArticuloUnidadmedidaAnitaSupport::unidadmedidaIdDesdeCodigoAnita(
+                $data->stkm_cod_umd ?? 0,
+                (string) ($data->stkm_unidad_medida ?? '')
+            );
 
             $unidadmedidaalternativa_id = null;
-            if (isset($data->stkm_cod_umd_alter)) {
-                $unidadmedida = Unidadmedida::select('id')->where('id', $data->stkm_cod_umd_alter)->first();
-                if ($unidadmedida) {
-                    $unidadmedidaalternativa_id = $unidadmedida->id;
-                }
+            if (isset($data->stkm_cod_umd_alter) && (int) $data->stkm_cod_umd_alter > 0) {
+                $unidadmedidaalternativa_id = ArticuloUnidadmedidaAnitaSupport::unidadmedidaIdDesdeCodigoAnita(
+                    $data->stkm_cod_umd_alter
+                );
             }
 
             if (config('app.empresa') == 'Calzados Ferli') {
@@ -1398,6 +1396,16 @@ class Articulo extends Model implements Auditable
      * formula_articulo.anita_stkcm_formula). Antes se mandaba $request->formula tal cual y
      * Anita terminaba guardando el id interno del ERP en lugar del código.
      */
+    private function codigoImpuestoAnitaParaEscritura($request): int
+    {
+        return ArticuloImpuestoAnitaSupport::codigoAnitaDesdeImpuestoId($request->impuesto_id ?? 0);
+    }
+
+    private function codigoUmdAnitaParaEscritura(mixed $unidadmedidaId): int
+    {
+        return ArticuloUnidadmedidaAnitaSupport::codigoAnitaDesdeUnidadmedidaId($unidadmedidaId);
+    }
+
     private function codigoFormulaAnita($request): string
     {
         $valor = is_object($request) ? ($request->formula ?? null) : ($request['formula'] ?? null);
@@ -1526,7 +1534,7 @@ class Articulo extends Model implements Auditable
 					'".'000000'."',
 					'".str_pad($request->categorias->codigo ?? '', 4, '0', STR_PAD_LEFT)."',
 					'".($request->cuentascontablesventas ? $request->cuentascontablesventas->codigo : 0)."',
-					'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+					'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 					'".'0'."',
 					'".'0'."',
 					'".$this->sqlTextoAnita($productoTercero)."',  
@@ -1552,8 +1560,8 @@ class Articulo extends Model implements Auditable
 					'".$this->codigoFormulaAnita($request)."',
 					'".($request->ppp == null ? 0 : $request->ppp)."',
 					'".$this->sqlTextoAnita($request->foto)."',
-					'".$request->unidadmedida_id."',
-					'".($request->unidadmedidaalternativa_id == null ? 0 : $request->unidadmedidaalternativa_id)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id)."',
 					'".$fecha."',
 					'".$this->sqlTextoAnita($request['nomenclador'])."',
 					'".$this->sqlTextoAnita($request['grupocarne'])."',
@@ -1692,7 +1700,7 @@ class Articulo extends Model implements Auditable
 					'".'000000'."',
 					'".str_pad($request->categorias->codigo, 4, '0', STR_PAD_LEFT)."',
 					'".$cuentaContableVenta."',
-					'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+					'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 					'".'0'."',
 					'".'0'."',
 					'".' '."',  
@@ -1718,8 +1726,8 @@ class Articulo extends Model implements Auditable
 					'".$this->codigoFormulaAnita($request)."',
 					'".($request->ppp == null ? 0 : $request->ppp)."',
 					'".$fotoSql."',
-					'".$request->unidadmedida_id."',
-					'".($request->unidadmedidaalternativa_id == null ? 0 : $request->unidadmedidaalternativa_id)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id)."',
 					'".$tipoArtSql."',
 					'".'0'."' ,					
 					'".'0'."' ,
@@ -1792,7 +1800,7 @@ class Articulo extends Model implements Auditable
 					'000000',
 					'".str_pad($request->categorias->codigo ?? '0', 4, '0', STR_PAD_LEFT)."',
 					'".($request->cuentascontablesventas->codigo ?? 0)."',
-					'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+					'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 					'0',
 					'0',
 					' ',
@@ -1818,8 +1826,8 @@ class Articulo extends Model implements Auditable
 					'".$this->codigoFormulaAnita($request)."',
 					'".($request->ppp == null ? 0 : $request->ppp)."',
 					'".InterformingArticuloAnitaMapperSupport::sqlTexto($request->foto, '')."',
-					'".($request->unidadmedida_id ?? 0)."',
-					'".($request->unidadmedidaalternativa_id == null ? 0 : $request->unidadmedidaalternativa_id)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id ?? 0)."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id)."',
 					'".$fecha."',
 					'".$descCompleta."',
 					'".InterformingArticuloAnitaMapperSupport::sqlTexto($letraTipo, ' ')."',
@@ -1957,7 +1965,7 @@ class Articulo extends Model implements Auditable
 					'".'000000'."',
 					'".str_pad($request->categorias->codigo, 4, '0', STR_PAD_LEFT)."',
 					'".$codigoCuentaContableVenta."',
-					'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+					'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 					'".'0'."',
 					'".'0'."',
 					'".$this->sqlTextoAnita($productoTercero)."',  
@@ -1996,7 +2004,7 @@ class Articulo extends Model implements Auditable
 					'".$this->sqlTextoAnita($request->posicionaracelaria)."',
 					'".$this->sqlTextoAnita($request->vigenteenlista)."'
 					'".$this->sqlTextoAnita($request->nomenclador)."',
-					'".$request->unidadmedida_id."',
+					'".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
 					'".$this->sqlTextoAnita($abreviaturaTipoArticulo ?? '')."',
 					'".'0'."',
 					'".'0'."',
@@ -2197,7 +2205,7 @@ class Articulo extends Model implements Auditable
 						stkm_agrupacion = '".$codigo."',
 						stkm_cta_contable = '".($request->cuentascontablesventas ?
                                 $request->cuentascontablesventas->codigo : 0)."',
-						stkm_cod_impuesto =	'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+						stkm_cod_impuesto =	'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 						stkm_cta_cont_ii = '".($request->cuentascontablesimpinternos ?
                                 $request->cuentascontablesimpinternos->codigo : 0)."',
 						stkm_usuario = '".$this->sqlTextoAnita(Auth::user()->name ?? Auth::user()->nombre ?? '')."',
@@ -2215,8 +2223,8 @@ class Articulo extends Model implements Auditable
 						stkm_formula = '".$this->codigoFormulaAnita($request)."',
 						stkm_ppp = '".$request->ppp."',
 						stkm_nombre_foto = '".$this->sqlTextoAnita($request->foto)."',
-						stkm_cod_umd = '".$request->unidadmedida_id."',
-						stkm_cod_umd_alter = '".($request->unidadmedidalternativa_id ? $request->unidadmedidaalternativa_id : '0')."',
+						stkm_cod_umd = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
+						stkm_cod_umd_alter = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id ?? $request->unidadmedidalternativa_id ?? 0)."',
 						stkm_fecha_alta = '".$fecha."'"
                         .$this->sqlSetAnitaSiValor('stkm_cod_nomencl', $request->nomenclador ?? null).",
 						stkm_cta_var_pre = '".$this->sqlTextoAnita($request['grupocarne'])."',
@@ -2305,7 +2313,7 @@ class Articulo extends Model implements Auditable
 						stkm_agrupacion = '".$codigo."',
 						stkm_cta_contable = '".($cuentaContableVenta ?
                                 $cuentaContableVenta : 0)."',
-						stkm_cod_impuesto =	'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+						stkm_cod_impuesto =	'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 						stkm_cta_cont_ii = '".($cuentaContableImpuestoInterno ?
                                 $cuentaContableImpuestoInterno : 0)."',
 						stkm_usuario = '".$usuarioSql."',
@@ -2323,8 +2331,8 @@ class Articulo extends Model implements Auditable
 						stkm_formula = '".$this->codigoFormulaAnita($request)."',
 						stkm_ppp = '".$request->ppp."',
 						stkm_nombre_foto = '".$fotoSql."',
-						stkm_cod_umd = '".$request->unidadmedida_id."',
-						stkm_cod_umd_alter = '".($request->unidadmedidalternativa_id ? $request->unidadmedidaalternativa_id : '0')."',
+						stkm_cod_umd = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
+						stkm_cod_umd_alter = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id ?? $request->unidadmedidalternativa_id ?? 0)."',
 						stkm_fecha_alta = '".$fecha."',
 						stkm_tipo_articulo = '".$tipoArtSql."',
 						stkm_tiempo_entr = '".$diasEntrega."',
@@ -2348,7 +2356,7 @@ class Articulo extends Model implements Auditable
 						stkm_proveedor = '000000',
 						stkm_agrupacion = '".$codigo."',
 						stkm_cta_contable = '".($request->cuentascontablesventas->codigo ?? 0)."',
-						stkm_cod_impuesto = '".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+						stkm_cod_impuesto = '".$this->codigoImpuestoAnitaParaEscritura($request)."',
 						stkm_cta_cont_ii = '".($request->cuentascontablesimpinternos->codigo ?? 0)."',
 						stkm_usuario = '".InterformingArticuloAnitaMapperSupport::sqlTexto(Auth::user()->nombre ?? Auth::user()->name ?? 'ERP')."',
 						stkm_terminal = 'ERP',
@@ -2364,8 +2372,8 @@ class Articulo extends Model implements Auditable
 						stkm_formula = '".$this->codigoFormulaAnita($request)."',
 						stkm_ppp = '".($request->ppp ?? 0)."',
 						stkm_nombre_foto = '".InterformingArticuloAnitaMapperSupport::sqlTexto($request->foto, '')."',
-						stkm_cod_umd = '".($request->unidadmedida_id ?? 0)."',
-						stkm_cod_umd_alter = '".($request->unidadmedidaalternativa_id ? $request->unidadmedidaalternativa_id : '0')."',
+						stkm_cod_umd = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id ?? 0)."',
+						stkm_cod_umd_alter = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id)."',
 						stkm_desc_completa = '".$descCompleta."',
 						stkm_tipo_articulo = '".InterformingArticuloAnitaMapperSupport::sqlTexto($letraTipo, ' ')."',
 						stkm_subrubro = '".InterformingArticuloAnitaMapperSupport::sqlTexto($request->subrubro, '')."',
@@ -2424,7 +2432,7 @@ class Articulo extends Model implements Auditable
 					stkm_proveedor = '".'000000'."',
 					stkm_agrupacion = '".$codigo."',
 					stkm_cta_contable = '".$codigoCuentaContableVenta."',
-					stkm_cod_impuesto =	'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+					stkm_cod_impuesto =	'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 					stkm_usuario = '".$this->sqlTextoAnita(Auth::user()->name ?? Auth::user()->nombre ?? '')."',
 					stkm_terminal =	'".'0'."',
 					stkm_fe_ult_act = '".$fecha."',
@@ -2448,7 +2456,7 @@ class Articulo extends Model implements Auditable
 					stkm_pos_aranc  = '".$this->sqlTextoAnita($request->posicionaracelaria)."',
 					stkm_lista_vigente = '".$this->sqlTextoAnita($request->vigenteenlista)."'"
                         .$this->sqlSetAnitaSiValor('stkm_cod_nomenc', $request->nomenclador ?? null).",
-					stkm_cod_umd       = '".$request->unidadmedida_id."',
+					stkm_cod_umd       = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
 					stkm_tipo_articulo = '".$this->sqlTextoAnita($abreviaturaTipoArticulo ?? '')."',
 					stkm_cta_var_pre   = '".$codigoCuentacontableVariacionPrecio."',
 					stkm_cc_var_pre    = '".$codigoCentroCostoVariacionPrecio."',
@@ -2490,7 +2498,7 @@ class Articulo extends Model implements Auditable
 						stkm_agrupacion = '".$codigo."',
 						stkm_cta_contable = '".($request->cuentascontablesventas ?
                                 $request->cuentascontablesventas->codigo : 0)."',
-						stkm_cod_impuesto =	'".($request->impuesto_id == null || $request->impuesto_id == ' ' ? 0 : $request->impuesto_id)."',
+						stkm_cod_impuesto =	'".$this->codigoImpuestoAnitaParaEscritura($request)."',
 						stkm_cta_cont_ii = '".($request->cuentascontablesimpinternos ?
                                 $request->cuentascontablesimpinternos->codigo : 0)."',
 						stkm_usuario = '".$this->sqlTextoAnita(Auth::user()->name ?? Auth::user()->nombre ?? '')."',
@@ -2508,8 +2516,8 @@ class Articulo extends Model implements Auditable
 						stkm_formula = '".$this->codigoFormulaAnita($request)."',
 						stkm_ppp = '".$request->ppp."',
 						stkm_nombre_foto = '".$this->sqlTextoAnita($request->foto)."',
-						stkm_cod_umd = '".$request->unidadmedida_id."',
-						stkm_cod_umd_alter = '".($request->unidadmedidalternativa_id ? $request->unidadmedidaalternativa_id : '0')."',
+						stkm_cod_umd = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedida_id)."',
+						stkm_cod_umd_alter = '".$this->codigoUmdAnitaParaEscritura($request->unidadmedidaalternativa_id ?? $request->unidadmedidalternativa_id ?? 0)."',
 						stkm_fecha_alta = '".$fecha."'"
                         .$this->sqlSetAnitaSiValor('stkm_cod_nomenc', $request->nomenclador ?? null).",
 						stkm_tipo_articulo = '".$request->usoarticulo_id."',

@@ -484,9 +484,7 @@ final class ArticuloStkmaeAnitaBridgeSupport
         $ctaIi = is_object($request->cuentascontablesimpinternos ?? null)
             ? ($request->cuentascontablesimpinternos->codigo ?? 0)
             : 0;
-        $impuesto = ($request->impuesto_id === null || $request->impuesto_id === ' ')
-            ? 0
-            : $request->impuesto_id;
+        $impuesto = ArticuloImpuestoAnitaSupport::codigoAnitaDesdeImpuestoId($request->impuesto_id ?? 0);
         $fechaCompra = Carbon::parse($request->fechaultimacompra ?? null)->format('Ymd');
 
         return [
@@ -523,8 +521,12 @@ final class ArticuloStkmaeAnitaBridgeSupport
             'stkm_formula' => self::sqlQuote($formulaAnita),
             'stkm_ppp' => self::sqlQuote($request->ppp === null ? 0 : $request->ppp),
             'stkm_nombre_foto' => self::sqlQuote((string) ($request->foto ?? '')),
-            'stkm_cod_umd' => self::sqlQuote($request->unidadmedida_id ?? '0'),
-            'stkm_cod_umd_alter' => self::sqlQuote($request->unidadmedidaalternativa_id ?: '0'),
+            'stkm_cod_umd' => self::sqlQuote(
+                ArticuloUnidadmedidaAnitaSupport::codigoAnitaDesdeUnidadmedidaId($request->unidadmedida_id ?? 0)
+            ),
+            'stkm_cod_umd_alter' => self::sqlQuote(
+                ArticuloUnidadmedidaAnitaSupport::codigoAnitaDesdeUnidadmedidaId($request->unidadmedidaalternativa_id ?? 0)
+            ),
         ];
     }
 

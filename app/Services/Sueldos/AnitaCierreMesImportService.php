@@ -26,6 +26,7 @@ use App\Repositories\Sueldos\Nombrebase_SueldosRepositoryInterface;
 use App\Repositories\Sueldos\Novedad_SueldosRepositoryInterface;
 use App\Repositories\Sueldos\Obrasocial_SueldosRepositoryInterface;
 use App\Repositories\Sueldos\Sindicato_SueldosRepositoryInterface;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Sueldos\AnitaAuxLiquidacionSupport;
 use App\Support\Sueldos\CategoriaOrigenBases;
 use App\Support\Sueldos\LiquidacionDetalleTotalesSupport;
@@ -349,15 +350,19 @@ class AnitaCierreMesImportService
     private function importarFamiliares(): array
     {
         $api = new ApiAnita();
-        $parsed = ApiAnita::parsearRespuestaLista($api->apiCall([
+        // Interforming (syscolumns): sin fam_cod_ganancia / fam_mes_*; trae todos los parentescos.
+        $interforming = EntornoEmpresaSupport::esInterforming();
+        $parsed = ApiAnita::parsearRespuestaLista($api->apiCall(array_filter([
             'acc' => 'list',
             'sistema' => 'sueldos',
             'tabla' => 'familiar',
-            'campos' => 'fam_empresa, fam_legajo, fam_linea, fam_nombre, fam_parentezco, fam_nro_documento, fam_fecha_nac, fam_cod_ganancia, fam_mes_desde, fam_mes_hasta',
-            'whereArmado' => ' WHERE fam_cod_ganancia > 0',
+            'campos' => $interforming
+                ? 'fam_empresa, fam_legajo, fam_linea, fam_nombre, fam_parentezco, fam_nro_documento, fam_fecha_nac, fam_codigo_asig'
+                : 'fam_empresa, fam_legajo, fam_linea, fam_nombre, fam_parentezco, fam_nro_documento, fam_fecha_nac, fam_cod_ganancia, fam_mes_desde, fam_mes_hasta',
+            'whereArmado' => $interforming ? null : ' WHERE fam_cod_ganancia > 0',
             'orderBy' => 'fam_empresa, fam_legajo, fam_linea',
             'curl_timeout' => 180,
-        ]));
+        ], static fn ($v) => $v !== null && $v !== '')));
         if (! empty($parsed['error_lectura'])) {
             return ['importados' => 0, 'ya_existian' => 0, 'omitidos' => 0, 'error' => (string) $parsed['error_lectura']];
         }
@@ -422,13 +427,14 @@ class AnitaCierreMesImportService
     private function tipoFamiliar(string $parentezco): ?string
     {
         $p = mb_strtoupper(trim($parentezco));
-        if (str_contains($p, 'CONY')) {
+        if (str_contains($p, 'CONY') || str_contains($p, 'CONVIV') || str_contains($p, 'CONCUB')) {
             return 'CONYUGE';
         }
         if (str_contains($p, 'INCAP')) {
             return 'HIJO_INCAP';
         }
-        if (str_contains($p, 'HIJO')) {
+        // HIJO, HIJA, HIJO/A
+        if (str_contains($p, 'HIJO') || str_contains($p, 'HIJA')) {
             return 'HIJOS';
         }
 
@@ -650,8 +656,16 @@ class AnitaCierreMesImportService
             return ['empresa' => $empresaAnita, 'numero' => $numero, 'omitida' => true, 'recibos' => $ya];
         }
 
+        $fuenteAux = 'auxhist';
         try {
             $filas = $this->aux->leerTablaNormalizada('auxhist', $empresaAnita, $numero);
+            // Interforming: liquidaciones abiertas / no cerradas viven en auxrec (no hay fila en auxhist).
+            if ($filas === []) {
+                $filas = $this->aux->leerTablaNormalizada('auxrec', $empresaAnita, $numero);
+                if ($filas !== []) {
+                    $fuenteAux = 'auxrec';
+                }
+            }
         } catch (\Throwable $e) {
             return ['empresa' => $empresaAnita, 'numero' => $numero, 'error' => $e->getMessage()];
         }
@@ -695,7 +709,7 @@ class AnitaCierreMesImportService
         $periodo = (int) $liq->periodo;
 
         Liquidacion_Recibo_Sueldos::withoutAuditing(function () use (
-            $porLegajo, $empleados, $conceptos, $defs, $overrides, $liq, $ahora, $periodo,
+            $porLegajo, $empleados, $conceptos, $defs, $overrides, $liq, $ahora, $periodo, $fuenteAux,
             &$recibos, &$lineas, &$sinEmpleado, &$sinConcepto, &$snapshots
         ) {
         foreach ($porLegajo as $legajo => $lineasAnita) {
@@ -770,7 +784,7 @@ class AnitaCierreMesImportService
                 'estado' => 'calculado',
                 'origen' => Liquidacion_Recibo_Sueldos::ORIGEN_AUXHIST,
                 'confidencial' => false,
-                'observacion' => 'Import Anita auxhist',
+                'observacion' => 'Import Anita '.$fuenteAux,
             ]);
             $nro = 0;
             $lote = [];
@@ -844,6 +858,7 @@ class AnitaCierreMesImportService
             'lineas' => $lineas,
             'sin_empleado' => $sinEmpleado,
             'conceptos_faltantes' => array_keys($sinConcepto),
+            'fuente' => $fuenteAux,
         ];
     }
 

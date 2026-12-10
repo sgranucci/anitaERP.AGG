@@ -214,8 +214,9 @@ class Prenda_SueldosRepository implements Prenda_SueldosRepositoryInterface
 
         $resultado = ['en_anita' => 0, 'importados' => 0, 'omitidos' => 0, 'variantes' => 0, 'errores' => []];
 
-        // El Bierzo (syscolumns): solo pren_prenda + pren_desc. Pedir extras rompe el UNLOAD.
-        $esquemaMinimo = EntornoEmpresaSupport::esElBierzo();
+        // El Bierzo / Interforming (syscolumns): solo pren_prenda + pren_desc. Pedir extras rompe el UNLOAD.
+        $esquemaMinimo = EntornoEmpresaSupport::esElBierzo()
+            || EntornoEmpresaSupport::esInterforming();
         $campos = $esquemaMinimo
             ? 'pren_prenda, pren_desc'
             : 'pren_prenda, pren_desc, pren_porc_pedido, pren_marca, pren_seguridad';

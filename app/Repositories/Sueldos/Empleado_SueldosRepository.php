@@ -711,11 +711,25 @@ class Empleado_SueldosRepository implements Empleado_SueldosRepositoryInterface
         .'emp_cod_banco, emp_grp1, emp_grp2, emp_grp3,'
         .'emp_actividad, emp_zonageo';
 
+    /** Interforming (syscolumns): sin emp_entre_calles, emp_cod_banco ni emp_pais_nac. */
+    private const CAMPOS_ANITA_EMPLEADO_INTERFORMING = 'emp_empresa, emp_legajo, emp_nombre, emp_domicilio, emp_localidad, '
+        .'emp_nacionalidad, emp_documento, emp_fec_nac, emp_fec_ing, emp_fec_egr, emp_categoria, emp_sueldo, '
+        .'emp_codigo_o_soc, emp_gremio, emp_men_quin, emp_antig_ant, emp_sexo, emp_est_civil, emp_flag_estado, '
+        .'emp_cta_bancaria, emp_centro_costos, emp_afil_jubil, emp_jornal_dia, emp_jornal_hora, emp_base4, '
+        .'emp_base5, emp_base6, emp_base7, emp_base8, emp_base9, emp_base10, emp_base11, emp_cod_agrup, '
+        .'emp_telefono, emp_contratado, emp_mo_dir_ind, emp_cod_postal, emp_codigo_afjp, emp_codigo_art, '
+        .'emp_situacion, emp_condicion, emp_modalidad, emp_provincia, emp_siniestrado, emp_marca_red, '
+        .'emp_tipo_empresa, emp_regimen, emp_lugartrabajo, emp_cbu, emp_motivoegr, '
+        .'emp_grp1, emp_grp2, emp_grp3,'
+        .'emp_actividad, emp_zonageo';
+
     private function camposAnitaEmpleado(): string
     {
-        return EntornoEmpresaSupport::esElBierzo()
-            ? self::CAMPOS_ANITA_EMPLEADO_EL_BIERZO
-            : self::CAMPOS_ANITA_EMPLEADO;
+        return match (true) {
+            EntornoEmpresaSupport::esElBierzo() => self::CAMPOS_ANITA_EMPLEADO_EL_BIERZO,
+            EntornoEmpresaSupport::esInterforming() => self::CAMPOS_ANITA_EMPLEADO_INTERFORMING,
+            default => self::CAMPOS_ANITA_EMPLEADO,
+        };
     }
 
     /** Documentos mal cargados en el ERP que se corrigen al valor de conf (empresa:legajo => documento). */

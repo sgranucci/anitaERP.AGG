@@ -163,25 +163,34 @@ class Grupo_Concepto_SueldosRepository implements Grupo_Concepto_SueldosReposito
             ];
         }
 
-        Grupo_Concepto_Sueldos::withoutAuditing(function () use ($porGrupo, $conceptos, &$res) {
+        $now = now();
+        Grupo_Concepto_Sueldos::withoutAuditing(function () use ($porGrupo, $conceptos, $now, &$res) {
+            $map = [];
+            foreach (DB::table('grupo_concepto_sueldos')->get(['id', 'empresa_id', 'codigo']) as $g) {
+                $map[$g->empresa_id.':'.$g->codigo] = (int) $g->id;
+            }
+            $itemPairs = [];
+            foreach (DB::table('grupo_concepto_item_sueldos')->get(['grupo_concepto_id', 'concepto_id']) as $i) {
+                $itemPairs[$i->grupo_concepto_id.':'.$i->concepto_id] = true;
+            }
+
+            $itemsBuf = [];
             foreach ($porGrupo as $key => $lineas) {
                 [$empresaId, $codigo] = array_map('intval', explode(':', $key));
-                $grupo = Grupo_Concepto_Sueldos::query()
-                    ->where('empresa_id', $empresaId)
-                    ->where('codigo', $codigo)
-                    ->first();
-
-                if (! $grupo) {
-                    $grupo = Grupo_Concepto_Sueldos::create([
+                if (! isset($map[$key])) {
+                    $id = (int) DB::table('grupo_concepto_sueldos')->insertGetId([
                         'empresa_id' => $empresaId,
                         'codigo' => $codigo,
                         'descripcion' => 'Grupo Anita '.$codigo,
-                        'activo' => true,
+                        'activo' => 1,
                         'origen' => 'sync_anita',
+                        'created_at' => $now,
+                        'updated_at' => $now,
                     ]);
+                    $map[$key] = $id;
                     $res['grupos']++;
                 }
-
+                $grupoId = $map[$key];
                 $orden = 0;
                 foreach ($lineas as $ln) {
                     $conceptoId = $conceptos[$ln['concepto']] ?? null;
@@ -190,21 +199,28 @@ class Grupo_Concepto_SueldosRepository implements Grupo_Concepto_SueldosReposito
                         continue;
                     }
                     $orden++;
-                    $existe = Grupo_Concepto_Item_Sueldos::query()
-                        ->where('grupo_concepto_id', $grupo->id)
-                        ->where('concepto_id', $conceptoId)
-                        ->exists();
-                    if ($existe) {
+                    $pair = $grupoId.':'.$conceptoId;
+                    if (isset($itemPairs[$pair])) {
                         continue;
                     }
-                    Grupo_Concepto_Item_Sueldos::create([
-                        'grupo_concepto_id' => $grupo->id,
+                    $itemsBuf[] = [
+                        'grupo_concepto_id' => $grupoId,
                         'concepto_id' => $conceptoId,
                         'orden' => $ln['linea'] > 0 ? $ln['linea'] : $orden,
-                        'activo' => true,
-                    ]);
+                        'activo' => 1,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                    $itemPairs[$pair] = true;
                     $res['items']++;
+                    if (count($itemsBuf) >= 500) {
+                        DB::table('grupo_concepto_item_sueldos')->insert($itemsBuf);
+                        $itemsBuf = [];
+                    }
                 }
+            }
+            if ($itemsBuf !== []) {
+                DB::table('grupo_concepto_item_sueldos')->insert($itemsBuf);
             }
         });
 
@@ -284,65 +300,68 @@ class Grupo_Concepto_SueldosRepository implements Grupo_Concepto_SueldosReposito
         $map = [];
         foreach ($grupos as $g) {
             $map[$g->empresa_id.':'.$g->codigo] = (int) $g->id;
-            if (! isset($map['0:'.$g->codigo])) {
-                $map['0:'.$g->codigo] = (int) $g->id;
-            }
+            $map['0:'.$g->codigo] ??= (int) $g->id;
         }
 
+        $manuales = DB::table('empleado_grupo_concepto_sueldos')
+            ->where('origen', 'manual')
+            ->get(['empleado_id', 'grupo_concepto_id'])
+            ->groupBy('empleado_id')
+            ->map(fn ($rows) => $rows->pluck('grupo_concepto_id')->map(fn ($id) => (int) $id)->all());
+
+        DB::table('empleado_grupo_concepto_sueldos')->where('origen', 'sync_anita')->delete();
+
+        $now = now();
+        $buf = [];
         $n = 0;
-        Empleado_Sueldos::query()
+        $empleados = Empleado_Sueldos::query()
             ->select(['id', 'empresa_id', 'grupo_concepto_1_codigo', 'grupo_concepto_2_codigo', 'grupo_concepto_3_codigo'])
-            ->orderBy('id')
-            ->chunkById(200, function ($rows) use ($map, &$n) {
-                foreach ($rows as $e) {
-                    $deseados = [];
-                    foreach ([1, 2, 3] as $slot) {
-                        $cod = (int) ($e->{'grupo_concepto_'.$slot.'_codigo'} ?? 0);
-                        if ($cod <= 0) {
-                            continue;
-                        }
-                        $gid = $map[$e->empresa_id.':'.$cod] ?? $map['0:'.$cod] ?? null;
-                        if ($gid && ! isset($deseados[$gid])) {
-                            $deseados[$gid] = true;
-                        }
-                    }
+            ->get();
 
-                    $manuales = Empleado_Grupo_Concepto_Sueldos::query()
-                        ->where('empleado_id', $e->id)
-                        ->where('origen', 'manual')
-                        ->pluck('grupo_concepto_id')
-                        ->map(fn ($id) => (int) $id)
-                        ->all();
-                    $manualSet = array_fill_keys($manuales, true);
-
-                    Empleado_Grupo_Concepto_Sueldos::query()
-                        ->where('empleado_id', $e->id)
-                        ->where('origen', 'sync_anita')
-                        ->delete();
-
-                    $maxOrden = (int) Empleado_Grupo_Concepto_Sueldos::query()
-                        ->where('empleado_id', $e->id)
-                        ->max('orden');
-                    $orden = $maxOrden;
-                    $cambio = false;
-                    foreach (array_keys($deseados) as $gid) {
-                        if (isset($manualSet[$gid])) {
-                            continue; // ya está como manual
-                        }
-                        $orden++;
-                        Empleado_Grupo_Concepto_Sueldos::create([
-                            'empleado_id' => $e->id,
-                            'grupo_concepto_id' => $gid,
-                            'orden' => $orden,
-                            'origen' => 'sync_anita',
-                        ]);
-                        $cambio = true;
-                    }
-                    if ($cambio || $deseados !== []) {
-                        $n++;
-                    }
+        foreach ($empleados as $e) {
+            $deseados = [];
+            foreach ([1, 2, 3] as $slot) {
+                $cod = (int) ($e->{'grupo_concepto_'.$slot.'_codigo'} ?? 0);
+                if ($cod <= 0) {
+                    continue;
                 }
-            });
+                $gid = $map[$e->empresa_id.':'.$cod] ?? $map['0:'.$cod] ?? null;
+                if ($gid) {
+                    $deseados[$gid] = true;
+                }
+            }
+            if ($deseados === []) {
+                continue;
+            }
+            $manualSet = array_fill_keys($manuales[$e->id] ?? [], true);
+            $orden = 0;
+            $cambio = false;
+            foreach (array_keys($deseados) as $gid) {
+                if (isset($manualSet[$gid])) {
+                    continue;
+                }
+                $orden++;
+                $buf[] = [
+                    'empleado_id' => $e->id,
+                    'grupo_concepto_id' => $gid,
+                    'orden' => $orden,
+                    'origen' => 'sync_anita',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+                $cambio = true;
+                if (count($buf) >= 500) {
+                    DB::table('empleado_grupo_concepto_sueldos')->insert($buf);
+                    $buf = [];
+                }
+            }
+            if ($cambio) {
+                $n++;
+            }
+        }
+        if ($buf !== []) {
+            DB::table('empleado_grupo_concepto_sueldos')->insert($buf);
+        }
 
         return $n;
     }

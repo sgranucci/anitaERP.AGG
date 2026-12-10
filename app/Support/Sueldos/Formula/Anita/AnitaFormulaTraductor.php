@@ -90,11 +90,14 @@ class AnitaFormulaTraductor
             }
 
             if ($lhs === 'CA') {
+                // También como temporal: líneas posteriores pueden usar CA (ej. IF(CA==15,…)).
+                $this->temporales['CA'] = $ast;
                 $this->resultado->formulaCantidad = $this->render($ast);
 
                 continue;
             }
             if ($lhs === 'VA') {
+                $this->temporales['VA'] = $ast;
                 $this->resultado->formulaValor = $this->render($ast);
 
                 continue;
@@ -165,10 +168,20 @@ class AnitaFormulaTraductor
         $linea = rtrim($linea, "_ \t");
         // Basura al inicio (ej. `>(_V5+_V6+_V7`).
         $linea = ltrim($linea, "> \t");
+        // Prefijo `=` suelto (Informix / carga): `=V(1006)*B(11)` → `V(1006)*B(11)`.
+        if (str_starts_with($linea, '=') && ! str_starts_with($linea, ':=')) {
+            $linea = ltrim(substr($linea, 1));
+        }
         // Typo asignación con paréntesis de más: `(_R:=ACIM(0)+_T` → `_R:=ACIM(0)+_T`
         if (preg_match('/^\(+([A-Z_][A-Z0-9_]*\s*:=.+)$/i', $linea, $m)) {
             $linea = $m[1];
         }
+        // Asignación embebida en IF: `IF(CA:=EXPR,A,B)` → `CA:=IF(EXPR,A,B)`.
+        if (preg_match('/^IF\s*\(\s*([A-Z_][A-Z0-9_]*)\s*:=\s*(.+)\)$/i', $linea, $m)) {
+            $linea = $m[1].':=IF('.$m[2].')';
+        }
+        // Typo yuxtaposición `)F*(n)` (falta `*` y paréntesis de F): → `)*F(n)`.
+        $linea = preg_replace('/\)F\*\((\d+)\)/i', ')*F($1)', $linea) ?? $linea;
         // Dígito pegado a temporal `_Vx` sin coma (error frecuente en fórmulas Anita).
         $linea = preg_replace('/(\d)(_[A-Za-z][A-Za-z0-9_]*)/', '$1,$2', $linea) ?? $linea;
         // Typo `CA:P=(680)` → `CA:=P(680)` (falta `=` del operador :=).
@@ -309,7 +322,7 @@ class AnitaFormulaTraductor
                 break;
             }
             $op = $tk['v'];
-            $mapa = ['=' => '==', '<>' => '!=', '<' => '<', '>' => '>', '<=' => '<=', '>=' => '>='];
+            $mapa = ['=' => '==', '==' => '==', '<>' => '!=', '<' => '<', '>' => '>', '<=' => '<=', '>=' => '>='];
             if (! isset($mapa[$op])) {
                 break;
             }

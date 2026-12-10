@@ -124,10 +124,11 @@ class Agrupamiento_SueldosRepository implements Agrupamiento_SueldosRepositoryIn
         ini_set('max_execution_time', '600');
 
         $api = new ApiAnita();
-        // Esquema Informix por cliente (syscolumns): El Bierzo solo código+desc;
+        // Esquema Informix por cliente (syscolumns): El Bierzo / Interforming solo código+desc;
         // Crown no tiene agr_id_fallo; AGG/resto trae fallo + variables.
         $campos = match (true) {
-            EntornoEmpresaSupport::esElBierzo() => 'agr_agrupamiento, agr_desc',
+            EntornoEmpresaSupport::esElBierzo(),
+            EntornoEmpresaSupport::esInterforming() => 'agr_agrupamiento, agr_desc',
             EntornoEmpresaSupport::esCrown() => 'agr_agrupamiento, agr_desc, agr_variable1, agr_variable2, agr_variable3, agr_variable4',
             default => 'agr_agrupamiento, agr_desc, agr_id_fallo, agr_variable1, agr_variable2, agr_variable3, agr_variable4',
         };
@@ -153,7 +154,8 @@ class Agrupamiento_SueldosRepository implements Agrupamiento_SueldosRepositoryIn
             return $resultado;
         }
 
-        $esquemaMinimo = EntornoEmpresaSupport::esElBierzo();
+        $esquemaMinimo = EntornoEmpresaSupport::esElBierzo()
+            || EntornoEmpresaSupport::esInterforming();
 
         // El llenado inicial no debe generar registros de auditoría (solo audita el CRUD del ERP).
         Agrupamiento_Sueldos::withoutAuditing(function () use ($parsed, &$resultado, $esquemaMinimo) {

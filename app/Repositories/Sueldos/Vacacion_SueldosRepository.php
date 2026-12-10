@@ -5,6 +5,8 @@ namespace App\Repositories\Sueldos;
 use App\ApiAnita;
 use App\Models\Sueldos\Vacacion_Periodo_Sueldos;
 use App\Models\Sueldos\Vacacion_Sueldos;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Sueldos\VacacionEscalaAntiguedad;
 use App\Support\Sueldos\VacacionSueldosListadoFiltros;
 use App\Support\Sueldos\VacacionTipoDia;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -167,6 +169,11 @@ class Vacacion_SueldosRepository implements Vacacion_SueldosRepositoryInterface
             return $resultado;
         }
 
+        // Interforming: vacmae/vacmov vacíos; escala LCT (art. 150) como tabla código 1.
+        if ($parsedMae['filas'] === [] && EntornoEmpresaSupport::esInterforming()) {
+            return $this->sembrarEscalaLctInterforming($resultado);
+        }
+
         $parsedMov = ApiAnita::parsearRespuestaLista($api->apiCall([
             'acc' => 'list',
             'sistema' => 'sueldos',
@@ -220,6 +227,52 @@ class Vacacion_SueldosRepository implements Vacacion_SueldosRepositoryInterface
                     $this->sincronizarPeriodos((int) $vacacion->id, $periodos);
                     $resultado['periodos_importados'] += count($periodos);
                 }
+            });
+        });
+
+        return $resultado;
+    }
+
+    /**
+     * @param  array{en_anita:int,importados:int,omitidos:int,periodos_importados:int,errores:list<string>}  $resultado
+     * @return array{en_anita:int,importados:int,omitidos:int,periodos_importados:int,errores:list<string>}
+     */
+    private function sembrarEscalaLctInterforming(array $resultado): array
+    {
+        if ($this->findPorCodigo(1)) {
+            $resultado['omitidos']++;
+
+            return $resultado;
+        }
+
+        $escala = VacacionEscalaAntiguedad::ESCALA_LCT;
+        $anios = array_keys($escala);
+        sort($anios);
+
+        Vacacion_Sueldos::withoutAuditing(function () use ($anios, $escala, &$resultado) {
+            Vacacion_Periodo_Sueldos::withoutAuditing(function () use ($anios, $escala, &$resultado) {
+                $vacacion = $this->model->create([
+                    'codigo' => 1,
+                    'descripcion' => 'Escala LCT art. 150',
+                ]);
+                $resultado['importados']++;
+                $resultado['en_anita'] = 1;
+
+                $periodos = [];
+                foreach ($anios as $i => $desde) {
+                    $hasta = isset($anios[$i + 1]) ? ((int) $anios[$i + 1] - 1) : 99;
+                    $periodos[] = [
+                        'nro_linea' => $i + 1,
+                        'anios_desde' => (int) $desde,
+                        'anios_hasta' => $hasta,
+                        'fecha_desde' => null,
+                        'fecha_hasta' => null,
+                        'tipo_dia' => VacacionTipoDia::HABIL,
+                        'cantidad_dias' => (int) $escala[$desde],
+                    ];
+                }
+                $this->sincronizarPeriodos((int) $vacacion->id, $periodos);
+                $resultado['periodos_importados'] = count($periodos);
             });
         });
 

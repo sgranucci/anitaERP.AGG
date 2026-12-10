@@ -73,11 +73,14 @@ class EmpleadoDomicilioVinculador
         'CASANOVA' => 'ISIDRO CASANOVA',
         'R CASTILLO' => 'RAFAEL CASTILLO',
         'RCASTILLO' => 'RAFAEL CASTILLO',
+        'CASA6 R CASTILL' => 'RAFAEL CASTILLO',
         'ING BUDGE' => 'INGENIERO BUDGE',
         'L ZAMORA' => 'LOMAS DE ZAMORA',
         'LDE ZAMORA' => 'LOMAS DE ZAMORA',
         'L DE ZAMORA' => 'LOMAS DE ZAMORA',
         'V DEL PINO' => 'VIRREY DEL PINO',
+        'V DEL P I CAS' => 'VIRREY DEL PINO',
+        'BO MUJ V D PINO' => 'VIRREY DEL PINO',
         'VILLA TESEI HUR' => 'VILLA TESEI',
         'LA MATANZA' => 'LA MATANZA',
         'MATANZA' => 'LA MATANZA',
@@ -100,64 +103,130 @@ class EmpleadoDomicilioVinculador
         'DOK SUR' => 'DOCK SUD',
         'CANNING EZEIZA' => 'CANNING',
         'WILDE AVELLANED' => 'WILDE',
-        'LOMA HERMOSA' => 'VILLA LOMA HERMOSA',
+        'LOMA HERMOSA' => 'LOMA HERMOSA',
         'PALOMAR' => 'EL PALOMAR',
         'VILLA INSUPERAB' => 'VILLA INSUPERABLE',
         'BANFIEL OESTE' => 'BANFIELD',
         'BANFIELD OESTE' => 'BANFIELD',
         'G MADARIAGA' => 'GENERAL MADARIAGA',
+        // Gregorio de Laferrere (Anita Interforming: muchas abreviaturas).
         'GREG DELA FERRE' => 'LAFERRERE',
         'GREGORIO DE LAFERRERE' => 'LAFERRERE',
         'LAFERRERE' => 'LAFERRERE',
+        'LA FERRERE' => 'LAFERRERE',
+        'G DE LAFERRERE' => 'LAFERRERE',
+        'G DE LA FERRERE' => 'LAFERRERE',
+        'G LA FERRERE' => 'LAFERRERE',
+        'G LAFERRERE' => 'LAFERRERE',
+        'GREG DE LAFERR' => 'LAFERRERE',
+        'GREG DE LAFERRE' => 'LAFERRERE',
+        'GREGORIO LAFERR' => 'LAFERRERE',
+        'FLOREN VARELA' => 'FLORENCIO VARELA',
+        'CIUD BS AIRES' => 'CAPITAL FEDERAL',
+        'CIUD AUT BS AIR' => 'CAPITAL FEDERAL',
+        'TABLADA BO ALM' => 'LA TABLADA',
+        'MERLO M FIERRO' => 'MERLO',
+        'BO MATERA MERLO' => 'MERLO',
+        'BO LA PERLA MOR' => 'MORON',
+        'GLEW B L ALAMOS' => 'GLEW',
         'RESISTENCIA CHA' => 'RESISTENCIA',
         'RIO CUARTO' => 'RIO CUARTO',
-        'CABA LINIERS' => 'LA CAPITAL',
+        'CABA LINIERS' => 'LINIERS',
         'LUGANO' => 'VILLA LUGANO',
         'SAN JUSTO 1719' => 'SAN JUSTO',
+        // San Luis / Interior (Interforming planta).
+        'LA PUNTA' => 'LA PUNTA',
+        'LA PUNTA S LUIS' => 'LA PUNTA',
+        'LA PUNTA SAN L' => 'LA PUNTA',
+        'LA PUNTA S L' => 'LA PUNTA',
+        'CIU DE LA PUNTA' => 'LA PUNTA',
+        'C DE LA PUNTA' => 'LA PUNTA',
+        'JUN KOSLY' => 'JUANA KOSLAY',
+        'J KOSLAY S LUIS' => 'JUANA KOSLAY',
+        'SAN LUS' => 'SAN LUIS',
+        'B P NUEVO S L' => 'PUEBLO NUEVO',
+        'PBLO NUEVO S L' => 'PUEBLO NUEVO',
+        'V QUEBR D BELGR' => 'VILLA DE LA QUEBRADA',
+        'DTO BELGRANO SN' => 'BELGRANO',
+        'GODOY CRUZ MZA' => 'GODOY CRUZ',
+        'GAYMALLEN MEND' => 'GUAYMALLEN',
+        'CORDOBA CAPITAL' => 'CORDOBA',
     ];
 
     /**
-     * Localidad (norm) → provincia_id a forzar cuando el texto del partido/ciudad contradice la provincia cargada.
+     * Localidad (norm) → clave de provincia a forzar (`ba`/`caba`/nombre canónico).
+     * Se resuelve a id en runtime (los ids de provincia difieren por instalación).
      *
-     * @var array<string,int>
+     * @var array<string,string>
      */
     private const FORZAR_PROVINCIA_LOCALIDAD = [
-        'NEUQUEN' => 15,
-        'CORDOBA' => 4,
-        'RIO CUARTO' => 4,
-        'RESISTENCIA' => 6,
-        'BARRANQUERAS' => 6,
-        'PUERTO MADRYN' => 7,
-        'SAN MIGUEL DE TUCUMAN' => 24,
-        'TRES ARROYOS' => 2,
-        'GUERNICA' => 2,
-        'CIUDAD EVITA' => 2,
-        'MATADEROS' => 1,
-        'BALVANERA' => 1,
-        'CABALLITO' => 1,
-        'FLORES' => 1,
-        'NUEVA POMPEYA' => 1,
-        'VILLA LUGANO' => 1,
-        'LA CAPITAL' => 1,
+        'NEUQUEN' => 'NEUQUEN',
+        'CORDOBA' => 'CORDOBA',
+        'RIO CUARTO' => 'CORDOBA',
+        'RESISTENCIA' => 'CHACO',
+        'BARRANQUERAS' => 'CHACO',
+        'PUERTO MADRYN' => 'CHUBUT',
+        'SAN MIGUEL DE TUCUMAN' => 'TUCUMAN',
+        // No forzar el texto suelto "TUCUMAN": en CABA suele ser calle/barrio, no la provincia.
+        'TRES ARROYOS' => 'ba',
+        'GUERNICA' => 'ba',
+        'CIUDAD EVITA' => 'ba',
+        'MARIANO ACOSTA' => 'ba',
+        'VILLA FIORITO' => 'ba',
+        'VIRREYES' => 'ba',
+        'VALLE ESCONDIDO' => 'CORDOBA',
+        'LA PUNTA' => 'SAN LUIS',
+        'JUANA KOSLAY' => 'SAN LUIS',
+        'CRUZ DE PIEDRA' => 'SAN LUIS',
+        'PUEBLO NUEVO' => 'SAN LUIS',
+        'VILLA DE LA QUEBRADA' => 'SAN LUIS',
+        'BELGRANO' => 'SAN LUIS',
+        'SAN LUIS' => 'SAN LUIS',
+        'FUNES' => 'SANTA FE',
+        'VILLA ELISA' => 'ba',
+        'GODOY CRUZ' => 'MENDOZA',
+        'GUAYMALLEN' => 'MENDOZA',
+        'MATADEROS' => 'caba',
+        'BALVANERA' => 'caba',
+        'CABALLITO' => 'caba',
+        'FLORES' => 'caba',
+        'NUEVA POMPEYA' => 'caba',
+        'VILLA LUGANO' => 'caba',
+        'LA CAPITAL' => 'caba',
+        'CAPITAL FEDERAL' => 'caba',
     ];
 
     /**
-     * Localidades a dar de alta si no existen (nombre + provincia).
+     * Localidades a dar de alta si no existen.
+     * `provincia` = `ba` | `caba` | nombre canónico de provincia.
      *
-     * @var list<array{nombre:string,provincia_id:int,codigopostal:?string}>
+     * @var list<array{nombre:string,provincia:string,codigopostal:?string}>
      */
     private const LOCALIDADES_A_CREAR = [
-        ['nombre' => 'INGENIERO BUDGE', 'provincia_id' => 2, 'codigopostal' => '1829'],
-        ['nombre' => 'VILLA TESEI', 'provincia_id' => 2, 'codigopostal' => '1688'],
-        ['nombre' => 'VILLA DIAMANTE', 'provincia_id' => 2, 'codigopostal' => '1822'],
-        ['nombre' => 'LA TABLADA', 'provincia_id' => 2, 'codigopostal' => '1766'],
-        ['nombre' => 'LA MATANZA', 'provincia_id' => 2, 'codigopostal' => null],
-        ['nombre' => 'LIBERTAD', 'provincia_id' => 2, 'codigopostal' => '1716'],
-        ['nombre' => 'MATADEROS', 'provincia_id' => 1, 'codigopostal' => '1440'],
-        ['nombre' => 'BALVANERA', 'provincia_id' => 1, 'codigopostal' => '1032'],
-        ['nombre' => 'NUEVA POMPEYA', 'provincia_id' => 1, 'codigopostal' => '1437'],
-        ['nombre' => 'VILLA LUGANO', 'provincia_id' => 1, 'codigopostal' => '1439'],
-        ['nombre' => 'FLORES', 'provincia_id' => 1, 'codigopostal' => '1406'],
+        ['nombre' => 'INGENIERO BUDGE', 'provincia' => 'ba', 'codigopostal' => '1829'],
+        ['nombre' => 'VILLA TESEI', 'provincia' => 'ba', 'codigopostal' => '1688'],
+        ['nombre' => 'VILLA DIAMANTE', 'provincia' => 'ba', 'codigopostal' => '1822'],
+        ['nombre' => 'LA TABLADA', 'provincia' => 'ba', 'codigopostal' => '1766'],
+        ['nombre' => 'LA MATANZA', 'provincia' => 'ba', 'codigopostal' => null],
+        ['nombre' => 'LIBERTAD', 'provincia' => 'ba', 'codigopostal' => '1716'],
+        ['nombre' => 'CIUDAD EVITA', 'provincia' => 'ba', 'codigopostal' => '1778'],
+        ['nombre' => 'MARIANO ACOSTA', 'provincia' => 'ba', 'codigopostal' => '1723'],
+        ['nombre' => 'VILLA FIORITO', 'provincia' => 'ba', 'codigopostal' => '1831'],
+        ['nombre' => 'VIRREYES', 'provincia' => 'ba', 'codigopostal' => '2637'],
+        ['nombre' => 'GLEW', 'provincia' => 'ba', 'codigopostal' => '1856'],
+        ['nombre' => 'VILLA ELISA', 'provincia' => 'ba', 'codigopostal' => null],
+        ['nombre' => 'VALLE ESCONDIDO', 'provincia' => 'CORDOBA', 'codigopostal' => null],
+        ['nombre' => 'FUNES', 'provincia' => 'SANTA FE', 'codigopostal' => '2132'],
+        ['nombre' => 'LA PUNTA', 'provincia' => 'SAN LUIS', 'codigopostal' => '5710'],
+        ['nombre' => 'JUANA KOSLAY', 'provincia' => 'SAN LUIS', 'codigopostal' => '5701'],
+        ['nombre' => 'CRUZ DE PIEDRA', 'provincia' => 'SAN LUIS', 'codigopostal' => '5701'],
+        ['nombre' => 'PUEBLO NUEVO', 'provincia' => 'SAN LUIS', 'codigopostal' => null],
+        ['nombre' => 'VILLA DE LA QUEBRADA', 'provincia' => 'SAN LUIS', 'codigopostal' => null],
+        ['nombre' => 'BELGRANO', 'provincia' => 'SAN LUIS', 'codigopostal' => null],
+        ['nombre' => 'MATADEROS', 'provincia' => 'caba', 'codigopostal' => '1440'],
+        ['nombre' => 'BALVANERA', 'provincia' => 'caba', 'codigopostal' => '1032'],
+        ['nombre' => 'NUEVA POMPEYA', 'provincia' => 'caba', 'codigopostal' => '1437'],
+        ['nombre' => 'VILLA LUGANO', 'provincia' => 'caba', 'codigopostal' => '1439'],
     ];
 
     /** @var list<string> */
@@ -252,13 +321,26 @@ class EmpleadoDomicilioVinculador
             return $this->provPorAbrev[$p];
         }
 
-        // 2) Alias conocidos.
-        $aliasBsAs = ['BS AS', 'BSAS', 'BS', 'BS A', 'B AIRES', 'PROV BUENOS AIRES', 'PROVINCIA DE BUENOS AIRES', 'PCIA BS AS', 'PCIA BUENOS AIRES', 'GBA'];
-        if ($this->idBuenosAires && (in_array($p, $aliasBsAs, true) || $p === 'BUENOS AIRES')) {
+        // 2) Alias conocidos (ids de provincia varían por instalación: no hardcodear).
+        $aliasBsAs = [
+            'BS AS', 'BSAS', 'BS', 'BS A', 'BS AIRES', 'BS AIRE', 'B AIRES', 'B S AIRES',
+            'PROV BUENOS AIRES', 'PROVINCIA DE BUENOS AIRES', 'PCIA BS AS', 'PCIA BUENOS AIRES',
+            'PCIA BS AIRES', 'PROV BS AS', 'PROV BS AIRES', 'GBA', 'PCIA DE BS AS',
+        ];
+        if ($this->idBuenosAires && (in_array($p, $aliasBsAs, true) || $p === 'BUENOS AIRES'
+            || str_starts_with($p, 'BS AIRES') || str_starts_with($p, 'BS AS')
+            || str_starts_with($p, 'B AIRES'))) {
             return $this->idBuenosAires;
         }
-        if ($this->idCaba && (str_contains($p, 'CAPITAL FEDERAL') || str_contains($p, 'CAP FEDERAL')
-            || in_array($p, ['CABA', 'C A B A', 'CIUDAD DE BUENOS AIRES', 'CIUDAD AUTONOMA DE BUENOS AIRES', 'CAPITAL'], true))) {
+        if ($this->idCaba && (
+            str_contains($p, 'CAPITAL FEDERAL')
+            || str_contains($p, 'CAP FEDERAL')
+            || $p === 'CAP FED'
+            || in_array($p, [
+                'CABA', 'C A B A', 'CIUDAD DE BUENOS AIRES', 'CIUDAD AUTONOMA DE BUENOS AIRES',
+                'CAPITAL', 'CAP FED', 'CAP FEDERAL',
+            ], true)
+        )) {
             return $this->idCaba;
         }
 
@@ -301,12 +383,17 @@ class EmpleadoDomicilioVinculador
      */
     public function asegurarLocalidadesFaltantes(bool $ejecutar = true): array
     {
-        $stats = ['creadas' => 0, 'existentes' => 0, 'ids' => []];
+        $stats = ['creadas' => 0, 'existentes' => 0, 'omitidas' => 0, 'ids' => []];
         $maxCodigo = (int) DB::table('localidad')->max(DB::raw('CAST(codigo AS UNSIGNED)'));
 
         foreach (self::LOCALIDADES_A_CREAR as $def) {
             $norm = self::norm($def['nombre']);
-            $prov = (int) $def['provincia_id'];
+            $prov = $this->resolverProvinciaClave($def['provincia']);
+            if ($prov === null) {
+                $stats['omitidas']++;
+
+                continue;
+            }
             if (isset($this->locPorProv[$prov][$norm])) {
                 $stats['existentes']++;
                 $stats['ids'][] = $this->locPorProv[$prov][$norm]['id'];
@@ -314,22 +401,21 @@ class EmpleadoDomicilioVinculador
                 continue;
             }
 
-            if (! $ejecutar) {
-                $stats['creadas']++;
-
-                continue;
-            }
-
-            $maxCodigo++;
-            $id = (int) DB::table('localidad')->insertGetId([
-                'nombre' => $def['nombre'],
-                'codigopostal' => $def['codigopostal'],
-                'codigo' => (string) $maxCodigo,
-                'provincia_id' => $prov,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
             $cp = $def['codigopostal'];
+            $maxCodigo++;
+            if ($ejecutar) {
+                $id = (int) DB::table('localidad')->insertGetId([
+                    'nombre' => mb_convert_case(mb_strtolower($def['nombre'], 'UTF-8'), MB_CASE_TITLE, 'UTF-8'),
+                    'codigopostal' => $cp,
+                    'codigo' => (string) $maxCodigo,
+                    'provincia_id' => $prov,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                // Dry-run: id sintético para que matchLocalidad cuente el vínculo.
+                $id = -1 * $maxCodigo;
+            }
             $this->locPorProv[$prov][$norm] = ['id' => $id, 'cp' => $cp];
             $this->locListaPorProv[$prov][] = ['norm' => $norm, 'id' => $id, 'cp' => $cp];
             $this->locGlobal[$norm][] = ['id' => $id, 'prov' => $prov, 'cp' => $cp];
@@ -338,6 +424,22 @@ class EmpleadoDomicilioVinculador
         }
 
         return $stats;
+    }
+
+    /**
+     * Resuelve clave de provincia (`ba`/`caba`/nombre canónico) al id de esta instalación.
+     */
+    private function resolverProvinciaClave(string $clave): ?int
+    {
+        $clave = self::norm($clave);
+        if ($clave === 'BA' || $clave === 'BUENOS AIRES') {
+            return $this->idBuenosAires;
+        }
+        if ($clave === 'CABA' || $clave === 'CAPITAL FEDERAL') {
+            return $this->idCaba;
+        }
+
+        return $this->matchProvincia($clave);
     }
 
     /**
@@ -375,7 +477,8 @@ class EmpleadoDomicilioVinculador
             ];
         }
 
-        $forzarProv = self::FORZAR_PROVINCIA_LOCALIDAD[$base] ?? null;
+        $forzarClave = self::FORZAR_PROVINCIA_LOCALIDAD[$base] ?? null;
+        $forzarProv = $forzarClave !== null ? $this->resolverProvinciaClave($forzarClave) : null;
         if ($forzarProv) {
             $provinciaId = $forzarProv;
         }

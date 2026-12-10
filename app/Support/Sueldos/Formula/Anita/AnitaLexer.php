@@ -28,7 +28,7 @@ class AnitaLexer
     public const FIN = 'FIN';
 
     /** Operadores de dos caracteres de Anita. */
-    private const OP2 = ['<=', '>=', '<>'];
+    private const OP2 = ['<=', '>=', '<>', '=='];
 
     /** Operadores de un caracter. */
     private const OP1 = ['+', '-', '*', '/', '^', '<', '>', '='];
