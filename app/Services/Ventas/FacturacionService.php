@@ -1729,6 +1729,7 @@ class FacturacionService
 
 						if ($replicaAnitaPedido && $deferAnitaPedido) {
 							$anitaPendientePedido = [
+								'venta_id' => (int) $vta->id,
 								'puntoventa_codigo' => $puntoventa->codigo,
 								'letra' => $letra,
 								'puntoventaremito_codigo' => $codigoPuntoventaRemito,
@@ -12238,6 +12239,8 @@ class FacturacionService
 			$asientoCuentasUrl = route('editar_asiento', ['id' => (int) $asientoCuentasEstado['asiento']->id]);
 		}
 		$asientoCuentasPuedeGuardar = ! $esNcNd && ! empty($asientoCuentasEstado['puede_editar']);
+		$puedeModificarPrecioNc = ! empty($flGeneraNotaDeCredito)
+			&& \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
 
         return view('ventas.factura.editar', compact('data', 
 			'mventa_query', 'modulo_query', 
@@ -12252,7 +12255,7 @@ class FacturacionService
 			'ncPendientesPorEmision', 'articuloNcFiltro', 'articuloNcCodigo', 'articuloNcDescripcion',
 			'flGeneraNotaDeDebito', 'tipoNd', 'conceptoPrecioNeto', 'kilosFinalesBonificacion',
 			'asientoCuentasEditables', 'asientoCuentasMensaje', 'asientoCuentasUrl',
-			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado')); 
+			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado', 'puedeModificarPrecioNc')); 
 	}
 
 	/**

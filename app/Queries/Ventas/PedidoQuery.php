@@ -285,6 +285,7 @@ class PedidoQuery implements PedidoQueryInterface
             'pedido.codigo as codigo',
             'pedido.estadopedido as estado',
             'pedido.estado as estado_erp',
+            'pedido.origen as origen',
             'pedido.cliente_id as cliente_id',
             'pedido.transporte_id as transporte_id',
             'transporte.nombre as nombretransporte',

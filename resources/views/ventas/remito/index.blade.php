@@ -249,8 +249,16 @@ use App\Support\Ventas\RemitoListadoSupport;
                                         </form>
                                     @endif
                                     @if (can('listar-remitos', false))
-                                        <a href="{{ route('listar_remito_pdf', ['id' => $remito['id']]) }}"
-                                           class="btn-accion-tabla tooltipsC" title="Listar el remito en PDF">
+                                        <a href="{{ route('listar_remito', array_filter(['id' => $remito['id'], 'retorno' => $retornoImpresionPath ?? null])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Imprimir remito">
+                                            <i class="fa fa-print text-primary"></i>
+                                        </a>
+                                        <a href="{{ route('listar_remito_pdf', array_filter(['id' => $remito['id'], 'retorno' => $retornoImpresionPath ?? null])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Descargar remito en PDF (sin imprimir)"
+                                           target="_blank"
+                                           rel="noopener">
                                             <i class="fas fa-file-pdf text-danger"></i>
                                         </a>
                                     @endif

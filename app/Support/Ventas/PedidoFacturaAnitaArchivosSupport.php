@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
  * Distingue Anita vacía vs. cabecera/detalle/CAE incompletos.
  * En compaux/stkmov no basta con “hay filas”: tiene que cerrar renglones y kilos del payload.
  * En climov: una fila por cuota; más filas = deuda inflada (regrabación duplicó).
+ * En ctamov: no basta con filas de la clave FAC — tiene que coincidir el nro de asiento ERP y la cantidad de líneas.
  */
 final class PedidoFacturaAnitaArchivosSupport
 {
@@ -150,6 +151,60 @@ final class PedidoFacturaAnitaArchivosSupport
         $parciales = [];
         $detalle = [];
 
+        // ctamov: la clave FAC puede matchear un huérfano (UNIQUE 239). Manda el nro ERP + líneas.
+        if (in_array('ctamov', $esperados, true)) {
+            $ctamovErp = self::evaluarCtamovPorAsientoErp($anitaPendiente, $clave);
+            if ($ctamovErp['error'] !== null) {
+                return [
+                    'ok' => false,
+                    'error' => $ctamovErp['error'],
+                    'vacio' => $presentes === [],
+                    'completo' => false,
+                    'presentes' => $presentes,
+                    'faltantes' => $faltantes,
+                    'esperados' => $esperados,
+                    'parciales' => [],
+                    'detalle' => ['ctamov' => $ctamovErp['detalle']],
+                ];
+            }
+            $detalle['ctamov'] = $ctamovErp['detalle'];
+            if (! empty($ctamovErp['sin_cambio'])) {
+                // Sin venta_id: se mantiene el check por clave FAC de existeTabla.
+            } elseif ($ctamovErp['ok']) {
+                if (! in_array('ctamov', $presentes, true)) {
+                    $presentes[] = 'ctamov';
+                }
+                $faltantes = array_values(array_filter(
+                    $faltantes,
+                    static fn (string $t): bool => $t !== 'ctamov',
+                ));
+            } elseif ($ctamovErp['omitir']) {
+                $esperados = array_values(array_filter(
+                    $esperados,
+                    static fn (string $t): bool => $t !== 'ctamov',
+                ));
+                $presentes = array_values(array_filter(
+                    $presentes,
+                    static fn (string $t): bool => $t !== 'ctamov',
+                ));
+                $faltantes = array_values(array_filter(
+                    $faltantes,
+                    static fn (string $t): bool => $t !== 'ctamov',
+                ));
+            } else {
+                $presentes = array_values(array_filter(
+                    $presentes,
+                    static fn (string $t): bool => $t !== 'ctamov',
+                ));
+                if (! in_array('ctamov', $faltantes, true)) {
+                    $faltantes[] = 'ctamov';
+                }
+                if ($ctamovErp['parcial']) {
+                    $parciales[] = 'ctamov';
+                }
+            }
+        }
+
         $verificacion = self::verificarDetalleContraPayload($anitaPendiente, $clave, $presentes);
         if ($verificacion['error'] !== null) {
             return [
@@ -160,12 +215,15 @@ final class PedidoFacturaAnitaArchivosSupport
                 'presentes' => $presentes,
                 'faltantes' => $faltantes,
                 'esperados' => $esperados,
-                'parciales' => [],
-                'detalle' => $verificacion['detalle'],
+                'parciales' => $parciales,
+                'detalle' => array_merge($detalle, $verificacion['detalle']),
             ];
         }
 
         foreach ($verificacion['parciales'] as $tablaParcial) {
+            if (in_array($tablaParcial, $parciales, true)) {
+                continue;
+            }
             $parciales[] = $tablaParcial;
             $presentes = array_values(array_filter(
                 $presentes,
@@ -175,7 +233,7 @@ final class PedidoFacturaAnitaArchivosSupport
                 $faltantes[] = $tablaParcial;
             }
         }
-        $detalle = $verificacion['detalle'];
+        $detalle = array_merge($detalle, $verificacion['detalle']);
 
         return [
             'ok' => true,
@@ -506,6 +564,113 @@ final class PedidoFacturaAnitaArchivosSupport
         $venta = is_array($anitaPendiente['venta'] ?? null) ? $anitaPendiente['venta'] : [];
 
         return trim((string) ($venta['cae'] ?? '')) !== '';
+    }
+
+    /**
+     * Valida ctamov por número de asiento ERP + cantidad de líneas (no solo clave FAC).
+     *
+     * @param  array{tipo: string, tipo_venta: string, letra: string, sucursal: string, numero: string, path: ?string}  $clave
+     * @return array{
+     *   ok: bool,
+     *   parcial: bool,
+     *   omitir: bool,
+     *   sin_cambio: bool,
+     *   error: ?string,
+     *   detalle: array<string, mixed>
+     * }
+     */
+    private static function evaluarCtamovPorAsientoErp(?array $anitaPendiente, array $clave): array
+    {
+        $ventaId = (int) ($anitaPendiente['venta_id'] ?? 0);
+        if ($ventaId <= 0) {
+            // Sin venta_id no se puede cruzar con el asiento ERP: queda el check por clave FAC.
+            return [
+                'ok' => false,
+                'parcial' => false,
+                'omitir' => false,
+                'sin_cambio' => true,
+                'error' => null,
+                'detalle' => ['sin_venta_id' => true],
+            ];
+        }
+
+        $evaluacion = VentaCtamovAnitaVerificadorSupport::evaluar([[
+            'venta_id' => $ventaId,
+            'tipo' => (string) $clave['tipo'],
+            'letra' => (string) $clave['letra'],
+            'sucursal' => (int) $clave['sucursal'],
+            'nro' => (int) $clave['numero'],
+        ]]);
+        $fila = $evaluacion[$ventaId] ?? null;
+        if ($fila === null) {
+            return [
+                'ok' => false,
+                'parcial' => false,
+                'omitir' => false,
+                'sin_cambio' => false,
+                'error' => 'ctamov: sin resultado del verificador ERP',
+                'detalle' => [],
+            ];
+        }
+
+        $estado = (string) ($fila['estado'] ?? '');
+        $detalle = [
+            'estado' => $estado,
+            'asiento_id' => $fila['asiento_id'] ?? null,
+            'numeroasiento' => $fila['numeroasiento'] ?? null,
+            'lineas_anita' => $fila['lineas_anita'] ?? 0,
+            'lineas_erp' => $fila['lineas_erp'] ?? 0,
+            'mensaje' => $fila['mensaje'] ?? '',
+        ];
+
+        if ($estado === VentaCtamovAnitaVerificadorSupport::OK) {
+            return [
+                'ok' => true,
+                'parcial' => false,
+                'omitir' => false,
+                'sin_cambio' => false,
+                'error' => null,
+                'detalle' => $detalle,
+            ];
+        }
+
+        if ($estado === VentaCtamovAnitaVerificadorSupport::ERROR_LECTURA) {
+            return [
+                'ok' => false,
+                'parcial' => false,
+                'omitir' => false,
+                'sin_cambio' => false,
+                'error' => 'ctamov: '.((string) ($fila['mensaje'] ?? 'error de lectura Anita')),
+                'detalle' => $detalle,
+            ];
+        }
+
+        if ($estado === VentaCtamovAnitaVerificadorSupport::NATIVO_ANITA) {
+            return [
+                'ok' => false,
+                'parcial' => false,
+                'omitir' => true,
+                'sin_cambio' => false,
+                'error' => null,
+                'detalle' => $detalle,
+            ];
+        }
+
+        // faltante / clave incompleta → regrabar; líneas/clave distinta → parcial (regrabar tras sync).
+        $parcial = in_array($estado, [
+            VentaCtamovAnitaVerificadorSupport::CLAVE_DISTINTA,
+            VentaCtamovAnitaVerificadorSupport::LINEAS_DISTINTAS,
+            VentaCtamovAnitaVerificadorSupport::CLAVE_INCOMPLETA,
+        ], true);
+
+        return [
+            'ok' => false,
+            'parcial' => $parcial,
+            'omitir' => false,
+            'sin_cambio' => false,
+            'error' => null,
+            'detalle' => $detalle,
+        ];
     }
 
     /**

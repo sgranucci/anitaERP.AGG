@@ -32,9 +32,10 @@ class PedidoOrigenAnitaEdicionService
     public function guardar(Pedido $pedido, array $data): array
     {
         if (PedidoEstadoErpSupport::esTransferido($pedido->estado, $pedido->estadopedido)
+            || PedidoEstadoErpSupport::esCerradoComoFacturado($pedido->estado, $pedido->estadopedido)
             || in_array((string) $pedido->estado, [PedidoEstadoErpSupport::FACTURADO, PedidoEstadoErpSupport::ANULADO], true)
             || (string) $pedido->estadopedido === 'Facturado') {
-            return ['error' => 'El pedido '.$pedido->codigo.' ya está facturado, anulado o transferido: no se puede modificar.'];
+            return ['error' => 'El pedido '.$pedido->codigo.' ya está facturado, con remito, anulado o transferido: no se puede modificar.'];
         }
 
         $cambios = [];

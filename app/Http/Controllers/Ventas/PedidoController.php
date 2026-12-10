@@ -1085,13 +1085,17 @@ class PedidoController extends Controller
 		$filtrosQuery = QueryRetornoListado::desdeRequestSiIndex(request(), PedidoListadoFiltros::class);
 		$esPedidoDespacho = ClienteDespachoSupport::esPedidoDespacho((int) ($pedido->cliente_id ?? 0));
 		$pedidoTransferido = PedidoEstadoErpSupport::esTransferido($pedido->estado ?? null, $pedido->estadopedido ?? null);
-		$mostrarFacturarPedido = ! $esPedidoDespacho && ! $pedidoTransferido;
+		$pedidoCerradoComoFacturado = PedidoEstadoErpSupport::esCerradoComoFacturado(
+			$pedido->estado ?? null,
+			$pedido->estadopedido ?? null
+		);
+		$mostrarFacturarPedido = ! $esPedidoDespacho && ! $pedidoTransferido && ! $pedidoCerradoComoFacturado;
 		$mostrarTransferirDespacho = ClienteDespachoSupport::pedidoPuedeTransferirse($pedido)
 			&& can('transferir-pedido-despacho', false)
 			&& empty($soloConsulta);
 
 		$abrirFacturaPedidoAlCargar = request()->boolean('facturar') && $mostrarFacturarPedido
-			&& $pedido->estadopedido != 'Facturado' && $pedido->estadopedido != 'Suspendido';
+			&& $pedido->estadopedido != 'Suspendido';
 
 		$pedidoOrigenAnita = PedidoOrigenSupport::esDeAnita((int) $pedido->id);
 
@@ -1103,7 +1107,8 @@ class PedidoController extends Controller
 			'puntoventa_query', 'puntoventadefault_id', 'tipotransaccion_query', 'descuentoventa_query',
 			'tipotransacciondefault_id', 'puntoventaremitodefault_id', 'formapago_query', 'incoterm_query',
 			'unidadmedida_query', 'actividad_arca_query', 'soloConsulta', 'ocultarVolver', 'puedeActualizarPedido',
-			'filtrosQuery', 'esPedidoDespacho', 'pedidoTransferido', 'mostrarFacturarPedido', 'mostrarTransferirDespacho',
+			'filtrosQuery', 'esPedidoDespacho', 'pedidoTransferido', 'pedidoCerradoComoFacturado',
+			'mostrarFacturarPedido', 'mostrarTransferirDespacho',
 			'abrirFacturaPedidoAlCargar'));
     }
 

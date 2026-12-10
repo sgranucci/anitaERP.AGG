@@ -296,8 +296,23 @@ class PedidoImportarDesdeAnitaService
 
         $zonavtaId = $this->resolverZonavtaId($cab->penm_zonavta ?? null);
 
-        // Pendiente de pesada/facturar. Con forzarPisar también se reaplica sobre facturados/transferidos.
+        // Pendiente de pesada/facturar. No pisar Generó remito / Facturado / Transferido / Anulado.
         $mapeoEstado = PedidoEstadoErpSupport::cabeceraPendiente();
+        $conservarEstadoErp = $pedidoExistente !== null
+            && (
+                PedidoEstadoErpSupport::esCerradoComoFacturado(
+                    $pedidoExistente->estado ?? null,
+                    $pedidoExistente->estadopedido ?? null
+                )
+                || PedidoEstadoErpSupport::esTransferido(
+                    $pedidoExistente->estado ?? null,
+                    $pedidoExistente->estadopedido ?? null
+                )
+                || PedidoEstadoErpSupport::normalizarEstadoCabecera(
+                    $pedidoExistente->estado ?? null,
+                    $pedidoExistente->estadopedido ?? null
+                ) === PedidoEstadoErpSupport::ANULADO
+            );
 
         $campos = [
             'fecha' => $this->fechaAnitaACarbon($cab->penm_fecha ?? null),
@@ -307,8 +322,6 @@ class PedidoImportarDesdeAnitaService
             'vendedor_id' => $vendedorId,
             'transporte_id' => $transporte?->id,
             'mventa_id' => $mventaId,
-            'estado' => $mapeoEstado['estado'],
-            'estadopedido' => $mapeoEstado['estadopedido'],
             'leyenda' => trim((string) ($cab->penm_leyenda ?? '')) ?: ' ',
             'descuento' => (float) ($cab->penm_dto ?? 0),
             'descuentointegrado' => (string) ($cab->penm_dto_integrado ?? ' '),
@@ -316,6 +329,10 @@ class PedidoImportarDesdeAnitaService
             'codigo' => $codigo,
             'zonavta_id' => $zonavtaId,
         ];
+        if (! $conservarEstadoErp) {
+            $campos['estado'] = $mapeoEstado['estado'];
+            $campos['estadopedido'] = $mapeoEstado['estadopedido'];
+        }
         // Solo en alta: no pisar el usuario del pedido al reimportar desde el botón.
         if ($pedidoExistente === null) {
             $campos['usuario_id'] = $usuarioId > 0 ? $usuarioId : null;

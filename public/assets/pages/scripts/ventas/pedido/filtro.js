@@ -68,7 +68,7 @@
         } else if (tipo === 'entero') {
             setPlaceholderValor('Número entero');
         } else if (tipo === 'estado') {
-            setPlaceholderValor('Pendiente, Facturado o Suspendido');
+            setPlaceholderValor('Pendiente, Facturado, Generó remito o Suspendido');
         } else {
             setPlaceholderValor('Texto (tolera errores de tipeo desde 6 caracteres)');
         }

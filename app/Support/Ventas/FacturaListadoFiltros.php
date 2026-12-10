@@ -89,6 +89,16 @@ class FacturaListadoFiltros
             ]);
         }
 
+        $numeroComprobante = trim((string) $request->input('numero_comprobante', ''));
+        if ($numeroComprobante !== '') {
+            return array_merge(self::filtrosVacios(), [
+                'numero_comprobante' => $numeroComprobante,
+                'solo_numero' => true,
+                'empresa_id' => 0,
+                'empresa_scope' => 'todas',
+            ]);
+        }
+
         $valor = FiltrosListadoRequest::valorBusqueda($request, $busquedaRuta);
         $busquedaRapida = $request->boolean('filtro_busqueda_rapida');
 
@@ -126,6 +136,8 @@ class FacturaListadoFiltros
             'valor' => $valor,
             'busqueda' => $valor,
             'busqueda_rapida' => $busquedaRapida,
+            'numero_comprobante' => '',
+            'solo_numero' => false,
             'empresa_id' => $empresaId ?? 0,
             'empresa_scope' => $empresaScope,
             'fecha_desde' => $fechaDesde,
@@ -197,6 +209,10 @@ class FacturaListadoFiltros
 
     public static function tieneCriteriosAplicados(array $filtros): bool
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            return true;
+        }
+
         if (trim((string) ($filtros['valor'] ?? '')) !== '') {
             return true;
         }
@@ -344,6 +360,8 @@ class FacturaListadoFiltros
             'valor' => '',
             'busqueda' => '',
             'busqueda_rapida' => false,
+            'numero_comprobante' => '',
+            'solo_numero' => false,
             'empresa_id' => self::EMPRESA_ID_DEFAULT,
             'empresa_scope' => 'una',
             'fecha_desde' => $rango['fecha_desde'],
@@ -360,6 +378,10 @@ class FacturaListadoFiltros
      */
     public static function paraQueryString(array $filtros): array
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            return ['numero_comprobante' => trim((string) $filtros['numero_comprobante'])];
+        }
+
         $params = [];
 
         if (($filtros['modo'] ?? self::MODO_TODOS) !== self::MODO_TODOS) {
@@ -525,6 +547,12 @@ class FacturaListadoFiltros
      */
     public static function aplicar(Builder $query, array $filtros): void
     {
+        if (self::esBusquedaSoloNumero($filtros)) {
+            self::aplicarSoloNumero($query, trim((string) $filtros['numero_comprobante']));
+
+            return;
+        }
+
         self::aplicarEmpresa($query, (int) ($filtros['empresa_id'] ?? 0));
         self::aplicarRangoFechas($query, (string) ($filtros['fecha_desde'] ?? ''), (string) ($filtros['fecha_hasta'] ?? ''));
 
@@ -549,6 +577,53 @@ class FacturaListadoFiltros
         }
 
         self::aplicarBusquedaGlobal($query, $operador, $valor);
+    }
+
+    public static function esBusquedaSoloNumero(array $filtros): bool
+    {
+        return ! empty($filtros['solo_numero']) && trim((string) ($filtros['numero_comprobante'] ?? '')) !== '';
+    }
+
+    /**
+     * Busca por número/código de comprobante sin fechas, empresa, repartos ni otros filtros.
+     * Acepta el código completo (FAC A-00026-00000146) o solo el número (146).
+     *
+     * @param  Builder<\App\Models\Ventas\Venta>  $query
+     */
+    public static function aplicarSoloNumero(Builder $query, string $numero): void
+    {
+        $numero = trim($numero);
+        if ($numero === '') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $escaped = self::escapeLike($numero);
+
+        $query->where(function ($q) use ($numero, $escaped) {
+            $q->where('venta.codigo', '=', $numero)
+                ->orWhere('venta.codigo', 'like', '%'.$escaped.'%')
+                ->orWhere('venta.numerocomprobante', 'like', '%'.$escaped.'%');
+
+            $normalizado = trim(preg_replace('/\s+/', ' ', $numero) ?? $numero);
+            if ($normalizado !== $numero) {
+                $q->orWhere('venta.codigo', '=', $normalizado)
+                    ->orWhere('venta.codigo', 'like', '%'.self::escapeLike($normalizado).'%');
+            }
+
+            if (preg_match('/(\d+)\s*$/', $numero, $m)) {
+                $nro = (int) $m[1];
+                if ($nro > 0) {
+                    $q->orWhere('venta.numerocomprobante', $nro);
+                }
+            }
+
+            $id = filter_var($numero, FILTER_VALIDATE_INT);
+            if ($id !== false && (int) $id > 0) {
+                $q->orWhere('venta.id', (int) $id);
+            }
+        });
     }
 
     /**

@@ -126,7 +126,7 @@ return [
         [
             'titulo' => '5. Facturar un pedido',
             'parrafos' => [
-                'El botón Factura está en el pedido (ventas/pedido/{id}/editar) si el pedido no está Facturado ni Suspendido y no fue transferido al despacho. También está en el listado, en la fila, cuando el pedido está Pendiente, no fue al despacho y hay al menos un ítem pendiente con pesada. Si no cumple, el mensaje es «El pedido no está pesado o no se puede facturar.».',
+                'El botón Factura está en el pedido (ventas/pedido/{id}/editar) si el pedido no está Facturado, Generó remito ni Suspendido y no fue transferido al despacho. También está en el listado, en la fila, cuando el pedido está Pendiente, no fue al despacho y hay al menos un ítem pendiente con pesada. Si no cumple, el mensaje es «El pedido no está pesado o no se puede facturar.».',
                 'Se factura la pesada, no los kilos teóricos del pedido. Entran solo ítems pendientes con pesada mayor a cero. Cajas y piezas van las del pedido. El precio es el del pedido; si el renglón tiene descuento, la factura toma el precio de lista menos ese porcentaje. En El Bierzo los descuentos de pie del modal están ocultos: vale el descuento del pedido. Si hay descuento de línea, los kilos bonificados se redondean a un decimal.',
                 'Un renglón sin cargo (precio 0, permiso de regalo o importado desde Anita) no se factura por importe. Si el regalo es del mismo artículo que el renglón con cargo, unid/kg/cajas se acumulan en la columna PEDIDO de esa línea y la pesada del regalo (si hay) va a P.BONIF. del remito. Si es otro SKU, el PDF del remito muestra esa línea con Pesada en 0 y los kilos en Bonificación. En la orden de pedido impresa no hay columna P.BONIF.: el regalo sale como renglón propio a precio 0.',
                 'Desde el listado, el ícono Factura de la fila abre el mismo modal y arrastra el transporte/reparto del pedido. Un pedido de origen Anita se factura igual (con pesada); la edición previa de ese pedido en el ERP está limitada (capítulo 25).',
@@ -204,7 +204,7 @@ return [
         [
             'titulo' => '8. Remito',
             'parrafos' => [
-                'Ventas → Remitos. El alta siempre graba tipo REM, letra R. El código queda REM R {punto de venta}-{número}. El número lo pide Anita. El estado inicial es Pendiente. También se puede generar un remito desde el pedido, con el botón Remito, sin facturar: copia los ítems y queda Pendiente.',
+                'Ventas → Remitos. El alta siempre graba tipo REM, letra R. El código queda REM R {punto de venta}-{número}. El número lo pide Anita. El estado inicial es Pendiente. También se puede generar un remito desde el pedido, con el botón Remito, sin facturar: copia los ítems; el remito queda Pendiente y el pedido pasa a Generó remito (en la pantalla del pedido se comporta como Facturado: no se vuelve a pesada/factura/remito; la factura sale después desde el remito).',
                 'El PDF del remito muestra columnas PEDIDO (Unid/Kg), Pesada y P.BONIF. La bonificación Anita del mismo SKU que no se fusionó al importar se acumula en PEDIDO; la pesada del regalo va a P.BONIF. Un regalo de otro SKU sigue yendo a Bonificación en su propia línea. La orden de pedido impresa no lleva columna P.BONIF.: los regalos salen como renglón propio a precio 0.',
             ],
             'items' => [
@@ -418,7 +418,7 @@ return [
             'titulo' => '16. Emite NC y nota de crédito de mostrador',
             'parrafos' => [
                 'La ficha del cliente tiene la marca «Emite NC». Si está apagada, el sistema avisa al cargar el cliente o al intentar emitir una nota de crédito / ajuste de percepción, y abre la ficha para habilitarla. En El Bierzo, después de emitir una NC de mostrador o de cobranza, la marca se apaga sola en ERP y en Anita: hay que volver a tildarla si el cliente necesita otra NC.',
-                'En facturación mostrador (Ventas → Facturas), la NC de mercadería no recalcula percepciones IIBB como una venta nueva. Hereda las de la factura origen y las prorratea por neto gravado. Vale en todas las instalaciones del ERP (no solo El Bierzo).',
+                'En facturación mostrador (Ventas → Facturas), la NC de mercadería no recalcula percepciones IIBB como una venta nueva. Hereda las de la factura origen y las prorratea por neto gravado. Vale en todas las instalaciones del ERP (no solo El Bierzo). El precio del renglón viene de la factura origen y es solo lectura, salvo el permiso modificar-precio-nota-credito (Enc-admin y administrador en El Bierzo).',
             ],
             'tabla' => [
                 'caption' => 'Qué percepción lleva la NC de mostrador',
@@ -573,6 +573,7 @@ return [
                 'rows' => [
                     ['listar-factura / crear-factura / editar-factura', 'Listado e impresión, alta, y abrir un comprobante emitido.'],
                     ['generar-nota-de-credito', 'Nota de crédito o de débito de reversión / ajuste de percepción.'],
+                    ['modificar-precio-nota-credito', 'Precio editable al emitir una nota de crédito de mostrador. Sin el permiso se conserva el de la factura origen.'],
                     ['enviar-factura-mail', 'Enviar la factura por mail desde listado/edición (aparte de la salida Mail cliente del programa).'],
                     ['crear-factura o editar-pedidos', 'Botón Factura del pedido y facturar desde el listado.'],
                     ['facturar-reparto-pedidos', 'Facturar todos los pedidos pesados de un reparto. El pedido DESPACHO no entra.'],

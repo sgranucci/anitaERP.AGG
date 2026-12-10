@@ -205,18 +205,45 @@ class RemitoController extends Controller
         return json_encode(['ok']);
     }
 
+    public function listarRemito($id)
+    {
+        return $this->irASesionImpresionRemito($id, 'impresora');
+    }
+
     public function listarRemitoPdf($id)
+    {
+        return $this->irASesionImpresionRemito($id, 'pdf');
+    }
+
+    /**
+     * Misma convención que factura: PDF descarga sin impresora; Imprimir manda a papel.
+     */
+    private function irASesionImpresionRemito($id, string $destino)
     {
         can('listar-remitos');
 
-        $params = [
-            'id' => $id,
-            'auto' => 1,
-        ];
+        $params = ['id' => $id];
+        if ($destino === 'pdf') {
+            // auto=1 + pdf=1 → la sesión dispara autoDescargarPdf (sin mandar a impresora).
+            $params['pdf'] = 1;
+            $params['auto'] = 1;
+            $params['enviar_impresora'] = 0;
+        } else {
+            $params['auto'] = 1;
+            $params['enviar_impresora'] = 1;
+        }
+
         if (request()->boolean('pack') || $this->esRemitoBierzoSinFacturaVisible((int) $id)) {
             $params['pack'] = 1;
         } else {
             $params['solo_formulario'] = 'REMITO';
+        }
+
+        $retorno = ComprobanteImpresionSesionUrlSupport::pathConCarpeta(
+            (string) request()->query('retorno', '')
+        );
+        if ($retorno !== '') {
+            $params['retorno'] = $retorno;
         }
 
         return redirect()->route('sesion_impresion_remito', $params);

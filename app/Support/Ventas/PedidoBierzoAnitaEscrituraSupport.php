@@ -236,6 +236,9 @@ final class PedidoBierzoAnitaEscrituraSupport
         if ($etiqueta === 'Facturado') {
             return PedidoEstadosInterforming::CAB_FACTURADO;
         }
+        if ($etiqueta === PedidoEstadoErpSupport::ETIQUETA_GENERO_REMITO) {
+            return PedidoEstadosInterforming::CAB_ENTREGADO;
+        }
         if ($etiqueta === 'Anulado') {
             return PedidoEstadosInterforming::CAB_ANULADO;
         }

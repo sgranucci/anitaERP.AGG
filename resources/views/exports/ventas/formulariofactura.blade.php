@@ -168,11 +168,21 @@
     @if ($esRinFerli)
         @include('exports.ventas.partials.formulariofactura_rin')
     @elseif ($mostrarHojaFactura)
+        @php
+            $hojasFacturaTotales = count($paginasFactura);
+            $transporteAcumuladoFactura = 0.0;
+        @endphp
         @foreach ($paginasFactura as $pagIdx => $itemsPagina)
             @php
                 $esPrimera = $pagIdx === 0;
                 $esUltima = $pagIdx === array_key_last($paginasFactura);
                 $salto = ($facturaPdfSaltoAntes ?? false) || $pagIdx > 0;
+                $transporteEntranteImporte = $transporteAcumuladoFactura;
+                $importePaginaFactura = FacturaPdfPaginacionSupport::importeItems(
+                    $itemsPagina,
+                    (bool) $facturaPdfEsElBierzo
+                );
+                $transporteAcumuladoFactura = round($transporteAcumuladoFactura + $importePaginaFactura, 2);
             @endphp
             <div class="page factura-pagina {{ $salto ? 'salto-pagina' : '' }}">
                 @if ($facturaPdfEsInterformingExport)
@@ -183,6 +193,14 @@
                     ])
                 @else
                     @include('exports.ventas.partials.formulariofactura_encabezado', ['esRemitoHoja' => false])
+                    @if (! $esPrimera && $hojasFacturaTotales > 1)
+                        @include('exports.ventas.partials.formulariofactura_transporte', [
+                            'transporteImporte' => $transporteEntranteImporte,
+                            'transporteEntrante' => true,
+                            'hojaActual' => $pagIdx + 1,
+                            'hojasTotales' => $hojasFacturaTotales,
+                        ])
+                    @endif
                     @include('exports.ventas.partials.formulariofactura_items', [
                         'itemsPagina' => $itemsPagina,
                         'mostrarPrecios' => true,
@@ -192,7 +210,14 @@
                         'facturaPdfEsLocal' => $facturaPdfEsLocal,
                         'facturaPdfLocalConDescuento' => $facturaPdfLocalConDescuento,
                     ])
-                    @if ($esUltima)
+                    @if (! $esUltima)
+                        @include('exports.ventas.partials.formulariofactura_transporte', [
+                            'transporteImporte' => $transporteAcumuladoFactura,
+                            'transporteEntrante' => false,
+                            'hojaActual' => $pagIdx + 1,
+                            'hojasTotales' => $hojasFacturaTotales,
+                        ])
+                    @else
                         @include('exports.ventas.partials.formulariofactura_pie')
                     @endif
                 @endif
@@ -201,6 +226,9 @@
     @endif
 
     @if ($mostrarHojaRemito)
+        @php
+            $hojasRemitoTotales = count($paginasRemito);
+        @endphp
         @foreach ($paginasRemito as $pagIdx => $itemsPagina)
             @php
                 $esUltima = $pagIdx === array_key_last($paginasRemito);
@@ -222,6 +250,10 @@
                 ])
                 @if ($esUltima)
                     @include('exports.ventas.partials.formulariofactura_pie_remito')
+                @elseif ($hojasRemitoTotales > 1)
+                    <p class="factura-continua">
+                        Continúa en la hoja siguiente… — Hoja {{ $pagIdx + 1 }} de {{ $hojasRemitoTotales }}
+                    </p>
                 @endif
             </div>
         @endforeach

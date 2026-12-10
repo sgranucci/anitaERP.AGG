@@ -121,10 +121,20 @@
                             <i class="fas fa-file-invoice"></i> Factura
                         </a>
                     @endif
-                    <a href="{{ route('listar_remito_pdf', ['id' => $remito->id]) }}"
+                    @php
+                        $retornoImpresionRemito = \App\Support\Ventas\RemitoListadoSupport::pathRetornoIndex($filtrosQuery ?? []);
+                    @endphp
+                    <a href="{{ route('listar_remito', array_filter(['id' => $remito->id, 'retorno' => $retornoImpresionRemito])) }}"
                        class="btn btn-outline-primary btn-sm"
-                       title="Listar el remito en PDF">
-                        <i class="fas fa-file-pdf"></i> Remito
+                       title="Imprimir remito">
+                        <i class="fa fa-print"></i> Remito
+                    </a>
+                    <a href="{{ route('listar_remito_pdf', array_filter(['id' => $remito->id, 'retorno' => $retornoImpresionRemito])) }}"
+                       class="btn btn-outline-danger btn-sm"
+                       title="Descargar remito en PDF (sin imprimir)"
+                       target="_blank"
+                       rel="noopener">
+                        <i class="fas fa-file-pdf"></i> PDF
                     </a>
                     @if (can('listar-cuentacorriente-cliente', false))
                         <a href="{{ route('listar_cuentacorriente_cliente', ['id' => $remito->cliente_id]) }}"

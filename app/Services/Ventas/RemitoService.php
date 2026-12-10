@@ -28,6 +28,7 @@ use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
 use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\RemitoValorAseguradoSupport;
 use App\Support\Ventas\PedidoEstadoErpSupport;
+use App\Support\Ventas\PedidoRemitoCierreSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
 use App\Support\Ventas\ArticuloListaprecioLineaVentasSupport;
 use App\Support\Ventas\RemitoKilosVillafrancaSupport;
@@ -603,7 +604,8 @@ class RemitoService
         }
         $pedido = $pedidoQuery[0];
 
-        if (in_array($pedido->estadopedido, ['Facturado', 'Suspendido'], true)) {
+        if (in_array($pedido->estadopedido, ['Facturado', 'Suspendido', PedidoEstadoErpSupport::ETIQUETA_GENERO_REMITO], true)
+            || PedidoEstadoErpSupport::esCerradoComoFacturado($pedido->estado ?? null, $pedido->estadopedido ?? null)) {
             return ['error' => 'El pedido no admite remito en estado '.$pedido->estadopedido];
         }
 
@@ -812,6 +814,11 @@ class RemitoService
                 'omitir_validacion_saldo' => true,
             ];
             $this->movimientoStockService->guardaMovimientoStock($stockData, 'create');
+
+            PedidoRemitoCierreSupport::marcarTrasRemitoDesdePedido(
+                (int) $pedido->id,
+                array_map('intval', $ids)
+            );
 
             DB::commit();
 

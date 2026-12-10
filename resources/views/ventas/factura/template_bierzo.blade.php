@@ -68,7 +68,17 @@
 			<input type="hidden" name="descuentoventaanterior_ids[]" class="form-control descuentoventaanterior_id" value="" />
 		</td>
         <td class="factura-col-precio">
-        	<input type="text" style="text-align: right;" name="precios[]" class="form-control precio" value="" readonly/>
+        	<input
+				type="text"
+				style="text-align: right;"
+				name="precios[]"
+				class="form-control precio"
+				value=""
+				data-precio-origen=""
+				@if (empty($puedeModificarPrecioNc))
+					readonly
+				@endif
+			/>
         </td>
         <td class="text-nowrap factura-col-acciones">
 			<button type="button" title="Leyenda / comentario de la l&iacute;nea" class="btn-accion-tabla factura-abrir-leyenda-linea tooltipsC">

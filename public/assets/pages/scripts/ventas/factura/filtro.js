@@ -131,5 +131,21 @@
         });
 
         actualizarOperadores(true);
+
+        $('#form-traer-comprobante').on('submit', function (e) {
+            var $num = $('#numero_comprobante');
+            var valor = $.trim($num.val() || '');
+            $num.val(valor);
+            if (!valor) {
+                e.preventDefault();
+                $num.focus();
+                if (window.toastr) {
+                    toastr.warning('Ingrese el número o código del comprobante.', '', { timeOut: 5000, closeButton: true });
+                } else {
+                    alert('Ingrese el número o código del comprobante.');
+                }
+                return false;
+            }
+        });
     });
 })(jQuery);

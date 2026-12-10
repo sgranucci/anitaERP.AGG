@@ -60,9 +60,16 @@ final class VentaNotaCreditoPrecioLiteralSupport
             return;
         }
 
-        foreach ($data['precios'] as $i => $_) {
+        // Con permiso: respeta el precio tipado; si el renglón viene vacío, rellena con el de la FAC.
+        $respetarTipado = NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
+
+        foreach ($data['precios'] as $i => $precioEnviado) {
             $em = self::emisionOrigenParaIndice($origenes, $data, (int) $i);
             if ($em === null) {
+                continue;
+            }
+
+            if ($respetarTipado && self::precioEnviadoTieneValor($precioEnviado)) {
                 continue;
             }
 
@@ -72,6 +79,21 @@ final class VentaNotaCreditoPrecioLiteralSupport
             }
             $data['precios'][$i] = self::formatLiteral($precio);
         }
+    }
+
+    /**
+     * ¿El formulario mandó un precio usable (no vacío)?
+     */
+    private static function precioEnviadoTieneValor(mixed $precioEnviado): bool
+    {
+        if ($precioEnviado === null) {
+            return false;
+        }
+        if (is_string($precioEnviado) && trim($precioEnviado) === '') {
+            return false;
+        }
+
+        return true;
     }
 
     /**

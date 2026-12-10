@@ -30,6 +30,8 @@ class QueryRetornoListado
             'filtro_nombre',
             'filtro_reparto',
             'filtro_orden',
+            'numero_comprobante',
+            'numero_pedido',
             'fecha_desde',
             'fecha_hasta',
             'fecha_entrega_desde',

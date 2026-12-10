@@ -22,6 +22,9 @@ final class PedidoEstadoErpSupport
 
     public const ETIQUETA_TRANSFERIDO = 'Transferido';
 
+    /** Remito emitido desde el pedido (sin factura aún). Operativamente cierra como Facturado. */
+    public const ETIQUETA_GENERO_REMITO = 'Generó remito';
+
     /** @var list<string> */
     private const CABECERA_ERP = [self::PENDIENTE, self::ENTREGADO, self::FACTURADO, self::ANULADO, self::CERRADO, self::TRANSFERIDO];
 
@@ -36,6 +39,16 @@ final class PedidoEstadoErpSupport
     public static function cabeceraPendiente(): array
     {
         return ['estado' => self::PENDIENTE, 'estadopedido' => 'Pendiente'];
+    }
+
+    /**
+     * Pedido con remito emitido desde el pedido (aún facturable desde el remito).
+     *
+     * @return array{estado: string, estadopedido: string}
+     */
+    public static function cabeceraGeneroRemito(): array
+    {
+        return ['estado' => self::ENTREGADO, 'estadopedido' => self::ETIQUETA_GENERO_REMITO];
     }
 
     /**
@@ -74,6 +87,9 @@ final class PedidoEstadoErpSupport
 
         if ($etiqueta === 'Facturado') {
             return self::FACTURADO;
+        }
+        if ($etiqueta === self::ETIQUETA_GENERO_REMITO) {
+            return self::ENTREGADO;
         }
         if ($etiqueta === self::ETIQUETA_TRANSFERIDO) {
             return self::TRANSFERIDO;
@@ -114,5 +130,23 @@ final class PedidoEstadoErpSupport
     public static function esTransferido(?string $estado, ?string $estadopedido = null): bool
     {
         return self::normalizarEstadoCabecera($estado, $estadopedido) === self::TRANSFERIDO;
+    }
+
+    public static function esGeneroRemito(?string $estado, ?string $estadopedido = null): bool
+    {
+        return trim((string) $estadopedido) === self::ETIQUETA_GENERO_REMITO;
+    }
+
+    /**
+     * Cerrado en la pantalla del pedido (pesada / factura / remito / edición):
+     * Facturado o Generó remito. Facturar desde el remito sigue permitido.
+     */
+    public static function esCerradoComoFacturado(?string $estado, ?string $estadopedido = null): bool
+    {
+        if (self::esGeneroRemito($estado, $estadopedido)) {
+            return true;
+        }
+
+        return self::normalizarEstadoCabecera($estado, $estadopedido) === self::FACTURADO;
     }
 }

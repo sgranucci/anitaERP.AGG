@@ -1006,7 +1006,23 @@
                 			</td>
 							@endif								
                 			<td class="factura-col-precio">
-                				<input type="text" style="text-align: right;" name="precios[]" class="form-control precio" @if(! $esLineaConcepto) readonly @endif value="{{ \App\Support\Ventas\VentaNotaCreditoPrecioLiteralSupport::formatLiteral($valorOldIndice('precios', $idxItem, optional($item)->precio ?? 0)) }}" />
+								@php
+									$precioLineaMostrar = \App\Support\Ventas\VentaNotaCreditoPrecioLiteralSupport::formatLiteral(
+										$valorOldIndice('precios', $idxItem, optional($item)->precio ?? 0)
+									);
+									$precioLineaReadonly = ! $esLineaConcepto && empty($puedeModificarPrecioNc);
+								@endphp
+                				<input
+									type="text"
+									style="text-align: right;"
+									name="precios[]"
+									class="form-control precio"
+									value="{{ $precioLineaMostrar }}"
+									data-precio-origen="{{ $precioLineaMostrar }}"
+									@if ($precioLineaReadonly)
+										readonly
+									@endif
+								/>
                 			</td>							
                 			<td class="text-nowrap factura-col-acciones">
 								<button type="button" title="Leyenda / comentario de la l&iacute;nea" class="btn-accion-tabla factura-abrir-leyenda-linea tooltipsC{{ $leyendaLineaItem !== '' ? ' tiene-leyenda' : '' }}">

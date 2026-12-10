@@ -3200,6 +3200,7 @@ if (strtoupper((string) config('app.empresa')) !== 'INTERFORMING') {
     Route::put('ventas/remito/{id}', 'Ventas\RemitoController@actualizar')->name('actualizar_remito')->middleware('modo.consulta');
     Route::delete('ventas/remito/{id}', 'Ventas\RemitoController@eliminar')->name('eliminar_remito');
     Route::post('ventas/remito/limpiafiltro', 'Ventas\RemitoController@limpiafiltro')->name('remito.limpiafiltro');
+    Route::get('ventas/listarremito/{id}', 'Ventas\RemitoController@listarRemito')->name('listar_remito');
     Route::get('ventas/listarremitopdf/{id}', 'Ventas\RemitoController@listarRemitoPdf')->name('listar_remito_pdf');
     Route::get('ventas/listaremito/{formato?}/{busqueda?}', 'Ventas\RemitoController@listar')->name('lista_remito');
 }

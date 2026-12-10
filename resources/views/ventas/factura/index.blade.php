@@ -98,6 +98,22 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                         'nuevoRegistroCan' => 'crear-factura',
                         'nuevoRegistroLabel' => 'Nuevo comprobante',
                     ])
+                    <form method="get" action="{{ route('factura') }}" id="form-traer-comprobante" class="d-inline-flex align-items-center ml-1 mb-0">
+                        <input type="text"
+                               name="numero_comprobante"
+                               id="numero_comprobante"
+                               class="form-control form-control-sm{{ FacturaListadoFiltros::esBusquedaSoloNumero($filtros ?? []) ? ' listado-filtros-input-activo' : '' }}"
+                               style="width: 140px;"
+                               value="{{ $filtros['numero_comprobante'] ?? '' }}"
+                               placeholder="N&ordm; comprobante"
+                               autocomplete="off"
+                               title="N&uacute;mero o c&oacute;digo del comprobante. No usa fechas, empresa ni otros filtros.">
+                        <button type="submit"
+                                class="btn btn-warning btn-sm ml-1 text-dark font-weight-bold"
+                                title="Trae un comprobante por n&uacute;mero, sin fechas ni otros filtros">
+                            <i class="fa fa-search"></i> Traer comprobante
+                        </button>
+                    </form>
                 </div>
             </div>
             <form method="get" action="{{ route('factura') }}" id="form-filtros-factura" class="mb-0">
@@ -105,6 +121,18 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                 @include('ventas.factura.partials.filtros_listado')
             </form>
             @include('ventas.factura.partials.filtros_externos')
+            @if (FacturaListadoFiltros::esBusquedaSoloNumero($filtros ?? []))
+                <div class="alert alert-warning mb-0 rounded-0 border-left-0 border-right-0">
+                    <i class="fa fa-search"></i>
+                    Mostrando comprobante
+                    <strong>{{ $filtros['numero_comprobante'] }}</strong>
+                    sin fechas, empresa ni otros filtros.
+                    @if ($ventas->total() === 0)
+                        No se encontr&oacute; ning&uacute;n comprobante con ese n&uacute;mero.
+                    @endif
+                    <a href="{{ route('factura', ['limpiar_filtros' => 1]) }}" class="alert-link ml-1">Volver al listado de hoy</a>
+                </div>
+            @endif
             <div class="card-body p-0">
                 <div class="px-3 py-2 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between">
                     <div class="d-flex flex-wrap align-items-center mb-1 mb-md-0" style="gap:.35rem;">
@@ -136,7 +164,7 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                         ])
                     </div>
                 </div>
-                @if ($repartoTexto !== '' || $periodoTexto !== '' || $tieneSortColumna)
+                @if (! FacturaListadoFiltros::esBusquedaSoloNumero($filtros ?? []) && ($repartoTexto !== '' || $periodoTexto !== '' || $tieneSortColumna))
                     <div class="px-3 py-2 text-muted small border-bottom">
                         @if ($periodoTexto !== '')
                             <i class="fa fa-calendar-alt"></i> Per&iacute;odo: <strong>{{ $periodoTexto }}</strong>

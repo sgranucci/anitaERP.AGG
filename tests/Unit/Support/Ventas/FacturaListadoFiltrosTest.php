@@ -105,4 +105,22 @@ final class FacturaListadoFiltrosTest extends TestCase
         $this->assertSame('2026-08-01', $haciaId['fecha_desde']);
         $this->assertSame('2026-08-15', $haciaId['fecha_hasta']);
     }
+
+    public function test_numero_comprobante_sobrepasa_otros_filtros(): void
+    {
+        $filtros = FacturaListadoFiltros::resolverDesdeRequest(Request::create('/ventas/factura', 'GET', [
+            'numero_comprobante' => '146',
+            'fecha_desde' => '2026-01-01',
+            'fecha_hasta' => '2026-01-31',
+            'empresa_id' => 1,
+            'filtro_valor' => 'cliente',
+        ]));
+
+        $this->assertTrue(FacturaListadoFiltros::esBusquedaSoloNumero($filtros));
+        $this->assertSame('146', $filtros['numero_comprobante']);
+        $this->assertSame(0, $filtros['empresa_id']);
+        $this->assertSame('todas', $filtros['empresa_scope']);
+        $this->assertSame(['numero_comprobante' => '146'], FacturaListadoFiltros::paraQueryString($filtros));
+        $this->assertTrue(FacturaListadoFiltros::tieneCriteriosAplicados($filtros));
+    }
 }

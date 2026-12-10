@@ -43,8 +43,10 @@
         vertical-align: middle;
     }
     .factura-continua { font-size: 11px; text-align: right; margin: 4px 0 0 0; }
-    .factura-pie-bloque { page-break-inside: auto; page-break-before: avoid; }
+    /* Totales + QR/CAE juntos: si no entran, bajan enteros (no QR huérfano). */
+    .factura-pie-bloque { page-break-inside: avoid; page-break-before: avoid; break-inside: avoid; }
     table.tabla-totales-importes { page-break-inside: avoid; page-break-before: avoid; }
+    tr.fila-transporte td { background-color: #e9ecef; font-size: 12px; padding: 4px 6px; }
     .factura-pie-cai, .factura-pie-cae { font-size: 13px; text-align: right; white-space: nowrap; }
     .factura-valor-asegurado {
         font-size: 13px;

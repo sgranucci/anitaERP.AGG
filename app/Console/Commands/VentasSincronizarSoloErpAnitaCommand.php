@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\ApiAnita;
 use App\Models\Seguridad\Usuario;
+use App\Services\Ventas\VentaCtamovAuditoriaNotificacionService;
 use App\Services\Ventas\VentaSincronizarSoloErpAnitaService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Auth;
@@ -35,7 +36,10 @@ class VentasSincronizarSoloErpAnitaCommand extends Command
 
     protected $description = 'Sincroniza a Anita las ventas solo-ERP y verifica/graba su asiento en ctamov (nunca borra ventas)';
 
-    public function handle(VentaSincronizarSoloErpAnitaService $service): int
+    public function handle(
+        VentaSincronizarSoloErpAnitaService $service,
+        VentaCtamovAuditoriaNotificacionService $notificacion,
+    ): int
     {
         $dryRun = (bool) $this->option('dry-run') || ! (bool) $this->option('ejecutar');
         if (! (bool) $this->option('dry-run') && ! (bool) $this->option('ejecutar')) {
@@ -129,22 +133,33 @@ class VentasSincronizarSoloErpAnitaCommand extends Command
 
         $pendientesCtamov = (int) ($resultado['ctamov_a_grabar'] ?? 0) - (int) ($resultado['ctamov_grabados'] ?? 0);
         if ($dryRun && $verificarCtamov && ($pendientesCtamov > 0 || (int) ($resultado['ctamov_revisar'] ?? 0) > 0 || (int) ($resultado['candidatas'] ?? 0) > 0)) {
-            Log::warning('ventas.sincronizar_solo_erp_anita.pendientes', [
+            $ventasProblema = array_values(array_map(
+                static fn (array $f): string => ($f['codigo'] ?? '').' ['.($f['ctamov'] ?? $f['estado'] ?? '').']',
+                array_filter($detalle, static function (array $f): bool {
+                    $problemas = ['simulado_grabar', 'simulado_reparar_clave', 'clave_distinta', 'lineas_distintas', 'error_lectura'];
+
+                    return in_array($f['ctamov'] ?? '', $problemas, true)
+                        || ($f['estado'] ?? '') === 'simulado_replica';
+                })
+            ));
+            $informeMail = [
                 'desde' => $desde,
                 'hasta' => $hasta,
                 'solo_erp' => (int) ($resultado['candidatas'] ?? 0),
                 'ctamov_a_grabar' => $pendientesCtamov,
                 'ctamov_revisar' => (int) ($resultado['ctamov_revisar'] ?? 0),
-                'ventas' => array_values(array_map(
-                    static fn (array $f): string => ($f['codigo'] ?? '').' ['.($f['ctamov'] ?? $f['estado'] ?? '').']',
-                    array_filter($detalle, static function (array $f): bool {
-                        $problemas = ['simulado_grabar', 'simulado_reparar_clave', 'clave_distinta', 'lineas_distintas', 'error_lectura'];
+                'ventas' => $ventasProblema,
+            ];
+            Log::warning('ventas.sincronizar_solo_erp_anita.pendientes', $informeMail);
 
-                        return in_array($f['ctamov'] ?? '', $problemas, true)
-                            || ($f['estado'] ?? '') === 'simulado_replica';
-                    })
-                )),
-            ]);
+            $mail = $notificacion->enviarSiCorresponde($informeMail);
+            if (! empty($mail['enviado'])) {
+                $this->info('Mail de alerta enviado a '.($mail['destino'] ?? ''));
+            } elseif (! empty($mail['error'])) {
+                $this->warn('Mail de alerta no enviado: '.$mail['error']);
+            } elseif (($mail['omitido'] ?? '') === 'throttle') {
+                $this->comment('Mail de alerta omitido (throttle).');
+            }
         }
 
         if (($resultado['errores'] ?? []) !== []) {

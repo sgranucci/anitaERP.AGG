@@ -144,7 +144,7 @@
                 <h3 class="card-title">Editar pedido · ID {{ $pedido->id }} · {{ $pedido->codigo }}</h3>
                 <div class="card-tools d-flex flex-wrap align-items-center" style="gap: 4px;">
                     @include('includes.ventas.link_mi_impresora')
-                    @if (empty($pedidoTransferido) && $pedido->estadopedido != "Facturado" && empty($pedidoOrigenAnita))
+                    @if (empty($pedidoTransferido) && empty($pedidoCerradoComoFacturado) && empty($pedidoOrigenAnita))
 					<button type="button" onclick="pesada()" class="btn btn-success btn-sm" title="Pesada por lectura QR de cajas">
                     	<i class="fa fa-fw fa-check"></i> Pesada
 					</button>
@@ -163,7 +163,7 @@
                             <i class="fa fa-fw fa-exchange-alt"></i> TM #{{ $pedido->transferencia_mercaderia_id }}
                         </a>
                     @endif
-                    @if (!empty($mostrarFacturarPedido) && $pedido->estadopedido != "Facturado" && $pedido->estadopedido != "Suspendido")
+                    @if (!empty($mostrarFacturarPedido) && $pedido->estadopedido != "Suspendido")
                         <button type="button" onclick="generaFactura()" class="btn btn-primary btn-sm" data-padron-accion-factura="1">
                             <i class="fa fa-fw fa-print"></i> Factura
                         </button>
@@ -173,7 +173,7 @@
                         </button>
                         @endif
                     @endif
-                    @if ($pedido->estadopedido != "Facturado" && empty($pedidoTransferido) && empty($pedidoOrigenAnita))
+                    @if (empty($pedidoCerradoComoFacturado) && empty($pedidoTransferido) && empty($pedidoOrigenAnita))
                         <button type="button" onclick="suspendePedido()" id="suspendepedido" class="btn btn-warning btn-sm">
                             <i class="fa fa-fw fa-ban"></i> Suspender
                         </button>
@@ -192,9 +192,21 @@
                         @endforeach
                     @endif
                     @if ($remitosPedido->isNotEmpty() && can('listar-remitos', false))
+                        @php
+                            $retornoImpresionPedido = \App\Support\Ventas\PedidoListadoSupport::pathRetornoIndex($filtrosQuery ?? []);
+                        @endphp
                         @foreach ($remitosPedido as $remitoPedido)
-                            <a href="{{ route('listar_remito_pdf', ['id' => $remitoPedido->id, 'pack' => 1]) }}" class="btn btn-outline-primary btn-sm" title="Listar remito {{ $remitoPedido->codigo }}">
-                                <i class="fas fa-file-pdf"></i> {{ $remitoPedido->codigo ?: 'Remito' }}
+                            <a href="{{ route('listar_remito', array_filter(['id' => $remitoPedido->id, 'pack' => 1, 'retorno' => $retornoImpresionPedido])) }}"
+                               class="btn btn-outline-primary btn-sm"
+                               title="Imprimir remito {{ $remitoPedido->codigo }}">
+                                <i class="fa fa-print"></i> {{ $remitoPedido->codigo ?: 'Remito' }}
+                            </a>
+                            <a href="{{ route('listar_remito_pdf', array_filter(['id' => $remitoPedido->id, 'pack' => 1, 'retorno' => $retornoImpresionPedido])) }}"
+                               class="btn btn-outline-danger btn-sm"
+                               title="Descargar PDF remito {{ $remitoPedido->codigo }} (sin imprimir)"
+                               target="_blank"
+                               rel="noopener">
+                                <i class="fas fa-file-pdf"></i> PDF
                             </a>
                         @endforeach
                     @endif
@@ -226,7 +238,7 @@
                     @include('ventas.pedido.form', $datos)
                 </div>
                 <div class="card-footer">
-                    @if ($pedido->estadopedido != "Facturado" && empty($pedidoTransferido))
+                    @if (empty($pedidoCerradoComoFacturado) && empty($pedidoTransferido))
                         @if (!empty($puedeActualizarPedido))
                             <button type="submit" onclick="return sub()" class="btn btn-success btn-sm pedido-carga-bloqueable">
 								<i class="fa fa-save"></i> Guardar

@@ -549,6 +549,13 @@
 				return 'redondea:descuento';
 			}
 			if (actual.classList.contains('descuentoventa_id')) {
+				var precioEl = $tr.find('.precio')[0];
+				if (precioEl && window.facturaPuedeModificarPrecioNc && esCampoFacturaEnfocable(precioEl)) {
+					return precioEl;
+				}
+				return codigoArticuloSiguienteRenglonFactura($tr);
+			}
+			if (actual.classList.contains('precio')) {
 				return codigoArticuloSiguienteRenglonFactura($tr);
 			}
 		}

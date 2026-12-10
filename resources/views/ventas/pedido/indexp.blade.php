@@ -165,7 +165,13 @@ function eliminarPedido(event) {
                         @forelse($pedidos as $pedido)
                             @php $totales = PedidoListadoSupport::totalesPedido($pedido); @endphp
                             <tr data-entry-id="{{ $pedido['id'] }}">
-                                <td class="text-nowrap">{{ PedidoListadoSupport::codigoParaListado($pedido) }}</td>
+                                <td class="text-nowrap">
+                                    {{ PedidoListadoSupport::codigoParaListado($pedido) }}
+                                    @if (\App\Support\Ventas\PedidoOrigenSupport::esDeAnitaEnListado($pedido))
+                                        <span class="badge badge-warning ml-1"
+                                              title="Sistema viejo (Anita): en el ERP solo se cambian reparto, fecha de entrega y cajas reales">Anita</span>
+                                    @endif
+                                </td>
                                 <td>{{ date('d-m-Y', strtotime($pedido['fecha'] ?? '')) }}</td>
                                 <td>{{ date('d-m-Y', strtotime($pedido['fechaentrega'] ?? '')) }}</td>
                                 <td>
@@ -201,6 +207,8 @@ function eliminarPedido(event) {
                                     @php $estadoPedido = (string) ($pedido['estado'] ?? ''); @endphp
                                     @if ($estadoPedido === 'Facturado')
                                         <span class="badge badge-success font-weight-bold">Facturado</span>
+                                    @elseif ($estadoPedido === \App\Support\Ventas\PedidoEstadoErpSupport::ETIQUETA_GENERO_REMITO)
+                                        <span class="badge badge-primary font-weight-bold">{{ $estadoPedido }}</span>
                                     @else
                                         {{ $estadoPedido }}
                                     @endif
@@ -208,7 +216,8 @@ function eliminarPedido(event) {
                                 <td class="text-nowrap col-acciones-tabla">
                                     @if (can('editar-pedidos', false))
                                         <a href="{{ route('editar_pedido', ['id' => $pedido['id']] + $retornoListadoQuery) }}"
-                                           class="btn-accion-tabla tooltipsC" title="Editar este registro">
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="{{ \App\Support\Ventas\PedidoOrigenSupport::esDeAnitaEnListado($pedido) ? 'Consultar / editar limitado (pedido Anita)' : 'Editar este registro' }}">
                                             <i class="fa fa-edit"></i>
                                         </a>
                                     @endif
@@ -249,7 +258,8 @@ function eliminarPedido(event) {
                                             <i class="fas fa-file-invoice text-primary"></i>
                                         </a>
                                     @endforeach
-                                    @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente')
+                                    @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente'
+                                        && ! \App\Support\Ventas\PedidoOrigenSupport::esDeAnitaEnListado($pedido))
                                         <form action="{{ route('eliminar_pedido', ['id' => $pedido['id']]) }}"
                                               class="d-inline form-eliminar" method="POST">
                                             @csrf @method('delete')

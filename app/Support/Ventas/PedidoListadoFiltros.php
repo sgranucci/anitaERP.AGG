@@ -458,6 +458,7 @@ class PedidoListadoFiltros
         return [
             'Pendiente' => 'Pendiente',
             'Facturado' => 'Facturado',
+            PedidoEstadoErpSupport::ETIQUETA_GENERO_REMITO => PedidoEstadoErpSupport::ETIQUETA_GENERO_REMITO,
             'Suspendido' => 'Suspendido',
         ];
     }
@@ -472,14 +473,27 @@ class PedidoListadoFiltros
         if (isset($etiquetas[$valor])) {
             return $valor;
         }
-        $norm = mb_strtolower($valor);
+        // Sin acentos: «genero» / «genero remito» → Generó remito.
+        $norm = self::normalizarBusquedaEstado($valor);
         foreach ($etiquetas as $cod => $lbl) {
-            if (mb_strtolower($lbl) === $norm || str_contains(mb_strtolower($lbl), $norm)) {
+            $lblNorm = self::normalizarBusquedaEstado($lbl);
+            if ($lblNorm === $norm || ($norm !== '' && str_contains($lblNorm, $norm))) {
                 return (string) $cod;
             }
         }
 
         return null;
+    }
+
+    private static function normalizarBusquedaEstado(string $texto): string
+    {
+        $texto = mb_strtolower(trim($texto));
+        $plano = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $texto);
+        if (is_string($plano) && $plano !== '') {
+            $texto = $plano;
+        }
+
+        return preg_replace('/\s+/', ' ', $texto) ?? $texto;
     }
 
     /**

@@ -126,6 +126,12 @@ switch(strtoupper(config('app.empresa')))
             "CTAMOV_AUDITORIA_HABILITADA" => filter_var(env('BIERZO_VENTAS_CTAMOV_AUDITORIA_HABILITADA', false), FILTER_VALIDATE_BOOLEAN),
             "CTAMOV_AUDITORIA_HORA" => (string) env('BIERZO_VENTAS_CTAMOV_AUDITORIA_HORA', '07:15'),
             "CTAMOV_AUDITORIA_VENTANA_DIAS" => max(1, (int) env('BIERZO_VENTAS_CTAMOV_AUDITORIA_VENTANA_DIAS', 3)),
+            // Mail si hay pendientes (coma-separado). Vacío = no manda. Fallback gastronomía / sergio.
+            "CTAMOV_AUDITORIA_EMAIL" => (string) env(
+                'BIERZO_VENTAS_CTAMOV_AUDITORIA_EMAIL',
+                (string) env('GASTRONOMIA_AUDITORIA_ANITA_EMAIL', 'sergiogranucci@gmail.com'),
+            ),
+            "CTAMOV_AUDITORIA_EMAIL_THROTTLE_MINUTOS" => max(0, (int) env('BIERZO_VENTAS_CTAMOV_AUDITORIA_EMAIL_THROTTLE_MINUTOS', 60)),
             // Último número CAEA forzado por PV (próximo = piso+1). PV 8 no tiene compemis Anita.
             "CAEA_PISO_NUMERO_POR_CODIGO" => [
                 '00008' => (int) env('FACTURACION_CAEA_PISO_PV_00008', 43),

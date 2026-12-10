@@ -136,6 +136,15 @@ function aplicarEstadoLineaNcDevolver($tr) {
     $tr.find('input, select, textarea').not('.nc-devolver').each(function () {
         this.disabled = !activo;
     });
+    var $precio = $tr.find('.precio');
+    if ($precio.length && window.facturaPuedeModificarPrecioNc && activo) {
+        var actual = $.trim($precio.val() || '');
+        var origen = $.trim($precio.attr('data-precio-origen') || '');
+        if (actual === '' && origen !== '') {
+            $precio.val(origen);
+        }
+        $precio.prop('readonly', false);
+    }
 }
 
 function aplicarEstadoTodasLineasNc() {
@@ -656,10 +665,32 @@ function activa_eventos_nc_devolucion() {
         });
 }
 
+function ncDevolucionAsegurarPreciosEditables() {
+    if (!window.facturaPuedeModificarPrecioNc) {
+        return;
+    }
+    ncDevolucionFilasOrigen().each(function () {
+        var $tr = $(this);
+        var $precio = $tr.find('.precio');
+        if (!$precio.length) {
+            return;
+        }
+        var actual = $.trim($precio.val() || '');
+        var origen = $.trim($precio.attr('data-precio-origen') || '');
+        if (actual === '' && origen !== '') {
+            $precio.val(origen);
+        }
+        if (!$tr.hasClass('nc-linea-excluida')) {
+            $precio.prop('readonly', false);
+        }
+    });
+}
+
 $(function () {
     if ($('#tm_articulo_nc_devolucion').length || $('.nc-devolver').length) {
         activa_eventos_nc_devolucion();
         aplicarEstadoTodasLineasNc();
+        ncDevolucionAsegurarPreciosEditables();
         if ($('#formgeneral').attr('data-factura-proceso') === 'nc') {
             ncDevolucionRecalcular();
         }

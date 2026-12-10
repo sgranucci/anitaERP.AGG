@@ -1169,6 +1169,10 @@ class AsientoRepository implements AsientoRepositoryInterface
 
 				throw new \RuntimeException($msg);
 			}
+
+			// Tras UNIQUE 239 + renumeración puede quedar un asiento huérfano con la misma
+			// clave FAC/… (incidente 9/12/2026: 2125617 duplicaba 8715). Limpiar otros nros.
+			$this->eliminarCtamovHuerfanosMismaClave($codigoEmpresa, $request);
 		} catch (\Throwable $e) {
 			$mensaje = $e->getMessage();
 			$esUnique239 = stripos($mensaje, '239:') !== false
@@ -1382,6 +1386,93 @@ class AsientoRepository implements AsientoRepositoryInterface
 		}
 
 		return count($parsed['filas']) > 0;
+	}
+
+	/**
+	 * Borra asientos ctamov de la misma clave de comprobante que no sean el nro vigente.
+	 * Evita duplicar deudores tras colisión UNIQUE + renumeración (FAC 8715 / 2125617).
+	 *
+	 * @param  array<string, mixed>  $request
+	 */
+	private function eliminarCtamovHuerfanosMismaClave(int|string $codigoEmpresa, array $request): void
+	{
+		$tipo = trim((string) ($request['tipo'] ?? ''));
+		$letra = trim((string) ($request['letra'] ?? ''));
+		$sucursal = (int) ($request['sucursal'] ?? 0);
+		$nro = (int) ($request['nro'] ?? 0);
+		$conservar = trim((string) ($request['numeroasiento'] ?? ''));
+		if ($tipo === '' || $nro <= 0 || $conservar === '' || ! ctype_digit($conservar)) {
+			return;
+		}
+
+		$apiAnita = new ApiAnita();
+		$data = [
+			'acc' => 'list',
+			'tabla' => $this->tableAnita[0],
+			'sistema' => 'contab',
+			// descripción al final: no corre campos contables si el texto trae |
+			'campos' => 'ctav_nro_asiento,ctav_nro_linea,ctav_cuenta,ctav_d_h,ctav_importe,ctav_desc_mov',
+			'whereArmado' => " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
+				." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
+				." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
+				.' AND ctav_sucursal = '.(int) $sucursal
+				.' AND ctav_nro = '.(int) $nro,
+		];
+		if (isset($this->path_sistema)) {
+			$data['path_sistema'] = $this->path_sistema;
+		}
+		$parsed = ApiAnita::parsearRespuestaLista((string) $apiAnita->apiCall($data));
+		if ($parsed['error_lectura'] !== null) {
+			Log::warning('asiento_ctamov.huerfanos_lectura_fallo', [
+				'empresa' => $codigoEmpresa,
+				'tipo' => $tipo,
+				'letra' => $letra,
+				'sucursal' => $sucursal,
+				'nro' => $nro,
+				'conservar' => $conservar,
+				'error' => $parsed['error_lectura'],
+			]);
+
+			return;
+		}
+
+		$otros = [];
+		$conservarNorm = (string) (int) $conservar;
+		foreach ($parsed['filas'] as $fila) {
+			$nroAsiento = trim((string) ($fila->ctav_nro_asiento ?? ''));
+			if ($nroAsiento === '' || ! ctype_digit($nroAsiento)) {
+				continue;
+			}
+			if ((string) (int) $nroAsiento === $conservarNorm) {
+				continue;
+			}
+			$otros[(string) (int) $nroAsiento] = true;
+		}
+		if ($otros === []) {
+			return;
+		}
+
+		foreach (array_keys($otros) as $nroHuerfano) {
+			try {
+				$this->eliminarAnitaYVerificarVacio($codigoEmpresa, (string) $nroHuerfano);
+				Log::warning('asiento_ctamov.huerfano_misma_clave_borrado', [
+					'empresa' => $codigoEmpresa,
+					'tipo' => $tipo,
+					'letra' => $letra,
+					'sucursal' => $sucursal,
+					'nro' => $nro,
+					'conservar' => $conservar,
+					'borrado' => $nroHuerfano,
+				]);
+			} catch (\Throwable $e) {
+				Log::warning('asiento_ctamov.huerfano_misma_clave_borrado_fallo', [
+					'empresa' => $codigoEmpresa,
+					'conservar' => $conservar,
+					'borrado' => $nroHuerfano,
+					'error' => $e->getMessage(),
+				]);
+			}
+		}
 	}
 
 	/**

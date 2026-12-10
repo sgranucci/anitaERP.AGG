@@ -34,6 +34,36 @@ final class PedidoOrigenSupport
         return self::origen($pedido) === self::ANITA;
     }
 
+    /**
+     * Fila del index (objeto/array con origen o id) sin N+1 de auditoría.
+     */
+    public static function esDeAnitaEnListado(mixed $pedido): bool
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return false;
+        }
+
+        $origen = '';
+        if (is_array($pedido)) {
+            $origen = (string) ($pedido['origen'] ?? '');
+        } elseif (is_object($pedido)) {
+            $origen = (string) ($pedido->origen ?? '');
+        }
+        $origen = strtoupper(trim($origen));
+        if ($origen === self::ANITA || $origen === self::ERP) {
+            return $origen === self::ANITA;
+        }
+
+        $id = 0;
+        if (is_array($pedido)) {
+            $id = (int) ($pedido['id'] ?? 0);
+        } elseif (is_object($pedido)) {
+            $id = (int) ($pedido->id ?? 0);
+        }
+
+        return $id > 0 && self::esDeAnita($id);
+    }
+
     public static function origen(Pedido|int $pedido): string
     {
         $id = $pedido instanceof Pedido ? (int) $pedido->id : (int) $pedido;

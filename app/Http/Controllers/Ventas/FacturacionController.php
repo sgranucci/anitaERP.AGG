@@ -312,6 +312,8 @@ class FacturacionController extends Controller
                 $tipotransacciondefault_id = $primeroNc->id;
             }
         }
+        $puedeModificarPrecioNc = $modoNc
+            && \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
 
         return view('ventas.factura.crear', compact(
             'data',
@@ -321,7 +323,7 @@ class FacturacionController extends Controller
             'deposito_query', 'lote_query', 'cliente_query', 'vendedor_query', 'condicionventa_query',
             'transporte_query', 'formapago_query', 'incoterm_query', 'moneda_query', 'actividad_arca_query',
             'layoutItemsPedido', 'descuentoventa_query', 'unidadmedida_query', 'impuesto_query',
-            'modoNc', 'conceptoPrecioNeto', 'kilosFinalesBonificacion'));
+            'modoNc', 'conceptoPrecioNeto', 'kilosFinalesBonificacion', 'puedeModificarPrecioNc'));
     }
 
     public function preferencias(Request $request): JsonResponse

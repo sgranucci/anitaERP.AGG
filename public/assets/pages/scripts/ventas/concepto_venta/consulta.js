@@ -241,7 +241,7 @@ function limpiarConceptoVentaEnLineasSinArticulo() {
         $tr.find('.kilo').val('').prop('readonly', false);
         $tr.find('.cantidad').val('');
         $tr.find('.factura-iva-linea').val('');
-        $tr.find('.precio').val('').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO);
+        $tr.find('.precio').val('').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO && !window.facturaPuedeModificarPrecioNc);
     });
     facturaActualizarColumnasGrilla();
 }
@@ -1140,7 +1140,7 @@ function activa_eventos_consultaconceptoventa() {
             facturaActualizarColumnasGrilla();
             $tr.find('.caja, .pieza').prop('readonly', false);
             $tr.find('.descripcionarticulo').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO);
-            $tr.find('.precio').prop('readonly', true);
+            $tr.find('.precio').prop('readonly', !window.facturaPuedeModificarPrecioNc);
         }
     });
 

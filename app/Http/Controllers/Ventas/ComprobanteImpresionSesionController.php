@@ -255,12 +255,26 @@ class ComprobanteImpresionSesionController extends Controller
         $remito = Remito::query()->findOrFail($id);
         $pack = $request->boolean('pack');
 
-        return $this->mostrar($request, $this->sesionService->armarDesdeRemito(
+        $sesion = $this->sesionService->armarDesdeRemito(
             $remito,
             $this->modo($request),
             $this->soloFormulario($request, $pack, ComprobanteImpresionFormulario::REMITO),
             $pack
-        ));
+        );
+
+        // Remito nacido de un pedido: sin retorno explícito, Volver va al index de
+        // pedidos (no al de remitos). Generar/listar desde el pedido lo necesita.
+        $retornoPath = ComprobanteImpresionSesionUrlSupport::pathConCarpeta(
+            (string) $request->query('retorno', '')
+        );
+        if ($retornoPath === '' && (int) ($remito->pedido_id ?? 0) > 0) {
+            $retornoPath = PedidoListadoSupport::pathRetornoIndex();
+        }
+        if ($retornoPath !== '') {
+            $sesion['retorno'] = $retornoPath;
+        }
+
+        return $this->mostrar($request, $sesion);
     }
 
     public function cot(Request $request, int $id)
@@ -494,9 +508,22 @@ class ComprobanteImpresionSesionController extends Controller
             return route('factura', $retorno);
         }
 
+        if (($sesion['origen_tipo'] ?? '') === 'REMITO') {
+            $pedidoIdSesion = (int) ($sesion['documentos']['PEDIDO']['id'] ?? 0);
+            if ($pedidoIdSesion <= 0) {
+                $pedidoIdSesion = (int) (Remito::query()
+                    ->whereKey((int) ($sesion['origen_id'] ?? 0))
+                    ->value('pedido_id') ?: 0);
+            }
+            if ($pedidoIdSesion > 0) {
+                return route('pedido');
+            }
+
+            return route('remito');
+        }
+
         return match ($sesion['origen_tipo'] ?? '') {
             'PEDIDO' => route('pedido'),
-            'REMITO' => route('remito'),
             'COT' => $this->urlRetornoCot((int) ($sesion['origen_id'] ?? 0)),
             // route() usa el root de la petición; url(urlAppDesdeRoute()) duplicaba APP_CARPETA → 404.
             default => route('factura'),
