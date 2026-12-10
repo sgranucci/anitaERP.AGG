@@ -29,6 +29,7 @@ class ReciboAnexoIIIArmadorService
                 'liquidacion.empresa',
                 'empleado.obrasocial',
                 'empleado.categoria',
+                'empleado.agrupamiento',
                 'empleado.lugartrabajo',
                 'empleado.sindicato',
                 'empleado.art',
@@ -40,6 +41,7 @@ class ReciboAnexoIIIArmadorService
                     'liquidacion.empresa',
                     'empleado.obrasocial',
                     'empleado.categoria',
+                    'empleado.agrupamiento',
                     'empleado.lugartrabajo',
                     'empleado.sindicato',
                     'empleado.art',
@@ -71,6 +73,7 @@ class ReciboAnexoIIIArmadorService
             'liquidacion.empresa',
             'empleado.obrasocial',
             'empleado.categoria',
+            'empleado.agrupamiento',
             'empleado.lugartrabajo',
             'empleado.sindicato',
             'empleado.art',
@@ -245,8 +248,11 @@ class ReciboAnexoIIIArmadorService
             'lugar_pago' => $liq?->lugar_pago ?? '',
             'fecha_pago' => $liq?->fecha_pago ? Carbon::parse($liq->fecha_pago)->format('d-m-Y') : '',
             'cuil' => $recibo->cuil,
-            'lugar_trabajo' => $emp?->lugartrabajo?->descripcion ?? '',
-            'tareas' => $recibo->categoria_desc ?? ($emp?->categoria?->descripcion ?? ''),
+            // Lugartrabajo_Sueldos usa `nombre` (no descripcion).
+            'lugar_trabajo' => $emp?->lugartrabajo?->nombre ?? '',
+            // Anexo III: TAREAS = puesto/función (agrupamiento), no la categoría CCT.
+            'tareas' => $emp?->agrupamiento?->descripcion
+                ?: ($recibo->categoria_desc ?? ($emp?->categoria?->descripcion ?? '')),
             'quincena' => in_array($liq?->tipo, ['quincena_1', 'quincena_2'], true)
                 ? ($liq->tipo === 'quincena_1' ? '1' : '2')
                 : '',

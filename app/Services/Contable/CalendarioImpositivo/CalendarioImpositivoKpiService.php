@@ -33,7 +33,7 @@ final class CalendarioImpositivoKpiService
     public function tareasPeriodo(string $periodo, ?int $usuarioId = null): Collection
     {
         $q = Calendario_Impositivo_Tarea::query()
-            ->with('usuario:id,usuario,nombre')
+            ->with(['usuario:id,usuario,nombre', 'motivoDemora'])
             ->where('periodo', $periodo)
             ->orderBy('dia_asignado')
             ->orderBy('id');
@@ -42,21 +42,17 @@ final class CalendarioImpositivoKpiService
             $q->where('usuario_id', $usuarioId);
         }
 
-        $medirDesde = $this->config->medirDesde();
-        if ($medirDesde) {
-            // Para listados de Mis tareas no filtramos; el filtro aplica a KPI
-        }
-
         return $q->get();
     }
 
-    /** Tareas que entran en la medición KPI. */
+    /** Tareas que entran en la medición KPI (excluye anuladas). */
     public function tareasParaKpi(string $periodo, ?int $usuarioId = null): Collection
     {
         $medirDesde = $this->config->medirDesde();
-        $tareas = $this->tareasPeriodo($periodo, $usuarioId);
+        $tareas = $this->tareasPeriodo($periodo, $usuarioId)
+            ->filter(fn (Calendario_Impositivo_Tarea $t) => ! $t->estaAnulada());
         if (! $medirDesde) {
-            return $tareas;
+            return $tareas->values();
         }
 
         return $tareas->filter(function (Calendario_Impositivo_Tarea $t) use ($medirDesde) {
@@ -84,6 +80,47 @@ final class CalendarioImpositivoKpiService
         return Carbon::parse($t->cerrado_at)->toDateString();
     }
 
+    public function estaAbiertaVencida(Calendario_Impositivo_Tarea $t, ?string $hoy = null): bool
+    {
+        if ($t->estaAnulada() || $t->estaHecha()) {
+            return false;
+        }
+        $hoy = $hoy ?? Carbon::today()->toDateString();
+        $ef = $t->diaAsignadoEfectivo();
+
+        return $ef !== null && $ef < $hoy;
+    }
+
+    /** Cerrada tarde o abierta con día asignado pasado. */
+    public function esDemora(Calendario_Impositivo_Tarea $t, ?string $hoy = null): bool
+    {
+        if ($t->estaAnulada()) {
+            return false;
+        }
+        $hoy = $hoy ?? Carbon::today()->toDateString();
+        $ef = $t->diaAsignadoEfectivo();
+        if ($ef === null) {
+            return false;
+        }
+        if ($t->estaHecha()) {
+            $f = $this->fechaCumplimiento($t);
+
+            return $f !== null && $f > $ef;
+        }
+
+        return $ef < $hoy;
+    }
+
+    /** Demora sin motivo aprobado (pendiente, propia, rechazado o sin estado). */
+    public function esFallo(Calendario_Impositivo_Tarea $t, ?string $hoy = null): bool
+    {
+        if (! $this->esDemora($t, $hoy)) {
+            return false;
+        }
+
+        return $t->demora_estado !== Calendario_Impositivo_Tarea::DEMORA_APROBADO;
+    }
+
     /**
      * @return array{
      *   fuera: Collection,
@@ -96,7 +133,8 @@ final class CalendarioImpositivoKpiService
      *   hs: float,
      *   cap: float,
      *   dias: int,
-     *   libres_dia: float
+     *   libres_dia: float,
+     *   fallos: int
      * }
      */
     public function indicadores(string $periodo, ?int $usuarioId = null): array
@@ -119,11 +157,9 @@ final class CalendarioImpositivoKpiService
         })->values();
 
         $hechas = $tar->filter(fn ($t) => $t->estaHecha());
-        $fueraPlan = $hechas->filter(function (Calendario_Impositivo_Tarea $t) {
-            $f = $this->fechaCumplimiento($t);
-
-            return $f && $f > Carbon::parse($t->dia_asignado)->toDateString();
-        })->values();
+        // Incluye cerradas tarde + abiertas con día pasado
+        $fueraPlan = $tar->filter(fn (Calendario_Impositivo_Tarea $t) => $this->esDemora($t, $hoy))->values();
+        $fallos = $tar->filter(fn (Calendario_Impositivo_Tarea $t) => $this->esFallo($t, $hoy))->count();
 
         $sps = $this->spService->evaluablesDelPeriodo($periodo);
         if ($usuarioId) {
@@ -154,6 +190,7 @@ final class CalendarioImpositivoKpiService
             'cap' => $cap,
             'dias' => $dias,
             'libres_dia' => $dias > 0 ? ($cap - $hs) / $dias : 0.0,
+            'fallos' => $fallos,
         ];
     }
 
@@ -238,5 +275,17 @@ final class CalendarioImpositivoKpiService
         }
 
         return $a / $b * 100;
+    }
+
+    public function atrasoHabilesTarea(Calendario_Impositivo_Tarea $t, ?string $hoy = null): int
+    {
+        $hoy = $hoy ?? Carbon::today()->toDateString();
+        $ef = $t->diaAsignadoEfectivo();
+        if ($ef === null) {
+            return 0;
+        }
+        $hasta = $this->fechaCumplimiento($t) ?? $hoy;
+
+        return $this->dias->atrasoHabiles($ef, $hasta);
     }
 }

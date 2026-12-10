@@ -91,12 +91,12 @@
                     ],
                     [
                         'lab' => 'Tareas fuera de término',
-                        'desc' => 'Hechas después del día asignado en el calendario',
+                        'desc' => 'Cerradas tarde o vencidas sin cerrar (día asignado pasado)',
                         'meta' => 'meta 0',
                         'est' => $kpi->estadoPlan($x),
                         'big' => $x['fuera_plan']->count(),
-                        'det' => 'de '.$x['hechas'].' tareas realizadas',
-                        'pers' => fn ($k) => [$kpi->estadoPlan($k), $k['fuera_plan']->count()],
+                        'det' => ($x['fallos'] ?? 0).' fallos · de '.$x['total'].' tareas del mes',
+                        'pers' => fn ($k) => [$kpi->estadoPlan($k), $k['fuera_plan']->count().' ('.$k['fallos'].' fallos)'],
                     ],
                     [
                         'lab' => 'Pagos pedidos el día del vto',
@@ -275,7 +275,11 @@
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Tareas fuera de término según el calendario</h3></div>
+            <div class="card-header">
+                <h3 class="card-title">Tareas fuera del día asignado
+                    <small class="text-muted">· incluye cerradas tarde y vencidas sin cerrar</small>
+                </h3>
+            </div>
             <div class="card-body p-0 table-responsive">
                 @if ($x['fuera_plan']->isEmpty())
                     <p class="text-muted p-3 mb-0">Ninguna este mes.</p>
@@ -283,33 +287,70 @@
                     <table class="table table-sm mb-0">
                         <thead>
                             <tr>
-                                <th>Responsable</th><th>Tarea</th><th>Asignada</th><th>Hecha</th>
-                                <th class="text-right">Atraso</th><th style="width:30%">Motivo</th>
+                                <th>Colaboradora</th><th>Tarea</th><th>Asignada</th><th>Vto legal</th>
+                                <th>Cerrada</th><th class="text-right">Atraso</th><th>Motivo</th><th>Aprobación</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach ($x['fuera_plan']->sortBy('dia_asignado') as $t)
+                            @foreach ($x['fuera_plan']->sortBy(fn ($t) => $t->diaAsignadoEfectivo()) as $t)
                                 @php
                                     $f = $kpi->fechaCumplimiento($t);
-                                    $key = Calendario_Impositivo_Motivo::TAREA_FUERA_PLAN.'|tarea|'.$t->id;
+                                    $abierta = $kpi->estaAbiertaVencida($t, $hoy);
+                                    $atraso = $kpi->atrasoHabilesTarea($t, $hoy);
+                                    $ef = $t->diaAsignadoEfectivo();
+                                    $orig = $t->dia_asignado_original?->toDateString();
                                 @endphp
                                 <tr>
                                     <td>{{ $t->usuario->nombre ?? $t->usuario->usuario }}</td>
                                     <td>{{ $t->nombre }}</td>
-                                    <td>{{ $t->dia_asignado?->format('d/m') }}</td>
-                                    <td>{{ $f ? \Carbon\Carbon::parse($f)->format('d/m') : '—' }}</td>
-                                    <td class="text-right">{{ $f ? $diasSvc->atrasoHabiles($t->dia_asignado->toDateString(), $f).' d' : '—' }}</td>
                                     <td>
-                                        <input class="form-control form-control-sm js-motivo"
-                                               data-tipo="{{ Calendario_Impositivo_Motivo::TAREA_FUERA_PLAN }}"
-                                               data-caso-tipo="tarea" data-caso-id="{{ $t->id }}"
-                                               value="{{ $motivos[$key] ?? '' }}"
-                                               @disabled(! $puedeMotivos) placeholder="Motivo...">
+                                        {{ $t->dia_asignado?->format('d/m') }}
+                                        @if ($orig && $orig !== $t->dia_asignado?->toDateString())
+                                            <div class="small text-muted">original {{ \Carbon\Carbon::parse($orig)->format('d/m') }}</div>
+                                        @endif
+                                    </td>
+                                    <td>{{ $t->vencimiento?->format('d/m') ?? '—' }}</td>
+                                    <td>
+                                        @if ($f)
+                                            {{ \Carbon\Carbon::parse($f)->format('d/m') }}
+                                        @else
+                                            <span class="badge badge-danger">sin cerrar</span>
+                                        @endif
+                                    </td>
+                                    <td class="text-right">{{ $atraso }} d</td>
+                                    <td>
+                                        @if ($t->motivoDemora)
+                                            {{ $t->motivoDemora->nombre }}
+                                            @if ($t->motivo_demora_obs)
+                                                <div class="small text-muted">{{ $t->motivo_demora_obs }}</div>
+                                            @endif
+                                        @elseif ($abierta)
+                                            <span class="text-muted">Se pide al cerrar</span>
+                                        @else
+                                            <span class="text-muted">—</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if ($abierta)
+                                            <span class="text-muted">—</span>
+                                        @elseif ($t->demora_estado === 'propia')
+                                            <span class="badge badge-danger">Cuenta como fallo</span>
+                                        @elseif ($t->demora_estado === 'pendiente' && $puedeAprobar)
+                                            <button type="button" class="btn btn-success btn-sm js-aprobar" data-id="{{ $t->id }}">Aprobar</button>
+                                            <button type="button" class="btn btn-outline-danger btn-sm js-rechazar" data-id="{{ $t->id }}">Rechazar</button>
+                                        @elseif ($t->demora_estado === 'aprobado')
+                                            <span class="badge badge-success">Aprobado</span>
+                                        @elseif ($t->demora_estado === 'rechazado')
+                                            <span class="badge badge-danger">Rechazado</span>
+                                        @else
+                                            <span class="text-muted">—</span>
+                                        @endif
                                     </td>
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
+                    <p class="text-muted small p-3 mb-0">Atraso en días hábiles. Las vencidas sin cerrar suman atraso hasta hoy. Una demora cuenta como fallo salvo que su motivo esté aprobado; mientras esté pendiente, cuenta.</p>
                 @endif
             </div>
         </div>
@@ -336,5 +377,13 @@ document.querySelectorAll('.js-motivo').forEach(inp => {
         });
     });
 });
+function calImpDemora(id, accion) {
+    fetch(@json(url('contable/calendario-impositivo/tareas')) + '/' + id + '/' + accion, {
+        method: 'POST',
+        headers: {'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json'}
+    }).then(r => r.json()).then(d => { if (d.ok) location.reload(); else alert(d.mensaje || 'Error'); });
+}
+document.querySelectorAll('.js-aprobar').forEach(b => b.addEventListener('click', () => calImpDemora(b.dataset.id, 'aprobar-demora')));
+document.querySelectorAll('.js-rechazar').forEach(b => b.addEventListener('click', () => calImpDemora(b.dataset.id, 'rechazar-demora')));
 </script>
 @endsection

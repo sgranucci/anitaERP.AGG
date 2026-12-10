@@ -61,12 +61,25 @@ class Kernel extends ConsoleKernel
                 ->when(fn () => ! EntornoEmpresaSupport::esFerli());
         }
 
+        // Macro (y a veces BIND) publican el extracto después de la mañana: sin
+        // reintentos, el 07:30 deja el día hábil anterior vacío y Contaduría no
+        // ve cheques a conciliar hasta el día siguiente.
         $diasMovimientos = max(1, min(60, (int) config('interbanking.movimientos_sync_dias_ventana', 14)));
         $schedule->command('interbanking:persistir-movimientos', ['--dias' => $diasMovimientos])
             ->dailyAt('07:30')
             ->runInBackground()
             ->withoutOverlapping(120)
             ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+
+        $diasReintentoMov = max(1, min(7, (int) config('interbanking.movimientos_sync_dias_reintento', 3)));
+        foreach (['09:30', '11:30', '13:30', '15:30', '17:30'] as $horaReintentoMov) {
+            $schedule->command('interbanking:persistir-movimientos', ['--dias' => $diasReintentoMov])
+                ->dailyAt($horaReintentoMov)
+                ->weekdays()
+                ->runInBackground()
+                ->withoutOverlapping(120)
+                ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+        }
 
         $schedule->command('interbanking:persistir-transferencias', ['--dias' => 14])
             ->hourly()

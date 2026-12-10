@@ -268,18 +268,31 @@
         return '';
     }
 
-    /** Referencia común de una anulación y de su original: cheque (Ch: N) o transferencia (TRA/EGR/ING Trf). */
+    /** "ANULA OPP 126282 …" → 'op126282'. Vacío si no es anulación de orden de pago. */
+    function refOrdenPagoAnulada(mov) {
+        var d = String(mov.descripcion || '');
+        var m = d.match(/\banula\s+op[pa]?\s+0*(\d+)\b/i);
+        return m ? 'op' + m[1] : '';
+    }
+
+    /** Referencia común: cheque (Ch: N), transferencia (TRA/EGR/ING Trf) u orden de pago (#N / ANULA OPP N). */
     function refAnulacion(mov) {
         var ch = refCheque(mov, 'c');
         if (ch && !/^0+$/.test(ch)) return ch;
         var anulada = refTransferenciaAnulada(mov);
         if (anulada) return anulada;
+        var opAnula = refOrdenPagoAnulada(mov);
+        if (opAnula) return opAnula;
         var tipo = String(mov.tipo_comp || '').toUpperCase();
         var d = String(mov.descripcion || '');
         var esTra = tipo === 'TRA'
             || ((tipo === 'EGR' || tipo === 'ING') && /trf|transf|transfer/i.test(d));
         if (esTra && mov.nro) {
             return 'tra' + String(mov.nro).replace(/^0+/, '');
+        }
+        if ((tipo === 'OPP' || tipo === 'OPA' || tipo === 'OP') && !RE_ANULA.test(d)) {
+            var mOp = d.match(/#\s*(\d{4,10})\b/);
+            if (mOp) return 'op' + String(mOp[1]).replace(/^0+/, '');
         }
         return '';
     }

@@ -4,12 +4,14 @@ namespace App\Services\Sueldos;
 
 use App\Models\Sueldos\Acumulador_Sueldos;
 use App\Models\Sueldos\Concepto_Sueldos;
+use App\Models\Sueldos\Empleado_Plan_Cuota_Movimiento_Sueldos;
 use App\Models\Sueldos\Empleado_Sueldos;
 use App\Models\Sueldos\Liquidacion_Acumulador_Sueldos;
 use App\Models\Sueldos\Liquidacion_Detalle_Sueldos;
 use App\Models\Sueldos\Liquidacion_Error_Sueldos;
 use App\Models\Sueldos\Liquidacion_Recibo_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
+use App\Support\Sueldos\LiquidacionDetalleTotalesSupport;
 use Illuminate\Support\Facades\Log;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Support\Database\SqlDialectSupport;
@@ -336,6 +338,251 @@ class LiquidacionCalculadorService
                 'errores_formula_count' => count($erroresFormula),
                 'errores_count' => $erroresCount,
                 'egresos_periodo' => $egresosAviso,
+            ];
+        });
+    }
+
+    /**
+     * Recalcula y reemplaza el recibo de un solo empleado sin tocar el resto de la nómina.
+     *
+     * @return array{
+     *   empleado_id: int,
+     *   legajo: int|string|null,
+     *   recibo_id: int|null,
+     *   neto_a_pagar: float,
+     *   premio_190: float,
+     *   lineas: int,
+     *   errores_formula: list<array<string, mixed>>
+     * }
+     */
+    public function recalcularEmpleado(Liquidacion_Sueldos $liquidacion, Empleado_Sueldos $emp): array
+    {
+        if (! $liquidacion->esEditable()) {
+            throw new \RuntimeException(
+                'La corrida está '.strtolower($liquidacion->estadoLabel()).' y no puede recalcularse.'
+            );
+        }
+        if ((int) $emp->empresa_id !== (int) $liquidacion->empresa_id) {
+            throw new \InvalidArgumentException('El empleado no pertenece a la empresa de la corrida.');
+        }
+
+        $conceptos = $this->conceptos();
+        $acumDefs = $this->acumuladoresDef($liquidacion->empresa_id);
+        $overrides = $this->overridesConceptoAcumulador();
+        $parametros = $this->parametros($liquidacion);
+        $periodoAnio = (int) ($liquidacion->periodo_anio ?: now()->year);
+        $periodoMes = (int) ($liquidacion->periodo_mes ?: now()->month);
+        $periodo = $periodoAnio * 100 + $periodoMes;
+        $ahora = Carbon::now();
+
+        return DB::transaction(function () use (
+            $liquidacion, $emp, $conceptos, $acumDefs, $overrides, $parametros,
+            $periodo, $periodoAnio, $periodoMes, $ahora
+        ) {
+            $reciboPrev = Liquidacion_Recibo_Sueldos::query()
+                ->where('liquidacion_id', $liquidacion->id)
+                ->where('empleado_id', $emp->id)
+                ->first();
+            $numeroRecibo = (int) ($reciboPrev?->numero_recibo ?: 0);
+
+            if ($reciboPrev) {
+                EloquentAuditDeleteSupport::each(
+                    Liquidacion_Detalle_Sueldos::query()->where('recibo_id', $reciboPrev->id)
+                );
+                EloquentAuditDeleteSupport::each(
+                    Liquidacion_Recibo_Sueldos::query()->where('id', $reciboPrev->id)
+                );
+            }
+            Liquidacion_Acumulador_Sueldos::query()
+                ->where('liquidacion_id', $liquidacion->id)
+                ->where('empleado_id', $emp->id)
+                ->delete();
+            Liquidacion_Error_Sueldos::query()
+                ->where('liquidacion_id', $liquidacion->id)
+                ->where('empleado_id', $emp->id)
+                ->delete();
+            if (Schema::hasTable('empleado_plan_cuota_movimiento_sueldos')) {
+                Empleado_Plan_Cuota_Movimiento_Sueldos::query()
+                    ->where('liquidacion_id', $liquidacion->id)
+                    ->where('empleado_id', $emp->id)
+                    ->where('estado', Empleado_Plan_Cuota_Movimiento_Sueldos::ESTADO_PENDIENTE)
+                    ->delete();
+            }
+
+            $setInfo = null;
+            $conceptosEmp = $this->conceptosParaEmpleado($conceptos, $emp, $liquidacion, $setInfo);
+            if ($conceptosEmp->isEmpty()) {
+                LiquidacionDetalleTotalesSupport::recalcularCabecera($liquidacion->fresh());
+
+                return [
+                    'empleado_id' => (int) $emp->id,
+                    'legajo' => $emp->legajo,
+                    'recibo_id' => null,
+                    'neto_a_pagar' => 0.0,
+                    'premio_190' => 0.0,
+                    'lineas' => 0,
+                    'errores_formula' => [[
+                        'legajo' => $emp->legajo,
+                        'error' => 'Sin conceptos aplicables para este empleado en la corrida.',
+                    ]],
+                ];
+            }
+
+            $planPendientes = [];
+            $erroresEmp = [];
+            $ctx = new ContextoLiquidacion($emp, $liquidacion, $acumDefs, $parametros);
+            $lineas = $this->calcularEmpleado(
+                $ctx, $emp, $conceptosEmp, $overrides, $liquidacion, $planPendientes,
+                $setInfo['meta'] ?? [],
+                $erroresEmp
+            );
+
+            $reciboId = null;
+            $neto = 0.0;
+            $premio190 = 0.0;
+
+            if ($lineas !== []) {
+                if ($numeroRecibo <= 0) {
+                    $numeroRecibo = (int) Liquidacion_Recibo_Sueldos::query()
+                        ->where('liquidacion_id', $liquidacion->id)
+                        ->max('numero_recibo') + 1;
+                }
+                $rec = $this->totalesRecibo($lineas);
+                $neto = (float) $rec['neto'];
+                $recibo = Liquidacion_Recibo_Sueldos::create([
+                    'liquidacion_id' => $liquidacion->id,
+                    'empleado_id' => $emp->id,
+                    'legajo' => $emp->legajo,
+                    'numero_recibo' => $numeroRecibo,
+                    'apellido_nombre' => $emp->nombre,
+                    'cuil' => $emp->cuil,
+                    'categoria_id' => $emp->categoria_id,
+                    'categoria_desc' => optional($emp->categoria)->descripcion,
+                    'agrupamiento_id' => $emp->agrupamiento_id,
+                    'lugartrabajo_id' => $emp->lugartrabajo_id,
+                    'obrasocial_id' => $emp->obrasocial_id,
+                    'sindicato_id' => $emp->sindicato_id,
+                    'fecha_ingreso' => $emp->fecha_ingreso,
+                    'sueldo_basico' => $emp->sueldo_basico,
+                    'dias_trabajados' => (float) $ctx->variable('periodo.dias_trabajados'),
+                    'dias_vacaciones' => 0,
+                    'horas' => 0,
+                    'total_remunerativo' => $rec['rem'],
+                    'total_no_remunerativo' => $rec['norem'],
+                    'total_bruto' => $rec['bruto'],
+                    'total_descuentos' => $rec['desc'],
+                    'total_aportes' => $rec['aportes'],
+                    'total_contribuciones' => $rec['contrib'],
+                    'total_asignaciones' => $rec['asig'],
+                    'neto' => $rec['neto'],
+                    'redondeo' => $this->importeConcepto($lineas, ConceptoAnitaMapeo::CODIGO_AJUSTE_REDONDEO),
+                    'neto_a_pagar' => $rec['neto'],
+                    'estado' => 'calculado',
+                    ...self::atributosOrigenReciboMotor($emp),
+                ]);
+                $reciboId = (int) $recibo->id;
+
+                $nro = 0;
+                foreach ($lineas as $l) {
+                    $nro++;
+                    if ((int) $l['codigo'] === 190) {
+                        $premio190 = round((float) $l['importe'], 2);
+                    }
+                    Liquidacion_Detalle_Sueldos::create([
+                        'recibo_id' => $recibo->id,
+                        'liquidacion_id' => $liquidacion->id,
+                        'empleado_id' => $emp->id,
+                        'concepto_id' => $l['concepto_id'],
+                        'concepto_codigo' => $l['codigo'],
+                        'concepto_descripcion' => $l['descripcion'],
+                        'tipo' => $l['tipo'],
+                        'nro_linea' => $nro,
+                        'columna' => $l['columna'],
+                        'cantidad' => $l['cantidad'],
+                        'valor' => $l['valor'],
+                        'base_calculo' => $l['base_calculo'] ?? null,
+                        'importe' => $l['importe'],
+                        'remunerativo' => $l['tipo'] === 'remunerativo',
+                        'va_recibo' => $l['va_recibo'],
+                        'concepto_afip' => $l['concepto_afip'],
+                        'leyenda' => $l['leyenda'],
+                    ]);
+                }
+
+                $snapshots = [];
+                foreach ($ctx->acumuladores() as $cod => $val) {
+                    $snapshots[] = [
+                        'empresa_id' => $liquidacion->empresa_id,
+                        'empleado_id' => $emp->id,
+                        'liquidacion_id' => $liquidacion->id,
+                        'periodo' => $periodo,
+                        'periodo_anio' => $periodoAnio,
+                        'periodo_mes' => $periodoMes,
+                        'tipo_corrida' => $liquidacion->tipo,
+                        'codigo' => $cod,
+                        'valor' => round((float) $val, 2),
+                        'created_at' => $ahora,
+                        'updated_at' => $ahora,
+                    ];
+                }
+                if ($snapshots !== []) {
+                    Liquidacion_Acumulador_Sueldos::insert($snapshots);
+                }
+            }
+
+            if ($planPendientes !== [] && Schema::hasTable('empleado_plan_cuota_movimiento_sueldos')) {
+                $filasPlan = [];
+                foreach ($planPendientes as $p) {
+                    $filasPlan[] = [
+                        'plan_id' => $p['plan_id'],
+                        'liquidacion_id' => $liquidacion->id,
+                        'empleado_id' => $p['empleado_id'],
+                        'periodo' => $p['periodo'],
+                        'numero_cuota' => $p['numero_cuota'],
+                        'importe' => round((float) $p['importe'], 2),
+                        'fecha' => $ahora->toDateString(),
+                        'estado' => Empleado_Plan_Cuota_Movimiento_Sueldos::ESTADO_PENDIENTE,
+                        'created_at' => $ahora,
+                        'updated_at' => $ahora,
+                    ];
+                }
+                Empleado_Plan_Cuota_Movimiento_Sueldos::insert($filasPlan);
+            }
+
+            if ($erroresEmp !== []) {
+                $filasErr = [];
+                foreach ($erroresEmp as $ef) {
+                    $pos = isset($ef['formula_pos']) ? (int) $ef['formula_pos'] : FormulaException::extraerPosicion($ef['error'] ?? null);
+                    $filasErr[] = [
+                        'liquidacion_id' => $liquidacion->id,
+                        'empleado_id' => $emp->id,
+                        'legajo' => $emp->legajo !== null ? (int) $emp->legajo : null,
+                        'apellido_nombre' => (string) ($emp->nombre ?? ''),
+                        'concepto_id' => isset($ef['concepto_id']) ? (int) $ef['concepto_id'] : null,
+                        'concepto_codigo' => isset($ef['concepto']) ? (int) $ef['concepto'] : null,
+                        'concepto_descripcion' => (string) ($ef['concepto_descripcion'] ?? ''),
+                        'formula_pos' => $pos >= 0 ? $pos : null,
+                        'formula_campo' => (string) ($ef['formula_campo'] ?? 'formula'),
+                        'etapa' => 'formula',
+                        'mensaje' => (string) ($ef['error'] ?? 'Error de fórmula'),
+                        'created_at' => $ahora,
+                        'updated_at' => $ahora,
+                    ];
+                }
+                Liquidacion_Error_Sueldos::insert($filasErr);
+            }
+
+            LiquidacionDetalleTotalesSupport::recalcularCabecera($liquidacion->fresh());
+            $liquidacion->update(['fecha_calculo' => $ahora]);
+
+            return [
+                'empleado_id' => (int) $emp->id,
+                'legajo' => $emp->legajo,
+                'recibo_id' => $reciboId,
+                'neto_a_pagar' => $neto,
+                'premio_190' => $premio190,
+                'lineas' => count($lineas),
+                'errores_formula' => $erroresEmp,
             ];
         });
     }

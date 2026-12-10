@@ -70,14 +70,26 @@ class VerificarSaldosCuentaMesCommand extends Command
             ));
 
             foreach ($empresa['periodos'] as $periodo) {
+                $tipo = (string) ($periodo['tipo'] ?? 'neto');
                 $this->line(sprintf(
-                    '      %d  snapshot %s | asientos %s | desvío %s',
+                    '      %d  snapshot %s | asientos %s | desvío %s (%s)',
                     $periodo['periodo'],
                     number_format($periodo['snapshot'], 2, ',', '.'),
                     number_format($periodo['asientos'], 2, ',', '.'),
-                    number_format($periodo['desvio'], 2, ',', '.')
+                    number_format($periodo['desvio'], 2, ',', '.'),
+                    $tipo
                 ));
                 foreach ($periodo['cuentas'] ?? [] as $cuenta) {
+                    if (isset($cuenta['desvio_debe']) || isset($cuenta['desvio_haber'])) {
+                        $this->line(sprintf(
+                            '          cuenta %s %s → Δdebe %s Δhaber %s',
+                            $cuenta['codigo'],
+                            mb_substr((string) $cuenta['nombre'], 0, 34),
+                            number_format((float) ($cuenta['desvio_debe'] ?? 0), 2, ',', '.'),
+                            number_format((float) ($cuenta['desvio_haber'] ?? 0), 2, ',', '.')
+                        ));
+                        continue;
+                    }
                     $this->line(sprintf(
                         '          cuenta %s %s → desvío %s',
                         $cuenta['codigo'],

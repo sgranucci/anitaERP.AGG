@@ -17,6 +17,10 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 final class CalendarioImpositivoImportService
 {
+    public function __construct(
+        private readonly CalendarioImpositivoHistorialService $historial,
+    ) {}
+
     /**
      * @return array{periodo: string, tareas: int, por_colaboradora: array<string, array{tareas: int, horas: float}>}
      */
@@ -59,6 +63,7 @@ final class CalendarioImpositivoImportService
                     'horas' => $t['horas'],
                     'vencimiento' => $t['vencimiento'],
                     'estado' => Calendario_Impositivo_Tarea::ESTADO_PENDING,
+                    'anulada' => false,
                 ]);
                 $key = (string) $t['usuario_id'];
                 if (! isset($por[$key])) {
@@ -72,6 +77,171 @@ final class CalendarioImpositivoImportService
                 'periodo' => $periodo,
                 'tareas' => count($tareas),
                 'por_colaboradora' => $por,
+            ];
+        });
+    }
+
+    /**
+     * Diff modo Actualizar: match nombre normalizado + usuario_id (no anuladas).
+     *
+     * @return array{
+     *   periodo: string,
+     *   altas: list<array>,
+     *   mods: list<array{tarea: Calendario_Impositivo_Tarea, cambios: list<string>, datos: array}>,
+     *   bajas: list<Calendario_Impositivo_Tarea>,
+     *   cierres_conservados: int
+     * }
+     */
+    public function previewActualizar(UploadedFile $archivo): array
+    {
+        $parsed = $this->leer($archivo);
+        $periodo = $parsed['periodo'];
+        $nuevas = $parsed['tareas'];
+
+        $carga = Calendario_Impositivo_Carga::query()->where('periodo', $periodo)->first();
+        if (! $carga) {
+            throw new \RuntimeException('No hay calendario cargado para '.CalendarioImpositivoPeriodoSupport::etiqueta($periodo).'. Usá Reemplazar/primera carga.');
+        }
+
+        $existentes = Calendario_Impositivo_Tarea::query()
+            ->where('periodo', $periodo)
+            ->where('anulada', false)
+            ->get();
+
+        $index = [];
+        foreach ($existentes as $t) {
+            $index[$this->claveMatch((int) $t->usuario_id, (string) $t->nombre)] = $t;
+        }
+
+        $usadas = [];
+        $altas = [];
+        $mods = [];
+
+        foreach ($nuevas as $n) {
+            $clave = $this->claveMatch((int) $n['usuario_id'], (string) $n['nombre']);
+            if (! isset($index[$clave])) {
+                $altas[] = $n;
+                continue;
+            }
+            $t = $index[$clave];
+            $usadas[$t->id] = true;
+            $cambios = [];
+            $diaAct = $t->dia_asignado?->toDateString();
+            $vtoAct = $t->vencimiento?->toDateString();
+            if ($diaAct !== $n['dia_asignado']) {
+                $cambios[] = 'Asignada '.$this->fmtDia($diaAct).' → '.$this->fmtDia($n['dia_asignado']);
+            }
+            if ($vtoAct !== ($n['vencimiento'] ?? null)) {
+                $cambios[] = 'Vto '.$this->fmtDia($vtoAct).' → '.$this->fmtDia($n['vencimiento'] ?? null);
+            }
+            if (abs((float) $t->horas - (float) $n['horas']) > 0.001) {
+                $cambios[] = 'Horas '.(float) $t->horas.' → '.(float) $n['horas'];
+            }
+            if ($cambios !== []) {
+                $mods[] = ['tarea' => $t, 'cambios' => $cambios, 'datos' => $n];
+            }
+        }
+
+        $bajas = $existentes->filter(fn ($t) => ! isset($usadas[$t->id]))->values()->all();
+        $cierres = $existentes->filter(fn ($t) => $t->estaHecha())->count();
+
+        return [
+            'periodo' => $periodo,
+            'altas' => $altas,
+            'mods' => $mods,
+            'bajas' => $bajas,
+            'cierres_conservados' => $cierres,
+            'archivo_nombre' => $archivo->getClientOriginalName(),
+            'parsed_tareas' => $nuevas,
+        ];
+    }
+
+    /**
+     * @param array{
+     *   periodo: string,
+     *   altas: list<array>,
+     *   mods: list<array{tarea: Calendario_Impositivo_Tarea, cambios: list<string>, datos: array}>,
+     *   bajas: list<Calendario_Impositivo_Tarea>
+     * } $preview
+     */
+    public function aplicarActualizar(array $preview, int $usuarioId, string $motivo, ?string $archivoNombre = null): array
+    {
+        $periodo = $preview['periodo'];
+        $carga = Calendario_Impositivo_Carga::query()->where('periodo', $periodo)->firstOrFail();
+        $hoy = Carbon::today()->toDateString();
+
+        return DB::transaction(function () use ($preview, $usuarioId, $motivo, $archivoNombre, $carga, $periodo, $hoy) {
+            if ($archivoNombre) {
+                $carga->update(['archivo_nombre' => $archivoNombre, 'usuario_id' => $usuarioId]);
+            }
+
+            foreach ($preview['altas'] as $n) {
+                $tarea = Calendario_Impositivo_Tarea::query()->create([
+                    'carga_id' => $carga->id,
+                    'periodo' => $periodo,
+                    'usuario_id' => $n['usuario_id'],
+                    'dia_asignado' => $n['dia_asignado'],
+                    'nombre' => $n['nombre'],
+                    'horas' => $n['horas'],
+                    'vencimiento' => $n['vencimiento'],
+                    'estado' => Calendario_Impositivo_Tarea::ESTADO_PENDING,
+                    'anulada' => false,
+                ]);
+                $this->historial->registrar(
+                    $tarea,
+                    $periodo,
+                    $usuarioId,
+                    'Alta (por actualización)',
+                    $motivo,
+                    null,
+                    'Asignada '.$this->fmtDia($n['dia_asignado']).', vto '.$this->fmtDia($n['vencimiento'] ?? null),
+                );
+            }
+
+            foreach ($preview['mods'] as $mod) {
+                /** @var Calendario_Impositivo_Tarea $t */
+                $t = $mod['tarea'];
+                $n = $mod['datos'];
+                $diaAct = $t->dia_asignado?->toDateString();
+                $payload = [
+                    'dia_asignado' => $n['dia_asignado'],
+                    'vencimiento' => $n['vencimiento'],
+                    'horas' => $n['horas'],
+                ];
+                // Si ya estaba atrasada y se mueve el día, conservar original una sola vez.
+                if ($diaAct !== $n['dia_asignado']
+                    && $t->dia_asignado_original === null
+                    && $diaAct !== null
+                    && $diaAct < $hoy
+                    && ! $t->estaHecha()) {
+                    $payload['dia_asignado_original'] = $diaAct;
+                }
+                $t->update($payload);
+                $this->historial->registrar(
+                    $t,
+                    $periodo,
+                    $usuarioId,
+                    implode(' · ', $mod['cambios']).' (por actualización)',
+                    $motivo,
+                );
+            }
+
+            foreach ($preview['bajas'] as $t) {
+                $t->update(['anulada' => true]);
+                $this->historial->registrar(
+                    $t,
+                    $periodo,
+                    $usuarioId,
+                    'Anulada (por actualización)',
+                    $motivo,
+                );
+            }
+
+            return [
+                'periodo' => $periodo,
+                'altas' => count($preview['altas']),
+                'mods' => count($preview['mods']),
+                'bajas' => count($preview['bajas']),
             ];
         });
     }
@@ -138,7 +308,6 @@ final class CalendarioImpositivoImportService
                 if ($colB === '' || $dia === null) {
                     continue;
                 }
-                // Filas especiales: FERIADO / VACACIONES / Sin tareas / EMPRESA CERRADA
                 if (preg_match('/^(FERIADO|VACACIONES|Sin tareas|EMPRESA CERRADA)/iu', $colB)) {
                     continue;
                 }
@@ -158,6 +327,25 @@ final class CalendarioImpositivoImportService
         }
 
         return ['periodo' => $periodo, 'tareas' => $tareas];
+    }
+
+    private function claveMatch(int $usuarioId, string $nombre): string
+    {
+        $n = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $nombre) ?? $nombre));
+
+        return $usuarioId.'|'.$n;
+    }
+
+    private function fmtDia(?string $iso): string
+    {
+        if (! $iso) {
+            return '—';
+        }
+        try {
+            return Carbon::parse($iso)->format('d/m');
+        } catch (\Throwable) {
+            return $iso;
+        }
     }
 
     private function parseFecha(mixed $valor, int $anio): ?string

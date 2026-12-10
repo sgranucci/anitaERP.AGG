@@ -117,12 +117,15 @@ final class CalendarioImpositivoKpiCasosSheet implements FromArray, WithTitle
 
         foreach ($k['fuera_plan'] as $t) {
             $f = $this->kpi->fechaCumplimiento($t);
+            $motDemora = $t->motivoDemora?->nombre
+                ?? ($motivos[$this->motivoKey(Calendario_Impositivo_Motivo::TAREA_FUERA_PLAN, 'tarea', (string) $t->id)] ?? '');
             $rows[] = [
                 'Tarea fuera de término',
                 $t->nombre,
                 $t->usuario->nombre ?? $t->usuario->usuario ?? '',
-                'Asignada '.$t->dia_asignado?->format('d/m').' · hecha '.($f ? substr($f, 8, 2).'/'.substr($f, 5, 2) : '—'),
-                $motivos[$this->motivoKey(Calendario_Impositivo_Motivo::TAREA_FUERA_PLAN, 'tarea', (string) $t->id)] ?? '',
+                'Asignada '.$t->dia_asignado?->format('d/m').' · '.($f ? 'hecha '.substr($f, 8, 2).'/'.substr($f, 5, 2) : 'sin cerrar')
+                    .($t->demora_estado ? ' · '.$t->demora_estado : ''),
+                $motDemora,
             ];
         }
 

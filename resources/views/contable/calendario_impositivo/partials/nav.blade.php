@@ -21,4 +21,10 @@
                href="{{ route('calendario_impositivo_tablero') }}">Tablero KPI</a>
         </li>
     @endif
+    @if (Access::puedeVerPresencialidad())
+        <li class="nav-item">
+            <a class="nav-link {{ $ruta === 'calendario_impositivo_presencialidad' ? 'active' : '' }}"
+               href="{{ route('calendario_impositivo_presencialidad') }}">Presencialidad</a>
+        </li>
+    @endif
 </ul>

@@ -2,6 +2,7 @@
 
 namespace App\Services\Stock;
 
+use App\Models\Contable\Asiento_Movimiento;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Articulo_Movimiento;
 use App\Models\Stock\Recepcion_Proveedor;
@@ -331,7 +332,9 @@ class TransferenciaMercaderiaTitoRecalculoService
             throw new \RuntimeException('Importe del asiento TRA '.$tm->codigo.' inválido.');
         }
 
-        $movs = DB::table('asiento_movimiento')
+        // Eloquent (no DB::table): dispara Asiento_MovimientoObserver → cuentacontable_saldo_mes.
+        // Incidente 10/dic/2026: update crudo dejó SyS con montos viejos y mayor con los nuevos.
+        $movs = Asiento_Movimiento::query()
             ->where('asiento_id', (int) $tm->asiento_id)
             ->orderBy('id')
             ->get(['id', 'monto']);
@@ -340,10 +343,11 @@ class TransferenciaMercaderiaTitoRecalculoService
         }
         foreach ($movs as $mov) {
             $nuevo = ((float) $mov->monto) >= 0 ? $importe : -1 * $importe;
-            DB::table('asiento_movimiento')->where('id', $mov->id)->update([
-                'monto' => $nuevo,
-                'updated_at' => now(),
-            ]);
+            if (abs((float) $mov->monto - $nuevo) < 0.005) {
+                continue;
+            }
+            $mov->monto = $nuevo;
+            $mov->save();
         }
 
         $this->asientoService->sincronizarCtamovAnitaTransferencia(

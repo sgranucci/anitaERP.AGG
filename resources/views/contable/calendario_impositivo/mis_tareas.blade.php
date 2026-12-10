@@ -33,10 +33,17 @@
 @php
     use App\Support\Contable\CalendarioImpositivoPeriodoSupport as Periodo;
     use App\Models\Contable\Calendario_Impositivo_Tarea;
+    $kpiSvc = app(\App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoKpiService::class);
     $hechas = $tareas->where('estado', Calendario_Impositivo_Tarea::ESTADO_DONE)->count();
     [$m, $a] = [Periodo::mes($periodo), Periodo::anio($periodo)];
-    $pri = \Carbon\Carbon::create($a, $m, 1)->dayOfWeek; // 0=dom
+    $pri = \Carbon\Carbon::create($a, $m, 1)->dayOfWeek;
     $nd = \Carbon\Carbon::create($a, $m, 1)->daysInMonth;
+    $motivosJs = $motivosDemora->map(fn ($x) => [
+        'id' => $x->id,
+        'nombre' => $x->nombre,
+        'requiere_obs' => (bool) $x->requiere_obs,
+        'inmediato' => (bool) $x->cuenta_fallo_inmediato,
+    ])->values();
 @endphp
 <div class="row">
     <div class="col-lg-12">
@@ -95,7 +102,9 @@
                             <div class="cal-imp-cn">{{ $d }}@if($fer) <span class="text-danger">feriado</span>@endif</div>
                             @foreach ($dt->take(3) as $t)
                                 @php
-                                    $est = $t->estado === 'done' ? 'done' : ($t->dia_asignado?->toDateString() < $hoy ? 'over' : 'pend');
+                                    $ef = $t->diaAsignadoEfectivo();
+                                    $enMed = ! $medirDesde || ! $ef || $ef >= $medirDesde;
+                                    $est = $t->estado === 'done' ? 'done' : (($enMed && $ef < $hoy) ? 'over' : 'pend');
                                 @endphp
                                 <div class="cal-imp-pill cal-imp-{{ $est }}" title="{{ $t->nombre }}">{{ $t->nombre }}</div>
                             @endforeach
@@ -124,14 +133,40 @@
                     @forelse ($lista as $t)
                         @php
                             $done = $t->estado === 'done';
-                            $plan = $t->dia_asignado?->toDateString();
-                            $tag = $done
-                                ? (($t->cerrado_at && $t->cerrado_at->toDateString() > $plan)
-                                    ? ['Hecha fuera de plan','danger']
-                                    : ['Hecha','success'])
-                                : ($plan < $hoy ? ['Atrasada','danger'] : ($plan === $hoy ? ['Hoy','info'] : ['Pendiente','secondary']));
+                            $ef = $t->diaAsignadoEfectivo();
+                            $enMedicion = ! $medirDesde || ! $ef || $ef >= $medirDesde;
+                            $tarde = $enMedicion && $ef && $ef < $hoy;
+                            $atraso = $tarde ? $kpiSvc->atrasoHabilesTarea($t, $hoy) : 0;
+                            if ($done) {
+                                $cierreDia = $t->cerrado_at?->toDateString();
+                                $tag = ($enMedicion && $cierreDia && $ef && $cierreDia > $ef)
+                                    ? ['Hecha tarde ('.$t->cerrado_at->format('d/m').')','danger']
+                                    : ['Hecha '.$t->cerrado_at?->format('d/m'),'success'];
+                            } elseif ($tarde) {
+                                $tag = ['Atrasada '.$atraso.' d','danger'];
+                            } elseif ($ef === $hoy) {
+                                $tag = ['Hoy','info'];
+                            } else {
+                                $tag = ['Pendiente','secondary'];
+                            }
+                            $motTxt = '';
+                            if ($t->motivoDemora) {
+                                $estDem = match ($t->demora_estado) {
+                                    'propia' => 'Sin justificar',
+                                    'pendiente' => 'Pendiente',
+                                    'aprobado' => 'Aprobado',
+                                    'rechazado' => 'Rechazado',
+                                    default => '',
+                                };
+                                $motTxt = $t->motivoDemora->nombre.($estDem ? ' · '.$estDem : '');
+                            }
                         @endphp
-                        <div class="cal-imp-task {{ $done ? 'done' : '' }}" data-id="{{ $t->id }}">
+                        <div class="cal-imp-task {{ $done ? 'done' : '' }}"
+                             data-id="{{ $t->id }}"
+                             data-nombre="{{ e($t->nombre) }}"
+                             data-tarde="{{ $tarde && ! $done ? '1' : '0' }}"
+                             data-asignada="{{ $t->dia_asignado?->format('d/m') }}"
+                             data-atraso="{{ $atraso }}">
                             <div class="cal-imp-chk {{ $done ? 'on' : '' }}"
                                  onclick="calImpToggle({{ $t->id }}, {{ $done ? 'true' : 'false' }})"
                                  title="{{ $done ? 'Deshacer' : 'Marcar hecha' }}">✓</div>
@@ -143,6 +178,9 @@
                                     @if ($done)
                                         · {{ $t->tipo_cierre === 'payment' ? 'con pago' : 'Pres. '.$t->nro_presentacion }}
                                     @endif
+                                    @if ($motTxt)
+                                        · {{ $motTxt }}
+                                    @endif
                                 </div>
                             </div>
                             <span class="badge badge-{{ $tag[1] }}">{{ $tag[0] }}</span>
@@ -151,20 +189,21 @@
                         <p class="text-muted py-3 mb-0">Sin tareas cargadas.</p>
                     @endforelse
                 </div>
+                <p class="text-muted small mt-2 mb-0">Al tildar una tarea cuyo día asignado ya pasó, aparece un cartel obligatorio para indicar el motivo de la demora.</p>
             </div>
         </div>
     </div>
 </div>
 
-{{-- Modal cierre --}}
 <div class="modal fade" id="modalCierre" tabindex="-1">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Confirmar cierre de tarea</h5>
+                <h5 class="modal-title" id="cierreTitulo">Confirmar cierre de tarea</h5>
                 <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
             </div>
             <div class="modal-body">
+                <div class="alert alert-warning" id="cierreAlert" style="display:none"></div>
                 <p class="text-muted" id="cierreNom"></p>
                 <input type="hidden" id="cierreId">
                 <div class="form-group">
@@ -178,14 +217,27 @@
                     <label>Nº de presentación *</label>
                     <input id="cierreFil" class="form-control" placeholder="Ej: 202405-00012345">
                 </div>
-                <div class="form-group">
-                    <label>Observaciones (opcional)</label>
-                    <textarea id="cierreNotas" class="form-control" rows="2"></textarea>
+                <div id="cierreJust" style="display:none">
+                    <div class="form-group">
+                        <label>Motivo de la demora (obligatorio)</label>
+                        <select id="cierreMotivo" class="form-control">
+                            <option value="">Elegí un motivo…</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Observación <span class="text-muted" id="cierreObsReq">(opcional)</span></label>
+                        <textarea id="cierreNotas" class="form-control" rows="2"></textarea>
+                    </div>
                 </div>
+                <div class="form-group" id="cierreObsLibre">
+                    <label>Observaciones (opcional)</label>
+                    <textarea id="cierreNotasLibre" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="text-danger small" id="cierreErr" style="display:none"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancelar</button>
-                <button type="button" class="btn btn-primary" onclick="calImpConfirmar()">Confirmar cierre</button>
+                <button type="button" class="btn btn-primary" onclick="calImpConfirmar()">Cerrar tarea</button>
             </div>
         </div>
     </div>
@@ -195,6 +247,7 @@
 @section('scripts')
 <script>
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
+const MOTIVOS = @json($motivosJs);
 function calImpTipo(){ document.getElementById('rowFil').style.display = document.getElementById('cierreTipo').value==='filing' ? 'block' : 'none'; }
 function calImpToggle(id, done){
     if (done) {
@@ -204,21 +257,65 @@ function calImpToggle(id, done){
         }).then(r=>r.json()).then(d=>{ if(d.ok) location.reload(); else alert(d.mensaje||'Error'); });
         return;
     }
-    const row = document.querySelector('.cal-imp-task[data-id="'+id+'"] .nom');
+    const row = document.querySelector('.cal-imp-task[data-id="'+id+'"]');
+    const tarde = row && row.dataset.tarde === '1';
     document.getElementById('cierreId').value = id;
-    document.getElementById('cierreNom').textContent = row ? row.textContent : '';
+    document.getElementById('cierreTitulo').textContent = 'Cerrar: ' + (row ? row.dataset.nombre : '');
+    document.getElementById('cierreNom').textContent = row ? row.dataset.nombre : '';
     document.getElementById('cierreTipo').value = 'payment';
     document.getElementById('cierreFil').value = '';
     document.getElementById('cierreNotas').value = '';
+    document.getElementById('cierreNotasLibre').value = '';
+    document.getElementById('cierreErr').style.display = 'none';
+    const alertEl = document.getElementById('cierreAlert');
+    const just = document.getElementById('cierreJust');
+    const libre = document.getElementById('cierreObsLibre');
+    if (tarde) {
+        alertEl.style.display = 'block';
+        alertEl.innerHTML = '<b>Esta tarea está demorada.</b> Estaba asignada al ' + row.dataset.asignada
+            + ' (' + row.dataset.atraso + ' días hábiles de atraso). Para cerrarla indicá el motivo. Si es externo, queda pendiente de aprobación; si es demora propia, cuenta como fallo.';
+        just.style.display = 'block';
+        libre.style.display = 'none';
+        const sel = document.getElementById('cierreMotivo');
+        sel.innerHTML = '<option value="">Elegí un motivo…</option>' + MOTIVOS.map(m =>
+            '<option value="'+m.id+'" data-obs="'+(m.requiere_obs?1:0)+'">'+m.nombre+'</option>'
+        ).join('');
+    } else {
+        alertEl.style.display = 'none';
+        just.style.display = 'none';
+        libre.style.display = 'block';
+    }
     calImpTipo();
     $('#modalCierre').modal('show');
 }
+document.getElementById('cierreMotivo').addEventListener('change', function(){
+    const opt = this.options[this.selectedIndex];
+    document.getElementById('cierreObsReq').textContent = opt && opt.dataset.obs === '1' ? '(obligatoria)' : '(opcional)';
+});
 function calImpConfirmar(){
     const id = document.getElementById('cierreId').value;
+    const row = document.querySelector('.cal-imp-task[data-id="'+id+'"]');
+    const tarde = row && row.dataset.tarde === '1';
+    const err = document.getElementById('cierreErr');
+    const motivoId = document.getElementById('cierreMotivo').value;
+    const obs = tarde ? document.getElementById('cierreNotas').value : document.getElementById('cierreNotasLibre').value;
+    if (tarde && !motivoId) {
+        err.textContent = 'Tenés que elegir el motivo de la demora.';
+        err.style.display = 'block';
+        return;
+    }
+    const opt = document.getElementById('cierreMotivo').options[document.getElementById('cierreMotivo').selectedIndex];
+    if (tarde && opt && opt.dataset.obs === '1' && !obs.trim()) {
+        err.textContent = 'Con ese motivo la observación es obligatoria.';
+        err.style.display = 'block';
+        return;
+    }
     const body = {
         tipo_cierre: document.getElementById('cierreTipo').value,
         nro_presentacion: document.getElementById('cierreFil').value,
-        observaciones: document.getElementById('cierreNotas').value,
+        observaciones: tarde ? null : obs,
+        motivo_demora_id: tarde ? motivoId : null,
+        motivo_demora_obs: tarde ? obs : null,
     };
     fetch(@json(url('contable/calendario-impositivo/tareas')) + '/' + id + '/cerrar', {
         method:'POST',
@@ -227,7 +324,7 @@ function calImpConfirmar(){
     }).then(async r=>{
         const d = await r.json();
         if (d.ok) location.reload();
-        else alert(d.mensaje || 'No se pudo cerrar');
+        else { err.textContent = d.mensaje || 'No se pudo cerrar'; err.style.display = 'block'; }
     });
 }
 </script>

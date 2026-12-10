@@ -113,6 +113,8 @@ switch (strtoupper(config('app.empresa'))) {
             'client_secret' => ['IKIybgzcoOIteljkZJBvl9YER2ihPBeq06ms', 'Rf13czG6uDolPtN60dSZHZUldaPk7MGICL36', 'QCOOkdzAzwUgLB1esv5XmDCrlG7DSrjJVoMF'],
             'customer_id' => ['X36888A', 'X36688A', 'C25656A'],
             'movimientos_sync_dias_ventana' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS', 14),
+            // Reintentos diurnos (Macro publica tarde): ventana corta para no martillar la API.
+            'movimientos_sync_dias_reintento' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS_REINTENTO', 3),
             // CBU cuenta origen default (Anita p-pagoxbanco / Biyemas)
             'archivo_pago_cbu_origen' => (string) env(
                 'INTERBANKING_ARCHIVO_PAGO_CBU_ORIGEN',
@@ -126,6 +128,7 @@ switch (strtoupper(config('app.empresa'))) {
             'client_secret' => ['wZWvhSDFk57doHFmfOuodguA9rqX96E6Dgln'],
             'customer_id' => ['X23148A'],
             'movimientos_sync_dias_ventana' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS', 14),
+            'movimientos_sync_dias_reintento' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS_REINTENTO', 3),
             // Macro CTA.CTE. 071080/1 (empresa 1)
             'archivo_pago_cbu_origen' => (string) env(
                 'INTERBANKING_ARCHIVO_PAGO_CBU_ORIGEN',
@@ -139,5 +142,6 @@ return array_merge([
     'client_secret' => [],
     'customer_id' => [],
     'movimientos_sync_dias_ventana' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS', 14),
+    'movimientos_sync_dias_reintento' => (int) env('INTERBANKING_MOVIMIENTOS_SYNC_DIAS_REINTENTO', 3),
     'archivo_pago_cbu_origen' => (string) env('INTERBANKING_ARCHIVO_PAGO_CBU_ORIGEN', ''),
 ], $proxy, $transferenciaCbu);

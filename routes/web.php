@@ -1584,14 +1584,21 @@ Route::get('contable/calendario-impositivo', 'Contable\CalendarioImpositivoContr
 Route::get('contable/calendario-impositivo/mis-tareas', 'Contable\CalendarioImpositivoController@misTareas')->name('calendario_impositivo_mis_tareas');
 Route::post('contable/calendario-impositivo/tareas/{id}/cerrar', 'Contable\CalendarioImpositivoController@cerrarTarea')->name('calendario_impositivo_cerrar_tarea');
 Route::post('contable/calendario-impositivo/tareas/{id}/reabrir', 'Contable\CalendarioImpositivoController@reabrirTarea')->name('calendario_impositivo_reabrir_tarea');
+Route::post('contable/calendario-impositivo/tareas/{id}/aprobar-demora', 'Contable\CalendarioImpositivoController@aprobarDemora')->name('calendario_impositivo_aprobar_demora');
+Route::post('contable/calendario-impositivo/tareas/{id}/rechazar-demora', 'Contable\CalendarioImpositivoController@rechazarDemora')->name('calendario_impositivo_rechazar_demora');
+Route::post('contable/calendario-impositivo/tareas/{id}/anular', 'Contable\CalendarioImpositivoController@anularTarea')->name('calendario_impositivo_anular_tarea');
+Route::post('contable/calendario-impositivo/tareas', 'Contable\CalendarioImpositivoController@guardarTarea')->name('calendario_impositivo_guardar_tarea');
 Route::get('contable/calendario-impositivo/cargar', 'Contable\CalendarioImpositivoController@cargar')->name('calendario_impositivo_cargar');
 Route::post('contable/calendario-impositivo/importar', 'Contable\CalendarioImpositivoController@importar')->name('calendario_impositivo_importar');
+Route::post('contable/calendario-impositivo/confirmar-actualizar', 'Contable\CalendarioImpositivoController@confirmarActualizar')->name('calendario_impositivo_confirmar_actualizar');
 Route::delete('contable/calendario-impositivo/cargas/{id}', 'Contable\CalendarioImpositivoController@borrarCarga')->name('calendario_impositivo_borrar_carga');
 Route::post('contable/calendario-impositivo/dias', 'Contable\CalendarioImpositivoController@guardarDias')->name('calendario_impositivo_guardar_dias');
 Route::post('contable/calendario-impositivo/sp-parametro', 'Contable\CalendarioImpositivoController@guardarSpParametro')->name('calendario_impositivo_guardar_sp');
 Route::delete('contable/calendario-impositivo/sp-parametro/{id}', 'Contable\CalendarioImpositivoController@eliminarSpParametro')->name('calendario_impositivo_eliminar_sp');
 Route::post('contable/calendario-impositivo/colaboradora', 'Contable\CalendarioImpositivoController@guardarColaboradora')->name('calendario_impositivo_guardar_colaboradora');
 Route::get('contable/calendario-impositivo/tablero', 'Contable\CalendarioImpositivoController@tablero')->name('calendario_impositivo_tablero');
+Route::get('contable/calendario-impositivo/presencialidad', 'Contable\CalendarioImpositivoController@presencialidad')->name('calendario_impositivo_presencialidad');
+Route::post('contable/calendario-impositivo/presencialidad/rangos', 'Contable\CalendarioImpositivoController@guardarPresencialidadRangos')->name('calendario_impositivo_guardar_presencialidad');
 Route::post('contable/calendario-impositivo/motivo', 'Contable\CalendarioImpositivoController@guardarMotivo')->name('calendario_impositivo_guardar_motivo');
 Route::get('contable/calendario-impositivo/exportar', 'Contable\CalendarioImpositivoController@exportar')->name('calendario_impositivo_exportar');
 

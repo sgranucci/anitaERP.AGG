@@ -42,4 +42,64 @@ final class CalendarioImpositivoConfigService
     {
         return (float) ($this->get('horas_dia', '8') ?: '8');
     }
+
+    /** @return list<string> */
+    public function alertasReferenteEmails(): array
+    {
+        $raw = (string) ($this->get('alertas_referente_emails', '') ?? '');
+        $parts = preg_split('/[,;\s]+/', $raw) ?: [];
+        $out = [];
+        foreach ($parts as $p) {
+            $p = trim(mb_strtolower($p));
+            if ($p !== '' && filter_var($p, FILTER_VALIDATE_EMAIL)) {
+                $out[] = $p;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    public function presencialidadAplicaDesde(): string
+    {
+        return (string) ($this->get('presencialidad_aplica_desde', '2027-01') ?: '2027-01');
+    }
+
+    /**
+     * @return array{
+     *   base: array{desde: int, hasta: int},
+     *   medio: array{desde: int, hasta: int},
+     *   alto: array{desde: int, hasta: ?int}
+     * }
+     */
+    public function presencialidadRangos(): array
+    {
+        return [
+            'base' => $this->parseRango($this->get('presencialidad_rango_base', '0-1') ?: '0-1', 0, 1),
+            'medio' => $this->parseRango($this->get('presencialidad_rango_medio', '2-3') ?: '2-3', 2, 3),
+            'alto' => $this->parseRangoAlto($this->get('presencialidad_rango_alto', '4+') ?: '4+'),
+        ];
+    }
+
+    /** @return array{desde: int, hasta: int} */
+    private function parseRango(string $raw, int $defDesde, int $defHasta): array
+    {
+        if (preg_match('/^\s*(\d+)\s*-\s*(\d+)\s*$/', $raw, $m)) {
+            return ['desde' => (int) $m[1], 'hasta' => (int) $m[2]];
+        }
+
+        return ['desde' => $defDesde, 'hasta' => $defHasta];
+    }
+
+    /** @return array{desde: int, hasta: ?int} */
+    private function parseRangoAlto(string $raw): array
+    {
+        if (preg_match('/^\s*(\d+)\s*\+\s*$/', $raw, $m)) {
+            return ['desde' => (int) $m[1], 'hasta' => null];
+        }
+        if (preg_match('/^\s*(\d+)\s*-\s*(\d+)\s*$/', $raw, $m)) {
+            return ['desde' => (int) $m[1], 'hasta' => (int) $m[2]];
+        }
+
+        return ['desde' => 4, 'hasta' => null];
+    }
 }

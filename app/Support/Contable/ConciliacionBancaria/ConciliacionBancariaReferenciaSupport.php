@@ -142,6 +142,49 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
+     * Anulación de orden de pago: "ANULA OPP 126282 …" / "ANULA OPA 126282 …".
+     * Devuelve el número de OP anulado. Null si no es esa anulación.
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerOrdenPagoAnulada(array $contable): ?string
+    {
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if (preg_match('/\bANULA\s+OP[PA]?\s+0*(\d+)\b/i', $desc, $m)) {
+            return self::normalizarNumero($m[1]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Referencia común de una OPP/OPA y su "ANULA OPP": el número de orden de pago.
+     * En la anulación sale de "ANULA OPP N"; en el original, de "#N" (o cola del comprobante).
+     * No exige Ch: ni TRA (pagos sin cheque / sin texto de transferencia).
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerReferenciaOrdenPago(array $contable): ?string
+    {
+        $anulada = self::extraerOrdenPagoAnulada($contable);
+        if ($anulada !== null) {
+            return $anulada;
+        }
+
+        $tipo = strtoupper(trim((string) ($contable['tipo_comp'] ?? '')));
+        if (! in_array($tipo, ['OPP', 'OPA', 'OP'], true)) {
+            return null;
+        }
+
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if ($desc !== '' && preg_match('/\bANULA\b/i', $desc)) {
+            return null;
+        }
+
+        return self::extraerOrdenPagoContable($contable);
+    }
+
+    /**
      * @param  array<string, mixed>  $contable
      */
     public static function extraerCuitContable(array $contable): ?string

@@ -791,7 +791,12 @@ class ContextoLiquidacion implements EntornoFormula
      * Importe liquidado del concepto en un período (IC / novedad_periodo).
      *
      * No suma todas las corridas del mes (duplicaba ERP+Anita). Elige UNA mensual:
-     * - En el mismo período de la corrida actual: si la corrida es de vacaciones,
+     * - En el mismo período de la corrida actual: primero el importe ya calculado
+     *   en esta corrida (`registrarConcepto` / im()), como Anita IC sobre el aux
+     *   en curso. Sin eso, IC(110,0) en la mensual da 0 (se excluía esta liquidación
+     *   y solo se aceptaban cerradas) y fórmulas como premio fallo de caja (190)
+     *   quedan en cero (Riquelme / Bingo nov-2026).
+     * - Si aún no se calculó en esta corrida: si la corrida es de vacaciones,
      *   la mensual liquidada de ese mes (calculada, revisada o cerrada): vacaciones
      *   de noviembre toman la mensual de noviembre aunque no esté cerrada. En el
      *   resto de las corridas solo cuenta si está cerrada. Si la mensual es
@@ -805,9 +810,14 @@ class ContextoLiquidacion implements EntornoFormula
         if ($conceptoCodigo <= 0 || $periodoYm <= 0 || $this->empleadoId <= 0) {
             return 0.0;
         }
-        try {
-            $mismoPeriodoCorrida = $periodoYm === $this->periodoYm;
 
+        $mismoPeriodoCorrida = $periodoYm === $this->periodoYm;
+        // Anita IC(concepto, 0): lee el aux de la corrida en curso (ya liquidado).
+        if ($mismoPeriodoCorrida && array_key_exists($conceptoCodigo, $this->conceptos)) {
+            return (float) $this->conceptos[$conceptoCodigo];
+        }
+
+        try {
             $candidatas = DB::table('liquidacion_sueldos as l')
                 ->where('l.periodo', (string) $periodoYm)
                 ->where('l.estado', '!=', 'anulada')

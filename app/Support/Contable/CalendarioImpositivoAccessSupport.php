@@ -68,7 +68,6 @@ final class CalendarioImpositivoAccessSupport
 
     public static function puedeCargar(): bool
     {
-        // Responsable (perfil) aunque el rol de sesión sea Op-impuestos.
         return self::esResponsable();
     }
 
@@ -79,13 +78,21 @@ final class CalendarioImpositivoAccessSupport
 
     public static function puedeVerTablero(): bool
     {
-        return self::esResponsable()
-            || self::esGerencia()
-            || self::esAdministrador()
-            || can('ver-tablero-calendario-impositivo', false);
+        // Maqueta: Cargar / KPI / Presencialidad solo referente (no gerencia sola).
+        return self::esResponsable();
+    }
+
+    public static function puedeVerPresencialidad(): bool
+    {
+        return self::esResponsable();
     }
 
     public static function puedeEscribirMotivos(): bool
+    {
+        return self::esResponsable();
+    }
+
+    public static function puedeAprobarDemoras(): bool
     {
         return self::esResponsable();
     }
@@ -98,6 +105,7 @@ final class CalendarioImpositivoAccessSupport
             'cargar' => self::puedeCargar(),
             'admin' => self::puedeAdministrar(),
             'tablero' => self::puedeVerTablero(),
+            'presencialidad' => self::puedeVerPresencialidad(),
             default => false,
         };
 

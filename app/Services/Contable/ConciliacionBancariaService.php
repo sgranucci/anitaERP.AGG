@@ -881,6 +881,7 @@ class ConciliacionBancariaService
     /**
      * Cruza entre sí líneas contables que se compensan sin banco:
      * - orden de pago con cheque y su "ANULA OPP"
+     * - orden de pago sin Ch:/TRA (mismo #OP) y su "ANULA OPP"
      * - transferencia y su "ANULA TRA|EGR|ING"
      * - las dos patas de un canje de cheques ("Canje: ch. propio/terceros N° …")
      * No inventa movimiento de banco: exige misma referencia, compensación reconocible y suma cero.
@@ -917,23 +918,28 @@ class ConciliacionBancariaService
             if (isset($hashes['contables'][$hash])) {
                 throw new RuntimeException('Hay un movimiento contable que ya está conciliado.');
             }
-            // "Ch: N", canje "ch. propio/terceros N°", o transferencia TRA / EGR|ING Trf.
+            // "Ch: N", canje, TRA / EGR|ING Trf, o OPP/OPA + "ANULA OPP" por # de orden.
             $cheque = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
             if ($cheque !== null) {
                 $cheques['CH:'.ltrim($cheque, '0')] = true;
             } else {
-                // Transferencia anulada: TRA / EGR|ING "Trf" y su "ANULA TRA|EGR|ING n Trf".
                 $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
-                if ($transferencia === null) {
-                    throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N / canje) o de una transferencia (TRA).');
+                if ($transferencia !== null) {
+                    $cheques['TRA:'.$transferencia] = true;
+                } else {
+                    $ordenPago = ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($mov);
+                    if ($ordenPago === null) {
+                        throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N / canje), de una transferencia (TRA) o de una orden de pago (OPP) con su anulación.');
+                    }
+                    $cheques['OP:'.$ordenPago] = true;
                 }
-                $cheques['TRA:'.$transferencia] = true;
             }
             $esCanje = ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($mov);
             $hayCanje = $hayCanje || $esCanje;
             $hayAnula = $hayAnula
                 || ConciliacionBancariaPendienteSupport::esAnulaChequeContable($mov)
-                || ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($mov) !== null;
+                || ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($mov) !== null
+                || ConciliacionBancariaReferenciaSupport::extraerOrdenPagoAnulada($mov) !== null;
 
             $imp = ConciliacionBancariaHashSupport::importeFirmadoContable($mov);
             $suma += $imp;
@@ -950,7 +956,7 @@ class ConciliacionBancariaService
             throw new RuntimeException('Faltan movimientos válidos para armar el cruce.');
         }
         if (count($cheques) !== 1) {
-            throw new RuntimeException('El movimiento y su anulación tienen que ser del mismo cheque o de la misma transferencia.');
+            throw new RuntimeException('El movimiento y su anulación tienen que ser del mismo cheque, de la misma transferencia o de la misma orden de pago.');
         }
         if (! $hayAnula && ! $hayCanje) {
             throw new RuntimeException('Falta el movimiento de anulación ("ANULA OPP", "ANULA TRA", "ANULA EGR" o "ANULA ING") o el canje que lo compensa.');
@@ -1028,6 +1034,15 @@ class ConciliacionBancariaService
                         ." OR ({$tipoComp} IN ('EGR','ING') AND {$desc} REGEXP ?)"
                     .")",
                     [$nro, '(TRF|TRANSF|TRANSFERENCIA)'],
+                ];
+            }
+            if ($tipo === 'OP') {
+                // OPP/OPA original: "#126282" en la descripción, sin ANULA.
+                return [
+                    "{$tipoComp} IN ('OPP','OPA','OP')"
+                    ." AND {$desc} NOT LIKE '%ANULA%'"
+                    ." AND {$desc} REGEXP ?",
+                    ['#[[:space:]]*0*'.$nro.'([^0-9]|$)'],
                 ];
             }
 

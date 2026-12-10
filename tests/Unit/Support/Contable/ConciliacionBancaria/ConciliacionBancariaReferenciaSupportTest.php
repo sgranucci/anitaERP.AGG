@@ -143,4 +143,34 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($mov));
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov));
     }
+
+    public function test_opp_y_anula_opp_sin_cheque_comparten_referencia_de_orden(): void
+    {
+        $original = [
+            'tipo_comp' => 'OPP',
+            'nro' => '371342',
+            'descripcion' => 'Pago: METROGAS S.A. #126282',
+        ];
+        $anula = [
+            'tipo_comp' => 'OPP',
+            'nro' => '371343',
+            'descripcion' => 'ANULA OPP 126282 Pago: METROGAS S.A. #126282',
+        ];
+
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($original));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($original));
+        $this->assertSame('126282', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($original));
+        $this->assertSame('126282', ConciliacionBancariaReferenciaSupport::extraerOrdenPagoAnulada($anula));
+        $this->assertSame('126282', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($anula));
+    }
+
+    public function test_egr_comun_con_numeral_no_es_referencia_de_orden_pago(): void
+    {
+        $egr = [
+            'tipo_comp' => 'EGR',
+            'descripcion' => 'Pago servicios #126282',
+        ];
+
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($egr));
+    }
 }

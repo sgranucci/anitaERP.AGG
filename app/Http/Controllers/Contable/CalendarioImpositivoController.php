@@ -10,17 +10,21 @@ use App\Models\Contable\Calendario_Impositivo_Carga;
 use App\Models\Contable\Calendario_Impositivo_Colaboradora;
 use App\Models\Contable\Calendario_Impositivo_Dia_No_Laborable;
 use App\Models\Contable\Calendario_Impositivo_Motivo;
+use App\Models\Contable\Calendario_Impositivo_Motivo_Demora;
 use App\Models\Contable\Calendario_Impositivo_Sp_Parametro;
 use App\Models\Contable\Calendario_Impositivo_Tarea;
 use App\Models\Seguridad\Usuario;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoConfigService;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoDiasHabilesService;
+use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoHistorialService;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoImportService;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoKpiService;
+use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoPresencialidadService;
 use App\Support\Contable\CalendarioImpositivoAccessSupport as Access;
 use App\Support\Contable\CalendarioImpositivoPeriodoSupport as Periodo;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Maatwebsite\Excel\Facades\Excel;
 
 class CalendarioImpositivoController extends Controller
@@ -30,6 +34,8 @@ class CalendarioImpositivoController extends Controller
         private readonly CalendarioImpositivoImportService $import,
         private readonly CalendarioImpositivoConfigService $config,
         private readonly CalendarioImpositivoDiasHabilesService $dias,
+        private readonly CalendarioImpositivoPresencialidadService $presencialidad,
+        private readonly CalendarioImpositivoHistorialService $historial,
     ) {
         $this->middleware('auth');
     }
@@ -50,17 +56,23 @@ class CalendarioImpositivoController extends Controller
         $periodo = $this->resolverPeriodo($request->query('periodo'));
         $usuarioId = Access::usuarioId();
 
-        // Responsable puede ver otra colaboradora
         if (Access::esResponsable() && $request->filled('usuario_id')) {
             $usuarioId = (int) $request->query('usuario_id');
         }
 
-        $tareas = $this->kpi->tareasPeriodo($periodo, $usuarioId);
+        $tareas = $this->kpi->tareasPeriodo($periodo, $usuarioId)
+            ->filter(fn (Calendario_Impositivo_Tarea $t) => ! $t->estaAnulada())
+            ->values();
         $periodos = $this->periodosCargados();
         $feriados = array_flip($this->dias->feriadosSector());
         $colaboradoras = Access::esResponsable() ? $this->kpi->colaboradoras() : collect();
         $hoy = Carbon::today()->toDateString();
         $diaSel = $request->query('dia');
+        $motivosDemora = Calendario_Impositivo_Motivo_Demora::query()
+            ->where('activo', true)
+            ->orderBy('orden')
+            ->get();
+        $medirDesde = $this->config->medirDesde()?->toDateString();
 
         return view('contable.calendario_impositivo.mis_tareas', compact(
             'periodo',
@@ -71,6 +83,8 @@ class CalendarioImpositivoController extends Controller
             'usuarioId',
             'hoy',
             'diaSel',
+            'motivosDemora',
+            'medirDesde',
         ));
     }
 
@@ -79,6 +93,9 @@ class CalendarioImpositivoController extends Controller
         Access::assertPuede('cerrar');
 
         $tarea = Calendario_Impositivo_Tarea::query()->findOrFail($id);
+        if ($tarea->estaAnulada()) {
+            return response()->json(['ok' => false, 'mensaje' => 'La tarea está anulada.'], 422);
+        }
         if (! Access::esResponsable() && (int) $tarea->usuario_id !== Access::usuarioId()) {
             abort(403, 'Solo puede cerrar sus propias tareas.');
         }
@@ -87,11 +104,38 @@ class CalendarioImpositivoController extends Controller
             'tipo_cierre' => 'required|in:payment,filing',
             'nro_presentacion' => 'nullable|string|max:120',
             'observaciones' => 'nullable|string|max:2000',
+            'motivo_demora_id' => 'nullable|integer|exists:calendario_impositivo_motivo_demora,id',
+            'motivo_demora_obs' => 'nullable|string|max:2000',
         ]);
 
         if ($data['tipo_cierre'] === Calendario_Impositivo_Tarea::CIERRE_FILING
             && trim((string) ($data['nro_presentacion'] ?? '')) === '') {
             return response()->json(['ok' => false, 'mensaje' => 'Ingresá el Nº de presentación.'], 422);
+        }
+
+        $hoy = Carbon::today()->toDateString();
+        $ef = $tarea->diaAsignadoEfectivo();
+        $medirDesde = $this->config->medirDesde()?->toDateString();
+        // Antes de "medir desde" no cuenta demora ni pide motivo.
+        $enMedicion = $ef === null || $medirDesde === null || $ef >= $medirDesde;
+        $tarde = $enMedicion && $ef !== null && $ef < $hoy;
+        $demoraEstado = null;
+        $motivoId = null;
+        $motivoObs = null;
+
+        if ($tarde) {
+            $motivoId = (int) ($data['motivo_demora_id'] ?? 0);
+            if ($motivoId <= 0) {
+                return response()->json(['ok' => false, 'mensaje' => 'Tenés que elegir el motivo de la demora.'], 422);
+            }
+            $motivo = Calendario_Impositivo_Motivo_Demora::query()->findOrFail($motivoId);
+            $motivoObs = trim((string) ($data['motivo_demora_obs'] ?? ''));
+            if ($motivo->requiere_obs && $motivoObs === '') {
+                return response()->json(['ok' => false, 'mensaje' => 'Con ese motivo la observación es obligatoria.'], 422);
+            }
+            $demoraEstado = $motivo->cuenta_fallo_inmediato
+                ? Calendario_Impositivo_Tarea::DEMORA_PROPIA
+                : Calendario_Impositivo_Tarea::DEMORA_PENDIENTE;
         }
 
         $tarea->update([
@@ -103,6 +147,11 @@ class CalendarioImpositivoController extends Controller
                 : null,
             'observaciones' => $data['observaciones'] ?? null,
             'cerrado_por_usuario_id' => Access::usuarioId(),
+            'motivo_demora_id' => $motivoId,
+            'motivo_demora_obs' => $motivoObs,
+            'demora_estado' => $demoraEstado,
+            'demora_aprobado_por_usuario_id' => null,
+            'demora_aprobado_at' => null,
         ]);
 
         return response()->json(['ok' => true, 'mensaje' => 'Tarea completada.']);
@@ -124,9 +173,53 @@ class CalendarioImpositivoController extends Controller
             'nro_presentacion' => null,
             'observaciones' => null,
             'cerrado_por_usuario_id' => null,
+            'motivo_demora_id' => null,
+            'motivo_demora_obs' => null,
+            'demora_estado' => null,
+            'demora_aprobado_por_usuario_id' => null,
+            'demora_aprobado_at' => null,
         ]);
 
         return response()->json(['ok' => true, 'mensaje' => 'Tarea marcada como pendiente.']);
+    }
+
+    public function aprobarDemora(int $id)
+    {
+        Access::assertPuede('tablero');
+        if (! Access::puedeAprobarDemoras()) {
+            abort(403);
+        }
+
+        $tarea = Calendario_Impositivo_Tarea::query()->findOrFail($id);
+        if ($tarea->demora_estado !== Calendario_Impositivo_Tarea::DEMORA_PENDIENTE
+            && $tarea->demora_estado !== Calendario_Impositivo_Tarea::DEMORA_RECHAZADO) {
+            return response()->json(['ok' => false, 'mensaje' => 'La demora no está pendiente de aprobación.'], 422);
+        }
+
+        $tarea->update([
+            'demora_estado' => Calendario_Impositivo_Tarea::DEMORA_APROBADO,
+            'demora_aprobado_por_usuario_id' => Access::usuarioId(),
+            'demora_aprobado_at' => now(),
+        ]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function rechazarDemora(int $id)
+    {
+        Access::assertPuede('tablero');
+        if (! Access::puedeAprobarDemoras()) {
+            abort(403);
+        }
+
+        $tarea = Calendario_Impositivo_Tarea::query()->findOrFail($id);
+        $tarea->update([
+            'demora_estado' => Calendario_Impositivo_Tarea::DEMORA_RECHAZADO,
+            'demora_aprobado_por_usuario_id' => Access::usuarioId(),
+            'demora_aprobado_at' => now(),
+        ]);
+
+        return response()->json(['ok' => true]);
     }
 
     public function cargar(Request $request)
@@ -143,7 +236,7 @@ class CalendarioImpositivoController extends Controller
             $tareas = Calendario_Impositivo_Tarea::query()->where('carga_id', $carga->id)->get();
             $por = [];
             foreach ($this->kpi->colaboradoras() as $col) {
-                $m = $tareas->where('usuario_id', $col->usuario_id);
+                $m = $tareas->where('usuario_id', $col->usuario_id)->where('anulada', false);
                 $por[$col->hoja_nombre] = [
                     'tareas' => $m->count(),
                     'horas' => (float) $m->sum('horas'),
@@ -156,15 +249,35 @@ class CalendarioImpositivoController extends Controller
         $colaboradoras = $this->kpi->colaboradoras();
         $medirDesde = $this->config->get('medir_desde');
         $horasDia = $this->config->horasDia();
+        $alertasReferenteEmails = $this->config->get('alertas_referente_emails', '');
         $spParams = Calendario_Impositivo_Sp_Parametro::query()
             ->with('usuario:id,usuario,nombre')
             ->orderBy('orden')
             ->get();
+
+        $responsableIds = \App\Models\Contable\Calendario_Impositivo_Perfil::query()
+            ->where('perfil', \App\Models\Contable\Calendario_Impositivo_Perfil::RESPONSABLE)
+            ->pluck('usuario_id')
+            ->all();
         $usuarios = Usuario::query()
-            ->whereIn('id', $colaboradoras->pluck('usuario_id')->all())
-            ->orWhereIn('usuario', ['gsurace', 'mgonzalez', 'agodino', 'gdominick'])
+            ->where(function ($q) use ($colaboradoras, $responsableIds) {
+                $q->whereIn('id', $colaboradoras->pluck('usuario_id')->all())
+                    ->orWhereIn('id', $responsableIds);
+            })
             ->orderBy('nombre')
             ->get(['id', 'usuario', 'nombre']);
+
+        $periodoEdicion = $this->resolverPeriodo($request->query('periodo'));
+        $tareasMes = Calendario_Impositivo_Tarea::query()
+            ->with('usuario:id,usuario,nombre')
+            ->where('periodo', $periodoEdicion)
+            ->orderBy('dia_asignado')
+            ->orderBy('id')
+            ->get();
+        $historial = $this->historial->delPeriodo($periodoEdicion);
+        $periodos = $this->periodosCargados();
+        $previewKey = $request->query('preview');
+        $preview = $previewKey ? Cache::get($this->previewCacheKey($previewKey)) : null;
 
         return view('contable.calendario_impositivo.cargar', compact(
             'cargas',
@@ -173,8 +286,15 @@ class CalendarioImpositivoController extends Controller
             'colaboradoras',
             'medirDesde',
             'horasDia',
+            'alertasReferenteEmails',
             'spParams',
             'usuarios',
+            'periodoEdicion',
+            'tareasMes',
+            'historial',
+            'periodos',
+            'preview',
+            'previewKey',
         ));
     }
 
@@ -184,15 +304,58 @@ class CalendarioImpositivoController extends Controller
 
         $request->validate([
             'archivo' => 'required|file|mimes:xlsx,xls',
+            'modo' => 'nullable|in:actualizar,reemplazar',
             'reemplazar' => 'nullable|boolean',
         ]);
 
+        $modo = $request->input('modo', $request->boolean('reemplazar') ? 'reemplazar' : 'actualizar');
+        $archivo = $request->file('archivo');
+
         try {
-            $result = $this->import->importar(
-                $request->file('archivo'),
-                Access::usuarioId(),
-                (bool) $request->boolean('reemplazar'),
-            );
+            if ($modo === 'actualizar') {
+                $parsed = $this->import->leer($archivo);
+                $existe = Calendario_Impositivo_Carga::query()->where('periodo', $parsed['periodo'])->exists();
+                if (! $existe) {
+                    // Primera carga del mes: crear directo (equivalente a reemplazar vacío).
+                    $result = $this->import->importar($archivo, Access::usuarioId(), false);
+
+                    return redirect()->route('calendario_impositivo_cargar', ['periodo' => $result['periodo']])
+                        ->with('mensaje', Periodo::etiqueta($result['periodo']).': '.$result['tareas'].' tareas cargadas.');
+                }
+
+                $preview = $this->import->previewActualizar($archivo);
+                $key = bin2hex(random_bytes(16));
+                $tmp = storage_path('app/tmp/cal_imp_'.$key.'.xlsx');
+                if (! is_dir(dirname($tmp))) {
+                    mkdir(dirname($tmp), 0775, true);
+                }
+                $archivo->move(dirname($tmp), basename($tmp));
+                $serial = [
+                    'periodo' => $preview['periodo'],
+                    'archivo_nombre' => $preview['archivo_nombre'] ?? null,
+                    'cierres_conservados' => $preview['cierres_conservados'],
+                    'altas' => $preview['altas'],
+                    'mods' => array_map(fn ($m) => [
+                        'tarea_id' => $m['tarea']->id,
+                        'cambios' => $m['cambios'],
+                        'datos' => $m['datos'],
+                    ], $preview['mods']),
+                    'bajas' => array_map(fn ($t) => [
+                        'id' => $t->id,
+                        'nombre' => $t->nombre,
+                        'usuario_id' => $t->usuario_id,
+                    ], $preview['bajas']),
+                    'tmp' => $tmp,
+                ];
+                Cache::put($this->previewCacheKey($key), $serial, now()->addMinutes(30));
+
+                return redirect()->route('calendario_impositivo_cargar', [
+                    'periodo' => $preview['periodo'],
+                    'preview' => $key,
+                ]);
+            }
+
+            $result = $this->import->importar($archivo, Access::usuarioId(), true);
         } catch (\RuntimeException $e) {
             $msg = $e->getMessage();
             if (str_starts_with($msg, 'PERIODO_EXISTE:')) {
@@ -210,6 +373,61 @@ class CalendarioImpositivoController extends Controller
             ->with('mensaje', Periodo::etiqueta($result['periodo']).': '.$result['tareas'].' tareas cargadas.');
     }
 
+    public function confirmarActualizar(Request $request)
+    {
+        Access::assertPuede('cargar');
+
+        $data = $request->validate([
+            'preview_key' => 'required|string',
+            'motivo' => 'required|string|max:500',
+        ]);
+
+        $serial = Cache::get($this->previewCacheKey($data['preview_key']));
+        if (! is_array($serial)) {
+            return redirect()->route('calendario_impositivo_cargar')
+                ->with('error', 'El resumen de cambios expiró. Volvé a subir el archivo.');
+        }
+
+        $mods = [];
+        foreach ($serial['mods'] as $m) {
+            $tarea = Calendario_Impositivo_Tarea::query()->find($m['tarea_id']);
+            if (! $tarea) {
+                continue;
+            }
+            $mods[] = ['tarea' => $tarea, 'cambios' => $m['cambios'], 'datos' => $m['datos']];
+        }
+        $bajas = [];
+        foreach ($serial['bajas'] as $b) {
+            $t = Calendario_Impositivo_Tarea::query()->find($b['id']);
+            if ($t) {
+                $bajas[] = $t;
+            }
+        }
+
+        $preview = [
+            'periodo' => $serial['periodo'],
+            'altas' => $serial['altas'],
+            'mods' => $mods,
+            'bajas' => $bajas,
+        ];
+
+        $result = $this->import->aplicarActualizar(
+            $preview,
+            Access::usuarioId(),
+            trim($data['motivo']),
+            $serial['archivo_nombre'] ?? null,
+        );
+
+        Cache::forget($this->previewCacheKey($data['preview_key']));
+        if (! empty($serial['tmp']) && is_file($serial['tmp'])) {
+            @unlink($serial['tmp']);
+        }
+
+        return redirect()->route('calendario_impositivo_cargar', ['periodo' => $result['periodo']])
+            ->with('mensaje', Periodo::etiqueta($result['periodo']).': actualización aplicada ('
+                .$result['altas'].' altas, '.$result['mods'].' mods, '.$result['bajas'].' bajas). Se conservaron los cierres.');
+    }
+
     public function borrarCarga(int $id)
     {
         Access::assertPuede('cargar');
@@ -224,6 +442,114 @@ class CalendarioImpositivoController extends Controller
             ->with('mensaje', 'Se borró el calendario de '.Periodo::etiqueta($periodo).'.');
     }
 
+    public function guardarTarea(Request $request)
+    {
+        Access::assertPuede('cargar');
+
+        $data = $request->validate([
+            'id' => 'nullable|integer',
+            'periodo' => 'required|string|max:7',
+            'usuario_id' => 'required|integer|exists:usuario,id',
+            'nombre' => 'required|string|max:500',
+            'dia_asignado' => 'required|date',
+            'vencimiento' => 'nullable|date',
+            'horas' => 'nullable|numeric|min:0|max:24',
+            'motivo' => 'required|string|max:500',
+        ]);
+
+        $periodo = $data['periodo'];
+        $carga = Calendario_Impositivo_Carga::query()->where('periodo', $periodo)->first();
+        if (! $carga) {
+            return redirect()->back()->with('error', 'No hay carga para ese período.');
+        }
+
+        $hoy = Carbon::today()->toDateString();
+        $motivo = trim($data['motivo']);
+
+        if (! empty($data['id'])) {
+            $tarea = Calendario_Impositivo_Tarea::query()->findOrFail((int) $data['id']);
+            $cambios = [];
+            $diaAct = $tarea->dia_asignado?->toDateString();
+            $nuevoDia = Carbon::parse($data['dia_asignado'])->toDateString();
+            $payload = [
+                'usuario_id' => (int) $data['usuario_id'],
+                'nombre' => trim($data['nombre']),
+                'dia_asignado' => $nuevoDia,
+                'vencimiento' => ! empty($data['vencimiento']) ? Carbon::parse($data['vencimiento'])->toDateString() : null,
+                'horas' => (float) ($data['horas'] ?? $tarea->horas),
+            ];
+            if ($diaAct !== $nuevoDia) {
+                $cambios[] = 'Asignada '.Carbon::parse($diaAct)->format('d/m').' → '.Carbon::parse($nuevoDia)->format('d/m');
+                if ($tarea->dia_asignado_original === null
+                    && $diaAct !== null
+                    && $diaAct < $hoy
+                    && ! $tarea->estaHecha()) {
+                    $payload['dia_asignado_original'] = $diaAct;
+                }
+            }
+            $vtoAct = $tarea->vencimiento?->toDateString();
+            $vtoNuevo = $payload['vencimiento'];
+            if ($vtoAct !== $vtoNuevo) {
+                $cambios[] = 'Vto '.($vtoAct ? Carbon::parse($vtoAct)->format('d/m') : '—')
+                    .' → '.($vtoNuevo ? Carbon::parse($vtoNuevo)->format('d/m') : '—');
+            }
+            if ((int) $tarea->usuario_id !== (int) $data['usuario_id']) {
+                $cambios[] = 'Responsable cambiado';
+            }
+            if ($tarea->nombre !== $payload['nombre']) {
+                $cambios[] = 'Nombre cambiado';
+            }
+            $tarea->update($payload);
+            if ($cambios !== []) {
+                $this->historial->registrar($tarea, $periodo, Access::usuarioId(), implode(' · ', $cambios), $motivo);
+            }
+        } else {
+            $tarea = Calendario_Impositivo_Tarea::query()->create([
+                'carga_id' => $carga->id,
+                'periodo' => $periodo,
+                'usuario_id' => (int) $data['usuario_id'],
+                'nombre' => trim($data['nombre']),
+                'dia_asignado' => Carbon::parse($data['dia_asignado'])->toDateString(),
+                'vencimiento' => ! empty($data['vencimiento']) ? Carbon::parse($data['vencimiento'])->toDateString() : null,
+                'horas' => (float) ($data['horas'] ?? 0),
+                'estado' => Calendario_Impositivo_Tarea::ESTADO_PENDING,
+                'anulada' => false,
+            ]);
+            $this->historial->registrar(
+                $tarea,
+                $periodo,
+                Access::usuarioId(),
+                'Alta: asignada '.Carbon::parse($data['dia_asignado'])->format('d/m'),
+                $motivo,
+            );
+        }
+
+        return redirect()->route('calendario_impositivo_cargar', ['periodo' => $periodo])
+            ->with('mensaje', 'Tarea guardada.');
+    }
+
+    public function anularTarea(Request $request, int $id)
+    {
+        Access::assertPuede('cargar');
+
+        $data = $request->validate([
+            'motivo' => 'required|string|max:500',
+        ]);
+
+        $tarea = Calendario_Impositivo_Tarea::query()->findOrFail($id);
+        $tarea->update(['anulada' => true]);
+        $this->historial->registrar(
+            $tarea,
+            $tarea->periodo,
+            Access::usuarioId(),
+            'Anulada',
+            trim($data['motivo']),
+        );
+
+        return redirect()->route('calendario_impositivo_cargar', ['periodo' => $tarea->periodo])
+            ->with('mensaje', 'Tarea anulada.');
+    }
+
     public function guardarDias(Request $request)
     {
         Access::assertPuede('admin');
@@ -234,16 +560,19 @@ class CalendarioImpositivoController extends Controller
             'no_trabaja.*' => 'nullable|string',
             'medir_desde' => 'nullable|date',
             'horas_dia' => 'nullable|numeric|min:1|max:24',
+            'alertas_referente_emails' => 'nullable|string|max:1000',
         ]);
 
-        if (isset($data['medir_desde'])) {
+        if (array_key_exists('medir_desde', $data)) {
             $this->config->set('medir_desde', $data['medir_desde'] ?: null);
         }
         if (isset($data['horas_dia'])) {
             $this->config->set('horas_dia', (string) $data['horas_dia']);
         }
+        if (array_key_exists('alertas_referente_emails', $data)) {
+            $this->config->set('alertas_referente_emails', trim((string) $data['alertas_referente_emails']));
+        }
 
-        // Reemplaza feriados/empresa cerrada del sector
         Calendario_Impositivo_Dia_No_Laborable::query()->whereNull('usuario_id')->delete();
         foreach ($this->parseFechas($data['feriados'] ?? '') as $f) {
             Calendario_Impositivo_Dia_No_Laborable::query()->create([
@@ -349,6 +678,8 @@ class CalendarioImpositivoController extends Controller
         $medirDesde = $this->config->medirDesde();
         $evolucion = $this->evolucion($periodo);
         $puedeMotivos = Access::puedeEscribirMotivos();
+        $puedeAprobar = Access::puedeAprobarDemoras();
+        $hoy = Carbon::today()->toDateString();
 
         return view('contable.calendario_impositivo.tablero', compact(
             'periodo',
@@ -361,7 +692,61 @@ class CalendarioImpositivoController extends Controller
             'medirDesde',
             'evolucion',
             'puedeMotivos',
+            'puedeAprobar',
+            'hoy',
         ));
+    }
+
+    public function presencialidad(Request $request)
+    {
+        Access::assertPuede('presencialidad');
+
+        $periodo = $this->resolverPeriodo($request->query('periodo'));
+        $resumen = $this->presencialidad->resumenPeriodo($periodo);
+        $periodoSiguiente = $this->presencialidad->periodoSiguiente($periodo);
+        $esPrueba = $this->presencialidad->esMesPrueba($periodo);
+        $rangos = $this->config->presencialidadRangos();
+        $rangoBase = $this->config->get('presencialidad_rango_base', '0-1');
+        $rangoMedio = $this->config->get('presencialidad_rango_medio', '2-3');
+        $rangoAlto = $this->config->get('presencialidad_rango_alto', '4+');
+        $aplicaDesde = $this->config->presencialidadAplicaDesde();
+        $periodos = $this->periodosCargados();
+
+        return view('contable.calendario_impositivo.presencialidad', compact(
+            'periodo',
+            'periodos',
+            'resumen',
+            'periodoSiguiente',
+            'esPrueba',
+            'rangos',
+            'rangoBase',
+            'rangoMedio',
+            'rangoAlto',
+            'aplicaDesde',
+        ));
+    }
+
+    public function guardarPresencialidadRangos(Request $request)
+    {
+        Access::assertPuede('presencialidad');
+        if (! Access::esResponsable()) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'presencialidad_rango_base' => 'required|string|max:20',
+            'presencialidad_rango_medio' => 'required|string|max:20',
+            'presencialidad_rango_alto' => 'required|string|max:20',
+            'presencialidad_aplica_desde' => 'required|string|max:10',
+        ]);
+
+        $this->config->set('presencialidad_rango_base', trim($data['presencialidad_rango_base']));
+        $this->config->set('presencialidad_rango_medio', trim($data['presencialidad_rango_medio']));
+        $this->config->set('presencialidad_rango_alto', trim($data['presencialidad_rango_alto']));
+        $this->config->set('presencialidad_aplica_desde', trim($data['presencialidad_aplica_desde']));
+
+        return redirect()->route('calendario_impositivo_presencialidad')
+            ->with('mensaje', 'Rangos de presencialidad guardados.');
     }
 
     public function guardarMotivo(Request $request)
@@ -399,6 +784,11 @@ class CalendarioImpositivoController extends Controller
         $nombre = 'Tablero KPI impositivo '.$periodo.'.xlsx';
 
         return Excel::download(new CalendarioImpositivoKpiExport($periodo, $this->kpi), $nombre);
+    }
+
+    private function previewCacheKey(string $key): string
+    {
+        return 'cal_imp_preview_'.$key;
     }
 
     /** @return list<string> */
