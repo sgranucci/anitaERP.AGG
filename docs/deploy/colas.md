@@ -3,31 +3,46 @@
 ## Configuración (.env)
 
 ```env
-QUEUE_CONNECTION=database
+QUEUE_CONNECTION=redis
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+QUEUE_RETRY_AFTER=7500
 ```
 
-Con `sync`, los jobs se ejecutan en el mismo request (no hay cola real). Con `database`, los jobs quedan en la tabla `jobs` hasta que un worker los procese.
+| Valor | Efecto |
+|---|---|
+| `redis` | Producción actual. Jobs en Redis; workers `queue:work redis`. |
+| `database` | Legacy / transición. Jobs en tabla `jobs`; workers deben ser `queue:work database`. |
+| `sync` | Sin cola: el job corre en el mismo request. |
 
-Tablas requeridas (migraciones ya incluidas): `jobs`, `failed_jobs`.
+**Obligatorio:** `QUEUE_CONNECTION` y el driver de los workers de Supervisor tienen que coincidir. Si la app encola en `database` y los workers escuchan `redis` (o al revés), los jobs no se procesan y `queue:verificar-pico` alerta pending.
 
-## Producción — Supervisor (recomendado)
+Tablas aún usadas: `failed_jobs` (y `jobs` si algún host queda en `database`).
 
-Ejecutar como usuario con sudo:
+## Producción — Supervisor (Redis)
+
+Aplicar conf del repo y reiniciar workers:
 
 ```bash
-chmod +x deploy/queue/aplicar-supervisor.sh
-./deploy/queue/aplicar-supervisor.sh
+sudo ./deploy/queue/aplicar-cola-redis-ahora.sh
 ```
+
+Copia `deploy/supervisor/anitaERP-queue*.conf` a `/etc/supervisor/conf.d/`, hace `reread`/`update` y reinicia default, padrones, reports y reports-mail.
+
+También existe `deploy/queue/aplicar-supervisor.sh` (instalación / primera vez).
 
 Comandos útiles:
 
 ```bash
-sudo supervisorctl status anitaERP-queue
-sudo supervisorctl restart anitaERP-queue
+sudo supervisorctl status 'anitaERP-queue:*'
+sudo supervisorctl status anitaERP-queue-padrones
+sudo supervisorctl status 'anitaERP-queue-reports:*'
+sudo supervisorctl status 'anitaERP-queue-reports-mail:*'
+sudo supervisorctl restart 'anitaERP-queue:*'
 tail -f storage/logs/queue-worker.log
 ```
 
-El worker corre como `www-data` (mismo usuario que Apache).
+Los workers corren como `www-data` (mismo usuario que Apache).
 
 ## Desarrollo — script manual
 
@@ -37,6 +52,8 @@ chmod +x deploy/queue/queue-worker.sh
 ./deploy/queue/queue-worker.sh status
 ./deploy/queue/queue-worker.sh stop
 ```
+
+Usa `queue:work redis` (alineado con producción).
 
 ## Logs rotados
 
@@ -51,13 +68,26 @@ chmod +x deploy/logrotate/aplicar-logrotate.sh
 
 ```bash
 php artisan config:show queue.default
-# debe mostrar: database
+# debe mostrar: redis
 
-php artisan queue:monitor database:default
+# Workers vivos (redis o database en transición)
+ps -ww -eo args | grep -E '[q]ueue:work'
+
+# Pico gastronomía (mail si pending alto)
+php artisan queue:verificar-pico
+# o: deploy/queue/verificar-pico.sh
+```
+
+Pendientes en Redis: `redis-cli LLEN queues:default` (y `queues:reports`, `queues:padrones`, etc.).
+
+Si quedó backlog en MySQL tras migrar a Redis:
+
+```bash
+php artisan queue:work database --queue=default --stop-when-empty --tries=3 --timeout=1900
 ```
 
 Jobs fallidos: tabla `failed_jobs` o `php artisan queue:failed`.
 
 ## Waitry
 
-Los reintentos de comanda usan la cola `default` (`WAITRY_COLA` en config). Sin worker activo, el **primer envío al facturar sigue siendo síncrono**; solo los reintentos quedan pendientes en `jobs`.
+Los reintentos de comanda usan la cola `default` (`WAITRY_COLA` en config). Sin worker activo, el **primer envío al facturar sigue siendo síncrono**; solo los reintentos quedan pendientes en la cola (`redis` / `jobs` según `QUEUE_CONNECTION`).
