@@ -120,8 +120,9 @@ contar_workers() {
     REPORTS_MAIL_COUNT=0
     PADRONES_COUNT=0
     OTHER_COUNT=0
+    # Acepta workers redis o database (transición / hosts mixtos).
     mapfile -t WORKER_LINES < <(ps -ww -eo pid,user,etime,args --no-headers 2>/dev/null \
-        | grep '[q]ueue:work database' || true)
+        | grep -E '[q]ueue:work (redis|database)' || true)
     WORKER_COUNT="${#WORKER_LINES[@]}"
     local line
     for line in "${WORKER_LINES[@]}"; do
@@ -290,7 +291,7 @@ evaluar_pool() {
 }
 
 if [[ "$WORKER_COUNT" -eq 0 ]]; then
-    ISSUES_CRITICAL+=("Sin proceso queue:work database")
+    ISSUES_CRITICAL+=("Sin proceso queue:work redis|database")
 else
     evaluar_pool "default" "$DEFAULT_COUNT" "$EXPECTED_DEFAULT" "$POOL_SLACK"
     evaluar_pool "reports" "$REPORTS_COUNT" "$EXPECTED_REPORTS" "$POOL_SLACK"

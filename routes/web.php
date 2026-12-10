@@ -1305,6 +1305,9 @@ Route::middleware('auth')->group(function () {
     Route::get('mis-aprobaciones/detalle/{fuente}/{id}', 'Configuracion\MisAprobacionesArbolController@detalle')->name('detalle_mis_aprobacion');
     Route::post('mis-aprobaciones/limpiar-huerfanos', 'Configuracion\MisAprobacionesArbolController@limpiarHuerfanos')->name('limpiar_huerfanos_mis_aprobaciones_arbol');
 
+    // Un poll del navbar (notificaciones + aprobaciones + tickets). Los /contador sueltos quedan por compat.
+    Route::get('nav/contadores', 'Configuracion\NavContadoresController')->name('nav_contadores');
+
     Route::get('notificaciones/feed', 'Configuracion\AnitaNotificacionController@feed')->name('notificaciones_feed');
     Route::get('notificaciones/contador', 'Configuracion\AnitaNotificacionController@contador')->name('notificaciones_contador');
     Route::post('notificaciones/leer-todas', 'Configuracion\AnitaNotificacionController@leerTodas')->name('notificaciones_leer_todas');
@@ -3698,11 +3701,11 @@ Route::delete('caja/tesoreria-crown/jornada/workbench/vista/{id}', 'Caja\Tesorer
 Route::post('caja/tesoreria-crown/jornada/workbench/columnas', 'Caja\TesoreriaCrownJornadaController@guardarColumnasListado')->name('guardar_columnas_tesoreria_crown_jornada');
 Route::post('caja/tesoreria-crown/jornada/workbench/etiquetas', 'Caja\TesoreriaCrownJornadaController@guardarEtiquetasListado')->name('guardar_etiquetas_tesoreria_crown_jornada');
 Route::post('caja/tesoreria-crown/jornada/workbench/preview', 'Caja\TesoreriaCrownJornadaController@previewWorkbench')->name('preview_tesoreria_crown_jornada');
-Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/vista', 'Caja\TesoreriaCrownJornadaController@guardarVistaCajeros')->name('guardar_vista_tesoreria_crown_cajero');
-Route::delete('caja/tesoreria-crown/jornada/cajeros/workbench/vista/{id}', 'Caja\TesoreriaCrownJornadaController@eliminarVistaCajeros')->name('eliminar_vista_tesoreria_crown_cajero');
-Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/columnas', 'Caja\TesoreriaCrownJornadaController@guardarColumnasCajeros')->name('guardar_columnas_tesoreria_crown_cajero');
-Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/etiquetas', 'Caja\TesoreriaCrownJornadaController@guardarEtiquetasCajeros')->name('guardar_etiquetas_tesoreria_crown_cajero');
-Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/preview', 'Caja\TesoreriaCrownJornadaController@previewCajeros')->name('preview_tesoreria_crown_cajero');
+Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/vista', 'Caja\TesoreriaCrownJornadaController@guardarVistaCajeros')->name('guardar_vista_tesoreria_crown_jornada_cajeros');
+Route::delete('caja/tesoreria-crown/jornada/cajeros/workbench/vista/{id}', 'Caja\TesoreriaCrownJornadaController@eliminarVistaCajeros')->name('eliminar_vista_tesoreria_crown_jornada_cajeros');
+Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/columnas', 'Caja\TesoreriaCrownJornadaController@guardarColumnasCajeros')->name('guardar_columnas_tesoreria_crown_jornada_cajeros');
+Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/etiquetas', 'Caja\TesoreriaCrownJornadaController@guardarEtiquetasCajeros')->name('guardar_etiquetas_tesoreria_crown_jornada_cajeros');
+Route::post('caja/tesoreria-crown/jornada/cajeros/workbench/preview', 'Caja\TesoreriaCrownJornadaController@previewCajeros')->name('preview_tesoreria_crown_jornada_cajeros');
 Route::get('caja/tesoreria-crown/mesa', 'Caja\TesoreriaCrownMesaController@index')->name('tesoreria_crown_mesa');
 Route::get('caja/tesoreria-crown/mesa/crear', 'Caja\TesoreriaCrownMesaController@formulario')->name('nueva_tesoreria_crown_mesa');
 Route::post('caja/tesoreria-crown/mesa', 'Caja\TesoreriaCrownMesaController@crear')->name('crear_tesoreria_crown_mesa');

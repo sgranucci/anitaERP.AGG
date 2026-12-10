@@ -15,8 +15,8 @@
             <div class="modal-body">
                 <p class="small text-muted mb-2">
                     Abre el importe de una cuenta de gasto o de un concepto (por ejemplo IVA)
-                    en varios centros de costo. Al aplicar se actualizan los renglones y la
-                    vista previa del asiento.
+                    en varios centros de costo. Puede cargar <strong>%</strong> (ej. 70 / 10 / 20)
+                    o el importe; al aplicar se actualizan los renglones y la vista previa del asiento.
                 </p>
                 <div class="row mb-2">
                     <div class="col-md-7">
@@ -31,7 +31,8 @@
                 <div class="small text-muted mb-3" id="cp-prorratear-concepto-label"></div>
 
                 <div class="d-flex flex-wrap align-items-center mb-2" style="gap:12px;">
-                    <label class="mb-0 small font-weight-normal" title="Reparte el importe en partes iguales entre las filas con centro elegido">
+                    <label class="mb-0 small font-weight-normal"
+                           title="Reparte el importe en partes iguales. Destilde para cargar % o importes a mano (ej. 70/10/20).">
                         <input type="checkbox" id="cp-prorratear-auto" class="align-middle mr-1" checked>
                         Dividir automáticamente en partes iguales
                     </label>
@@ -51,6 +52,7 @@
                         <thead style="background-color:#85C1E9;color:#17202A;">
                             <tr>
                                 <th>Centro de costo</th>
+                                <th style="width:5.5rem;" class="text-right" title="Porcentaje del importe a repartir">%</th>
                                 <th style="width:9rem;" class="text-right">Importe</th>
                                 <th style="width:2.5rem;"></th>
                             </tr>
@@ -59,6 +61,7 @@
                         <tfoot>
                             <tr class="font-weight-bold">
                                 <td class="text-right">Suma</td>
+                                <td class="text-right" id="cp-prorratear-suma-pct">0</td>
                                 <td class="text-right" id="cp-prorratear-suma">0,00</td>
                                 <td></td>
                             </tr>
@@ -89,6 +92,11 @@
             <select class="form-control form-control-sm cp-prorratear-cc" title="Centros de costo de la cuenta">
                 <option value="">— Seleccione CC —</option>
             </select>
+        </td>
+        <td>
+            <input type="text" inputmode="decimal"
+                   class="form-control form-control-sm text-right cp-prorratear-pct"
+                   value="" placeholder="%" title="Porcentaje (ej. 70). Calcula el importe.">
         </td>
         <td>
             <input type="text" inputmode="decimal"

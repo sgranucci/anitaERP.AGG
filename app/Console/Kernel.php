@@ -290,7 +290,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('wigos:monitorear-servidor-activo')
             ->everyTwoMinutes()
             ->withoutOverlapping(4)
-            ->appendOutputTo(storage_path('logs/wigos-monitor-servidor-activo.log'))
+            // Salida al canal daily `wigos_monitor` (MonitorearServidorActivoWigos), no append sin tope.
             ->when(fn () => filter_var(config('wigos.habilitado', false), FILTER_VALIDATE_BOOLEAN)
                 && filter_var(config('wigos.monitor_servidor_activo.habilitado', true), FILTER_VALIDATE_BOOLEAN));
 

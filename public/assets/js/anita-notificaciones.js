@@ -116,21 +116,7 @@
             });
     }
 
-    function pollCount() {
-        if (document.hidden || !contadorUrl) return;
-        fetch(contadorUrl, {
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-            credentials: 'same-origin'
-        })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (j) {
-                if (j && j.ok) {
-                    loadedOnce = true;
-                    setBadge(j.unread);
-                }
-            })
-            .catch(function () {});
-    }
+    // Poll del contador: public/assets/js/nav-contadores.js (GET /nav/contadores).
 
     // Bootstrap 4 event + click fallback
     if (window.jQuery) {
@@ -163,9 +149,4 @@
                 .catch(function () {});
         });
     }
-
-    setInterval(pollCount, 45000);
-    document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) pollCount();
-    });
 })();

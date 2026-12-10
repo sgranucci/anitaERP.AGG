@@ -5,6 +5,11 @@ namespace App\Support\Compras\AnitaSync\ComprobanteProveedor;
 /**
  * Separa líneas concmov de un nro. interno compartido: cuáles son de la factura ERP
  * y cuáles hay que dejar (otra factura Anita). Nunca borra por nro. interno solo.
+ *
+ * Empareja por concepto + importe (tolerancia). Si el ERP abrió el mismo concepto
+ * en N renglones iguales (prorrateo CC 50/50), toma N líneas concmov iguales.
+ * Solo corta por ambiguo cuando Anita tiene *más* líneas exactas que el ERP:
+ * el DELETE por concepto+importe borraría también las ajenas.
  */
 final class ComprobanteProveedorConcmovPertenenciaSupport
 {
@@ -30,7 +35,7 @@ final class ComprobanteProveedorConcmovPertenenciaSupport
         foreach ($lineasErp as $erp) {
             $concepto = (int) ($erp['concepto'] ?? 0);
             $importe = (float) ($erp['importe'] ?? 0);
-            $candidatas = [];
+            $idxElegido = null;
             foreach ($lineasConcmov as $idx => $anita) {
                 if (isset($usadas[$idx])) {
                     continue;
@@ -41,31 +46,21 @@ final class ComprobanteProveedorConcmovPertenenciaSupport
                 if (! self::importesIguales((float) ($anita['importe'] ?? 0), $importe)) {
                     continue;
                 }
-                $candidatas[] = $idx;
+                // Greedy: la primera libre. Varias iguales = prorrateo multi-CC del ERP.
+                $idxElegido = $idx;
+                break;
             }
 
-            if (count($candidatas) > 1) {
-                return [
-                    'ok' => false,
-                    'error' => 'Ambiguo: concepto '.$concepto.' importe '.$importe
-                        .' coincide con más de una línea concmov; no se borra nada.',
-                    'de_erp' => [],
-                    'de_otras' => [],
-                    'erp_sin_concmov' => [],
-                ];
-            }
-
-            if ($candidatas === []) {
+            if ($idxElegido === null) {
                 $erpSinConcmov[] = ['concepto' => $concepto, 'importe' => $importe];
 
                 continue;
             }
 
-            $idx = $candidatas[0];
-            $usadas[$idx] = true;
+            $usadas[$idxElegido] = true;
             $deErp[] = [
-                'concepto' => (int) $lineasConcmov[$idx]['concepto'],
-                'importe' => (float) $lineasConcmov[$idx]['importe'],
+                'concepto' => (int) $lineasConcmov[$idxElegido]['concepto'],
+                'importe' => (float) $lineasConcmov[$idxElegido]['importe'],
             ];
         }
 
@@ -80,6 +75,25 @@ final class ComprobanteProveedorConcmovPertenenciaSupport
             ];
         }
 
+        // El WHERE de borrado es concepto+importe exacto: si queda otra línea Anita
+        // con la misma clave exacta, el DELETE la llevaría puesta.
+        $conteoDeErp = self::conteoClaveExacta($deErp);
+        $conteoAnita = self::conteoClaveExacta($lineasConcmov);
+        foreach ($conteoDeErp as $clave => $cantErp) {
+            $cantAnita = $conteoAnita[$clave] ?? 0;
+            if ($cantAnita > $cantErp) {
+                return [
+                    'ok' => false,
+                    'error' => 'Ambiguo: '.$clave
+                        .' tiene '.$cantAnita.' línea(s) concmov y solo '.$cantErp
+                        .' del ERP; el borrado por concepto+importe afectaría líneas ajenas.',
+                    'de_erp' => [],
+                    'de_otras' => [],
+                    'erp_sin_concmov' => [],
+                ];
+            }
+        }
+
         return [
             'ok' => true,
             'error' => null,
@@ -87,6 +101,22 @@ final class ComprobanteProveedorConcmovPertenenciaSupport
             'de_otras' => $deOtras,
             'erp_sin_concmov' => $erpSinConcmov,
         ];
+    }
+
+    /**
+     * @param  list<array{concepto: int, importe: float}>  $lineas
+     * @return array<string, int>
+     */
+    private static function conteoClaveExacta(array $lineas): array
+    {
+        $out = [];
+        foreach ($lineas as $linea) {
+            $clave = ((int) ($linea['concepto'] ?? 0)).'|'
+                .self::sqlImporte((float) ($linea['importe'] ?? 0));
+            $out[$clave] = ($out[$clave] ?? 0) + 1;
+        }
+
+        return $out;
     }
 
     public static function importesIguales(float $a, float $b): bool

@@ -44,7 +44,47 @@ class ComprobanteProveedorConcmovPertenenciaSupportTest extends TestCase
         $this->assertEqualsWithDelta(2347150.0, $importeCincuentaOtra, 0.02);
     }
 
-    public function test_ambiguo_si_dos_lineas_tienen_mismo_concepto_e_importe(): void
+    public function test_prorrateo_multi_cc_mismo_concepto_e_importe_no_es_ambiguo(): void
+    {
+        // FIS abierta en 2 CC: dos renglones ERP idénticos y dos concmov idénticos.
+        $erp = [
+            ['concepto' => 51, 'importe' => 153362.7],
+            ['concepto' => 51, 'importe' => 153362.7],
+        ];
+        $concmov = [
+            ['concepto' => 51, 'importe' => 153362.7],
+            ['concepto' => 51, 'importe' => 153362.7],
+        ];
+
+        $part = ComprobanteProveedorConcmovPertenenciaSupport::particionar($erp, $concmov);
+
+        $this->assertTrue($part['ok'], (string) ($part['error'] ?? ''));
+        $this->assertCount(2, $part['de_erp']);
+        $this->assertSame([], $part['de_otras']);
+        $this->assertSame([], $part['erp_sin_concmov']);
+    }
+
+    public function test_ambiguo_si_anita_tiene_mas_lineas_exactas_que_el_erp(): void
+    {
+        // Un solo renglón ERP y dos concmov idénticos: el DELETE por clave
+        // borraría también la línea ajena del mismo interno.
+        $erp = [
+            ['concepto' => 50, 'importe' => 100.0],
+        ];
+        $concmov = [
+            ['concepto' => 50, 'importe' => 100.0],
+            ['concepto' => 50, 'importe' => 100.0],
+        ];
+
+        $part = ComprobanteProveedorConcmovPertenenciaSupport::particionar($erp, $concmov);
+
+        $this->assertFalse($part['ok']);
+        $this->assertStringContainsString('Ambiguo', (string) $part['error']);
+        $this->assertSame([], $part['de_erp']);
+        $this->assertSame([], $part['de_otras']);
+    }
+
+    public function test_tolera_importe_cercano_y_deja_el_no_elegido_en_otras(): void
     {
         $erp = [
             ['concepto' => 50, 'importe' => 100.0],
@@ -56,10 +96,11 @@ class ComprobanteProveedorConcmovPertenenciaSupportTest extends TestCase
 
         $part = ComprobanteProveedorConcmovPertenenciaSupport::particionar($erp, $concmov);
 
-        $this->assertFalse($part['ok']);
-        $this->assertStringContainsString('Ambiguo', (string) $part['error']);
-        $this->assertSame([], $part['de_erp']);
-        $this->assertSame([], $part['de_otras']);
+        $this->assertTrue($part['ok'], (string) ($part['error'] ?? ''));
+        $this->assertCount(1, $part['de_erp']);
+        $this->assertEqualsWithDelta(100.0, $part['de_erp'][0]['importe'], 0.001);
+        $this->assertCount(1, $part['de_otras']);
+        $this->assertEqualsWithDelta(100.01, $part['de_otras'][0]['importe'], 0.001);
     }
 
     public function test_where_borrar_incluye_interno_concepto_e_importe(): void

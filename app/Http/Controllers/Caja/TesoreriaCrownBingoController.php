@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Caja;
 
 use App\Http\Controllers\Controller;
 use App\Models\Caja\TesoreriaCrownBingo;
+use App\Models\Caja\TesoreriaCrownJornada;
 use App\Models\Configuracion\Sala;
 use App\Support\Caja\TesoreriaCrownAcceso;
 use App\Support\Caja\TesoreriaCrownBingoListadoFiltros;

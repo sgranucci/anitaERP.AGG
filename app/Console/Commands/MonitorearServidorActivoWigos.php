@@ -62,7 +62,7 @@ class MonitorearServidorActivoWigos extends Command
             }
 
             $this->line($line);
-            Log::info('wigos:monitorear-servidor-activo — '.$line);
+            Log::channel('wigos_monitor')->info('wigos:monitorear-servidor-activo — '.$line);
         }
 
         $snapshot = WigosActiveServerStore::snapshot();

@@ -464,8 +464,12 @@ final class FacturacionJuegoConciliacionSupport
         $out = [];
         foreach ($ventas as $venta) {
             $total = abs((float) ($venta->total ?? 0));
-            $signo = (int) ($venta->tipotransacciones->signo ?? 0);
-            $out[(int) $venta->id] = round($signo >= 0 ? $total : -$total, 2);
+            // Tipotransaccion.signo accessor: S/R (BD 1/-1). (int)"R" = 0 y trataba COL/CME como ganancia.
+            $tipo = $venta->tipotransacciones;
+            $ganancia = $tipo !== null
+                ? FacturacionJuegoTipoSupport::esGanancia($tipo)
+                : true;
+            $out[(int) $venta->id] = round($ganancia ? $total : -$total, 2);
         }
 
         return $out;

@@ -370,11 +370,11 @@
                         </table>
                     </div>
                     @include('caja.tesoreria_crown.partials.workbench_modales', [
-                        'rutaGuardarColumnas' => 'guardar_columnas_tesoreria_crown_cajero',
-                        'rutaGuardarVista' => 'guardar_vista_tesoreria_crown_cajero',
-                        'rutaEliminarVista' => 'eliminar_vista_tesoreria_crown_cajero',
-                        'rutaPreview' => 'preview_tesoreria_crown_cajero',
-                        'rutaGuardarEtiquetas' => 'guardar_etiquetas_tesoreria_crown_cajero',
+                        'rutaGuardarColumnas' => 'guardar_columnas_tesoreria_crown_jornada_cajeros',
+                        'rutaGuardarVista' => 'guardar_vista_tesoreria_crown_jornada_cajeros',
+                        'rutaEliminarVista' => 'eliminar_vista_tesoreria_crown_jornada_cajeros',
+                        'rutaPreview' => 'preview_tesoreria_crown_jornada_cajeros',
+                        'rutaGuardarEtiquetas' => 'guardar_etiquetas_tesoreria_crown_jornada_cajeros',
                     ])
                     @endif
                 @endif

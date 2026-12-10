@@ -30,6 +30,20 @@ Cursor **no sincroniza** el historial local entre PCs; este export es la copia p
 - Impacta Anexos **1** (excedente/fallo vía diferencia), **3**, **7** y el cierre de caja. Anexo **2** no usa este neto.
 - Anexo I ENTRO/SALIO sigue: ventas online → Ingreso de efectivo; pagos online → Pagos por caja (sin mezclar el neto).
 
+### Celi — Anexo I clásico (admin) 04/11 CIP
+
+Excel: `/home/sergio/tmp/ANEXO 1 CLASICO (CELI) CON CORRECCIONES.xlsx`
+
+| Corrección | Estado |
+|---|---|
+| Quitar renglón **Poder público voucher** | Hecho |
+| **Bancarios** = Op 1 + Op 25, **sin CashBox/drop slot** | Hecho (04/11: 113.399.600 → 0) |
+| **Torneos** = neto INGR/OEGR subtipo TOR (+ ITOR 37) | Hecho |
+| **Otros egresos** = Op 14 sin TOR + Op 30 | Hecho |
+| **On-line** = neto Del Río del Anexo III **en negativo** (Mauro: −930.000; Anexo 3 no se toca) | Hecho |
+| Apuesta / compras Op 2 / clientes / tragamonedas | Ya OK o carga manual |
+| Poder slot fórmula conceptual (caja−GST…) | Número del día OK; fórmula documentada por Celi (soft count + cashless + OP39) — revisar si hace falta regenerar poder |
+
 ### Resumen de cajeros — auditoría por importe
 
 - Panel jornada → **Res. cajeros**.

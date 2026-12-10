@@ -139,6 +139,15 @@ return [
             // Al log escriben web (www-data) y CLI (usuario del sistema), que no comparten grupo.
             'permission' => 0666,
         ],
+
+        // Schedule wigos:monitorear-servidor-activo (antes appendOutputTo sin rotación → 60MB+).
+        'wigos_monitor' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/wigos-monitor-servidor-activo.log'),
+            'level' => env('LOG_LEVEL', 'debug'),
+            'days' => 14,
+            'permission' => 0666,
+        ],
     ],
 
 ];

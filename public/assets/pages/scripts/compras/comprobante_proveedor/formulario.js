@@ -22,6 +22,8 @@ $(function () {
     var previewTimer = null;
     var previewSeq = 0;
     var previewXhr = null;
+    /** Espera tras el último cambio antes de pegarle al server (antes 280 ms; keystrokes saturaban FPM). */
+    var PREVIEW_DEBOUNCE_MS = 480;
     /** Fila cuyo centro de costo hay que abrir tras cargar la cuenta. */
     var cpCcAbrir = null;
     var cpCcAutoHecho = {};
@@ -1272,6 +1274,7 @@ $(function () {
                 && p.name !== 'montos[]'
                 && p.name !== 'concepto_ivacompra_ids[]'
                 && p.name !== 'cuentacontabledebe_ids[]'
+                && p.name !== 'concepto_centrocosto_ids[]'
                 && p.name !== 'debe_gasto_cuenta_ids[]'
                 && p.name !== 'debe_gasto_importes[]'
                 && p.name !== 'debe_gasto_centrocosto_ids[]'
@@ -1289,6 +1292,12 @@ $(function () {
             params.push({ name: 'montos[]', value: conceptoId > 0 ? String(monto) : '' });
             var cuentaDebeId = parseInt($row.find('.cp-celda-cuenta-debe .cuentacontable_id').val() || '0', 10) || 0;
             params.push({ name: 'cuentacontabledebe_ids[]', value: cuentaDebeId > 0 ? String(cuentaDebeId) : '' });
+            // Mismo orden que los renglones: si un concepto se abrió en 2 CC, cada uno viaja aparte.
+            var ccId = parseInt($row.find('.cp-concepto-centrocosto').val() || '0', 10) || 0;
+            params.push({
+                name: 'concepto_centrocosto_ids[]',
+                value: conceptoId > 0 && ccId > 0 ? String(ccId) : ''
+            });
             if (conceptoId <= 0 || Math.abs(monto) < 0.0001) {
                 return;
             }
@@ -1380,8 +1389,14 @@ $(function () {
             if (parsed.enConceptos) {
                 prev.enConceptos = true;
             }
-            if ((prev.centrocosto_id || 0) <= 0 && parsed.centrocosto_id > 0) {
-                prev.centrocosto_id = parsed.centrocosto_id;
+            // El preview vive en 2 paneles (Conceptos suele ir primero en el DOM).
+            // Si el operador cambia el CC en Asiento, no debe ganar el valor viejo del otro panel.
+            if (parsed.centrocosto_id > 0) {
+                if ((prev.centrocosto_id || 0) <= 0) {
+                    prev.centrocosto_id = parsed.centrocosto_id;
+                } else if (!parsed.enConceptos && prev.centrocosto_id !== parsed.centrocosto_id) {
+                    prev.centrocosto_id = parsed.centrocosto_id;
+                }
             }
         });
         return orden.map(function (key) {
@@ -2124,6 +2139,39 @@ $(function () {
         });
     }
 
+    /**
+     * Con un concepto abierto en N centros, el asiento trae N filas del mismo concepto_ivacompra_id.
+     * El índice entre esas filas del asiento debe mapear 1:1 a la solapa Conceptos.
+     * Sin $soloFila, escribirCentrocostoConcepto pisa TODOS los renglones con el mismo CC.
+     *
+     * Importante: el preview se clona en 2 paneles (Conceptos + Asiento). Contar filas en
+     * ambos duplicaba el índice (0..3 con 2 CC) y el 2.º renglón de Asiento no alineaba
+     * con ningún concepto → el CC elegido no se grababa y el preview volvía al anterior.
+     */
+    function filaConceptoAlineadaAAsiento($rowAsiento, conceptoId) {
+        conceptoId = parseInt(conceptoId, 10) || 0;
+        if (!$rowAsiento || !$rowAsiento.length || conceptoId <= 0) {
+            return $();
+        }
+        var $filasConc = filasConceptoPorId(conceptoId);
+        if (!$filasConc.length) {
+            return $();
+        }
+        if ($filasConc.length === 1) {
+            return $filasConc;
+        }
+        var $root = $rowAsiento.closest('.cp-asiento-preview-target');
+        if (!$root.length) {
+            $root = $rootPreviewAsiento();
+        }
+        var $asientoMismo = $root.find('tr[data-concepto-ivacompra-id="' + conceptoId + '"]');
+        var idxConc = $asientoMismo.index($rowAsiento);
+        if (idxConc < 0 || idxConc >= $filasConc.length) {
+            return $();
+        }
+        return $filasConc.eq(idxConc);
+    }
+
     /** Estado del modal «Prorratear cuenta por CC». */
     var cpProrratearCtx = {
         conceptoId: 0,
@@ -2138,9 +2186,35 @@ $(function () {
         return formatearMontoConcepto(n);
     }
 
+    function parsePorcentajeProrrateo(val) {
+        var t = String(val || '').trim().replace('%', '').replace(/\s/g, '');
+        if (t === '') {
+            return 0;
+        }
+        // 70,5 o 70.5
+        if (t.indexOf(',') >= 0 && t.indexOf('.') >= 0) {
+            t = t.replace(/\./g, '').replace(',', '.');
+        } else if (t.indexOf(',') >= 0) {
+            t = t.replace(',', '.');
+        }
+        var n = parseFloat(t);
+        return isNaN(n) ? 0 : n;
+    }
+
+    function formatearPorcentajeProrrateo(n) {
+        n = Math.round((parseFloat(n) || 0) * 100) / 100;
+        if (Math.abs(n - Math.round(n)) < 0.0001) {
+            return String(Math.round(n));
+        }
+        return String(n).replace('.', ',');
+    }
+
     function prorratearAutoActivo() {
         return $('#cp-prorratear-auto').is(':checked');
     }
+
+    /** Evita bucles % ↔ importe al sincronizar el modal. */
+    var cpProrratearSyncLock = false;
 
     function filasConceptoPorId(conceptoId) {
         conceptoId = parseInt(conceptoId, 10) || 0;
@@ -2192,11 +2266,18 @@ $(function () {
         var $row = $(tpl.content.cloneNode(true));
         llenarSelectCcProrrateo($row.find('.cp-prorratear-cc'), ccId || 0);
         var $imp = $row.find('.cp-prorratear-importe');
+        var $pct = $row.find('.cp-prorratear-pct');
         if (importe !== undefined && importe !== null && String(importe) !== '') {
-            $imp.val(formatearMontoProrrateo(parseFloat(importe) || 0));
+            var impNum = parseFloat(importe) || 0;
+            $imp.val(formatearMontoProrrateo(impNum));
+            var total = Math.abs(cpProrratearCtx.importeTotal || 0);
+            if (total > 0.0001) {
+                $pct.val(formatearPorcentajeProrrateo((impNum / total) * 100));
+            }
         }
         if (prorratearAutoActivo()) {
             $imp.prop('readonly', true);
+            $pct.prop('readonly', true);
         }
         $('#cp-prorratear-tbody').append($row);
         formatearInputMontoEn($('#cp-prorratear-tbody tr.cp-prorratear-fila').last());
@@ -2210,6 +2291,7 @@ $(function () {
             var $sel = $(this).find('.cp-prorratear-cc');
             var cc = parseInt($sel.val() || '0', 10) || 0;
             var importe = Math.round(Math.abs(parseMonto($(this).find('.cp-prorratear-importe').val() || '0')) * 100) / 100;
+            var pct = parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0');
             if (cc <= 0) {
                 return;
             }
@@ -2221,10 +2303,104 @@ $(function () {
             trozos.push({
                 centrocosto_id: cc,
                 importe: importe,
+                porcentaje: pct,
                 codigo: codigoCcDesdeTextoOpcion($sel.find('option:selected').text())
             });
         });
         return trozos;
+    }
+
+    function sumaPorcentajesProrrateoModal() {
+        var suma = 0;
+        $('#cp-prorratear-tbody tr.cp-prorratear-fila').each(function () {
+            if ((parseInt($(this).find('.cp-prorratear-cc').val() || '0', 10) || 0) <= 0) {
+                return;
+            }
+            suma += parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0');
+        });
+        return Math.round(suma * 100) / 100;
+    }
+
+    /**
+     * A partir de los % cargados arma importes; el último renglón con CC absorbe el redondeo
+     * para que la suma de pesos iguale el total (útil con 70/10/20).
+     */
+    function recalcularImportesDesdePorcentajesProrrateo() {
+        if (cpProrratearSyncLock || prorratearAutoActivo()) {
+            return;
+        }
+        var total = Math.round(Math.abs(cpProrratearCtx.importeTotal || 0) * 100) / 100;
+        if (total <= 0) {
+            return;
+        }
+        var $todas = $('#cp-prorratear-tbody tr.cp-prorratear-fila');
+        if (!$todas.length) {
+            return;
+        }
+        var $conCc = $todas.filter(function () {
+            return (parseInt($(this).find('.cp-prorratear-cc').val() || '0', 10) || 0) > 0;
+        });
+        cpProrratearSyncLock = true;
+        // Primero: % → importe en todas las filas (sirve aunque falte elegir el CC).
+        $todas.each(function () {
+            var pct = parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0');
+            var parte = Math.round((total * pct / 100) * 100) / 100;
+            if (parte < 0) {
+                parte = 0;
+            }
+            $(this).find('.cp-prorratear-importe').val(
+                pct > 0 || parte > 0 ? formatearMontoProrrateo(parte) : ''
+            );
+        });
+        // Si los % de filas con CC suman ~100, el último CC cierra centavos.
+        if ($conCc.length >= 1) {
+            var sumaPctCc = 0;
+            $conCc.each(function () {
+                sumaPctCc += parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0');
+            });
+            sumaPctCc = Math.round(sumaPctCc * 100) / 100;
+            if (Math.abs(sumaPctCc - 100) <= 0.05) {
+                var asignado = 0;
+                $conCc.each(function (i) {
+                    var pct = parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0');
+                    var parte;
+                    if (i === $conCc.length - 1) {
+                        parte = Math.round((total - asignado) * 100) / 100;
+                    } else {
+                        parte = Math.round((total * pct / 100) * 100) / 100;
+                        asignado = Math.round((asignado + parte) * 100) / 100;
+                    }
+                    if (parte < 0) {
+                        parte = 0;
+                    }
+                    $(this).find('.cp-prorratear-importe').val(formatearMontoProrrateo(parte));
+                });
+            }
+        }
+        formatearInputMontoEn($('#cp-prorratear-tbody'));
+        cpProrratearSyncLock = false;
+    }
+
+    function sincronizarPorcentajesDesdeImportesProrrateo() {
+        if (cpProrratearSyncLock) {
+            return;
+        }
+        var total = Math.abs(cpProrratearCtx.importeTotal || 0);
+        cpProrratearSyncLock = true;
+        $('#cp-prorratear-tbody tr.cp-prorratear-fila').each(function () {
+            var importe = Math.abs(parseMonto($(this).find('.cp-prorratear-importe').val() || '0'));
+            var $pct = $(this).find('.cp-prorratear-pct');
+            if (total <= 0.0001) {
+                $pct.val('');
+                return;
+            }
+            if ((parseInt($(this).find('.cp-prorratear-cc').val() || '0', 10) || 0) <= 0 && importe < 0.0001) {
+                $pct.val('');
+                return;
+            }
+            $pct.val(formatearPorcentajeProrrateo((importe / total) * 100));
+        });
+        cpProrratearSyncLock = false;
     }
 
     function actualizarAvisoProrrateoModal() {
@@ -2235,7 +2411,9 @@ $(function () {
             suma += t.importe;
         });
         suma = Math.round(suma * 100) / 100;
+        var sumaPct = sumaPorcentajesProrrateoModal();
         $('#cp-prorratear-suma').text(formatearMontoProrrateo(suma));
+        $('#cp-prorratear-suma-pct').text(formatearPorcentajeProrrateo(sumaPct));
         var $aviso = $('#cp-prorratear-aviso');
         var diff = Math.round((suma - total) * 100) / 100;
         if (trozos._duplicado) {
@@ -2249,13 +2427,18 @@ $(function () {
             return false;
         }
         if (Math.abs(diff) > 0.009) {
+            var hintPct = '';
+            if (Math.abs(sumaPct - 100) > 0.05) {
+                hintPct = ' (suma %: ' + formatearPorcentajeProrrateo(sumaPct) + ')';
+            }
             $aviso.removeClass('text-success text-muted').addClass('text-danger')
                 .text('La suma (' + formatearMontoProrrateo(suma) + ') debe igualar '
-                    + formatearMontoProrrateo(total) + '.');
+                    + formatearMontoProrrateo(total) + '.' + hintPct);
             return false;
         }
         $aviso.removeClass('text-danger text-muted').addClass('text-success')
-            .text('Suma correcta.');
+            .text('Suma correcta'
+                + (Math.abs(sumaPct - 100) <= 0.05 ? ' (100 %).' : '.'));
         return true;
     }
 
@@ -2270,33 +2453,45 @@ $(function () {
         });
         var n = $filas.length;
         if (n <= 0) {
+            sincronizarPorcentajesDesdeImportesProrrateo();
             actualizarAvisoProrrateoModal();
             return;
         }
         var base = Math.floor((total * 100) / n) / 100;
+        var pctBase = Math.floor((10000) / n) / 100;
         var asignado = 0;
+        var pctAsignado = 0;
+        cpProrratearSyncLock = true;
         $filas.each(function (i) {
             var parte;
+            var pct;
             if (i === n - 1) {
                 parte = Math.round((total - asignado) * 100) / 100;
+                pct = Math.round((100 - pctAsignado) * 100) / 100;
             } else {
                 parte = base;
+                pct = pctBase;
                 asignado = Math.round((asignado + parte) * 100) / 100;
+                pctAsignado = Math.round((pctAsignado + pct) * 100) / 100;
             }
             $(this).find('.cp-prorratear-importe').val(formatearMontoProrrateo(parte));
+            $(this).find('.cp-prorratear-pct').val(formatearPorcentajeProrrateo(pct));
         });
         // Filas sin CC quedan en 0 si auto.
         $('#cp-prorratear-tbody tr.cp-prorratear-fila').each(function () {
             if ((parseInt($(this).find('.cp-prorratear-cc').val() || '0', 10) || 0) <= 0) {
                 $(this).find('.cp-prorratear-importe').val(formatearMontoProrrateo(0));
+                $(this).find('.cp-prorratear-pct').val('');
             }
         });
+        cpProrratearSyncLock = false;
         actualizarAvisoProrrateoModal();
     }
 
     function sincronizarReadonlyImportesProrrateo() {
         var auto = prorratearAutoActivo();
         $('#cp-prorratear-tbody .cp-prorratear-importe').prop('readonly', auto);
+        $('#cp-prorratear-tbody .cp-prorratear-pct').prop('readonly', auto);
         if (auto) {
             repartirIgualProrrateoModal();
         } else {
@@ -2635,6 +2830,7 @@ $(function () {
         if ($tbody.find('tr.cp-prorratear-fila').length <= 1) {
             $(this).closest('tr').find('.cp-prorratear-cc').val('');
             $(this).closest('tr').find('.cp-prorratear-importe').val('');
+            $(this).closest('tr').find('.cp-prorratear-pct').val('');
             sincronizarReadonlyImportesProrrateo();
             return;
         }
@@ -2650,18 +2846,59 @@ $(function () {
         if (prorratearAutoActivo()) {
             repartirIgualProrrateoModal();
         } else {
+            // Si ya hay % cargados (70/10/20), recalcular pesos al elegir el CC.
+            var hayPct = false;
+            $('#cp-prorratear-tbody tr.cp-prorratear-fila').each(function () {
+                if (parsePorcentajeProrrateo($(this).find('.cp-prorratear-pct').val() || '0') > 0) {
+                    hayPct = true;
+                    return false;
+                }
+            });
+            if (hayPct) {
+                recalcularImportesDesdePorcentajesProrrateo();
+            }
             actualizarAvisoProrrateoModal();
         }
     });
 
-    $(document).on('input change blur', '#cp-prorratear-tbody .cp-prorratear-importe', function () {
-        if (!prorratearAutoActivo()) {
-            actualizarAvisoProrrateoModal();
+    $(document).on('input change', '#cp-prorratear-tbody .cp-prorratear-pct', function () {
+        if (prorratearAutoActivo() || cpProrratearSyncLock) {
+            return;
         }
+        recalcularImportesDesdePorcentajesProrrateo();
+        actualizarAvisoProrrateoModal();
+    });
+
+    $(document).on('blur', '#cp-prorratear-tbody .cp-prorratear-pct', function () {
+        if (prorratearAutoActivo() || cpProrratearSyncLock) {
+            return;
+        }
+        var $pct = $(this);
+        var n = parsePorcentajeProrrateo($pct.val() || '0');
+        if (String($pct.val() || '').trim() !== '') {
+            $pct.val(formatearPorcentajeProrrateo(n));
+        }
+        // Con % cerca de 100, el último CC absorbe el redondeo de centavos.
+        if (Math.abs(sumaPorcentajesProrrateoModal() - 100) <= 0.05) {
+            recalcularImportesDesdePorcentajesProrrateo();
+        }
+        actualizarAvisoProrrateoModal();
+    });
+
+    $(document).on('input change blur', '#cp-prorratear-tbody .cp-prorratear-importe', function () {
+        if (prorratearAutoActivo() || cpProrratearSyncLock) {
+            return;
+        }
+        sincronizarPorcentajesDesdeImportesProrrateo();
+        actualizarAvisoProrrateoModal();
     });
 
     $(document).on('click', '#cp-prorratear-aplicar', function (e) {
         e.preventDefault();
+        // Si cargaron % a 100, forzar pesos con residual antes de validar.
+        if (!prorratearAutoActivo() && Math.abs(sumaPorcentajesProrrateoModal() - 100) <= 0.05) {
+            recalcularImportesDesdePorcentajesProrrateo();
+        }
         aplicarProrrateoCuentaAlAsiento();
     });
 
@@ -2690,9 +2927,18 @@ $(function () {
             var ccYa = parseInt($ya.attr('data-cc-actual') || '0', 10) || 0;
             var conceptoYa = parseInt($filaYa.attr('data-concepto-ivacompra-id') || '0', 10) || 0;
             if (conceptoYa > 0 && ccYa > 0) {
+                var $filaConc = filaConceptoAlineadaAAsiento($filaYa, conceptoYa);
+                if (!$filaConc.length) {
+                    return;
+                }
                 var codigoYa = codigoCcDesdeTextoOpcion($ya.find('option:selected').text())
                     || String($ya.find('option[value="' + ccYa + '"]').text() || '');
-                escribirCentrocostoConcepto(conceptoYa, ccYa, null, codigoCcDesdeTextoOpcion(codigoYa));
+                escribirCentrocostoConcepto(
+                    conceptoYa,
+                    ccYa,
+                    $filaConc,
+                    codigoCcDesdeTextoOpcion(codigoYa)
+                );
             }
         });
         $('.cp-asiento-centrocosto').each(function () {
@@ -2708,11 +2954,17 @@ $(function () {
                 var esIva = String($row.attr('data-origen') || '') === 'impuesto';
                 var conceptoId = parseInt($row.attr('data-concepto-ivacompra-id') || '0', 10) || 0;
                 var codigoRes = codigoCcDesdeTextoOpcion($sel.find('option:selected').text());
-                if (!esIva && conceptoId > 0 && res.id > 0) {
-                    escribirCentrocostoConcepto(conceptoId, res.id, null, codigoRes);
+                var $filaConc = (!esIva && conceptoId > 0)
+                    ? filaConceptoAlineadaAAsiento($row, conceptoId)
+                    : $();
+                if ($filaConc.length && res.id > 0) {
+                    escribirCentrocostoConcepto(conceptoId, res.id, $filaConc, codigoRes);
                 }
                 if (!esIva && res.auto && res.id > 0 && res.id !== actual) {
-                    var claveAuto = String(cuentaId) + ':' + String(res.id);
+                    // Incluir índice de fila (solo este panel): misma cuenta abierta en 2 CC.
+                    var $rootFila = $row.closest('.cp-asiento-preview-target');
+                    var idxFila = $rootFila.find('tr').index($row);
+                    var claveAuto = String(cuentaId) + ':' + String(idxFila) + ':' + String(res.id);
                     if (cpCcAutoHecho[claveAuto]) {
                         return;
                     }
@@ -2721,11 +2973,11 @@ $(function () {
                     if ($row.hasClass('cp-debe-gasto-row')) {
                         sincronizarDebeGastoHiddenDesdeTabla();
                     }
-                    if (!esIva && conceptoId > 0) {
+                    if ($filaConc.length) {
                         escribirCentrocostoConcepto(
                             conceptoId,
                             res.id,
-                            null,
+                            $filaConc,
                             codigoCcDesdeTextoOpcion($sel.find('option:selected').text())
                         );
                     }
@@ -2937,7 +3189,34 @@ $(function () {
         marcarAvisosConceptosLocales();
         renderBannerCoherenciaConceptos(validarCoherenciaConceptosPantalla());
         clearTimeout(previewTimer);
-        previewTimer = setTimeout(recargarPreviewAsiento, 280);
+        previewTimer = setTimeout(recargarPreviewAsiento, PREVIEW_DEBOUNCE_MS);
+    }
+
+    /**
+     * Campos que no cambian el asiento (o ya tienen handler propio).
+     * Evita POST de preview por cada tecla en cabecera/observaciones/archivos.
+     */
+    function debeIgnorarParaPreview($el) {
+        if (!$el || !$el.length) {
+            return true;
+        }
+        if ($el.closest('.modal').length) {
+            return true;
+        }
+        if ($el.is(':file') || $el.attr('type') === 'file') {
+            return true;
+        }
+        if ($el.closest('.cp-asiento-cuenta-editable').length || $el.hasClass('cp-asiento-centrocosto')) {
+            return true;
+        }
+        if ($el.hasClass('cp-debe-gasto-importe')) {
+            return true;
+        }
+        var name = String($el.attr('name') || $el.attr('id') || '').toLowerCase();
+        if (/observ|coment|archivo|nombrearchivo|busqueda|filtro|password/.test(name)) {
+            return true;
+        }
+        return false;
     }
 
     window.refrescarPreviewAsiento = function (inmediato) {
@@ -3380,15 +3659,18 @@ $(function () {
     });
     toggleBloqueRecepcionesCom();
 
-    $form.on('input change', 'input, select, textarea', function () {
+    // change/blur: cabecera, selects, etc. (no cada tecla).
+    $form.on('change', 'input, select, textarea', function () {
         var $el = $(this);
-        // La cuenta del asiento tiene handler propio; no disparar otro preview acá
-        // (evita carrera que vuelve a pedir el HTML sin la cuenta recién elegida).
-        if ($el.closest('.cp-asiento-cuenta-editable').length || $el.hasClass('cp-asiento-centrocosto')) {
+        if (debeIgnorarParaPreview($el)) {
             return;
         }
-        // Importes de reparto: aviso local; el preview solo al cuadrar (si no, tumba la tabla).
-        if ($el.hasClass('cp-debe-gasto-importe')) {
+        programarPreviewAsiento();
+    });
+    // input solo en montos de concepto: el operador espera ver el asiento al tipear importes.
+    $form.on('input', '#tbody-concepto-table .monto', function () {
+        var $el = $(this);
+        if (debeIgnorarParaPreview($el)) {
             return;
         }
         programarPreviewAsiento();
@@ -3452,20 +3734,14 @@ $(function () {
         var $row = $sel.closest('tr');
         var conceptoId = parseInt($row.attr('data-concepto-ivacompra-id') || '0', 10) || 0;
         var idx = parseInt($row.attr('data-debe-gasto-idx') || '0', 10) || 0;
+        var codigoCcSel = codigoCcDesdeTextoOpcion($sel.find('option:selected').text());
+        var textoCcSel = String($sel.find('option:selected').text() || '').trim();
         cpCcAbrir = null;
+        $sel.attr('data-cc-actual', cc > 0 ? String(cc) : '');
         if (conceptoId > 0) {
-            var codigoCcSel = codigoCcDesdeTextoOpcion($sel.find('option:selected').text());
-            var $filasConc = filasConceptoPorId(conceptoId);
-            if ($filasConc.length <= 1) {
-                escribirCentrocostoConcepto(conceptoId, cc, null, codigoCcSel);
-            } else {
-                // Concepto ya abierto en varios CC: actualizar solo el renglón alineado.
-                var $asientoMismo = targetsPreviewAsiento()
-                    .find('tr[data-concepto-ivacompra-id="' + conceptoId + '"]');
-                var idxConc = $asientoMismo.index($row);
-                if (idxConc >= 0 && idxConc < $filasConc.length) {
-                    escribirCentrocostoConcepto(conceptoId, cc, $filasConc.eq(idxConc), codigoCcSel);
-                }
+            var $filaConcSel = filaConceptoAlineadaAAsiento($row, conceptoId);
+            if ($filaConcSel.length) {
+                escribirCentrocostoConcepto(conceptoId, cc, $filaConcSel, codigoCcSel);
             }
         }
         var conceptoMultiCc = conceptoId > 0 && filasConceptoPorId(conceptoId).length > 1;
@@ -3475,7 +3751,8 @@ $(function () {
             if (this === $sel.get(0)) {
                 return;
             }
-            var $otra = $(this).closest('tr');
+            var $otroSel = $(this);
+            var $otra = $otroSel.closest('tr');
             var mismoGasto = idx > 0 && (parseInt($otra.attr('data-debe-gasto-idx') || '0', 10) || 0) === idx;
             var mismoConcepto = !conceptoMultiCc
                 && conceptoId > 0
@@ -3489,7 +3766,14 @@ $(function () {
                     && origenOtra === 'impuesto_interno'
                 );
             if (mismoGasto || mismoConcepto || mismaCuentaIi) {
-                $(this).val(cc > 0 ? String(cc) : '');
+                // El otro panel puede no tener aún la opción (select cargado async).
+                if (cc > 0 && $otroSel.find('option[value="' + cc + '"]').length === 0) {
+                    $otroSel.append(
+                        $('<option/>').val(String(cc)).text(textoCcSel || String(cc))
+                    );
+                }
+                $otroSel.val(cc > 0 ? String(cc) : '');
+                $otroSel.attr('data-cc-actual', cc > 0 ? String(cc) : '');
                 if (mismaCuentaIi) {
                     var conceptoIi = parseInt($otra.attr('data-concepto-ivacompra-id') || '0', 10) || 0;
                     if (conceptoIi > 0) {
@@ -3497,13 +3781,15 @@ $(function () {
                             conceptoIi,
                             cc,
                             null,
-                            codigoCcDesdeTextoOpcion($(this).find('option:selected').text())
+                            codigoCcDesdeTextoOpcion($otroSel.find('option:selected').text())
                         );
                     }
                 }
             }
         });
         if ($row.hasClass('cp-debe-gasto-row')) {
+            // Fijar el reparto en memoria con el CC nuevo antes del POST del preview.
+            capturarDebeGastoPendienteDesdeTabla();
             sincronizarDebeGastoHiddenDesdeTabla();
         }
         window.refrescarPreviewAsiento(true);

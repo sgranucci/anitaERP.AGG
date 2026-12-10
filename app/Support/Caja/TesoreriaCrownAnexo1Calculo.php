@@ -135,12 +135,12 @@ final class TesoreriaCrownAnexo1Calculo
         $torneo = $valor('torneo');
         $bingo = $valor('bingo');
         $online = $valor('online');
-        $voucher = $valor('voucher');
         $apuestas = $valor('apuestas');
         $bancarios = $valor('bancarios');
         $excedente = $valor('excedente');
         $recargo = $valor('recargo');
-        $otros = self::suma($poderFila, $slotPoder, $torneo, $bingo, $online, $voucher, $apuestas, $bancarios, $excedente, $recargo);
+        // Celi: sin renglón «Poder público voucher» (el voucher de mesa ya entra en poder slot).
+        $otros = self::suma($poderFila, $slotPoder, $torneo, $bingo, $online, $apuestas, $bancarios, $excedente, $recargo);
         $ingresos = self::suma($recaudacion, $otros);
 
         $compras = $valor('compras');
@@ -182,7 +182,6 @@ final class TesoreriaCrownAnexo1Calculo
         $filas[] = self::lin('Torneos (anexo II)', $torneo);
         $filas[] = self::lin('Bingo (anexo II)', $bingo);
         $filas[] = self::lin('On-line', $online);
-        $filas[] = self::lin('Poder público voucher', $voucher);
         $filas[] = self::lin('Apuesta deportiva', $apuestas);
         $filas[] = self::lin('Movimientos bancarios y financieros', $bancarios);
         $filas[] = self::lin('Excedente de caja (anexo II)', $excedente);
@@ -287,6 +286,8 @@ final class TesoreriaCrownAnexo1Calculo
             } elseif ($dif < -0.001) {
                 $out['fallos'] += abs($dif);
             }
+            // Mauro: Anexo I clásico muestra On-line en negativo respecto del neto Del Río
+            // del Anexo III (pagos − ventas). El Anexo III / diferencia no se toca.
             $out['online'] -= (float) ($fila['online'] ?? 0);
             $out['credito'] += (float) ($fila['tarjeta_credito'] ?? 0);
             $out['debito'] += (float) ($fila['tarjeta_debito'] ?? 0);
@@ -297,6 +298,7 @@ final class TesoreriaCrownAnexo1Calculo
             $transferenciaHotel = (float) ($fila['transferencia_hotel'] ?? 0);
             $out['ctacte'] += (float) ($fila['ctacte'] ?? 0);
             $out['transferencia'] += $transferenciaHotel;
+            // Apuesta deportiva = Anexo III (venta − pago).
             $out['apuestas'] += (float) ($fila['vta_apuesta'] ?? 0) - (float) ($fila['pago_apuesta'] ?? 0);
         }
 
@@ -309,16 +311,23 @@ final class TesoreriaCrownAnexo1Calculo
 
             return round($total, 2);
         };
-        $out['torneo'] = $sumarCod(37);
-        $out['bancarios'] = $sumarCod(25, 1, 41, 37, 29);
+        // Celi: torneos = neto subtipo TOR de Op 14 (OEGR) y Op 1 (INGR); ITOR (37) suma como ingreso.
+        $out['torneo'] = self::bovedaTorneosNeto($jornada);
+        // Celi: bancarios = Op 1 + Op 25; sin CashBox/drop slot (va al poder slot / soft count).
+        $out['bancarios'] = round(
+            $sumarCod(1, 25) - self::bovedaCashboxPesos($jornada),
+            2
+        );
         $out['excedente'] = round($out['excedente'] + $sumarCod(17, 13), 2);
         // lee_fallo_boveda (l-anexo7.c): adelanto, fallo de caja y faltante de bóveda a cuenta de terceros.
         $out['fallos'] = round($out['fallos'] + $sumarCod(...TesoreriaCrownAnexo7Calculo::CODIGOS_BOVEDA_FALLO), 2);
+        // Celi: compras = operación n.º 2 (órdenes de pago).
         $out['compras'] = $sumarCod(2);
         $out['deposito'] = $sumarCod(3, 22);
         $out['deposito_propina'] = 0.0;
         $out['credito'] = round($out['credito'] + $sumarCod(10), 2);
-        $out['otros_egresos'] = $sumarCod(14, 30);
+        // Celi: Op 14 sin subtipo TOR + Op 30.
+        $out['otros_egresos'] = self::bovedaOtrosEgresosSinTorneos($jornada);
         $out['dolares'] = TesoreriaCrownBovedaMonedaExtranjeraPesosSupport::totalJornada(
             $jornada,
             TesoreriaCrownBovedaMonedaExtranjeraPesosSupport::CODIGO_DOLARES,
@@ -331,7 +340,6 @@ final class TesoreriaCrownAnexo1Calculo
         );
         $out['sala'] = self::salaConvencional($jornada, $avisos);
         $out['clientes'] = self::clientesDeJornada($jornada, $avisos);
-        // l-anexo1.c imprime PP Voucher en 0: el voucher de mesa ya se resta del poder público slot.
         $out['voucher'] = 0.0;
         // Cache propio del VIII (`caja_final_viii`), distinto de caja_final_dia (variación).
         $out['anexo8'] = TesoreriaCrownAnexo8Calculo::totalCacheadoOCalcular($jornada);
@@ -389,6 +397,11 @@ final class TesoreriaCrownAnexo1Calculo
             'drop' => self::consultaDrops($ids),
             'propina' => self::consultaPropinas($ids),
             'boveda' => self::consultaBovedaPorCodigo($ids),
+            'boveda_subtipo' => self::consultaBovedaPorCodigoYSubtipo($ids),
+            'boveda_cashbox_ids' => DB::table('tesoreria_crown_slot')
+                ->whereIn('jornada_id', $ids)
+                ->whereNotNull('boveda_id')
+                ->get(['jornada_id', 'boveda_id']),
         ] as $clave => $filas) {
             self::$precarga[$clave] = array_fill_keys($ids, []);
             foreach ($filas as $fila) {
@@ -568,6 +581,35 @@ final class TesoreriaCrownAnexo1Calculo
     }
 
     /**
+     * Misma base que consultaBovedaPorCodigo, agrupada también por subtipo (TOR, etc.).
+     */
+    private static function consultaBovedaPorCodigoYSubtipo(array $ids)
+    {
+        return DB::table('tesoreria_crown_boveda as b')
+            ->join('tesoreria_crown_boveda_tipo as t', 't.id', '=', 'b.tipo_id')
+            ->leftJoin('tesoreria_crown_boveda_subtipo as s', 's.id', '=', 'b.subtipo_id')
+            ->join('tesoreria_crown_boveda_linea as l', 'l.boveda_id', '=', 'b.id')
+            ->join('tesoreria_crown_valor as v', 'v.id', '=', 'l.valor_id')
+            ->leftJoin('tesoreria_crown_tipo_valor as tv', 'tv.id', '=', 'v.tipo_valor_id')
+            ->whereIn('b.jornada_id', $ids)
+            ->where('b.estado', 'C')
+            ->whereNull('b.revierte_id')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_boveda as r')
+                    ->whereColumn('r.revierte_id', 'b.id');
+            })
+            ->groupBy('b.jornada_id', 't.codigo', 's.codigo', 'tv.codigo')
+            ->get([
+                'b.jornada_id',
+                't.codigo as codigo',
+                's.codigo as subtipo',
+                'tv.codigo as moneda',
+                DB::raw('SUM(l.cantidad * v.denominacion) as monto'),
+            ]);
+    }
+
+    /**
      * @return array<string, float>
      */
     private static function ceros(): array
@@ -696,6 +738,106 @@ final class TesoreriaCrownAnexo1Calculo
         }
 
         return $out;
+    }
+
+    /**
+     * Importe en pesos de INGR (CashBox/recuento slot) asentado en bóveda.
+     * Celi: no entra en «Movimientos bancarios y financieros».
+     */
+    private static function bovedaCashboxPesos(TesoreriaCrownJornada $jornada): float
+    {
+        $ids = self::precargado(
+            'boveda_cashbox_ids',
+            $jornada,
+            fn (array $jornadaIds) => DB::table('tesoreria_crown_slot')
+                ->whereIn('jornada_id', $jornadaIds)
+                ->whereNotNull('boveda_id')
+                ->get(['jornada_id', 'boveda_id'])
+        );
+        $bovedaIds = [];
+        foreach ($ids as $fila) {
+            $bovedaIds[] = (int) $fila->boveda_id;
+        }
+        $bovedaIds = array_values(array_unique(array_filter($bovedaIds)));
+        if ($bovedaIds === []) {
+            return 0.0;
+        }
+
+        $monto = (float) DB::table('tesoreria_crown_boveda as b')
+            ->join('tesoreria_crown_boveda_linea as l', 'l.boveda_id', '=', 'b.id')
+            ->join('tesoreria_crown_valor as v', 'v.id', '=', 'l.valor_id')
+            ->leftJoin('tesoreria_crown_tipo_valor as tv', 'tv.id', '=', 'v.tipo_valor_id')
+            ->whereIn('b.id', $bovedaIds)
+            ->where('b.estado', 'C')
+            ->whereNull('b.revierte_id')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('tesoreria_crown_boveda as r')
+                    ->whereColumn('r.revierte_id', 'b.id');
+            })
+            ->where(function ($q) {
+                $q->whereNull('tv.codigo')
+                    ->orWhereNotIn(DB::raw('UPPER(TRIM(tv.codigo))'), ['USD', 'DOL', 'EUR', 'EURO']);
+            })
+            ->sum(DB::raw('l.cantidad * v.denominacion'));
+
+        return round($monto, 2);
+    }
+
+    /**
+     * Torneos (ingresos): ITOR (37) + INGR subtipo TOR − OEGR subtipo TOR.
+     * Celi: neto Op 14 TOR / Op 1 TOR (queda el neto en este renglón).
+     */
+    private static function bovedaTorneosNeto(TesoreriaCrownJornada $jornada): float
+    {
+        $boveda = self::bovedaPesos($jornada);
+        $ingresoTipo = (float) ($boveda[37] ?? 0);
+        $ingresoSub = self::bovedaMontoPorCodigoYSubtipo($jornada, 1, 'TOR');
+        $egresoSub = self::bovedaMontoPorCodigoYSubtipo($jornada, 14, 'TOR');
+
+        return round($ingresoTipo + $ingresoSub - $egresoSub, 2);
+    }
+
+    /**
+     * Otros egresos: Op 14 sin subtipo TOR + Op 30 (RFON).
+     */
+    private static function bovedaOtrosEgresosSinTorneos(TesoreriaCrownJornada $jornada): float
+    {
+        $boveda = self::bovedaPesos($jornada);
+        $oegr = (float) ($boveda[14] ?? 0);
+        $tor = self::bovedaMontoPorCodigoYSubtipo($jornada, 14, 'TOR');
+        $rfondo = (float) ($boveda[30] ?? 0);
+
+        return round($oegr - $tor + $rfondo, 2);
+    }
+
+    private static function bovedaMontoPorCodigoYSubtipo(
+        TesoreriaCrownJornada $jornada,
+        int $codigoTipo,
+        string $codigoSubtipo
+    ): float {
+        $filas = self::precargado(
+            'boveda_subtipo',
+            $jornada,
+            fn (array $ids) => self::consultaBovedaPorCodigoYSubtipo($ids)
+        );
+        $total = 0.0;
+        $sub = strtoupper(trim($codigoSubtipo));
+        foreach ($filas as $fila) {
+            if ((int) $fila->codigo !== $codigoTipo) {
+                continue;
+            }
+            if (strtoupper(trim((string) ($fila->subtipo ?? ''))) !== $sub) {
+                continue;
+            }
+            $moneda = strtoupper(trim((string) ($fila->moneda ?? '')));
+            if (in_array($moneda, ['USD', 'DOL', 'EUR', 'EURO'], true)) {
+                continue;
+            }
+            $total += (float) $fila->monto;
+        }
+
+        return round($total, 2);
     }
 
     /**

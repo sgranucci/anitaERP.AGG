@@ -6,6 +6,7 @@ namespace App\Exports\Contable;
 
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use Illuminate\Contracts\View\View;
+use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -16,6 +17,8 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 
 class BienUsoRevaluoExport implements FromView, ShouldAutoSize, WithColumnFormatting, WithEvents
 {
+    use Exportable;
+
     /**
      * @param  array{filas: list<array<string, mixed>>, totales: array<string, float>, meta?: array<string, mixed>}  $resultado
      * @param  array<string, mixed>  $filtros

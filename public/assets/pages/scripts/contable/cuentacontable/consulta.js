@@ -5,6 +5,8 @@ var ptrCuentacontableContext;
 var consultaCuentaContableTimer = null;
 var consultaCuentaContableAjax = null;
 var CONSULTA_CUENTACONTABLE_DEBOUNCE_MS = 280;
+/** Cache en memoria de centros de costo por cuenta (misma pestaña; evita GET repetidos). */
+var cacheCentrosCostoPorCuenta = {};
 var abriendoModalCuentaContable = false;
 /** Apertura por tipeo en el asiento: no seleccionar el texto (el siguiente número lo pisaría). */
 var consultaCuentaContableCaretAlFinal = false;
@@ -353,12 +355,19 @@ function cargarCentrosCostoEnSelect($sel, cuentaId, centrocostoId) {
         return diferido.promise();
     }
 
+    var cacheKey = String(cuentaId) + '|' + String(centrocostoId > 0 ? centrocostoId : 0);
+    if (Object.prototype.hasOwnProperty.call(cacheCentrosCostoPorCuenta, cacheKey)) {
+        diferido.resolve(llenarSelectCentrosCostoCuenta($sel, cacheCentrosCostoPorCuenta[cacheKey], centrocostoId));
+        return diferido.promise();
+    }
+
     var url = carpetaBase + '/contable/cuentacontable/leercuentacontablecentrocosto/' + cuentaId;
     if (centrocostoId > 0) {
         url += '?incluir=' + centrocostoId;
     }
 
     $.get(url).done(function (data) {
+        cacheCentrosCostoPorCuenta[cacheKey] = data;
         diferido.resolve(llenarSelectCentrosCostoCuenta($sel, data, centrocostoId));
     }).fail(function () {
         diferido.resolve({ maneja: false, id: centrocostoId, cantidad: 0, auto: false });

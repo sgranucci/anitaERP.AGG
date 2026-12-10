@@ -364,13 +364,24 @@ class ComprobanteProveedorAnitaSyncService
             );
         }
 
+        // Una sola DELETE por concepto+importe: el WHERE no distingue renglones
+        // iguales (prorrateo multi-CC) y borra todas las del interno con esa clave.
+        $borrados = [];
         foreach ($part['de_erp'] as $linea) {
+            $concepto = (int) $linea['concepto'];
+            $importe = (float) $linea['importe'];
+            $clave = $concepto.'|'
+                .ComprobanteProveedorConcmovPertenenciaSupport::sqlImporte($importe);
+            if (isset($borrados[$clave])) {
+                continue;
+            }
+            $borrados[$clave] = true;
             $this->apiDelete(
                 'concmov',
                 ComprobanteProveedorConcmovPertenenciaSupport::whereBorrarLinea(
                     $ctx->nroInterno,
-                    (int) $linea['concepto'],
-                    (float) $linea['importe']
+                    $concepto,
+                    $importe
                 )
             );
         }
