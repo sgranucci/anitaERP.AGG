@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\DB;
  * Completa = anulación FCE (S) o importe ≥ 99,9 % del total de la factura.
  * Las notas parciales siguen permitidas.
  *
+ * Una NC ya revertida con nota de débito (NDB/NDA/…) no bloquea: la factura
+ * vuelve a quedar libre para una NC completa nueva.
+ *
  * En Ferli la cobranza (COB/COA) también tiene operacion C. No es una nota de crédito:
  * si se la cuenta, una factura paga queda bloqueada como si ya tuviera NC completa.
  */
@@ -132,13 +135,31 @@ final class NotaCreditoCompletaUnicaSupport
             ->get(['id', 'total'])
             ->keyBy(static fn ($row) => (int) $row->id);
 
+        $notasPorFactura = self::notasPorFactura($ventaIds);
+        $ncIds = [];
+        foreach ($notasPorFactura as $notas) {
+            foreach ($notas as $nota) {
+                $ncId = (int) ($nota['id'] ?? 0);
+                if ($ncId > 0) {
+                    $ncIds[$ncId] = $ncId;
+                }
+            }
+        }
+        $revertidas = $ncIds === []
+            ? []
+            : NotaDebitoReversionNotaCreditoSupport::codigosNdPorNotaCredito(array_values($ncIds));
+
         $out = [];
-        foreach (self::notasPorFactura($ventaIds) as $facturaId => $notas) {
+        foreach ($notasPorFactura as $facturaId => $notas) {
             $factura = $facturas->get($facturaId);
             if ($factura === null) {
                 continue;
             }
             foreach ($notas as $nota) {
+                $ncId = (int) ($nota['id'] ?? 0);
+                if ($ncId > 0 && isset($revertidas[$ncId])) {
+                    continue;
+                }
                 $anulacion = ArcaFceNcMostradorSupport::leerAnulacionDesdeLeyenda($nota['leyenda']);
                 if (! self::esCompleta((float) $nota['total'], (float) $factura->total, $anulacion)) {
                     continue;

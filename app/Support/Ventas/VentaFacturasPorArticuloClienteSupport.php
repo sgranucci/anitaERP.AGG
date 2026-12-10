@@ -12,6 +12,8 @@ use Carbon\Carbon;
 /**
  * Facturas ERP de un cliente que contienen un artículo (NC parcial mostrador).
  * No usa Anita: sin ítems no se puede armar la NC en el facturador.
+ *
+ * Las NC ya revertidas con nota de débito no descuentan pendiente de kilos.
  */
 final class VentaFacturasPorArticuloClienteSupport
 {
@@ -244,13 +246,24 @@ final class VentaFacturasPorArticuloClienteSupport
             ->where('tt.operacion', 'C')
             ->where('ve.articulo_id', $articuloId)
             ->whereIn('nc.venta_origen_id', $ventaIds)
-            ->selectRaw('nc.venta_origen_id as venta_id, SUM(ve.cantidad) as cantidad')
-            ->groupBy('nc.venta_origen_id')
-            ->get();
+            ->get([
+                'nc.id as nc_id',
+                'nc.venta_origen_id as venta_id',
+                've.cantidad',
+            ]);
+
+        $revertidas = $this->idsNcRevertidas(
+            $filas->pluck('nc_id')->map(static fn ($id) => (int) $id)->all()
+        );
 
         $out = [];
         foreach ($filas as $fila) {
-            $out[(int) $fila->venta_id] = abs((float) ($fila->cantidad ?? 0));
+            $ncId = (int) ($fila->nc_id ?? 0);
+            if ($ncId > 0 && isset($revertidas[$ncId])) {
+                continue;
+            }
+            $ventaId = (int) $fila->venta_id;
+            $out[$ventaId] = ($out[$ventaId] ?? 0.0) + abs((float) ($fila->cantidad ?? 0));
         }
 
         return $out;
@@ -268,14 +281,23 @@ final class VentaFacturasPorArticuloClienteSupport
             ->where('tt.operacion', 'C')
             ->where('nc.venta_origen_id', $ventaOrigenId)
             ->get([
+                'nc.id as nc_id',
                 've.articulo_id',
                 've.combinacion_id',
                 've.talle_id',
                 've.cantidad',
             ]);
 
+        $revertidas = $this->idsNcRevertidas(
+            $filas->pluck('nc_id')->map(static fn ($id) => (int) $id)->all()
+        );
+
         $out = [];
         foreach ($filas as $fila) {
+            $ncId = (int) ($fila->nc_id ?? 0);
+            if ($ncId > 0 && isset($revertidas[$ncId])) {
+                continue;
+            }
             $clave = self::claveLinea(
                 (int) ($fila->articulo_id ?? 0),
                 (int) ($fila->combinacion_id ?? 0),
@@ -285,6 +307,25 @@ final class VentaFacturasPorArticuloClienteSupport
         }
 
         return $out;
+    }
+
+    /**
+     * NC ya revertidas con ND de mostrador: no consumen pendiente de la factura.
+     *
+     * @param  list<int>  $ncIds
+     * @return array<int, string> id NC => código ND
+     */
+    private function idsNcRevertidas(array $ncIds): array
+    {
+        $ncIds = array_values(array_unique(array_filter(
+            array_map(static fn ($id) => (int) $id, $ncIds),
+            static fn (int $id) => $id > 0
+        )));
+        if ($ncIds === []) {
+            return [];
+        }
+
+        return NotaDebitoReversionNotaCreditoSupport::codigosNdPorNotaCredito($ncIds);
     }
 
     private function aplicarFiltroEmpresa($query, int $empresaId): void
