@@ -1056,25 +1056,35 @@ class ComprobanteImpresionSesionService
     }
 
     /**
-     * @return array<string, array{id: int, codigo: string, fecha: string}>
+     * @return array<string, array{id: int, codigo: string, fecha: string, nombre?: string, cuit?: string}>
      */
     private function documentosDesdeVenta(Venta $venta): array
     {
+        $venta->loadMissing(['clientes', 'remitos.clientes', 'pedidos.clientes']);
+        $nombreFactura = trim((string) ($venta->nombre ?? ''));
+        if ($nombreFactura === '') {
+            $nombreFactura = trim((string) (optional($venta->clientes)->nombre ?? ''));
+        }
+        $cuit = $this->cuitDesdeCliente(optional($venta->clientes));
+
         $docs = [
             ComprobanteImpresionFormulario::FACTURA => [
                 'id' => (int) $venta->id,
                 'codigo' => (string) $venta->codigo,
                 'fecha' => $this->fechaYmd($venta->fecha),
-                'nombre' => (string) ($venta->nombre ?? ''),
+                'nombre' => $nombreFactura,
+                'cuit' => $cuit,
             ],
         ];
         if ($venta->remito_id) {
-            $remito = $venta->relationLoaded('remitos') ? $venta->remitos : Remito::query()->find($venta->remito_id);
+            $remito = $venta->relationLoaded('remitos') ? $venta->remitos : Remito::query()->with('clientes')->find($venta->remito_id);
             if ($remito) {
                 $docs[ComprobanteImpresionFormulario::REMITO] = [
                     'id' => (int) $remito->id,
                     'codigo' => (string) ($remito->codigo ?: $remito->id),
                     'fecha' => $this->fechaYmd($remito->fecha),
+                    'nombre' => trim((string) (optional($remito->clientes)->nombre ?? '')) ?: $nombreFactura,
+                    'cuit' => $this->cuitDesdeCliente(optional($remito->clientes)) ?: $cuit,
                 ];
             }
         } elseif ((int) ($venta->numeroremito ?? 0) > 0) {
@@ -1086,16 +1096,20 @@ class ComprobanteImpresionSesionService
                     ?? ''
                 )).'-'.str_pad((string) (int) $venta->numeroremito, 8, '0', STR_PAD_LEFT),
                 'fecha' => $this->fechaYmd($venta->fecha),
+                'nombre' => $nombreFactura,
+                'cuit' => $cuit,
                 'venta_id_directa' => (int) $venta->id,
             ];
         }
         if ($venta->pedido_id) {
-            $pedido = $venta->relationLoaded('pedidos') ? $venta->pedidos : Pedido::query()->find($venta->pedido_id);
+            $pedido = $venta->relationLoaded('pedidos') ? $venta->pedidos : Pedido::query()->with('clientes')->find($venta->pedido_id);
             if ($pedido) {
                 $docs[ComprobanteImpresionFormulario::PEDIDO] = [
                     'id' => (int) $pedido->id,
                     'codigo' => (string) ($pedido->codigo ?: $pedido->id),
                     'fecha' => $this->fechaYmd($pedido->fecha),
+                    'nombre' => trim((string) (optional($pedido->clientes)->nombre ?? '')) ?: $nombreFactura,
+                    'cuit' => $this->cuitDesdeCliente(optional($pedido->clientes)) ?: $cuit,
                 ];
             }
         }
@@ -1106,6 +1120,8 @@ class ComprobanteImpresionSesionService
                 'id' => (int) $venta->id,
                 'codigo' => 'ENV-'.(string) $venta->codigo,
                 'fecha' => $this->fechaYmd($venta->fecha),
+                'nombre' => $nombreFactura,
+                'cuit' => $cuit,
                 'venta_id_directa' => (int) $venta->id,
             ];
         }
@@ -1114,16 +1130,20 @@ class ComprobanteImpresionSesionService
     }
 
     /**
-     * @return array<string, array{id: int, codigo: string, fecha: string}>
+     * @return array<string, array{id: int, codigo: string, fecha: string, nombre?: string, cuit?: string}>
      */
     private function documentosDesdePedido(Pedido $pedido, bool $packCompleto): array
     {
+        $pedido->loadMissing(['clientes']);
+        $nombre = trim((string) (optional($pedido->clientes)->nombre ?? ''));
+        $cuit = $this->cuitDesdeCliente(optional($pedido->clientes));
         $docs = [
             ComprobanteImpresionFormulario::PEDIDO => [
                 'id' => (int) $pedido->id,
                 'codigo' => (string) ($pedido->codigo ?: $pedido->id),
                 'fecha' => $this->fechaYmd($pedido->fecha),
-                'nombre' => (string) (optional($pedido->clientes)->nombre ?? ''),
+                'nombre' => $nombre,
+                'cuit' => $cuit,
             ],
         ];
         if (! $packCompleto) {
@@ -1134,12 +1154,14 @@ class ComprobanteImpresionSesionService
         if ($ventaVisible) {
             return array_merge($this->documentosDesdeVenta($ventaVisible), $docs);
         }
-        $remito = Remito::query()->where('pedido_id', $pedido->id)->orderByDesc('id')->first();
+        $remito = Remito::query()->with('clientes')->where('pedido_id', $pedido->id)->orderByDesc('id')->first();
         if ($remito) {
             $docs[ComprobanteImpresionFormulario::REMITO] = [
                 'id' => (int) $remito->id,
                 'codigo' => (string) ($remito->codigo ?: $remito->id),
                 'fecha' => $this->fechaYmd($remito->fecha),
+                'nombre' => trim((string) (optional($remito->clientes)->nombre ?? '')) ?: $nombre,
+                'cuit' => $this->cuitDesdeCliente(optional($remito->clientes)) ?: $cuit,
             ];
         }
 
@@ -1147,16 +1169,20 @@ class ComprobanteImpresionSesionService
     }
 
     /**
-     * @return array<string, array{id: int, codigo: string, fecha: string}>
+     * @return array<string, array{id: int, codigo: string, fecha: string, nombre?: string, cuit?: string}>
      */
     private function documentosDesdeRemito(Remito $remito, bool $packCompleto): array
     {
+        $remito->loadMissing(['clientes']);
+        $nombre = trim((string) (optional($remito->clientes)->nombre ?? ''));
+        $cuit = $this->cuitDesdeCliente(optional($remito->clientes));
         $docs = [
             ComprobanteImpresionFormulario::REMITO => [
                 'id' => (int) $remito->id,
                 'codigo' => (string) ($remito->codigo ?: $remito->id),
                 'fecha' => $this->fechaYmd($remito->fecha),
-                'nombre' => (string) (optional($remito->clientes)->nombre ?? ''),
+                'nombre' => $nombre,
+                'cuit' => $cuit,
             ],
         ];
         if (! $packCompleto) {
@@ -1166,17 +1192,28 @@ class ComprobanteImpresionSesionService
         if ($venta) {
             $docs = array_merge($this->documentosDesdeVenta($venta), $docs);
         } elseif ($remito->pedido_id) {
-            $pedido = Pedido::query()->find($remito->pedido_id);
+            $pedido = Pedido::query()->with('clientes')->find($remito->pedido_id);
             if ($pedido) {
                 $docs[ComprobanteImpresionFormulario::PEDIDO] = [
                     'id' => (int) $pedido->id,
                     'codigo' => (string) ($pedido->codigo ?: $pedido->id),
                     'fecha' => $this->fechaYmd($pedido->fecha),
+                    'nombre' => trim((string) (optional($pedido->clientes)->nombre ?? '')) ?: $nombre,
+                    'cuit' => $this->cuitDesdeCliente(optional($pedido->clientes)) ?: $cuit,
                 ];
             }
         }
 
         return $docs;
+    }
+
+    private function cuitDesdeCliente(mixed $cliente): string
+    {
+        if ($cliente === null) {
+            return '';
+        }
+
+        return trim((string) ($cliente->numerodocumento ?? ''));
     }
 
     private function ventaOperativaDeRemito(Remito $remito): ?Venta

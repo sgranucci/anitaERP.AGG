@@ -288,7 +288,7 @@ final class ComprobanteImpresionResolverSupport
     }
 
     /**
-     * @param  array{id: int, codigo: string, fecha: string}  $documento
+     * @param  array{id: int, codigo: string, fecha: string, nombre?: string, cuit?: string}  $documento
      * @return array<string, mixed>
      */
     private static function lineaPack(
@@ -300,7 +300,13 @@ final class ComprobanteImpresionResolverSupport
         $esMail = (bool) ($copia->salida?->envio_mail ?? false);
         $esArchivo = ! $esMail && ComprobanteImpresionNasPathSupport::esSalidaArchivo($comando);
         $destino = $esArchivo
-            ? ComprobanteImpresionNasPathSupport::destino($form->formulario, $documento['fecha'], $documento['codigo'])
+            ? ComprobanteImpresionNasPathSupport::destino(
+                $form->formulario,
+                $documento['fecha'],
+                $documento['codigo'],
+                $documento['nombre'] ?? null,
+                $documento['cuit'] ?? null,
+            )
             : null;
         $medio = $esMail ? 'MAIL' : ($esArchivo ? 'ARCHIVO' : 'IMPRESORA');
 

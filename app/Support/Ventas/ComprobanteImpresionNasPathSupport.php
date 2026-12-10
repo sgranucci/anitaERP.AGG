@@ -4,6 +4,13 @@ namespace App\Support\Ventas;
 
 use Illuminate\Support\Str;
 
+/**
+ * Destino NAS de copias ARCHIVO (facturas / remitos / pedidos).
+ *
+ * Convención histórica Anita en /NAS/ComprobantesPDF:
+ * - carpeta de mes: yy-mm (ej. 26-12), no yyyy-mm
+ * - archivo: "yy-mm-dd [cuit] codigo nombre-cliente.pdf"
+ */
 final class ComprobanteImpresionNasPathSupport
 {
     public static function raizFormulario(string $formulario): string
@@ -15,26 +22,63 @@ final class ComprobanteImpresionNasPathSupport
         };
     }
 
-    public static function destino(string $formulario, string $fechaYmd, string $codigoComprobante): string
-    {
-        $periodo = substr(str_replace('-', '', $fechaYmd), 0, 6);
-        if (strlen($periodo) === 6) {
-            $periodo = substr($periodo, 0, 4).'-'.substr($periodo, 4, 2);
-        } else {
-            $periodo = date('Y-m');
-        }
-
-        $nombre = self::nombreArchivo($codigoComprobante);
+    public static function destino(
+        string $formulario,
+        string $fechaYmd,
+        string $codigoComprobante,
+        ?string $nombreCliente = null,
+        ?string $cuitCliente = null,
+    ): string {
+        $periodo = self::periodoCarpeta($fechaYmd);
+        $nombre = self::nombreArchivo($fechaYmd, $codigoComprobante, $nombreCliente, $cuitCliente);
 
         return rtrim(self::raizFormulario($formulario), '/').'/'.$periodo.'/'.$nombre;
     }
 
-    public static function nombreArchivo(string $codigo): string
+    /** Carpeta de mes al estilo Anita: yy-mm (26-12), nunca yyyy-mm. */
+    public static function periodoCarpeta(string $fechaYmd): string
     {
-        $limpio = trim(preg_replace('/\s+/', '-', $codigo) ?? '');
-        $limpio = preg_replace('/[^A-Za-z0-9._-]+/', '_', $limpio) ?? 'comprobante';
+        $fecha = self::normalizarFechaYmd($fechaYmd);
+        if ($fecha !== null) {
+            return substr($fecha, 2, 2).'-'.substr($fecha, 5, 2);
+        }
 
-        return Str::limit($limpio, 120, '').'.pdf';
+        return date('y-m');
+    }
+
+    /**
+     * Nombre de archivo: fecha primero, cliente al final.
+     * Ej.: "26-12-10 30-12345678-9 FAC A-00010-00009007 FRUTIVER SRL.pdf"
+     */
+    public static function nombreArchivo(
+        string $fechaYmd,
+        string $codigo,
+        ?string $nombreCliente = null,
+        ?string $cuitCliente = null,
+    ): string {
+        $partes = [self::fechaArchivo($fechaYmd)];
+
+        $cuit = self::segmentoSeguro((string) ($cuitCliente ?? ''), 20);
+        if ($cuit !== '') {
+            $partes[] = $cuit;
+        }
+
+        $codigoLimpio = self::segmentoSeguro($codigo, 80);
+        if ($codigoLimpio !== '') {
+            $partes[] = $codigoLimpio;
+        }
+
+        $cliente = self::segmentoSeguro((string) ($nombreCliente ?? ''), 80);
+        if ($cliente !== '') {
+            $partes[] = $cliente;
+        }
+
+        $base = trim(implode(' ', $partes));
+        if ($base === '') {
+            $base = 'comprobante';
+        }
+
+        return Str::limit($base, 180, '').'.pdf';
     }
 
     public static function nasMontado(): bool
@@ -69,5 +113,38 @@ final class ComprobanteImpresionNasPathSupport
         }
 
         return str_contains($comando, 'archivar-comprobante-nas');
+    }
+
+    private static function fechaArchivo(string $fechaYmd): string
+    {
+        $fecha = self::normalizarFechaYmd($fechaYmd);
+        if ($fecha === null) {
+            return date('y-m-d');
+        }
+
+        return substr($fecha, 2, 2).'-'.substr($fecha, 5, 2).'-'.substr($fecha, 8, 2);
+    }
+
+    private static function normalizarFechaYmd(string $fechaYmd): ?string
+    {
+        $raw = str_replace(['/', '.'], '-', trim($fechaYmd));
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $raw, $m) === 1) {
+            return $m[1].'-'.$m[2].'-'.$m[3];
+        }
+        if (preg_match('/^(\d{4})-(\d{2})\b/', $raw, $m) === 1) {
+            return $m[1].'-'.$m[2].'-01';
+        }
+
+        return null;
+    }
+
+    /** Conserva espacios (estilo Anita); saca solo caracteres peligrosos de path. */
+    private static function segmentoSeguro(string $valor, int $max): string
+    {
+        $limpio = trim(preg_replace('/\s+/', ' ', $valor) ?? '');
+        $limpio = str_replace(["\0", '/', '\\', ':', '*', '?', '"', '<', '>', '|'], ' ', $limpio);
+        $limpio = trim(preg_replace('/\s+/', ' ', $limpio) ?? '');
+
+        return Str::limit($limpio, $max, '');
     }
 }
