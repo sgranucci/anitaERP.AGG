@@ -79,6 +79,11 @@
 		table.items tbody td {
 			border: 1px solid #000; height: 26px; padding: 0 2px; font-size: 10.5pt; font-weight: bold; vertical-align: middle;
 		}
+		/* Cantidades mayoristas (4+ dígitos) no entran en columnas angostas a 10.5pt. */
+		table.items tbody td.num-pedido {
+			font-size: 9pt; text-align: right; white-space: nowrap; overflow: hidden;
+			padding-left: 1px; padding-right: 3px;
+		}
 		table.items tbody td.desc { font-size: 10.5pt; font-weight: bold; }
 		table.items tbody td.der { text-align: right; }
 		table.items tbody td.cen { text-align: center; }
@@ -229,14 +234,14 @@
 		<table class="items">
 			<thead>
 				<tr class="anchos">
-					<th style="width: 6%;"></th>
-					<th style="width: 6%;"></th>
-					<th style="width: 7%;"></th>
-					<th style="width: 7%;"></th>
-					<th style="width: 11%;"></th>
-					<th style="width: 35%;"></th>
+					<th style="width: 5%;"></th>
+					<th style="width: 9%;"></th>
+					<th style="width: 10%;"></th>
 					<th style="width: 8%;"></th>
 					<th style="width: 10%;"></th>
+					<th style="width: 30%;"></th>
+					<th style="width: 7%;"></th>
+					<th style="width: 11%;"></th>
 					<th style="width: 10%;"></th>
 				</tr>
 				<tr class="grupo">
@@ -257,14 +262,14 @@
 			<tbody>
 			@foreach ($itemsPagina as $item)
 				<tr>
-					<td>{{ $item['sku'] }}</td>
-					<td>{{ $n1($item['pieza']) }}</td>
-					<td>{{ $n1($item['kilo']) }}</td>
-					<td class="cen">{{ $n1($item['pieza_sin_bonif'] ?? $item['pieza']) }}</td>
+					<td class="cen">{{ $item['sku'] }}</td>
+					<td class="num-pedido">{{ $n1($item['pieza']) }}</td>
+					<td class="num-pedido">{{ $n1($item['kilo']) }}</td>
+					<td class="num-pedido">{{ $n1($item['pieza_sin_bonif'] ?? $item['pieza']) }}</td>
 					<td class="cen">{{ $item['descuento'] }}</td>
 					<td class="desc">{{ $item['descripcion'] }}</td>
-					<td class="cen">{{ $n1($item['caja']) }}</td>
-					<td class="cen">{{ $n2($item['precio']) }}</td>
+					<td class="num-pedido">{{ $n1($item['caja']) }}</td>
+					<td class="num-pedido">{{ $n2($item['precio']) }}</td>
 					<td class="cen">{{ $item['pesada'] > 0 ? $n2($item['pesada']) : '' }}</td>
 				</tr>
 			@endforeach

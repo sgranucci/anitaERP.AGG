@@ -149,7 +149,9 @@ fi
 
 adaptar_pdf_xerox_b230
 
-LP_OUT="$(lp -d "$COLA" -o fit-to-page "$FILE" 2>&1)" || {
+# DomPDF del pedido siempre es A4. Sin media=A4, colas CUPS en Letter (ej. BIE_PS_204)
+# + fit-to-page achican ~6–9% y la hoja se ve “muy chica” frente a impresoras ya en A4.
+LP_OUT="$(lp -d "$COLA" -o media=A4 -o fit-to-page "$FILE" 2>&1)" || {
   echo "Error al enviar a la cola «${COLA}»: ${LP_OUT}" >&2
   exit 1
 }

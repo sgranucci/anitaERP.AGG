@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Support\Ventas;
 
-use App\Models\Ventas\Descuentoventa;
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\Venta_Emision;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
@@ -95,11 +94,9 @@ final class FacturaCopiarItemsSupport
             return null;
         }
 
-        $descuentos = Descuentoventa::query()->get(['id', 'porcentajedescuento', 'estado']);
-
         $renglones = [];
         foreach ($venta->venta_emisiones as $em) {
-            $renglones[] = $this->renglon($em, $descuentos);
+            $renglones[] = $this->renglon($em);
         }
 
         return [
@@ -115,10 +112,9 @@ final class FacturaCopiarItemsSupport
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, Descuentoventa>  $descuentos
      * @return array<string,mixed>
      */
-    private function renglon(Venta_Emision $em, $descuentos): array
+    private function renglon(Venta_Emision $em): array
     {
         $articulo = $em->articulos;
         $detalle = trim((string) ($em->detalle ?? ''));
@@ -137,16 +133,7 @@ final class FacturaCopiarItemsSupport
         }
 
         $descuentoPct = abs((float) ($em->descuento ?? 0));
-        $descuentoventaId = null;
-        if ($descuentoPct > 0.0001) {
-            foreach ($descuentos as $dto) {
-                if (strtoupper(trim((string) $dto->estado)) === 'ACTIVO'
-                    && abs((float) $dto->porcentajedescuento - $descuentoPct) < 0.006) {
-                    $descuentoventaId = (int) $dto->id;
-                    break;
-                }
-            }
-        }
+        $descuentoventaId = DescuentoventaPorcentajeSupport::idActivoPorPorcentaje($descuentoPct);
 
         $um = $articulo?->unidadesdemedidas;
 

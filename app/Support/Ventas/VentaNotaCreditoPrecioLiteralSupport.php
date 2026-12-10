@@ -97,6 +97,76 @@ final class VentaNotaCreditoPrecioLiteralSupport
     }
 
     /**
+     * Fuerza descuentos[] / _descuentos_linea_item con el % de venta_emision de la FAC.
+     * En Bierzo el form usa descuentoventa_ids y un hidden descuentos[]=0; si no se
+     * precarga el select, la NC salía sin bonificación (FAC 848k → NC 936k).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function aplicarDescuentosFacturaOrigen(array &$data): void
+    {
+        $ventaId = (int) ($data['venta_id'] ?? 0);
+        $tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
+        $reversionNd = NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data);
+        if ($ventaId <= 0 || (! $reversionNd && ! self::esNotaCreditoTipotransaccionId($tipoId))) {
+            return;
+        }
+        if (ComprobanteAjustePercepcionSupport::payloadEsAjuste($data)) {
+            return;
+        }
+        $opciones = is_array($data['opciones_emision'] ?? null) ? $data['opciones_emision'] : [];
+        if (! empty($opciones['canje_pos'])) {
+            return;
+        }
+
+        $lineCount = max(
+            is_array($data['precios'] ?? null) ? count($data['precios']) : 0,
+            is_array($data['cantidades'] ?? null) ? count($data['cantidades']) : 0,
+            is_array($data['articulo_ids'] ?? null) ? count($data['articulo_ids']) : 0,
+            is_array($data['descuentos'] ?? null) ? count($data['descuentos']) : 0,
+            is_array($data['_descuentos_linea_item'] ?? null) ? count($data['_descuentos_linea_item']) : 0,
+        );
+        if ($lineCount <= 0) {
+            return;
+        }
+
+        $origenes = Venta_Emision::query()
+            ->where('venta_id', $ventaId)
+            ->orderBy('id')
+            ->get(['id', 'articulo_id', 'descuento']);
+        if ($origenes->isEmpty()) {
+            return;
+        }
+
+        if (! isset($data['descuentos']) || ! is_array($data['descuentos'])) {
+            $data['descuentos'] = [];
+        }
+        $tieneLineaItem = isset($data['_descuentos_linea_item']) && is_array($data['_descuentos_linea_item']);
+
+        for ($i = 0; $i < $lineCount; $i++) {
+            $em = self::emisionOrigenParaIndice($origenes, $data, $i);
+            if ($em === null) {
+                continue;
+            }
+
+            $pct = abs((float) ($em->descuento ?? 0));
+            if ($pct <= 0.00001) {
+                continue;
+            }
+
+            $data['descuentos'][$i] = self::formatLiteral($pct);
+            if ($tieneLineaItem) {
+                $data['_descuentos_linea_item'][$i] = $pct;
+            } elseif (facturaUsaLayoutItemsPedido()) {
+                if (! isset($data['_descuentos_linea_item']) || ! is_array($data['_descuentos_linea_item'])) {
+                    $data['_descuentos_linea_item'] = [];
+                }
+                $data['_descuentos_linea_item'][$i] = $pct;
+            }
+        }
+    }
+
+    /**
      * Fuerza impuesto_ids[] con el IVA grabado en venta_emision de la FAC.
      * Evita que calculaFacturaGeneral caiga al impuesto actual del artículo
      * (p. ej. maestro corregido de 27% → 21% o al revés).

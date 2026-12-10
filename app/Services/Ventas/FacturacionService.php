@@ -2931,6 +2931,7 @@ class FacturacionService
 		$data = $this->normalizaDescuentosLineaGrillaMostrador($data);
 		VentaNotaCreditoPrecioLiteralSupport::aplicarPreciosFacturaOrigen($data);
 		VentaNotaCreditoPrecioLiteralSupport::aplicarImpuestosFacturaOrigen($data);
+		VentaNotaCreditoPrecioLiteralSupport::aplicarDescuentosFacturaOrigen($data);
 		\App\Support\Ventas\FacturacionLocal\FacturacionLocalNcPrecioSupport::normalizarPayloadNc($data);
 
 		if (empty($data['_sin_guardar_preferencia']) && ! $this->esTramoDivisionVillafranca($data)) {

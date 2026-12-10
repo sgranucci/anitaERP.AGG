@@ -31,6 +31,9 @@ class SeteoSalidaProgramaSupport
     /** Etiquetas recepción / stock Surmar (ZPL a Zebra en red o PDF). */
     public const STOCK_ETIQUETA_SURMAR = 'stock_etiqueta_surmar';
 
+    /** Etiquetas de cliente El Bierzo (EPL Zebra, Anita l-eti_eltmanual). */
+    public const VENTAS_CLIENTE_ETIQUETA = 'ventas_cliente_etiqueta';
+
     /** @var array<string, string> */
     private const ETIQUETAS = [
         self::VENTAS_COMPROBANTES => 'Comprobantes (sesión de impresión)',
@@ -42,6 +45,7 @@ class SeteoSalidaProgramaSupport
         self::UIF_EXPORTA_OPERACION => 'Exportación UIF',
         self::VENTAS_REPETIQUETAOT => 'Etiquetas de OT',
         self::STOCK_ETIQUETA_SURMAR => 'Etiquetas Surmar (recepción)',
+        self::VENTAS_CLIENTE_ETIQUETA => 'Etiquetas de cliente (El Bierzo)',
     ];
 
     public static function resolver(?string $opcion, ?Request $request = null): string
@@ -121,6 +125,7 @@ class SeteoSalidaProgramaSupport
             self::UIF_EXPORTA_OPERACION,
             self::VENTAS_REPETIQUETAOT,
             self::STOCK_ETIQUETA_SURMAR,
+            self::VENTAS_CLIENTE_ETIQUETA,
         ];
     }
 

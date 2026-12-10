@@ -719,7 +719,12 @@
 									}
 								}
 							}
+							$descuentoPctItem = abs((float) ($item->descuento ?? 0));
 							$descuentoVentaIdItem = old('descuentoventa_ids.'.$loop->index, '');
+							if (($descuentoVentaIdItem === '' || $descuentoVentaIdItem === null)
+								&& $descuentoPctItem > 0.0001) {
+								$descuentoVentaIdItem = \App\Support\Ventas\DescuentoventaPorcentajeSupport::idActivoPorPorcentaje($descuentoPctItem) ?? '';
+							}
 							$valorOldIndice = static function (string $campo, int $indice, $default = '') {
 								$valor = old($campo.'.'.$indice);
 								if ($valor === null) {
@@ -903,7 +908,7 @@
 								])
 								@if ($layoutItemsPedido)
 									<input type="hidden" name="cantidades[]" class="form-control cantidad" value="{{ number_format((float) $kiloItem, 2, '.', '') }}" />
-									<input type="hidden" name="descuentos[]" class="form-control descuento" value="0" />
+									<input type="hidden" name="descuentos[]" class="form-control descuento" value="{{ number_format($descuentoPctItem, 2, '.', '') }}" />
 								@endif
                 			</td>
                             <td class="factura-col-articulo">

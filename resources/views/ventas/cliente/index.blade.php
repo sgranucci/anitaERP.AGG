@@ -11,6 +11,8 @@ Clientes
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
 @php
+    use App\Support\Configuracion\EntornoEmpresaSupport as EntornoScripts;
+    use App\Support\Ventas\ClienteEtiquetaBierzoSupport as EtiquetaBierzoScripts;
     $clienteWorkbenchJs = public_path('assets/pages/scripts/ventas/cliente/workbench.js');
     $qbeGruposJs = public_path('assets/pages/scripts/listado/workbench-qbe-grupos.js');
     $ordenJs = public_path('assets/pages/scripts/listado/workbench-orden.js');
@@ -19,6 +21,9 @@ Clientes
     $vistaGuardarJs = public_path('assets/pages/scripts/listado/workbench-vista-guardar.js');
     $columnasDndJs = public_path('assets/pages/scripts/listado/workbench-columnas-dnd.js');
     $tablaAnchaJs = public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js');
+    $etiquetaBierzoJs = public_path('assets/pages/scripts/ventas/cliente/etiqueta-bierzo.js');
+    $mostrarEtiquetaBierzoScripts = EntornoScripts::esElBierzo()
+        && can(EtiquetaBierzoScripts::PERMISO, false);
 @endphp
 <script src="{{ asset('assets/pages/scripts/listado/workbench-qbe-grupos.js') }}?v={{ file_exists($qbeGruposJs) ? filemtime($qbeGruposJs) : time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/listado/workbench-orden.js') }}?v={{ file_exists($ordenJs) ? filemtime($ordenJs) : time() }}" type="text/javascript"></script>
@@ -28,18 +33,29 @@ Clientes
 <script src="{{ asset('assets/pages/scripts/ventas/cliente/workbench.js') }}?v={{ file_exists($clienteWorkbenchJs) ? filemtime($clienteWorkbenchJs) : time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/listado/workbench-columnas-dnd.js') }}?v={{ file_exists($columnasDndJs) ? filemtime($columnasDndJs) : time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ file_exists($tablaAnchaJs) ? filemtime($tablaAnchaJs) : time() }}"></script>
+@if ($mostrarEtiquetaBierzoScripts)
+<script src="{{ asset('assets/pages/scripts/configuracion/configurar_salida.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/configuracion/configurar_modeloetiqueta.js') }}" type="text/javascript"></script>
+<script>
+window.seteoSalidaPrograma = @json(\App\Support\Configuracion\SeteoSalidaProgramaSupport::VENTAS_CLIENTE_ETIQUETA);
+window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalidaProgramaSupport::VENTAS_CLIENTE_ETIQUETA);
+</script>
+<script src="{{ asset('assets/pages/scripts/ventas/cliente/etiqueta-bierzo.js') }}?v={{ file_exists($etiquetaBierzoJs) ? filemtime($etiquetaBierzoJs) : time() }}" type="text/javascript"></script>
+@endif
 @endsection
 
 @php
     use App\Helpers\biblioteca;
     use App\Support\Ventas\ClienteListadoFiltros;
     use App\Support\Ventas\ClienteListadoColumnas;
+    use App\Support\Ventas\ClienteEtiquetaBierzoSupport;
     use App\Support\Configuracion\EntornoEmpresaSupport;
 
     $retornoListadoQuery = \App\Support\Listado\QueryRetornoListado::retornoLinksDesdeFiltrosQuery($filtrosQuery ?? []);
     $retornoCc = \App\Support\Listado\QueryRetornoListado::queryStringDesdeRequestActual();
     $limpiarUrl = route('cliente', ['limpiar_filtros' => 1]);
     $esBierzo = EntornoEmpresaSupport::esElBierzo();
+    $puedeImprimirEtiquetaCliente = $esBierzo && can(ClienteEtiquetaBierzoSupport::PERMISO, false);
     $filtroCodigo = trim((string) ($filtros['codigo'] ?? ''));
     $filtroNombre = trim((string) ($filtros['nombre'] ?? ''));
     $columnasVisibles = $columnasVisibles ?? ClienteListadoColumnas::defaultsVisibles();
@@ -73,7 +89,19 @@ Clientes
                     <i class="fa fa-users mr-1"></i> Clientes
                     <small class="ml-2" style="opacity:.85;font-weight:400;">Workbench · consulta multi-campo</small>
                 </h3>
+                @if ($puedeImprimirEtiquetaCliente)
+                    @include('includes.configurar-salida')
+                    @include('includes.configurar-modeloetiqueta')
+                @endif
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end" style="gap:.4rem;">
+                    @if ($puedeImprimirEtiquetaCliente)
+                        <a href="#" onclick="configurarSalida(); return false;" class="btn btn-outline-light btn-sm">
+                            <i class="fa fa-fw fa-cog"></i> Configura salida
+                        </a>
+                        <a href="#" onclick="configurarModeloEtiqueta(); return false;" class="btn btn-success btn-sm">
+                            <i class="fa fa-fw fa-print"></i> Configura etiqueta
+                        </a>
+                    @endif
                     @if (can('crear-clientes', false))
                         <a href="{{ route('crear_cliente', $retornoListadoQuery) }}" class="btn btn-light btn-sm">
                             <i class="fa fa-plus"></i> Nuevo cliente
@@ -414,6 +442,18 @@ Clientes
                                                     <i class="fa fa-folder-open"></i>
                                                 </a>
                                             @endif
+                                            @if ($puedeImprimirEtiquetaCliente)
+                                                <button type="button"
+                                                    class="btn-accion-tabla btn-imprimir-etiqueta-cliente-bierzo tooltipsC"
+                                                    title="Imprimir etiqueta Zebra"
+                                                    data-cliente-id="{{ $data->id }}"
+                                                    data-cliente-codigo="{{ $data->codigo }}"
+                                                    data-cliente-nombre="{{ $data->nombre }}"
+                                                    data-fuerza-villa="{{ \App\Support\Ventas\ClienteEtiquetaBierzoSupport::fuerzaVillaBierzoSolo($data) ? '1' : '0' }}"
+                                                    data-max-cantidad="{{ \App\Support\Ventas\ClienteEtiquetaBierzoSupport::MAX_ETIQUETAS }}">
+                                                    <i class="fa fa-barcode"></i>
+                                                </button>
+                                            @endif
                                             @if (can('borrar-clientes', false))
                                                 <form action="{{ route('eliminar_cliente', ['id' => $data->id]) }}" class="d-inline-flex form-eliminar mb-0" method="POST">
                                                     @csrf @method('delete')
@@ -464,4 +504,14 @@ Clientes
     'filtrosDnd' => $filtros ?? [],
 ])
 @include('ventas.cliente.partials.workbench_modales')
+@if ($puedeImprimirEtiquetaCliente)
+    @include('includes.ventas.modal_etiqueta_cliente_bierzo')
+    @include('includes.proceso_overlay_aviso', [
+        'overlayId' => 'cliente-etiqueta-imprimiendo-overlay',
+        'tituloId' => 'cliente-etiqueta-imprimiendo-titulo',
+        'subtituloId' => 'cliente-etiqueta-imprimiendo-subtitulo',
+        'titulo' => 'Imprimiendo etiqueta…',
+        'subtitulo' => 'Se está enviando la etiqueta a la impresora Zebra. No cierre la página.',
+    ])
+@endif
 @endsection

@@ -690,6 +690,7 @@ class PedidoListadoFiltros
     /**
      * Busca por número/código de pedido sin fechas, repartos ni otros filtros.
      * Acepta el código completo (PED-X-00001-00509711) o solo el número (509711).
+     * El sufijo Anita/ERP va con 8 dígitos (00509711): sin el pad, `%-509711` no matchea.
      *
      * @param  Builder<\App\Models\Ventas\Pedido>  $query
      */
@@ -714,10 +715,19 @@ class PedidoListadoFiltros
                 $conCeros = $m[1];
                 $sinCeros = ltrim($conCeros, '0');
                 $sinCeros = $sinCeros === '' ? '0' : $sinCeros;
-                $sufijos = array_unique([$conCeros, $sinCeros]);
+                $nro = (int) $sinCeros;
+                $sufijos = array_unique([
+                    $conCeros,
+                    $sinCeros,
+                    // Formato El Bierzo / Interforming: …-00517940
+                    str_pad($sinCeros, 8, '0', STR_PAD_LEFT),
+                ]);
                 foreach ($sufijos as $sufijo) {
                     $q->orWhere('pedido.codigo', 'like', '%-'.$sufijo)
                         ->orWhere('pedido.codigo', 'like', '% '.$sufijo);
+                }
+                if ($nro > 0) {
+                    $q->orWhere('pedido.codigo', PedidoBierzoAnitaNumeracionSupport::formatearCodigo($nro));
                 }
             }
 

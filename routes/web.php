@@ -3096,6 +3096,7 @@ Route::get('ventas/leerunclienteporcodigo/{codigo}', 'Ventas\ClienteController@l
 
 Route::get('ventas/cliente/crearremoto/{id}', 'Ventas\ClienteController@crearRemoto')->name('crear_cliente_remoto');
 Route::get('ventas/cliente/emitenc/{cliente_id}', 'Ventas\ClienteController@emiteNc')->name('emite_nc');
+Route::get('ventas/cliente/{id}/etiqueta', 'Ventas\ClienteController@imprimirEtiqueta')->name('imprimir_etiqueta_cliente');
 
 Route::get('ventas/cliente/listacuentacorriente/{id}', 'Ventas\ClienteController@listarCuentaCorriente')->name('listar_cuentacorriente_cliente');
 Route::get('ventas/cliente/consultadeuda/{cliente_id}/{empresa_id}/{venta_id?}', 'Ventas\ClienteController@consultarDeuda')->name('consultar_deuda_cliente');

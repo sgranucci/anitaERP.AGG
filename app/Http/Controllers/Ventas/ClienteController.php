@@ -82,6 +82,9 @@ use App\Support\Ventas\ClienteDocumentoUnicoSupport;
 use App\Support\Ventas\ClienteHabilitacionAbmSupport;
 use App\Support\Ventas\ClienteAvisoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
+use App\Support\Ventas\ClienteEtiquetaBierzoSupport;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Services\Ventas\ClienteEtiquetaBierzoImpresionService;
 use App\Services\Arca\ConstanciaInscripcionService;
 use Carbon\Carbon;
 use Mail;
@@ -1308,6 +1311,32 @@ class ClienteController extends Controller
             'emitenotadecredito' => $resultado['emitenotadecredito'] ?? '',
             'aviso' => $resultado['aviso'] ?? null,
         ]);
+    }
+
+    /**
+     * Imprime etiqueta Zebra de cliente (Anita l-eti_eltmanual). Solo El Bierzo.
+     */
+    public function imprimirEtiqueta(Request $request, int $id, ClienteEtiquetaBierzoImpresionService $impresionService)
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            abort(404);
+        }
+
+        can(ClienteEtiquetaBierzoSupport::PERMISO);
+
+        $cantidad = (int) $request->query('cantidad', 1);
+        $villa = (int) $request->query('villa', ClienteEtiquetaBierzoSupport::VILLA_BIERZO_SOLO);
+        $resultado = $impresionService->imprimir($id, $cantidad, $villa);
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json($resultado, $resultado['ok'] ? 200 : 422);
+        }
+
+        if ($resultado['ok']) {
+            return redirect()->route('cliente')->with('mensaje', $resultado['mensaje']);
+        }
+
+        return redirect()->route('cliente')->with('error_mensaje', implode(' ', $resultado['errores']));
     }
 
     public function listarCuentaCorriente(Request $request, $cliente_id)
