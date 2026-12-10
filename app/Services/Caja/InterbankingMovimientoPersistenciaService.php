@@ -198,6 +198,108 @@ class InterbankingMovimientoPersistenciaService
     }
 
     /**
+     * Sincroniza movimientos de todas las cuentas de caja con Interbanking de una empresa.
+     * Banco / tipo / moneda salen de cada cuentacaja (no del formulario).
+     *
+     * @return array{
+     *   ok: bool,
+     *   cuentas_procesadas: int,
+     *   filas_guardadas: int,
+     *   paginas: int,
+     *   errores: array<string, string>,
+     *   error: string|null
+     * }
+     */
+    public function sincronizarCuentasEmpresa(
+        InterbankingService $interbankingService,
+        int $empresaId,
+        string $movementType,
+        ?string $dateSince = null,
+        ?string $dateUntil = null,
+        int $pageSize = 200,
+        int $maxPaginas = 80
+    ): array {
+        $cuentas = Cuentacaja::query()
+            ->paraEmpresa($empresaId)
+            ->whereNotNull('cuenta_interbanking')
+            ->where('cuenta_interbanking', '!=', '')
+            ->with(['bancos', 'monedas'])
+            ->orderBy('codigo')
+            ->get();
+
+        if ($cuentas->isEmpty()) {
+            return [
+                'ok' => false,
+                'cuentas_procesadas' => 0,
+                'filas_guardadas' => 0,
+                'paginas' => 0,
+                'errores' => [],
+                'error' => 'La empresa no tiene cuentas de caja con cuenta Interbanking configurada.',
+            ];
+        }
+
+        $cuentasProcesadas = 0;
+        $filasTotales = 0;
+        $paginasTotales = 0;
+        $errores = [];
+
+        foreach ($cuentas as $cuenta) {
+            $accountNumber = trim((string) ($cuenta->cuenta_interbanking ?? ''));
+            if ($accountNumber === '') {
+                continue;
+            }
+
+            $params = InterbankingCuentacajaParametrosSupport::parametrosApiDesdeCuentacaja($cuenta, $empresaId);
+            if ($params === null) {
+                $errores[$empresaId.':'.$cuenta->codigo] = 'Sin código de banco para sincronizar movimientos.';
+
+                continue;
+            }
+
+            $resultado = $this->sincronizarDesdeApi(
+                $interbankingService,
+                $empresaId,
+                $accountNumber,
+                $params['bank_number'],
+                $params['account_type'],
+                $params['currency'],
+                $movementType,
+                $dateSince,
+                $dateUntil,
+                $pageSize,
+                $maxPaginas,
+                true
+            );
+
+            $clave = $empresaId.':'.$cuenta->codigo;
+            if (! empty($resultado['ok'])) {
+                $cuentasProcesadas++;
+                $filasTotales += (int) ($resultado['filas_guardadas'] ?? 0);
+                $paginasTotales += (int) ($resultado['paginas'] ?? 0);
+            } else {
+                $errores[$clave] = $resultado['error'] ?? 'Error al sincronizar movimientos.';
+            }
+        }
+
+        $ok = $cuentasProcesadas > 0;
+        $errorResumen = null;
+        if (! $ok) {
+            $errorResumen = $errores === []
+                ? 'No se pudo sincronizar ninguna cuenta.'
+                : implode(' | ', array_slice(array_values($errores), 0, 5));
+        }
+
+        return [
+            'ok' => $ok,
+            'cuentas_procesadas' => $cuentasProcesadas,
+            'filas_guardadas' => $filasTotales,
+            'paginas' => $paginasTotales,
+            'errores' => $errores,
+            'error' => $errorResumen,
+        ];
+    }
+
+    /**
      * Sincroniza movimientos de todas las cuentas de caja con Interbanking configurado
      * para cada empresa con `customer_id` en config.
      *

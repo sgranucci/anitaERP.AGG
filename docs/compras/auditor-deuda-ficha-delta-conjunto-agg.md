@@ -159,6 +159,55 @@ Snapshot 05/12 07:50. A partir del 06/12 el auditor compara contra este número.
 
 ---
 
+## Base aceptada 10/12/2026 — Kandiko y Rebisco (refinanciación Zitro)
+
+Corte **10/12/2026** · **aceptada como base verdadera** para Kandiko y Rebisco.  
+Mail 07:50: ambas **ALERTA**. Ficha cuadrada (0). Sin I/E. Anticipos sin movimiento.
+
+| Empresa | Conjunto 09/12 | Conjunto 10/12 | Variación |
+|---|---:|---:|---:|
+| Kandiko | −161.622.172,00 | −161.864.838,25 | **−242.666,25** |
+| Rebisco | −258.624.072,99 | −257.863.779,14 | **+760.293,85** |
+
+Solo se movió **211010011 PROVEEDORES MONEDA EXTRANJERA**.
+
+### Origen
+
+Dos CONT de `dsampleben` el **09/12** (después del corte 07:50), fecha asiento **30/11**, obs. movimiento **«Refinanciación deuda Zitro»**, sin CC ni pago:
+
+| Empresa | Asiento | Nro | 211010011 | Contrapartida |
+|---|---|---|---:|---|
+| Kandiko | CONT **180635** | 234609 | Debe **242.666,25** (efecto mayor −242.666,25) | Haber **541010006** AJUSTES |
+| Rebisco | CONT **180644** | 239982 | Haber **760.293,85** (efecto mayor +760.293,85) | Debe **541010006** AJUSTES |
+
+Deuda CC sin cambio por estos asientos. Ajuste de mayor sobre proveedores ME → el conjunto se mueve. Se aceptan los asientos y la base nueva.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Kandiko | −168.668.976,88 | 6.804.138,63 | **−161.864.838,25** |
+| Rebisco | −297.211.219,05 | 39.347.439,91 | **−257.863.779,14** |
+
+### Kandiko — cuentas al 10/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 63.801.629,78 | 63.244.430,38 | −557.199,40 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.345.348.476,62 | 1.177.236.698,84 | −168.111.777,78 |
+| 221010004 PROVEEDORES MON EXTR. NO CTES | 0,00 | 0,30 | 0,30 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −2.060.550,00 | 4.743.588,63 | 6.804.138,63 |
+
+### Rebisco — cuentas al 10/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 29.278.025,99 | 20.240.474,46 | −9.037.551,53 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.544.399.650,26 | 1.256.225.982,74 | −288.173.667,52 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.754.650,23 | −42.407.210,32 | 39.347.439,91 |
+
+Snapshot 10/12 07:50. A partir del 11/12 el auditor compara contra estos números.
+
+---
+
 ## Base aceptada 02/12/2026 — Rebisco (ajuste CC Zitro + delta ME)
 
 Corte **02/12/2026** · **aceptada como base verdadera** para Rebisco.  

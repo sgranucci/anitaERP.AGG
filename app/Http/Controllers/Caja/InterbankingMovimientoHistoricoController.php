@@ -131,8 +131,8 @@ class InterbankingMovimientoHistoricoController extends Controller
 
         $validated = $request->validate([
             'empresa_id' => 'required|integer|min:1',
-            'account_number' => 'required|string|max:64',
-            'bank_number' => 'required|string|max:8',
+            'account_number' => 'nullable|string|max:64',
+            'bank_number' => 'nullable|string|max:8',
             'account_type' => 'nullable|string|in:CC,CA',
             'currency' => 'nullable|string|in:ARS,USD',
             'movement_type' => 'required|string|in:dia,diferidos,anteriores,zughus',
@@ -148,32 +148,62 @@ class InterbankingMovimientoHistoricoController extends Controller
             abort(403);
         }
 
-        $bankNumber = $this->normalizarBankNumber3($validated['bank_number']);
-        if (! preg_match('/^[0-9]{3}$/', $bankNumber)) {
-            Session::flash('errores', ['El código de banco debe poder normalizarse a 3 dígitos numéricos.']);
+        $accountNumber = trim((string) ($validated['account_number'] ?? ''));
+        $todasLasCuentas = $accountNumber === '';
+        $bankNumber = '';
 
-            return redirect()->route('interbanking_movimientos_persistidos', array_merge(
-                $request->only([
-                    'empresa_id', 'fecha_desde', 'fecha_hasta', 'currency', 'account_number', 'bank_number', 'movement_type',
-                ]),
-                ['abrir_sincronizacion' => 1]
-            ));
+        if (! $todasLasCuentas) {
+            $bankRaw = trim((string) ($validated['bank_number'] ?? ''));
+            if ($bankRaw === '') {
+                Session::flash('errores', ['Si indica Nº cuenta, el código de banco es obligatorio.']);
+
+                return redirect()->route('interbanking_movimientos_persistidos', array_merge(
+                    $request->only([
+                        'empresa_id', 'fecha_desde', 'fecha_hasta', 'currency', 'account_number', 'bank_number', 'movement_type',
+                    ]),
+                    ['abrir_sincronizacion' => 1]
+                ));
+            }
+
+            $bankNumber = $this->normalizarBankNumber3($bankRaw);
+            if (! preg_match('/^[0-9]{3}$/', $bankNumber)) {
+                Session::flash('errores', ['El código de banco debe poder normalizarse a 3 dígitos numéricos.']);
+
+                return redirect()->route('interbanking_movimientos_persistidos', array_merge(
+                    $request->only([
+                        'empresa_id', 'fecha_desde', 'fecha_hasta', 'currency', 'account_number', 'bank_number', 'movement_type',
+                    ]),
+                    ['abrir_sincronizacion' => 1]
+                ));
+            }
         }
 
         try {
-            $resultado = $this->movimientoPersistenciaService->sincronizarDesdeApi(
-                $this->interbankingService,
-                $empresaId,
-                trim($validated['account_number']),
-                $bankNumber,
-                $validated['account_type'] ?? 'CC',
-                $validated['currency'] ?? 'ARS',
-                $validated['movement_type'],
-                $validated['date_since'] ?? null,
-                $validated['date_until'] ?? null,
-                200,
-                80
-            );
+            if ($todasLasCuentas) {
+                $resultado = $this->movimientoPersistenciaService->sincronizarCuentasEmpresa(
+                    $this->interbankingService,
+                    $empresaId,
+                    $validated['movement_type'],
+                    $validated['date_since'] ?? null,
+                    $validated['date_until'] ?? null,
+                    200,
+                    80
+                );
+            } else {
+                $resultado = $this->movimientoPersistenciaService->sincronizarDesdeApi(
+                    $this->interbankingService,
+                    $empresaId,
+                    $accountNumber,
+                    $bankNumber,
+                    $validated['account_type'] ?? 'CC',
+                    $validated['currency'] ?? 'ARS',
+                    $validated['movement_type'],
+                    $validated['date_since'] ?? null,
+                    $validated['date_until'] ?? null,
+                    200,
+                    80
+                );
+            }
         } catch (PeriodoContableCerradoException $e) {
             Session::flash('errores', [$e->getMessage()]);
 
@@ -189,6 +219,20 @@ class InterbankingMovimientoHistoricoController extends Controller
         if (! $resultado['ok']) {
             Session::flash('errores', ['Interbanking: '.($resultado['error'] ?? 'Error al sincronizar.')]);
             $abrirSincronizacion = true;
+        } elseif ($todasLasCuentas) {
+            $cuentas = (int) ($resultado['cuentas_procesadas'] ?? 0);
+            $filas = (int) ($resultado['filas_guardadas'] ?? 0);
+            $paginas = (int) ($resultado['paginas'] ?? 0);
+            $avisoErrores = '';
+            $erroresParciales = $resultado['errores'] ?? [];
+            if (is_array($erroresParciales) && $erroresParciales !== []) {
+                $avisoErrores = ' Algunas cuentas fallaron: '.implode(' | ', array_slice(array_values($erroresParciales), 0, 3));
+            }
+            Session::flash(
+                'mensaje',
+                'Sincronización de todas las cuentas IB: '.$filas.' movimiento(s) en '.$cuentas
+                .' cuenta(s), '.$paginas.' página(s) de API.'.$avisoErrores
+            );
         } else {
             Session::flash('mensaje', 'Sincronización finalizada: '.$resultado['filas_guardadas'].' movimiento(s) procesados en '.$resultado['paginas'].' página(s) de API.');
         }
@@ -197,9 +241,9 @@ class InterbankingMovimientoHistoricoController extends Controller
             'empresa_id' => $empresaId,
             'fecha_desde' => $request->input('fecha_desde'),
             'fecha_hasta' => $request->input('fecha_hasta'),
-            'currency' => $validated['currency'] ?? null,
-            'account_number' => $validated['account_number'],
-            'bank_number' => $bankNumber,
+            'currency' => $todasLasCuentas ? null : ($validated['currency'] ?? null),
+            'account_number' => $todasLasCuentas ? null : $accountNumber,
+            'bank_number' => $todasLasCuentas ? null : $bankNumber,
             'movement_type' => $validated['movement_type'],
             'abrir_sincronizacion' => $abrirSincronizacion ? 1 : null,
         ], fn ($v) => $v !== null && $v !== ''));

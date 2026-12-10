@@ -124,8 +124,8 @@ $(function () {
                         <h3 class="card-title mb-0">Lectura en Interbanking (API) y persistencia</h3>
                     </div>
                     <div class="card-body">
-                        <p class="text-muted small">Consulta la API de Interbanking con los parámetros indicados y guarda o actualiza los movimientos en la tabla local. No modifica el filtro del listado superior.</p>
-                        <form method="post" action="{{ route('interbanking_movimientos_sincronizar') }}" class="form-row align-items-end flex-wrap">
+                        <p class="text-muted small">Consulta la API de Interbanking con los parámetros indicados y guarda o actualiza los movimientos en la tabla local. No modifica el filtro del listado superior. Si deja <strong>Nº cuenta</strong> vacío, trae todas las cuentas Interbanking de la empresa.</p>
+                        <form method="post" action="{{ route('interbanking_movimientos_sincronizar') }}" class="form-row align-items-end flex-wrap" data-enter-campos="1">
                             @csrf
                             <input type="hidden" name="fecha_desde" value="{{ request('fecha_desde', $fechaDesde->format('Y-m-d')) }}">
                             <input type="hidden" name="fecha_hasta" value="{{ request('fecha_hasta', $fechaHasta->format('Y-m-d')) }}">
@@ -143,13 +143,16 @@ $(function () {
                             </div>
                             <div class="form-group col-md-2">
                                 <label for="sync_account_number">Nº cuenta</label>
-                                <input type="text" name="account_number" id="sync_account_number" class="form-control" required
-                                    value="{{ $prefill['account_number'] ?? '' }}">
+                                <input type="text" name="account_number" id="sync_account_number" class="form-control"
+                                    value="{{ $prefill['account_number'] ?? '' }}"
+                                    placeholder="Vacío = todas"
+                                    title="Vacío = todas las cuentas Interbanking de la empresa">
                             </div>
                             <div class="form-group col-md-1">
                                 <label for="sync_bank_number">Banco</label>
-                                <input type="text" name="bank_number" id="sync_bank_number" class="form-control" maxlength="8" required
-                                    value="{{ $prefill['bank_number'] ?? '' }}" placeholder="011">
+                                <input type="text" name="bank_number" id="sync_bank_number" class="form-control" maxlength="8"
+                                    value="{{ $prefill['bank_number'] ?? '' }}" placeholder="285"
+                                    title="Obligatorio solo si indica Nº cuenta">
                             </div>
                             <div class="form-group col-md-1">
                                 <label for="sync_account_type">Tipo</label>
@@ -189,7 +192,7 @@ $(function () {
                                 <button type="submit" class="btn btn-success btn-block">Sincronizar</button>
                             </div>
                         </form>
-                        <p class="text-muted small mb-0 mt-2">Descarga paginada desde la API (mismo criterio que en saldos en vivo) y guarda/actualiza en base. Para <strong>anteriores</strong> / <strong>zughus</strong> suele ser necesario indicar fechas.</p>
+                        <p class="text-muted small mb-0 mt-2">Descarga paginada desde la API (mismo criterio que en saldos en vivo) y guarda/actualiza en base. Nº cuenta vacío = todas las cajas con cuenta IB de esa empresa (banco/tipo/moneda de cada una). Para <strong>anteriores</strong> / <strong>zughus</strong> suele ser necesario indicar fechas. Macro = banco <strong>285</strong>.</p>
                     </div>
                 </div>
                 @endif
