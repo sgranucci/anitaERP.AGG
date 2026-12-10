@@ -1,3 +1,12 @@
+# Auditor deuda vs ficha — delta conjunto (Emprendimientos Crown SA)
+
+Bitácora del control diario `compras:auditar-deuda-ficha-proveedor`  
+Empresa **1 — Emprendimientos Crown SA** · expresión **origen** · tabla `proveedor_deuda_mayor_delta`
+
+**Base vigente:** **−758.245.562,31** (aceptada 10/12/2026; snapshot desde **07/12/2026**).
+
+---
+
 # Crown — informe correcciones delta 19/11/2026
 
 **Para:** Contaduría  
@@ -68,7 +77,7 @@ Con eso **ningún proveedor** queda con GALENO FONDO: esa cuenta **deja de entra
 1. **Albano:** CC abierta de 4,8 M. Si corresponde pago, cargarlo; si no, queda deuda real a gestionar.
 2. **VTO HPE:** los próximos vencimientos no deben debitar `310150000` como gasto. Usar gasto/activo (como `715335000`) y dejar el pasivo solo en el Haber.
 3. **Galeno / sueldos:** el asiento de sueldos que acredita FONDO ya no mueve el delta de proveedores (FONDO salió del universo controlado). Revisar igual si FONDO es la cuenta correcta en sueldos.
-4. Base vigente del control: **−747.307.756,46** al 19/11/2026.
+4. Base del 19/11/2026: **−747.307.756,46** (reemplazada el 10/12/2026; ver abajo).
 
 ---
 
@@ -92,8 +101,6 @@ Desglose del salto 18→19 que se revirtió:
 
 ## Control 05/12/2026 — CC ERP ↔ Anita promov y mayor por cuentas asignadas
 
-**No se cambia la base aceptada** (−747.307.756,46 al 19/11). Contaduría decide si adopta un piso nuevo.
-
 | Control | Resultado |
 |---|---|
 | Celina 31/12/2025 (CC vs mayor `310101000`) | ≈ −74.609 (casi cierra) |
@@ -110,4 +117,36 @@ Acciones del día (solo lectura + lotes autorizados por plan):
 2. Import CC `proveedor-cuentacorriente:importar-desde-anita`: cierres limitados (tope “aplicado de más”, falta OP en aplmovp para varias NC/CDB). CC tipicas nuevas: Indelman y 50&50. CC Tierras accidental **revertida**.
 3. Artefactos: `/home/sergio/tmp/ctrl_cc_decision_fase0b.json`, `ctrl_cc_post_import_20261205.json`, dry-runs en `/home/sergio/tmp/ctrl_cc_*_20261205.log`.
 
-Pendiente Contaduría: verdad operativa de la deuda (Anita vs ERP), anulación puntual APE 22 si corresponde, y si se acepta nuevo delta conjunto vivo (≈ −784,6 M tras altas tipicas).
+Mismo día, fuera del import: reclasificación AP de **5 OPP** + **4 FAC** (`410100000`/`410110000` → `310101000`, ERP + ctamov) por cambio de cuenta en el maestro (4/12). Neto al mayor controlado: **+15.986.738** Debe en `310101000`. El import además abrió 3 CC tipicas fantasma (#4888/#4890/#4892, +19,8 M deuda) que se borraron el 06/12.
+
+Pendiente aparte: verdad operativa deuda Anita vs ERP; APE 22 si Contaduría define anulación puntual.
+
+---
+
+## 10/12/2026 — Se acepta nuevo delta conjunto
+
+**Empresa:** 1 — Emprendimientos Crown SA  
+**Comando:** `compras:auditar-deuda-ficha-proveedor`  
+**Tabla:** `proveedor_deuda_mayor_delta`
+
+| | Valor |
+|---|---:|
+| Base anterior (19/11…05/12) | −747.307.756,46 |
+| Pico 06/12 (con fantasmas + reclass) | −784.609.561,58 |
+| **Base aceptada (desde 07/12)** | **−758.245.562,31** |
+| Variación vs base 19/11 | **−10.937.805,85** |
+| 08/12 → 10/12 | **estable** (variación 0,00) |
+
+Snapshot 10/12: deuda 1.387.083.287,82 · mayor 628.837.725,51 · delta **−758.245.562,31**.  
+Desglose vivo: proveedores `310101000` −856.648.614,74 + anticipos `130302000` −13.158.528,65 + leasing/ME/Galeno (resto).
+
+### Por qué se movió (05→07)
+
+1. **Reclass 05/12** (OPP 220379/415/416/451/456 + FIS/FIB Ayerza/Carrasco): entra mayor en cuenta controlada sin mover deuda tipica en la misma proporción → baja el conjunto.
+2. **CC fantasma del import** (+19,8 M deuda el 05; borradas el 06): distorsionaron el mail del 06/12; ya no están.
+3. **07/12:** se regrabó el snapshot tras el bug de deuda=0 del auditor; el día real fue sobre todo FAC en `310101000` (mayor y deuda en paralelo parcial) + anticipos. Quedó **−758.245.562,31**.
+
+No hay asiento de ajuste genérico que revertir. Contaduría acepta el piso nuevo el **10/12/2026**.
+
+**Base vigente del control:** **−758.245.562,31** al **07/12/2026**.  
+El aviso día a día sigue midiendo variación vs el snapshot anterior (tolerancia 1,00); no hay que “resetear” la tabla.

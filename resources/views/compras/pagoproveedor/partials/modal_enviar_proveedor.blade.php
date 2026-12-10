@@ -111,3 +111,11 @@
         </div>
     </div>
 </div>
+
+@include('includes.proceso_overlay_aviso', [
+    'overlayId' => 'op-envio-proveedor-proceso-overlay',
+    'tituloId' => 'op-envio-proveedor-proceso-titulo',
+    'subtituloId' => 'op-envio-proveedor-proceso-subtitulo',
+    'titulo' => 'Enviando orden de pago…',
+    'subtitulo' => 'Genera el PDF y adjunta comprobantes. No cierre ni recargue la página.',
+])

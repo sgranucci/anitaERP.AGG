@@ -19,7 +19,14 @@ use Illuminate\Support\Facades\Schema;
  * - No borra ni modifica CC con comprobante/pago/aplicaciones.
  * - Solo puede limpiar copias previas "Anita ficha:*" (sin FK).
  * - Altas siempre sin FK CP/pago → no entran a deuda abierta.
+ * - TRA Anita = saldo anterior virtual: se graba el día anterior al desde
+ *   (ej. desde 01/01/26 → TRA en 31/12/25), no el 01/01, para no mezclar ene.
+ * - TRA = importe Anita completo. Solo si el proveedor no tiene CC anterior a la TRA
+ *   (si hay historial ERP previo, no se apila: descuadra el arranque Anita).
  * - Omite Anita que ya matchea cualquier CC existente (anti-dup).
+ * - Pagos (OPP/OPA/…): si Anita trae 1 línea y el ERP la partió en N, se considera
+ *   cubierta cuando la suma por nro de OP coincide (no se vuelve a insertar).
+ * - APA/NCI Anita no se copian a la ficha ERP.
  * - Si tras ejecutar la deuda cambió → rollback.
  */
 final class ProveedorCuentacorrienteFichaAnitaCopiaService
@@ -27,6 +34,9 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
     public const PREFIJO_LEYENDA = 'Anita ficha:';
 
     private const TOLERANCIA = 0.02;
+
+    /** @var list<string> */
+    private const TIPOS_PAGO = ['OPP', 'OPA', 'AOP', 'REC', 'CHP', 'ANT', 'OPV'];
 
     /**
      * @param  list<string>|null  $soloCodigos
@@ -38,6 +48,7 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         ?array $soloCodigos = null,
         ?string $desdeIso = null,
         ?string $hastaIso = null,
+        bool $soloTra = false,
     ): array {
         $ficha = ProveedorCuentacorrienteFichaAnitaCsvSupport::parsear($csvPath);
         $desde = $desdeIso ?: ($ficha['desde'] ?? '2026-01-01');
@@ -65,11 +76,14 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
             'omitidos_sin_proveedor_erp' => 0,
             'omitidos_sin_deuda' => 0,
             'omitidos_fuera_rango' => 0,
+            'omitidos_aplicacion_anita' => 0,
             'cc_deuda_abierta_protegidas' => count($idsDeudaAbierta),
             'tra_a_crear' => 0,
+            'omitidos_tra_con_historial' => 0,
             'importe_neto_plan' => 0.0,
             'por_tipo' => [],
-            'modo' => 'solo_altas_sin_fk_deuda_intacta',
+            'modo' => $soloTra ? 'solo_tra_deuda_intacta' : 'solo_altas_sin_fk_deuda_intacta',
+            'solo_tra' => $soloTra,
         ];
         $plan = [];
 
@@ -102,18 +116,21 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
                 ->whereDate('fecha', '<=', $hasta)
                 ->sum('total'), 2);
 
-            // Solo se pueden borrar copias Anita previas (sin FK). Nunca nativos.
-            $idsBorrar = DB::table('proveedor_cuentacorriente')
-                ->where('proveedor_id', $proveedorId)
-                ->where('empresa_id', $empresaId)
-                ->whereDate('fecha', '>=', $desde)
-                ->whereDate('fecha', '<=', $hasta)
-                ->where('leyenda', 'like', self::PREFIJO_LEYENDA.'%')
-                ->whereNull('comprobante_proveedor_id')
-                ->whereNull('pagoproveedor_id')
-                ->pluck('id')
-                ->map(static fn ($id) => (int) $id)
-                ->all();
+            // Solo TRA: no borra copias previas. Modo completo: solo copias Anita sin FK.
+            $idsBorrar = [];
+            if (! $soloTra) {
+                $idsBorrar = DB::table('proveedor_cuentacorriente')
+                    ->where('proveedor_id', $proveedorId)
+                    ->where('empresa_id', $empresaId)
+                    ->whereDate('fecha', '>=', $desde)
+                    ->whereDate('fecha', '<=', $hasta)
+                    ->where('leyenda', 'like', self::PREFIJO_LEYENDA.'%')
+                    ->whereNull('comprobante_proveedor_id')
+                    ->whereNull('pagoproveedor_id')
+                    ->pluck('id')
+                    ->map(static fn ($id) => (int) $id)
+                    ->all();
+            }
             $importeBorrar = 0.0;
             if ($idsBorrar !== []) {
                 $importeBorrar = (float) DB::table('proveedor_cuentacorriente')
@@ -133,80 +150,99 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
             );
             $items = [];
 
+            // TRA = saldo anterior (virtual). Fecha = día previo al desde (31/12).
+            // Importe Anita completo. Si hay CC ERP antes de esa fecha → no grabar
+            // (apilar TRA sobre historial descuadra el arranque Anita).
             $tra = round((float) ($provCsv['tra'] ?? 0), 2);
+            $fechaTra = self::fechaSaldoAnterior($desde);
             if (abs($tra) >= self::TOLERANCIA) {
+                $nAntes = (int) DB::table('proveedor_cuentacorriente')
+                    ->where('proveedor_id', $proveedorId)
+                    ->where('empresa_id', $empresaId)
+                    ->whereDate('fecha', '<', $fechaTra)
+                    ->count();
                 $erpAntes = round((float) DB::table('proveedor_cuentacorriente')
                     ->where('proveedor_id', $proveedorId)
                     ->where('empresa_id', $empresaId)
-                    ->whereDate('fecha', '<', $desde)
+                    ->whereDate('fecha', '<', $fechaTra)
                     ->sum('total'), 2);
-                $yaTra = $this->consumirSiExiste($bolsa, 'TRA', 'apertura', $desde, $tra)
+                $yaTra = $this->consumirSiExiste($bolsa, 'TRA', 'apertura', $fechaTra, $tra)
+                    || $this->consumirSiExiste($bolsa, 'TRA', 'apertura', $desde, $tra)
                     || DB::table('proveedor_cuentacorriente')
                         ->where('proveedor_id', $proveedorId)
                         ->where('empresa_id', $empresaId)
-                        ->whereDate('fecha', $desde)
+                        ->where(function ($q) use ($fechaTra, $desde) {
+                            $q->whereDate('fecha', $fechaTra)->orWhereDate('fecha', $desde);
+                        })
                         ->whereNull('comprobante_proveedor_id')
                         ->whereNull('pagoproveedor_id')
-                        ->where(function ($q) use ($idsBorrar) {
+                        ->where(function ($q) {
                             $q->where('leyenda', 'like', '%|TRA %')
                                 ->orWhere('leyenda', 'like', self::PREFIJO_LEYENDA.'%TRA%');
-                            if ($idsBorrar !== []) {
-                                $q->whereNotIn('id', $idsBorrar);
-                            }
                         })
+                        ->when($idsBorrar !== [], static fn ($q) => $q->whereNotIn('id', $idsBorrar))
                         ->exists();
-                if (abs($erpAntes) >= self::TOLERANCIA || $yaTra) {
+                if ($nAntes > 0 || abs($erpAntes) >= self::TOLERANCIA) {
+                    $stats['omitidos_tra_con_historial'] = ($stats['omitidos_tra_con_historial'] ?? 0) + 1;
+                } elseif ($yaTra) {
                     $stats['omitidos_ya_en_erp']++;
                 } else {
                     $items[] = [
-                        'fecha' => $desde,
+                        'fecha' => $fechaTra,
                         'total' => $tra,
                         'tipo' => 'TRA',
                         'nro_comp' => 'apertura',
-                        'clave' => 'TRA|apertura|'.$desde.'|'.$tra,
+                        'clave' => 'TRA|apertura|'.$fechaTra.'|'.$tra,
                     ];
                 }
             }
 
-            foreach ($provCsv['movimientos'] as $mov) {
-                $stats['movs_csv']++;
-                $fecha = (string) ($mov['fecha'] ?? '');
-                if ($fecha < $desde || $fecha > $hasta) {
-                    $stats['omitidos_fuera_rango']++;
+            if (! $soloTra) {
+                foreach ($provCsv['movimientos'] as $mov) {
+                    $stats['movs_csv']++;
+                    $fecha = (string) ($mov['fecha'] ?? '');
+                    if ($fecha < $desde || $fecha > $hasta) {
+                        $stats['omitidos_fuera_rango']++;
 
-                    continue;
-                }
-                if (! empty($mov['es_tra'])) {
-                    continue;
-                }
+                        continue;
+                    }
+                    if (! empty($mov['es_tra'])) {
+                        continue;
+                    }
+                    if (! empty($mov['es_aplicacion'])) {
+                        $stats['omitidos_aplicacion_anita'] = ($stats['omitidos_aplicacion_anita'] ?? 0) + 1;
 
-                $tipo = strtoupper(trim((string) ($mov['tipo'] ?? '')));
-                if ($tipo === '') {
-                    continue;
-                }
-                $importe = round((float) ($mov['importe'] ?? 0), 2);
-                if ($importe < self::TOLERANCIA) {
-                    continue;
-                }
-                $total = (($mov['sentido'] ?? '') === 'haber') ? $importe : -$importe;
-                $nroComp = trim((string) ($mov['nro_comp'] ?? ''));
-                if ($nroComp === '') {
-                    $nroComp = (string) ($mov['numero'] ?? '');
-                }
+                        continue;
+                    }
 
-                if ($this->consumirSiExiste($bolsa, $tipo, $nroComp, $fecha, $total)) {
-                    $stats['omitidos_ya_en_erp']++;
+                    $tipo = strtoupper(trim((string) ($mov['tipo'] ?? '')));
+                    if ($tipo === '') {
+                        continue;
+                    }
+                    $importe = round((float) ($mov['importe'] ?? 0), 2);
+                    if ($importe < self::TOLERANCIA) {
+                        continue;
+                    }
+                    $total = (($mov['sentido'] ?? '') === 'haber') ? $importe : -$importe;
+                    $nroComp = trim((string) ($mov['nro_comp'] ?? ''));
+                    if ($nroComp === '') {
+                        $nroComp = (string) ($mov['numero'] ?? '');
+                    }
 
-                    continue;
+                    if ($this->consumirSiExiste($bolsa, $tipo, $nroComp, $fecha, $total)) {
+                        $stats['omitidos_ya_en_erp']++;
+
+                        continue;
+                    }
+
+                    $items[] = [
+                        'fecha' => $fecha,
+                        'total' => $total,
+                        'tipo' => $tipo,
+                        'nro_comp' => $nroComp,
+                        'clave' => $tipo.'|'.$this->nroKey($nroComp).'|'.$fecha.'|'.$total,
+                    ];
                 }
-
-                $items[] = [
-                    'fecha' => $fecha,
-                    'total' => $total,
-                    'tipo' => $tipo,
-                    'nro_comp' => $nroComp,
-                    'clave' => $tipo.'|'.$this->nroKey($nroComp).'|'.$fecha.'|'.$total,
-                ];
             }
 
             if ($items === [] && $idsBorrar === []) {
@@ -476,6 +512,12 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         return mb_substr(self::PREFIJO_LEYENDA.$loteId.'|'.trim($tipo.' '.$nroComp), 0, 255);
     }
 
+    /** Día anterior al desde del informe (TRA = saldo al 31/12 si desde=01/01). */
+    public static function fechaSaldoAnterior(string $desdeYmd): string
+    {
+        return date('Y-m-d', strtotime($desdeYmd.' -1 day'));
+    }
+
     /**
      * @return array<string, array{id: int, nombre: string}>
      */
@@ -558,7 +600,8 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
      * @return array{
      *   nro_imp: array<string, int>,
      *   tipo_fecha_imp: array<string, int>,
-     *   fecha_imp: array<string, int>
+     *   fecha_imp: array<string, int>,
+     *   pago_restos: array<string, list<float>>
      * }
      */
     private function bolsaExistentes(
@@ -569,7 +612,7 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         ?array $soloIds = null,
         ?array $excluirIds = null,
     ): array {
-        $bolsa = ['nro_imp' => [], 'tipo_fecha_imp' => [], 'fecha_imp' => []];
+        $bolsa = ['nro_imp' => [], 'tipo_fecha_imp' => [], 'fecha_imp' => [], 'pago_restos' => []];
         $q = DB::table('proveedor_cuentacorriente as cc')
             ->leftJoin('comprobante_proveedor as cp', 'cp.id', '=', 'cc.comprobante_proveedor_id')
             ->leftJoin('tipotransaccion_compra as ttc', 'ttc.id', '=', 'cp.tipotransaccion_compra_id')
@@ -604,15 +647,30 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         foreach ($rows as $r) {
             $fecha = substr((string) $r->fecha, 0, 10);
             $total = round((float) $r->total, 2);
-            $tipo = strtoupper(trim((string) ($r->ppt ?: $r->ttc ?: '')));
+            $ppt = strtoupper(trim((string) ($r->ppt ?? '')));
+            $ttc = strtoupper(trim((string) ($r->ttc ?? '')));
+            $tipo = $ppt !== '' ? $ppt : ($ttc !== '' ? $ttc : '');
             $nroKey = '';
-            if ($r->numerocomprobante !== null && (int) $r->numerocomprobante > 0) {
+            // Pagos: clave = nro OP (pagoproveedor), no la factura aplicada.
+            if ($ppt !== '' && in_array($ppt, self::TIPOS_PAGO, true)
+                && $r->pp_nro !== null && (int) $r->pp_nro > 0) {
+                $tipo = $ppt;
+                $nroKey = $this->nroKeyFromParts(
+                    (string) ($r->pp_letra ?: 'A'),
+                    (int) ($r->pp_sucursal ?? 0),
+                    (int) $r->pp_nro
+                );
+            } elseif ($r->numerocomprobante !== null && (int) $r->numerocomprobante > 0) {
+                if ($tipo === '') {
+                    $tipo = $ttc !== '' ? $ttc : '???';
+                }
                 $nroKey = $this->nroKeyFromParts(
                     (string) ($r->letra ?? ''),
                     (int) ($r->sucursal ?? 0),
                     (int) $r->numerocomprobante
                 );
             } elseif ($r->ppt && $r->pp_nro !== null && (int) $r->pp_nro > 0) {
+                $tipo = $ppt;
                 $nroKey = $this->nroKeyFromParts(
                     (string) ($r->pp_letra ?: 'A'),
                     (int) ($r->pp_sucursal ?? 0),
@@ -634,6 +692,10 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
                 $bolsa['nro_imp'][$k] = ($bolsa['nro_imp'][$k] ?? 0) + 1;
                 $k2 = '*|'.$nroKey.'|'.$abs;
                 $bolsa['nro_imp'][$k2] = ($bolsa['nro_imp'][$k2] ?? 0) + 1;
+                if (in_array($tipo, self::TIPOS_PAGO, true)) {
+                    $pk = $tipo.'|'.$nroKey;
+                    $bolsa['pago_restos'][$pk][] = $total;
+                }
             }
             $k3 = $tipo.'|'.$fecha.'|'.$signed;
             $bolsa['tipo_fecha_imp'][$k3] = ($bolsa['tipo_fecha_imp'][$k3] ?? 0) + 1;
@@ -648,7 +710,8 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
      * @param  array{
      *   nro_imp: array<string, int>,
      *   tipo_fecha_imp: array<string, int>,
-     *   fecha_imp: array<string, int>
+     *   fecha_imp: array<string, int>,
+     *   pago_restos: array<string, list<float>>
      * }  $bolsa
      */
     private function consumirSiExiste(array &$bolsa, string $tipo, string $nroComp, string $fecha, float $total): bool
@@ -657,6 +720,7 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         $nroKey = $this->nroKey($nroComp);
         $abs = number_format(abs($total), 2, '.', '');
         $signed = number_format(round($total, 2), 2, '.', '');
+        $absNum = round(abs($total), 2);
 
         $clavesNro = [];
         if ($nroKey !== '') {
@@ -666,6 +730,7 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         foreach ($clavesNro as $k) {
             if (($bolsa['nro_imp'][$k] ?? 0) > 0) {
                 $bolsa['nro_imp'][$k]--;
+                $this->consumirPagoRestoLinea($bolsa, $tipo, $nroKey, $absNum);
 
                 return true;
             }
@@ -685,7 +750,55 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
             return true;
         }
 
+        // Pago partido en ERP: 1 línea Anita ↔ suma de N líneas mismo nro OP.
+        if (in_array($tipo, self::TIPOS_PAGO, true) && $nroKey !== '') {
+            $pk = $tipo.'|'.$nroKey;
+            $restos = $bolsa['pago_restos'][$pk] ?? [];
+            if ($restos !== []) {
+                $suma = round(array_sum($restos), 2);
+                if (abs(abs($suma) - $absNum) < 0.05) {
+                    unset($bolsa['pago_restos'][$pk]);
+                    foreach ($restos as $linea) {
+                        $a = number_format(abs($linea), 2, '.', '');
+                        $s = number_format($linea, 2, '.', '');
+                        foreach ([$tipo.'|'.$nroKey.'|'.$a, '*|'.$nroKey.'|'.$a] as $k) {
+                            if (($bolsa['nro_imp'][$k] ?? 0) > 0) {
+                                $bolsa['nro_imp'][$k]--;
+                            }
+                        }
+                        // no tocamos fecha bags: ya no se usan para este pago
+                        unset($s);
+                    }
+
+                    return true;
+                }
+            }
+        }
+
         return false;
+    }
+
+    /**
+     * @param  array{pago_restos: array<string, list<float>>}  $bolsa
+     */
+    private function consumirPagoRestoLinea(array &$bolsa, string $tipo, string $nroKey, float $absNum): void
+    {
+        if ($nroKey === '' || ! in_array($tipo, self::TIPOS_PAGO, true)) {
+            return;
+        }
+        $pk = $tipo.'|'.$nroKey;
+        $restos = $bolsa['pago_restos'][$pk] ?? [];
+        foreach ($restos as $i => $linea) {
+            if (abs(abs($linea) - $absNum) < self::TOLERANCIA) {
+                unset($bolsa['pago_restos'][$pk][$i]);
+                $bolsa['pago_restos'][$pk] = array_values($bolsa['pago_restos'][$pk]);
+                if ($bolsa['pago_restos'][$pk] === []) {
+                    unset($bolsa['pago_restos'][$pk]);
+                }
+
+                return;
+            }
+        }
     }
 
     private function nroKey(string $nroComp): string

@@ -7,6 +7,7 @@ namespace App\Services\Caja\Flash;
 use App\ApiAnita;
 use App\Models\Caja\Flash\FlashCrown;
 use App\Models\Configuracion\Sala;
+use App\Support\Caja\Flash\FlashCrownAnitaDesfaseSupport;
 use App\Support\Caja\Flash\FlashCrownResultadoAnitaSalasSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use Carbon\Carbon;
@@ -197,6 +198,8 @@ final class FlashCrownResultadoAnitaImportService
                     'ruleta' => $payload['ruleta_el_r'],
                     'payload' => $payload,
                     'flash_id' => $erp?->id,
+                    'desfase_juego' => $decision['desfase_juego'] ?? null,
+                    'rubros_bloqueados' => $decision['rubros_bloqueados'] ?? [],
                 ];
                 if ($decision['accion'] === 'crear') {
                     $bloque['crear']++;
@@ -214,6 +217,31 @@ final class FlashCrownResultadoAnitaImportService
         }
 
         return $resumen;
+    }
+
+    /**
+     * Avisos visibles cuando Anita cambió juego y el flash está bloqueado (facturado/validado).
+     *
+     * @param  list<string>|null  $codigosSala
+     * @return list<array{
+     *   mensaje: string,
+     *   flash_id: int,
+     *   fecha: string,
+     *   sala_codigo: string,
+     *   rubro: string,
+     *   rubro_label: string,
+     *   diffs: list<array{campo: string, etiqueta: string, erp: float, anita: float}>
+     * }>
+     */
+    public function detectarAvisosDesfase(
+        string $desdeYmd,
+        string $hastaYmd,
+        ?array $codigosSala = null,
+        bool $incluirCip = false,
+    ): array {
+        $plan = $this->plan($desdeYmd, $hastaYmd, $codigosSala, $incluirCip);
+
+        return FlashCrownAnitaDesfaseSupport::estructurasDesdePlan($plan);
     }
 
     /**
@@ -269,7 +297,8 @@ final class FlashCrownResultadoAnitaImportService
                         return;
                     }
                     // Conserva proc/ventas/asientos/validación y online (Del Río/Betsur/Apuestas) ya cargados.
-                    // coin_in/out/pago_manual/slot_r sí se actualizan (vienen de resulol).
+                    // Rubros aún facturados: no pisar sus campos de juego (mesa/slot/ruleta).
+                    $this->protegerCamposBloqueados($payload, $fila['rubros_bloqueados'] ?? []);
                     unset(
                         $payload['proc_mesa'],
                         $payload['proc_slot'],
@@ -596,7 +625,12 @@ final class FlashCrownResultadoAnitaImportService
 
     /**
      * @param  array<string, mixed>  $payload
-     * @return array{accion: string, motivo: string}
+     * @return array{
+     *   accion: string,
+     *   motivo: string,
+     *   desfase_juego?: list<array{campo: string, etiqueta: string, erp: float, anita: float}>|null,
+     *   rubros_bloqueados?: list<string>
+     * }
      */
     private function decidir(?FlashCrown $erp, array $payload): array
     {
@@ -607,26 +641,28 @@ final class FlashCrownResultadoAnitaImportService
         $diffHotel = abs((float) $erp->hotel - (float) $payload['hotel']) >= 0.02;
         $diffAyb = abs((float) $erp->ayb - (float) $payload['ayb']) >= 0.02;
         $diffCajaEmp = abs((float) $erp->caja_empleado - (float) $payload['caja_empleado']) >= 0.02;
-        // Attendance / soft / cashdrop: si solo miramos mesa+slot_r, un flash con GST
-        // (slot_r > 0, att/soft en 0) se marca "igual" y nunca recibe resultado Anita.
-        $diffAtt = (int) $erp->att !== (int) ($payload['att'] ?? 0);
-        $diffSoft = abs((float) $erp->soft_count - (float) ($payload['soft_count'] ?? 0)) >= 0.02;
-        $diffCashdrop = abs((float) $erp->cashdrop - (float) ($payload['cashdrop'] ?? 0)) >= 0.02;
-        $diffSoftMesas = abs((float) $erp->soft_mesas - (float) ($payload['soft_mesas'] ?? 0)) >= 0.02;
+        $bloqueados = $this->rubrosResultadoBloqueados($erp);
+        $todosBloqueados = count(array_intersect($bloqueados, ['mesa', 'slot', 'ruleta_el'])) === 3
+            || $erp->estaValidado();
+
+        $desfaseTodos = FlashCrownAnitaDesfaseSupport::diffsJuego($erp, $payload);
+        $desfaseBloqueado = $this->filtrarDesfasePorRubros($desfaseTodos, $bloqueados);
+
+        // Attendance / soft / cashdrop solo cuentan si el rubro asociado está libre.
+        $diffAtt = ! in_array('mesa', $bloqueados, true)
+            && (int) $erp->att !== (int) ($payload['att'] ?? 0);
+        $diffCashdrop = ! in_array('mesa', $bloqueados, true)
+            && abs((float) $erp->cashdrop - (float) ($payload['cashdrop'] ?? 0)) >= 0.02;
+        $diffSoftMesas = ! in_array('mesa', $bloqueados, true)
+            && abs((float) $erp->soft_mesas - (float) ($payload['soft_mesas'] ?? 0)) >= 0.02;
+        $diffSoft = ! in_array('slot', $bloqueados, true)
+            && abs((float) $erp->soft_count - (float) ($payload['soft_count'] ?? 0)) >= 0.02;
         $diffClientesOSoft = $diffAtt || $diffSoft || $diffCashdrop || $diffSoftMesas;
-        $incompletoLocal = $erp->necesitaFallbackAnita();
+        $incompletoLocal = $erp->necesitaFallbackAnita() && ! $todosBloqueados;
 
-        // Validado / ya facturado: igual se puede alinear Hotel/F&B/caja emp. (no tocan proc_*/ventas).
-        if ($erp->estaValidado() || $this->yaFacturado($erp)) {
-            if ($diffHotel || $diffAyb || $diffCajaEmp) {
-                return [
-                    'accion' => 'actualizar_revenue',
-                    'motivo' => $erp->estaValidado() ? 'validado+revenue' : 'facturado+revenue',
-                ];
-            }
-
-            return ['accion' => 'omitir', 'motivo' => $erp->estaValidado() ? 'validado' : 'ya facturado'];
-        }
+        $mesaLibre = ! in_array('mesa', $bloqueados, true);
+        $slotLibre = ! in_array('slot', $bloqueados, true);
+        $ruletaLibre = ! in_array('ruleta_el', $bloqueados, true);
 
         $mesaErp = round(
             (float) $erp->blackjack_r + (float) $erp->wheel_r + (float) $erp->baccarat_r
@@ -634,49 +670,180 @@ final class FlashCrownResultadoAnitaImportService
             + (float) $erp->seven_r + (float) $erp->super_peek_r + (float) $erp->multi_r,
             2
         );
-        // Misma base de facturación: solo slot_r (online), no soft_count.
         $slotErp = round((float) $erp->slot_r, 2);
-        $igualJuego = abs($mesaErp - (float) $payload['_mesa']) < 0.02
-            && abs($slotErp - (float) $payload['_slot']) < 0.02
-            && abs((float) $erp->ruleta_el_r - (float) $payload['ruleta_el_r']) < 0.02;
+        $igualMesa = ! $mesaLibre || abs($mesaErp - (float) $payload['_mesa']) < 0.02;
+        $igualSlot = ! $slotLibre || abs($slotErp - (float) $payload['_slot']) < 0.02;
+        $igualRuleta = ! $ruletaLibre
+            || abs((float) $erp->ruleta_el_r - (float) $payload['ruleta_el_r']) < 0.02;
+        $igualJuegoLibre = $igualMesa && $igualSlot && $igualRuleta;
 
-        if ($igualJuego && ! $diffHotel && ! $diffAyb && ! $diffCajaEmp && ! $diffClientesOSoft) {
-            return ['accion' => 'omitir', 'motivo' => 'igual'];
-        }
-        // Réplica incompleta (att/soft en 0 con Anita con datos) o diff de clientes/soft:
-        // actualizar completo; no usar solo revenue (ese path no escribe att/soft_count).
-        if ($diffClientesOSoft || $incompletoLocal) {
+        // Todo el juego bloqueado (validado o mesa+slot+ruleta facturados): solo revenue + aviso.
+        if ($todosBloqueados) {
+            $baseMotivo = $erp->estaValidado() ? 'validado' : 'ya facturado';
+            if ($diffHotel || $diffAyb || $diffCajaEmp) {
+                $out = [
+                    'accion' => 'actualizar_revenue',
+                    'motivo' => $erp->estaValidado() ? 'validado+revenue' : 'facturado+revenue',
+                    'rubros_bloqueados' => $bloqueados,
+                ];
+                if ($desfaseBloqueado !== []) {
+                    $out['motivo'] = FlashCrownAnitaDesfaseSupport::MOTIVO_BLOQUEADO_DIFF.'+'.$out['motivo'];
+                    $out['desfase_juego'] = $desfaseBloqueado;
+                }
+
+                return $out;
+            }
+            if ($desfaseBloqueado !== []) {
+                return [
+                    'accion' => 'omitir',
+                    'motivo' => FlashCrownAnitaDesfaseSupport::MOTIVO_BLOQUEADO_DIFF,
+                    'desfase_juego' => $desfaseBloqueado,
+                    'rubros_bloqueados' => $bloqueados,
+                ];
+            }
+
             return [
-                'accion' => 'actualizar',
-                'motivo' => $diffClientesOSoft ? 'att/soft/cashdrop' : 'replica_incompleta',
+                'accion' => 'omitir',
+                'motivo' => $baseMotivo,
+                'rubros_bloqueados' => $bloqueados,
             ];
         }
-        if ($igualJuego && ($diffHotel || $diffAyb || $diffCajaEmp)) {
-            return ['accion' => 'actualizar_revenue', 'motivo' => 'hotel/ayb/caja_emp'];
+
+        // Hay rubros libres: actualizar esos; avisar si Anita difiere en los facturados.
+        if ($igualJuegoLibre && ! $diffHotel && ! $diffAyb && ! $diffCajaEmp && ! $diffClientesOSoft) {
+            if ($desfaseBloqueado !== []) {
+                return [
+                    'accion' => 'omitir',
+                    'motivo' => FlashCrownAnitaDesfaseSupport::MOTIVO_BLOQUEADO_DIFF,
+                    'desfase_juego' => $desfaseBloqueado,
+                    'rubros_bloqueados' => $bloqueados,
+                ];
+            }
+
+            return [
+                'accion' => 'omitir',
+                'motivo' => 'igual',
+                'rubros_bloqueados' => $bloqueados,
+            ];
         }
 
-        return ['accion' => 'actualizar', 'motivo' => 'diff'];
+        if ($diffClientesOSoft || $incompletoLocal || ! $igualJuegoLibre) {
+            $out = [
+                'accion' => 'actualizar',
+                'motivo' => ! $igualJuegoLibre
+                    ? 'diff'
+                    : ($diffClientesOSoft ? 'att/soft/cashdrop' : 'replica_incompleta'),
+                'rubros_bloqueados' => $bloqueados,
+            ];
+            if ($desfaseBloqueado !== []) {
+                $out['desfase_juego'] = $desfaseBloqueado;
+                $out['motivo'] = FlashCrownAnitaDesfaseSupport::MOTIVO_BLOQUEADO_DIFF.'+'.$out['motivo'];
+            }
+
+            return $out;
+        }
+
+        if ($diffHotel || $diffAyb || $diffCajaEmp) {
+            $out = [
+                'accion' => 'actualizar_revenue',
+                'motivo' => 'hotel/ayb/caja_emp',
+                'rubros_bloqueados' => $bloqueados,
+            ];
+            if ($desfaseBloqueado !== []) {
+                $out['desfase_juego'] = $desfaseBloqueado;
+                $out['motivo'] = FlashCrownAnitaDesfaseSupport::MOTIVO_BLOQUEADO_DIFF.'+'.$out['motivo'];
+            }
+
+            return $out;
+        }
+
+        return [
+            'accion' => 'actualizar',
+            'motivo' => 'diff',
+            'rubros_bloqueados' => $bloqueados,
+        ];
     }
 
-    private function yaFacturado(FlashCrown $flash): bool
+    /**
+     * Rubros de resultado (mesa/slot/ruleta) que no se pueden pisar.
+     *
+     * @return list<string>
+     */
+    private function rubrosResultadoBloqueados(FlashCrown $flash): array
     {
-        foreach (['proc_mesa', 'proc_slot', 'proc_ruleta_el', 'proc_del_rio', 'proc_betsur', 'proc_apuestas'] as $flag) {
-            if (trim((string) ($flash->{$flag} ?? '')) === '*') {
-                return true;
-            }
+        if ($flash->estaValidado()) {
+            return ['mesa', 'slot', 'ruleta_el'];
         }
-        foreach ([
-            'venta_mesa_id', 'venta_slot_id', 'venta_ruleta_el_id',
-            'venta_del_rio_id', 'venta_betsur_id', 'venta_apuestas_id',
-            'asiento_mesa_id', 'asiento_slot_id', 'asiento_ruleta_el_id',
-            'asiento_del_rio_id', 'asiento_betsur_id', 'asiento_apuestas_id',
-        ] as $campo) {
-            if ((int) ($flash->{$campo} ?? 0) > 0) {
-                return true;
+
+        $map = [
+            'mesa' => ['proc_mesa', 'venta_mesa_id', 'asiento_mesa_id'],
+            'slot' => ['proc_slot', 'venta_slot_id', 'asiento_slot_id'],
+            'ruleta_el' => ['proc_ruleta_el', 'venta_ruleta_el_id', 'asiento_ruleta_el_id'],
+        ];
+        $out = [];
+        foreach ($map as $rubro => $campos) {
+            if (trim((string) ($flash->{$campos[0]} ?? '')) === '*') {
+                $out[] = $rubro;
+                continue;
+            }
+            if ((int) ($flash->{$campos[1]} ?? 0) > 0 || (int) ($flash->{$campos[2]} ?? 0) > 0) {
+                $out[] = $rubro;
             }
         }
 
-        return false;
+        return $out;
+    }
+
+    /**
+     * @param  list<array{campo: string, etiqueta: string, erp: float, anita: float}>  $diffs
+     * @param  list<string>  $rubros
+     * @return list<array{campo: string, etiqueta: string, erp: float, anita: float}>
+     */
+    private function filtrarDesfasePorRubros(array $diffs, array $rubros): array
+    {
+        if ($rubros === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($diffs as $diff) {
+            $campo = (string) ($diff['campo'] ?? '');
+            $rubro = match ($campo) {
+                'slot_r' => 'slot',
+                'ruleta_el_r' => 'ruleta_el',
+                default => 'mesa',
+            };
+            if (in_array($rubro, $rubros, true)) {
+                $out[] = $diff;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  list<string>  $rubrosBloqueados
+     */
+    private function protegerCamposBloqueados(array &$payload, array $rubrosBloqueados): void
+    {
+        $porRubro = [
+            'mesa' => [
+                'blackjack_r', 'wheel_r', 'baccarat_r', 'caribbean_r', 'poker_r', 'crap_r',
+                'seven_r', 'super_peek_r', 'multi_r', 'att', 'cashdrop', 'soft_mesas', 'cant_mesas',
+            ],
+            'slot' => [
+                'slot_r', 'slot_d', 'soft_count', 'hard_count', 'cant_slots',
+                'coin_in', 'coin_out', 'pago_manual',
+            ],
+            'ruleta_el' => [
+                'ruleta_el_r', 'ruleta_el_d', 'soft_rul_el', 'cant_rul_el', 'coin_in_rul',
+            ],
+        ];
+        foreach ($rubrosBloqueados as $rubro) {
+            foreach ($porRubro[$rubro] ?? [] as $campo) {
+                unset($payload[$campo]);
+            }
+        }
     }
 
     private function fechaYmd(int $yyyymmdd): ?string

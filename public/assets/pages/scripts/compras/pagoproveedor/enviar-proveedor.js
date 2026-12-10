@@ -105,6 +105,39 @@
         $celda.html('<i class="fa fa-envelope js-op-mail-icono" title="Enviado por correo" style="color:#1e8449;font-size:12px;opacity:.8"></i>');
     }
 
+    function overlayEnvioEl() {
+        return document.getElementById('op-envio-proveedor-proceso-overlay');
+    }
+
+    function mostrarOverlayEnvio(titulo, subtitulo) {
+        var overlay = overlayEnvioEl();
+        if (!overlay) {
+            return;
+        }
+        var t = document.getElementById('op-envio-proveedor-proceso-titulo');
+        var s = document.getElementById('op-envio-proveedor-proceso-subtitulo');
+        if (t && titulo) {
+            t.textContent = titulo;
+        }
+        if (s && subtitulo) {
+            s.textContent = subtitulo;
+        }
+        overlay.classList.remove('d-none');
+        overlay.style.display = 'flex';
+        overlay.setAttribute('aria-hidden', 'false');
+        document.body.style.cursor = 'wait';
+    }
+
+    function ocultarOverlayEnvio() {
+        var overlay = overlayEnvioEl();
+        if (overlay) {
+            overlay.classList.add('d-none');
+            overlay.style.display = '';
+            overlay.setAttribute('aria-hidden', 'true');
+        }
+        document.body.style.cursor = '';
+    }
+
     function resetFilasArchivo() {
         var $tbody = $('#op-envio-tbody-archivos');
         $tbody.find('tr.op-envio-archivo-fila').not(':first').remove();
@@ -261,6 +294,10 @@
 
         var $btn = $(this);
         $btn.prop('disabled', true);
+        mostrarOverlayEnvio(
+            'Enviando orden de pago…',
+            'Genera el PDF y adjunta comprobantes. No cierre ni recargue la página.'
+        );
         var url = (typeof carpetaBase !== 'undefined' ? carpetaBase : '') +
             '/compras/pagoproveedor/' + opIdActual + '/enviar-proveedor';
         var token = $('meta[name="csrf-token"]').attr('content') ||
@@ -281,6 +318,7 @@
             contentType: false
         }).done(function (data) {
             if (data && data.mensaje === 'ok') {
+                ocultarOverlayEnvio();
                 marcarMailEnviadoEnGrilla(opIdActual);
                 $('#modalOpEnviarProveedor').modal('hide');
                 if (typeof toastr !== 'undefined') {
@@ -289,10 +327,12 @@
                     alert('La orden de pago fue enviada por correo.');
                 }
             } else {
+                ocultarOverlayEnvio();
                 alert((data && data.errores) ? data.errores : 'No se pudo enviar el correo.');
                 $btn.prop('disabled', false);
             }
         }).fail(function (xhr) {
+            ocultarOverlayEnvio();
             var msg = 'No se pudo enviar el correo.';
             if (xhr.responseJSON && xhr.responseJSON.errores) {
                 msg = xhr.responseJSON.errores;
@@ -343,6 +383,7 @@
     });
 
     $('#modalOpEnviarProveedor').on('hidden.bs.modal', function () {
+        ocultarOverlayEnvio();
         resetModal();
     });
 }(jQuery));

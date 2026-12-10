@@ -36,9 +36,14 @@
                 @include('includes.mensaje')
 
                 <div class="alert alert-info py-2 small mb-3">
-                    Compara Flash Crown, ventas emitidas, asientos ERP y mayor Anita (subdiario + ctamov)
-                    por d&iacute;a, sala y rubro (mesas / slot / ruleta el.). Importes firmados (ganancia +, p&eacute;rdida −).
+                    Compara Flash Crown, ventas emitidas y asientos ERP
+                    por d&iacute;a, sala y rubro (mesas / slot / ruleta el. / online). Importes firmados (ganancia +, p&eacute;rdida −).
                     Tolerancia: {{ number_format($tol, 2, ',', '.') }}.
+                    @if (! empty($resultado['omitir_anita']))
+                        En Crown los asientos de juego no se graban en el mayor Anita: la columna Contab. Anita no entra en el estado (no marca DIF por Anita en cero).
+                    @else
+                        Tambi&eacute;n contrasta el mayor Anita (subdiario + ctamov).
+                    @endif
                 </div>
 
                 <form method="get" action="{{ route('facturacion_juego_conciliacion') }}" class="mb-3" id="form-conciliacion-juego">
@@ -89,7 +94,11 @@
                                 Flash {{ number_format((float) ($resumen['total_flash'] ?? 0), 2, ',', '.') }}
                                 · Ventas {{ number_format((float) ($resumen['total_ventas'] ?? 0), 2, ',', '.') }}
                                 · ERP {{ number_format((float) ($resumen['total_erp'] ?? 0), 2, ',', '.') }}
-                                · Anita {{ number_format((float) ($resumen['total_anita'] ?? 0), 2, ',', '.') }}
+                                @if (! empty($resultado['omitir_anita']))
+                                    · Anita n/a
+                                @else
+                                    · Anita {{ number_format((float) ($resumen['total_anita'] ?? 0), 2, ',', '.') }}
+                                @endif
                             </span>
                         </div>
                         <div>

@@ -89,6 +89,9 @@
             ])
 
             <div class="card-body">
+                @include('caja.flash_crown.partials.avisos_desfase_anita', [
+                    'avisosDesfaseAnita' => $avisosDesfaseAnita ?? [],
+                ])
                 @foreach ($avisos ?? [] as $aviso)
                     <div class="alert alert-warning py-1">{{ $aviso }}</div>
                 @endforeach

@@ -77,10 +77,22 @@
                     <td class="text-right">{{ number_format((float) $fila['flash'], 2, ',', '.') }}</td>
                     <td class="text-right">{{ number_format((float) $fila['ventas'], 2, ',', '.') }}</td>
                     <td class="text-right">{{ number_format((float) $fila['erp'], 2, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format((float) $fila['anita'], 2, ',', '.') }}</td>
+                    <td class="text-right">
+                        @if (! empty($fila['omitir_anita']))
+                            n/a
+                        @else
+                            {{ number_format((float) $fila['anita'], 2, ',', '.') }}
+                        @endif
+                    </td>
                     <td class="text-right">{{ number_format((float) $fila['dif_ventas'], 2, ',', '.') }}</td>
                     <td class="text-right">{{ number_format((float) $fila['dif_erp'], 2, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format((float) $fila['dif_anita'], 2, ',', '.') }}</td>
+                    <td class="text-right">
+                        @if (! empty($fila['omitir_anita']))
+                            n/a
+                        @else
+                            {{ number_format((float) $fila['dif_anita'], 2, ',', '.') }}
+                        @endif
+                    </td>
                     <td>{{ $fila['estado'] }}</td>
                 </tr>
             @endforeach
@@ -95,7 +107,13 @@
                     <td class="text-right"><strong>{{ number_format((float) ($resumen['total_flash'] ?? 0), 2, ',', '.') }}</strong></td>
                     <td class="text-right"><strong>{{ number_format((float) ($resumen['total_ventas'] ?? 0), 2, ',', '.') }}</strong></td>
                     <td class="text-right"><strong>{{ number_format((float) ($resumen['total_erp'] ?? 0), 2, ',', '.') }}</strong></td>
-                    <td class="text-right"><strong>{{ number_format((float) ($resumen['total_anita'] ?? 0), 2, ',', '.') }}</strong></td>
+                    <td class="text-right"><strong>
+                        @if (! empty($resultado['omitir_anita']))
+                            n/a
+                        @else
+                            {{ number_format((float) ($resumen['total_anita'] ?? 0), 2, ',', '.') }}
+                        @endif
+                    </strong></td>
                     <td colspan="4"></td>
                 </tr>
             @endif

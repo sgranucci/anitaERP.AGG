@@ -9,6 +9,7 @@ use App\Models\Configuracion\Empresa;
 use App\Models\Contable\Asiento_Movimiento;
 use App\Models\Ventas\FacturacionJuegoSala;
 use App\Models\Ventas\Venta;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Contable\Anita\AnitaMayorAnaliticoSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use Carbon\Carbon;
@@ -16,6 +17,9 @@ use Illuminate\Support\Collection;
 
 /**
  * Conciliación facturación juego: Flash × Ventas × Contab. ERP × Mayor Anita.
+ *
+ * En CROWN los asientos de juego se graban con omitir_anita: no van al mayor Anita.
+ * Ahí la conciliación no compara Anita (evita DIF falso por Contab. Anita = 0).
  */
 final class FacturacionJuegoConciliacionSupport
 {
@@ -78,13 +82,17 @@ final class FacturacionJuegoConciliacionSupport
 
         $ventasPorId = $this->cargarVentasFirmadas($ventaIds);
         $erpPorAsientoCuenta = $this->cargarErpPorAsientoCuenta($asientoIds, $cuentaPorRubroSala);
-        $anitaPorFechaCodigo = $this->cargarAnitaPorFechaCodigo(
-            $flashes,
-            $configs,
-            $desde,
-            $hasta,
-            $mapaCuentaASalaRubro,
-        );
+        // Crown: asientos de juego no escriben mayor Anita → no consultar ni usar para estado.
+        $omitirAnita = EntornoEmpresaSupport::esCrown();
+        $anitaPorFechaCodigo = $omitirAnita
+            ? []
+            : $this->cargarAnitaPorFechaCodigo(
+                $flashes,
+                $configs,
+                $desde,
+                $hasta,
+                $mapaCuentaASalaRubro,
+            );
 
         $filas = [];
         $clavesUsadasAnita = [];
@@ -189,46 +197,50 @@ final class FacturacionJuegoConciliacionSupport
                     'sin_cfg' => $sinCfg,
                     'sin_flash' => false,
                     'tolerancia' => $tolerancia,
+                    'omitir_anita' => $omitirAnita,
                 ]);
             }
         }
 
-        foreach ($anitaPorFechaCodigo as $clave => $montoAnita) {
-            if (isset($clavesUsadasAnita[$clave])) {
-                continue;
-            }
-            if (abs((float) $montoAnita) <= $tolerancia) {
-                continue;
-            }
-            [$fechaStr, $codigoAnitaStr] = array_pad(explode('|', (string) $clave, 2), 2, '');
-            $codigoAnita = (int) $codigoAnitaStr;
-            $meta = $mapaCuentaASalaRubro[$codigoAnita] ?? null;
-            if ($meta === null) {
-                continue;
-            }
-            if ($salaId !== null && $salaId > 0 && (int) $meta['sala_id'] !== $salaId) {
-                continue;
-            }
+        if (! $omitirAnita) {
+            foreach ($anitaPorFechaCodigo as $clave => $montoAnita) {
+                if (isset($clavesUsadasAnita[$clave])) {
+                    continue;
+                }
+                if (abs((float) $montoAnita) <= $tolerancia) {
+                    continue;
+                }
+                [$fechaStr, $codigoAnitaStr] = array_pad(explode('|', (string) $clave, 2), 2, '');
+                $codigoAnita = (int) $codigoAnitaStr;
+                $meta = $mapaCuentaASalaRubro[$codigoAnita] ?? null;
+                if ($meta === null) {
+                    continue;
+                }
+                if ($salaId !== null && $salaId > 0 && (int) $meta['sala_id'] !== $salaId) {
+                    continue;
+                }
 
-            $filas[] = $this->armarFila([
-                'fecha' => $fechaStr,
-                'sala_id' => (int) $meta['sala_id'],
-                'sala_codigo' => (string) $meta['sala_codigo'],
-                'sala_nombre' => (string) $meta['sala_nombre'],
-                'rubro' => (string) $meta['rubro'],
-                'flash_id' => null,
-                'venta_id' => null,
-                'asiento_id' => null,
-                'cuenta_codigo' => (string) $meta['cuenta_codigo'],
-                'flash' => 0.0,
-                'ventas' => 0.0,
-                'erp' => 0.0,
-                'anita' => (float) $montoAnita,
-                'procesado' => false,
-                'sin_cfg' => false,
-                'sin_flash' => true,
-                'tolerancia' => $tolerancia,
-            ]);
+                $filas[] = $this->armarFila([
+                    'fecha' => $fechaStr,
+                    'sala_id' => (int) $meta['sala_id'],
+                    'sala_codigo' => (string) $meta['sala_codigo'],
+                    'sala_nombre' => (string) $meta['sala_nombre'],
+                    'rubro' => (string) $meta['rubro'],
+                    'flash_id' => null,
+                    'venta_id' => null,
+                    'asiento_id' => null,
+                    'cuenta_codigo' => (string) $meta['cuenta_codigo'],
+                    'flash' => 0.0,
+                    'ventas' => 0.0,
+                    'erp' => 0.0,
+                    'anita' => (float) $montoAnita,
+                    'procesado' => false,
+                    'sin_cfg' => false,
+                    'sin_flash' => true,
+                    'tolerancia' => $tolerancia,
+                    'omitir_anita' => false,
+                ]);
+            }
         }
 
         usort($filas, static function (array $a, array $b): int {
@@ -248,6 +260,7 @@ final class FacturacionJuegoConciliacionSupport
             'fecha_hasta' => $hasta,
             'sala_id' => (int) ($salaId ?? 0),
             'tolerancia' => $tolerancia,
+            'omitir_anita' => $omitirAnita,
             'filas' => $filas,
             'resumen' => $resumen,
             'help_salas' => $helpSalas,
@@ -594,9 +607,10 @@ final class FacturacionJuegoConciliacionSupport
         $anita = round((float) $datos['anita'], 2);
         $tol = (float) $datos['tolerancia'];
 
+        $omitirAnita = ! empty($datos['omitir_anita']);
         $difVentas = round($flash - $ventas, 2);
         $difErp = round($flash - $erp, 2);
-        $difAnita = round($flash - $anita, 2);
+        $difAnita = $omitirAnita ? 0.0 : round($flash - $anita, 2);
         $difMax = max(abs($difVentas), abs($difErp), abs($difAnita));
 
         $estado = 'OK';
@@ -628,6 +642,7 @@ final class FacturacionJuegoConciliacionSupport
             'ventas' => $ventas,
             'erp' => $erp,
             'anita' => $anita,
+            'omitir_anita' => $omitirAnita,
             'dif_ventas' => $difVentas,
             'dif_erp' => $difErp,
             'dif_anita' => $difAnita,

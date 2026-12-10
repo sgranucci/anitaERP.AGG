@@ -31,7 +31,7 @@ final class TesoreriaCrownRendicionCampos
             ],
             'medios' => [
                 'titulo' => 'Rendición de variables',
-                'ayuda' => 'Misma pantalla que Rendición de variables. En sala el recargo sale de la tarjeta de crédito: desde el 8/11/2024 es el crédito menos el crédito dividido 1,05. Casino on-line: cargá ventas y pagos por separado (el neto Del Río = ventas − pagos).',
+                'ayuda' => 'Misma pantalla que Rendición de variables. En sala el recargo sale de la tarjeta de crédito: desde el 8/11/2024 es el crédito menos el crédito dividido 1,05. Casino on-line: cargá ventas y pagos por separado (el neto Del Río = pagos − ventas, igual que cashless).',
                 'campos' => [
                     'nro_z_cash' => ['label' => 'Nro. de cierre Z cashless', 'tipo' => 'texto', 'negativo' => false, 'solo_historico' => true],
                     'pago_cash' => ['label' => 'Monto de pagos Z cashless', 'tipo' => 'importe', 'negativo' => true],
@@ -39,7 +39,7 @@ final class TesoreriaCrownRendicionCampos
                     'pago_parcial' => ['label' => 'Total pagos parcial', 'tipo' => 'importe', 'negativo' => true],
                     'vta_apuesta' => ['label' => 'Venta apuestas deportivas', 'tipo' => 'importe', 'negativo' => false],
                     'pago_apuesta' => ['label' => 'Pago apuestas deportivas', 'tipo' => 'importe', 'negativo' => false],
-                    // Separados: Del Rio ONLINE / resultado = ventas − pagos (no cargar el neto en ventas).
+                    // Separados: Del Rio ONLINE / diferencia = pagos − ventas (mismo signo que cashless).
                     'venta_online' => ['label' => 'Ventas casino on-line', 'tipo' => 'importe', 'negativo' => true],
                     'pago_online' => ['label' => 'Pagos casino on-line', 'tipo' => 'importe', 'negativo' => true],
                     'tarjeta_debito' => ['label' => 'Tarjeta de débito', 'tipo' => 'importe', 'negativo' => true],

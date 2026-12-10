@@ -5,21 +5,26 @@ namespace App\Http\Controllers\Caja\Flash;
 use App\Exports\Caja\Flash\FlashCrownDiaExport;
 use App\Http\Controllers\Controller;
 use App\Models\Caja\Flash\FlashCrown;
+use App\Services\Caja\Flash\FlashCrownResultadoAnitaImportService;
 use App\Services\Caja\Flash\FlashCrownService;
 use App\Support\Caja\Flash\FlashCrownCalculoSupport;
 use App\Support\Caja\Flash\FlashCrownListadoFiltros;
 use App\Support\Caja\Flash\FlashCrownNumeroSupport;
+use App\Support\Caja\Flash\FlashCrownResultadoAnitaSalasSupport;
 use App\Support\Caja\TesoreriaCrownSalaSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Facades\Excel;
 use PDF;
+use Throwable;
 
 class FlashCrownController extends Controller
 {
     public function __construct(
         private readonly FlashCrownService $service,
+        private readonly FlashCrownResultadoAnitaImportService $anitaImport,
     ) {}
 
     public function index(Request $request)
@@ -39,6 +44,7 @@ class FlashCrownController extends Controller
         $consolidado = null;
         $onlineEmpresa = null;
         $avisos = [];
+        $avisosDesfase = [];
 
         if ($filtros['consultar']) {
             // Fallback Anita del día: varios Informix + JSON. 512M no alcanza si el bridge
@@ -74,6 +80,8 @@ class FlashCrownController extends Controller
                 $consolidado['_metricas'] = FlashCrownCalculoSupport::metricasDerivadas($consolidado);
                 $consolidado['_solo_una_sala'] = true;
             }
+
+            $avisosDesfase = $this->avisosDesfaseAnita($fecha, $sala);
         }
 
         return view('caja.flash_crown.index', [
@@ -85,6 +93,7 @@ class FlashCrownController extends Controller
             'consolidado' => $consolidado,
             'onlineEmpresa' => $onlineEmpresa,
             'avisos' => $avisos,
+            'avisosDesfaseAnita' => $avisosDesfase ?? [],
             'puedeValidar' => can('validar-flash-crown', false),
             'puedeEditar' => can('editar-flash-crown', false),
         ]);
@@ -96,24 +105,31 @@ class FlashCrownController extends Controller
         can('editar-flash-crown');
 
         $flash = FlashCrown::query()->with(['sala', 'empresa'])->findOrFail($id);
-        $live = FlashCrownCalculoSupport::deSalaFecha((int) $flash->sala_id, $flash->fecha->format('Y-m-d'));
+        $fechaYmd = $flash->fecha->format('Y-m-d');
+        $live = FlashCrownCalculoSupport::deSalaFecha((int) $flash->sala_id, $fechaYmd);
         $metricas = FlashCrownCalculoSupport::metricasDerivadas(
             FlashCrownCalculoSupport::baseVistaDesdeFlash($flash)
         );
         $anterior = FlashCrownCalculoSupport::combinedAnteriorAnio(
             (int) $flash->sala_id,
-            $flash->fecha->format('Y-m-d')
+            $fechaYmd
         );
         $metricas['combined_anterior'] = $anterior;
         $metricas['variacion_anterior'] = abs($anterior) > 0.001
             ? round(($metricas['combined'] - $anterior) / $anterior * 100, 2)
             : 0.0;
 
+        $salaFlash = $flash->sala;
+        $avisosDesfaseAnita = $salaFlash !== null
+            ? $this->avisosDesfaseAnita($fechaYmd, $salaFlash)
+            : [];
+
         return view('caja.flash_crown.editar', [
             'flash' => $flash,
             'live' => $live,
             'metricas' => $metricas,
             'overrides' => is_array($flash->overrides_json) ? $flash->overrides_json : [],
+            'avisosDesfaseAnita' => $avisosDesfaseAnita,
             'retorno' => $request->only(['fecha', 'sala_id', 'consultar']),
         ]);
     }
@@ -257,6 +273,50 @@ class FlashCrownController extends Controller
             new FlashCrownDiaExport($filas, (string) $filtros['fecha'], $formato === 'CSV'),
             'flash_crown_'.$filtros['fecha'].($formato === 'CSV' ? '.csv' : '.xlsx')
         );
+    }
+
+    /**
+     * Compara Anita resultado vs flash ya facturado/validado → banners rojos.
+     *
+     * @return list<string>
+     */
+    private function avisosDesfaseAnita(string $fechaYmd, mixed $sala = null): array
+    {
+        $codigos = null;
+        $incluirCip = false;
+        if ($sala !== null) {
+            $codigo = strtoupper(trim((string) ($sala->codigo ?? '')));
+            if ($codigo === '' || FlashCrownResultadoAnitaSalasSupport::porCodigo($codigo) === null) {
+                return [];
+            }
+            $codigos = [$codigo];
+            $incluirCip = $codigo === 'CIP';
+        }
+
+        try {
+            return $this->anitaImport->detectarAvisosDesfase(
+                $fechaYmd,
+                $fechaYmd,
+                $codigos,
+                $incluirCip,
+            );
+        } catch (Throwable $e) {
+            Log::warning('flash_crown.desfase_anita.error', [
+                'fecha' => $fechaYmd,
+                'sala' => $sala->codigo ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [[
+                'mensaje' => 'No se pudo contrastar Anita vs flash: '.$e->getMessage(),
+                'flash_id' => 0,
+                'fecha' => $fechaYmd,
+                'sala_codigo' => (string) ($sala->codigo ?? ''),
+                'rubro' => '',
+                'rubro_label' => '',
+                'diffs' => [],
+            ]];
+        }
     }
 
     private function assertCrown(): void

@@ -20,6 +20,16 @@ Cursor **no sincroniza** el historial local entre PCs; este export es la copia p
 
 ## Qué quedó armado / tocando recién (Tesorería Crown)
 
+### Mauro — signo pagos online (Anexo III / diferencia)
+
+- Pedido: la diferencia de caja **suma** pagos online y **resta** ventas online (igual que cashless).
+- Antes el código hacía `venta − pago` (invertido). Quedó `pago − venta` en:
+  - `TesoreriaCrownCierreCalculo::onlineNeto`
+  - `TesoreriaCrownResumenCajeroCalculo` (Del Rio ONLINE → resultado/diferencia)
+  - auditoría Anexo III
+- Impacta Anexos **1** (excedente/fallo vía diferencia), **3**, **7** y el cierre de caja. Anexo **2** no usa este neto.
+- Anexo I ENTRO/SALIO sigue: ventas online → Ingreso de efectivo; pagos online → Pagos por caja (sin mezclar el neto).
+
 ### Resumen de cajeros — auditoría por importe
 
 - Panel jornada → **Res. cajeros**.

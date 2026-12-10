@@ -16,6 +16,7 @@ class ProveedorCuentacorrienteFichaAnitaCopiaCommand extends Command
                             {--hasta=2026-10-31 : Fecha hasta (Anita viejo)}
                             {--usuario-id=1 : usuario_id auditoría}
                             {--tipico : Solo tipico 310101000/310120000 (excl. Tierras/Galeno/Casino)}
+                            {--solo-tra : Solo completa TRA (31/12) hasta igualar Anita; no borra ni alta otros tipos}
                             {--revertir= : ID de lote a revertir}
                             {--dry-run : Analiza (default si no hay --ejecutar)}
                             {--ejecutar : Persiste CC (revertible por lote)}';
@@ -67,13 +68,15 @@ class ProveedorCuentacorrienteFichaAnitaCopiaCommand extends Command
             $this->line('Filtro tipico: '.count($solo).' proveedores');
         }
 
+        $soloTra = (bool) $this->option('solo-tra');
         $this->line('CSV: '.$csv);
         $this->line(sprintf(
-            'Empresa %d | %s → %s | %s | sin ESP',
+            'Empresa %d | %s → %s | %s | %s | sin ESP',
             $empresaId,
             $desde,
             $hasta,
-            $dryRun ? 'DRY-RUN' : 'EJECUTAR'
+            $dryRun ? 'DRY-RUN' : 'EJECUTAR',
+            $soloTra ? 'SOLO-TRA' : 'ficha completa'
         ));
 
         $deudaAntes = $service->snapshotDeudaAbierta($empresaId);
@@ -83,7 +86,7 @@ class ProveedorCuentacorrienteFichaAnitaCopiaCommand extends Command
             $deudaAntes['n_abiertas']
         ));
 
-        $plan = $service->planificar($csv, $empresaId, $solo, $desde, $hasta);
+        $plan = $service->planificar($csv, $empresaId, $solo, $desde, $hasta, $soloTra);
         $st = $plan['stats'];
         $filasTipo = [];
         foreach ($st['por_tipo'] as $tipo => $cant) {
@@ -99,11 +102,17 @@ class ProveedorCuentacorrienteFichaAnitaCopiaCommand extends Command
             ['A crear (sin FK)', $st['movs_a_crear']],
             ['  de los cuales TRA', $st['tra_a_crear']],
             ['Omitidos: ya en ficha', $st['omitidos_ya_en_erp']],
+            ['Omitidos: APA/NCI Anita', $st['omitidos_aplicacion_anita'] ?? 0],
+            ['Omitidos: TRA con historial <31/12', $st['omitidos_tra_con_historial'] ?? 0],
             ['CC deuda abierta (intocables)', $st['cc_deuda_abierta_protegidas'] ?? 0],
             ['Sin proveedor ERP', $st['omitidos_sin_proveedor_erp']],
             ['Importe neto altas', number_format((float) $st['importe_neto_plan'], 2, ',', '.')],
         ]);
-        $this->comment('DEUDA INTACTA: no se borran nativos/FK. Solo altas sin FK + limpia copias Anita previas. Si deuda cambia → rollback.');
+        if ($soloTra) {
+            $this->comment('SOLO-TRA: TRA Anita completa al 31/12 solo sin CC previa. No borra. Si deuda cambia → rollback.');
+        } else {
+            $this->comment('DEUDA INTACTA: no se borran nativos/FK. Solo altas sin FK + limpia copias Anita previas. Si deuda cambia → rollback.');
+        }
         if ($filasTipo !== []) {
             $this->line('Altas por tipo:');
             $this->table(['Tipo', 'N'], $filasTipo);

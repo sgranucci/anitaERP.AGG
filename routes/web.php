@@ -3266,6 +3266,7 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
  */
 Route::get('ventas/facturacion-juego', 'Ventas\FacturacionJuegoController@index')->name('facturacion_juego');
 Route::post('ventas/facturacion-juego/ejecutar', 'Ventas\FacturacionJuegoController@ejecutar')->name('ejecutar_facturacion_juego');
+Route::post('ventas/facturacion-juego/revertir', 'Ventas\FacturacionJuegoController@revertir')->name('revertir_facturacion_juego');
 Route::get('ventas/facturacion-juego/conciliacion', 'Ventas\FacturacionJuegoController@conciliacion')->name('facturacion_juego_conciliacion');
 Route::get('ventas/facturacion-juego/listar-conciliacion/{formato}', 'Ventas\FacturacionJuegoController@exportarConciliacion')->name('listar_facturacion_juego_conciliacion');
 Route::get('ventas/facturacion-juego/configuracion', 'Ventas\FacturacionJuegoController@configuracion')->name('facturacion_juego_configuracion');

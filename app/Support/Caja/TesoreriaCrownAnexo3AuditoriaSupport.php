@@ -555,7 +555,7 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
                 }
                 $pago = round((float) $doc->pago_online, 2);
                 $venta = round((float) $doc->venta_online, 2);
-                $aporte = round($venta - $pago, 2);
+                $aporte = round($pago - $venta, 2);
                 if (abs($aporte) < 0.001) {
                     continue;
                 }
@@ -726,7 +726,7 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
             'vta_cashless' => 'Campo venta cashless de cada rendición conforme.',
             'pago_voucher' => 'Campo pago voucher de cada rendición conforme.',
             'venta_voucher' => 'Campo venta voucher de cada rendición conforme.',
-            'online' => 'Ventas online − Pagos online (neto Del Rio ONLINE).',
+            'online' => 'Pagos online − Ventas online (neto Del Rio ONLINE, mismo signo que cashless).',
             'apuestas' => 'Pago apuestas − Venta apuestas.',
             'resultado' => 'Ingresos − Egresos + (pago cashless − vta. cashless) + Fichas + Online + (pago voucher − venta voucher) + apuestas.',
             'diferencia' => in_array($tarea, ['G', 'H'], true)
@@ -751,7 +751,7 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
             'tarjeta_credito', 'tarjeta_debito', 'total_qr', 'recargo_fin',
             'ctacte', 'transferencia_hotel' => 'Entrá a cada rendición conforme y controlá el campo homónimo del comprobante.',
             'efectivo' => 'En cada rendición conforme sumá billetes y moneda extranjera valorizada a la fecha.',
-            'online' => 'En cada rendición conforme restá pago online a venta online; el neto es el aporte.',
+            'online' => 'En cada rendición conforme restá venta online a pago online; el neto es el aporte (como cashless).',
             'apuestas' => 'En cada rendición conforme restá venta apuestas a pago apuestas.',
             'resultado' => 'Revisá cada componente (ingresos, egresos, cashless, fichas, online, voucher, apuestas) con el mismo detalle de esta auditoría.',
             'diferencia' => in_array($tarea, ['G', 'H'], true)

@@ -174,4 +174,74 @@ final class FacturacionJuegoTipoSupport
 
         return mb_substr($txt !== '' ? $txt : 'Facturacion juego', 0, 30);
     }
+
+    /**
+     * Columnas flash_crown del rubro (proc / venta / asiento).
+     *
+     * @return array{proc: string, venta: string, asiento: string}
+     */
+    public static function camposFlash(string $rubro): array
+    {
+        return match ($rubro) {
+            self::RUBRO_MESA => [
+                'proc' => 'proc_mesa',
+                'venta' => 'venta_mesa_id',
+                'asiento' => 'asiento_mesa_id',
+            ],
+            self::RUBRO_SLOT => [
+                'proc' => 'proc_slot',
+                'venta' => 'venta_slot_id',
+                'asiento' => 'asiento_slot_id',
+            ],
+            self::RUBRO_RULETA_EL => [
+                'proc' => 'proc_ruleta_el',
+                'venta' => 'venta_ruleta_el_id',
+                'asiento' => 'asiento_ruleta_el_id',
+            ],
+            self::RUBRO_DEL_RIO => [
+                'proc' => 'proc_del_rio',
+                'venta' => 'venta_del_rio_id',
+                'asiento' => 'asiento_del_rio_id',
+            ],
+            self::RUBRO_BETSUR => [
+                'proc' => 'proc_betsur',
+                'venta' => 'venta_betsur_id',
+                'asiento' => 'asiento_betsur_id',
+            ],
+            self::RUBRO_APUESTAS => [
+                'proc' => 'proc_apuestas',
+                'venta' => 'venta_apuestas_id',
+                'asiento' => 'asiento_apuestas_id',
+            ],
+            default => throw new InvalidArgumentException('Rubro de juego inválido: '.$rubro),
+        };
+    }
+
+    /**
+     * Abreviaturas de tipos de comprobante configurados para juego.
+     *
+     * @return list<string>
+     */
+    public static function abreviaturasComprobante(): array
+    {
+        $p = FacturacionJuegoConfigSupport::parametro();
+        $out = [];
+        foreach ([
+            $p->tipo_gan_mesa ?? null,
+            $p->tipo_per_mesa ?? null,
+            $p->tipo_gan_slot ?? null,
+            $p->tipo_per_slot ?? null,
+            $p->tipo_gan_ruleta_el ?? null,
+            $p->tipo_per_ruleta_el ?? null,
+            $p->tipo_gan_online ?? 'FOL',
+            $p->tipo_per_online ?? 'COL',
+        ] as $abrev) {
+            $abrev = strtoupper(trim((string) $abrev));
+            if ($abrev !== '') {
+                $out[$abrev] = true;
+            }
+        }
+
+        return array_keys($out);
+    }
 }

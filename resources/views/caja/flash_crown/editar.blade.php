@@ -151,6 +151,9 @@
                     </div>
                 </div>
 
+                @include('caja.flash_crown.partials.avisos_desfase_anita', [
+                    'avisosDesfaseAnita' => $avisosDesfaseAnita ?? [],
+                ])
                 @foreach (($live['avisos'] ?? []) as $aviso)
                     <div class="alert alert-warning py-1 mb-2">{{ $aviso }}</div>
                 @endforeach

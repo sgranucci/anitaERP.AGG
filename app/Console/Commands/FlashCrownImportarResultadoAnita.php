@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Caja\Flash\FlashCrownResultadoAnitaImportService;
+use App\Support\Caja\Flash\FlashCrownAnitaDesfaseSupport;
 use Illuminate\Console\Command;
 
 /**
@@ -97,6 +98,14 @@ class FlashCrownImportarResultadoAnita extends Command
         if ($plan['errores'] !== []) {
             foreach ($plan['errores'] as $err) {
                 $this->warn($err);
+            }
+        }
+
+        $avisosDesfase = FlashCrownAnitaDesfaseSupport::mensajesDesdePlan($plan);
+        if ($avisosDesfase !== []) {
+            $this->error('Anita cambió juego en días bloqueados (facturados/validados); el import no pisa mesas/slots:');
+            foreach ($avisosDesfase as $aviso) {
+                $this->error('  · '.$aviso);
             }
         }
 

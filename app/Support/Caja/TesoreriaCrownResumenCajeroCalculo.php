@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
  * - Egresos = efectivo habilitado
  * - Ingresos = efectivo rendido (billetes + tarjetas − recargo + débito + QR), sin fichas ni cashless
  * - Fichas Casino = tot_rendicion_ficha (rescajero.fc)
- * - Del Rio ONLINE = online (pago ± venta según listado; en C es pago − venta)
+ * - Del Rio ONLINE = pagos − ventas (mismo signo que cashless)
  * - Resultado = (ingresos − egresos) + cashless neto + fichas + online + voucher neto + apuestas
  * - Dif. cajero = misma diferencia del cierre
  *
@@ -404,9 +404,8 @@ final class TesoreriaCrownResumenCajeroCalculo
         // l-anexo3new / rescajero.fc: Fichas Casino = tot_rendicion_ficha (columna Rend. Fichas).
         $fichasCasino = round($detalle['rend_fichas'], 2);
         $cashlessNeto = round($detalle['pago_cashless'] - $detalle['vta_cashless'], 2);
-        // Del Rio ONLINE = ventas − pagos (carga separada en rendición; histórico a veces
-        // dejó el neto en venta_online con pago en 0).
-        $onlineListado = round($detalle['venta_online'] - $detalle['pago_online'], 2);
+        // Del Rio ONLINE = pagos − ventas (mismo signo que cashless; Mauro Anexo III).
+        $onlineListado = round($detalle['pago_online'] - $detalle['venta_online'], 2);
         $voucherNeto = round($detalle['pago_voucher'] - $detalle['venta_voucher'], 2);
         $apuestasNeto = round($detalle['pago_apuesta'] - $detalle['vta_apuesta'], 2);
 

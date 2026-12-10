@@ -22,7 +22,7 @@ use Illuminate\Support\Collection;
  *
  * En venta, kiosco y cashless la diferencia es lo rendido menos lo habilitado:
  * efectivo, fichas, cashless (pagos del Z − ventas), vouchers (pagos − ventas),
- * online (neto) y apuestas (pagos − ventas). El listado impreso y el
+ * online (pagos − ventas) y apuestas (pagos − ventas). El listado impreso y el
  * importe guardado coinciden en este caso. El término de tokens queda en cero:
  * este módulo no mueve tokens. En gastronomía y hotel usa el X (ya neto de notas
  * de crédito) y el fallo de mozo, y suma la transferencia y la cuenta corriente.
@@ -221,13 +221,13 @@ final class TesoreriaCrownCierreCalculo
     }
 
     /**
-     * Neto on-line del cajero = ventas − pagos.
-     * Carga actual: campos separados. Histórico Anita a veces dejó el neto en venta_online
-     * con pago_online en 0 (sigue dando el mismo neto).
+     * Neto on-line del cajero = pagos − ventas (mismo criterio que cashless / vouchers).
+     * Mauro / Anexo III: pagos suman a la diferencia y ventas restan.
+     * Carga: campos separados en la rendición.
      */
     private static function onlineNeto(TesoreriaCrownComprobante $doc): float
     {
-        return (float) $doc->venta_online - (float) $doc->pago_online;
+        return (float) $doc->pago_online - (float) $doc->venta_online;
     }
 
     /**

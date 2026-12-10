@@ -216,6 +216,60 @@ class FacturacionJuegoController extends Controller
         return $redirect->with('mensaje', $msg);
     }
 
+    public function revertir(Request $request): RedirectResponse
+    {
+        $this->asegurar('revertir-facturacion-juego');
+
+        $flashId = (int) $request->input('flash_id', 0);
+        $rubro = strtolower(trim((string) $request->input('rubro', '')));
+        $retorno = $request->input('retorno', 'conciliacion');
+        $fecha = $this->fecha($request->input('fecha'), '');
+        $salaId = (int) $request->input('sala_id', 0);
+
+        $redirectConciliacion = redirect()->route('facturacion_juego_conciliacion', array_filter([
+            'fecha_desde' => $fecha !== '' ? $fecha : null,
+            'fecha_hasta' => $fecha !== '' ? $fecha : null,
+            'sala_id' => $salaId > 0 ? $salaId : null,
+            'consultar' => 1,
+        ]));
+        $redirectFlash = redirect()->route('flash_crown', array_filter([
+            'fecha' => $fecha !== '' ? $fecha : null,
+            'sala_id' => $salaId > 0 ? $salaId : null,
+            'consultar' => 1,
+        ]));
+        $redirect = $retorno === 'flash' ? $redirectFlash : $redirectConciliacion;
+
+        if ($flashId <= 0 || $rubro === '') {
+            return $redirect->with('mensaje_error', 'Faltan flash y rubro para revertir.');
+        }
+
+        try {
+            $plan = $this->service->planRevertir($flashId, $rubro);
+            $res = $this->service->revertir($flashId, $rubro, reimportarAnita: true);
+        } catch (\Throwable $e) {
+            return $redirect->with('mensaje_error', 'No se pudo revertir: '.$e->getMessage());
+        }
+
+        $msg = sprintf(
+            'Revertido %s %s %s: venta %s (#%d), asiento #%d. Flash liberado.',
+            $plan['rubro_label'],
+            $plan['sala_codigo'] !== '' ? $plan['sala_codigo'] : 'GLOBAL',
+            $plan['fecha'],
+            $plan['venta_codigo'] !== '' ? $plan['venta_codigo'] : '—',
+            (int) $res['venta_borrada'],
+            (int) $res['asiento_borrado']
+        );
+        if (is_array($res['import_anita'] ?? null)) {
+            $msg .= sprintf(
+                ' Reimport Anita: altas %d, cambios %d.',
+                (int) ($res['import_anita']['altas'] ?? 0),
+                (int) ($res['import_anita']['cambios'] ?? 0)
+            );
+        }
+
+        return $redirect->with('mensaje', $msg);
+    }
+
     public function configuracion(): View
     {
         $this->asegurar('configurar-facturacion-juego');
