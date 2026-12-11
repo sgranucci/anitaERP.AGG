@@ -2,6 +2,7 @@
 
 namespace App\Support\Stock;
 
+use App\Support\Contable\MontoEsArSupport;
 use App\Support\Listado\ReporteResultadoTextoSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use Illuminate\Http\Request;
@@ -20,7 +21,8 @@ final class ReporteStockOtListadoFiltros
     private const CLAVES_RECORDABLES = [
         'estado', 'mventa_id', 'desdearticulo_id', 'hastaarticulo_id',
         'desdelinea_id', 'hastalinea_id', 'desdecategoria_id', 'hastacategoria_id',
-        'desdelote', 'hastalote', 'imprimefoto', 'estadoOt', 'apertura',
+        'desdelote', 'hastalote', 'desdeprecio', 'hastaprecio',
+        'imprimefoto', 'estadoOt', 'apertura',
         'deposito_id', 'ambito_deposito', 'avisar_negativos',
     ];
 
@@ -85,6 +87,8 @@ final class ReporteStockOtListadoFiltros
             'hastacategoria_id' => self::idOVacio($request->input('hastacategoria_id')),
             'desdelote' => trim((string) $request->input('desdelote', '')),
             'hastalote' => trim((string) $request->input('hastalote', '')),
+            'desdeprecio' => self::precioOpcional($request->input('desdeprecio')),
+            'hastaprecio' => self::precioOpcional($request->input('hastaprecio')),
             'imprimefoto' => self::enum($request->input('imprimefoto'), ['SIN_FOTO', 'CON_FOTO'], 'SIN_FOTO'),
             'estadoOt' => self::enum($request->input('estadoOt'), ['TODAS', 'ENTREGA', 'PRODUCCION'], 'TODAS'),
             'apertura' => self::enum($request->input('apertura'), ['TOTALIZADO', 'MOVIMIENTOS'], 'TOTALIZADO'),
@@ -168,7 +172,8 @@ final class ReporteStockOtListadoFiltros
         foreach ([
             'estado', 'mventa_id', 'desdearticulo_id', 'hastaarticulo_id',
             'desdelinea_id', 'hastalinea_id', 'desdecategoria_id', 'hastacategoria_id',
-            'desdelote', 'hastalote', 'imprimefoto', 'estadoOt', 'apertura',
+            'desdelote', 'hastalote', 'desdeprecio', 'hastaprecio',
+            'imprimefoto', 'estadoOt', 'apertura',
             'deposito_id', 'ambito_deposito', 'avisar_negativos',
         ] as $key) {
             $valor = $filtros[$key] ?? null;
@@ -176,12 +181,34 @@ final class ReporteStockOtListadoFiltros
                 if (in_array($key, ['estado', 'imprimefoto', 'estadoOt', 'apertura', 'ambito_deposito', 'avisar_negativos'], true) && $valor !== null && $valor !== '') {
                     $out[$key] = $valor;
                 }
+                // Precio 0 es un tope válido; vacío/null = todos (no va a la query).
+                if (in_array($key, ['desdeprecio', 'hastaprecio'], true) && $valor === 0.0) {
+                    $out[$key] = 0;
+                }
                 continue;
             }
             $out[$key] = $valor;
         }
 
         return ReporteResultadoTextoSupport::mergeParaQueryString($out, $filtros);
+    }
+
+    /**
+     * Vacío = sin tope (todos). Acepta 15000, 15.000 o 15.000,50.
+     */
+    private static function precioOpcional(mixed $valor): ?float
+    {
+        if ($valor === null) {
+            return null;
+        }
+        $texto = trim(str_replace('$', '', (string) $valor));
+        if ($texto === '') {
+            return null;
+        }
+
+        $precio = MontoEsArSupport::parse($texto);
+
+        return $precio < 0 ? null : $precio;
     }
 
     /**

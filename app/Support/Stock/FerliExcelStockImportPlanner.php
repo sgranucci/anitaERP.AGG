@@ -23,14 +23,54 @@ final class FerliExcelStockImportPlanner
     private static ?int $proximoLoteInventado = null;
 
     /**
+     * @param  array{
+     *   deposito_default?: string|null,
+     *   inventar_lote?: bool,
+     *   conot_deposito_codigos?: list<string>,
+     *   aplicar_correcciones_flow?: bool,
+     * }  $opciones
      * @return array<string, mixed>
      */
-    public static function planificar(string $dir): array
+    public static function planificar(string $dir, array $opciones = []): array
     {
         self::assertEntorno();
         self::$proximoLoteInventado = null;
 
         $filas = FerliExcelStockImportParser::parseDirectory($dir);
+        $correccionesFlow = [];
+        $omitidasFlowExtra = [];
+        if (! empty($opciones['aplicar_correcciones_flow'])) {
+            $aplicado = FerliExcelStockFlowCorreccionesSupport::aplicar($filas);
+            $filas = $aplicado['filas'];
+            $correccionesFlow = $aplicado['correcciones'];
+            $omitidasFlowExtra = $aplicado['omitidas'];
+            foreach (glob(rtrim($dir, '/').'/*.xlsx') ?: [] as $xlsxPath) {
+                $omitidasFlowExtra = array_merge(
+                    $omitidasFlowExtra,
+                    FerliExcelStockFlowCorreccionesSupport::filasSinArticulo($xlsxPath)
+                );
+            }
+        }
+
+        $depositoDefaultRaw = isset($opciones['deposito_default'])
+            ? trim((string) $opciones['deposito_default'])
+            : '';
+        $depositoDefault = $depositoDefaultRaw !== ''
+            ? (FerliExcelStockImportParser::aliasDeposito($depositoDefaultRaw) ?? $depositoDefaultRaw)
+            : '';
+        if ($depositoDefault !== '') {
+            foreach ($filas as &$filaDep) {
+                if (empty($filaDep['deposito_codigo'])) {
+                    $filaDep['deposito_codigo'] = $depositoDefault;
+                    if (($filaDep['omitir'] ?? null) === 'sin_deposito') {
+                        $filaDep['omitir'] = null;
+                    }
+                }
+            }
+            unset($filaDep);
+        }
+
+        $inventarLote = ! empty($opciones['inventar_lote']);
         self::$proximoLoteInventado = self::calcularProximoLote($filas);
         $depositos = Depmae::query()
             ->where('empresa_id', 1)
@@ -59,7 +99,7 @@ final class FerliExcelStockImportPlanner
                 $omitidas['sin_deposito']++;
                 continue;
             }
-            $resuelto = self::resolverFila($fila, $depositos, $tallesPorNombre);
+            $resuelto = self::resolverFila($fila, $depositos, $tallesPorNombre, $inventarLote);
             if ($resuelto['errores'] !== []) {
                 $omitidas['errores']++;
                 $errores[] = [
@@ -92,7 +132,13 @@ final class FerliExcelStockImportPlanner
                 ->values()
                 ->all();
         $lotesProtegidos = array_keys($lotesProtegidosEnProduccion);
-        $conot = self::planConot($articuloIdsAltap, $lotesProtegidos);
+        $conotCodigos = [];
+        foreach ($opciones['conot_deposito_codigos'] ?? [] as $codConot) {
+            $alias = FerliExcelStockImportParser::aliasDeposito((string) $codConot);
+            $conotCodigos[] = $alias ?? (string) $codConot;
+        }
+        $conotDepositoIds = self::resolverDepositoIdsConot($conotCodigos, $depositos);
+        $conot = self::planConot($articuloIdsAltap, $lotesProtegidos, $conotDepositoIds);
 
         return [
             'filas_excel' => count($filas),
@@ -112,6 +158,13 @@ final class FerliExcelStockImportPlanner
             'conot' => $conot,
             'altap' => $altap,
             'lotes_inventados' => $lotesInventados,
+            'correcciones_flow' => $correccionesFlow,
+            'omitidas_flow' => $omitidasFlowExtra,
+            'opciones' => [
+                'deposito_default' => $depositoDefault,
+                'inventar_lote' => $inventarLote,
+                'conot_deposito_ids' => $conotDepositoIds,
+            ],
         ];
     }
 
@@ -138,6 +191,58 @@ final class FerliExcelStockImportPlanner
         }
 
         return array_values($out);
+    }
+
+    /**
+     * Solo planifica CONOT (sin ALTAP) para artículos ya resueltos / del Excel.
+     *
+     * @param  list<int>  $articuloIds
+     * @param  list<string>  $depositoCodigos
+     * @return array<string, mixed>
+     */
+    public static function planificarSoloConot(array $articuloIds, array $depositoCodigos = []): array
+    {
+        self::assertEntorno();
+        $articuloIds = array_values(array_unique(array_filter(array_map('intval', $articuloIds))));
+        $depositos = Depmae::query()
+            ->where('empresa_id', 1)
+            ->get(['id', 'codigo', 'nombre'])
+            ->keyBy(fn ($d) => strtolower((string) $d->codigo));
+        $conotCodigos = [];
+        foreach ($depositoCodigos as $cod) {
+            $alias = FerliExcelStockImportParser::aliasDeposito((string) $cod);
+            $conotCodigos[] = $alias ?? (string) $cod;
+        }
+        $conotDepositoIds = self::resolverDepositoIdsConot($conotCodigos, $depositos);
+        $conot = self::planConot($articuloIds, [], $conotDepositoIds);
+
+        return [
+            'filas_excel' => 0,
+            'omitidas' => ['en_produccion' => 0, 'sin_deposito' => 0, 'errores' => 0],
+            'pares_en_produccion' => 0.0,
+            'lotes_protegidos_en_produccion' => [],
+            'lotes_protegidos_en_produccion_count' => 0,
+            'altap_filas' => 0,
+            'altap_pares' => 0.0,
+            'altap_por_deposito' => [],
+            'altap_lotes' => 0,
+            'altap_ots' => 0,
+            'altap_muestra' => [],
+            'altap_mventa_ids' => [],
+            'altap_articulo_ids' => $articuloIds,
+            'errores' => [],
+            'conot' => $conot,
+            'altap' => [],
+            'lotes_inventados' => [],
+            'correcciones_flow' => [],
+            'omitidas_flow' => [],
+            'opciones' => [
+                'deposito_default' => $conotCodigos[0] ?? '',
+                'inventar_lote' => false,
+                'conot_deposito_ids' => $conotDepositoIds,
+                'solo_conot' => true,
+            ],
+        ];
     }
 
     /**
@@ -270,7 +375,7 @@ final class FerliExcelStockImportPlanner
      * @param  \Illuminate\Support\Collection<string, Talle>  $tallesPorNombre
      * @return array<string, mixed>
      */
-    private static function resolverFila(array $fila, $depositos, $tallesPorNombre): array
+    private static function resolverFila(array $fila, $depositos, $tallesPorNombre, bool $inventarLote = false): array
     {
         $errores = [];
         $sku = (string) $fila['sku'];
@@ -288,7 +393,8 @@ final class FerliExcelStockImportPlanner
                 (string) ($fila['descripcion'] ?? '')
             );
             if (! $combinacion) {
-                $errores[] = 'Combinación '.$cod.' no encontrada para SKU '.$sku;
+                $errores[] = 'Combinación '.$cod.' no encontrada para SKU '.$sku
+                    .' ('.(string) ($fila['descripcion'] ?? '').')';
             }
         }
         $depKey = strtolower((string) $fila['deposito_codigo']);
@@ -322,7 +428,7 @@ final class FerliExcelStockImportPlanner
             }
         } elseif ($ident !== '') {
             $errores[] = 'Identificador no numérico: '.$ident;
-        } elseif (self::esDepositoLugano((string) $fila['deposito_codigo'])) {
+        } elseif ($inventarLote || self::esDepositoLugano((string) $fila['deposito_codigo'])) {
             $lote = self::siguienteLoteInventado();
             $loteInventado = true;
         } else {
@@ -476,9 +582,10 @@ final class FerliExcelStockImportPlanner
     /**
      * @param  list<int>  $articuloIds  Obligatorio: solo anula saldos de esos artículos (los del Excel). Vacío = no tocar nada.
      * @param  list<int>  $lotesProtegidos  Lotes/OT omitidos EN PRODUCCION: no anular (evita saldo 0 en ERP mientras el Excel sigue en rojo).
+     * @param  list<int>  $depositoIds  Si no vacío, CONOT solo sobre esos depósitos.
      * @return array<string, mixed>
      */
-    private static function planConot(array $articuloIds = [], array $lotesProtegidos = []): array
+    private static function planConot(array $articuloIds = [], array $lotesProtegidos = [], array $depositoIds = []): array
     {
         $vacio = [
             'grupos' => [],
@@ -506,9 +613,13 @@ final class FerliExcelStockImportPlanner
             }
         }
 
-        $rows = DB::table('articulo_movimiento as am')
+        $rowsQuery = DB::table('articulo_movimiento as am')
             ->where('am.lote', '>', 0)
-            ->whereIn('am.articulo_id', $articuloIds)
+            ->whereIn('am.articulo_id', $articuloIds);
+        if ($depositoIds !== []) {
+            $rowsQuery->whereIn('am.deposito_id', $depositoIds);
+        }
+        $rows = $rowsQuery
             ->groupBy('am.lote', 'am.articulo_id', 'am.combinacion_id', 'am.deposito_id')
             ->havingRaw('ABS(SUM(am.cantidad)) > 0.0001')
             ->get([
@@ -522,10 +633,14 @@ final class FerliExcelStockImportPlanner
                 DB::raw('MAX(am.modulo_id) as modulo_id'),
             ]);
 
-        $talleRows = DB::table('articulo_movimiento as am')
+        $talleQuery = DB::table('articulo_movimiento as am')
             ->join('articulo_movimiento_talle as amt', 'amt.articulo_movimiento_id', '=', 'am.id')
             ->where('am.lote', '>', 0)
-            ->whereIn('am.articulo_id', $articuloIds)
+            ->whereIn('am.articulo_id', $articuloIds);
+        if ($depositoIds !== []) {
+            $talleQuery->whereIn('am.deposito_id', $depositoIds);
+        }
+        $talleRows = $talleQuery
             ->groupBy('am.lote', 'am.articulo_id', 'am.combinacion_id', 'am.deposito_id', 'amt.talle_id')
             ->havingRaw('ABS(SUM(amt.cantidad)) > 0.0001')
             ->get([
@@ -626,5 +741,23 @@ final class FerliExcelStockImportPlanner
         arsort($out);
 
         return $out;
+    }
+
+    /**
+     * @param  list<string>  $codigos
+     * @param  \Illuminate\Support\Collection<string, Depmae>  $depositos
+     * @return list<int>
+     */
+    private static function resolverDepositoIdsConot(array $codigos, $depositos): array
+    {
+        $ids = [];
+        foreach ($codigos as $codigo) {
+            $dep = $depositos->get(strtolower(trim((string) $codigo)));
+            if ($dep) {
+                $ids[] = (int) $dep->id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 }

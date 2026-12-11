@@ -155,7 +155,44 @@
     <label for="hastalote" class="{{ $colLabel }}">Hasta lote</label>
     <div class="col-lg-2">
         <input type="text" name="hastalote" id="hastalote" class="form-control" value="{{ $f['hastalote'] ?? '' }}" autocomplete="off"
-            title="Enter pasa al estado">
+            title="Enter pasa al precio desde">
+    </div>
+</div>
+@php
+    $desdePrecioVal = $f['desdeprecio'] ?? null;
+    $hastaPrecioVal = $f['hastaprecio'] ?? null;
+    $fmtPrecioInput = static function ($valor): string {
+        if ($valor === null || $valor === '') {
+            return '';
+        }
+        $n = (float) $valor;
+        if (abs($n - round($n)) < 0.001) {
+            return (string) (int) round($n);
+        }
+
+        return rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+    };
+@endphp
+<div class="form-group row">
+    <label for="desdeprecio" class="{{ $colLabel }}">Precio desde</label>
+    <div class="col-lg-2">
+        <input type="text" name="desdeprecio" id="desdeprecio" class="form-control" inputmode="decimal"
+            value="{{ $fmtPrecioInput($desdePrecioVal) }}" autocomplete="off"
+            placeholder="Todos" title="Enter pasa al precio hasta. Vac&iacute;o = todos.">
+    </div>
+    <div class="col-lg-4">
+        <small class="form-text text-muted mt-2 mb-0">Opcional. Vac&iacute;o = todos los precios.</small>
+    </div>
+</div>
+<div class="form-group row">
+    <label for="hastaprecio" class="{{ $colLabel }}">Precio hasta</label>
+    <div class="col-lg-2">
+        <input type="text" name="hastaprecio" id="hastaprecio" class="form-control" inputmode="decimal"
+            value="{{ $fmtPrecioInput($hastaPrecioVal) }}" autocomplete="off"
+            placeholder="Todos" title="Enter pasa al estado. Vac&iacute;o = todos.">
+    </div>
+    <div class="col-lg-4">
+        <small class="form-text text-muted mt-2 mb-0">Ej.: sandalias entre 15000 y 20000. Usa el precio de f&aacute;brica del reporte.</small>
     </div>
 </div>
 <div class="row">

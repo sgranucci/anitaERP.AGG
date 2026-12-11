@@ -271,7 +271,15 @@ class RepStockOtController extends Controller
             $filtros['ambito_deposito'],
             $avisoNegativos
         );
-        return is_array($filas) ? $filas : [];
+        $filas = is_array($filas) ? $filas : [];
+        $desdePrecio = $filtros['desdeprecio'] ?? null;
+        $hastaPrecio = $filtros['hastaprecio'] ?? null;
+
+        return ReporteStockOtPrecioSupport::filtrarPorRango(
+            $filas,
+            $desdePrecio !== null ? (float) $desdePrecio : null,
+            $hastaPrecio !== null ? (float) $hastaPrecio : null
+        );
     }
 
     /**
@@ -422,11 +430,43 @@ class RepStockOtController extends Controller
         if (trim((string) ($filtros['desdelote'] ?? '')) !== '' || trim((string) ($filtros['hastalote'] ?? '')) !== '') {
             $partes[] = 'Lote '.$filtros['desdelote'].' a '.$filtros['hastalote'];
         }
+        $precioSub = $this->subtituloRangoPrecio($filtros);
+        if ($precioSub !== '') {
+            $partes[] = $precioSub;
+        }
         if (ReporteResultadoTextoSupport::tieneAplicados($filtros)) {
             $partes[] = 'Filtro de resultado: '.trim((string) ($filtros['filtro_valor'] ?? ''));
         }
 
         return implode(' · ', $partes);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function subtituloRangoPrecio(array $filtros): string
+    {
+        $desde = $filtros['desdeprecio'] ?? null;
+        $hasta = $filtros['hastaprecio'] ?? null;
+        if ($desde === null && $hasta === null) {
+            return '';
+        }
+        $fmt = static function ($valor): string {
+            $n = (float) $valor;
+            if (abs($n - round($n)) < 0.001) {
+                return number_format($n, 0, ',', '.');
+            }
+
+            return number_format($n, 2, ',', '.');
+        };
+        if ($desde !== null && $hasta !== null) {
+            return 'Precio $ '.$fmt($desde).' a $ '.$fmt($hasta);
+        }
+        if ($desde !== null) {
+            return 'Precio desde $ '.$fmt($desde);
+        }
+
+        return 'Precio hasta $ '.$fmt($hasta);
     }
 
     private function idRango($valor, int $siVacio): int

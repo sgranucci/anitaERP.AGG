@@ -58,6 +58,78 @@ final class ReporteStockOtPrecioSupport
     }
 
     /**
+     * Deja filas cuyo precio de fábrica (cualquiera de las columnas) cae en el rango.
+     * Desde/hasta nulos = sin tope (todos). Una fila sin precio > 0 no entra si hay rango.
+     *
+     * @param  list<array<string, mixed>>  $filas
+     * @return list<array<string, mixed>>
+     */
+    public static function filtrarPorRango(array $filas, ?float $desde, ?float $hasta): array
+    {
+        if ($desde === null && $hasta === null) {
+            return $filas;
+        }
+
+        if ($desde !== null && $hasta !== null && $desde > $hasta) {
+            [$desde, $hasta] = [$hasta, $desde];
+        }
+
+        $out = [];
+        foreach ($filas as $fila) {
+            if (self::filaEnRangoPrecio($fila, $desde, $hasta)) {
+                $out[] = $fila;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fila
+     */
+    public static function filaEnRangoPrecio(array $fila, ?float $desde, ?float $hasta): bool
+    {
+        foreach (self::preciosDeFilaParaFiltro($fila) as $precio) {
+            if ($desde !== null && $precio < $desde) {
+                continue;
+            }
+            if ($hasta !== null && $precio > $hasta) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Precios > 0 que se muestran en el reporte (columnas de fábrica + respaldo).
+     *
+     * @param  array<string, mixed>  $fila
+     * @return list<float>
+     */
+    public static function preciosDeFilaParaFiltro(array $fila): array
+    {
+        $out = [];
+        foreach ($fila['precios_fabrica'] ?? [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $precio = (float) ($item['precio'] ?? 0);
+            if ($precio > 0) {
+                $out[] = $precio;
+            }
+        }
+        $respaldo = (float) ($fila['precio'] ?? 0);
+        if ($respaldo > 0 && ! in_array($respaldo, $out, true)) {
+            $out[] = $respaldo;
+        }
+
+        return $out;
+    }
+
+    /**
      * Las listas de fábrica de la numeración del artículo, en orden de talle.
      * La curva de la fila no se toca.
      *

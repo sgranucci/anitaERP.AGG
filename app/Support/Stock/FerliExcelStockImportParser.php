@@ -56,7 +56,14 @@ final class FerliExcelStockImportParser
         for ($r = 1; $r <= $maxR; $r++) {
             for ($c = 1; $c <= $maxC; $c++) {
                 $txt = self::norm(self::cellStr($ws, $c, $r));
-                if (preg_match('/^art\.?$/', $txt)) {
+                // ART. clásico o layout STOCK FLOW: «ARTICULO (R.FERLI)».
+                if (
+                    preg_match('/^art\.?$/', $txt)
+                    || $txt === 'articulo'
+                    || $txt === 'artículo'
+                    || str_starts_with($txt, 'articulo ')
+                    || str_starts_with($txt, 'artículo ')
+                ) {
                     $headerRow = $r;
                     break 2;
                 }
@@ -106,17 +113,23 @@ final class FerliExcelStockImportParser
                     continue;
                 }
             }
-            // ART. / ART / «BOA ONDA MUJER ART» / artículo
+            // ART. / ART / «BOA ONDA MUJER ART» / artículo / «ARTICULO (R.FERLI)»
             if (
                 preg_match('/^art\.?$/', $txt)
                 || $txt === 'sku'
                 || $txt === 'articulo'
                 || $txt === 'artículo'
+                || str_starts_with($txt, 'articulo ')
+                || str_starts_with($txt, 'artículo ')
                 || preg_match('/\bart\.?$/', $txt)
                 || str_ends_with($txt, ' art')
             ) {
                 $cols['sku'] = $c;
-            } elseif ($txt === 'color') {
+            } elseif (
+                $txt === 'color'
+                || str_contains($txt, 'combinacion')
+                || str_contains($txt, 'combinación')
+            ) {
                 $cols['color'] = $c;
             } elseif (str_contains($txt, 'descripcion') || str_contains($txt, 'descripción')) {
                 $cols['descripcion'] = $c;
@@ -352,7 +365,7 @@ final class FerliExcelStockImportParser
             'hoja' => $hoja,
             'fila' => $fila,
             'sku_excel' => $skuRaw,
-            'sku' => preg_replace('/\D+/', '', $skuRaw) ?? '',
+            'sku' => self::extraerSkuDigits($skuRaw),
             'descripcion' => $desc,
             'codigo_combinacion' => self::codigoCombinacionDesdeDescripcionYSku($desc, $skuRaw),
             'situacion' => $situacion,
@@ -366,6 +379,29 @@ final class FerliExcelStockImportParser
             'identificador' => trim($identificador),
             'talles' => $talles,
         ];
+    }
+
+    /**
+     * SKU numérico ERP desde celda Excel.
+     * Layout FLOW: «FLOW M 01 43-5042-01» → 43504201 (no anteponer el 01 del nombre).
+     */
+    public static function extraerSkuDigits(string $skuRaw): string
+    {
+        $skuRaw = trim($skuRaw);
+        if ($skuRaw === '') {
+            return '';
+        }
+        // Patrón calzado Ferli NN-NNNN-NN (prioridad al último / al del final).
+        if (preg_match_all('/(\d{2})-(\d{4})-(\d{2})/', $skuRaw, $matches, PREG_SET_ORDER)) {
+            $m = $matches[array_key_last($matches)];
+
+            return $m[1].$m[2].$m[3];
+        }
+        if (preg_match('/(\d{2})-(\d{3,5})-(\d{2})/', $skuRaw, $m)) {
+            return $m[1].$m[2].$m[3];
+        }
+
+        return preg_replace('/\D+/', '', $skuRaw) ?? '';
     }
 
     public static function codigoCombinacionDesdeDescripcionYSku(string $desc, string $skuExcel): string

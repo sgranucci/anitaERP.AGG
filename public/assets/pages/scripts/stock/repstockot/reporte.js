@@ -612,7 +612,9 @@
             }
             var siguientePorId = {
                 desdelote: 'hastalote',
-                hastalote: 'estado',
+                hastalote: 'desdeprecio',
+                desdeprecio: 'hastaprecio',
+                hastaprecio: 'estado',
                 estado: 'estadoOt',
                 estadoOt: 'imprimefoto',
                 imprimefoto: 'apertura'

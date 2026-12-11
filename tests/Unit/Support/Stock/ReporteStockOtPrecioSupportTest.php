@@ -276,4 +276,63 @@ class ReporteStockOtPrecioSupportTest extends TestCase
             P::etiquetasPrecio([['precios_fabrica' => $precios]])
         );
     }
+
+    public function test_filtro_rango_precio_vacio_deja_todas(): void
+    {
+        $filas = [
+            ['sku' => 'A', 'precios_fabrica' => [['etiqueta' => '35/41', 'precio' => 16000]]],
+            ['sku' => 'B', 'precios_fabrica' => [['etiqueta' => '35/41', 'precio' => 25000]]],
+        ];
+
+        self::assertCount(2, P::filtrarPorRango($filas, null, null));
+    }
+
+    public function test_filtro_rango_precio_incluye_si_alguna_columna_cae(): void
+    {
+        $filas = [
+            [
+                'sku' => 'sandalia-ok',
+                'precios_fabrica' => [
+                    ['etiqueta' => '16/26', 'precio' => 14000],
+                    ['etiqueta' => '27/33', 'precio' => 17500],
+                ],
+            ],
+            [
+                'sku' => 'cara',
+                'precios_fabrica' => [
+                    ['etiqueta' => '35/41', 'precio' => 32000],
+                ],
+            ],
+            [
+                'sku' => 'barata',
+                'precios_fabrica' => [
+                    ['etiqueta' => '35/41', 'precio' => 9000],
+                ],
+            ],
+            [
+                'sku' => 'sin-precio',
+                'precios_fabrica' => [
+                    ['etiqueta' => '35/41', 'precio' => 0],
+                ],
+                'precio' => 0,
+            ],
+        ];
+
+        $filtradas = P::filtrarPorRango($filas, 15000.0, 20000.0);
+
+        self::assertSame(['sandalia-ok'], array_column($filtradas, 'sku'));
+    }
+
+    public function test_filtro_rango_precio_solo_desde_o_hasta_e_invierte_si_viene_al_reves(): void
+    {
+        $filas = [
+            ['sku' => 'a', 'precio' => 10000, 'precios_fabrica' => []],
+            ['sku' => 'b', 'precio' => 18000, 'precios_fabrica' => []],
+            ['sku' => 'c', 'precio' => 22000, 'precios_fabrica' => []],
+        ];
+
+        self::assertSame(['b', 'c'], array_column(P::filtrarPorRango($filas, 18000.0, null), 'sku'));
+        self::assertSame(['a', 'b'], array_column(P::filtrarPorRango($filas, null, 18000.0), 'sku'));
+        self::assertSame(['b'], array_column(P::filtrarPorRango($filas, 20000.0, 15000.0), 'sku'));
+    }
 }
