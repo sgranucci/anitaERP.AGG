@@ -13,6 +13,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use App\Support\Ventas\LibroViajantesListadoFiltros;
+use App\Support\Ventas\LibroViajantesReporteCacheSupport;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Excel;
 
@@ -60,7 +61,7 @@ class LibroViajantesReporteController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->reporteService->generar($filtros);
+            $resultado = $this->resultadoCacheado($filtros, $request->boolean('refrescar_cache'));
             $totales = $resultado['totales'];
             $errores = $resultado['errores'] ?? [];
             $avisos = $resultado['avisos'] ?? [];
@@ -130,7 +131,7 @@ class LibroViajantesReporteController extends Controller
 
         switch (strtoupper($formato)) {
             case 'PDF':
-                $resultado = $this->reporteService->generar($filtros);
+                $resultado = $this->resultadoCacheado($filtros, false);
                 $html = view('ventas.libro_viajantes.listado', [
                     'filas' => $resultado['filas'],
                     'totales' => $resultado['totales'],
@@ -213,6 +214,30 @@ class LibroViajantesReporteController extends Controller
         }
 
         return $filtros;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return array{
+     *   filas: list<array<string, mixed>>,
+     *   totales: array<string, float|int>,
+     *   errores: list<string>,
+     *   avisos: list<string>
+     * }
+     */
+    private function resultadoCacheado(array $filtros, bool $forzar): array
+    {
+        if (! $forzar) {
+            $cached = LibroViajantesReporteCacheSupport::recuperar($filtros);
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $resultado = $this->reporteService->generar($filtros);
+        LibroViajantesReporteCacheSupport::guardar($filtros, $resultado);
+
+        return $resultado;
     }
 
     /**

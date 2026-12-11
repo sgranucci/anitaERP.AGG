@@ -6,6 +6,7 @@ namespace App\Exports\Ventas;
 
 use App\Services\Ventas\LibroViajantesReporteService;
 use App\Support\Configuracion\EmpresaLogoArchivo;
+use App\Support\Ventas\LibroViajantesReporteCacheSupport;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -75,7 +76,11 @@ class LibroViajantesListadoExport implements FromView, WithColumnFormatting, Wit
 
     public function view(): View
     {
-        $resultado = $this->reporteService->generar($this->filtros);
+        $resultado = LibroViajantesReporteCacheSupport::recuperar($this->filtros);
+        if ($resultado === null) {
+            $resultado = $this->reporteService->generar($this->filtros);
+            LibroViajantesReporteCacheSupport::guardar($this->filtros, $resultado);
+        }
         $filas = $resultado['filas'];
         $this->totales = $resultado['totales'];
         $this->totalLineas = (int) ($this->totales['cantidad_detalle'] ?? 0);

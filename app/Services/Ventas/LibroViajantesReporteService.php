@@ -483,7 +483,7 @@ class LibroViajantesReporteService
                 'fecha_ymd' => $fechaYmd,
                 'cliente_codigo' => ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita((string) ($fila['ven_cliente'] ?? '')),
                 'cliente_nombre' => trim((string) ($fila['ven_nombre_cliente'] ?? '')),
-                'cuit' => trim((string) ($fila['ven_cuit_cliente'] ?? '')),
+                'cuit' => trim((string) ($fila['ven_cuit_cli'] ?? '')),
                 'gravado' => $gravado,
                 'total' => $total,
                 'porcentaje' => $porc,
@@ -528,18 +528,21 @@ class LibroViajantesReporteService
             if ($tipoCob === 'COC') {
                 $lookups[] = [
                     'tipo' => 'FAC',
-                    'letra' => ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['axp_letra'] ?? $fila['axp_letra_comp'] ?? '')),
-                    'sucursal' => (int) ($fila['axp_sucursal'] ?? 0),
+                    'letra' => ClienteCuentacorrienteAnitaImportClaveSupport::letra(
+                        (string) ($fila['axp_letra_comp'] ?? $fila['axp_letra_cob'] ?? ''),
+                    ),
+                    'sucursal' => (int) ($fila['axp_sucursal'] ?? $fila['axp_sucursal_cob'] ?? 0),
                     'nro' => (int) ($fila['axp_rec'] ?? 0),
                 ];
             } else {
                 $tipoApli = ClienteCuentacorrienteAnitaImportClaveSupport::tipo(
-                    (string) ($fila['axp_tipo_apli'] ?? $fila['axp_tipo_ap'] ?? ''),
+                    (string) ($fila['axp_tipo_ap'] ?? ''),
                 );
                 $lookups[] = [
                     'tipo' => $tipoApli,
+                    // En Bierzo axp_sucursal guarda la sucursal del comprobante aplicado.
                     'letra' => ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['axp_letra_comp'] ?? '')),
-                    'sucursal' => (int) ($fila['axp_sucursal_comp'] ?? $fila['axp_sucursal'] ?? 0),
+                    'sucursal' => (int) ($fila['axp_sucursal'] ?? 0),
                     'nro' => (int) ($fila['axp_nro'] ?? 0),
                 ];
             }
@@ -553,15 +556,17 @@ class LibroViajantesReporteService
 
             if ($tipoCob === 'COC') {
                 $tipoFac = 'FAC';
-                $letraFac = ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['axp_letra'] ?? $fila['axp_letra_comp'] ?? ''));
-                $sucFac = (int) ($fila['axp_sucursal'] ?? 0);
+                $letraFac = ClienteCuentacorrienteAnitaImportClaveSupport::letra(
+                    (string) ($fila['axp_letra_comp'] ?? $fila['axp_letra_cob'] ?? ''),
+                );
+                $sucFac = (int) ($fila['axp_sucursal'] ?? $fila['axp_sucursal_cob'] ?? 0);
                 $nroFac = $nroRec;
             } else {
                 $tipoFac = ClienteCuentacorrienteAnitaImportClaveSupport::tipo(
-                    (string) ($fila['axp_tipo_apli'] ?? $fila['axp_tipo_ap'] ?? ''),
+                    (string) ($fila['axp_tipo_ap'] ?? ''),
                 );
                 $letraFac = ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['axp_letra_comp'] ?? ''));
-                $sucFac = (int) ($fila['axp_sucursal_comp'] ?? $fila['axp_sucursal'] ?? 0);
+                $sucFac = (int) ($fila['axp_sucursal'] ?? 0);
                 $nroFac = (int) ($fila['axp_nro'] ?? 0);
             }
 
@@ -630,7 +635,7 @@ class LibroViajantesReporteService
                     (string) ($fila['axp_pro'] ?? $ventaFila['ven_cliente'] ?? ''),
                 ),
                 'cliente_nombre' => trim((string) ($ventaFila['ven_nombre_cliente'] ?? '')),
-                'cuit' => trim((string) ($ventaFila['ven_cuit_cliente'] ?? '')),
+                'cuit' => trim((string) ($ventaFila['ven_cuit_cli'] ?? '')),
                 'gravado' => $gravado,
                 'total' => $montoAp,
                 'porcentaje' => $porc,

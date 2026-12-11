@@ -17,14 +17,18 @@ use Illuminate\Support\Facades\Log;
  */
 final class LibroViajantesAnitaBridgeReader
 {
+    // El Bierzo: CUIT = ven_cuit_cli (no ven_cuit_cliente del .def histórico).
     private const VENTA_CAMPOS = 'ven_cliente,ven_tipo,ven_letra,ven_sucursal,ven_nro,ven_fecha,ven_monto,'
         .'ven_gravado,ven_gravado_ot,ven_exento,ven_logistica,ven_cod_mon,ven_cotizacion,ven_nombre_cliente,'
-        .'ven_cuit_cliente,ven_direccion_cli,ven_vendedor,ven_terminal,ven_empresa';
+        .'ven_cuit_cli,ven_direccion_cli,ven_vendedor,ven_terminal,ven_empresa';
 
-    /** Aplicaciones de cobro: axp_tipo CO* / axp_tipo_ap = comprobante aplicado. */
-    private const AUXPAG_CAMPOS = 'axp_pro,axp_fecha,axp_rec,axp_tipo,axp_nro,axp_tipo_ap,axp_tipo_apli,'
-        .'axp_monto_ap,axp_cod_mon_co,axp_letra_comp,axp_sucursal,axp_letra,axp_vendedor,'
-        .'axp_sucursal_comp,axp_letra_cob,axp_sucursal_cob';
+    /**
+     * Campos auxpag reales El Bierzo (CobranzaAnitaCheBanEsquemaSupport).
+     * axp_tipo_ap = medio o comprobante aplicado; no existe axp_tipo_apli / axp_sucursal_comp.
+     */
+    private const AUXPAG_CAMPOS = 'axp_pro,axp_fecha,axp_rec,axp_tipo,axp_nro,axp_tipo_ap,'
+        .'axp_monto_ap,axp_cod_mon_co,axp_letra_comp,axp_sucursal,axp_vendedor,'
+        .'axp_letra_cob,axp_sucursal_cob';
 
     public function __construct(
         private readonly ApiAnita $api = new ApiAnita,
@@ -121,7 +125,7 @@ final class LibroViajantesAnitaBridgeReader
             }
 
             $tipoApli = ClienteCuentacorrienteAnitaImportClaveSupport::tipo(
-                (string) ($fila['axp_tipo_apli'] ?? $fila['axp_tipo_ap'] ?? ''),
+                (string) ($fila['axp_tipo_ap'] ?? ''),
             );
             // Medios (ATE/CHT/…) no son aplicación a factura: l-viajante hace lee(venta) y sale.
             if ($tipoApli === '' || in_array($tipoApli, ['ATE', 'CHT', 'CTC', 'MUL', 'BFR', 'BFA', 'BNA', 'BPR', 'DOT', 'EFE'], true)) {
