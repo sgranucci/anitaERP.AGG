@@ -72,9 +72,12 @@
 				type="text"
 				style="text-align: right;"
 				name="precios[]"
-				class="form-control precio"
+				class="form-control precio{{ ! empty($puedeModificarPrecioNc) ? ' precio-nc-editable' : '' }}"
 				value=""
 				data-precio-origen=""
+				@if (! empty($puedeModificarPrecioNc))
+					title="Precio editable en la nota de crédito"
+				@endif
 				@if (empty($puedeModificarPrecioNc))
 					readonly
 				@endif

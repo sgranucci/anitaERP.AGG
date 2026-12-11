@@ -10,6 +10,10 @@
 <script src="{{ asset('assets/pages/scripts/stock/mventa/consulta.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/categoria/consulta.js') }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/stock/precio/filtro.js")}}" type="text/javascript"></script>
+@if (can('actualizar-precios', false))
+<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/precio/actualizar-categoria.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/precio/actualizar-categoria.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 <script src="{{ asset('assets/pages/scripts/stock/precio/emitir-lista.js') }}" type="text/javascript"></script>
 <style>
     .precio-index-toolbar {
@@ -162,7 +166,7 @@
                             </a>
                         @endif
                         @if (can('actualizar-precios', false))
-                            <a href="{{ route('precio_actualizar_categoria', ['fecha_referencia' => $fechaVigenciaFiltro]) }}" class="btn btn-outline-warning btn-sm" title="Actualizar precios por categoría">
+                            <a href="{{ route('precio_actualizar_categoria', ['fecha_referencia' => $fechaVigenciaFiltro]) }}" class="btn btn-outline-warning btn-sm" id="btn-abrir-ajuste-precios" title="Actualizar precios por porcentaje, por artículo o {{ \App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo() ? 'grupo' : 'categoría' }}">
                                 <i class="fa fa-percent"></i>
                             </a>
                         @endif
@@ -269,6 +273,17 @@
 @include('includes.stock.modalconsultalistaprecio')
 @include('includes.stock.modalconsultamventa')
 @include('includes.stock.modalconsultacategoria')
+@if (can('actualizar-precios', false))
+    @include('stock.precio.partials.modal_actualizar_precios')
+    @include('includes.stock.modalconsultaarticulo')
+    @include('includes.proceso_overlay_aviso', [
+        'overlayId' => 'ajuste-precios-overlay',
+        'tituloId' => 'ajuste-precios-titulo',
+        'subtituloId' => 'ajuste-precios-subtitulo',
+        'titulo' => 'Actualizando precios…',
+        'subtitulo' => 'Puede demorar según la cantidad de artículos. No cierre la página.',
+    ])
+@endif
 @include('stock.precio.partials.modal_emitir_lista')
 @include('includes.proceso_overlay_aviso', [
     'overlayId' => 'emitir-lista-overlay',

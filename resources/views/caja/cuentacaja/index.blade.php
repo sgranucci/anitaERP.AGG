@@ -27,8 +27,8 @@ use App\Support\Caja\CuentacajaListadoFiltros; ?>
         background: #fff;
         box-shadow: -4px 0 6px -4px rgba(0, 0, 0, 0.25);
         white-space: nowrap;
-        width: 4.5rem;
-        min-width: 4.5rem;
+        width: 6.75rem;
+        min-width: 6.75rem;
     }
     #tabla-paginada thead th.col-acciones {
         background: #85C1E9;
@@ -91,7 +91,7 @@ use App\Support\Caja\CuentacajaListadoFiltros; ?>
                             <th style="min-width:7rem;">CBU</th>
                             <th style="min-width:6rem;" title="Cuenta Interbanking">Interb.</th>
                             <th style="min-width:7rem;">Usos</th>
-                            <th class="col-acciones" data-orderable="false"></th>
+                            <th class="col-acciones" data-orderable="false">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -160,6 +160,14 @@ use App\Support\Caja\CuentacajaListadoFiltros; ?>
                                     <i class="fa fa-edit"></i>
                                 	</a>
 								@endif
+                                @if (can('listar-cuentas-de-caja', false) || can('listar-movimientos-caja-reporte', false))
+                                    <a href="{{ route('movimientos_cuentacaja', ['id' => $data->id, 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
+                                       target="_blank" rel="noopener"
+                                       class="btn-accion-tabla tooltipsC"
+                                       title="Movimientos de la cuenta">
+                                        <i class="fa fa-folder-open"></i>
+                                    </a>
+                                @endif
                        			@if (can('borrar-cuentas-de-caja', false))
                                 <form action="{{route('eliminar_cuentacaja', ['id' => $data->id])}}" class="d-inline form-eliminar" method="POST">
                                     @csrf @method("delete")

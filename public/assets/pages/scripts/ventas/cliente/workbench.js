@@ -89,7 +89,148 @@
             return;
         }
 
-        $('#filtro_codigo, #filtro_nombre').on('keydown', function (e) {
+        var debounceNombre = null;
+        var ultimoNombreEnviado = String($('#filtro_nombre').val() || '');
+        var fetchNombreAbort = null;
+        var fetchNombreSeq = 0;
+
+        function enfocarFiltroNombreAnita() {
+            var $input = $('#filtro_nombre');
+            if (!$input.length) {
+                return;
+            }
+            $input.trigger('focus');
+            var el = $input.get(0);
+            if (el && typeof el.setSelectionRange === 'function') {
+                var len = String($input.val() || '').length;
+                try {
+                    el.setSelectionRange(len, len);
+                } catch (err) {
+                    // ignore
+                }
+            }
+        }
+
+        function urlFiltroNombreAnita() {
+            var $form = $('#form-filtros-cliente');
+            // No mezclar con la búsqueda rápida genérica.
+            $('#filtro_busqueda_rapida').val('');
+            if (($('#filtro_modo').val() || '') === 'todos' && !$('#lw-search-rapida').val()) {
+                $('#filtro_valor').val('');
+            }
+            syncColumnasHidden();
+            var action = $form.attr('action') || window.location.pathname;
+            var params = $form.serialize();
+            return action + (action.indexOf('?') >= 0 ? '&' : '?') + params;
+        }
+
+        function reemplazarNodoDesdeDoc(doc, selector) {
+            var nuevo = doc.querySelector(selector);
+            var actual = document.querySelector(selector);
+            if (nuevo && actual) {
+                actual.innerHTML = nuevo.innerHTML;
+                return;
+            }
+            if (!nuevo && actual) {
+                actual.innerHTML = '';
+                return;
+            }
+            if (nuevo && !actual) {
+                var form = document.querySelector('#form-filtros-cliente');
+                if (form) {
+                    form.appendChild(document.importNode(nuevo, true));
+                }
+            }
+        }
+
+        function aplicarHtmlListadoCliente(html) {
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var nuevaTabla = doc.querySelector('#tabla-paginada');
+            var tablaActual = document.querySelector('#tabla-paginada');
+            if (nuevaTabla && tablaActual) {
+                var nuevoBody = nuevaTabla.querySelector('tbody');
+                var bodyActual = tablaActual.querySelector('tbody');
+                if (nuevoBody && bodyActual) {
+                    bodyActual.innerHTML = nuevoBody.innerHTML;
+                }
+            }
+            var nuevaPag = doc.querySelector('#cliente-listado-paginacion');
+            var pagActual = document.querySelector('#cliente-listado-paginacion');
+            if (nuevaPag && pagActual) {
+                pagActual.innerHTML = nuevaPag.innerHTML;
+            }
+            // Limpiar filtros / Orden estándar: viven en el toolbar y hay que sincronizarlos.
+            reemplazarNodoDesdeDoc(doc, '#lw-acciones-filtro-dinamicas');
+            reemplazarNodoDesdeDoc(doc, '#lw-chips-cliente');
+            // Si la respuesta no trae chips, sacar el bloque viejo.
+            if (!doc.querySelector('#lw-chips-cliente')) {
+                var chipsViejos = document.querySelector('#lw-chips-cliente');
+                if (chipsViejos) {
+                    chipsViejos.remove();
+                }
+            }
+        }
+
+        function enviarFiltroNombreAnita() {
+            var $input = $('#filtro_nombre');
+            if (!$input.length) {
+                return;
+            }
+            var valor = String($input.val() || '');
+            if (valor === ultimoNombreEnviado) {
+                return;
+            }
+            ultimoNombreEnviado = valor;
+
+            var url = urlFiltroNombreAnita();
+            if (fetchNombreAbort) {
+                try {
+                    fetchNombreAbort.abort();
+                } catch (err) {
+                    // ignore
+                }
+            }
+            var seq = ++fetchNombreSeq;
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            fetchNombreAbort = controller;
+            $input.addClass('lw-filtro-nombre-cargando');
+
+            fetch(url, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'text/html'
+                },
+                signal: controller ? controller.signal : undefined
+            }).then(function (resp) {
+                if (!resp.ok) {
+                    throw new Error('HTTP ' + resp.status);
+                }
+                return resp.text();
+            }).then(function (html) {
+                if (seq !== fetchNombreSeq) {
+                    return;
+                }
+                aplicarHtmlListadoCliente(html);
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, '', url);
+                }
+            }).catch(function (err) {
+                if (err && err.name === 'AbortError') {
+                    return;
+                }
+                // Fallback: navegación completa si el fetch falla.
+                window.location.href = url;
+            }).finally(function () {
+                if (seq === fetchNombreSeq) {
+                    $input.removeClass('lw-filtro-nombre-cargando');
+                    enfocarFiltroNombreAnita();
+                }
+            });
+        }
+
+        $('#filtro_codigo').on('keydown', function (e) {
             if (e.key !== 'Enter') {
                 return;
             }
@@ -97,6 +238,38 @@
             syncColumnasHidden();
             $('#form-filtros-cliente').trigger('submit');
         });
+
+        // Anita: tipeo en vivo sin recargar la página (fetch + AbortController).
+        $('#filtro_nombre').on('input', function () {
+            clearTimeout(debounceNombre);
+            debounceNombre = setTimeout(enviarFiltroNombreAnita, 420);
+        }).on('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                clearTimeout(debounceNombre);
+                enviarFiltroNombreAnita();
+                return;
+            }
+            if (e.key === 'F1' || e.code === 'F1' || e.keyCode === 112) {
+                e.preventDefault();
+            }
+        });
+
+        // F1 en el index enfoca el box de consulta por nombre (estilo Anita).
+        $(document).on('keydown.clienteIndexF1', function (e) {
+            if (!(e.key === 'F1' || e.code === 'F1' || e.keyCode === 112)) {
+                return;
+            }
+            if ($(e.target).closest('.modal').length) {
+                return;
+            }
+            e.preventDefault();
+            enfocarFiltroNombreAnita();
+        });
+
+        if ($('#filtro_nombre').length && String($('#filtro_nombre').val() || '') !== '') {
+            enfocarFiltroNombreAnita();
+        }
 
         $('#lw-search-rapida').on('keydown', function (e) {
             if (e.key === 'Enter') {

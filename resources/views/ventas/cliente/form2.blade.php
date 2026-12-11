@@ -382,19 +382,10 @@
 				'col_label' => 'col-lg-4 control-label text-right pr-2',
 				'col_input' => 'col-lg-8',
 			])
+			@if (config('app.empresa') == 'EL BIERZO')
+				<input type="hidden" name="agregabonificacion" value="Agrega Bonificacion">
+			@endif
 			@if (can('modificar-descuento-cliente', false))
-				@if (config('app.empresa') == 'EL BIERZO')
-					<div class="form-group row">
-						<label for="agregabonificacion" class="col-lg-4 control-label text-right pr-2">Agrega bonif.</label>
-						<div class="col-lg-8">
-							<select name="agregabonificacion" class="form-control">
-								@foreach ($agregabonificacion_enum as $value => $agregabonificacion)
-									<option value="{{ $agregabonificacion }}" {{ old('agregabonificacion', $data->agregabonificacion ?? 'Agrega Bonificacion') == $agregabonificacion ? 'selected' : '' }}>{{ $agregabonificacion }}</option>
-								@endforeach
-							</select>
-						</div>
-					</div>
-				@endif
 				<div class="form-group row">
 					<label for="descuento" class="col-lg-4 control-label text-right pr-2">Descuento</label>
 					<div class="col-lg-8">
@@ -408,9 +399,6 @@
 				</div>
 			@else
 				<input type="hidden" name="descuento" id="descuento" class="form-control" value="{{old('descuento', $data->descuento ?? '0')}}">
-				@if (config('app.empresa') == 'EL BIERZO')
-					<input type="hidden" name="agregabonificacion" value="{{ old('agregabonificacion', $data->agregabonificacion ?? 'Agrega Bonificacion') }}">
-				@endif
 			@endif
 			@if (config('app.empresa') == 'EL BIERZO')
 				@php

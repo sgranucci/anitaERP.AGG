@@ -126,7 +126,7 @@ function resolverPorCodigoCategoria(codigo, $ctx, opciones) {
         $codigo.val(cod).attr('data-categoria-invalido', cod);
         actualizarLinkEditarCategoria($ctx, 0);
         if (!opts.silencioso && !yaAvisado) {
-            alert('Categoría no encontrada');
+            alert(opts.mensajeNoEncontrada || 'Categoría no encontrada');
             $codigo.trigger('focus');
         }
         if (typeof opts.onDone === 'function') {

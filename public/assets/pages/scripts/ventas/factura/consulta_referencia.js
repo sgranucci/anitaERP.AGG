@@ -86,8 +86,36 @@ function ncMostradorVisibleFacturaReferencia() {
 }
 
 /**
- * Factura que solo está en Anita: se ofrece traerla al ERP y abrir la NC total (igual que el botón del index).
- * Si el operador cancela, queda como referencia (comportamiento anterior, p. ej. NC parcial).
+ * Ya hay renglones / importe en esta NC (texto, parcial, etc.): no ofrecer NC total
+ * sobre la factura de Anita; solo asociar el comprobante referenciado.
+ */
+function formularioNcYaTieneDatosCargados() {
+    var tieneRenglon = false;
+    $('#tbody-tabla tr.item-pedido, #tbody-tabla tr.item-factura').each(function () {
+        var $tr = $(this);
+        var articuloId = parseInt($tr.find('.articulo_id').val() || '0', 10) || 0;
+        var conceptoId = parseInt($tr.find('.concepto_venta_id').val() || '0', 10) || 0;
+        var codigoArt = $.trim($tr.find('.codigoarticulo').val() || '');
+        var detalle = $.trim($tr.find('.descripcionarticulo, .detalle, .descripcion').first().val() || '');
+        var precio = parseFloat(String($tr.find('.precio, .preciounitario').first().val() || '0').replace(',', '.'));
+        var importe = parseFloat(String($tr.find('.importe, .importeitem').first().val() || '0').replace(',', '.'));
+        if (articuloId > 0 || conceptoId > 0 || codigoArt !== '' || detalle !== ''
+            || (!isNaN(precio) && Math.abs(precio) > 0.00001)
+            || (!isNaN(importe) && Math.abs(importe) > 0.00001)) {
+            tieneRenglon = true;
+            return false;
+        }
+    });
+    if (tieneRenglon) {
+        return true;
+    }
+    var total = parseFloat(String($('#total, #totalfactura, input[name="total"]').first().val() || '0').replace(',', '.'));
+    return !isNaN(total) && Math.abs(total) > 0.00001;
+}
+
+/**
+ * Factura que solo está en Anita: se ofrece traerla al ERP y abrir la NC total (igual que el botón del index)
+ * solo si esta pantalla está vacía. Si ya hay datos (NCG de texto / parcial), solo referencia.
  */
 function importarFacturaAnitaParaNc(codigo) {
     var $campo = $('#fce_comprobante_referenciado');
@@ -130,10 +158,15 @@ function importarFacturaAnitaParaNc(codigo) {
 
 function elegirFacturaReferencia(codigo, origen) {
     if (String(origen || '') === 'Anita' && ncMostradorVisibleFacturaReferencia()) {
+        // NCG/NCE ya armada (texto, monto mínimo, parcial): solo asociar para ARCA.
+        if (formularioNcYaTieneDatosCargados()) {
+            aplicarFacturaReferencia(codigo);
+            return;
+        }
         var traer = confirm(
             'La factura ' + codigo + ' está solo en Anita.\n\n' +
-            'Aceptar: traerla al ERP y generar la nota de crédito total.\n' +
-            'Cancelar: usarla solo como comprobante referenciado.'
+            'Aceptar: traerla al ERP y abrir la nota de crédito TOTAL de esa factura (reemplaza esta pantalla).\n' +
+            'Cancelar: usarla solo como comprobante referenciado (sigue con esta NC).'
         );
         if (traer) {
             importarFacturaAnitaParaNc(codigo);

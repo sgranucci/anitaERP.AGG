@@ -3087,8 +3087,18 @@
 		var formapago_id = $('#formapago_id').val();
 		var cliente_id = $('#cliente_id').val();
 
-		// Arma los items
-		var parametros=new FormData($('#formgeneral')[0])
+		// Arma los items. La nota de crédito graba con PUT; esta consulta es POST.
+		// Si viaja _method, Laravel la toma como PUT y responde 405.
+		// Precio editable: no puede ir disabled (FormData lo omite).
+		if (window.facturaPuedeModificarPrecioNc && $('#formgeneral').attr('data-factura-proceso') === 'nc') {
+			$('#itemspedido-table tr').not('.nc-linea-excluida').find('.precio').each(function () {
+				this.disabled = false;
+				this.readOnly = false;
+				this.removeAttribute('readonly');
+			});
+		}
+		var parametros=new FormData($('#formgeneral')[0]);
+		parametros.delete('_method');
 
 		$.ajaxSetup({
 			headers: {
@@ -3408,8 +3418,49 @@
 		return true;
 	};
 
+	// Precio editable en NC: vale tanto para «Nota de crédito» desde el listado como para
+	// «Nuevo comprobante» con el tipo cambiado a NC en pantalla.
+	window.facturaAplicarPrecioEditableNc = function () {
+		if (!window.facturaPermisoModificarPrecioNc) {
+			return;
+		}
+		var esNc = $('#formgeneral').attr('data-factura-proceso') === 'nc'
+			|| facturaTipoEsNotaCreditoMostrador();
+		window.facturaPuedeModificarPrecioNc = !!esNc;
+		$('#itemspedido-table #tbody-tabla tr').each(function () {
+			var $tr = $(this);
+			var $precio = $tr.find('.precio');
+			if (!$precio.length || $tr.hasClass('item-concepto-venta')) {
+				return;
+			}
+			if (esNc) {
+				if ($tr.hasClass('nc-linea-excluida')) {
+					return;
+				}
+				$precio.prop('disabled', false).prop('readonly', false).removeAttr('readonly')
+					.addClass('precio-nc-editable')
+					.attr('title', 'Precio editable en la nota de crédito');
+			} else {
+				$precio.prop('readonly', true).removeClass('precio-nc-editable').removeAttr('title');
+			}
+		});
+	};
+
 	$(function () {
 		$(document).on('change', '#tipotransaccion_id', window.actualizarFceNcMostrador);
 		$(document).on('input change', '#fce_comprobante_referenciado', window.actualizarFceNcMostrador);
 		window.actualizarFceNcMostrador();
+
+		$(document).on('change.precioEditableNc', '#tipotransaccion_id', function () {
+			window.facturaAplicarPrecioEditableNc();
+		});
+		$(document).on('click.precioEditableNc', '#agrega_renglon', function () {
+			window.setTimeout(window.facturaAplicarPrecioEditableNc, 0);
+		});
+		$(document).on('change.precioEditableNc', '#itemspedido-table .articulo_id, #itemspedido-table .codigoarticulo', function () {
+			window.setTimeout(window.facturaAplicarPrecioEditableNc, 0);
+			window.setTimeout(window.facturaAplicarPrecioEditableNc, 600);
+		});
+		window.facturaAplicarPrecioEditableNc();
+		window.setTimeout(window.facturaAplicarPrecioEditableNc, 500);
 	});

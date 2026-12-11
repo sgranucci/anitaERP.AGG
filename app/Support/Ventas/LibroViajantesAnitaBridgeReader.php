@@ -1,0 +1,254 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support\Ventas;
+
+use App\ApiAnita;
+use App\Support\Compras\AnitaImport\PagoproveedorAnitaImportEmpresaSupport;
+use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
+use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportClaveSupport;
+use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportFormatoSupport;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Lectura Anita de venta + auxpag para el libro de viajantes (l-viajante.c).
+ * COA nunca se listan.
+ */
+final class LibroViajantesAnitaBridgeReader
+{
+    private const VENTA_CAMPOS = 'ven_cliente,ven_tipo,ven_letra,ven_sucursal,ven_nro,ven_fecha,ven_monto,'
+        .'ven_gravado,ven_gravado_ot,ven_exento,ven_logistica,ven_cod_mon,ven_cotizacion,ven_nombre_cliente,'
+        .'ven_cuit_cliente,ven_direccion_cli,ven_vendedor,ven_terminal,ven_empresa';
+
+    /** Aplicaciones de cobro: axp_tipo CO* / axp_tipo_ap = comprobante aplicado. */
+    private const AUXPAG_CAMPOS = 'axp_pro,axp_fecha,axp_rec,axp_tipo,axp_nro,axp_tipo_ap,axp_tipo_apli,'
+        .'axp_monto_ap,axp_cod_mon_co,axp_letra_comp,axp_sucursal,axp_letra,axp_vendedor,'
+        .'axp_sucursal_comp,axp_letra_cob,axp_sucursal_cob';
+
+    public function __construct(
+        private readonly ApiAnita $api = new ApiAnita,
+    ) {}
+
+    /**
+     * @param  list<string>  $errores
+     * @return list<array<string, mixed>>
+     */
+    public function listarVentas(
+        int $empresaId,
+        string $fechaDesdeYmd,
+        string $fechaHastaYmd,
+        array &$errores = [],
+    ): array {
+        $desde = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaDesdeYmd);
+        $hasta = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaHastaYmd);
+        if ($desde <= 0 || $hasta <= 0) {
+            return [];
+        }
+
+        $empresaAnita = SicoreEmpresaAnitaSupport::codigoEmpresaAnita($empresaId);
+        $where = ' WHERE ven_fecha BETWEEN '.$desde.' AND '.$hasta
+            .' AND '.$this->whereEmpresaCampo('ven_empresa', $empresaAnita);
+
+        $perfil = ClienteCuentacorrienteAnitaImportFormatoSupport::perfil();
+        $filas = $this->listar(
+            (string) ($perfil['sistema'] ?? 'ventas'),
+            'venta',
+            self::VENTA_CAMPOS,
+            $where,
+            'ven_vendedor, ven_fecha, ven_tipo, ven_sucursal, ven_nro',
+            $errores,
+            'libro-viajante-venta',
+        );
+
+        $out = [];
+        foreach ($filas as $fila) {
+            $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($fila['ven_tipo'] ?? ''));
+            if ($tipo === '' || $tipo === 'PRE' || LibroViajantesListadoFiltros::esTipoExcluidoSiempre($tipo)) {
+                continue;
+            }
+            $direccion = strtoupper(trim((string) ($fila['ven_direccion_cli'] ?? '')));
+            if (str_starts_with($direccion, 'ANULADA') || str_starts_with($direccion, 'MOVIMIENTO ANULADO')) {
+                continue;
+            }
+            $out[] = $fila;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Líneas auxpag de cobro (CO* excepto COA) con aplicación a comprobante de venta.
+     *
+     * @param  list<string>  $errores
+     * @return list<array<string, mixed>>
+     */
+    public function listarAplicacionesCobranza(
+        int $empresaId,
+        string $fechaDesdeYmd,
+        string $fechaHastaYmd,
+        array &$errores = [],
+    ): array {
+        $desde = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaDesdeYmd);
+        $hasta = ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($fechaHastaYmd);
+        if ($desde <= 0 || $hasta <= 0) {
+            return [];
+        }
+
+        $empresaAnita = SicoreEmpresaAnitaSupport::codigoEmpresaAnita($empresaId);
+        $campos = self::AUXPAG_CAMPOS;
+        $where = ' WHERE axp_fecha BETWEEN '.$desde.' AND '.$hasta;
+        if (PagoproveedorAnitaImportEmpresaSupport::auxpagTieneEmpresa()) {
+            $where .= ' AND '.$this->whereEmpresaCampo('axp_empresa', $empresaAnita);
+            $campos .= ',axp_empresa';
+        }
+
+        $filas = $this->listar(
+            'che_ban',
+            'auxpag',
+            $campos,
+            $where,
+            'axp_vendedor, axp_fecha, axp_rec',
+            $errores,
+            'libro-viajante-auxpag',
+        );
+
+        $out = [];
+        foreach ($filas as $fila) {
+            $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($fila['axp_tipo'] ?? ''));
+            if (! LibroViajantesListadoFiltros::esTipoCobranzaAdmitido($tipo)) {
+                continue;
+            }
+
+            $tipoApli = ClienteCuentacorrienteAnitaImportClaveSupport::tipo(
+                (string) ($fila['axp_tipo_apli'] ?? $fila['axp_tipo_ap'] ?? ''),
+            );
+            // Medios (ATE/CHT/…) no son aplicación a factura: l-viajante hace lee(venta) y sale.
+            if ($tipoApli === '' || in_array($tipoApli, ['ATE', 'CHT', 'CTC', 'MUL', 'BFR', 'BFA', 'BNA', 'BPR', 'DOT', 'EFE'], true)) {
+                // COC apunta a FAC por letra/sucursal/rec del propio cobro.
+                if ($tipo !== 'COC') {
+                    continue;
+                }
+            }
+
+            $out[] = $fila;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array{tipo:string,letra:string,sucursal:int,nro:int}>  $claves
+     * @param  list<string>  $errores
+     * @return array<string, array<string, mixed>> claveDocumento => fila venta
+     */
+    public function indexarVentasPorClave(array $claves, array &$errores = []): array
+    {
+        if ($claves === []) {
+            return [];
+        }
+
+        $porTipo = [];
+        foreach ($claves as $c) {
+            $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($c['tipo'] ?? ''));
+            $nro = (int) ($c['nro'] ?? 0);
+            if ($tipo === '' || $nro <= 0) {
+                continue;
+            }
+            $porTipo[$tipo][$nro] = true;
+        }
+
+        $index = [];
+        $perfil = ClienteCuentacorrienteAnitaImportFormatoSupport::perfil();
+        $sistema = (string) ($perfil['sistema'] ?? 'ventas');
+
+        foreach ($porTipo as $tipo => $nrosSet) {
+            $nros = array_keys($nrosSet);
+            foreach (array_chunk($nros, 80) as $chunk) {
+                $where = " WHERE ven_tipo = '".$tipo."' AND ven_nro IN (".implode(',', array_map('intval', $chunk)).')';
+                $filas = $this->listar(
+                    $sistema,
+                    'venta',
+                    self::VENTA_CAMPOS,
+                    $where,
+                    'ven_tipo, ven_nro',
+                    $errores,
+                    'libro-viajante-venta-lookup',
+                );
+                foreach ($filas as $fila) {
+                    $t = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($fila['ven_tipo'] ?? ''));
+                    $letra = ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['ven_letra'] ?? ''));
+                    $suc = (int) ($fila['ven_sucursal'] ?? 0);
+                    $nro = (int) ($fila['ven_nro'] ?? 0);
+                    $clave = ClienteCuentacorrienteAnitaImportClaveSupport::claveDocumento($t, $letra, $suc, $nro);
+                    $index[$clave] = $fila;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    private function whereEmpresaCampo(string $campo, int $empresaAnita): string
+    {
+        $ids = [0];
+        if ($empresaAnita > 0) {
+            $ids[] = $empresaAnita;
+        }
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        return $campo.' IN ('.implode(',', $ids).')';
+    }
+
+    /**
+     * @param  list<string>  $errores
+     * @return list<array<string, mixed>>
+     */
+    private function listar(
+        string $sistema,
+        string $tabla,
+        string $campos,
+        string $whereArmado,
+        string $orderBy,
+        array &$errores,
+        string $contexto,
+    ): array {
+        try {
+            $raw = $this->api->apiCall([
+                'acc' => 'list',
+                'sistema' => $sistema,
+                'tabla' => $tabla,
+                'campos' => $campos,
+                'whereArmado' => $whereArmado,
+                'orderBy' => $orderBy,
+            ]);
+        } catch (\Throwable $e) {
+            $errores[] = "Anita {$contexto}: ".$e->getMessage();
+            Log::warning('LibroViajantesAnitaBridgeReader', [
+                'contexto' => $contexto,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
+        }
+
+        $msg = ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null);
+        if ($msg !== null) {
+            $errores[] = "Anita {$contexto}: {$msg}";
+
+            return [];
+        }
+
+        $filas = ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '');
+        $out = [];
+        foreach ($filas as $fila) {
+            if (is_array($fila)) {
+                $out[] = $fila;
+            } elseif (is_object($fila)) {
+                $out[] = (array) $fila;
+            }
+        }
+
+        return $out;
+    }
+}

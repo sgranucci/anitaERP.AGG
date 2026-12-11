@@ -58,7 +58,6 @@ use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaReplicaAvisoSupport;
-use App\Support\Ventas\PedidoFacturaAnitaSemaforoSupport;
 use App\Support\Ventas\FacturacionMostradorCobranzaConfigSupport;
 use App\Services\Ventas\FacturacionMostradorCobranzaService;
 use App\Support\Listado\FiltrosListadoRequest;
@@ -163,8 +162,6 @@ class FacturacionController extends Controller
         $anitaReplicaPorVenta = EntornoEmpresaSupport::esElBierzo()
             ? PedidoFacturaAnitaReplicaAvisoSupport::estadosPorVentaIds($idsPagina)
             : [];
-        $anitaReplicaSemaforo = EntornoEmpresaSupport::esElBierzo()
-            && PedidoFacturaAnitaSemaforoSupport::levantado();
 
         $catalogo = FacturaListadoColumnas::catalogoActivo();
         $grillaLayout = FacturaListadoPreferenciasUsuario::grillaEstandar();
@@ -189,7 +186,6 @@ class FacturacionController extends Controller
             'ndPorNotaCredito' => NotaDebitoReversionNotaCreditoSupport::codigosNdPorNotaCredito($idsPagina),
             'idsNcPos' => NotaDebitoReversionNotaCreditoSupport::idsEmisionPos($idsPagina),
             'anitaReplicaPorVenta' => $anitaReplicaPorVenta,
-            'anitaReplicaSemaforo' => $anitaReplicaSemaforo,
             'grillaLayout' => $grillaLayout,
             'columnasVisibles' => $columnasVisibles,
             'catalogoColumnas' => $catalogo,
@@ -312,10 +308,11 @@ class FacturacionController extends Controller
                 $tipotransacciondefault_id = $primeroNc->id;
             }
         }
-        $puedeModificarPrecioNc = $modoNc
-            && \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
+        $permisoModificarPrecioNc = \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
+        $puedeModificarPrecioNc = $modoNc && $permisoModificarPrecioNc;
 
         return view('ventas.factura.crear', compact(
+            'permisoModificarPrecioNc',
             'data',
             'mventa_query', 'modulo_query', 'listaprecio_query',
             'tipotransaccion_query', 'tipotransacciondefault_id', 'puntoventa_query', 'puntoventadefault_id',

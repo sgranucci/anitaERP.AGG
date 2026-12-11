@@ -88,12 +88,8 @@ function eliminarPedido(event) {
                                value="{{ $filtros['numero_pedido'] ?? '' }}"
                                placeholder="N&ordm; pedido"
                                autocomplete="off"
-                               title="N&uacute;mero o c&oacute;digo del pedido. No usa fechas, repartos ni otros filtros.">
-                        <button type="submit"
-                                class="btn btn-warning btn-sm ml-1 text-dark font-weight-bold"
-                                title="Trae un pedido por n&uacute;mero, sin fechas ni otros filtros">
-                            <i class="fa fa-search"></i> Traer pedido
-                        </button>
+                               title="N&uacute;mero o c&oacute;digo del pedido. Enter busca sin fechas, repartos ni otros filtros.">
+                        <button type="submit" class="sr-only" tabindex="-1">Traer pedido</button>
                     </form>
                     @if (\App\Services\Ventas\PedidoImportarDesdeAnitaService::esElBierzo() && can('ejecutar-importar-pedido-anita', false))
                         <button type="button"

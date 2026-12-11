@@ -308,7 +308,7 @@ return [
                 'Reporte general de pedidos',
                 'Reporte de consumo de material',
                 'Facturación y cobranzas (El Bierzo: ventas/facturacion-cobranzas; ERP + Anita)',
-                'Traer pedido: localiza un pedido por número sin el resto de filtros del listado',
+                'Nº pedido: Enter en esa caja localiza un pedido por número sin el resto de filtros del listado',
                 'El listado principal también exporta a PDF, Excel y CSV con columnas de cajas, piezas, kilos, pesada, reparto y estado.',
             ],
             'parrafos2' => [

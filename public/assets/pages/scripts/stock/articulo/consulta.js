@@ -746,6 +746,14 @@ function activa_eventos_consultaarticulo()
     });
 
     $('#consultaarticuloModal').off('show.bs.modal.consultaArt').on('show.bs.modal.consultaArt', function () {
+        var otrosAbiertos = $('.modal.show, .modal.in').not(this).length;
+        if (otrosAbiertos > 0) {
+            var zHijo = 1060 + (10 * otrosAbiertos);
+            $(this).css('z-index', zHijo);
+            setTimeout(function () {
+                $('.modal-backdrop').not('.modal-stack').last().css('z-index', zHijo - 1).addClass('modal-stack');
+            }, 0);
+        }
         actualizarEncabezadoPrecioListaConsulta({
             listaprecio_id: consultaArticuloResolverListaprecio().id,
             listaprecio_nombre: consultaArticuloResolverListaprecio().nombre,
@@ -780,6 +788,10 @@ function activa_eventos_consultaarticulo()
     });
 
     $('#consultaarticuloModal').off('hidden.bs.modal.consultaArtPrefijo').on('hidden.bs.modal.consultaArtPrefijo', function () {
+        $(this).css('z-index', '');
+        if (document.querySelectorAll('.modal.show, .modal.in').length > 0) {
+            $('body').addClass('modal-open');
+        }
         $('#consultaarticuloModal').removeData('articuloSkuPrefijoFiltro');
         $('#consultaarticuloModal').removeData('articuloSkuDigitosFiltro');
         $('#consultaarticuloModal').removeData('articuloListaprecioId');
@@ -791,6 +803,9 @@ function activa_eventos_consultaarticulo()
     });
 
     $('#consultaarticuloModal').off('shown.bs.modal.consultaArt').on('shown.bs.modal.consultaArt', function () {
+        if ($('.modal.show, .modal.in').not(this).length > 0) {
+            $(document).off('focusin.modal');
+        }
         var input = inputConsultaArticuloModal();
         if (input) {
             input.focus();
@@ -967,6 +982,9 @@ function activa_eventos_consultaarticulo()
         event.preventDefault();
         var ptrrenglon = this;
         var $tr = consultaArticuloContextoLinea(ptrrenglon);
+        if ($tr.closest('#form-ajuste-precios').length) {
+            return;
+        }
 
         let sku = ($(this).val() || '').trim();
         if (!sku) {

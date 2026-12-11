@@ -120,6 +120,11 @@
 	#itemspedido-table td.factura-col-precio {
 		width: 7.2rem;
 	}
+	#itemspedido-table .precio.precio-nc-editable {
+		background-color: #fffde7;
+		border-color: #f1c40f;
+		cursor: text;
+	}
 	#itemspedido-table th.factura-col-descuento,
 	#itemspedido-table td.factura-col-descuento {
 		width: 5.6rem;
@@ -1015,15 +1020,19 @@
 									$precioLineaMostrar = \App\Support\Ventas\VentaNotaCreditoPrecioLiteralSupport::formatLiteral(
 										$valorOldIndice('precios', $idxItem, optional($item)->precio ?? 0)
 									);
-									$precioLineaReadonly = ! $esLineaConcepto && empty($puedeModificarPrecioNc);
+									$precioLineaEditableNc = ! empty($puedeModificarPrecioNc);
+									$precioLineaReadonly = ! $esLineaConcepto && ! $precioLineaEditableNc;
 								@endphp
                 				<input
 									type="text"
 									style="text-align: right;"
 									name="precios[]"
-									class="form-control precio"
+									class="form-control precio{{ $precioLineaEditableNc ? ' precio-nc-editable' : '' }}"
 									value="{{ $precioLineaMostrar }}"
 									data-precio-origen="{{ $precioLineaMostrar }}"
+									@if ($precioLineaEditableNc)
+										title="Precio editable en la nota de crédito"
+									@endif
 									@if ($precioLineaReadonly)
 										readonly
 									@endif

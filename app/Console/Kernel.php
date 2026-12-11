@@ -813,6 +813,15 @@ class Kernel extends ConsoleKernel
                 && (bool) config('facturacion.ANITA_TRAS_RESPUESTA_PEDIDO', true)
                 && (bool) config('facturacion.ANITA_PEDIDO_REGRABAR_HABILITADO', true));
 
+        // El Bierzo: «Emite NC» prendido hace más de 24 h vuelve a No Emite (ERP + Anita).
+        // No toca una habilitación reciente: el operador todavía puede emitir la nota.
+        $schedule->command('ventas:caducar-emite-nc --ejecutar')
+            ->everyTwoHours()
+            ->runInBackground()
+            ->withoutOverlapping(30)
+            ->appendOutputTo(storage_path('logs/ventas-caducar-emite-nc.log'))
+            ->when(fn () => EntornoEmpresaSupport::esElBierzo());
+
         // El Bierzo: robot control Anita↔ERP de batch mails (kilos/NC/stkmov). Solo alerta interna.
         $schedule->command('ventas:control-batch-mails-anita-erp')
             ->dailyAt((string) config('pedido.batch_mails_anita_erp_control.hora', '23:30'))

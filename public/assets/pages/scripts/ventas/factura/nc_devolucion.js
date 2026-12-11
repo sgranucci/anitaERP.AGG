@@ -126,6 +126,41 @@ function ncDevolucionFilasOrigen() {
     });
 }
 
+function ncDevolucionDesbloquearPrecio($precio) {
+    if (!$precio || !$precio.length) {
+        return;
+    }
+    $precio.prop('disabled', false).prop('readonly', false).removeAttr('readonly');
+    $precio.addClass('precio-nc-editable');
+    if (!$precio.attr('title')) {
+        $precio.attr('title', 'Precio editable en la nota de crédito');
+    }
+}
+
+function ncDevolucionPreciosModificadosRespectoOrigen() {
+    if (!window.facturaPuedeModificarPrecioNc) {
+        return false;
+    }
+    var modificado = false;
+    ncDevolucionFilasOrigen().each(function () {
+        var $tr = $(this);
+        if (!ncDevolucionLineaActiva($tr)) {
+            return;
+        }
+        var $precio = $tr.find('.precio');
+        if (!$precio.length) {
+            return;
+        }
+        var actual = ncDevolucionNumero($precio.val());
+        var origen = ncDevolucionNumero($precio.attr('data-precio-origen'));
+        if (Math.abs(actual - origen) > 0.0001) {
+            modificado = true;
+            return false;
+        }
+    });
+    return modificado;
+}
+
 function aplicarEstadoLineaNcDevolver($tr) {
     var $chk = $tr.find('.nc-devolver');
     if (!$chk.length) {
@@ -143,7 +178,9 @@ function aplicarEstadoLineaNcDevolver($tr) {
         if (actual === '' && origen !== '') {
             $precio.val(origen);
         }
-        $precio.prop('readonly', false);
+        ncDevolucionDesbloquearPrecio($precio);
+    } else if ($precio.length) {
+        $precio.removeClass('precio-nc-editable');
     }
 }
 
@@ -378,7 +415,8 @@ function ncDevolucionPreviewTotales() {
     if ($('#formgeneral').attr('data-factura-proceso') !== 'nc') {
         return;
     }
-    if (ncDevolucionEsDevolucionTotal()) {
+    // Devolución total: el pie de la FAC solo vale si no tocaron el precio unitario.
+    if (ncDevolucionEsDevolucionTotal() && !ncDevolucionPreciosModificadosRespectoOrigen()) {
         var pieTotal = ncDevolucionPieAnulacionTotal();
         if (pieTotal) {
             ncDevolucionPintarConceptos(pieTotal);
@@ -669,7 +707,15 @@ function ncDevolucionAsegurarPreciosEditables() {
     if (!window.facturaPuedeModificarPrecioNc) {
         return;
     }
-    ncDevolucionFilasOrigen().each(function () {
+    var $filas = ncDevolucionFilasOrigen();
+    if (!$filas.length) {
+        // NC en blanco (modo=nc) o renglones sin checkbox: igual hay que abrir el precio.
+        $('#itemspedido-table .precio').each(function () {
+            ncDevolucionDesbloquearPrecio($(this));
+        });
+        return;
+    }
+    $filas.each(function () {
         var $tr = $(this);
         var $precio = $tr.find('.precio');
         if (!$precio.length) {
@@ -681,18 +727,27 @@ function ncDevolucionAsegurarPreciosEditables() {
             $precio.val(origen);
         }
         if (!$tr.hasClass('nc-linea-excluida')) {
-            $precio.prop('readonly', false);
+            ncDevolucionDesbloquearPrecio($precio);
         }
     });
 }
 
 $(function () {
+    var esNc = $('#formgeneral').attr('data-factura-proceso') === 'nc'
+        || $('#tm_articulo_nc_devolucion').length
+        || $('.nc-devolver').length;
+    if (!esNc) {
+        return;
+    }
     if ($('#tm_articulo_nc_devolucion').length || $('.nc-devolver').length) {
         activa_eventos_nc_devolucion();
         aplicarEstadoTodasLineasNc();
-        ncDevolucionAsegurarPreciosEditables();
-        if ($('#formgeneral').attr('data-factura-proceso') === 'nc') {
-            ncDevolucionRecalcular();
-        }
+    }
+    ncDevolucionAsegurarPreciosEditables();
+    // Otros scripts (concepto/artículo) pueden volver a poner readonly al inicializar.
+    window.setTimeout(ncDevolucionAsegurarPreciosEditables, 0);
+    window.setTimeout(ncDevolucionAsegurarPreciosEditables, 400);
+    if ($('#formgeneral').attr('data-factura-proceso') === 'nc' && $('.nc-devolver').length) {
+        ncDevolucionRecalcular();
     }
 });

@@ -19,16 +19,18 @@ class PrecioListaVigenteSupport
      * Subquery con el id vigente por par articulo_id + listaprecio_id.
      *
      * @param  int[]|null  $articuloIds
+     * @param  int[]|null  $listaprecioIds
      */
     public static function subqueryIdsVigentes(
         string $fechaReferencia,
         ?array $articuloIds = null,
-        ?int $listaprecioId = null
+        ?int $listaprecioId = null,
+        ?array $listaprecioIds = null
     ): QueryBuilder {
         $maxFechaPorPar = DB::table('precio')
             ->select('articulo_id', 'listaprecio_id')
             ->selectRaw('MAX(fechavigencia) as max_fv');
-        self::aplicarAlcanceSubqueryVigente($maxFechaPorPar, $fechaReferencia, $articuloIds, $listaprecioId);
+        self::aplicarAlcanceSubqueryVigente($maxFechaPorPar, $fechaReferencia, $articuloIds, $listaprecioId, '', $listaprecioIds);
         $maxFechaPorPar->groupBy('articulo_id', 'listaprecio_id');
 
         $idsVigentes = DB::table('precio as p2')
@@ -38,7 +40,7 @@ class PrecioListaVigenteSupport
                     ->on('p2.listaprecio_id', '=', 'vf.listaprecio_id')
                     ->on('p2.fechavigencia', '=', 'vf.max_fv');
             });
-        self::aplicarAlcanceSubqueryVigente($idsVigentes, $fechaReferencia, $articuloIds, $listaprecioId, 'p2');
+        self::aplicarAlcanceSubqueryVigente($idsVigentes, $fechaReferencia, $articuloIds, $listaprecioId, 'p2', $listaprecioIds);
         $idsVigentes->groupBy('p2.articulo_id', 'p2.listaprecio_id');
 
         return $idsVigentes;
@@ -49,18 +51,20 @@ class PrecioListaVigenteSupport
      *
      * @param  \Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder  $query
      * @param  int[]|null  $articuloIds
+     * @param  int[]|null  $listaprecioIds
      */
     public static function aplicarFiltroVigenteEnQuery(
         $query,
         string $fechaReferencia,
         string $precioAlias = 'precio',
         ?array $articuloIds = null,
-        ?int $listaprecioId = null
+        ?int $listaprecioId = null,
+        ?array $listaprecioIds = null
     ): void {
         $joinAlias = self::JOIN_ALIAS_VIGENTE;
 
         $query->joinSub(
-            self::subqueryIdsVigentes($fechaReferencia, $articuloIds, $listaprecioId),
+            self::subqueryIdsVigentes($fechaReferencia, $articuloIds, $listaprecioId, $listaprecioIds),
             $joinAlias,
             function ($join) use ($precioAlias, $joinAlias) {
                 $join->on("{$precioAlias}.id", '=', "{$joinAlias}.vigente_id");
@@ -142,13 +146,15 @@ class PrecioListaVigenteSupport
 
     /**
      * @param  int[]|null  $articuloIds
+     * @param  int[]|null  $listaprecioIds
      */
     private static function aplicarAlcanceSubqueryVigente(
         QueryBuilder $query,
         string $fechaReferencia,
         ?array $articuloIds,
         ?int $listaprecioId,
-        string $alias = ''
+        string $alias = '',
+        ?array $listaprecioIds = null
     ): void {
         $prefix = $alias !== '' ? "{$alias}." : '';
 
@@ -156,6 +162,20 @@ class PrecioListaVigenteSupport
 
         if ($articuloIds !== null && $articuloIds !== []) {
             $query->whereIn("{$prefix}articulo_id", $articuloIds);
+        }
+
+        if (is_array($listaprecioIds)) {
+            $ids = array_values(array_unique(array_filter(
+                array_map('intval', $listaprecioIds),
+                fn (int $id) => $id > 0
+            )));
+            if ($ids === []) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn("{$prefix}listaprecio_id", $ids);
+            }
+
+            return;
         }
 
         if ($listaprecioId !== null && $listaprecioId > 0) {

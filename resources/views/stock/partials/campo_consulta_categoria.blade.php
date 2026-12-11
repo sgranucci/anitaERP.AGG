@@ -17,6 +17,9 @@
     $siguiente = $siguiente ?? '';
     $codigoName = $codigoName ?? '';
     $ayuda = $ayuda ?? '';
+    $tituloConsulta = $titulo_consulta ?? '';
+    $tituloEditar = $titulo_editar ?? '';
+    $placeholderNombre = $placeholder_nombre ?? '';
     $puedeAbrirAbm = can('editar-categorias', false) || can('listar-categorias', false);
     $editUrl = ((int) $categoriaId > 0 && $puedeAbrirAbm)
         ? route('editar_categoria', ['id' => (int) $categoriaId, 'origen' => 'modal_consulta', 'vista' => 'consulta'])
@@ -36,13 +39,13 @@
                     id="{{ $inputId }}_nombre" value="{{ $nombre }}" readonly
                     style="min-width: 0; flex: 1 1 auto;">
             @else
-                <button type="button" title="Consulta categor&iacute;as (F1)" class="btn-accion-tabla consultacategoria flex-shrink-0">
+                <button type="button" title="{!! $tituloConsulta !== '' ? e($tituloConsulta) : 'Consulta categor&iacute;as (F1)' !!}" class="btn-accion-tabla consultacategoria flex-shrink-0">
                     <i class="fa fa-search text-primary"></i>
                 </button>
                 @if ($mostrarEditar && $puedeAbrirAbm)
                     <a href="{{ $editUrl }}" target="_blank" rel="noopener"
                         class="btn-accion-tabla btn-link-editar-categoria tooltipsC flex-shrink-0 {{ (int) $categoriaId > 0 ? '' : 'd-none' }}"
-                        title="Abrir categor&iacute;a en ABM">
+                        title="{!! $tituloEditar !== '' ? e($tituloEditar) : 'Abrir categor&iacute;a en ABM' !!}">
                         <i class="fa fa-edit"></i>
                     </a>
                 @endif
@@ -54,7 +57,7 @@
                     @if ($siguiente !== '') data-siguiente="{{ $siguiente }}" @endif>
                 <input type="text" class="form-control nombrecategoria text-truncate"
                     id="{{ $inputId }}_nombre" value="{{ $nombre }}"
-                    placeholder="Todas" readonly tabindex="-1"
+                    placeholder="{!! $placeholderNombre !== '' ? e($placeholderNombre) : 'Todas' !!}" readonly tabindex="-1"
                     style="min-width: 0; flex: 1 1 auto;">
             @endif
         </div>

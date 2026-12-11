@@ -159,7 +159,8 @@ class ClienteListadoFiltros
             'valor' => $valor,
             'valor_hasta' => trim((string) $request->input('filtro_valor_hasta', '')),
             'codigo' => trim((string) $request->input('filtro_codigo', '')),
-            'nombre' => trim((string) $request->input('filtro_nombre', '')),
+            // No trim: al tipear en vivo un espacio final se perdería al recargar el index.
+            'nombre' => self::normalizarFiltroNombreTipeado($request->input('filtro_nombre', '')),
             'busqueda' => $valor,
             'busqueda_rapida' => $busquedaRapida,
             'qbe' => $qbe,
@@ -276,8 +277,9 @@ class ClienteListadoFiltros
         if (trim((string) ($filtros['codigo'] ?? '')) !== '') {
             $params['filtro_codigo'] = trim((string) $filtros['codigo']);
         }
-        if (trim((string) ($filtros['nombre'] ?? '')) !== '') {
-            $params['filtro_nombre'] = trim((string) $filtros['nombre']);
+        $nombreTipeado = self::normalizarFiltroNombreTipeado($filtros['nombre'] ?? '');
+        if ($nombreTipeado !== '') {
+            $params['filtro_nombre'] = $nombreTipeado;
         }
 
         if ($modo === self::MODO_QBE) {
@@ -461,29 +463,33 @@ class ClienteListadoFiltros
     }
 
     /**
-     * Filtro dedicado de nombre (barra superior, al lado del código):
-     * contiene el texto en el nombre del cliente.
+     * Filtro dedicado de nombre (barra superior, estilo Anita):
+     * el nombre empieza con el texto tipeado.
      *
      * @param  Builder<\App\Models\Ventas\Cliente>  $query
      */
     private static function aplicarFiltroNombre(Builder $query, array $filtros): void
     {
-        $nombre = trim((string) ($filtros['nombre'] ?? ''));
+        $nombre = self::normalizarFiltroNombreTipeado($filtros['nombre'] ?? '');
         if ($nombre === '') {
             return;
         }
 
-        $like = self::patronLike('contiene', $nombre);
-        $query->where(function ($q) use ($nombre, $like) {
-            $q->where('cliente.nombre', 'like', $like);
-            CoincidenciaFlexibleTexto::aplicar(
-                $q,
-                'cliente.nombre',
-                $nombre,
-                true,
-                CoincidenciaFlexibleTexto::LONGITUD_MINIMA_DEFAULT
-            );
-        });
+        $query->where('cliente.nombre', 'like', self::patronLike('empieza', $nombre));
+    }
+
+    /**
+     * Conserva espacios tipados (p. ej. "SAN ") para la consulta Anita del index.
+     * Solo vacía el filtro si el valor es solo blancos.
+     */
+    private static function normalizarFiltroNombreTipeado(mixed $valor): string
+    {
+        $nombre = (string) $valor;
+        if (trim($nombre) === '') {
+            return '';
+        }
+
+        return $nombre;
     }
 
     /**

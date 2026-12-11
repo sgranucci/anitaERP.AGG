@@ -51,9 +51,12 @@
                     @if ($siguiente !== '') data-siguiente="{{ $siguiente }}" @endif>
                 <input type="text" class="form-control nombrelistaprecio text-truncate"
                     id="{{ $inputId }}_nombre" value="{{ $nombre }}"
-                    placeholder="Descripci&oacute;n" readonly
+                    placeholder="Descripci&oacute;n" readonly tabindex="-1"
                     style="min-width: 0; flex: 1 1 auto;">
             @endif
         </div>
+        @if (!empty($ayuda))
+            <small class="form-text text-muted">{{ $ayuda }}</small>
+        @endif
     </div>
 </div>

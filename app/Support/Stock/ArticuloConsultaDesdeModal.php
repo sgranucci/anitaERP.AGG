@@ -45,6 +45,7 @@ class ArticuloConsultaDesdeModal
             || can('usar-pos-gastronomia-crown', false)
             || can('crear-precios', false)
             || can('editar-precios', false)
+            || can('actualizar-precios', false)
             || can('listar-precios', false)
             || can('crear-prestamo', false)
             || can('editar-prestamo', false)

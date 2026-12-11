@@ -105,9 +105,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 
 		if (EntornoEmpresaSupport::esElBierzo()) {
 			$data['emitenotadecredito'] = 'NO EMITE';
-			if (empty($data['agregabonificacion'])) {
-				$data['agregabonificacion'] = Cliente::$enumAgregaBonificacion['S'];
-			}
+			$data['agregabonificacion'] = Cliente::$enumAgregaBonificacion['S'];
 			$data['coeficiente_id'] = $data['coeficiente_id'] ?? null;
 			$data['coeficienteextra'] = ClienteCoeficienteExtraSupport::valorParaGrabar(
 				isset($data['coeficienteextra']) ? (float) $data['coeficienteextra'] : null
@@ -162,6 +160,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 		$data = LocalidadProvinciaSupport::aplicar($data);
 
 		if (EntornoEmpresaSupport::esElBierzo()) {
+			$data['agregabonificacion'] = Cliente::$enumAgregaBonificacion['S'];
 			if (array_key_exists('emitecertificado', $data)) {
 				$data['emitecertificado'] = Cliente::normalizarEmiteCertificado($data['emitecertificado']);
 			}
@@ -1147,10 +1146,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 				else	
 					$emiteNotaDeCredito = "No Emite Nota de Credito";
 
-				if ($data->clim_agrega_bonif == 'S')
-					$agregaBonificacion = "Agrega Bonificacion";
-				else
-					$agregaBonificacion = "No Agrega Bonificacion";
+				$agregaBonificacion = 'Agrega Bonificacion';
 
 				if ($data->clim_regimen == '1')
 					$modoFacturacion = 'C';
@@ -2245,7 +2241,9 @@ class ClienteRepository implements ClienteRepositoryInterface
 			'coeficienteextra' => $cliente->coeficienteextra ?? 0,
 			'emitecertificado' => Cliente::normalizarEmiteCertificado($cliente->emitecertificado ?? 'N'),
 			'emitenotadecredito' => $cliente->emitenotadecredito ?? 'No Emite Nota de Credito',
-			'agregabonificacion' => $cliente->agregabonificacion ?? 'No Agrega Bonificacion',
+			'agregabonificacion' => EntornoEmpresaSupport::esElBierzo()
+				? Cliente::$enumAgregaBonificacion['S']
+				: ($cliente->agregabonificacion ?? 'No Agrega Bonificacion'),
 			'modofacturacion' => $cliente->modofacturacion ?? 'N',
 			'abasto_id' => $cliente->abasto_id ?? 0,
 			'coeficiente_id' => $cliente->coeficiente_id ?? 0,
@@ -2708,10 +2706,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 			else
 				$emitenotadecredito = 'N';
 
-			if (($request['agregabonificacion'] ?? 'No Agrega Bonificacion') === 'Agrega Bonificacion')
-				$agregabonificacion = 'S';
-			else
-				$agregabonificacion = 'N';
+			$agregabonificacion = 'S';
 
 			if (($request['modofacturacion'] ?? 'N') === 'N')
 				$regimen = '0';

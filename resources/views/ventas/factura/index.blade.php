@@ -56,13 +56,6 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
-        @if (!empty($anitaReplicaSemaforo))
-            <div class="alert alert-warning py-2 mb-2">
-                <i class="fas fa-exclamation-triangle"></i>
-                Hay comprobantes con r&eacute;plica a Anita pendiente o en error.
-                El cron de regrabado reintenta peri&oacute;dicamente; revis&aacute; el badge en la columna Comprobante.
-            </div>
-        @endif
         <div class="card card-info lw-workbench factura-index-grilla">
             <div class="card-header">
                 <h3 class="card-title">Comprobantes de venta</h3>

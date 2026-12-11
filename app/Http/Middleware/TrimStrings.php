@@ -15,5 +15,7 @@ class TrimStrings extends Middleware
         'current_password',
         'password',
         'password_confirmation',
+        // Consulta Anita en index clientes: el espacio final forma parte del tipeo (“SAN …”).
+        'filtro_nombre',
     ];
 }

@@ -32,7 +32,11 @@
         <div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
             <input type="hidden" name="{{ $inputName }}" id="{{ $inputId }}" class="articulo_id"
                 value="{{ $articuloId }}" @if ($required) required @endif>
-            <button type="button" title="Consulta art&iacute;culos (F1)" class="btn-accion-tabla consultaarticulo flex-shrink-0">
+            <button type="button" title="Consulta art&iacute;culos (F1)" class="btn-accion-tabla consultaarticulo flex-shrink-0"
+                @if (!empty($solo_facturable))
+                    data-solo-facturable="1"
+                @endif
+            >
                 <i class="fa fa-search text-primary"></i>
             </button>
             @if ($puedeConsultar)
@@ -49,7 +53,7 @@
                 title="SKU. F1 = consulta, Enter = resolver"
                 style="width: 5.5rem; flex-shrink: 0;">
             <input type="text" class="form-control descripcionarticulo text-truncate" id="{{ $inputId }}_descripcion"
-                value="{{ $descripcion }}" placeholder="Descripci&oacute;n" readonly
+                value="{{ $descripcion }}" placeholder="Descripci&oacute;n" readonly tabindex="-1"
                 style="min-width: 0; flex: 1 1 auto;">
         </div>
         @if ($help)

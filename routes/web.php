@@ -2088,6 +2088,13 @@ Route::get('stock/informes-de-stock/existencias-por-deposito', 'Stock\Existencia
 Route::get('stock/listar-reporte-existencias-deposito/{formato?}', 'Stock\ExistenciasDepositoReporteController@exportar')->name('listar_reporte_existencias_deposito');
 Route::get('stock/informes-de-stock/movimientos-por-articulo', 'Stock\MovimientoStockArticuloReporteController@index')->name('reporte_movimientos_stock_articulo');
 Route::get('stock/listar-reporte-movimientos-stock-articulo/{formato?}', 'Stock\MovimientoStockArticuloReporteController@exportar')->name('listar_reporte_movimientos_stock_articulo');
+Route::get('stock/informes-de-stock/movimientos-por-agrupacion', 'Stock\StkmovAgrupacionReporteController@index')->name('reporte_stkmov_agrupacion');
+Route::get('stock/listar-reporte-stkmov-agrupacion/{formato?}', 'Stock\StkmovAgrupacionReporteController@exportar')->name('listar_reporte_stkmov_agrupacion');
+Route::get('stock/informes-de-stock/kilos-vendidos-totales', 'Stock\StkmovIntAgrupacionReporteController@index')->name('reporte_stkmov_int_agrupacion');
+Route::get('stock/listar-reporte-stkmov-int-agrupacion/{formato?}', 'Stock\StkmovIntAgrupacionReporteController@exportar')->name('listar_reporte_stkmov_int_agrupacion');
+Route::get('stock/configuracion-stkmov-agrupacion', 'Stock\StkmovAgrupacionComprobanteController@index')->name('configuracion_stkmov_agrupacion');
+Route::post('stock/configuracion-stkmov-agrupacion', 'Stock\StkmovAgrupacionComprobanteController@guardar')->name('guardar_stkmov_agrupacion_comprobante');
+Route::delete('stock/configuracion-stkmov-agrupacion/{id}', 'Stock\StkmovAgrupacionComprobanteController@borrar')->name('borrar_stkmov_agrupacion_comprobante');
 Route::get('stock/reporte-recepcion-proveedor', 'Stock\RecepcionProveedorReporteController@index')->name('reporte_recepcion_proveedor');
 Route::get('stock/listar-reporte-recepcion-proveedor/{formato?}', 'Stock\RecepcionProveedorReporteController@exportar')->name('listar_reporte_recepcion_proveedor');
 Route::get('stock/reporte-control-conversion-recepcion', 'Stock\RecepcionConversionControlController@index')->name('reporte_control_conversion_recepcion');
@@ -2340,6 +2347,8 @@ Route::get('ventas/ventas-por-concepto', 'Ventas\VentasPorConceptoReporteControl
 Route::get('ventas/listar-ventas-por-concepto/{formato}', 'Ventas\VentasPorConceptoReporteController@exportar')->name('listar_ventas_por_concepto');
 Route::get('ventas/facturacion-cobranzas', 'Ventas\FacturacionCobranzasReporteController@index')->name('facturacion_cobranzas');
 Route::get('ventas/listar-facturacion-cobranzas/{formato}', 'Ventas\FacturacionCobranzasReporteController@exportar')->name('listar_facturacion_cobranzas');
+Route::get('ventas/libro-viajantes', 'Ventas\LibroViajantesReporteController@index')->name('libro_viajantes');
+Route::get('ventas/listar-libro-viajantes/{formato}', 'Ventas\LibroViajantesReporteController@exportar')->name('listar_libro_viajantes');
 Route::get('ventas/comision-vendedor-detalle', 'Ventas\ComisionVendedorReporteController@indexDetalle')->name('comision_vendedor_detalle');
 Route::get('ventas/listar-comision-vendedor-detalle/{formato}', 'Ventas\ComisionVendedorReporteController@exportarDetalle')->name('listar_comision_vendedor_detalle');
 Route::get('ventas/comision-vendedor', 'Ventas\ComisionVendedorReporteController@indexResumen')->name('comision_vendedor');
@@ -3441,6 +3450,8 @@ Route::get('caja/cuentacaja', 'Caja\CuentacajaController@index')->name('cuentaca
 Route::get('caja/listacuentacaja/{formato?}/{busqueda?}', 'Caja\CuentacajaController@listar')->name('lista_cuentacaja');
 Route::get('caja/cuentacaja/crear', 'Caja\CuentacajaController@crear')->name('crear_cuentacaja');
 Route::post('caja/cuentacaja', 'Caja\CuentacajaController@guardar')->name('guardar_cuentacaja');
+Route::get('caja/cuentacaja/{id}/movimientos', 'Caja\CuentacajaMovimientosController@index')->name('movimientos_cuentacaja')->middleware('modo.consulta');
+Route::get('caja/cuentacaja/{id}/movimientos/exportar/{formato}', 'Caja\CuentacajaMovimientosController@exportar')->name('listar_movimientos_cuentacaja')->middleware('modo.consulta');
 Route::get('caja/cuentacaja/{id}/editar', 'Caja\CuentacajaController@editar')->name('editar_cuentacaja')->middleware('modo.consulta');
 Route::put('caja/cuentacaja/{id}', 'Caja\CuentacajaController@actualizar')->name('actualizar_cuentacaja')->middleware('modo.consulta');
 Route::delete('caja/cuentacaja/{id}', 'Caja\CuentacajaController@eliminar')->name('eliminar_cuentacaja');

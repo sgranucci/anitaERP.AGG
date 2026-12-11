@@ -20,6 +20,7 @@
     window.FACTURA_CONCEPTO_OBLIGATORIO_SIN_ARTICULO = @json((bool) config('facturacion.CONCEPTO_OBLIGATORIO_SIN_ARTICULO', false));
     window.NOTA_CREDITO_CLIENTE = @json(\App\Support\Ventas\NotaCreditoClienteAprobacionSupport::payloadFrontend());
     window.facturaPuedeModificarPrecioNc = @json(! empty($puedeModificarPrecioNc));
+    window.facturaPermisoModificarPrecioNc = @json(! empty($puedeModificarPrecioNc));
 </script>
 <script src="{{ asset('assets/pages/scripts/ventas/cliente/padron-operacion.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cliente/padron-operacion.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/compras/arca-apoc-validacion-async.js') }}" type="text/javascript"></script>

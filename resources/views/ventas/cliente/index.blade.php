@@ -57,7 +57,11 @@ window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalid
     $esBierzo = EntornoEmpresaSupport::esElBierzo();
     $puedeImprimirEtiquetaCliente = $esBierzo && can(ClienteEtiquetaBierzoSupport::PERMISO, false);
     $filtroCodigo = trim((string) ($filtros['codigo'] ?? ''));
-    $filtroNombre = trim((string) ($filtros['nombre'] ?? ''));
+    // Sin trim: la consulta Anita tipéa espacios (ej. "SAN ") y no deben perderse al recargar.
+    $filtroNombre = (string) ($filtros['nombre'] ?? '');
+    if (trim($filtroNombre) === '') {
+        $filtroNombre = '';
+    }
     $columnasVisibles = $columnasVisibles ?? ClienteListadoColumnas::defaultsVisibles();
     $catalogoColumnas = $catalogoColumnas ?? ClienteListadoColumnas::catalogoActivo();
     $etiquetasColumnas = $etiquetasColumnas ?? [];
@@ -172,14 +176,15 @@ window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalid
                                    placeholder="Código"
                                    autocomplete="off"
                                    title="Filtrar por código de cliente">
-                            <input type="text" name="filtro_nombre" id="filtro_nombre"
-                                   class="form-control form-control-sm"
-                                   style="width:180px;"
-                                   value="{{ $filtroNombre }}"
-                                   placeholder="Nombre"
-                                   autocomplete="off"
-                                   title="Filtrar por nombre de cliente">
                         @endif
+                        <input type="text" name="filtro_nombre" id="filtro_nombre"
+                               class="form-control form-control-sm"
+                               style="width:220px;"
+                               value="{{ $filtroNombre }}"
+                               placeholder="Nombre empieza con… (F1)"
+                               autocomplete="off"
+                               title="Consulta Anita: filtra el listado por nombre que empieza con lo tipeado. F1 enfoca este campo."
+                               @if ($filtroNombre !== '') autofocus @endif>
                         <input type="search" id="lw-search-rapida" class="form-control form-control-sm lw-search-rapida"
                                value="{{ ($filtros['modo'] ?? '') !== 'qbe' ? ($filtros['valor'] ?? '') : '' }}"
                                placeholder="Búsqueda rápida (Enter)…"
@@ -187,16 +192,19 @@ window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalid
                         <button type="button" id="btn-lw-buscar-rapida" class="btn btn-sm btn-primary">
                             <i class="fa fa-search"></i>
                         </button>
-                        @if ($tieneQbe || (($filtros['valor'] ?? '') !== '') || $filtroCodigo !== '' || $filtroNombre !== '')
-                            <a href="{{ $limpiarUrl }}" class="btn btn-sm btn-outline-warning">
-                                <i class="fa fa-eraser"></i> Limpiar filtros
-                            </a>
-                        @endif
-                        @if (($ordenActualThead ?? []) !== [])
-                            <a href="{{ $urlQuitarOrden }}" class="btn btn-sm btn-outline-secondary" title="Vuelve al orden de instalación y lo saca de la vista">
-                                <i class="fa fa-undo"></i> Orden estándar
-                            </a>
-                        @endif
+                        {{-- Contenedor fijo: el fetch de consulta Anita reemplaza este HTML sin tocar el input. --}}
+                        <span id="lw-acciones-filtro-dinamicas" class="d-inline-flex flex-wrap align-items-center" style="gap:.4rem;">
+                            @if ($tieneQbe || (($filtros['valor'] ?? '') !== '') || $filtroCodigo !== '' || $filtroNombre !== '')
+                                <a href="{{ $limpiarUrl }}" id="btn-lw-limpiar-filtros" class="btn btn-sm btn-outline-warning">
+                                    <i class="fa fa-eraser"></i> Limpiar filtros
+                                </a>
+                            @endif
+                            @if (($ordenActualThead ?? []) !== [])
+                                <a href="{{ $urlQuitarOrden }}" class="btn btn-sm btn-outline-secondary" title="Vuelve al orden de instalación y lo saca de la vista">
+                                    <i class="fa fa-undo"></i> Orden estándar
+                                </a>
+                            @endif
+                        </span>
 
                     </div>
                     </div>
@@ -217,13 +225,13 @@ window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalid
                 @endphp
                 @include('includes.listado.workbench_visual')
 
-                @if ($tieneQbe)
-                    <div class="lw-chips">
+                @if ($tieneQbe || $filtroCodigo !== '' || $filtroNombre !== '' || (($filtros['valor'] ?? '') !== ''))
+                    <div class="lw-chips" id="lw-chips-cliente">
                         @if ($filtroCodigo !== '')
                             <span class="lw-chip"><strong>Código</strong> {{ $filtroCodigo }}</span>
                         @endif
                         @if ($filtroNombre !== '')
-                            <span class="lw-chip"><strong>Nombre</strong> {{ $filtroNombre }}</span>
+                            <span class="lw-chip"><strong>Nombre empieza</strong> {{ $filtroNombre }}</span>
                         @endif
                         @if (($filtros['modo'] ?? '') === 'qbe')
                             @php
@@ -496,7 +504,9 @@ window.seteoModeloEtiquetaPrograma = @json(\App\Support\Configuracion\SeteoSalid
         </div>
     </div>
 </div>
-{{ $clientes->appends($filtrosQuery ?? [])->links() }}
+<div id="cliente-listado-paginacion">
+    {{ $clientes->appends($filtrosQuery ?? [])->links() }}
+</div>
 {{-- Reordenar/ocultar columnas en thead; agregar = Diseñar vista. --}}
 @include('includes.listado.workbench_columnas_dnd', [
     'rutaGuardarColumnasDnd' => 'guardar_columnas_listado_cliente',

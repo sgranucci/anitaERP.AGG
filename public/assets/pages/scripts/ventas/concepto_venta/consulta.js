@@ -1140,7 +1140,11 @@ function activa_eventos_consultaconceptoventa() {
             facturaActualizarColumnasGrilla();
             $tr.find('.caja, .pieza').prop('readonly', false);
             $tr.find('.descripcionarticulo').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO);
-            $tr.find('.precio').prop('readonly', !window.facturaPuedeModificarPrecioNc);
+            if (window.facturaPuedeModificarPrecioNc) {
+                $tr.find('.precio').prop('disabled', false).prop('readonly', false).removeAttr('readonly').addClass('precio-nc-editable');
+            } else {
+                $tr.find('.precio').prop('readonly', true).removeClass('precio-nc-editable');
+            }
         }
     });
 

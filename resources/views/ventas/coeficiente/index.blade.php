@@ -18,7 +18,7 @@
                 <h3 class="card-title">Coeficientes</h3>
                 <div class="card-tools">
                     <a href="{{route('crear_coeficiente')}}" class="btn btn-outline-secondary btn-sm">
-                       	@if (can('crear-coeficiente', false))
+                       	@if (can('crear-coeficiente-venta', false))
                         	<i class="fa fa-fw fa-plus-circle"></i> Nuevo registro
 						@endif
                     </a>
@@ -41,12 +41,12 @@
                             <td>{{$data->nombre}}</td>
                             <td>{{$data->codigo}}</td>
                             <td>
-                       			@if (can('editar-coeficiente', false))
+                       			@if (can('editar-coeficiente-venta', false))
                                 	<a href="{{route('editar_coeficiente', ['id' => $data->id])}}" class="btn-accion-tabla tooltipsC" title="Editar este registro">
                                     <i class="fa fa-edit"></i>
                                 	</a>
 								@endif
-                       			@if (can('borrar-coeficiente', false))
+                       			@if (can('borrar-coeficiente-venta', false))
                                 <form action="{{route('eliminar_coeficiente', ['id' => $data->id])}}" class="d-inline form-eliminar" method="POST">
                                     @csrf @method("delete")
                                     <button type="submit" class="btn-accion-tabla eliminar tooltipsC" title="Eliminar este registro">

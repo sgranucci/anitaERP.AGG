@@ -5,7 +5,7 @@
     $puedeCuenta = $puede_ver_cuentacaja ?? false;
     $filasTabla = $filas ?? [];
 @endphp
-<table class="table table-bordered table-hover table-sm mb-0" id="tabla-movimientos-caja-reporte" style="font-size: 0.85rem;">
+<table class="table table-bordered table-hover table-sm mb-0{{ ! empty($tablaAncha) ? ' tabla-ancha' : '' }}" id="tabla-movimientos-caja-reporte" style="font-size: 0.85rem;">
     <thead style="background:#85C1E9;color:#17202A;">
         <tr>
             <th>Fecha</th>
@@ -26,18 +26,20 @@
     @forelse ($filasTabla as $fila)
         @php $tipoFila = $fila['tipo_fila'] ?? 'dato'; @endphp
         @if ($tipoFila === 'grupo')
-            <tr class="mov-caja-grupo">
-                <td colspan="12">
-                    <strong>Cuenta:
-                        @if ($puedeCuenta && (int) ($fila['cuenta_id'] ?? 0) > 0)
-                            <a href="{{ route('editar_cuentacaja', ['id' => $fila['cuenta_id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
-                               class="text-primary" target="_blank" rel="noopener">{{ $fila['cuenta_etiqueta'] ?? '' }}</a>
-                        @else
-                            {{ $fila['cuenta_etiqueta'] ?? '' }}
-                        @endif
-                    </strong>
-                </td>
-            </tr>
+            @if (empty($ocultarGrupoCuenta))
+                <tr class="mov-caja-grupo">
+                    <td colspan="12">
+                        <strong>Cuenta:
+                            @if ($puedeCuenta && (int) ($fila['cuenta_id'] ?? 0) > 0)
+                                <a href="{{ route('editar_cuentacaja', ['id' => $fila['cuenta_id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
+                                   class="text-primary" target="_blank" rel="noopener">{{ $fila['cuenta_etiqueta'] ?? '' }}</a>
+                            @else
+                                {{ $fila['cuenta_etiqueta'] ?? '' }}
+                            @endif
+                        </strong>
+                    </td>
+                </tr>
+            @endif
         @elseif ($tipoFila === 'total_cuenta' || $tipoFila === 'total_general')
             <tr class="{{ $tipoFila === 'total_general' ? 'mov-caja-total-general' : 'mov-caja-total' }}">
                 <td colspan="8" class="text-right">{{ $fila['cuenta_etiqueta'] ?? ($fila['clipro_nombre'] ?? 'Total') }}</td>
@@ -74,12 +76,12 @@
                 <td>{{ $fila['concepto'] ?? '' }}</td>
                 <td>{{ \Illuminate\Support\Str::limit($fila['detalle'] ?? '', 60) }}</td>
                 <td>{{ $fila['estado_nombre'] ?? '' }}</td>
-                <td class="text-right">
+                <td class="text-right text-success">
                     @if ((float) ($fila['ingreso'] ?? 0) > 0)
                         {{ number_format((float) $fila['ingreso'], 2, ',', '.') }}
                     @endif
                 </td>
-                <td class="text-right">
+                <td class="text-right text-danger">
                     @if ((float) ($fila['egreso'] ?? 0) > 0)
                         {{ number_format((float) $fila['egreso'], 2, ',', '.') }}
                     @endif

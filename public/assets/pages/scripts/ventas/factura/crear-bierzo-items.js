@@ -64,7 +64,10 @@
 	});
 
 	window.asignaPrecio = function (ptr, Particulo_id, Ptalle_id) {
-		if ($('#formgeneral').attr('data-factura-proceso') === 'nc') {
+		var esNc = $('#formgeneral').attr('data-factura-proceso') === 'nc';
+		// NC sin permiso: no traer precio de lista (las líneas vienen de la factura).
+		// Con permiso: sí, para poder cargar un artículo nuevo y editar el precio.
+		if (esNc && !window.facturaPuedeModificarPrecioNc) {
 			return;
 		}
 
@@ -108,15 +111,26 @@
 				return;
 			}
 
+			var $precio = $trPrecio.find('.precio');
 			if (typeof precio !== 'string') {
-				$(ptr).parents('tr').find('.precio').val(redondearDecimales(precio, 2));
+				$precio.val(redondearDecimales(precio, 2));
 			} else {
-				$(ptr).parents('tr').find('.precio').val(precio);
+				$precio.val(precio);
 			}
 
-			$(ptr).parents('tr').find('.listaprecio_id').val(listaprecio_id);
-			$(ptr).parents('tr').find('.incluyeimpuesto').val(incluyeimpuesto);
-			$(ptr).parents('tr').find('.moneda_id').val(moneda_id);
+			$trPrecio.find('.listaprecio_id').val(listaprecio_id);
+			$trPrecio.find('.incluyeimpuesto').val(incluyeimpuesto);
+			$trPrecio.find('.moneda_id').val(moneda_id);
+
+			if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+				window.facturaAplicarPrecioEditableNc();
+			}
+			if (window.facturaPuedeModificarPrecioNc) {
+				$precio.prop('disabled', false).prop('readonly', false).removeAttr('readonly');
+				$precio.addClass('precio-nc-editable');
+				$precio.attr('data-precio-origen', $.trim($precio.val() || ''));
+				$precio.attr('title', 'Precio editable en la nota de crédito');
+			}
 
 			if (typeof calculaFactura === 'function') {
 				calculaFactura();

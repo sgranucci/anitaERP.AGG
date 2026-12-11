@@ -26,7 +26,6 @@ use App\Support\Stock\ArticuloFerliListadoFiltros;
 use App\Support\Stock\ArticuloListadoFiltros;
 use App\Support\Stock\PrecioImportColumnasSupport;
 use App\Support\Stock\PrecioListadoFiltros;
-use App\Models\Stock\Categoria;
 use App\Models\Ventas\Cliente;
 use Auth;
 use Carbon\Carbon;
@@ -852,39 +851,33 @@ class PrecioController extends Controller
     {
         can('actualizar-precios');
 
-        $categoria_query = Categoria::query()->orderBy('nombre')->get(['id', 'nombre']);
-        $listasPrecio = $this->listasPrecioParaFiltro();
-        $fechaReferencia = $request->filled('fecha_referencia')
-            ? Carbon::parse($request->fecha_referencia)->format('Y-m-d')
-            : Carbon::today()->format('Y-m-d');
-        $nuevaFechavigencia = $request->filled('nueva_fechavigencia')
-            ? Carbon::parse($request->nueva_fechavigencia)->format('Y-m-d')
-            : Carbon::today()->format('Y-m-d');
+        $params = ['abrir_ajuste_precios' => 1];
+        if ($request->filled('fecha_referencia')) {
+            $params['fecha_vigencia'] = Carbon::parse($request->fecha_referencia)->format('Y-m-d');
+        }
+        if ($request->filled('listaprecio_id')) {
+            $params['listaprecio_id'] = (int) $request->listaprecio_id;
+        }
 
-        return view('stock.precio.actualizar_categoria', [
-            'categoria_query' => $categoria_query,
-            'listasPrecio' => $listasPrecio,
-            'fechaReferencia' => $fechaReferencia,
-            'nuevaFechavigencia' => $nuevaFechavigencia,
-            'categoriaId' => (int) $request->query('categoria_id', 0),
-            'listaprecioId' => $request->filled('listaprecio_id') ? (int) $request->listaprecio_id : null,
-            'porcentaje' => $request->query('porcentaje', ''),
-        ]);
+        return redirect()->route('precio', $params);
     }
 
     public function previewActualizacionCategoria(ValidacionPrecioActualizacionCategoria $request)
     {
         can('actualizar-precios');
+        set_time_limit(0);
 
-        $listaprecioId = $request->filled('listaprecio_id') ? (int) $request->listaprecio_id : null;
-
-        $preview = $this->precioActualizacionCategoriaService->previsualizar(
-            (int) $request->categoria_id,
-            $listaprecioId,
-            $request->fecha_referencia,
-            $request->nueva_fechavigencia,
-            (float) $request->porcentaje
-        );
+        try {
+            $preview = $this->precioActualizacionCategoriaService->previsualizar(
+                $this->seleccionAjustePrecio($request),
+                $this->listasAjustePrecio($request),
+                $request->fecha_referencia,
+                $request->nueva_fechavigencia,
+                (float) $request->porcentaje
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         return response()->json($preview);
     }
@@ -892,28 +885,108 @@ class PrecioController extends Controller
     public function aplicarActualizacionCategoria(ValidacionPrecioActualizacionCategoria $request)
     {
         can('actualizar-precios');
+        set_time_limit(0);
 
-        $listaprecioId = $request->filled('listaprecio_id') ? (int) $request->listaprecio_id : null;
+        $listas = $this->listasAjustePrecio($request);
 
-        $resultado = $this->precioActualizacionCategoriaService->aplicar(
-            (int) $request->categoria_id,
-            $listaprecioId,
-            $request->fecha_referencia,
-            $request->nueva_fechavigencia,
-            (float) $request->porcentaje
-        );
+        try {
+            $resultado = $this->precioActualizacionCategoriaService->aplicar(
+                $this->seleccionAjustePrecio($request),
+                $listas,
+                $request->fecha_referencia,
+                $request->nueva_fechavigencia,
+                (float) $request->porcentaje
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+
+            return back()->with('mensaje', $e->getMessage());
+        }
 
         $mensaje = 'Se registraron '.$resultado['creados'].' nuevos precios con la vigencia indicada.';
         if ($resultado['omitidos'] > 0) {
             $mensaje .= ' Se omitieron '.$resultado['omitidos'].' registros (sin cambio, precio inválido o vigencia ya existente).';
         }
 
-        return redirect()
-            ->route('precio', [
-                'fecha_vigencia' => $request->nueva_fechavigencia,
-                'listaprecio_id' => $listaprecioId,
-            ])
-            ->with('mensaje', $mensaje);
+        $url = route('precio', array_filter([
+            'fecha_vigencia' => $request->nueva_fechavigencia,
+            'listaprecio_id' => $this->listaprecioIdRedireccion($listas),
+        ], fn ($valor) => $valor !== null && $valor !== ''));
+
+        if ($request->expectsJson()) {
+            session()->flash('mensaje', $mensaje);
+
+            return response()->json(['redirect' => $url, 'mensaje' => $mensaje]);
+        }
+
+        return redirect()->to($url)->with('mensaje', $mensaje);
+    }
+
+    /**
+     * @return array{desde_id:?int,hasta_id:?int}
+     */
+    private function listasAjustePrecio(Request $request): array
+    {
+        $desde = (int) $request->input('listaprecio_desde_id');
+        $hasta = (int) $request->input('listaprecio_hasta_id');
+
+        return [
+            'desde_id' => $desde > 0 ? $desde : null,
+            'hasta_id' => $hasta > 0 ? $hasta : null,
+        ];
+    }
+
+    /**
+     * Una sola lista vuelve al filtro del listado. Un rango no, porque el listado filtra una lista.
+     *
+     * @param  array{desde_id:?int,hasta_id:?int}  $listas
+     */
+    private function listaprecioIdRedireccion(array $listas): ?int
+    {
+        $desde = $listas['desde_id'];
+        $hasta = $listas['hasta_id'];
+        if ($desde !== null && $hasta !== null && $desde !== $hasta) {
+            return null;
+        }
+
+        return $desde ?? $hasta;
+    }
+
+    /**
+     * @return array{alcance:string,criterio:string,desde_id:?int,hasta_id:?int,ids:array<int,int>}
+     */
+    private function seleccionAjustePrecio(Request $request): array
+    {
+        $alcance = (string) $request->input('alcance');
+        $criterio = (string) $request->input('criterio');
+
+        if ($criterio === 'lista') {
+            $key = $alcance === 'articulo' ? 'articulo_ids' : 'categoria_ids';
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array) $request->input($key, [])))));
+
+            return [
+                'alcance' => $alcance,
+                'criterio' => 'lista',
+                'desde_id' => null,
+                'hasta_id' => null,
+                'ids' => $ids,
+            ];
+        }
+
+        $desdeKey = $alcance === 'articulo' ? 'articulo_desde_id' : 'categoria_desde_id';
+        $hastaKey = $alcance === 'articulo' ? 'articulo_hasta_id' : 'categoria_hasta_id';
+        $desde = (int) $request->input($desdeKey);
+        $hasta = (int) $request->input($hastaKey);
+
+        return [
+            'alcance' => $alcance,
+            'criterio' => 'rango',
+            'desde_id' => $desde > 0 ? $desde : null,
+            'hasta_id' => $hasta > 0 ? $hasta : null,
+            'ids' => [],
+        ];
     }
 
     /**

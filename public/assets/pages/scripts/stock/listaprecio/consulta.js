@@ -62,7 +62,10 @@ function enfocarSiguienteListaprecio($ctx) {
 
 function aplicarListaprecioEnContexto($ctx, data, opciones) {
     var opts = opciones || {};
-    if ($ctx && $ctx.closest('#modal-emitir-lista-vigente').length) {
+    if ($ctx && (
+        $ctx.closest('#modal-emitir-lista-vigente').length
+        || $ctx.closest('#modal-ajuste-precios').length
+    )) {
         opts.notificar = false;
     }
     var id = data && data.id != null ? data.id : '';
@@ -118,7 +121,10 @@ function aplicarListaprecioEnContexto($ctx, data, opciones) {
 
 function limpiarListaprecioEnContexto($ctx, opciones) {
     var opts = opciones || {};
-    if ($ctx && $ctx.closest('#modal-emitir-lista-vigente').length) {
+    if ($ctx && (
+        $ctx.closest('#modal-emitir-lista-vigente').length
+        || $ctx.closest('#modal-ajuste-precios').length
+    )) {
         opts.notificar = false;
     }
     if ($ctx && $ctx.length) {
@@ -219,6 +225,9 @@ function resolverPorCodigoListaprecio(codigo, $ctx, opciones) {
     var cod = $.trim(codigo);
     if (cod === '') {
         limpiarListaprecioEnContexto($ctx, opts);
+        if (opts.avanzar) {
+            enfocarSiguienteListaprecio($ctx);
+        }
         return;
     }
 
@@ -303,7 +312,7 @@ function campoCodigoListaprecioPermitido(target) {
 }
 
 function debeNotificarAlResolverCodigo($input) {
-    if ($input.closest('#modal-emitir-lista-vigente').length) {
+    if ($input.closest('#modal-emitir-lista-vigente').length || $input.closest('#modal-ajuste-precios').length) {
         return false;
     }
     // Index precios / consulta $ artículo: hay que refrescar al resolver
@@ -481,7 +490,8 @@ function activa_eventos_consultalistaprecio() {
             resolverPorCodigoListaprecio($input.val(), $ctx.length ? $ctx : null, {
                 notificar: notificar,
                 silencioso: $input.closest('#consultaprecioarticuloModal').length > 0
-                    || $input.closest('#modal-emitir-lista-vigente').length > 0,
+                    || $input.closest('#modal-emitir-lista-vigente').length > 0
+                    || $input.closest('#modal-ajuste-precios').length > 0,
             });
         });
 }
