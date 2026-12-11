@@ -221,9 +221,12 @@ final class TesoreriaCrownCierreCalculo
     }
 
     /**
-     * Neto on-line del cajero = pagos − ventas (mismo criterio que cashless / vouchers).
-     * Mauro / Anexo III: pagos suman a la diferencia y ventas restan.
-     * Carga: campos separados en la rendición.
+     * Neto on-line (Del Rio ONLINE) = pagos − ventas.
+     *
+     * Tras el import cruzado (efe_venta_online → pago_online, efe_pago_online → venta_online)
+     * las columnas del Anexo III coinciden con Anita y Del Rio = Pagos − Ventas
+     * (CSV Gutiérrez 10/12: 1.870.000 − 10.000 = 1.860.000).
+     * Anexo I clásico niega este neto (On-line en negativo).
      */
     private static function onlineNeto(TesoreriaCrownComprobante $doc): float
     {

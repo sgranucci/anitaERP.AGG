@@ -20,15 +20,16 @@ Cursor **no sincroniza** el historial local entre PCs; este export es la copia p
 
 ## Qué quedó armado / tocando recién (Tesorería Crown)
 
-### Mauro — signo pagos online (Anexo III / diferencia)
+### Mauro — signo / columnas pagos online (Anexo III)
 
-- Pedido: la diferencia de caja **suma** pagos online y **resta** ventas online (igual que cashless).
-- Antes el código hacía `venta − pago` (invertido). Quedó `pago − venta` en:
-  - `TesoreriaCrownCierreCalculo::onlineNeto`
-  - `TesoreriaCrownResumenCajeroCalculo` (Del Rio ONLINE → resultado/diferencia)
-  - auditoría Anexo III
-- Impacta Anexos **1** (excedente/fallo vía diferencia), **3**, **7** y el cierre de caja. Anexo **2** no usa este neto.
-- Anexo I ENTRO/SALIO sigue: ventas online → Ingreso de efectivo; pagos online → Pagos por caja (sin mezclar el neto).
+- Anita IFX: `efe_venta_online` se imprime en **Pagos online** y `efe_pago_online` en **Ventas online** (nombres cruzados).
+- Import ERP **cruza** al grabar: `pago_online ← efe_venta_online`, `venta_online ← efe_pago_online`.
+- Del Rio ONLINE = **`pagos − ventas`** (CSV Gutiérrez 10/12: 1.870.000 − 10.000 = 1.860.000).
+- No alcanza con invertir solo la fórmula: quedan las columnas inconsistentes vs Anita.
+- Cálculo en `TesoreriaCrownCierreCalculo::onlineNeto` + `TesoreriaCrownResumenCajeroCalculo` + auditoría Anexo III.
+- Impacta Anexos **1** (On-line = −neto Del Río), **3**, **7** y el cierre. Anexo **2** no usa este neto.
+- Anexo I ENTRO/SALIO: ventas online → Ingreso de efectivo; pagos online → Pagos por caja.
+- Datos ya importados 1:1: hace falta **swap** de `pago_online`/`venta_online` (pedir OK).
 
 ### Celi — Anexo I clásico (admin) 04/11 CIP
 

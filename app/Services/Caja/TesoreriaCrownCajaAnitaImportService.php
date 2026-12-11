@@ -417,8 +417,11 @@ class TesoreriaCrownCajaAnitaImportService
             'venta_cash' => round((float) $fila->efe_tk_inicial, 2),
             'pago_cash' => round((float) $fila->efe_total_z_cash, 2),
             'pago_parcial' => round((float) $fila->efe_tot_parc_cash, 2),
-            'venta_online' => round((float) $fila->efe_venta_online, 2),
-            'pago_online' => round((float) $fila->efe_pago_online, 2),
+            // Anita listado (l-anexo3new): “Pagos online” imprime efe_venta_online y
+            // “Ventas online” imprime efe_pago_online (nombres de columna IFX cruzados).
+            // Cruzamos al importar para que el ERP coincida con el CSV / pantalla Anita.
+            'pago_online' => round((float) $fila->efe_venta_online, 2),
+            'venta_online' => round((float) $fila->efe_pago_online, 2),
             'vta_apuesta' => round((float) $fila->efe_vta_apu_dep, 2),
             'pago_apuesta' => round((float) $fila->efe_pago_apu_dep, 2),
             'tarjeta_debito' => round((float) $fila->efe_tarjeta_debito, 2),

@@ -74,10 +74,15 @@ class ImportarMesTesoreriaCrownDesdeAnita extends Command
 
             return self::FAILURE;
         }
-        $exceptoCajas = array_values(array_filter(array_map(
-            'intval',
-            explode(',', (string) $this->option('excepto-cajas'))
-        )));
+        // No usar array_filter() sin callback: elimina el entero 0 (caja 0 de Anita).
+        $exceptoCajas = [];
+        foreach (explode(',', (string) $this->option('excepto-cajas')) as $parte) {
+            $parte = trim($parte);
+            if ($parte === '') {
+                continue;
+            }
+            $exceptoCajas[] = (int) $parte;
+        }
         $ejecutar = (bool) $this->option('ejecutar');
         $this->info(sprintf(
             'Sala %s (id %d) %s → %s | %s',

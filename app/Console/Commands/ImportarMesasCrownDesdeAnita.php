@@ -23,10 +23,15 @@ class ImportarMesasCrownDesdeAnita extends Command
 
             return self::FAILURE;
         }
-        $excepto = array_values(array_filter(array_map(
-            'intval',
-            explode(',', (string) $this->option('excepto'))
-        )));
+        // No usar array_filter() sin callback: elimina el entero 0.
+        $excepto = [];
+        foreach (explode(',', (string) $this->option('excepto')) as $parte) {
+            $parte = trim($parte);
+            if ($parte === '') {
+                continue;
+            }
+            $excepto[] = (int) $parte;
+        }
 
         try {
             $plan = $import->plan($fecha, $excepto);

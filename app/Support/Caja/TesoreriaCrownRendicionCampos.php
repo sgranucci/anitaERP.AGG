@@ -39,7 +39,7 @@ final class TesoreriaCrownRendicionCampos
                     'pago_parcial' => ['label' => 'Total pagos parcial', 'tipo' => 'importe', 'negativo' => true],
                     'vta_apuesta' => ['label' => 'Venta apuestas deportivas', 'tipo' => 'importe', 'negativo' => false],
                     'pago_apuesta' => ['label' => 'Pago apuestas deportivas', 'tipo' => 'importe', 'negativo' => false],
-                    // Separados: Del Rio ONLINE / diferencia = pagos − ventas (mismo signo que cashless).
+                    // Separados: Del Rio ONLINE = pagos − ventas (columnas = listado Anita).
                     'venta_online' => ['label' => 'Ventas casino on-line', 'tipo' => 'importe', 'negativo' => true],
                     'pago_online' => ['label' => 'Pagos casino on-line', 'tipo' => 'importe', 'negativo' => true],
                     'tarjeta_debito' => ['label' => 'Tarjeta de débito', 'tipo' => 'importe', 'negativo' => true],

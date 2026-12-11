@@ -726,7 +726,7 @@ final class TesoreriaCrownAnexo3AuditoriaSupport
             'vta_cashless' => 'Campo venta cashless de cada rendición conforme.',
             'pago_voucher' => 'Campo pago voucher de cada rendición conforme.',
             'venta_voucher' => 'Campo venta voucher de cada rendición conforme.',
-            'online' => 'Pagos online − Ventas online (neto Del Rio ONLINE, mismo signo que cashless).',
+            'online' => 'Pagos online − Ventas online (neto Del Rio ONLINE; mismo signo y columnas que Anita).',
             'apuestas' => 'Pago apuestas − Venta apuestas.',
             'resultado' => 'Ingresos − Egresos + (pago cashless − vta. cashless) + Fichas + Online + (pago voucher − venta voucher) + apuestas.',
             'diferencia' => in_array($tarea, ['G', 'H'], true)
