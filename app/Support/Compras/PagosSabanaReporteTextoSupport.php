@@ -11,6 +11,7 @@ final class PagosSabanaReporteTextoSupport
     /** @var array<string, array{prop: string, type: string, label: string, flexible?: bool}> */
     public const CAMPOS_TEXTO = [
         'proveedor_codigo' => ['prop' => 'proveedor_codigo', 'type' => 'texto', 'label' => 'Código proveedor', 'flexible' => true],
+        'proveedor_cuit' => ['prop' => 'proveedor_cuit', 'type' => 'texto', 'label' => 'CUIT', 'flexible' => true],
         'proveedor_nombre' => ['prop' => 'proveedor_nombre', 'type' => 'texto', 'label' => 'Nombre proveedor', 'flexible' => true],
         'tip' => ['prop' => 'tip', 'type' => 'texto', 'label' => 'Tipo OP'],
         'numero_op' => ['prop' => 'numero_op', 'type' => 'texto', 'label' => 'Número OP'],

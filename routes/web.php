@@ -1602,6 +1602,12 @@ Route::post('contable/calendario-impositivo/colaboradora', 'Contable\CalendarioI
 Route::get('contable/calendario-impositivo/tablero', 'Contable\CalendarioImpositivoController@tablero')->name('calendario_impositivo_tablero');
 Route::get('contable/calendario-impositivo/presencialidad', 'Contable\CalendarioImpositivoController@presencialidad')->name('calendario_impositivo_presencialidad');
 Route::post('contable/calendario-impositivo/presencialidad/rangos', 'Contable\CalendarioImpositivoController@guardarPresencialidadRangos')->name('calendario_impositivo_guardar_presencialidad');
+Route::get('contable/calendario-impositivo/impuestos', 'Contable\CalendarioImpositivoController@impuestos')->name('calendario_impositivo_impuestos');
+Route::get('contable/calendario-impositivo/impuestos/carga-anual', 'Contable\CalendarioImpositivoController@impuestosCargaAnual')->name('calendario_impositivo_impuestos_carga');
+Route::post('contable/calendario-impositivo/impuestos/carga-anual', 'Contable\CalendarioImpositivoController@guardarImpuestosCargaAnual')->name('calendario_impositivo_impuestos_carga_guardar');
+Route::post('contable/calendario-impositivo/impuestos/concepto', 'Contable\CalendarioImpositivoController@guardarImpuestoConcepto')->name('calendario_impositivo_impuestos_concepto_guardar');
+Route::delete('contable/calendario-impositivo/impuestos/concepto/{id}', 'Contable\CalendarioImpositivoController@eliminarImpuestoConcepto')->name('calendario_impositivo_impuestos_concepto_eliminar');
+Route::get('contable/calendario-impositivo/impuestos/{nivel}', 'Contable\CalendarioImpositivoController@impuestos')->name('calendario_impositivo_impuestos_nivel')->where('nivel', 'nacional|provincial|municipal');
 Route::post('contable/calendario-impositivo/motivo', 'Contable\CalendarioImpositivoController@guardarMotivo')->name('calendario_impositivo_guardar_motivo');
 Route::get('contable/calendario-impositivo/exportar', 'Contable\CalendarioImpositivoController@exportar')->name('calendario_impositivo_exportar');
 
@@ -5084,6 +5090,8 @@ Route::get('compras/comprobantes-pdf-lote', 'Compras\ComprobantesPdfLoteReporteC
 Route::get('compras/comprobantes-pdf-lote/zip', 'Compras\ComprobantesPdfLoteReporteController@descargarZip')->name('comprobantes_pdf_lote_zip');
 Route::get('compras/comprobantes-pdf-lote/servicios', 'Compras\ComprobantesPdfLoteReporteController@servicios')->name('comprobantes_pdf_lote_servicios');
 Route::get('compras/comprobantes-pdf-lote/anita-pdf/{documento}', 'Compras\ComprobantesPdfLoteReporteController@verPdfAnita')->whereNumber('documento')->name('comprobantes_pdf_lote_anita_pdf');
+Route::get('compras/pagoproveedor-pdf-lote', 'Compras\PagoproveedorPdfLoteController@index')->name('pagoproveedor_pdf_lote');
+Route::get('compras/pagoproveedor-pdf-lote/descargar', 'Compras\PagoproveedorPdfLoteController@descargar')->name('pagoproveedor_pdf_lote_descargar');
 Route::get('compras/proveedor-control-ganancias-reporte', 'Compras\ProveedorControlGananciasReporteController@index')->name('proveedor_control_ganancias_reporte');
 Route::get('compras/listar-proveedor-control-ganancias-reporte/{formato}', 'Compras\ProveedorControlGananciasReporteController@exportar')->name('listar_proveedor_control_ganancias_reporte');
 Route::get('compras/actividad-arca-retencion-ganancia', 'Compras\ActividadArcaRetencionGananciaController@index')->name('actividad_arca_retencion_ganancia');

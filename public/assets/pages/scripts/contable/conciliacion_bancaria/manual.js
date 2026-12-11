@@ -252,10 +252,7 @@
 
     function esAnulacion(mov) {
         var d = String(mov.descripcion || '');
-        if (!RE_ANULA.test(d)) return false;
-        // ANULA EGR/ING solo cuenta si es transferencia ("Trf …"); el resto no es AOP de conciliación.
-        if (/\banula\s+(egr|ing)\b/i.test(d) && !/trf|transf|transfer/i.test(d)) return false;
-        return true;
+        return RE_ANULA.test(d);
     }
 
     /** "ANULA TRA 4079 …" / "ANULA EGR|ING N Trf …" → 'traN'. Vacío si no es anulación de transferencia. */
@@ -275,7 +272,15 @@
         return m ? 'op' + m[1] : '';
     }
 
-    /** Referencia común: cheque (Ch: N), transferencia (TRA/EGR/ING Trf) u orden de pago (#N / ANULA OPP N). */
+    /** "ANULA EGR 10317 comision" (sin Trf) → 'ie10317'. */
+    function refEgresoIngresoAnulado(mov) {
+        var d = String(mov.descripcion || '');
+        if (/trf|transf|transfer/i.test(d)) return '';
+        var m = d.match(/\banula\s+(?:egr|ing)\s+0*(\d+)\b/i);
+        return m ? 'ie' + m[1] : '';
+    }
+
+    /** Referencia común: cheque, TRA, OPP o EGR/ING + su anulación. */
     function refAnulacion(mov) {
         var ch = refCheque(mov, 'c');
         if (ch && !/^0+$/.test(ch)) return ch;
@@ -283,6 +288,8 @@
         if (anulada) return anulada;
         var opAnula = refOrdenPagoAnulada(mov);
         if (opAnula) return opAnula;
+        var ieAnula = refEgresoIngresoAnulado(mov);
+        if (ieAnula) return ieAnula;
         var tipo = String(mov.tipo_comp || '').toUpperCase();
         var d = String(mov.descripcion || '');
         var esTra = tipo === 'TRA'
@@ -293,6 +300,23 @@
         if ((tipo === 'OPP' || tipo === 'OPA' || tipo === 'OP') && !RE_ANULA.test(d)) {
             var mOp = d.match(/#\s*(\d{4,10})\b/);
             if (mOp) return 'op' + String(mOp[1]).replace(/^0+/, '');
+            mOp = d.match(/\borden de pago\s+nro\.?\s*(\d{4,10})\b/i);
+            if (mOp) return 'op' + String(mOp[1]).replace(/^0+/, '');
+            // Mayor ERP: nro = anita_nro (OP). Cubre "Orden de pago BANCO…" sin "#N".
+            if (mov.nro) {
+                var nroOp = String(mov.nro).replace(/\D/g, '').replace(/^0+/, '');
+                if (nroOp) return 'op' + nroOp;
+            }
+            var comp = String(mov.comprobante || '').replace(/\D/g, '');
+            if (comp.length >= 6) {
+                var cola = comp.slice(-8).replace(/^0+/, '');
+                if (cola) return 'op' + cola;
+            }
+        }
+        // EGR/ING común (comisión, gasto): mismo nro que cita "ANULA EGR|ING N".
+        if ((tipo === 'EGR' || tipo === 'ING') && !RE_ANULA.test(d) && !/trf|transf|transfer/i.test(d) && mov.nro) {
+            var nroIe = String(mov.nro).replace(/\D/g, '').replace(/^0+/, '');
+            if (nroIe) return 'ie' + nroIe;
         }
         return '';
     }
@@ -629,8 +653,10 @@
         var sugerido = mov._sugerido ? ' cm-sugerido' : '';
         var marca = '';
         if (lado === 'c' && esAnulacion(mov)) {
-            var esTra = !!refTransferenciaAnulada(mov);
-            marca += ' <span class="badge badge-danger">' + (esTra ? 'ANULA TRA' : 'AOP') + '</span>';
+            var badgeAnula = 'AOP';
+            if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
+            else if (refEgresoIngresoAnulado(mov)) badgeAnula = 'ANULA EGR';
+            marca += ' <span class="badge badge-danger">' + badgeAnula + '</span>';
         }
         if (lado === 'c' && mapHashesC[mov.hash]) {
             marca += ' <span class="badge badge-dark" title="Ya está en un cruce. Desconcilialo en Conciliados del período para cruzarlo con su anulación.">ya conciliado</span>';

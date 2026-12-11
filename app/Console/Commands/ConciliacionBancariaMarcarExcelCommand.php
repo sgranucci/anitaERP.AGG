@@ -6,11 +6,11 @@ use App\Models\Caja\Cuentacaja;
 use App\Models\Caja\InterbankingMovimiento;
 use App\Models\Contable\ConciliacionBancariaGrupo;
 use App\Models\Contable\ConciliacionBancariaGrupoLinea;
+use App\Models\Contable\ConciliacionBancariaMarca;
 use App\Models\Contable\ConciliacionBancariaPar;
 use App\Services\Contable\ConciliacionBancariaService;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaMarcaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaSinConciliarReporteSupport;
-use App\Support\Database\EloquentAuditDeleteSupport;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -26,8 +26,10 @@ use RuntimeException;
  *  - Solapa "Pendientes" (Anita): lo único pendiente del lado ERP.
  *  - Solapa del mes (Interbanking): "Movimientos bancarios pendientes de contabilizar" (solo filas visibles).
  *
- * Todo lo demás, hasta la fecha, queda marcado como conciliado (marca por movimiento con su fecha).
- * Los cruces guardados que contradicen al Excel se sacan (con respaldo en JSON).
+ * Todo lo demás, hasta la fecha, queda con marca simple (fecha_conciliacion = fecha del cierre).
+ * No inventa cruces: solo escribe marcas y saca lo que, a esa fecha, contradice al Excel.
+ * Cruces/marcas posteriores al corte (p. ej. conciliados en diciembre) se dejan: al mirar
+ * noviembre siguen pendientes porque la marca tiene fecha posterior.
  *
  * Sin --ejecutar es dry-run: no escribe nada, simula el resultado y lo compara con el Excel.
  */
@@ -79,16 +81,25 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
 
         $this->info(sprintf('Cuenta %s (id %d) empresa %d · conciliación al %s · Excel %s', $codigo, $cuentacajaId, $empresaId, $fecha, basename($archivo)));
 
+        $nombres = IOFactory::createReaderForFile($archivo)->listWorksheetNames($archivo);
+        $nombrePend = $this->resolverNombreHoja($nombres, (string) $this->option('hoja-pendientes'));
+        $nombreBanco = $this->resolverNombreHoja($nombres, $hojaBanco);
+        if ($nombrePend === null || $nombreBanco === null) {
+            $this->error('No encuentro las solapas pedidas en el Excel. Hojas: '.implode(', ', $nombres));
+
+            return self::FAILURE;
+        }
         $reader = IOFactory::createReaderForFile($archivo);
-        $reader->setLoadSheetsOnly([(string) $this->option('hoja-pendientes'), $hojaBanco]);
+        $reader->setLoadSheetsOnly([$nombrePend, $nombreBanco]);
         $libro = $reader->load($archivo);
-        $wsP = $libro->getSheetByName((string) $this->option('hoja-pendientes'));
-        $wsB = $libro->getSheetByName($hojaBanco);
+        $wsP = $libro->getSheetByName($nombrePend);
+        $wsB = $libro->getSheetByName($nombreBanco);
         if (! $wsP || ! $wsB) {
             $this->error('No encuentro las solapas pedidas en el Excel.');
 
             return self::FAILURE;
         }
+        $this->line(sprintf('Solapas: pendientes="%s" · banco="%s"', $nombrePend, $nombreBanco));
 
         $erpXl = $this->leerPendientesAnita($wsP);
         if ($this->option('anita')) {
@@ -135,8 +146,9 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
             }
         }
 
-        // ---- Cruces guardados que contradicen al Excel (hay que sacarlos para que figuren pendientes)
-        [$paresLibres, $gruposLibres] = $this->crucesContrarios($empresaId, $cuentacajaId, $erpKeys, $ibHashes, $clave);
+        // ---- Cruces/marcas ≤ fecha que contradicen al Excel (los posteriores al corte se dejan)
+        [$paresLibres, $gruposLibres] = $this->crucesContrarios($empresaId, $cuentacajaId, $erpKeys, $ibHashes, $clave, $fecha);
+        $marcasLibres = $this->marcasSueltasContrarias($empresaId, $cuentacajaId, $erpKeys, $ibHashes, $clave, $fecha);
 
         // Cruces que se deciden conservar aunque el Excel deje pendiente su Interbanking: no se sacan,
         // y esa fila de Interbanking deja de contarse como pendiente esperado.
@@ -165,17 +177,36 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
 
         $idsPares = array_column($paresLibres, 'id');
         $idsGrupos = array_column($gruposLibres, 'id');
-        ConciliacionBancariaMarcaSupport::simular([], $idsPares, $idsGrupos);
+        $hashesIgnorar = ['C' => [], 'B' => []];
+        foreach ($marcasLibres as $ml) {
+            $hashesIgnorar[$ml['lado']][$ml['hash']] = true;
+        }
+
+        // Marcas posteriores al corte de movimientos que Contaduría ya cerró: la fecha de la marca
+        // pasa al corte para que noviembre coincida con el Excel (sin tocar los pendientes del Excel).
+        $marcasRetrotraer = $this->marcasARetrotraer(
+            $empresaId, $cuentacajaId, $erpHoy, $ibHoy, $erpKeys, $ibIds, $clave, $fecha
+        );
+        $hashesRetro = ['C' => [], 'B' => []];
+        foreach ($marcasRetrotraer as $mr) {
+            $hashesRetro[$mr['lado']][$mr['hash']] = true;
+        }
+
+        ConciliacionBancariaMarcaSupport::simular([], $idsPares, $idsGrupos, $hashesIgnorar);
         $universo = $service->universoPendiente($empresaId, $cuentacajaId, $mes, $anio);
         $repSinMarcas = $service->movimientosSinConciliar($empresaId, $cuentacajaId, $mes, $anio, null);
 
         $marcas = $this->armarMarcas($universo, $repSinMarcas, $erpKeys, $ibIds, $ymdFecha, $clave);
-        ConciliacionBancariaMarcaSupport::simular($marcas['hashes'], $idsPares, $idsGrupos);
+        $hashesSim = [
+            'C' => ($marcas['hashes']['C'] ?? []) + $hashesRetro['C'],
+            'B' => ($marcas['hashes']['B'] ?? []) + $hashesRetro['B'],
+        ];
+        ConciliacionBancariaMarcaSupport::simular($hashesSim, $idsPares, $idsGrupos, $hashesIgnorar);
         $erpSim = $service->movimientosSinConciliar($empresaId, $cuentacajaId, $mes, $anio, $fecha);
         $ibSim = $service->movimientosInterbankingSinConciliar($empresaId, $cuentacajaId, $mes, $anio, $fecha);
         ConciliacionBancariaMarcaSupport::dejarDeSimular();
 
-        $this->informe($erpHoy, $ibHoy, $erpSim, $ibSim, $erpKeys, $ibResuelto, $avisos, $paresLibres, $gruposLibres, $marcas, $universo, $xlDebitos, $xlCreditos, $clave, $cuentacajaId);
+        $this->informe($erpHoy, $ibHoy, $erpSim, $ibSim, $erpKeys, $ibResuelto, $avisos, $paresLibres, $gruposLibres, $marcas, $universo, $xlDebitos, $xlCreditos, $clave, $cuentacajaId, $marcasLibres, $marcasRetrotraer);
 
         $diferencias = $this->diferenciasBloqueantes($this->diferencias($erpSim, $ibSim, $erpKeys, $ibResuelto, $clave));
         $hayProblemas = $diferencias !== [] || ($avisos !== [] && ! $this->option('aceptar-faltantes'));
@@ -197,12 +228,10 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
             return self::FAILURE;
         }
         if (collect($paresLibres)->contains(fn ($p) => $p['clearing'])) {
-            $this->error('Algún cruce a sacar tiene clearing de documento aplicado. Decidí qué hacer con esos documentos antes de ejecutar.');
-
-            return self::FAILURE;
+            $this->warn('Hay cruces con clearing de documento: al sacar se desvincula el IE/documento del extracto.');
         }
 
-        return $this->ejecutarCambios($service, $empresaId, $cuentacajaId, $mes, $anio, $fecha, $archivo, $paresLibres, $gruposLibres, $marcas, $erpKeys, $ibResuelto, $clave);
+        return $this->ejecutarCambios($service, $empresaId, $cuentacajaId, $mes, $anio, $fecha, $archivo, $paresLibres, $gruposLibres, $marcasLibres, $marcasRetrotraer, $marcas, $erpKeys, $ibResuelto, $clave);
     }
 
     /**
@@ -250,13 +279,14 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
     }
 
     /**
-     * Cruces (pares y grupos) donde participa un movimiento que el Excel deja pendiente.
+     * Cruces (pares y grupos) donde participa un movimiento que el Excel deja pendiente
+     * y cuya fecha efectiva es ≤ al corte (los posteriores se conservan).
      *
      * @param  array<string, true>  $erpKeys
      * @param  array<string, int>  $ibHashes
      * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
      */
-    private function crucesContrarios(int $empresaId, int $cuentacajaId, array $erpKeys, array $ibHashes, callable $clave): array
+    private function crucesContrarios(int $empresaId, int $cuentacajaId, array $erpKeys, array $ibHashes, callable $clave, string $fechaCorte): array
     {
         $claveContable = function (mixed $json) use ($clave): string {
             if (! is_array($json)) {
@@ -271,7 +301,7 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
         ConciliacionBancariaPar::query()
             ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
             ->orderBy('id')
-            ->chunkById(1000, function ($chunk) use (&$pares, $erpKeys, $ibHashes, $claveContable): void {
+            ->chunkById(1000, function ($chunk) use (&$pares, $erpKeys, $ibHashes, $claveContable, $fechaCorte): void {
                 foreach ($chunk as $par) {
                     $k = $claveContable($par->contable_json);
                     $motivos = [];
@@ -281,18 +311,23 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
                     if (isset($ibHashes[(string) $par->hash_banco])) {
                         $motivos[] = 'IB '.$ibHashes[(string) $par->hash_banco];
                     }
-                    if ($motivos !== []) {
-                        $clearing = is_array($par->clearing_json) && ! empty($par->clearing_json['ok']);
-                        $pares[] = [
-                            'id' => (int) $par->id,
-                            'motivo' => implode(' + ', $motivos),
-                            'origen' => (string) $par->origen,
-                            'conciliado_at' => (string) $par->conciliado_at,
-                            'importe' => (float) $par->importe,
-                            'clearing' => $clearing,
-                            'resumen' => mb_substr((string) (($par->contable_json['tipo_comp'] ?? '').' '.($par->contable_json['descripcion'] ?? '')), 0, 50),
-                        ];
+                    if ($motivos === []) {
+                        continue;
                     }
+                    $efectiva = $this->fechaMarcaPar($par);
+                    if ($efectiva !== null && $efectiva > $fechaCorte) {
+                        continue; // conciliado después del corte: en noviembre sigue pendiente
+                    }
+                    $clearing = is_array($par->clearing_json) && ! empty($par->clearing_json['ok']);
+                    $pares[] = [
+                        'id' => (int) $par->id,
+                        'motivo' => implode(' + ', $motivos),
+                        'origen' => (string) $par->origen,
+                        'conciliado_at' => (string) $par->conciliado_at,
+                        'importe' => (float) $par->importe,
+                        'clearing' => $clearing,
+                        'resumen' => mb_substr((string) (($par->contable_json['tipo_comp'] ?? '').' '.($par->contable_json['descripcion'] ?? '')), 0, 50),
+                    ];
                 }
             });
 
@@ -301,7 +336,7 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
             ->with('lineas')
             ->where('empresa_id', $empresaId)->where('cuentacaja_id', $cuentacajaId)
             ->orderBy('id')
-            ->chunkById(500, function ($chunk) use (&$grupos, $erpKeys, $ibHashes, $claveContable): void {
+            ->chunkById(500, function ($chunk) use (&$grupos, $erpKeys, $ibHashes, $claveContable, $fechaCorte): void {
                 foreach ($chunk as $g) {
                     $motivos = [];
                     foreach ($g->lineas as $l) {
@@ -314,19 +349,184 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
                             $motivos[] = 'IB '.$ibHashes[(string) $l->hash];
                         }
                     }
-                    if ($motivos !== []) {
-                        $grupos[] = [
-                            'id' => (int) $g->id,
-                            'motivo' => implode(' + ', $motivos),
-                            'modo' => (string) $g->modo,
-                            'lineas' => $g->lineas->count(),
-                            'conciliado_at' => (string) $g->conciliado_at,
-                        ];
+                    if ($motivos === []) {
+                        continue;
                     }
+                    $marcaFecha = ConciliacionBancariaMarca::query()
+                        ->where('grupo_id', $g->id)
+                        ->max('fecha_conciliacion');
+                    $efectiva = $marcaFecha
+                        ? substr((string) $marcaFecha, 0, 10)
+                        : $g->conciliado_at?->format('Y-m-d');
+                    if ($efectiva !== null && $efectiva > $fechaCorte) {
+                        continue;
+                    }
+                    $grupos[] = [
+                        'id' => (int) $g->id,
+                        'motivo' => implode(' + ', $motivos),
+                        'modo' => (string) $g->modo,
+                        'lineas' => $g->lineas->count(),
+                        'conciliado_at' => (string) $g->conciliado_at,
+                    ];
                 }
             });
 
         return [$pares, $grupos];
+    }
+
+    /**
+     * Marcas sueltas (sin par/grupo) ≤ fecha que cubren un pendiente del Excel.
+     *
+     * @param  array<string, true>  $erpKeys
+     * @param  array<string, int>  $ibHashes
+     * @return list<array{id: int, lado: string, hash: string, motivo: string, fecha_conciliacion: string}>
+     */
+    private function marcasSueltasContrarias(int $empresaId, int $cuentacajaId, array $erpKeys, array $ibHashes, callable $clave, string $fechaCorte): array
+    {
+        $out = [];
+        ConciliacionBancariaMarca::query()
+            ->where('empresa_id', $empresaId)
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->whereNull('par_id')
+            ->whereNull('grupo_id')
+            ->whereDate('fecha_conciliacion', '<=', $fechaCorte)
+            ->orderBy('id')
+            ->chunkById(1000, function ($chunk) use (&$out, $erpKeys, $ibHashes, $clave): void {
+                foreach ($chunk as $m) {
+                    $motivo = null;
+                    if ($m->lado === ConciliacionBancariaMarca::LADO_ERP) {
+                        $k = $clave((string) $m->tipo, (string) $m->numero);
+                        if ($k !== '|' && isset($erpKeys[$k])) {
+                            $motivo = 'ERP '.$k;
+                        }
+                        if ($motivo === null && str_starts_with((string) $m->hash, 'CHEQ|')) {
+                            $parts = explode('|', (string) $m->hash);
+                            $k = $clave($parts[1] ?? '', $parts[2] ?? '');
+                            if (isset($erpKeys[$k])) {
+                                $motivo = 'ERP '.$k;
+                            }
+                        }
+                    } elseif ($m->lado === ConciliacionBancariaMarca::LADO_BANCO && isset($ibHashes[(string) $m->hash])) {
+                        $motivo = 'IB '.$ibHashes[(string) $m->hash];
+                    }
+                    if ($motivo === null) {
+                        continue;
+                    }
+                    $out[] = [
+                        'id' => (int) $m->id,
+                        'lado' => (string) $m->lado,
+                        'hash' => (string) $m->hash,
+                        'motivo' => $motivo,
+                        'fecha_conciliacion' => $m->fecha_conciliacion?->format('Y-m-d') ?? '',
+                    ];
+                }
+            });
+
+        return $out;
+    }
+
+    private function fechaMarcaPar(ConciliacionBancariaPar $par): ?string
+    {
+        $marcaFecha = ConciliacionBancariaMarca::query()
+            ->where('par_id', $par->id)
+            ->max('fecha_conciliacion');
+
+        return $marcaFecha
+            ? substr((string) $marcaFecha, 0, 10)
+            : $par->conciliado_at?->format('Y-m-d');
+    }
+
+    /**
+     * Marcas con fecha > corte que cubren movimientos pendientes a esa fecha y que Contaduría
+     * ya cerró (no están en el Excel). Se retrotrae fecha_conciliacion al corte.
+     *
+     * @param  array<string, mixed>  $erpHoy
+     * @param  array<string, mixed>  $ibHoy
+     * @param  array<string, true>  $erpKeys
+     * @param  array<int, true>  $ibIds
+     * @return list<array{id: int, lado: string, hash: string, fecha_actual: string, tip: string, numero: string}>
+     */
+    private function marcasARetrotraer(
+        int $empresaId,
+        int $cuentacajaId,
+        array $erpHoy,
+        array $ibHoy,
+        array $erpKeys,
+        array $ibIds,
+        callable $clave,
+        string $fechaCorte,
+    ): array {
+        $hashesErp = [];
+        foreach ($erpHoy['filas'] as $f) {
+            $k = $clave((string) $f['tip'], (string) $f['numero']);
+            if (isset($erpKeys[$k])) {
+                continue; // pendiente del Excel: la marca posterior se respeta
+            }
+            $h = (string) ($f['hash'] ?? '');
+            if ($h !== '') {
+                $hashesErp[$h] = $k;
+            }
+            $cheq = ConciliacionBancariaMarcaSupport::hashChequeStock((string) $f['tip'], (string) $f['numero']);
+            $hashesErp[$cheq] = $k;
+        }
+        $hashesIbPendExcel = [];
+        if ($ibIds !== []) {
+            // Los IB del Excel pendiente se identifican por id; su hash no se retrotrae.
+            foreach ($ibHoy['filas'] as $f) {
+                $id = (int) ($f['id'] ?? 0);
+                $h = (string) ($f['hash'] ?? '');
+                if ($id > 0 && isset($ibIds[$id]) && $h !== '') {
+                    $hashesIbPendExcel[$h] = true;
+                }
+            }
+        }
+        $hashesIb = [];
+        foreach ($ibHoy['filas'] as $f) {
+            $h = (string) ($f['hash'] ?? '');
+            if ($h === '' || isset($hashesIbPendExcel[$h])) {
+                continue;
+            }
+            $id = (int) ($f['id'] ?? 0);
+            if ($id > 0 && isset($ibIds[$id])) {
+                continue;
+            }
+            $hashesIb[$h] = true;
+        }
+        if ($hashesErp === [] && $hashesIb === []) {
+            return [];
+        }
+
+        $out = [];
+        $vistos = [];
+        ConciliacionBancariaMarca::query()
+            ->where('empresa_id', $empresaId)
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->whereDate('fecha_conciliacion', '>', $fechaCorte)
+            ->orderBy('id')
+            ->chunkById(1000, function ($chunk) use (&$out, &$vistos, $hashesErp, $hashesIb): void {
+                foreach ($chunk as $m) {
+                    $h = (string) $m->hash;
+                    if (isset($vistos[$m->lado.'|'.$h])) {
+                        continue;
+                    }
+                    $ok = ($m->lado === ConciliacionBancariaMarca::LADO_ERP && isset($hashesErp[$h]))
+                        || ($m->lado === ConciliacionBancariaMarca::LADO_BANCO && isset($hashesIb[$h]));
+                    if (! $ok) {
+                        continue;
+                    }
+                    $vistos[$m->lado.'|'.$h] = true;
+                    $out[] = [
+                        'id' => (int) $m->id,
+                        'lado' => (string) $m->lado,
+                        'hash' => $h,
+                        'fecha_actual' => $m->fecha_conciliacion?->format('Y-m-d') ?? '',
+                        'tip' => (string) ($m->tipo ?? ''),
+                        'numero' => (string) ($m->numero ?? ''),
+                    ];
+                }
+            });
+
+        return $out;
     }
 
     /**
@@ -444,7 +644,7 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
         return $out;
     }
 
-    private function informe(array $erpHoy, array $ibHoy, array $erpSim, array $ibSim, array $erpKeys, array $ibResuelto, array $avisos, array $paresLibres, array $gruposLibres, array $marcas, array $universo, float $xlD, float $xlC, callable $clave, int $cuentacajaId): void
+    private function informe(array $erpHoy, array $ibHoy, array $erpSim, array $ibSim, array $erpKeys, array $ibResuelto, array $avisos, array $paresLibres, array $gruposLibres, array $marcas, array $universo, float $xlD, float $xlC, callable $clave, int $cuentacajaId, array $marcasLibres = [], array $marcasRetrotraer = []): void
     {
         $this->newLine();
         $this->line(sprintf('Hoy:             ERP %d movimientos · Interbanking %d movimientos', count($erpHoy['filas']), count($ibHoy['filas'])));
@@ -455,12 +655,19 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
             number_format($xlD, 2, ',', '.'), number_format($xlC, 2, ',', '.')));
 
         $this->newLine();
-        $this->line('Cruces guardados que contradicen al Excel (se sacarían): '.count($paresLibres).' pares · '.count($gruposLibres).' grupos');
+        $this->line('Cruces ≤ fecha que contradicen al Excel (se sacarían): '.count($paresLibres).' pares · '.count($gruposLibres).' grupos · '.count($marcasLibres).' marcas sueltas');
         foreach ($paresLibres as $p) {
             $this->line(sprintf('   par %-6d %-18s %-7s %14s  %s%s', $p['id'], $p['motivo'], $p['origen'], number_format($p['importe'], 2, ',', '.'), $p['resumen'], $p['clearing'] ? '  [CON CLEARING DE DOCUMENTO]' : ''));
         }
         foreach ($gruposLibres as $g) {
             $this->line(sprintf('   grupo %-5d %-30s %s · %d líneas · %s', $g['id'], mb_substr($g['motivo'], 0, 30), $g['modo'], $g['lineas'], $g['conciliado_at']));
+        }
+        foreach ($marcasLibres as $m) {
+            $this->line(sprintf('   marca %-5d %s %-40s %s', $m['id'], $m['lado'], mb_substr($m['hash'], 0, 40), $m['motivo']));
+        }
+        $this->line('Marcas posteriores al corte a retrotraer al cierre (Contaduría ya las cerró): '.count($marcasRetrotraer));
+        foreach (array_slice($marcasRetrotraer, 0, $this->option('detalle') ? 10000 : 8) as $m) {
+            $this->line(sprintf('   %s %-14s %-12s %s → corte  %s', $m['lado'], mb_substr($m['tip'], 0, 14), mb_substr($m['numero'], 0, 12), $m['fecha_actual'], mb_substr($m['hash'], 0, 36)));
         }
 
         $c = array_values(array_filter($marcas['filas'], fn ($f) => $f['lado'] === 'C'));
@@ -498,29 +705,39 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
         }
     }
 
-    private function ejecutarCambios(ConciliacionBancariaService $service, int $empresaId, int $cuentacajaId, int $mes, int $anio, string $fecha, string $archivo, array $paresLibres, array $gruposLibres, array $marcas, array $erpKeys, array $ibResuelto, callable $clave): int
+    private function ejecutarCambios(ConciliacionBancariaService $service, int $empresaId, int $cuentacajaId, int $mes, int $anio, string $fecha, string $archivo, array $paresLibres, array $gruposLibres, array $marcasLibres, array $marcasRetrotraer, array $marcas, array $erpKeys, array $ibResuelto, callable $clave): int
     {
-        // Respaldo de lo que se saca, para poder restaurarlo.
+        // Respaldo de lo que se saca/cambia, para poder restaurarlo.
         $respaldo = [
             'fecha' => now()->toDateTimeString(),
             'archivo' => basename($archivo),
             'pares' => ConciliacionBancariaPar::query()->whereIn('id', array_column($paresLibres, 'id'))->get()->toArray(),
             'grupos' => ConciliacionBancariaGrupo::query()->with('lineas')->whereIn('id', array_column($gruposLibres, 'id'))->get()->toArray(),
+            'marcas_sueltas' => ConciliacionBancariaMarca::query()->whereIn('id', array_column($marcasLibres, 'id'))->get()->toArray(),
+            'marcas_retrotraer' => ConciliacionBancariaMarca::query()->whereIn('id', array_column($marcasRetrotraer, 'id'))->get()->toArray(),
         ];
         $ruta = storage_path('app/conciliacion_marcas_respaldo_'.now()->format('Ymd_His').'.json');
         file_put_contents($ruta, json_encode($respaldo, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_PARTIAL_OUTPUT_ON_ERROR));
-        $this->line('Respaldo de los cruces que se sacan: '.$ruta);
+        $this->line('Respaldo de los cruces/marcas que se sacan: '.$ruta);
 
         try {
-            DB::transaction(function () use ($service, $empresaId, $cuentacajaId, $mes, $anio, $fecha, $paresLibres, $gruposLibres, $marcas, $erpKeys, $ibResuelto, $clave): void {
-                ConciliacionBancariaPar::query()->whereIn('id', array_column($paresLibres, 'id'))->get()->each(fn ($p) => $p->delete());
+            DB::transaction(function () use ($service, $empresaId, $cuentacajaId, $mes, $anio, $fecha, $paresLibres, $gruposLibres, $marcasLibres, $marcasRetrotraer, $marcas, $erpKeys, $ibResuelto, $clave): void {
+                foreach ($paresLibres as $p) {
+                    // desconciliar revierte clearing de documento si lo había.
+                    $service->desconciliar($empresaId, $cuentacajaId, (int) $p['id']);
+                }
                 foreach ($gruposLibres as $g) {
-                    EloquentAuditDeleteSupport::each(ConciliacionBancariaGrupoLinea::query()->where('grupo_id', $g['id']));
-                    ConciliacionBancariaGrupo::query()->whereKey($g['id'])->get()->each(fn ($x) => $x->delete());
+                    $service->desconciliarGrupo($empresaId, $cuentacajaId, (int) $g['id']);
+                }
+                ConciliacionBancariaMarca::query()->whereIn('id', array_column($marcasLibres, 'id'))->get()->each(fn ($m) => $m->delete());
+                if ($marcasRetrotraer !== []) {
+                    ConciliacionBancariaMarca::query()
+                        ->whereIn('id', array_column($marcasRetrotraer, 'id'))
+                        ->update(['fecha_conciliacion' => $fecha, 'updated_at' => now()]);
                 }
                 $ahora = now();
                 foreach (array_chunk($marcas['filas'], 500) as $lote) {
-                    DB::table('conciliacion_bancaria_marca')->insert(array_map(fn ($f) => [
+                    DB::table('conciliacion_bancaria_marca')->insertOrIgnore(array_map(fn ($f) => [
                         'empresa_id' => $empresaId, 'cuentacaja_id' => $cuentacajaId, 'lado' => $f['lado'], 'hash' => $f['hash'],
                         'fecha_conciliacion' => $fecha, 'origen' => ConciliacionBancariaMarcaSupport::ORIGEN_ANITA,
                         'tipo' => mb_substr((string) $f['tipo'], 0, 20), 'numero' => mb_substr((string) $f['numero'], 0, 40),
@@ -545,7 +762,14 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
             return self::FAILURE;
         }
 
-        $this->info(sprintf('Listo: %d marcas creadas, %d pares y %d grupos sacados.', count($marcas['filas']), count($paresLibres), count($gruposLibres)));
+        $this->info(sprintf(
+            'Listo: %d marcas creadas, %d retrotraídas al corte, %d pares · %d grupos · %d marcas sueltas sacados.',
+            count($marcas['filas']),
+            count($marcasRetrotraer),
+            count($paresLibres),
+            count($gruposLibres),
+            count($marcasLibres),
+        ));
 
         return self::SUCCESS;
     }
@@ -553,6 +777,20 @@ class ConciliacionBancariaMarcarExcelCommand extends Command
     private function codigoDesdeNombre(string $archivo): string
     {
         return preg_match('/\((\d+)\)/', basename($archivo), $m) ? $m[1] : '';
+    }
+
+    /**
+     * @param  list<string>  $nombres
+     */
+    private function resolverNombreHoja(array $nombres, string $pedido): ?string
+    {
+        foreach ($nombres as $n) {
+            if (strcasecmp($n, $pedido) === 0) {
+                return $n;
+            }
+        }
+
+        return null;
     }
 
     /**

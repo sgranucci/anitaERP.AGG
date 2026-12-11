@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Contable\Calendario_Impositivo_Carga;
 use App\Models\Contable\Calendario_Impositivo_Colaboradora;
 use App\Models\Contable\Calendario_Impositivo_Dia_No_Laborable;
+use App\Models\Contable\Calendario_Impositivo_Impuesto_Concepto;
 use App\Models\Contable\Calendario_Impositivo_Motivo;
 use App\Models\Contable\Calendario_Impositivo_Motivo_Demora;
 use App\Models\Contable\Calendario_Impositivo_Sp_Parametro;
@@ -20,7 +21,10 @@ use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoHistorialServ
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoImportService;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoKpiService;
 use App\Services\Contable\CalendarioImpositivo\CalendarioImpositivoPresencialidadService;
+use App\Services\Contable\CalendarioImpositivo\ImpuestosCargaAnualService;
+use App\Services\Contable\CalendarioImpositivo\ImpuestosDashboardService;
 use App\Support\Contable\CalendarioImpositivoAccessSupport as Access;
+use App\Support\Contable\CalendarioImpositivoImpuestosSupport as ImpuestosEmp;
 use App\Support\Contable\CalendarioImpositivoPeriodoSupport as Periodo;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -36,6 +40,8 @@ class CalendarioImpositivoController extends Controller
         private readonly CalendarioImpositivoDiasHabilesService $dias,
         private readonly CalendarioImpositivoPresencialidadService $presencialidad,
         private readonly CalendarioImpositivoHistorialService $historial,
+        private readonly ImpuestosDashboardService $impuestosDash,
+        private readonly ImpuestosCargaAnualService $impuestosCarga,
     ) {
         $this->middleware('auth');
     }
@@ -747,6 +753,150 @@ class CalendarioImpositivoController extends Controller
 
         return redirect()->route('calendario_impositivo_presencialidad')
             ->with('mensaje', 'Rangos de presencialidad guardados.');
+    }
+
+    public function impuestos(Request $request, ?string $nivel = null)
+    {
+        Access::assertPuede('impuestos');
+
+        $nivel = in_array((string) $nivel, ['nacional', 'provincial', 'municipal'], true)
+            ? (string) $nivel
+            : 'nacional';
+        $empresa = ImpuestosEmp::normalizarEmpresa($request->query('empresa'));
+        $anio = (int) ($request->query('anio') ?: Carbon::today()->year);
+        if ($anio < 2020 || $anio > 2100) {
+            $anio = (int) Carbon::today()->year;
+        }
+
+        $data = $this->impuestosDash->armar($nivel, $empresa, $anio);
+        $anios = range(max(2025, $anio - 2), max($anio, (int) Carbon::today()->year));
+
+        return view('contable.calendario_impositivo.impuestos', compact(
+            'data',
+            'nivel',
+            'empresa',
+            'anio',
+            'anios',
+        ));
+    }
+
+    public function impuestosCargaAnual(Request $request)
+    {
+        Access::assertPuede('impuestos_carga');
+
+        $empresa = ImpuestosEmp::normalizarEmpresa($request->query('empresa'));
+        if ($empresa === ImpuestosEmp::EMPRESA_CONSOLIDADO) {
+            $empresa = ImpuestosEmp::EMPRESA_BIYEMAS;
+        }
+        $empresaId = ImpuestosEmp::EMPRESA_IDS[$empresa];
+        $periodoFiscal = (int) ($request->query('periodo_fiscal') ?: (Carbon::today()->year - 1));
+        $payload = $this->impuestosCarga->obtener($empresaId, $periodoFiscal);
+        $conceptos = Calendario_Impositivo_Impuesto_Concepto::query()
+            ->orderBy('nivel')
+            ->orderBy('orden')
+            ->get();
+        $empresas = array_keys(ImpuestosEmp::EMPRESA_IDS);
+        $periodosFiscales = range(max(2020, $periodoFiscal - 3), max($periodoFiscal, Carbon::today()->year - 1));
+
+        return view('contable.calendario_impositivo.impuestos_carga_anual', compact(
+            'empresa',
+            'empresaId',
+            'periodoFiscal',
+            'payload',
+            'conceptos',
+            'empresas',
+            'periodosFiscales',
+        ));
+    }
+
+    public function guardarImpuestosCargaAnual(Request $request)
+    {
+        Access::assertPuede('impuestos_carga');
+
+        $data = $request->validate([
+            'empresa' => 'required|string|max:40',
+            'periodo_fiscal' => 'required|integer|min:2000|max:2100',
+            'resultado_impositivo' => 'nullable|numeric',
+            'impuesto_determinado' => 'nullable|numeric',
+            'retenciones_percepciones' => 'nullable|numeric',
+            'anticipos' => 'nullable|numeric',
+            'saldo_favor_anterior' => 'nullable|numeric',
+            'saldo_favor_dj' => 'nullable|numeric',
+            'compensaciones' => 'nullable|array',
+            'compensaciones.*.impuesto_destino' => 'nullable|string|max:120',
+            'compensaciones.*.importe' => 'nullable|numeric',
+            'compensaciones.*.fecha' => 'nullable|date',
+            'quebrantos' => 'nullable|array',
+            'quebrantos.*.anio_origen' => 'nullable|integer',
+            'quebrantos.*.tipo' => 'nullable|string|max:20',
+            'quebrantos.*.generado' => 'nullable|numeric',
+            'quebrantos.*.utilizado' => 'nullable|numeric',
+            'quebrantos.*.remanente' => 'nullable|numeric',
+            'bp_impuesto_determinado' => 'nullable|numeric',
+            'bp_compensado_ganancias' => 'nullable|numeric',
+            'bp_compensado_iva' => 'nullable|numeric',
+            'bp_pagado_efectivo' => 'nullable|numeric',
+            'bp_periodo_anterior' => 'nullable|numeric',
+        ]);
+
+        $empresa = ImpuestosEmp::normalizarEmpresa($data['empresa']);
+        if ($empresa === ImpuestosEmp::EMPRESA_CONSOLIDADO) {
+            return redirect()->back()->with('error', 'La carga anual es por empresa, no consolidado.');
+        }
+        $empresaId = ImpuestosEmp::EMPRESA_IDS[$empresa];
+        $periodoFiscal = (int) $data['periodo_fiscal'];
+
+        $this->impuestosCarga->guardar($empresaId, $periodoFiscal, $data);
+
+        return redirect()
+            ->route('calendario_impositivo_impuestos_carga', [
+                'empresa' => $empresa,
+                'periodo_fiscal' => $periodoFiscal,
+            ])
+            ->with('mensaje', 'Declaración jurada guardada.');
+    }
+
+    public function guardarImpuestoConcepto(Request $request)
+    {
+        Access::assertPuede('impuestos_carga');
+
+        $data = $request->validate([
+            'id' => 'nullable|integer',
+            'concepto_patron' => 'required|string|max:160',
+            'linea' => 'required|string|max:80',
+            'nivel' => 'required|in:provincial,municipal',
+            'orden' => 'nullable|integer|min:0',
+            'activo' => 'nullable|boolean',
+        ]);
+
+        $id = (int) ($data['id'] ?? 0);
+        $attrs = [
+            'concepto_patron' => trim($data['concepto_patron']),
+            'linea' => trim($data['linea']),
+            'nivel' => $data['nivel'],
+            'orden' => (int) ($data['orden'] ?? 100),
+            'activo' => (bool) ($data['activo'] ?? true),
+        ];
+
+        if ($id > 0) {
+            Calendario_Impositivo_Impuesto_Concepto::query()->whereKey($id)->update($attrs);
+        } else {
+            Calendario_Impositivo_Impuesto_Concepto::query()->create($attrs);
+        }
+
+        return redirect()
+            ->route('calendario_impositivo_impuestos_carga')
+            ->with('mensaje', 'Concepto de SP guardado.');
+    }
+
+    public function eliminarImpuestoConcepto(int $id)
+    {
+        Access::assertPuede('impuestos_carga');
+        Calendario_Impositivo_Impuesto_Concepto::query()->whereKey($id)->delete();
+
+        return redirect()
+            ->route('calendario_impositivo_impuestos_carga')
+            ->with('mensaje', 'Concepto eliminado.');
     }
 
     public function guardarMotivo(Request $request)

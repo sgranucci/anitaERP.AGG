@@ -87,6 +87,16 @@ final class CalendarioImpositivoAccessSupport
         return self::esResponsable();
     }
 
+    public static function puedeVerImpuestos(): bool
+    {
+        return self::esResponsable();
+    }
+
+    public static function puedeCargarDjImpuestos(): bool
+    {
+        return self::esResponsable();
+    }
+
     public static function puedeEscribirMotivos(): bool
     {
         return self::esResponsable();
@@ -106,6 +116,8 @@ final class CalendarioImpositivoAccessSupport
             'admin' => self::puedeAdministrar(),
             'tablero' => self::puedeVerTablero(),
             'presencialidad' => self::puedeVerPresencialidad(),
+            'impuestos' => self::puedeVerImpuestos(),
+            'impuestos_carga' => self::puedeCargarDjImpuestos(),
             default => false,
         };
 

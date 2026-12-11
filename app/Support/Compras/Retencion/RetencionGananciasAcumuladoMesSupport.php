@@ -8,6 +8,7 @@ use App\Models\Compras\Retencionganancia;
 use App\Support\Compras\PagoproveedorImputacionApSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -16,7 +17,8 @@ use Illuminate\Support\Facades\Log;
  * Período: mes calendario del pago. Si el régimen tiene cantidadperiodoacumula > 1,
  * mira hacia atrás esa cantidad de meses (inclusive el mes del pago).
  *
- * Neto previo: suma de detalle_calculo.neto_pago (fallback base_calculo).
+ * Neto previo: suma de detalle_calculo.neto_pago (fallback base_calculo), más el neto
+ * de las OP del período sin retención G (bajo mínimo no sujeto).
  * Retenido previo: suma de importe de retenciones G del período.
  *
  * Excluye OP en REVERTIDA/BAJA (y ANULADA legacy): al revertir se conservan los
@@ -45,6 +47,7 @@ final class RetencionGananciasAcumuladoMesSupport
 
     public function __construct(
         private readonly RetencionGananciasAcumuladoAnitaRespaldoSupport $anitaRespaldo = new RetencionGananciasAcumuladoAnitaRespaldoSupport,
+        private readonly RetencionesPagoBasesDesdeConceptosSupport $basesSupport = new RetencionesPagoBasesDesdeConceptosSupport,
     ) {
     }
 
@@ -189,8 +192,21 @@ final class RetencionGananciasAcumuladoMesSupport
             $empresaId,
         );
 
+        // Pagos del período que quedaron bajo el mínimo no sujeto no grabaron fila G,
+        // pero su neto suma al acumulado (RG 830). Condominio reparte por integrante: no aplica.
+        $sinRetencion = ($cuitIntegrante === null || $cuitIntegrante === '')
+            ? $this->pagosSinRetencionDelPeriodo(
+                $proveedorId,
+                $desde,
+                $fecha,
+                $empresaId,
+                $excluirPagoproveedorId,
+            )
+            : collect();
+
         $hastaCorte = min($fecha->toDateString(), $hasta->toDateString());
         $pagosAnita = 0;
+        $clavesAnita = [];
         try {
             $faltantes = $this->anitaRespaldo->listarFaltantes(
                 $proveedorId,
@@ -208,12 +224,47 @@ final class RetencionGananciasAcumuladoMesSupport
                 $retenido = round($retenido + (float) $anita['retenido'], 2);
                 $pagosAnita++;
                 $porPago['anita:'.($anita['clave'] ?? $pagosAnita)] = $anita;
+                if (isset($anita['clave'])) {
+                    $clavesAnita[(string) $anita['clave']] = true;
+                }
             }
         } catch (\Throwable $e) {
             Log::warning('pagoproveedor.acumulado_ganancias.anita_respaldo', [
                 'proveedor_id' => $proveedorId,
                 'error' => $e->getMessage(),
             ]);
+        }
+
+        foreach ($sinRetencion as $pago) {
+            $claves = RetencionGananciasAcumuladoAnitaClaveSupport::clavesOcupacionDesdeErp(
+                (string) ($pago->tipocomprobante ?: 'OPP'),
+                (string) ($pago->letra ?? ''),
+                (int) ($pago->sucursal ?: 1),
+                (int) $pago->numerotransaccion,
+                $this->empresaAnita((int) $pago->empresa_id, $empresaId),
+            );
+            // Retención grabada solo en Anita: ya la sumó el respaldo.
+            if (array_intersect_key(array_flip($claves), $clavesAnita) !== []) {
+                continue;
+            }
+            $netoPago = $this->netoGananciasPagoSinRetencion($pago);
+            if ($netoPago <= 0) {
+                continue;
+            }
+            $neto = round($neto + $netoPago, 2);
+            $porPago[(int) $pago->id] = [
+                'pagoproveedor_id' => (int) $pago->id,
+                'fecha' => $pago->fecha?->toDateString(),
+                'neto' => $netoPago,
+                'retenido' => 0.0,
+                'nro' => RetencionGananciasAcumuladoAnitaClaveSupport::etiqueta(
+                    (string) ($pago->tipocomprobante ?: 'OPP'),
+                    (string) ($pago->letra ?? ''),
+                    (int) ($pago->sucursal ?: 0),
+                    (int) $pago->numerotransaccion,
+                ),
+                'origen' => 'erp_sin_retencion',
+            ];
         }
 
         return [
@@ -225,6 +276,93 @@ final class RetencionGananciasAcumuladoMesSupport
             'pagos_anita' => $pagosAnita,
             'detalle_pagos' => array_values($porPago),
         ];
+    }
+
+    /**
+     * OP del proveedor en el período, anteriores a la actual, sin retención G grabada.
+     *
+     * @return Collection<int, Pagoproveedor>
+     */
+    private function pagosSinRetencionDelPeriodo(
+        int $proveedorId,
+        Carbon $desde,
+        Carbon $fecha,
+        ?int $empresaId,
+        ?int $excluirPagoproveedorId,
+    ): Collection {
+        $query = Pagoproveedor::query()
+            ->where('proveedor_id', $proveedorId)
+            ->whereBetween('fecha', [$desde->toDateString(), $fecha->toDateString()])
+            ->whereNotIn('estado', [...self::ESTADOS_EXCLUIDOS_ACUMULADO, 'PRE CARGA'])
+            ->whereNotExists(function ($q) {
+                $q->selectRaw('1')
+                    ->from('pagoproveedor_retencion as r')
+                    ->whereColumn('r.pagoproveedor_id', 'pagoproveedor.id')
+                    ->where('r.tiporetencion', Pagoproveedor_Retencion::TIPO_GANANCIAS)
+                    ->where('r.importe', '>', 0);
+            });
+
+        if ($empresaId && $empresaId > 0) {
+            $query->where('empresa_id', $empresaId);
+        }
+        if ($excluirPagoproveedorId && $excluirPagoproveedorId > 0) {
+            $query->where('id', '!=', $excluirPagoproveedorId)
+                ->where(function ($q) use ($fecha, $excluirPagoproveedorId) {
+                    $q->where('fecha', '<', $fecha->toDateString())
+                        ->orWhere('id', '<', $excluirPagoproveedorId);
+                });
+        }
+
+        return $query->with('pagoproveedor_comprobantes')
+            ->orderBy('fecha')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Neto de Ganancias con el mismo criterio que el alta de la OP:
+     * conceptos de las facturas aplicadas; sin facturas, base OPA o total.
+     */
+    private function netoGananciasPagoSinRetencion(Pagoproveedor $pago): float
+    {
+        $aplicaciones = [];
+        foreach ($pago->pagoproveedor_comprobantes as $pc) {
+            if ((int) $pc->proveedor_cuentacorriente_id <= 0) {
+                continue;
+            }
+            $aplicaciones[] = [
+                'proveedor_cuentacorriente_id' => (int) $pc->proveedor_cuentacorriente_id,
+                'montoaplicado' => (float) $pc->montoaplicado,
+                'cotizacion_aplicada' => (float) $pc->cotizacion_aplicada,
+                'moneda_id' => $pc->moneda_id ? (int) $pc->moneda_id : null,
+            ];
+        }
+
+        if ($aplicaciones !== []) {
+            try {
+                $bases = $this->basesSupport->desdeAplicaciones(
+                    $aplicaciones,
+                    (int) ($pago->moneda_id ?: 1),
+                    (float) ($pago->cotizacion ?: 0) ?: null,
+                );
+                if (! ($bases->origen === 'fallback_bruto' && $bases->brutoAplicado <= 0)) {
+                    return round(max(0.0, $bases->netoGanancias), 2);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('pagoproveedor.acumulado_ganancias.neto_sin_retencion', [
+                    'pagoproveedor_id' => $pago->id,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return 0.0;
+            }
+        }
+
+        $neto = $pago->retencion_activa
+            ? (float) $pago->retencion_neto_gravado
+            : (float) $pago->monto;
+
+        return round(max(0.0, $neto), 2);
     }
 
     /**

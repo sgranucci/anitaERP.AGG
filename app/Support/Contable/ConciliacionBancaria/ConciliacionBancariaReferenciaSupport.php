@@ -122,7 +122,56 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
-     * Número de orden de pago (#122853) o cola del comprobante (00122853).
+     * Anulación de egreso/ingreso común (no transferencia): "ANULA EGR 10317 comision".
+     * Las ANULA EGR/ING con "Trf" siguen por extraerTransferenciaAnulada.
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerEgresoIngresoAnulado(array $contable): ?string
+    {
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if ($desc === '' || self::esDescripcionTransferencia($desc)) {
+            return null;
+        }
+        if (preg_match('/\bANULA\s+(EGR|ING)\s+0*(\d+)\b/i', $desc, $m)) {
+            return self::normalizarNumero($m[2]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Referencia común de un EGR/ING y su "ANULA EGR|ING" (comisiones, gastos, etc.).
+     * En la anulación: el número que dice anular. En el original: nro del mayor (anita_nro).
+     * No aplica a transferencias (esas van por extraerReferenciaTransferencia).
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerReferenciaEgresoIngreso(array $contable): ?string
+    {
+        $anulada = self::extraerEgresoIngresoAnulado($contable);
+        if ($anulada !== null) {
+            return $anulada;
+        }
+
+        $tipo = strtoupper(trim((string) ($contable['tipo_comp'] ?? '')));
+        if (! in_array($tipo, ['EGR', 'ING'], true)) {
+            return null;
+        }
+
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if ($desc !== '' && (preg_match('/\bANULA\b/i', $desc) || self::esDescripcionTransferencia($desc))) {
+            return null;
+        }
+
+        $nro = ltrim(preg_replace('/\D/', '', (string) ($contable['nro'] ?? '')) ?? '', '0');
+
+        return $nro !== '' ? $nro : null;
+    }
+
+    /**
+     * Número de orden de pago: "#122853", "Orden de pago Nro. 122853",
+     * cola del comprobante (00122853) o, en OPP/OPA del mayor, el campo nro (anita_nro).
      *
      * @param  array<string, mixed>  $contable
      */
@@ -130,6 +179,9 @@ final class ConciliacionBancariaReferenciaSupport
     {
         $desc = (string) ($contable['descripcion'] ?? '');
         if (preg_match('/#\s*(\d{4,10})\b/', $desc, $m)) {
+            return self::normalizarNumero($m[1]);
+        }
+        if (preg_match('/\bOrden de pago\s+Nro\.?\s*(\d{4,10})\b/i', $desc, $m)) {
             return self::normalizarNumero($m[1]);
         }
 
@@ -159,7 +211,9 @@ final class ConciliacionBancariaReferenciaSupport
 
     /**
      * Referencia común de una OPP/OPA y su "ANULA OPP": el número de orden de pago.
-     * En la anulación sale de "ANULA OPP N"; en el original, de "#N" (o cola del comprobante).
+     * En la anulación sale de "ANULA OPP N"; en el original, de "#N", "Orden de pago Nro. N",
+     * cola del comprobante o el nro del mayor (anita_nro). Hay OPP sin "#" en la descripción
+     * (p. ej. "Orden de pago BANCO MACRO S.A.") que igual traen el número en nro/comprobante.
      * No exige Ch: ni TRA (pagos sin cheque / sin texto de transferencia).
      *
      * @param  array<string, mixed>  $contable
@@ -181,7 +235,16 @@ final class ConciliacionBancariaReferenciaSupport
             return null;
         }
 
-        return self::extraerOrdenPagoContable($contable);
+        $desdeTexto = self::extraerOrdenPagoContable($contable);
+        if ($desdeTexto !== null) {
+            return $desdeTexto;
+        }
+
+        // Mayor ERP: nro = anita_nro (número de OP). Sin esto, las OPP cuyo detalle
+        // no trae "#N" (solo "Orden de pago BANCO…") no cruzaban con su ANULA OPP.
+        $nro = ltrim(preg_replace('/\D/', '', (string) ($contable['nro'] ?? '')) ?? '', '0');
+
+        return $nro !== '' ? $nro : null;
     }
 
     /**

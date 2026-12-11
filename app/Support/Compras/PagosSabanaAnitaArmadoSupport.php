@@ -29,7 +29,7 @@ final class PagosSabanaAnitaArmadoSupport
      * @param  list<object>  $auxpags
      * @param  array<string, string>  $tesmae
      * @param  array<int, array{id: int, codigo: string, nombre: string}>  $empresasPorAnita
-     * @param  array<string, array{id: int, codigo: string, nombre: string}>  $proveedoresPorCodigo
+     * @param  array<string, array{id: int, codigo: string, nombre: string, cuit?: string}>  $proveedoresPorCodigo
      * @return list<array<string, mixed>>
      */
     public static function armarFilas(
@@ -89,6 +89,7 @@ final class PagosSabanaAnitaArmadoSupport
                 'proveedor_id' => $prov['id'] ?? null,
                 'proveedor_codigo' => $prov['codigo'] ?? ltrim($codPro, '0') ?: $codPro,
                 'proveedor_nombre' => $prov['nombre'] ?? trim((string) ($pago->pag_entregado_a ?? '')),
+                'proveedor_cuit' => $prov['cuit'] ?? '',
                 'tip' => $tip,
                 'numero_op' => (string) $nro,
                 'fecha' => $fecha,

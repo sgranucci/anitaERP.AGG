@@ -180,6 +180,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
 
             $filas[] = [
                 'lado' => 'banco',
+                'id' => (int) ($mov['id'] ?? 0),
                 'tip' => trim((string) ($mov['code_description_ib'] ?? '')),
                 'numero' => ($voucher !== null && $voucher !== '' && (string) $voucher !== '0') ? (string) $voucher : '',
                 'n_orig' => '',

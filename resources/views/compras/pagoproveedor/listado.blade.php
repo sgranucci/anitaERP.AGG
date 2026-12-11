@@ -18,8 +18,8 @@
 @if (!empty($logos))
     <div style="margin-bottom:8px;">
         @foreach($logos as $logo)
-            @if (!empty($logo))
-                <img src="{{ $logo }}" height="40" style="margin-right:8px;">
+            @if (!empty($logo['uri']))
+                <img src="{{ $logo['uri'] }}" height="40" style="margin-right:8px;">
             @endif
         @endforeach
     </div>

@@ -24,6 +24,7 @@ final class PagosSabanaColumnasSupport
     {
         return [
             ['clave' => 'proveedor_codigo', 'etiqueta' => 'N.Pro.', 'tipo' => self::TIPO_TEXTO, 'fijo' => true],
+            ['clave' => 'proveedor_cuit', 'etiqueta' => 'CUIT', 'tipo' => self::TIPO_TEXTO, 'fijo' => true],
             ['clave' => 'proveedor_nombre', 'etiqueta' => 'Proveedor', 'tipo' => self::TIPO_TEXTO, 'fijo' => true],
             ['clave' => 'tip', 'etiqueta' => 'Tip', 'tipo' => self::TIPO_TEXTO, 'fijo' => true],
             ['clave' => 'numero_op', 'etiqueta' => 'O.P.', 'tipo' => self::TIPO_TEXTO, 'fijo' => true],
@@ -206,6 +207,7 @@ final class PagosSabanaColumnasSupport
     {
         return match ($clave) {
             'proveedor_codigo' => 8,
+            'proveedor_cuit' => 12,
             'proveedor_nombre' => 24,
             'tip' => 5,
             'numero_op' => 11,

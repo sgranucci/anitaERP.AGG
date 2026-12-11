@@ -27,4 +27,10 @@
                href="{{ route('calendario_impositivo_presencialidad') }}">Presencialidad</a>
         </li>
     @endif
+    @if (Access::puedeVerImpuestos())
+        <li class="nav-item">
+            <a class="nav-link {{ in_array($ruta, ['calendario_impositivo_impuestos', 'calendario_impositivo_impuestos_nivel', 'calendario_impositivo_impuestos_carga'], true) ? 'active' : '' }}"
+               href="{{ route('calendario_impositivo_impuestos') }}">Impuestos</a>
+        </li>
+    @endif
 </ul>

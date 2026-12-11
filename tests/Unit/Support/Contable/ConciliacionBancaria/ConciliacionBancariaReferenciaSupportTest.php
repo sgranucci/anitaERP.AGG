@@ -32,7 +32,7 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertSame('15267', ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($original));
     }
 
-    public function test_anulacion_egr_sin_descripcion_de_transferencia_no_cuenta(): void
+    public function test_anulacion_egr_sin_descripcion_de_transferencia_no_cuenta_como_tra(): void
     {
         $anula = [
             'tipo_comp' => 'EGR',
@@ -41,9 +41,11 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
 
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($anula));
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($anula));
+        $this->assertSame('15267', ConciliacionBancariaReferenciaSupport::extraerEgresoIngresoAnulado($anula));
+        $this->assertSame('15267', ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($anula));
     }
 
-    public function test_egr_comun_sin_transferencia_no_es_referencia(): void
+    public function test_egr_comun_sin_transferencia_no_es_referencia_de_tra(): void
     {
         $egr = [
             'tipo_comp' => 'EGR',
@@ -52,6 +54,27 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         ];
 
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($egr));
+        $this->assertSame('15267', ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($egr));
+    }
+
+    public function test_egr_comision_y_anula_egr_comparten_referencia(): void
+    {
+        $original = [
+            'tipo_comp' => 'EGR',
+            'nro' => '10317',
+            'nro_asiento_fmt' => '239868',
+            'descripcion' => 'comision',
+        ];
+        $anula = [
+            'tipo_comp' => 'EGR',
+            'nro' => '10318',
+            'nro_asiento_fmt' => '239869',
+            'descripcion' => 'ANULA EGR 10317 comision',
+        ];
+
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($original));
+        $this->assertSame('10317', ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($original));
+        $this->assertSame('10317', ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($anula));
     }
 
     public function test_tra_sigue_igual(): void
@@ -96,7 +119,7 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertSame('54559', ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($original));
     }
 
-    public function test_anulacion_ing_sin_descripcion_de_transferencia_no_cuenta(): void
+    public function test_anulacion_ing_sin_descripcion_de_transferencia_no_cuenta_como_tra(): void
     {
         $anula = [
             'tipo_comp' => 'ING',
@@ -105,6 +128,8 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
 
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($anula));
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($anula));
+        $this->assertSame('54559', ConciliacionBancariaReferenciaSupport::extraerEgresoIngresoAnulado($anula));
+        $this->assertSame('54559', ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($anula));
     }
 
     public function test_canje_extrae_cheque_propio(): void
@@ -172,5 +197,37 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         ];
 
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($egr));
+    }
+
+    public function test_opp_sin_numeral_usa_nro_anita_para_cruzar_con_anula(): void
+    {
+        $original = [
+            'tipo_comp' => 'OPP',
+            'nro' => '69192',
+            'nro_asiento_fmt' => '239632',
+            'descripcion' => 'Orden de pago BANCO MACRO S.A.',
+        ];
+        $anula = [
+            'tipo_comp' => 'OPP',
+            'nro' => '69193',
+            'nro_asiento_fmt' => '239633',
+            'descripcion' => 'ANULA OPP 69192 Orden de pago BANCO MACRO S.A.',
+        ];
+
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerOrdenPagoContable($original));
+        $this->assertSame('69192', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($original));
+        $this->assertSame('69192', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($anula));
+    }
+
+    public function test_opp_orden_de_pago_nro_en_descripcion(): void
+    {
+        $original = [
+            'tipo_comp' => 'OPP',
+            'nro' => '0',
+            'descripcion' => 'Orden de pago Nro. 125457',
+        ];
+
+        $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerOrdenPagoContable($original));
+        $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($original));
     }
 }

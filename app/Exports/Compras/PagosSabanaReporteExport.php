@@ -27,7 +27,7 @@ class PagosSabanaReporteExport implements FromView, WithColumnFormatting, WithCo
     use Exportable;
 
     private const CLAVES_TEXTO = [
-        'proveedor_codigo', 'tip', 'numero_op', 'tipo_medio', 'comprobantes',
+        'proveedor_codigo', 'proveedor_cuit', 'tip', 'numero_op', 'tipo_medio', 'comprobantes',
         'ch_prop_emi', 'fecha_cheque', 'banco', 'ch_terc_ent', 'doc_prop_emit', 'doc_terc_entr',
         'centros_costo', 'ordenes_compra', 'detalle', 'empresa', 'anulado_ref',
     ];

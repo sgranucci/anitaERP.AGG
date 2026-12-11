@@ -282,7 +282,7 @@ class PagosSabanaReporteService
 
     /**
      * @param  list<string>  $codigosPadded
-     * @return array<string, array{id: int, codigo: string, nombre: string}>
+     * @return array<string, array{id: int, codigo: string, nombre: string, cuit: string}>
      */
     private function mapaProveedoresErp(array $codigosPadded): array
     {
@@ -299,7 +299,7 @@ class PagosSabanaReporteService
 
         $rows = DB::table('proveedor')
             ->whereIn('codigo', $variantes)
-            ->get(['id', 'codigo', 'nombre']);
+            ->get(['id', 'codigo', 'nombre', 'nroinscripcion']);
 
         $out = [];
         foreach ($rows as $row) {
@@ -308,6 +308,7 @@ class PagosSabanaReporteService
                 'id' => (int) $row->id,
                 'codigo' => (string) $row->codigo,
                 'nombre' => (string) $row->nombre,
+                'cuit' => trim((string) ($row->nroinscripcion ?? '')),
             ];
         }
 
@@ -859,6 +860,7 @@ class PagosSabanaReporteService
                 'pp.proveedor_id',
                 'proveedor.codigo as proveedor_codigo',
                 DB::raw("CASE WHEN pp.tipocomprobante = 'OPV' AND proveedor.codigo IN ('0', '000000') THEN COALESCE(NULLIF(TRIM(pp.detalle), ''), proveedor.nombre) ELSE proveedor.nombre END as proveedor_nombre"),
+                'proveedor.nroinscripcion as proveedor_cuit',
                 'pp.monto',
                 'pp.detalle',
                 'pp.proveedor_formapago_id',
@@ -921,6 +923,7 @@ class PagosSabanaReporteService
                 'cm.proveedor_id',
                 'proveedor.codigo as proveedor_codigo',
                 'proveedor.nombre as proveedor_nombre',
+                'proveedor.nroinscripcion as proveedor_cuit',
                 DB::raw('COALESCE(monto_agg.monto_mn, 0) as monto'),
                 'cm.detalle',
                 'cm.proveedor_formapago_id',
@@ -1402,6 +1405,7 @@ class PagosSabanaReporteService
             'proveedor_id' => (int) ($cab->proveedor_id ?? 0) ?: null,
             'proveedor_codigo' => (string) ($cab->proveedor_codigo ?? ''),
             'proveedor_nombre' => (string) ($cab->proveedor_nombre ?? ''),
+            'proveedor_cuit' => trim((string) ($cab->proveedor_cuit ?? '')),
             'tip' => (string) ($cab->tipocomprobante ?? 'OPP'),
             'numero_op' => (string) ($cab->numerotransaccion ?? ''),
             'fecha' => $fecha,

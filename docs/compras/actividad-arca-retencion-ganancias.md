@@ -48,6 +48,13 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 4. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
 5. Flag **encendido** → consultar ARCA → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
 6. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
+7. Mapeo ARCA a un régimen de cálculo manual (`M`/`B`, p. ej. 103 Comisionistas, 99 Profesiones liberales) → **fallback ABM**: la OP no tiene dónde informar el importe manual y quedaba sin retención.
+
+### Acumulado mensual (RG 830)
+
+El neto del período suma las OP del mes con retención G **y** las que quedaron sin fila G (bajo mínimo no sujeto), por proveedor y empresa. Antes solo sumaba las OP con retención, y un proveedor con varios pagos chicos en el mes nunca superaba el mínimo.
+
+Control: `php artisan compras:auditar-retencion-ganancias-pagos --desde=YYYY-MM-DD --hasta=YYYY-MM-DD [--empresa=N] [--excel]` (solo lectura). Recalcula con el ABM/mapeo **actuales**; la columna «ABM posterior» marca proveedores modificados después de la OP (revisar a mano).
 
 Fase 3 (`--ejecutar`) exige el flag prendido; el dry-run corre igual.
 

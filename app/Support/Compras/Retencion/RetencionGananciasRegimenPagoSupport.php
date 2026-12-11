@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Compras\Retencion;
 
 use App\Models\Compras\Proveedor;
+use App\Models\Compras\Retencionganancia;
 use App\Services\Arca\ConstanciaInscripcionService;
 use App\Support\Compras\ProveedorActividadRetencionGananciasSupport;
 use App\Support\Compras\ProveedorControlGananciasValidacionSupport;
@@ -135,6 +136,18 @@ final class RetencionGananciasRegimenPagoSupport
         }
 
         if (! empty($propuesta['retencionganancia_id']) || ($propuesta['codigo'] ?? null) !== null) {
+            // El pago no tiene dónde informar importe manual: un régimen M/B mapeado
+            // desde ARCA dejaría la OP sin retención.
+            $formaMapeo = self::formaCalculoRegimen($propuesta['retencionganancia_id'] ?? null);
+            if (strtoupper((string) ($propuesta['retiene'] ?? 'N')) === 'S' && in_array($formaMapeo, ['M', 'B'], true)) {
+                $abm = self::desdeAbm($proveedor, 'fallback_abm');
+                $abm['mensaje'] = 'Actividad ARCA mapeada a '.trim((string) ($propuesta['codigo'] ?? '')).' '
+                    .trim((string) ($propuesta['nombre'] ?? '')).' (cálculo manual); se usa el ABM.';
+                $abm['actividad_id'] = $idActividad > 0 ? $idActividad : null;
+
+                return $abm;
+            }
+
             $out = self::desdePropuesta($propuesta, 'arca_mapeo');
             $out['actividad_id'] = $idActividad > 0 ? $idActividad : null;
 
@@ -146,6 +159,16 @@ final class RetencionGananciasRegimenPagoSupport
         $abm['actividad_id'] = $idActividad > 0 ? $idActividad : null;
 
         return $abm;
+    }
+
+    private static function formaCalculoRegimen(mixed $retenciongananciaId): string
+    {
+        $id = (int) $retenciongananciaId;
+        if ($id <= 0) {
+            return '';
+        }
+
+        return strtoupper(trim((string) Retencionganancia::query()->whereKey($id)->value('formacalculo')));
     }
 
     /**

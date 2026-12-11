@@ -45,7 +45,7 @@ final class ConciliacionBancariaMarcaSupport
 
     private static ?bool $tabla = null;
 
-    /** @var array{marcas: array{C: array<string, true>, B: array<string, true>}, pares: array<int, true>, grupos: array<int, true>}|null */
+    /** @var array{marcas: array{C: array<string, true>, B: array<string, true>}, pares: array<int, true>, grupos: array<int, true>, ignorar: array{C: array<string, true>, B: array<string, true>}}|null */
     private static ?array $simulacion = null;
 
     public static function existeTabla(): bool
@@ -56,9 +56,8 @@ final class ConciliacionBancariaMarcaSupport
     /**
      * Hashes conciliados de la cuenta (todos los períodos), leídos de las marcas.
      *
-     * Con $hastaYmd (Y-m-d): solo cuentan las marcas cuyo movimiento de banco es ≤ esa fecha
-     * (ver fechaEfectivaSql). Lo que el banco registró después del corte sigue pendiente a esa fecha,
-     * aunque se haya marcado antes; y lo que el banco registró antes no reaparece aunque se marque después.
+     * Con $hastaYmd (Y-m-d): solo cuentan las marcas con fecha_conciliacion ≤ esa fecha.
+     * Lo conciliado después del corte (p. ej. en diciembre) sigue pendiente al mirar noviembre.
      *
      * @return array{C: array<string, true>, B: array<string, true>}
      */
@@ -78,7 +77,8 @@ final class ConciliacionBancariaMarcaSupport
                             continue;
                         }
                         if (($m->par_id !== null && self::parIgnorado((int) $m->par_id))
-                            || ($m->grupo_id !== null && self::grupoIgnorado((int) $m->grupo_id))) {
+                            || ($m->grupo_id !== null && self::grupoIgnorado((int) $m->grupo_id))
+                            || self::hashIgnorado((string) $m->lado, (string) $m->hash)) {
                             continue;
                         }
                         $out[$m->lado][(string) $m->hash] = true;
@@ -86,6 +86,9 @@ final class ConciliacionBancariaMarcaSupport
                         // (CHEQ|TIP|n), aunque esa fila extra aún no se haya escrito.
                         if ($m->lado === self::LADO_ERP) {
                             foreach (self::identidadesStock($m) as $identidad) {
+                                if (self::hashIgnorado(self::LADO_ERP, $identidad)) {
+                                    continue;
+                                }
                                 $out[self::LADO_ERP][$identidad] = true;
                             }
                         }
@@ -93,8 +96,13 @@ final class ConciliacionBancariaMarcaSupport
                 }, 'm.id', 'id');
         }
         if (self::$simulacion !== null) {
-            $out[self::LADO_ERP] += self::$simulacion['marcas'][self::LADO_ERP];
-            $out[self::LADO_BANCO] += self::$simulacion['marcas'][self::LADO_BANCO];
+            foreach ([self::LADO_ERP, self::LADO_BANCO] as $lado) {
+                foreach (self::$simulacion['marcas'][$lado] as $h => $_) {
+                    if (! self::hashIgnorado($lado, (string) $h)) {
+                        $out[$lado][(string) $h] = true;
+                    }
+                }
+            }
         }
 
         return $out;
@@ -111,25 +119,16 @@ final class ConciliacionBancariaMarcaSupport
     }
 
     /**
-     * Fecha en que el movimiento quedó conciliado a efectos del corte: la del movimiento de banco
-     * con que se cruzó (par: fecha_banco; grupo: la mayor fecha de sus líneas de banco, o de sus líneas si no tiene de banco).
-     * Las marcas sin cruce (importadas de Anita) usan su fecha_conciliacion.
+     * Fecha efectiva de la marca a efectos del corte: la fecha de la marca (cuándo se concilió).
      */
     private static function fechaEfectivaSql(): string
     {
-        return 'COALESCE(p.fecha_banco, g.fecha_banco, DATE(m.fecha_conciliacion))';
+        return 'DATE(m.fecha_conciliacion)';
     }
 
     private static function marcasConFechaEfectiva(int $empresaId, int $cuentacajaId): \Illuminate\Database\Query\Builder
     {
-        // Un grupo sin líneas de banco (movimiento y su anulación) se cierra con la fecha de sus movimientos.
-        $grupos = DB::table('conciliacion_bancaria_grupo_linea')
-            ->groupBy('grupo_id')
-            ->select(['grupo_id', DB::raw("COALESCE(MAX(CASE WHEN lado = 'B' THEN fecha END), MAX(fecha)) AS fecha_banco")]);
-
         return DB::table('conciliacion_bancaria_marca as m')
-            ->leftJoin('conciliacion_bancaria_par as p', 'p.id', '=', 'm.par_id')
-            ->leftJoinSub($grupos, 'g', 'g.grupo_id', '=', 'm.grupo_id')
             ->where('m.empresa_id', $empresaId)
             ->where('m.cuentacaja_id', $cuentacajaId)
             ->select(['m.id', DB::raw(self::fechaEfectivaSql().' AS fecha_efectiva')]);
@@ -155,7 +154,7 @@ final class ConciliacionBancariaMarcaSupport
     }
 
     /**
-     * Marcas del mayor cuyo movimiento de banco es posterior al corte, indexadas por hash (y por CHEQ|TIP|n).
+     * Marcas del mayor con fecha_conciliacion posterior al corte, indexadas por hash (y por CHEQ|TIP|n).
      * Sirve para completar F.Conc en el reporte “al día” y para recuperar esos cheques de la cartera.
      *
      * @return array<string, string> hash => Y-m-d
@@ -188,14 +187,19 @@ final class ConciliacionBancariaMarcaSupport
     }
 
     /**
-     * Dry-run: calcula pantallas y reportes como si estas marcas existieran y esos cruces no, sin escribir nada.
+     * Dry-run: calcula pantallas y reportes como si estas marcas existieran y esos cruces/hashes no, sin escribir nada.
      *
      * @param  array{C: array<string, true>, B: array<string, true>}  $marcas
      * @param  list<int>  $paresIgnorados
      * @param  list<int>  $gruposIgnorados
+     * @param  array{C?: array<string, true>, B?: array<string, true>}  $hashesIgnorados
      */
-    public static function simular(array $marcas, array $paresIgnorados = [], array $gruposIgnorados = []): void
-    {
+    public static function simular(
+        array $marcas,
+        array $paresIgnorados = [],
+        array $gruposIgnorados = [],
+        array $hashesIgnorados = [],
+    ): void {
         self::$simulacion = [
             'marcas' => [
                 self::LADO_ERP => $marcas[self::LADO_ERP] ?? [],
@@ -203,6 +207,10 @@ final class ConciliacionBancariaMarcaSupport
             ],
             'pares' => array_fill_keys($paresIgnorados, true),
             'grupos' => array_fill_keys($gruposIgnorados, true),
+            'ignorar' => [
+                self::LADO_ERP => $hashesIgnorados[self::LADO_ERP] ?? [],
+                self::LADO_BANCO => $hashesIgnorados[self::LADO_BANCO] ?? [],
+            ],
         ];
     }
 
@@ -219,6 +227,11 @@ final class ConciliacionBancariaMarcaSupport
     public static function grupoIgnorado(int $grupoId): bool
     {
         return self::$simulacion !== null && isset(self::$simulacion['grupos'][$grupoId]);
+    }
+
+    public static function hashIgnorado(string $lado, string $hash): bool
+    {
+        return self::$simulacion !== null && $hash !== '' && isset(self::$simulacion['ignorar'][$lado][$hash]);
     }
 
     /** Hash de un cheque o cobranza que viene del stock de cheques y no del mayor. */
