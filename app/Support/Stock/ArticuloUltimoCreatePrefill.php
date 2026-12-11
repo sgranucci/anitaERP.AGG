@@ -3,6 +3,8 @@
 namespace App\Support\Stock;
 
 use App\Models\Stock\Articulo;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Configuracion\ParametroSistemaSupport;
 use Illuminate\Support\Facades\Auth;
 
 class ArticuloUltimoCreatePrefill
@@ -18,8 +20,23 @@ class ArticuloUltimoCreatePrefill
         'updated_at',
     ];
 
+    /**
+     * Configuración general. Sin fila: apagado en Interforming, encendido en el resto.
+     */
+    public static function habilitado(): bool
+    {
+        return ParametroSistemaSupport::boolean(
+            ParametroSistemaSupport::CLAVE_ARTICULO_ALTA_PRECARGA_ULTIMO,
+            ! EntornoEmpresaSupport::esInterforming()
+        );
+    }
+
     public static function cargarProductoPrefill(): Articulo
     {
+        if (! self::habilitado()) {
+            return new Articulo;
+        }
+
         $userId = Auth::id();
         if (! $userId) {
             return new Articulo;

@@ -837,7 +837,8 @@ class CuentacontableRepository implements CuentacontableRepositoryInterface
 	/**
 	 * Anita ctam_tipo → ERP tipocuenta (canónico = CuentacontableArbolSupport).
 	 *
-	 * AGG y Ferli (ctamae real): 0 Regular/imputable, 1 título, 2 totalizadora, 3 capítulo (título).
+	 * AGG, Ferli, Crown e Interforming (ctamae real): 0 Regular/imputable, 1 título,
+	 * 2 totalizadora, 3 capítulo (título).
 	 * Otros entornos (legado): 0 título, 1 imputable, 2/3 totalizadora.
 	 */
 	public static function tipocuentaErpDesdeAnita(string $ctamTipo): string
@@ -890,13 +891,14 @@ class CuentacontableRepository implements CuentacontableRepositoryInterface
     }
 
 	/**
-	 * AGG, Ferli y Crown: ctam_tipo 0 = imputable, 1 y 3 = título, 2 = totalizadora.
+	 * AGG, Ferli, Crown e Interforming: ctam_tipo 0 = imputable, 1 y 3 = título, 2 = totalizadora.
 	 */
 	private static function anitaTipocuentaComoFerli(): bool
 	{
 		return EntornoEmpresaSupport::esFerli()
             || EntornoEmpresaSupport::esAgg()
-            || EntornoEmpresaSupport::esCrown();
+            || EntornoEmpresaSupport::esCrown()
+            || EntornoEmpresaSupport::esInterforming();
 	}
 
     /**

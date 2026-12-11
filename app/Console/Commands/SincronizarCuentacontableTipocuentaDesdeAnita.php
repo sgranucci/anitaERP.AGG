@@ -12,7 +12,7 @@ class SincronizarCuentacontableTipocuentaDesdeAnita extends Command
                             {--ejecutar : Persistir tipocuenta desde ctamae}
                             {--empresas= : Códigos Anita de empresa separados por coma (ej. 1,2,3)}';
 
-    protected $description = 'Alinea cuentacontable.tipocuenta con Anita ctamae.ctam_tipo (mapeo por entorno Ferli/resto).';
+    protected $description = 'Alinea cuentacontable.tipocuenta con Anita ctamae.ctam_tipo (mapeo AGG/Ferli/Crown/Interforming o legado).';
 
     public function handle(CuentacontableRepositoryInterface $cuentacontableRepository): int
     {

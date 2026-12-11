@@ -965,7 +965,15 @@
 		return true;
 	}
 
+	// El Bierzo exige reparto. Interforming (pedidoSinRemitoObligatorio), PEX incluido, deja el expreso vacío.
+	function repartoPedidoEsObligatorio() {
+		return !window.pedidoSinRemitoObligatorio;
+	}
+
 	function validarRepartoAntesGuardar() {
+		if (!repartoPedidoEsObligatorio()) {
+			return true;
+		}
 		var transporteId = parseInt($('#transporte_id').val(), 10) || 0;
 		if (transporteId <= 0) {
 			if (window.toastr) {
@@ -4029,7 +4037,7 @@
 					$('#lugarentrega').val(lugarentrega);
 				}
 				$('#zonavta_id').val(zonavta_id);
-				if (!transporte_id) {
+				if (!transporte_id && repartoPedidoEsObligatorio()) {
 					var msgReparto = 'El cliente no tiene Reparto asignado. Debe seleccionarlo para grabar el pedido.';
 					if (window.toastr) {
 						toastr.warning(msgReparto, '', { timeOut: 9000, closeButton: true });

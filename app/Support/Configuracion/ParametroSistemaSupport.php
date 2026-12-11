@@ -28,6 +28,12 @@ final class ParametroSistemaSupport
 
     public const CLAVE_ARTICULO_APROBACION_ALTA = 'articulo_aprobacion_alta';
 
+    /**
+     * Alta de artículo: copiar datos del último alta del usuario (peso, unidades, etc.).
+     * Default: apagado en Interforming; encendido en el resto.
+     */
+    public const CLAVE_ARTICULO_ALTA_PRECARGA_ULTIMO = 'articulo_alta_precarga_ultimo';
+
     public const CLAVE_SUSCRIPCION_COMPROBANTE_DIA_ESCALAMIENTO = 'suscripcion_comprobante_dia_escalamiento';
 
     public const CLAVE_OC_SOLICITANTE_EDITABLE = 'oc_solicitante_editable';
@@ -195,6 +201,13 @@ final class ParametroSistemaSupport
                 'ayuda' => 'Si está activo, el alta nace PENDIENTE y sigue el árbol tipo Artículos (router por uso). Si está apagado, nace ACTIVO como siempre. Los usos se configuran en Stock → Uso de artículos (auto / arbol / default).',
                 'tipo' => 'boolean',
                 'orden' => 40,
+            ],
+            self::CLAVE_ARTICULO_ALTA_PRECARGA_ULTIMO => [
+                'grupo' => 'Aprobaciones / Stock',
+                'etiqueta' => 'Alta de artículo: recordar la última alta',
+                'ayuda' => 'Activo: el alta copia peso, unidades y el resto de datos del último artículo que dio de alta el usuario (SKU, descripción y detalle quedan en blanco). Inactivo: el formulario arranca vacío. Default: apagado en Interforming; el resto de instalaciones arranca encendido.',
+                'tipo' => 'boolean',
+                'orden' => 41,
             ],
             self::CLAVE_SUSCRIPCION_COMPROBANTE_DIA_ESCALAMIENTO => [
                 'grupo' => 'Compras / Suscripciones',
@@ -924,6 +937,7 @@ final class ParametroSistemaSupport
                 config('articulo.aprobacion_alta.habilitado', false),
                 FILTER_VALIDATE_BOOLEAN
             ) ? '1' : '0',
+            self::CLAVE_ARTICULO_ALTA_PRECARGA_ULTIMO => EntornoEmpresaSupport::esInterforming() ? '0' : '1',
             self::CLAVE_SUSCRIPCION_COMPROBANTE_DIA_ESCALAMIENTO => (string) config(
                 'compras.suscripcion_comprobantes.dia_escalamiento',
                 'ultimo'
