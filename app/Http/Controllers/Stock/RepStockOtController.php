@@ -14,6 +14,7 @@ use App\Services\Stock\Articulo_MovimientoService;
 use App\Support\Listado\ReporteResultadoTextoSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Stock\ReporteStockOtDepositoAmbitoSupport;
+use App\Support\Stock\ReporteStockOtGeneroSupport;
 use App\Support\Stock\ReporteStockOtListadoFiltros;
 use App\Support\Stock\ReporteStockOtPrecioSupport;
 use Illuminate\Http\Request;
@@ -134,6 +135,7 @@ class RepStockOtController extends Controller
             ],
             'ambito_deposito_enum' => ReporteStockOtDepositoAmbitoSupport::opciones(),
             'depositos_locales_etiqueta' => ReporteStockOtDepositoAmbitoSupport::etiquetaDepositosLocales(),
+            'genero_enum' => ReporteStockOtGeneroSupport::opciones(),
             'marcas' => Mventa::query()->orderBy('nombre')->get(['id', 'codigo', 'nombre']),
         ]);
     }
@@ -272,6 +274,7 @@ class RepStockOtController extends Controller
             $avisoNegativos
         );
         $filas = is_array($filas) ? $filas : [];
+        $filas = ReporteStockOtGeneroSupport::filtrarFilas($filas, $filtros['genero'] ?? null);
         $desdePrecio = $filtros['desdeprecio'] ?? null;
         $hastaPrecio = $filtros['hastaprecio'] ?? null;
 
@@ -425,6 +428,10 @@ class RepStockOtController extends Controller
     private function subtitulo(array $filtros): string
     {
         $partes = [$this->titulo($filtros)];
+        $genero = ReporteStockOtGeneroSupport::normalizar((string) ($filtros['genero'] ?? ''));
+        if ($genero !== ReporteStockOtGeneroSupport::TODOS) {
+            $partes[] = 'Género: '.ReporteStockOtGeneroSupport::etiqueta($genero);
+        }
         $partes[] = 'Stock: '.($filtros['estadoOt'] ?? 'TODAS');
         $partes[] = 'Apertura: '.($filtros['apertura'] ?? 'TOTALIZADO');
         if (trim((string) ($filtros['desdelote'] ?? '')) !== '' || trim((string) ($filtros['hastalote'] ?? '')) !== '') {

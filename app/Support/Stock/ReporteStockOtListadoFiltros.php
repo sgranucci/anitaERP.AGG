@@ -19,7 +19,7 @@ final class ReporteStockOtListadoFiltros
 
     /** @var list<string> */
     private const CLAVES_RECORDABLES = [
-        'estado', 'mventa_id', 'desdearticulo_id', 'hastaarticulo_id',
+        'estado', 'mventa_id', 'genero', 'desdearticulo_id', 'hastaarticulo_id',
         'desdelinea_id', 'hastalinea_id', 'desdecategoria_id', 'hastacategoria_id',
         'desdelote', 'hastalote', 'desdeprecio', 'hastaprecio',
         'imprimefoto', 'estadoOt', 'apertura',
@@ -79,6 +79,7 @@ final class ReporteStockOtListadoFiltros
         return array_merge([
             'estado' => self::enum($request->input('estado'), ['ACTIVAS', 'INACTIVAS', 'TODAS'], 'TODAS'),
             'mventa_id' => (int) $request->input('mventa_id', 0),
+            'genero' => ReporteStockOtGeneroSupport::normalizar((string) $request->input('genero', ReporteStockOtGeneroSupport::TODOS)),
             'desdearticulo_id' => self::idOVacio($request->input('desdearticulo_id')),
             'hastaarticulo_id' => self::idOVacio($request->input('hastaarticulo_id')),
             'desdelinea_id' => self::idOVacio($request->input('desdelinea_id')),
@@ -170,7 +171,7 @@ final class ReporteStockOtListadoFiltros
     {
         $out = [];
         foreach ([
-            'estado', 'mventa_id', 'desdearticulo_id', 'hastaarticulo_id',
+            'estado', 'mventa_id', 'genero', 'desdearticulo_id', 'hastaarticulo_id',
             'desdelinea_id', 'hastalinea_id', 'desdecategoria_id', 'hastacategoria_id',
             'desdelote', 'hastalote', 'desdeprecio', 'hastaprecio',
             'imprimefoto', 'estadoOt', 'apertura',
@@ -178,7 +179,7 @@ final class ReporteStockOtListadoFiltros
         ] as $key) {
             $valor = $filtros[$key] ?? null;
             if ($valor === null || $valor === '' || $valor === 0 || $valor === '0') {
-                if (in_array($key, ['estado', 'imprimefoto', 'estadoOt', 'apertura', 'ambito_deposito', 'avisar_negativos'], true) && $valor !== null && $valor !== '') {
+                if (in_array($key, ['estado', 'imprimefoto', 'estadoOt', 'apertura', 'ambito_deposito', 'avisar_negativos', 'genero'], true) && $valor !== null && $valor !== '') {
                     $out[$key] = $valor;
                 }
                 // Precio 0 es un tope válido; vacío/null = todos (no va a la query).

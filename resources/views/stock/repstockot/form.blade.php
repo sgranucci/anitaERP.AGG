@@ -6,6 +6,8 @@
     $et = $etiquetas ?? [];
     $marcaId = (int) ($f['mventa_id'] ?? 0);
     $ambitoActivo = $f['ambito_deposito'] ?? 'TODOS';
+    $generoActivo = \App\Support\Stock\ReporteStockOtGeneroSupport::normalizar((string) ($f['genero'] ?? 'TODOS'));
+    $generoEnum = $genero_enum ?? \App\Support\Stock\ReporteStockOtGeneroSupport::opciones();
 @endphp
 
 <div class="form-group row">
@@ -20,7 +22,22 @@
                 </button>
             @endforeach
         </div>
-        <small class="form-text text-muted">Clic elige la marca. Flechas cambian la ficha. Enter pasa al grupo de depósitos.</small>
+        <small class="form-text text-muted">Clic elige la marca. Flechas cambian la ficha. Enter pasa al g&eacute;nero.</small>
+    </div>
+</div>
+
+<div class="form-group row">
+    <label class="{{ $colLabel }}" id="repstockot-generos-label">G&eacute;nero</label>
+    <div class="col-lg-8">
+        <input type="hidden" name="genero" id="genero" value="{{ $generoActivo }}">
+        <div class="repstockot-fichas" id="repstockot-generos" role="radiogroup" aria-labelledby="repstockot-generos-label">
+            @foreach ($generoEnum as $key => $value)
+                <button type="button" class="repstockot-ficha repstockot-genero {{ $key === $generoActivo ? 'is-activa' : '' }}"
+                    data-id="{{ $key }}" aria-pressed="{{ $key === $generoActivo ? 'true' : 'false' }}"
+                    @if ($key !== $generoActivo) tabindex="-1" @endif>{{ $value }}</button>
+            @endforeach
+        </div>
+        <small class="form-text text-muted">Seg&uacute;n subcategor&iacute;a del art&iacute;culo (Dama / Hombre / Ni&ntilde;o). Default: Todos. Enter pasa a dep&oacute;sitos.</small>
     </div>
 </div>
 
