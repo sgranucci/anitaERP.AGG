@@ -74,4 +74,44 @@ class ProveedorImpuestosRetencionRulesTest extends TestCase
                 ->exists()
         );
     }
+
+    public function test_normalizar_retiene_iva_sin_codigo_pasa_a_no(): void
+    {
+        if (! DB::getSchemaBuilder()->hasTable('retencioniva')) {
+            $this->markTestSkipped('Tablas de retención no disponibles.');
+        }
+
+        $ids = ProveedorImpuestosRetencionRules::idsSinCodigo();
+        if ($ids['retencioniva_id'] === null) {
+            $this->markTestSkipped('Catálogo sin código de retención IVA no cargado.');
+        }
+
+        $data = ProveedorImpuestosRetencionRules::normalizar([
+            'retieneiva' => 'S',
+            'retencioniva_id' => $ids['retencioniva_id'],
+        ]);
+
+        $this->assertSame('N', $data['retieneiva']);
+        $this->assertSame($ids['retencioniva_id'], (int) $data['retencioniva_id']);
+    }
+
+    public function test_normalizar_retiene_iva_vacio_pasa_a_no(): void
+    {
+        if (! DB::getSchemaBuilder()->hasTable('retencioniva')) {
+            $this->markTestSkipped('Tablas de retención no disponibles.');
+        }
+
+        $ids = ProveedorImpuestosRetencionRules::idsSinCodigo();
+        if ($ids['retencioniva_id'] === null) {
+            $this->markTestSkipped('Catálogo sin código de retención IVA no cargado.');
+        }
+
+        $data = ProveedorImpuestosRetencionRules::normalizar([
+            'retieneiva' => '',
+            'retencioniva_id' => null,
+        ]);
+
+        $this->assertSame('N', $data['retieneiva']);
+        $this->assertSame($ids['retencioniva_id'], (int) $data['retencioniva_id']);
+    }
 }

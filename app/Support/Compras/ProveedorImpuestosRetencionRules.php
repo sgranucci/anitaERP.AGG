@@ -55,7 +55,19 @@ class ProveedorImpuestosRetencionRules
             $data['retencionganancia_id'] = $ids['retencionganancia_id'];
         }
 
-        if (($data['retieneiva'] ?? '') === 'N' && $ids['retencioniva_id'] !== null) {
+        $retieneIva = strtoupper(trim((string) ($data['retieneiva'] ?? '')));
+        if ($retieneIva === '' || ! in_array($retieneIva, ['S', 'N'], true)) {
+            $retieneIva = 'N';
+            $data['retieneiva'] = 'N';
+        }
+
+        // "Retiene IVA" sin régimen efectivo no retiene: alinear flag a No.
+        if ($retieneIva === 'S' && self::esCodigoIvaSinRetencion($data['retencioniva_id'] ?? null, $ids['retencioniva_id'])) {
+            $data['retieneiva'] = 'N';
+            $retieneIva = 'N';
+        }
+
+        if ($retieneIva === 'N' && $ids['retencioniva_id'] !== null) {
             $data['retencioniva_id'] = $ids['retencioniva_id'];
         }
 
@@ -64,6 +76,21 @@ class ProveedorImpuestosRetencionRules
         }
 
         return $data;
+    }
+
+    /**
+     * True si el id de retención IVA es nulo o el maestro "sin código".
+     */
+    public static function esCodigoIvaSinRetencion(mixed $retencionivaId, ?int $idSinCodigo = null): bool
+    {
+        $id = (int) ($retencionivaId ?? 0);
+        if ($id <= 0) {
+            return true;
+        }
+
+        $sin = $idSinCodigo ?? self::idsSinCodigo()['retencioniva_id'];
+
+        return $sin !== null && $id === (int) $sin;
     }
 
     /**
