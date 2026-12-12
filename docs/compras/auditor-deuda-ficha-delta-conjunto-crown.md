@@ -3,7 +3,7 @@
 Bitácora del control diario `compras:auditar-deuda-ficha-proveedor`  
 Empresa **1 — Emprendimientos Crown SA** · expresión **origen** · tabla `proveedor_deuda_mayor_delta`
 
-**Base vigente:** **−758.245.562,31** (aceptada 10/12/2026; snapshot desde **07/12/2026**).
+**Base vigente:** **−757.649.283,46** (aceptada 12/12/2026; snapshot del **12/12/2026**).
 
 ---
 
@@ -150,3 +150,37 @@ No hay asiento de ajuste genérico que revertir. Contaduría acepta el piso nuev
 
 **Base vigente del control:** **−758.245.562,31** al **07/12/2026**.  
 El aviso día a día sigue midiendo variación vs el snapshot anterior (tolerancia 1,00); no hay que “resetear” la tabla.
+
+---
+
+## 12/12/2026 — Se acepta nuevo delta conjunto
+
+**Empresa:** 1 — Emprendimientos Crown SA  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50, snapshot ya grabado)  
+**Tabla:** `proveedor_deuda_mayor_delta`
+
+| | Valor |
+|---|---:|
+| Base anterior (07/12…11/12) | −758.245.562,31 |
+| **Base aceptada (desde 12/12)** | **−757.649.283,46** |
+| Variación vs 11/12 | **+596.278,85** |
+
+Snapshot 12/12: deuda 1.453.208.650,85 · mayor 695.559.367,39 · delta **−757.649.283,46**.  
+Desglose vivo: proveedores `310101000` −856.052.335,89 (variación **+596.278,85**) + anticipos `130302000` −13.158.528,65 + leasing/ME/Galeno sin cambio. Ficha deuda vs ficha: **cuadrada** (0). Sin I/E.
+
+### Por qué se movió
+
+**NCA A-82-252** (#34773) de **4609 Entre Bardas SRL**, 596.278,85, leyenda ALQUILER 11.26, fecha 30/11/2026, cargada el 11/12 11:04 por `jzuniga`.
+
+| | |
+|---|---|
+| Tipo | NCA — Nota de crédito de ajuste int. (`asientocontable = N`) |
+| Cuenta corriente | #158282, **−596.278,85** en `310101000` |
+| Asiento | No corresponde. El alta quedó «Contabilizado en ERP sin asiento (tipo NCA con Asiento contable = No).» |
+
+La NCA baja la deuda y no toca el mayor: el delta de proveedores sube por el mismo importe. El resto del 11/12 (facturas nuevas y OPP 220479–220486) movió deuda y mayor en paralelo.
+
+No se genera asiento. Contaduría acepta el piso nuevo el **12/12/2026**.
+
+**Base vigente del control:** **−757.649.283,46** al **12/12/2026**.  
+El aviso día a día compara contra este snapshot (tolerancia 1,00). La tabla no se reescribe.
