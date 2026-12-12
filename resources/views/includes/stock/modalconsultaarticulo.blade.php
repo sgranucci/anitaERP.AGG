@@ -31,6 +31,10 @@
         </div>
 
         <div style="max-height: 60vh; overflow: auto;">
+        <style>
+          #consultaarticuloModal #datos tr:has(.eligeconsultaarticulo) { cursor: pointer; }
+          #consultaarticuloModal #datos tr:has(.eligeconsultaarticulo):hover > td { background-color: #d6eaf8; }
+        </style>
         <table class="table table-striped table-bordered table-hover" id="consultaarticulo-tabla">
           <thead>
             <tr>

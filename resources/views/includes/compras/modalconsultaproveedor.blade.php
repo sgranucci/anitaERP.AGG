@@ -12,7 +12,7 @@
         <div class="form-group row align-items-center mb-2">
           <label for="consultaproveedor" class="col-form-label col-auto pr-2 mb-0">Buscar:</label>
           <div class="col">
-            <input type="text" name="consultaproveedor" id="consultaproveedor" class="form-control form-control-sm" autofocus
+            <input type="text" name="consultaproveedor" id="consultaproveedor" class="form-control form-control-sm"
               autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"
               placeholder="Código, nombre, CUIT, domicilio…"
               role="searchbox" data-lpignore="true" data-1p-ignore="true">
@@ -23,6 +23,10 @@
           En <span class="text-danger font-weight-bold">rojo</span>: proveedor suspendido (no se puede elegir; contactá a Compras).
         </div>
 
+        <style>
+          #consultaproveedorModal #datosproveedor tr:has(.eligeconsultaproveedor) { cursor: pointer; }
+          #consultaproveedorModal #datosproveedor tr:has(.eligeconsultaproveedor):hover > td { background-color: #d6eaf8; }
+        </style>
         <div class="table-responsive">
           <table class="table table-sm table-striped table-bordered table-hover" id="tabla-consulta-proveedor">
             <thead style="background:#85C1E9;color:#17202A;">

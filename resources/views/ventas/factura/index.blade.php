@@ -100,12 +100,7 @@ use App\Support\Ventas\VentasListadoEtiquetasSupport;
                                value="{{ $filtros['numero_comprobante'] ?? '' }}"
                                placeholder="N&ordm; comprobante"
                                autocomplete="off"
-                               title="N&uacute;mero o c&oacute;digo del comprobante. No usa fechas, empresa ni otros filtros.">
-                        <button type="submit"
-                                class="btn btn-warning btn-sm ml-1 text-dark font-weight-bold"
-                                title="Trae un comprobante por n&uacute;mero, sin fechas ni otros filtros">
-                            <i class="fa fa-search"></i> Traer comprobante
-                        </button>
+                               title="N&uacute;mero o c&oacute;digo del comprobante. Enter lo trae sin fechas, empresa ni otros filtros.">
                     </form>
                 </div>
             </div>

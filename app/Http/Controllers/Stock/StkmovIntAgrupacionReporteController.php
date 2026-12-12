@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Stock;
 
 use App\Exports\Stock\StkmovIntAgrupacionReporteExport;
 use App\Http\Controllers\Controller;
-use App\Models\Stock\StkmovAgrupacionComprobante;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\DompdfListadoSupport;
@@ -32,7 +31,6 @@ class StkmovIntAgrupacionReporteController extends Controller
         $totales = null;
         $aviso = '';
         $error = null;
-        $codigos = array_keys(StkmovAgrupacionComprobante::mapaSignos());
 
         if ($consultado) {
             try {
@@ -68,9 +66,7 @@ class StkmovIntAgrupacionReporteController extends Controller
             'totales' => $totales,
             'aviso' => $aviso,
             'error' => $error,
-            'codigos' => $codigos,
-            'subtitulo' => StkmovIntAgrupacionReporteFiltros::subtitulo($filtros, $codigos),
-            'puede_configurar' => can('editar-stkmov-agrupacion-comprobante', false),
+            'subtitulo' => StkmovIntAgrupacionReporteFiltros::subtitulo($filtros),
             'puede_ver_articulo' => can('editar-articulos', false) || can('listar-articulos', false),
         ]);
     }
@@ -84,7 +80,6 @@ class StkmovIntAgrupacionReporteController extends Controller
         ini_set('max_execution_time', '0');
 
         $filtros = StkmovIntAgrupacionReporteFiltros::resolverDesdeRequest($request);
-        $codigos = array_keys(StkmovAgrupacionComprobante::mapaSignos());
         try {
             $resultado = $this->resultado($filtros);
         } catch (\Throwable $e) {
@@ -94,7 +89,7 @@ class StkmovIntAgrupacionReporteController extends Controller
         }
 
         $titulo = 'Kilos vendidos totales';
-        $subtitulo = StkmovIntAgrupacionReporteFiltros::subtitulo($filtros, $codigos);
+        $subtitulo = StkmovIntAgrupacionReporteFiltros::subtitulo($filtros);
         $formato = strtoupper((string) $formato);
         $logos = EmpresaLogoArchivo::logosCabeceraDesdeColeccion([]);
 
@@ -144,14 +139,14 @@ class StkmovIntAgrupacionReporteController extends Controller
      */
     private function resultado(array $filtros): array
     {
-        $firma = md5(json_encode($filtros).'|int|'.json_encode(StkmovAgrupacionComprobante::mapaSignos()));
-        $cache = session('stkmov_int_agrupacion_reporte');
+        $firma = md5(json_encode($filtros).'|int|anita-completo');
+        $cache = session('stkmov_int_agrupacion_reporte_v2');
         if (is_array($cache) && ($cache['firma'] ?? '') === $firma && is_array($cache['resultado'] ?? null)) {
             return $cache['resultado'];
         }
 
         $resultado = StkmovIntAgrupacionReporteSupport::consultar($filtros);
-        session(['stkmov_int_agrupacion_reporte' => [
+        session(['stkmov_int_agrupacion_reporte_v2' => [
             'firma' => $firma,
             'resultado' => $resultado,
         ]]);

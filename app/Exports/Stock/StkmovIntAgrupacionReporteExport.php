@@ -19,7 +19,7 @@ class StkmovIntAgrupacionReporteExport implements FromView, WithEvents, WithTitl
 {
     use Exportable;
 
-    private const COL_ULTIMA = 'H';
+    private const COL_ULTIMA = 'K';
 
     /** @var array<int, string> */
     private array $filasCorteExcel = [];
@@ -53,6 +53,17 @@ class StkmovIntAgrupacionReporteExport implements FromView, WithEvents, WithTitl
                 $this->filasCorteExcel[$n] = $tipo;
             }
             $n++;
+        }
+        $porcentajes = $this->totales['porcentajes'] ?? [];
+        if (is_array($porcentajes) && $porcentajes !== []) {
+            $this->filasCorteExcel[$n] = 'grupo';
+            $n++;
+            foreach ($porcentajes as $porc) {
+                if (! empty($porc['total'])) {
+                    $this->filasCorteExcel[$n] = 'total';
+                }
+                $n++;
+            }
         }
         $this->filaUltimaDatosExcel = max($this->filaPrimeraDatosExcel, $n - 1);
 
@@ -105,30 +116,22 @@ class StkmovIntAgrupacionReporteExport implements FromView, WithEvents, WithTitl
                 ]);
                 $sheet->freezePane('A'.$datos);
 
-                $anchos = ['A' => 28, 'B' => 18, 'C' => 36, 'D' => 14, 'E' => 14, 'F' => 14, 'G' => 14, 'H' => 18];
+                $anchos = [
+                    'A' => 16, 'B' => 32, 'C' => 14, 'D' => 14, 'E' => 14, 'F' => 14,
+                    'G' => 14, 'H' => 14, 'I' => 18, 'J' => 14, 'K' => 18,
+                ];
                 foreach ($anchos as $col => $ancho) {
                     $sheet->getColumnDimension($col)->setWidth($ancho);
                 }
 
                 if ($fin >= $datos) {
-                    $sheet->getStyle('B'.$datos.':B'.$fin)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
-                    foreach (['D'] as $col) {
+                    $sheet->getStyle('A'.$datos.':A'.$fin)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+                    foreach (['C', 'D', 'E', 'F', 'G', 'I', 'J', 'K'] as $col) {
                         $sheet->getStyle($col.$datos.':'.$col.$fin)->getNumberFormat()->setFormatCode('#,##0.00');
                         $sheet->getStyle($col.$datos.':'.$col.$fin)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                         for ($r = $datos; $r <= $fin; $r++) {
                             $valor = $sheet->getCell($col.$r)->getValue();
-                            if ($valor === null || $valor === '') {
-                                continue;
-                            }
-                            $sheet->getCell($col.$r)->setValueExplicit((float) $valor, DataType::TYPE_NUMERIC);
-                        }
-                    }
-                    foreach (['E', 'F', 'G'] as $col) {
-                        $sheet->getStyle($col.$datos.':'.$col.$fin)->getNumberFormat()->setFormatCode('#,##0.0000');
-                        $sheet->getStyle($col.$datos.':'.$col.$fin)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-                        for ($r = $datos; $r <= $fin; $r++) {
-                            $valor = $sheet->getCell($col.$r)->getValue();
-                            if ($valor === null || $valor === '') {
+                            if ($valor === null || $valor === '' || ! is_numeric($valor)) {
                                 continue;
                             }
                             $sheet->getCell($col.$r)->setValueExplicit((float) $valor, DataType::TYPE_NUMERIC);

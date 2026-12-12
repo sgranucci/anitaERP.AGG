@@ -619,8 +619,8 @@ $(document).off('keydown.ocNoEnterSubmitArticulo', 'input').on('keydown.ocNoEnte
 	}
 	if (this.id === 'consulta' && $(this).closest('#consultaarticuloModal').length) {
 		e.preventDefault();
-		var $elegir = $('#consultaarticuloModal #datos .eligeconsultaarticulo').first();
-		if ($elegir.length) {
+		var $elegir = $('#consultaarticuloModal #datos .eligeconsultaarticulo');
+		if ($elegir.length === 1) {
 			$elegir.trigger('click');
 		}
 		return false;
@@ -807,12 +807,19 @@ function activa_eventos_consultaarticulo()
             $(document).off('focusin.modal');
         }
         var input = inputConsultaArticuloModal();
-        if (input) {
+        if (!input || input.disabled) {
+            return;
+        }
+        window.setTimeout(function () {
+            if (!document.getElementById('consultaarticuloModal')
+                || !$('#consultaarticuloModal').hasClass('show')) {
+                return;
+            }
             input.focus();
-            if (input.select) {
+            if (input.value && typeof input.select === 'function') {
                 input.select();
             }
-        }
+        }, 0);
     });
 
     if (!window.__consultaArticuloInputCapture) {
@@ -839,6 +846,20 @@ function activa_eventos_consultaarticulo()
     $('#aceptaconsultaarticuloModal').on('click', function () {
         $('#consultaarticuloModal').modal('hide');
     });
+
+    $(document)
+        .off('click.filaConsultaArticulo', '#consultaarticuloModal #datos tr')
+        .on('click.filaConsultaArticulo', '#consultaarticuloModal #datos tr', function (event) {
+            if ($(event.target).closest('a, button, input, label').length) {
+                return;
+            }
+            var $btn = $(this).find('.eligeconsultaarticulo').first();
+            if (!$btn.length) {
+                return;
+            }
+            event.preventDefault();
+            $btn.trigger('click');
+        });
 
     $(document).on('click', '.eligeconsultaarticulo', function () {
         var $trArt = $(this).parents('tr');

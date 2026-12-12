@@ -14,7 +14,7 @@
     </style>
 </head>
 <body>
-    @include('stock.stkmov_agrupacion_reporte.partials.tabla_datos', [
+    @include('stock.stkmov_int_agrupacion_reporte.partials.tabla_datos', [
         'filas' => $filas ?? [],
         'totales' => $totales ?? [],
         'titulo' => $titulo ?? 'Kilos vendidos totales',

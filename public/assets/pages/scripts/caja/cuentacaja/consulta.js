@@ -130,6 +130,15 @@ function elegirPrimeraCuentacajaDelModal() {
     return false;
 }
 
+/** Enter en el buscador: elige solo si la búsqueda dejó una única cuenta. */
+function elegirUnicaCuentacajaDelModal() {
+    var $btns = $('#datoscuentacaja .eligeconsultacuentacaja');
+    if ($btns.length !== 1) {
+        return false;
+    }
+    return elegirPrimeraCuentacajaDelModal();
+}
+
 $(document).on('keyup', '#consultacuentacaja', function (e) {
     if (e.which === 13 || e.key === 'Enter') {
         return;
@@ -143,7 +152,7 @@ $(document).on('keydown', '#consultacuentacaja', function (e) {
     }
     e.preventDefault();
     e.stopPropagation();
-    if (!elegirPrimeraCuentacajaDelModal()) {
+    if (!elegirUnicaCuentacajaDelModal()) {
         buscar_datos_cuentacaja(String($(this).val() || '').trim());
     }
 });
@@ -153,15 +162,36 @@ $(document).on('submit', '#consultacuentacajaModal form', function (e) {
     elegirPrimeraCuentacajaDelModal();
 });
 
-$(document).on('dblclick', '#datoscuentacaja tr', function () {
-    $(this).find('.eligeconsultacuentacaja').trigger('click');
-});
+$(document)
+    .off('click.filaConsultaCuentacaja', '#datoscuentacaja tr')
+    .on('click.filaConsultaCuentacaja', '#datoscuentacaja tr', function (event) {
+        if ($(event.target).closest('a, button, input, label').length) {
+            return;
+        }
+        var $btn = $(this).find('.eligeconsultacuentacaja').first();
+        if (!$btn.length) {
+            return;
+        }
+        event.preventDefault();
+        $btn.trigger('click');
+    });
 
-$('#consultacuentacajaModal').on('shown.bs.modal', function () {
-    var $input = $(this).find('#consultacuentacaja');
-    $input.trigger('focus');
-    buscar_datos_cuentacaja(String($input.val() || '').trim());
-});
+$('#consultacuentacajaModal')
+    .off('shown.bs.modal.consultaCaja')
+    .on('shown.bs.modal.consultaCaja', function () {
+        var input = document.getElementById('consultacuentacaja');
+        window.setTimeout(function () {
+            var modal = document.getElementById('consultacuentacajaModal');
+            if (!modal || !modal.classList.contains('show') || !input || input.disabled) {
+                return;
+            }
+            input.focus();
+            if (input.value && typeof input.select === 'function') {
+                input.select();
+            }
+        }, 0);
+        buscar_datos_cuentacaja(String(input ? input.value : '').trim());
+    });
 
 $('#aceptaconsultacuentacajaModal').on('click', function () {
     if (!elegirPrimeraCuentacajaDelModal()) {

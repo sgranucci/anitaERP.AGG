@@ -415,13 +415,34 @@ function aceptarCodigoClienteDesdeInput($input) {
     leeUnCliente(0, codigo, true);
 }
 
-function elegirPrimerClienteDelModal() {
-    var $btn = $('#datoscliente .eligeconsultacliente').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
+function enfocarBuscadorConsultaCliente() {
+    var input = document.getElementById('consultacliente');
+    if (!input || input.disabled) {
+        return;
     }
-    return false;
+    window.setTimeout(function () {
+        if (!modalConsultaClienteAbierto()) {
+            return;
+        }
+        input.focus();
+        if (input.value && typeof input.select === 'function') {
+            input.select();
+        }
+    }, 0);
+}
+
+/** Enter en el buscador: elige solo si la búsqueda dejó un único cliente. */
+function elegirUnicoClienteDelModal() {
+    var $btns = $('#datoscliente .eligeconsultacliente');
+    if ($btns.length !== 1) {
+        return false;
+    }
+    $btns.trigger('click');
+    return true;
+}
+
+function clicFueraDeAccionConsulta(event) {
+    return $(event.target).closest('a, button, input, label').length === 0;
 }
 
 function manejarF1CodigoClienteCapture(e) {
@@ -487,7 +508,7 @@ function manejarEnterBuscadorClienteCapture(e) {
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!elegirPrimerClienteDelModal()) {
+    if (!elegirUnicoClienteDelModal()) {
         buscar_datos_cliente(target.value);
     }
 }
@@ -589,7 +610,7 @@ function activa_eventos_consultacliente()
         .on('shown.bs.modal.consultaCliente', function () {
             consultaClienteModalAbriendo = false;
             restaurarUltimaConsultaClienteEnModal();
-            $(this).find('[autofocus]').focus();
+            enfocarBuscadorConsultaCliente();
         })
         .on('hidden.bs.modal.consultaCliente', function () {
             consultaClienteModalAbriendo = false;
@@ -609,7 +630,7 @@ function activa_eventos_consultacliente()
             }
             e.preventDefault();
             e.stopPropagation();
-            if (!elegirPrimerClienteDelModal()) {
+            if (!elegirUnicoClienteDelModal()) {
                 buscar_datos_cliente($(this).val());
             }
         });
@@ -635,6 +656,20 @@ function activa_eventos_consultacliente()
         .off('click.consultaCliente')
         .on('click.consultaCliente', function () {
             $('#consultaclienteModal').modal('hide');
+        });
+
+    $(document)
+        .off('click.filaConsultaCliente', '#datoscliente tr')
+        .on('click.filaConsultaCliente', '#datoscliente tr', function (event) {
+            if (!clicFueraDeAccionConsulta(event)) {
+                return;
+            }
+            var $btn = $(this).find('.eligeconsultacliente').first();
+            if (!$btn.length) {
+                return;
+            }
+            event.preventDefault();
+            $btn.trigger('click');
         });
 
     $(document)

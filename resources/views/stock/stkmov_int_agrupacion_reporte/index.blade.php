@@ -21,11 +21,6 @@
             <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Kilos vendidos totales</h3>
                 <div class="card-tools ml-auto">
-                    @if (! empty($puede_configurar))
-                        <a href="{{ route('configuracion_stkmov_agrupacion') }}" class="btn btn-outline-light btn-sm">
-                            <i class="fa fa-cog"></i> Comprobantes
-                        </a>
-                    @endif
                     <a href="{{ route('reporte_stkmov_int_agrupacion') }}" class="btn btn-outline-light btn-sm" title="Limpiar filtros">
                         <i class="fa fa-eraser"></i> Limpiar
                     </a>
@@ -35,11 +30,8 @@
                 <input type="hidden" name="consultar" value="1">
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
-                        Totales por agrupación en kilos vendidos. Suma los movimientos de stock
-                        de Villafranca y de El Bierzo (Anita l-stkmovint), solo comprobantes de venta.
-                        @if (! empty($codigos))
-                            Entran: {{ implode(', ', $codigos) }}.
-                        @endif
+                        Mismo listado que Anita (l-stkmovint, x agrupación). Suma el stock de
+                        Villafranca y de El Bierzo. Entran todas las facturas y notas de crédito.
                     </p>
                     @if (! empty($error))
                         <div class="alert alert-warning">{{ $error }}</div>
@@ -59,6 +51,14 @@
                                    value="{{ $filtros['fecha_hasta'] ?? '' }}" required>
                         </div>
                     </div>
+                    <div class="form-group row">
+                        <label for="dto_cobro" class="col-lg-2 control-label text-right pr-2">Dto. x cobro %</label>
+                        <div class="col-lg-2">
+                            <input type="number" name="dto_cobro" id="dto_cobro" class="form-control"
+                                   step="0.01" min="0" max="100"
+                                   value="{{ number_format((float) ($filtros['dto_cobro'] ?? 5), 2, '.', '') }}">
+                        </div>
+                    </div>
                     <div class="form-group row mb-0">
                         <div class="col-lg-2"></div>
                         <div class="col-lg-10">
@@ -75,9 +75,8 @@
                     @if ($totales)
                         <div class="mb-2">
                             <span class="badge badge-info mr-1">Artículos: {{ (int) ($totales['articulos'] ?? 0) }}</span>
-                            <span class="badge badge-dark mr-1">Saldo kg: {{ number_format((float) ($totales['saldo'] ?? 0), 1, ',', '.') }}</span>
-                            <span class="badge badge-secondary mr-1">Renglones Villafranca: {{ (int) ($totales['lineas_villafranca'] ?? 0) }}</span>
-                            <span class="badge badge-secondary mr-1">Renglones Bierzo: {{ (int) ($totales['lineas_bierzo'] ?? 0) }}</span>
+                            <span class="badge badge-dark mr-1">Saldo kg: {{ number_format((float) ($totales['saldo'] ?? 0), 2, ',', '.') }}</span>
+                            <span class="badge badge-secondary mr-1">Total: {{ number_format((float) ($totales['total'] ?? 0), 2, ',', '.') }}</span>
                         </div>
                     @endif
 
@@ -92,8 +91,9 @@
                             <div class="tabla-ancha-scroll-top-inner"></div>
                         </div>
                         <div class="tabla-ancha-wrap">
-                            @include('stock.stkmov_agrupacion_reporte.partials.tabla_datos', [
+                            @include('stock.stkmov_int_agrupacion_reporte.partials.tabla_datos', [
                                 'filas' => $filas,
+                                'totales' => $totales,
                                 'puede_ver_articulo' => $puede_ver_articulo ?? false,
                             ])
                         </div>

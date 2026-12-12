@@ -14,7 +14,7 @@
         <form action="" method="post">
 			      <div class="form-group row align-items-center mb-2" style="gap: 8px;">
    				    <label for="consultacliente" class="col-form-label mb-0">Buscar:</label>
-              {{-- Sin autofocus HTML: en página de factura robaba el foco del #codigocliente. El shown.bs.modal ya enfoca. --}}
+              {{-- Sin autofocus HTML: en la factura robaba el foco del código de cliente. El foco lo pone shown.bs.modal sobre #consultacliente. --}}
               <input type="text" name="consultacliente" id="consultacliente" class="form-control form-control-sm" style="max-width: 18rem;" autocomplete="off">
               <label for="consulta_cliente_modalidad" class="col-form-label mb-0 ml-2">Modalidad:</label>
               <select name="consulta_cliente_modalidad" id="consulta_cliente_modalidad" class="form-control form-control-sm" style="max-width: 16rem;" title="Genérica busca en todos los campos. Nombre empieza con filtra solo por nombre. Se recuerda por usuario en este navegador.">
@@ -24,6 +24,10 @@
               <input type="hidden" name="consultacliente_id" id="consultacliente_id">
 			      </div>
         
+        <style>
+          #consultaclienteModal #datoscliente tr:has(.eligeconsultacliente) { cursor: pointer; }
+          #consultaclienteModal #datoscliente tr:has(.eligeconsultacliente):hover > td { background-color: #d6eaf8; }
+        </style>
         <table class="table table-striped table-bordered table-hover" id="tabla-data">
           <thead>
               <th>ID</th>

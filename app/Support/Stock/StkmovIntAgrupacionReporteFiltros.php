@@ -9,41 +9,67 @@ use Illuminate\Http\Request;
  */
 final class StkmovIntAgrupacionReporteFiltros
 {
+    public const DTO_COBRO_DEFAULT = 5.0;
+
     /**
-     * @return array{fecha_desde: string, fecha_hasta: string}
+     * @return array{fecha_desde: string, fecha_hasta: string, dto_cobro: float}
      */
     public static function resolverDesdeRequest(Request $request): array
     {
-        return StkmovAgrupacionReporteFiltros::resolverDesdeRequest($request);
+        $fechas = StkmovAgrupacionReporteFiltros::resolverDesdeRequest($request);
+
+        return $fechas + [
+            'dto_cobro' => self::dtoCobro($request->input('dto_cobro')),
+        ];
     }
 
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string}  $filtros
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, dto_cobro?: float|string}  $filtros
      * @return array<string, mixed>
      */
     public static function paraQueryString(array $filtros): array
     {
-        return StkmovAgrupacionReporteFiltros::paraQueryString($filtros);
+        $query = StkmovAgrupacionReporteFiltros::paraQueryString($filtros);
+        $query['dto_cobro'] = number_format(self::dtoCobro($filtros['dto_cobro'] ?? null), 2, '.', '');
+
+        return $query;
     }
 
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string}  $filtros
-     * @param  list<string>  $codigos
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, dto_cobro?: float|string}  $filtros
      */
-    public static function subtitulo(array $filtros, array $codigos): string
+    public static function subtitulo(array $filtros): string
     {
-        $partes = ['x Agrupación · Villafranca + Bierzo'];
+        $partes = ['x Agrupación (Art + Fecha)'];
         $desde = (string) ($filtros['fecha_desde'] ?? '');
         $hasta = (string) ($filtros['fecha_hasta'] ?? '');
         if ($desde !== '' || $hasta !== '') {
             $partes[] = 'Desde '.StkmovAgrupacionReporteFiltros::fechaHumana($desde)
                 .' hasta '.StkmovAgrupacionReporteFiltros::fechaHumana($hasta);
         }
-        if ($codigos !== []) {
-            $partes[] = 'Comprobantes '.implode(', ', $codigos);
-        }
-        $partes[] = 'Kilos vendidos totales (stkmov)';
+        $partes[] = 'Dto. x cobro: '.number_format(self::dtoCobro($filtros['dto_cobro'] ?? null), 2, ',', '.').'%';
+        $partes[] = 'Solo ventas (facturas y notas de crédito)';
 
         return implode(' · ', $partes);
+    }
+
+    public static function dtoCobro(mixed $valor): float
+    {
+        if ($valor === null || $valor === '') {
+            return self::DTO_COBRO_DEFAULT;
+        }
+        $texto = str_replace(',', '.', trim((string) $valor));
+        if (! is_numeric($texto)) {
+            return self::DTO_COBRO_DEFAULT;
+        }
+        $n = (float) $texto;
+        if ($n < 0) {
+            return 0.0;
+        }
+        if ($n > 100) {
+            return 100.0;
+        }
+
+        return round($n, 2);
     }
 }

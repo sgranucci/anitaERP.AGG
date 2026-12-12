@@ -895,6 +895,20 @@ function activa_eventos_consulta_cuentacontable()
         }
     });
 
+    $(document)
+        .off('click.filaConsultaCuenta', '#datoscuentas tr')
+        .on('click.filaConsultaCuenta', '#datoscuentas tr', function (event) {
+            if ($(event.target).closest('a, button, input, label').length) {
+                return;
+            }
+            var $btn = $(this).find('.eligeconsultacuentacontable').first();
+            if (!$btn.length) {
+                return;
+            }
+            event.preventDefault();
+            $btn.get(0).click();
+        });
+
     $(document).off('click.eligeconsultacuentacontable').on('click.eligeconsultacuentacontable', '.eligeconsultacuentacontable', function () {
         var $tr = $(this).closest('tr');
         var data = {

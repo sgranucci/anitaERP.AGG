@@ -14,11 +14,15 @@
         {{-- Sin form anidado: si el partial va dentro de otro form, HTML cierra el padre. --}}
         <div class="form-group row">
           <label for="consultacuentacaja" class="col-form-label">Buscar:</label>
-          <input type="text" name="consultacuentacaja" id="consultacuentacaja" class="form-control" autofocus autocomplete="off">
+          <input type="text" name="consultacuentacaja" id="consultacuentacaja" class="form-control" autocomplete="off">
           <input type="hidden" name="consultacuentacaja" id="consultacuentacaja_id">
           <input type="hidden" name="consultaempresacaja" id="consultaempresacaja_id">
         </div>
 
+        <style>
+          #consultacuentacajaModal #datoscuentacaja tr:has(.eligeconsultacuentacaja) { cursor: pointer; }
+          #consultacuentacajaModal #datoscuentacaja tr:has(.eligeconsultacuentacaja):hover > td { background-color: #d6eaf8; }
+        </style>
         <div class="table-responsive" style="max-height: 65vh;">
           <table class="table table-striped table-bordered table-hover mb-0" id="tabla-data">
             <thead>

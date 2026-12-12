@@ -11078,6 +11078,12 @@ class FacturacionService
 		$cotizaciones = [];
 		$totalMonto = 0;
 		$asientoYaInvertido = $this->asientoContableTieneMontosCruzados($asientocontable);
+		// NCE puede quedar con signo Suma. La nota de crédito igual acredita deudores
+		// (ventas e IVA al Debe). NCD/NCG ya llegan con signo Resta. Un asiento que
+		// trae Debe y Haber juntos no se vuelve a dar vuelta.
+		if (! $asientoYaInvertido && $signo > 0 && $tipoNc instanceof Tipotransaccion && $tipoNc->esNotaCredito()) {
+			$signo = -1.;
+		}
 		foreach ($asientocontable as $imputacion)
 		{
 			$monto = (float) ($imputacion['monto'] ?? 0);
