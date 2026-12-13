@@ -19,9 +19,7 @@ Route::get('password/reset/{token}', 'Auth\ResetPasswordController@showResetForm
 Route::post('password/reset', 'Auth\ResetPasswordController@reset')->name('password.update');
 
 Route::get('/', 'InicioController@index')->name('inicio');
-Route::get('home', function () {
-    return redirect()->route('inicio');
-});
+Route::get('home', 'CompatRedirectController@home');
 Route::get('seguridad/login', 'Seguridad\LoginController@index')->name('login');
 Route::get('seguridad/cambia_password', 'Seguridad\HomeController@cambiaPassword')->middleware('auth')->name('cambia_password');
 Route::post('seguridad/graba_password', 'Seguridad\HomeController@grabaPassword')->middleware('auth')->name('graba_password');
@@ -43,9 +41,7 @@ Route::middleware('auth')->group(function () {
     Route::post('seguridad/barra-tareas/reordenar', 'Seguridad\BarraTareasController@reordenar')->name('barra_tareas_reordenar');
 });
 
-Route::get('csrf-token', function () {
-    return response()->json(['token' => csrf_token()]);
-})->middleware('auth')->name('csrf_token_refresh');
+Route::get('csrf-token', 'AjaxController@csrfToken')->middleware('auth')->name('csrf_token_refresh');
 
 // ARCA - Padrón (Constancia de Inscripción)
 Route::post('arca/constancia-inscripcion', 'Arca\ConstanciaInscripcionController@consultar')
@@ -797,23 +793,15 @@ Route::get('stock/precio/importar-lista-archivo', 'Stock\ListaPrecioArchivoImpor
 Route::post('stock/precio/importar-lista-archivo/preview', 'Stock\ListaPrecioArchivoImportController@preview')->name('precio_importar_lista_archivo_preview');
 Route::post('stock/precio/importar-lista-archivo', 'Stock\ListaPrecioArchivoImportController@importar')->name('precio_importar_lista_archivo_ejecutar');
 // Alias legacy Bagnara → formato estándar
-Route::get('stock/precio/importar-lista-bagnara', static function () {
-    return redirect()->route('precio_importar_lista_archivo', [], 301);
-});
+Route::get('stock/precio/importar-lista-bagnara', 'CompatRedirectController@importarListaBagnara');
 
 /*
  * Tienda nube
  */
 
 if ((string) config('app.empresa') === 'Calzados Ferli') {
-    Route::get('stock/crearimportaciontiendanube', function () {
-        return redirect()->route('tiendanube_stock_subidas');
-    })->name('crear_importacion_tiendanube');
-    Route::post('stock/importartiendanube', function () {
-        return redirect()
-            ->route('tiendanube_stock_subidas')
-            ->with('mensaje', 'La importación por archivo fue reemplazada por la subida de stock y precios.');
-    })->name('importar_tiendanube');
+    Route::get('stock/crearimportaciontiendanube', 'CompatRedirectController@crearImportacionTiendanube')->name('crear_importacion_tiendanube');
+    Route::post('stock/importartiendanube', 'CompatRedirectController@importarTiendanube')->name('importar_tiendanube');
     Route::get('ventas/crearimportacionfacturastiendanube', 'Ventas\FacturanteControllerFerli@crearImportacion')->name('crear_importacion_facturas_tiendanube');
     Route::post('ventas/listarfacturastiendanube', 'Ventas\FacturanteControllerFerli@listarComprobanteFull')->name('listar_facturas_tiendanube');
     Route::post('ventas/generarfacturastiendanube', 'Ventas\FacturanteControllerFerli@generarFacturasTiendaNube')->name('generar_facturas_tiendanube');
@@ -855,15 +843,9 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::put('ventas/facturacion-local/turnos/{id}', 'Ventas\FacturacionLocal\TurnoLocalController@actualizar')->name('actualizar_turno_local');
     Route::delete('ventas/facturacion-local/turnos/{id}', 'Ventas\FacturacionLocal\TurnoLocalController@eliminar')->name('eliminar_turno_local');
 
-    Route::get('ventas/facturacion-local/turno', function () {
-        return redirect()->route('facturacion_local_turno', request()->query());
-    });
-    Route::get('ventas/facturacion-local/turno/crear', function () {
-        return redirect()->route('crear_turno_local');
-    });
-    Route::get('ventas/facturacion-local/turno/{id}/editar', function ($id) {
-        return redirect()->route('editar_turno_local', $id);
-    });
+    Route::get('ventas/facturacion-local/turno', 'CompatRedirectController@facturacionLocalTurnoIndex');
+    Route::get('ventas/facturacion-local/turno/crear', 'CompatRedirectController@facturacionLocalTurnoCrear');
+    Route::get('ventas/facturacion-local/turno/{id}/editar', 'CompatRedirectController@facturacionLocalTurnoEditar');
 
     Route::get('ventas/facturacion-local/cierres-turno', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@index')->name('facturacion_local_turnos');
     Route::get('ventas/facturacion-local/cierres-turno/{id}', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@ver')->name('facturacion_local_turno_ver');

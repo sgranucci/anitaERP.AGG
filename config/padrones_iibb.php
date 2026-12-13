@@ -110,4 +110,21 @@ return [
         'sync_hora' => env('PADRON_IIBB_ARBA_SYNC_HORA', '19:00'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Purga de archivos ya importados (disco)
+    |--------------------------------------------------------------------------
+    |
+    | padron-iibb:purge-archivos — diario. Borra bandeja ok/error, temp/padrones
+    | y storage/app/padrones vinculados a cargas OK con más de N días.
+    | No toca entrada ni procesando. Homes del operador (PADRON_IIBB_DIRS) no.
+    |
+    */
+
+    'archivos_purga' => [
+        'habilitada' => filter_var(env('PADRON_IIBB_ARCHIVOS_PURGA_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
+        'dias' => (int) env('PADRON_IIBB_ARCHIVOS_PURGA_DIAS', 5),
+        'hora' => env('PADRON_IIBB_ARCHIVOS_PURGA_HORA', '04:10'),
+    ],
+
 ];

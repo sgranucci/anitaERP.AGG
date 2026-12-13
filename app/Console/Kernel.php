@@ -161,6 +161,14 @@ class Kernel extends ConsoleKernel
         // SIRCIP: borra períodos más viejos que padrones_iibb.sircip.conservar_periodos (nunca el último cargado).
         $schedule->command('padron-sircip:purge')->monthlyOn(10, '03:15');
 
+        // Archivos de padrón ya importados (bandeja ok/error + storage): libera disco en todas las instalaciones.
+        $horaPurgeArchivos = (string) config('padrones_iibb.archivos_purga.hora', '04:10');
+        $schedule->command('padron-iibb:purge-archivos')
+            ->dailyAt($horaPurgeArchivos)
+            ->withoutOverlapping(60)
+            ->appendOutputTo(storage_path('logs/padron-iibb-purge-archivos.log'))
+            ->when(fn () => (bool) config('padrones_iibb.archivos_purga.habilitada', true));
+
         // Descarga DFE ARBA + encola import: último día del mes, padrón del mes siguiente.
         // Se prende con el mismo tilde de Buenos Aires que el resto de los padrones.
         $horaArbaSync = (string) config('padrones_iibb.arba.sync_hora', '22:00');

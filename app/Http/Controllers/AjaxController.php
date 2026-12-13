@@ -27,4 +27,9 @@ class AjaxController extends Controller
 
         return response()->json(['mensaje' => 'ok']);
     }
+
+    public function csrfToken()
+    {
+        return response()->json(['token' => csrf_token()]);
+    }
 }
