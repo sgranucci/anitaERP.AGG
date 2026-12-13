@@ -70,12 +70,14 @@ class FacturacionLocalReporteController extends Controller
             'filtros' => $filtros,
             'filtrosQuery' => $filtrosQuery,
             'modos' => FacturacionLocalVentasArticulosReporteFiltros::MODOS,
+            'origenes' => FacturacionLocalVentasArticulosReporteFiltros::ORIGENES,
             'consultado' => $consultado,
             'resultado' => $resultado,
             'filas_pag' => $filasPag,
             'filas_vista' => $filasVista,
             'periodo_texto' => FacturacionLocalVentasArticulosReporteFiltros::formatearPeriodoTexto($filtros),
             'modo_texto' => FacturacionLocalVentasArticulosReporteFiltros::etiquetaModo($filtros),
+            'origen_texto' => FacturacionLocalVentasArticulosReporteFiltros::etiquetaOrigen($filtros),
             'puede_ver_articulo' => can('editar-articulos', false) || can('listar-articulos', false),
         ]);
     }
@@ -113,7 +115,8 @@ class FacturacionLocalReporteController extends Controller
         $subtitulo = 'Empresa: '.($resultado['nombreempresa'] ?? '')
             .' · Punto de venta: '.($resultado['puntoventa_texto'] ?? $resultado['local_texto'] ?? '')
             .' · '.($resultado['periodo_texto'] ?? '')
-            .' · '.($resultado['modo_texto'] ?? '');
+            .' · '.($resultado['modo_texto'] ?? '')
+            .' · '.($resultado['origen_texto'] ?? '');
         if (! empty($resultado['incluir_costo']) && ($resultado['costo_formula'] ?? '') !== '') {
             $subtitulo .= ' · '.$resultado['costo_formula'];
         }

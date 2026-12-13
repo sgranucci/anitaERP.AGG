@@ -15,10 +15,26 @@ final class FacturacionLocalVentasArticulosReporteFiltros
 
     public const MODO_CERRADO = 'cerrado';
 
+    /** Solo facturas y notas de crédito del PV (comportamiento histórico). */
+    public const ORIGEN_FACTURAS = 'facturas';
+
+    /** Solo remitos externos (REX) confirmados del local del PV. */
+    public const ORIGEN_REX = 'rex';
+
+    /** Facturas/NC + REX sumados (como tipos de comprobante en Anita viejo). */
+    public const ORIGEN_AMBOS = 'ambos';
+
     /** @var list<array{valor:string,etiqueta:string}> */
     public const MODOS = [
         ['valor' => self::MODO_ABIERTO_TALLE, 'etiqueta' => 'Abierto por talle'],
         ['valor' => self::MODO_CERRADO, 'etiqueta' => 'Cerrado por artículo / combinación'],
+    ];
+
+    /** @var list<array{valor:string,etiqueta:string}> */
+    public const ORIGENES = [
+        ['valor' => self::ORIGEN_FACTURAS, 'etiqueta' => 'Facturas y NC'],
+        ['valor' => self::ORIGEN_REX, 'etiqueta' => 'Solo REX'],
+        ['valor' => self::ORIGEN_AMBOS, 'etiqueta' => 'Facturas/NC + REX'],
     ];
 
     /**
@@ -36,11 +52,17 @@ final class FacturacionLocalVentasArticulosReporteFiltros
             $modo = self::MODO_ABIERTO_TALLE;
         }
 
+        $origen = strtolower(trim((string) $request->input('origen', self::ORIGEN_FACTURAS)));
+        if (! in_array($origen, [self::ORIGEN_FACTURAS, self::ORIGEN_REX, self::ORIGEN_AMBOS], true)) {
+            $origen = self::ORIGEN_FACTURAS;
+        }
+
         return [
             'puntoventa_ids' => self::normalizarIds($request->input('puntoventa_id', [])),
             'fecha_desde' => $desde,
             'fecha_hasta' => $hasta,
             'modo' => $modo,
+            'origen' => $origen,
             'incluir_costo' => $request->boolean('incluir_costo'),
         ];
     }
@@ -129,6 +151,10 @@ final class FacturacionLocalVentasArticulosReporteFiltros
         if ($modo !== self::MODO_ABIERTO_TALLE) {
             $out['modo'] = $modo;
         }
+        $origen = (string) ($filtros['origen'] ?? self::ORIGEN_FACTURAS);
+        if ($origen !== self::ORIGEN_FACTURAS) {
+            $out['origen'] = $origen;
+        }
         if (! empty($filtros['incluir_costo'])) {
             $out['incluir_costo'] = 1;
         }
@@ -164,6 +190,53 @@ final class FacturacionLocalVentasArticulosReporteFiltros
         }
 
         return self::MODOS[0]['etiqueta'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function origen(array $filtros): string
+    {
+        $origen = (string) ($filtros['origen'] ?? self::ORIGEN_FACTURAS);
+
+        return in_array($origen, [self::ORIGEN_FACTURAS, self::ORIGEN_REX, self::ORIGEN_AMBOS], true)
+            ? $origen
+            : self::ORIGEN_FACTURAS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function etiquetaOrigen(array $filtros): string
+    {
+        $origen = self::origen($filtros);
+        foreach (self::ORIGENES as $op) {
+            if ($op['valor'] === $origen) {
+                return $op['etiqueta'];
+            }
+        }
+
+        return self::ORIGENES[0]['etiqueta'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function incluyeFacturas(array $filtros): bool
+    {
+        $origen = self::origen($filtros);
+
+        return $origen === self::ORIGEN_FACTURAS || $origen === self::ORIGEN_AMBOS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function incluyeRex(array $filtros): bool
+    {
+        $origen = self::origen($filtros);
+
+        return $origen === self::ORIGEN_REX || $origen === self::ORIGEN_AMBOS;
     }
 
     public static function esAbiertoPorTalle(array $filtros): bool

@@ -40,11 +40,11 @@
             <form method="get" action="{{ route('facturacion_local_reportes') }}" id="form-fl-ventas-articulos" class="mb-0">
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
-                        Ventas del punto de venta (facturas menos notas de crédito: mostrador, Facturante y Tiendanube)
-                        por artículo, combinación/color y talle. Elija uno o varios puntos de venta, el rango de fechas y si
-                        abre por talle o cierra por artículo/combinación. Importe bruto es el precio de lista; Descuento, el
-                        de la línea; Importe venta, el precio grabado en la factura (con IVA). Gravado e IVA quedan en el
-                        comprobante, igual en letra A y en letra B. El tilde de costo agrega P.Vta., P.Costo e importe al costo
+                        Ventas del punto de venta por artículo, combinación/color y talle.
+                        En <strong>Origen</strong> elegí Facturas/NC, Solo REX (pares e importe del remito externo) o ambos sumados
+                        (como tipos de comprobante en Anita). Importe bruto es el precio de lista; Descuento, el de la línea;
+                        Importe venta, el grabado en la factura (con IVA) o en el REX. El tilde de costo agrega P.Vta., P.Costo
+                        e importe al costo
                         ({{ \App\Support\Ventas\FacturacionLocal\FacturacionLocalCostoFabricaSupport::etiquetaFormula() }}).
                         @if (can('editar-facturacion-local-parametro', false))
                             ·
@@ -101,7 +101,7 @@
 
                     <div class="form-group row">
                         <label for="modo" class="col-lg-2 control-label text-right pr-2">Apertura</label>
-                        <div class="col-lg-4">
+                        <div class="col-lg-3">
                             <select name="modo" id="modo" class="form-control">
                                 @foreach ($modos as $op)
                                     <option value="{{ $op['valor'] }}" @selected(($filtros['modo'] ?? '') === $op['valor'])>
@@ -110,8 +110,23 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div class="col-lg-5">
-                            <div class="custom-control custom-checkbox pt-2">
+                        <label for="origen" class="col-lg-2 control-label text-right pr-2">Origen</label>
+                        <div class="col-lg-3">
+                            <select name="origen" id="origen" class="form-control" title="Tipo de comprobante (como en Anita)">
+                                @foreach ($origenes as $op)
+                                    <option value="{{ $op['valor'] }}" @selected(($filtros['origen'] ?? 'facturas') === $op['valor'])>
+                                        {{ $op['etiqueta'] }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            <small class="form-text text-muted">REX: pares e importe del remito externo del local.</small>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <div class="col-lg-2"></div>
+                        <div class="col-lg-8">
+                            <div class="custom-control custom-checkbox">
                                 <input type="checkbox" class="custom-control-input" id="incluir_costo" name="incluir_costo" value="1"
                                     @checked(! empty($filtros['incluir_costo']))>
                                 <label class="custom-control-label" for="incluir_costo">
@@ -144,6 +159,7 @@
                             <strong>Punto de venta:</strong> {{ $resultado['puntoventa_texto'] ?? $resultado['local_texto'] ?? '' }}
                             · <strong>Período:</strong> {{ $periodo_texto ?? '' }}
                             · <strong>Modo:</strong> {{ $modo_texto ?? '' }}
+                            · <strong>Origen:</strong> {{ $origen_texto ?? ($resultado['origen_texto'] ?? '') }}
                             @if (! empty($resultado['incluir_costo']))
                                 · <strong>Costo:</strong> {{ $resultado['costo_formula'] ?? '' }}
                             @endif
