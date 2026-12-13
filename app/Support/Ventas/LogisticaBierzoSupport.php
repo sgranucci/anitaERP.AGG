@@ -95,6 +95,71 @@ final class LogisticaBierzoSupport
     }
 
     /**
+     * Importe de "Total Logistica" en los conceptos del pie.
+     *
+     * @param  list<array<string, mixed>>  $conceptos
+     */
+    public static function importeDesdeConceptos(array $conceptos): float
+    {
+        foreach ($conceptos as $fila) {
+            if (! is_array($fila) || ! self::esConceptoLogistica($fila['concepto'] ?? '')) {
+                continue;
+            }
+
+            return VentaImporteDosDecimalesSupport::redondear((float) ($fila['importe'] ?? 0));
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * No imputar logística otra vez: ya está en las líneas de venta.
+     *
+     * Pasa cuando el neto del asiento ya es mercadería + logística, o cuando el
+     * Gravado llegó fusionado (pie de impresión) e iguala la base del IVA.
+     *
+     * @param  list<array<string, mixed>>  $lineasAsiento  líneas ya armadas (neto)
+     * @param  list<array<string, mixed>>  $conceptos
+     */
+    public static function omitirLineaAsientoSeparada(array $lineasAsiento, array $conceptos): bool
+    {
+        $logistica = self::importeDesdeConceptos($conceptos);
+        if (abs($logistica) < 0.01) {
+            return true;
+        }
+
+        $sumaVentas = 0.0;
+        foreach ($lineasAsiento as $linea) {
+            if (! is_array($linea)) {
+                continue;
+            }
+            $sumaVentas += (float) ($linea['monto'] ?? 0);
+        }
+        $sumaVentas = VentaImporteDosDecimalesSupport::redondear($sumaVentas);
+        $netoFiscal = FacturaAsientoDescuentoPieSupport::netoVentaFiscal($conceptos);
+
+        if (abs($sumaVentas - $netoFiscal - $logistica) < 0.02) {
+            return true;
+        }
+
+        $baseIva = 0.0;
+        foreach ($conceptos as $fila) {
+            if (! is_array($fila)) {
+                continue;
+            }
+            $nombre = trim((string) ($fila['concepto'] ?? ''));
+            if (! preg_match('/^Iva\s+/i', $nombre)) {
+                continue;
+            }
+            $baseIva += (float) ($fila['baseimponible'] ?? 0);
+        }
+        $baseIva = VentaImporteDosDecimalesSupport::redondear($baseIva);
+
+        return abs($netoFiscal - $baseIva) < 0.02
+            && abs($sumaVentas - $netoFiscal) < 0.02;
+    }
+
+    /**
      * Tras calcular IVA/IIBB: tasa 0 (no muestra 21 en pie) y orden antes del gravado.
      * No altera el importe del Gravado (sigue = mercadería) para grabar venta_impuesto.
      *

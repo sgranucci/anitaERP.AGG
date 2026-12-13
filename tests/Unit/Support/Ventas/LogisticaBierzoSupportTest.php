@@ -131,4 +131,40 @@ final class LogisticaBierzoSupportTest extends TestCase
         $this->assertSame('Gravado al 21%', $ordenado[1]['concepto']);
         $this->assertSame(1000.0, $ordenado[1]['importe']);
     }
+
+    public function test_omite_linea_asiento_si_ventas_ya_tienen_logistica(): void
+    {
+        $conceptos = [
+            ['concepto' => 'Gravado al 21.000%', 'importe' => 28032.22, 'baseimponible' => 0],
+            ['concepto' => 'Total Logistica', 'importe' => 420.48],
+            ['concepto' => 'Iva 21%', 'importe' => 5975.07, 'baseimponible' => 28452.70],
+        ];
+        $lineas = [['monto' => 28452.70, 'origen' => 'neto']];
+
+        $this->assertTrue(LogisticaBierzoSupport::omitirLineaAsientoSeparada($lineas, $conceptos));
+    }
+
+    public function test_no_omite_linea_asiento_si_ventas_son_solo_mercaderia(): void
+    {
+        $conceptos = [
+            ['concepto' => 'Gravado al 21.000%', 'importe' => 28032.22, 'baseimponible' => 0],
+            ['concepto' => 'Total Logistica', 'importe' => 420.48],
+            ['concepto' => 'Iva 21%', 'importe' => 5975.07, 'baseimponible' => 28452.70],
+        ];
+        $lineas = [['monto' => 28032.22, 'origen' => 'neto']];
+
+        $this->assertFalse(LogisticaBierzoSupport::omitirLineaAsientoSeparada($lineas, $conceptos));
+    }
+
+    public function test_omite_linea_asiento_si_gravado_ya_fusiona_logistica(): void
+    {
+        $conceptos = [
+            ['concepto' => 'Gravado al 21.000%', 'importe' => 28452.70, 'baseimponible' => 0],
+            ['concepto' => 'Total Logistica', 'importe' => 420.48],
+            ['concepto' => 'Iva 21%', 'importe' => 5975.07, 'baseimponible' => 28452.70],
+        ];
+        $lineas = [['monto' => 28452.70, 'origen' => 'neto']];
+
+        $this->assertTrue(LogisticaBierzoSupport::omitirLineaAsientoSeparada($lineas, $conceptos));
+    }
 }

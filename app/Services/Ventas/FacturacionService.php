@@ -124,6 +124,7 @@ use App\Support\Ventas\AnitaVengravCodigoTasaSupport;
 use App\Support\Ventas\ElBierzoFacturaBPercepcionCabaSupport;
 use App\Models\Contable\Centrocosto;
 use App\Support\Ventas\FacturaAsientoDescuentoPieSupport;
+use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\FacturaMostradorAsientoManualSupport;
 use App\Support\Ventas\Ferli\FacturaAsientoIvaPrecioFerliSupport;
 use App\Support\Ventas\FacturaBTotalesImpresionSupport;
@@ -10649,6 +10650,10 @@ class FacturacionService
 				{
 					if (strpos($conc['concepto'], 'Logistica') !== false)
 					{
+						if (LogisticaBierzoSupport::omitirLineaAsientoSeparada($asientoContable, $conceptostotales)) {
+							continue;
+						}
+
 						$cuenta = config('facturacion.CUENTACONTABLE_LOGISTICA');	
 
 						$cuentacontable = $this->cuentacontableRepository->findPorCodigo($empresa_id, $cuenta);
