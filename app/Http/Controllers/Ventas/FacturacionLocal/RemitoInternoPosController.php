@@ -78,47 +78,69 @@ class RemitoInternoPosController extends Controller
         $usocuentacajaLocalId = FacturacionLocalUsoCuentacajaSupport::resolverId() ?? 0;
         $usocuentacajaRexId = FacturacionLocalRexUsoCuentacajaSupport::resolverId() ?? 0;
 
-        // REX: solo cuentas del uso REX (efectivo) que además estén en el local.
+        // REX: medios del local con tema permitido (efectivo/fondo fijo, transferencias, LISTO),
+        // unidos a las del uso REX por si faltan en el pivot.
         $idsLocal = ($local?->cuentacajas ?? collect())->pluck('id')->map(static fn ($id) => (int) $id)->all();
-        $cuentasRex = FacturacionLocalRexUsoCuentacajaSupport::cuentas(
+        $cuentasRexUso = FacturacionLocalRexUsoCuentacajaSupport::cuentas(
             $empresaIdPos > 0 ? $empresaIdPos : null,
             $idsLocal !== [] ? $idsLocal : null
         );
-        // Fallback: si el local no tiene pivot, mostrar efectivo REX de la empresa.
-        if ($cuentasRex->isEmpty() && $idsLocal !== []) {
-            $cuentasRex = FacturacionLocalRexUsoCuentacajaSupport::cuentas(
-                $empresaIdPos > 0 ? $empresaIdPos : null,
-                null
-            )->filter(static function ($c) use ($local) {
-                $efectivoId = (int) ($local->cuentacaja_efectivo_id ?? 0);
-
-                return $efectivoId > 0 && (int) $c->id === $efectivoId;
-            })->values();
+        if ($cuentasRexUso->isEmpty() && $local) {
+            $efectivoId = (int) ($local->cuentacaja_efectivo_id ?? 0);
+            if ($efectivoId > 0) {
+                $cuentasRexUso = FacturacionLocalRexUsoCuentacajaSupport::cuentas(
+                    $empresaIdPos > 0 ? $empresaIdPos : null,
+                    null
+                )->filter(static fn ($c) => (int) $c->id === $efectivoId)->values();
+            }
         }
-        $cuentasPos = $cuentasRex
-            ->filter(static fn ($c) => (bool) ($c->operativa ?? true))
-            ->map(static function ($c) {
-                $presentacion = FacturacionLocalMedioPresentacionSupport::presentacion(
-                    (string) $c->nombre,
-                    (string) $c->codigo,
-                    (bool) ($c->es_tarjeta ?? false)
-                );
+        $porId = [];
+        foreach (($local?->cuentacajas ?? collect())->concat($cuentasRexUso) as $c) {
+            if (! (bool) ($c->operativa ?? true)) {
+                continue;
+            }
+            $presentacion = FacturacionLocalMedioPresentacionSupport::presentacion(
+                (string) $c->nombre,
+                (string) $c->codigo,
+                (bool) ($c->es_tarjeta ?? false)
+            );
+            if (! FacturacionLocalRexUsoCuentacajaSupport::esTemaPosPermitido((string) ($presentacion['tema'] ?? ''))) {
+                continue;
+            }
+            $porId[(int) $c->id] = [
+                'id' => (int) $c->id,
+                'codigo' => (string) $c->codigo,
+                'nombre' => (string) $c->nombre,
+                'icono' => $presentacion['icono'],
+                'icono_color' => $presentacion['icono_color'],
+                'tema' => $presentacion['tema'],
+                'etiqueta_boton' => $presentacion['etiqueta'],
+                'pide_cupon' => $presentacion['pide_cupon'],
+                'es_tarjeta' => (bool) ($c->es_tarjeta ?? false),
+            ];
+        }
+        $cuentasPos = array_values($porId);
+        usort($cuentasPos, static function (array $a, array $b): int {
+            $ordenTema = ['efectivo' => 1, 'transfer' => 2, 'listo' => 3];
+            $oa = $ordenTema[$a['tema'] ?? ''] ?? 9;
+            $ob = $ordenTema[$b['tema'] ?? ''] ?? 9;
+            if ($oa !== $ob) {
+                return $oa <=> $ob;
+            }
 
-                return [
-                    'id' => (int) $c->id,
-                    'codigo' => (string) $c->codigo,
-                    'nombre' => (string) $c->nombre,
-                    'icono' => $presentacion['icono'],
-                    'icono_color' => $presentacion['icono_color'],
-                    'tema' => $presentacion['tema'],
-                    'etiqueta_boton' => $presentacion['etiqueta'],
-                    'pide_cupon' => $presentacion['pide_cupon'],
-                    'es_tarjeta' => (bool) ($c->es_tarjeta ?? false),
-                ];
-            })->values()->all();
+            return strcmp((string) ($a['codigo'] ?? ''), (string) ($b['codigo'] ?? ''));
+        });
 
-        // Por ahora REX cobra siempre en la cuenta efectivo del uso REX (sin UI de cobranza).
-        $efectivoRex = $cuentasPos[0] ?? null;
+        $efectivoRex = null;
+        foreach ($cuentasPos as $cuentaPos) {
+            if (($cuentaPos['tema'] ?? '') === 'efectivo') {
+                $efectivoRex = $cuentaPos;
+                break;
+            }
+        }
+        if ($efectivoRex === null) {
+            $efectivoRex = $cuentasPos[0] ?? null;
+        }
         if ($efectivoRex === null && $local) {
             $efectivoIdLocal = (int) ($local->cuentacaja_efectivo_id ?? 0);
             if ($efectivoIdLocal > 0) {
@@ -126,6 +148,8 @@ class RemitoInternoPosController extends Controller
                     'id' => $efectivoIdLocal,
                     'codigo' => '',
                     'nombre' => 'Efectivo',
+                    'tema' => 'efectivo',
+                    'etiqueta_boton' => 'Efectivo',
                 ];
             }
         }
@@ -524,10 +548,14 @@ class RemitoInternoPosController extends Controller
         }
 
         try {
-            // REX: cobro fijo en efectivo del uso REX (sin elegir medios en pantalla).
-            $medios = $tipo === RemitoInternoTiposSupport::REX
-                ? $this->mediosEfectivoRexAutomaticos($local, $lineas)
-                : [];
+            $medios = [];
+            if ($tipo === RemitoInternoTiposSupport::REX) {
+                $medios = $request->mediosNormalizados();
+                if ($medios === []) {
+                    // Sin medios en pantalla: efectivo del local (fondo fijo), como antes.
+                    $medios = $this->mediosEfectivoRexAutomaticos($local, $lineas);
+                }
+            }
             $remito = $this->service->emitir($data, $lineas, $medios);
         } catch (InvalidArgumentException $e) {
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
@@ -615,7 +643,7 @@ class RemitoInternoPosController extends Controller
     }
 
     /**
-     * Medio único REX: cuenta efectivo del uso REX × total de líneas.
+     * Fallback REX: cuenta efectivo del uso REX × total neto de líneas (con descuentos).
      *
      * @param  list<array<string, mixed>>  $lineas
      * @return list<array<string, mixed>>
@@ -624,11 +652,18 @@ class RemitoInternoPosController extends Controller
     {
         $total = 0.0;
         foreach ($lineas as $linea) {
-            $total += ((float) ($linea['cantidad'] ?? 0)) * ((float) ($linea['precio'] ?? 0));
+            $cantidad = (float) ($linea['cantidad'] ?? 0);
+            $precio = (float) ($linea['precio'] ?? 0);
+            $dto = (float) ($linea['descuento'] ?? 0);
+            $dtoImp = abs((float) ($linea['descuento_importe'] ?? 0));
+            $bruto = round(abs($cantidad) * $precio * (1 - $dto / 100), 2);
+            $neto = $dtoImp > 0.00001 ? max(0.0, round($bruto - $dtoImp, 2)) : $bruto;
+            $total += $cantidad < 0 ? -$neto : $neto;
         }
         $total = round($total, 2);
         if ($total <= 0.009) {
-            throw new InvalidArgumentException('El REX debe tener total > 0 (precios en las líneas).');
+            // Cambio equivalente / neto 0: sin cobro automático.
+            return [];
         }
 
         $cuentaId = $this->resolverCuentaEfectivoRexId($local);

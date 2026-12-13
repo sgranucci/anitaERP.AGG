@@ -8,9 +8,11 @@
         h1 { font-size: 14px; margin: 0 0 4px 0; }
         .meta { margin-bottom: 8px; }
         table.data { width: 100%; border-collapse: collapse; }
-        table.data th, table.data td { border: 1px solid #cccccc; padding: 3px 4px; }
-        table.data thead { background: #85C1E9; color: #17202A; }
-        table.data tr:nth-child(even) { background: #f5f5f5; }
+        table.data th, table.data td { border: 1px solid #cccccc; padding: 3px 4px; vertical-align: top; }
+        table.data thead { display: table-header-group; }
+        table.data thead tr.columnas { background: #85C1E9; color: #17202A; }
+        table.data tbody tr:nth-child(even) { background: #f5f5f5; }
+        .text-right { text-align: right; }
     </style>
 </head>
 <body>
@@ -18,6 +20,9 @@
     use App\Support\Configuracion\EmpresaLogoArchivo;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
+    foreach ($datas as $row) {
+        $row->nombreempresa = $row->empresa->nombre ?? ($row->nombreempresa ?? '');
+    }
     $logos = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($datas);
 @endphp
 @if (! empty($logos))
@@ -33,7 +38,7 @@
 <div class="meta">Generado {{ date('d/m/Y H:i') }} — {{ $datas->count() }} registro(s)</div>
 <table class="data">
     <thead>
-        <tr>
+        <tr class="columnas">
             <th>Tipo</th>
             <th>Nº</th>
             <th>Fecha</th>
@@ -41,6 +46,8 @@
             <th>Local</th>
             <th>Destinatario</th>
             <th>Depósito</th>
+            <th>Artículos</th>
+            <th class="text-right">Total</th>
         </tr>
     </thead>
     <tbody>
@@ -53,6 +60,8 @@
                 <td>{{ trim(($data->localVenta->codigo ?? '').' '.($data->localVenta->nombre ?? '')) }}</td>
                 <td>{{ $data->destinatario }}</td>
                 <td>{{ trim(($data->deposito->codigo ?? '').' '.($data->deposito->nombre ?? '')) }}</td>
+                <td>@include('ventas.facturacion_local.remito_interno.partials.export_items_detalle', ['data' => $data, 'separator' => '<br>'])</td>
+                <td class="text-right">{{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}</td>
             </tr>
         @endforeach
     </tbody>

@@ -10,10 +10,13 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Uso de cuenta de caja «REX» (cobro remito externo: solo efectivo).
+ * Uso de cuenta de caja «REX» (cobro remito externo: efectivo/fondo fijo, transferencias, LISTO).
  */
 final class FacturacionLocalRexUsoCuentacajaSupport
 {
+    /** Temas de presentación habilitados en botones rápidos del POS REX. */
+    public const TEMAS_POS = ['efectivo', 'transfer', 'listo'];
+
     public static function nombre(): string
     {
         return trim((string) config('facturacion_local.usocuentacaja_rex_nombre', 'REX')) ?: 'REX';
@@ -50,8 +53,13 @@ final class FacturacionLocalRexUsoCuentacajaSupport
         return (int) $uso->id;
     }
 
+    public static function esTemaPosPermitido(string $tema): bool
+    {
+        return in_array(strtolower(trim($tema)), self::TEMAS_POS, true);
+    }
+
     /**
-     * Cuentas del uso REX (efectivo), opc. filtradas por empresa y/o IDs del local.
+     * Cuentas del uso REX, opc. filtradas por empresa y/o IDs del local.
      *
      * @param  list<int>|null  $soloIds
      * @return Collection<int, Cuentacaja>

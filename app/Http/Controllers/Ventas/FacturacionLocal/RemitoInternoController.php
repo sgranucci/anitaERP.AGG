@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Ventas\FacturacionLocal;
 
+use App\Exports\Ventas\RemitoInternoListadoExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ValidacionRemitoInterno;
 use App\Models\Stock\Articulo;
@@ -22,6 +23,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
 use InvalidArgumentException;
+use Maatwebsite\Excel\Excel as ExcelWriter;
 
 /**
  * Remitos internos de locales — solo Facturación Local Ferli.
@@ -62,20 +64,31 @@ class RemitoInternoController extends Controller
         ini_set('max_execution_time', '0');
 
         $filtros = RemitoInternoListadoFiltros::resolverDesdeRequest($request, $busqueda);
-        $datas = $this->service->leeListado($filtros, false);
 
-        if ($formato === 'PDF') {
-            $view = View::make('ventas.facturacion_local.remito_interno.listado', compact('datas', 'filtros'))->render();
-            $path = storage_path('pdf/listados');
-            if (! is_dir($path)) {
-                mkdir($path, 0755, true);
-            }
-            $nombrePdf = 'listado_remito_interno';
-            $pdf = \App::make('dompdf.wrapper');
-            $pdf->setPaper('legal', 'landscape');
-            $pdf->loadHTML($view)->save($path.'/'.$nombrePdf.'.pdf');
+        switch ($formato) {
+            case 'PDF':
+                $datas = $this->service->leeListado($filtros, false);
+                $view = View::make('ventas.facturacion_local.remito_interno.listado', compact('datas', 'filtros'))->render();
+                $path = storage_path('pdf/listados');
+                if (! is_dir($path)) {
+                    mkdir($path, 0755, true);
+                }
+                $nombrePdf = 'listado_remito_interno';
+                $pdf = \App::make('dompdf.wrapper');
+                $pdf->setPaper('legal', 'landscape');
+                $pdf->loadHTML($view)->save($path.'/'.$nombrePdf.'.pdf');
 
-            return response()->download($path.'/'.$nombrePdf.'.pdf');
+                return response()->download($path.'/'.$nombrePdf.'.pdf');
+
+            case 'EXCEL':
+                return (new RemitoInternoListadoExport($this->service))
+                    ->parametros($filtros)
+                    ->download('remito_interno.xlsx');
+
+            case 'CSV':
+                return (new RemitoInternoListadoExport($this->service))
+                    ->parametros($filtros)
+                    ->download('remito_interno.csv', ExcelWriter::CSV);
         }
 
         return redirect()->route(

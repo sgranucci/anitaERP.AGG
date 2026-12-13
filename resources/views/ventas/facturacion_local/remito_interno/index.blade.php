@@ -3,9 +3,11 @@
     Remitos internos
 @endsection
 @section('scripts')
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/filtro.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}"></script>
 @endsection
 
 @php
@@ -93,56 +95,73 @@
                             {{ $loc->codigo }} — {{ $loc->nombre }}
                         </a>
                     @endforeach
+                    <span class="ml-auto mb-1">
+                        @include('includes.exportar-tabla-queryparams', [
+                            'ruta' => 'lista_remito_interno',
+                            'queryparams' => $filtrosQuery ?? [],
+                            'variant' => 'compact',
+                        ])
+                    </span>
                 </div>
             </div>
-            <div class="card-body table-responsive p-0">
-                @include('includes.exportar-tabla-queryparams', [
-                    'ruta' => 'lista_remito_interno',
-                    'queryparams' => $filtrosQuery ?? [],
-                ])
-                <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
-                    <thead style="background:#85C1E9;color:#17202A;">
-                        <tr>
-                            <th>Tipo</th>
-                            <th>Nº</th>
-                            <th>Fecha</th>
-                            <th>Estado</th>
-                            <th>Local</th>
-                            <th>Destinatario</th>
-                            <th>Depósito</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($datas as $data)
-                        <tr>
-                            <td>{{ RemitoInternoTiposSupport::normalizar((string) $data->tipo) }}</td>
-                            <td>{{ $data->numero }}</td>
-                            <td>{{ optional($data->fecha)->format('d/m/Y') }}</td>
-                            <td>{{ RemitoInternoEstadosSupport::etiqueta($data->estado) }}</td>
-                            <td>{{ trim(($data->localVenta->codigo ?? '').' '.($data->localVenta->nombre ?? '')) }}</td>
-                            <td>{{ $data->destinatario ?: '—' }}</td>
-                            <td>{{ trim(($data->deposito->codigo ?? '').' '.($data->deposito->nombre ?? '')) }}</td>
-                            <td class="text-nowrap">
-                                @if (can('ver-remito-interno-facturacion-local', false))
-                                    <a href="{{ route('editar_remito_interno', $data->id) }}" class="btn-accion-tabla tooltipsC" title="Abrir remito">
-                                        <i class="fa fa-edit"></i>
-                                    </a>
-                                @endif
-                                @if ($data->estado !== RemitoInternoEstadosSupport::BORRADOR && can('pdf-remito-interno-facturacion-local', false))
-                                    <a href="{{ route('pdf_remito_interno', $data->id) }}" class="btn-accion-tabla tooltipsC" title="PDF" target="_blank" rel="noopener">
-                                        <i class="fa fa-file-pdf-o text-danger"></i>
-                                    </a>
-                                @endif
-                            </td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="8" class="text-center text-muted py-4">Sin remitos internos.</td>
-                        </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+            <div class="tabla-ancha-grilla" data-tabla-ancha>
+                <div class="tabla-ancha-scroll-top" hidden>
+                    <div class="tabla-ancha-scroll-top-inner"></div>
+                </div>
+                <div class="tabla-ancha-wrap card-body table-responsive p-0">
+                    <table class="table table-striped table-bordered table-hover tabla-ancha mb-0" id="tabla-paginada">
+                        <thead style="background:#85C1E9;color:#17202A;">
+                            <tr>
+                                <th>Tipo</th>
+                                <th>Nº</th>
+                                <th>Fecha</th>
+                                <th>Estado</th>
+                                <th>Local</th>
+                                <th>Destinatario</th>
+                                <th>Depósito</th>
+                                <th>Artículos</th>
+                                <th class="text-right">Total</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($datas as $data)
+                            <tr>
+                                <td>{{ RemitoInternoTiposSupport::normalizar((string) $data->tipo) }}</td>
+                                <td>{{ $data->numero }}</td>
+                                <td>{{ optional($data->fecha)->format('d/m/Y') }}</td>
+                                <td>{{ RemitoInternoEstadosSupport::etiqueta($data->estado) }}</td>
+                                <td>{{ trim(($data->localVenta->codigo ?? '').' '.($data->localVenta->nombre ?? '')) }}</td>
+                                <td>{{ $data->destinatario ?: '—' }}</td>
+                                <td>{{ trim(($data->deposito->codigo ?? '').' '.($data->deposito->nombre ?? '')) }}</td>
+                                <td class="small">
+                                    @include('ventas.facturacion_local.remito_interno.partials.export_items_detalle', [
+                                        'data' => $data,
+                                        'separator' => '<br>',
+                                    ])
+                                </td>
+                                <td class="text-right text-nowrap">{{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}</td>
+                                <td class="text-nowrap">
+                                    @if (can('ver-remito-interno-facturacion-local', false))
+                                        <a href="{{ route('editar_remito_interno', $data->id) }}" class="btn-accion-tabla tooltipsC" title="Abrir remito">
+                                            <i class="fa fa-edit"></i>
+                                        </a>
+                                    @endif
+                                    @if ($data->estado !== RemitoInternoEstadosSupport::BORRADOR && can('pdf-remito-interno-facturacion-local', false))
+                                        <a href="{{ route('pdf_remito_interno', $data->id) }}" class="btn-accion-tabla tooltipsC" title="PDF" target="_blank" rel="noopener">
+                                            <i class="fa fa-file-pdf-o text-danger"></i>
+                                        </a>
+                                    @endif
+                                </td>
+                            </tr>
+                            @empty
+                            <tr>
+                                <td colspan="10" class="text-center text-muted py-4">Sin remitos internos.</td>
+                            </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
             </div>
             <div class="card-footer">
                 {{ $datas->appends($filtrosQuery ?? [])->links() }}

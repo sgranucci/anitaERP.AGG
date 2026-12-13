@@ -134,6 +134,13 @@ final class FacturacionLocalMedioPresentacionSupport
                 'etiqueta' => 'Tarjeta',
             ],
             [
+                'keywords' => ['listo', 'listocash', 'listo cash'],
+                'icono' => 'fa fa-mobile-alt',
+                'icono_color' => '',
+                'tema' => 'listo',
+                'etiqueta' => 'LISTO',
+            ],
+            [
                 'keywords' => ['transferencia', 'interbanking', 'cbu', 'banco'],
                 'icono' => 'fa fa-university',
                 'icono_color' => '',

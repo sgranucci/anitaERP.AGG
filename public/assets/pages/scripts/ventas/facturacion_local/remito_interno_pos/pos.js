@@ -104,10 +104,20 @@
         return tema !== '' ? tema : 'default';
     }
 
+    function importeLinea(line) {
+        var cant = Number(line.cantidad) || 0;
+        var precio = Number(line.precio) || 0;
+        var dto = Number(line.descuento) || 0;
+        var dtoImp = Math.abs(Number(line.descuento_importe) || 0);
+        var bruto = Math.round(Math.abs(cant) * precio * (1 - dto / 100) * 100) / 100;
+        var neto = dtoImp > 0.00001 ? Math.max(0, Math.round((bruto - dtoImp) * 100) / 100) : bruto;
+        return cant < 0 ? -neto : neto;
+    }
+
     function recalcularTotal() {
         var total = 0;
         cart.forEach(function (line) {
-            total += (Number(line.cantidad) || 0) * (Number(line.precio) || 0);
+            total += importeLinea(line);
         });
         netoActual = Math.round(total * 100) / 100;
         var el = $('ri-totales');
@@ -134,9 +144,11 @@
         if (!tb) return;
         tb.innerHTML = '';
         var showPrecio = esRex();
-        document.querySelectorAll('.ri-col-precio, .ri-col-importe, .ri-bloque-total').forEach(function (el) {
+        document.querySelectorAll('.ri-col-precio, .ri-col-importe, .ri-col-dto, .ri-bloque-total').forEach(function (el) {
             el.style.display = showPrecio ? '' : 'none';
         });
+        var ayuda = $('ri-ayuda-rex');
+        if (ayuda) ayuda.style.display = showPrecio ? '' : 'none';
         cart.forEach(function (line, idx) {
             var tr = document.createElement('tr');
             var varLabel = line.modo === 'sin_variante'
@@ -144,13 +156,20 @@
                 : (line.modo === 'color_talle'
                     ? ((line.color_nombre || ('C' + (line.color_id || ''))) + ' / ' + (line.talle_nombre || line.talle_id))
                     : ((line.combinacion_nombre || ('Comb ' + line.combinacion_id)) + ' / ' + (line.talle_nombre || line.talle_id)));
-            var importe = (Number(line.cantidad) || 0) * (Number(line.precio) || 0);
+            var importe = importeLinea(line);
+            var cantAttrs = showPrecio
+                ? 'step="1" data-i="' + idx + '" class="ri-cant" value="' + line.cantidad + '" title="Negativo = cambio/devolución"'
+                : 'step="1" min="1" data-i="' + idx + '" class="ri-cant" value="' + line.cantidad + '"';
             tr.innerHTML =
                 '<td><strong>' + escapeHtml(line.sku) + '</strong><br><span style="color:#5d6d7e;font-size:12px;">' + escapeHtml(line.descripcion) + '</span></td>' +
                 '<td style="font-size:12px;">' + escapeHtml(varLabel) + '</td>' +
-                '<td><input type="number" step="1" min="1" data-i="' + idx + '" class="ri-cant" value="' + line.cantidad + '"></td>' +
+                '<td><input type="number" ' + cantAttrs + '></td>' +
                 '<td class="ri-col-precio"' + (showPrecio ? '' : ' style="display:none"') + '>' +
                 '<input type="number" step="0.01" min="0" data-i="' + idx + '" class="ri-precio" value="' + (line.precio || 0) + '"></td>' +
+                '<td class="ri-col-dto"' + (showPrecio ? '' : ' style="display:none"') + '>' +
+                '<input type="number" step="0.01" min="0" data-i="' + idx + '" class="ri-dto" value="' + (line.descuento || 0) + '" title="Porcentaje"></td>' +
+                '<td class="ri-col-dto"' + (showPrecio ? '' : ' style="display:none"') + '>' +
+                '<input type="number" step="0.01" min="0" data-i="' + idx + '" class="ri-dto-imp" value="' + (line.descuento_importe || 0) + '" title="Importe en pesos (redondeo)"></td>' +
                 '<td class="ri-col-importe"' + (showPrecio ? '' : ' style="display:none"') + '>' + money(importe) + '</td>' +
                 '<td><button type="button" class="fl-btn fl-btn-ghost ri-del" data-i="' + idx + '">×</button></td>';
             tb.appendChild(tr);
@@ -158,7 +177,14 @@
         function aplicarCantidadDesdeInput(inp) {
             var i = +inp.dataset.i;
             if (!cart[i]) return;
-            cart[i].cantidad = Math.max(0.0001, parseFloat(inp.value) || 0);
+            var raw = parseFloat(inp.value);
+            if (!isFinite(raw) || raw === 0) {
+                cart[i].cantidad = esRex() ? 0 : 1;
+            } else if (esRex()) {
+                cart[i].cantidad = raw;
+            } else {
+                cart[i].cantidad = Math.max(0.0001, raw);
+            }
             renderCart();
         }
 
@@ -186,6 +212,30 @@
         tb.querySelectorAll('.ri-precio').forEach(function (inp) {
             inp.addEventListener('change', function () { aplicarPrecioDesdeInput(inp); });
             inp.addEventListener('keydown', function (e) { enterEnCeldaCarrito(e, aplicarPrecioDesdeInput); });
+        });
+        tb.querySelectorAll('.ri-dto').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+                cart[+inp.dataset.i].descuento = Math.max(0, parseFloat(inp.value) || 0);
+                renderCart();
+            });
+            inp.addEventListener('keydown', function (e) {
+                enterEnCeldaCarrito(e, function (el) {
+                    cart[+el.dataset.i].descuento = Math.max(0, parseFloat(el.value) || 0);
+                    renderCart();
+                });
+            });
+        });
+        tb.querySelectorAll('.ri-dto-imp').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+                cart[+inp.dataset.i].descuento_importe = Math.abs(parseFloat(inp.value) || 0);
+                renderCart();
+            });
+            inp.addEventListener('keydown', function (e) {
+                enterEnCeldaCarrito(e, function (el) {
+                    cart[+el.dataset.i].descuento_importe = Math.abs(parseFloat(el.value) || 0);
+                    renderCart();
+                });
+            });
         });
         tb.querySelectorAll('.ri-del').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -381,24 +431,143 @@
             status.textContent = esRex() ? 'REX — Remito externo' : 'RIN — Remito interno';
             status.className = 'fl-status ' + (esRex() ? 'ok' : 'off');
         }
+        var bloque = $('ri-bloque-cobro');
+        if (bloque) bloque.style.display = esRex() ? '' : 'none';
         var btnEmitir = $('ri-emitir');
         if (btnEmitir) {
             btnEmitir.textContent = 'Emitir (F2)';
         }
+        renderMediosRapidos();
+        if (esRex()) {
+            asegurarMedioEfectivoDefault();
+        } else {
+            limpiarCobranza();
+        }
+    }
+
+    function cuentaEfectivoDefault() {
+        var id = +((CFG.efectivoRex && CFG.efectivoRex.id) || CFG.efectivoId || 0);
+        var lista = CFG.cuentas || [];
+        if (id > 0) {
+            var encontrada = lista.find(function (c) { return +c.id === id; });
+            if (encontrada) return encontrada;
+            if (CFG.efectivoRex && CFG.efectivoRex.id) return CFG.efectivoRex;
+        }
+        return lista.find(function (c) { return (c.tema || '') === 'efectivo'; }) || lista[0] || null;
+    }
+
+    function asegurarMedioEfectivoDefault() {
+        if (!esRex()) return;
+        var tbody = $('tbody-ri-cuenta-table');
+        if (!tbody) return;
+        if (tbody.querySelectorAll('tr').length > 0) {
+            sincronizarMontosAutomaticos();
+            return;
+        }
+        var cuenta = cuentaEfectivoDefault();
+        if (!cuenta) return;
+        var tr = agregarRenglonCobranza(aCobrarActual(), false);
+        if (!tr) return;
+        asignarCuentaEnFila(tr, cuenta);
+        var monto = tr.querySelector('.monto');
+        if (monto) monto.dataset.auto = '1';
+        sincronizarMontosAutomaticos();
     }
 
     function mediosEfectivoAutomaticos() {
-        var cuentaId = +((CFG.efectivoRex && CFG.efectivoRex.id) || CFG.efectivoId || 0);
-        if (!cuentaId && (CFG.cuentas || []).length) {
-            cuentaId = +(CFG.cuentas[0].id || 0);
-        }
+        var cuenta = cuentaEfectivoDefault();
         var monto = aCobrarActual();
-        if (!cuentaId || monto <= 0) return [];
-        return [{ cuentacaja_id: cuentaId, moneda_id: 1, monto: monto, numerocupon: '' }];
+        if (!cuenta || !cuenta.id || monto <= 0) return [];
+        return [{ cuentacaja_id: +cuenta.id, moneda_id: 1, monto: monto, numerocupon: '' }];
     }
 
     function initCobranza() {
-        // REX: cobro automático en efectivo del uso REX (sin UI de cobranza).
+        renderMediosRapidos();
+
+        var addBtn = $('ri-add-medio');
+        if (addBtn) {
+            addBtn.addEventListener('click', function () {
+                if (!esRex()) return;
+                agregarRenglonCobranza(0, true);
+            });
+        }
+
+        document.addEventListener('input', function (e) {
+            var t = e.target;
+            if (!t || !t.classList || !t.classList.contains('monto')) return;
+            if (!t.closest('#tbody-ri-cuenta-table')) return;
+            delete t.dataset.auto;
+        });
+
+        document.addEventListener('click', function (e) {
+            var rm = e.target.closest('#tbody-ri-cuenta-table .fl-eliminar-cuenta');
+            if (rm) {
+                var tr = rm.closest('tr');
+                if (tr) tr.remove();
+                sincronizarMontosAutomaticos();
+                return;
+            }
+            var lupa = e.target.closest('#tbody-ri-cuenta-table .consultacuentacaja');
+            if (lupa) {
+                e.preventDefault();
+                cuentacajaxcodigo = lupa.closest('tr').querySelector('.cuentacaja_id');
+                if (window.jQuery) {
+                    window.jQuery('#consultacuentacaja').val('');
+                    window.jQuery('#consultacuentacajaModal').modal('show');
+                }
+            }
+        });
+
+        document.addEventListener('keydown', function (e) {
+            var t = e.target;
+            if (!t || !t.classList.contains('codigocuentacaja')) return;
+            if (!t.closest('#tbody-ri-cuenta-table')) return;
+            if (esTeclaF1(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+                var btn = t.closest('tr').querySelector('.consultacuentacaja');
+                if (btn) btn.click();
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                resolverCodigoCuenta(t.closest('tr'), true);
+            }
+        }, true);
+
+        document.addEventListener('blur', function (e) {
+            var t = e.target;
+            if (!t || !t.classList.contains('codigocuentacaja')) return;
+            if (!t.closest('#tbody-ri-cuenta-table')) return;
+            if (window.jQuery && window.jQuery('#consultacuentacajaModal').hasClass('show')) return;
+            resolverCodigoCuenta(t.closest('tr'), false);
+        }, true);
+
+        if (window.jQuery) {
+            window.jQuery(document)
+                .off('click.riCuentaElige', '.eligeconsultacuentacaja')
+                .on('click.riCuentaElige', '.eligeconsultacuentacaja', function () {
+                    if (!cuentacajaxcodigo) return;
+                    var trModal = window.jQuery(this).parents('tr');
+                    var cuenta = {
+                        id: parseInt(trModal.find('.cuentacaja_id').html(), 10),
+                        nombre: trModal.find('.nombre').html(),
+                        codigo: trModal.find('.codigo').html()
+                    };
+                    var tr = cuentacajaxcodigo.closest('tr');
+                    asignarCuentaEnFila(tr, cuenta);
+                    window.jQuery('#consultacuentacajaModal').modal('hide');
+                    cuentacajaxcodigo = null;
+                });
+        }
+
+        if (typeof window.activa_eventos_consultacuentacaja === 'function') {
+            window.activa_eventos_consultacuentacaja();
+        }
+
+        if (esRex()) {
+            asegurarMedioEfectivoDefault();
+        }
     }
 
     function resolverCodigoCuenta(tr, avisar) {
@@ -915,7 +1084,12 @@
             }
         }
         var cant = parseFloat($('ri-var-cant').value) || 0;
-        if (cant <= 0) {
+        if (esRex()) {
+            if (!isFinite(cant) || cant === 0) {
+                msg('Cantidad inválida (usá +N o −N para cambio)', false);
+                return;
+            }
+        } else if (cant <= 0) {
             msg('Cantidad inválida', false);
             return;
         }
@@ -938,7 +1112,9 @@
                 combinacion_id: combinacionId,
                 combinacion_nombre: combinacionNombre,
                 cantidad: cant,
-                precio: +(p.precio || 0)
+                precio: +(p.precio || 0),
+                descuento: 0,
+                descuento_importe: 0
             });
             pendingArticulo = null;
             pendingVariantes = null;
@@ -1019,13 +1195,38 @@
             msg('Agregá al menos un artículo', false);
             return;
         }
+        var lineasValidas = cart.filter(function (l) {
+            return Math.abs(Number(l.cantidad) || 0) >= 0.0001;
+        });
+        if (!lineasValidas.length) {
+            msg('Agregá al menos una línea con cantidad distinta de 0', false);
+            return;
+        }
+        var medios = [];
         if (esRex()) {
-            if (netoActual <= 0) {
-                msg('El total REX debe ser mayor a 0 (revisá precios)', false);
+            if (netoActual < -0.009) {
+                msg('El total no puede ser negativo (devoluciones > ventas)', false);
                 return;
             }
-            if (!mediosEfectivoAutomaticos().length) {
-                msg('No hay cuenta de efectivo REX asignada para este local.', false);
+            medios = mediosPago();
+            if (aCobrarActual() > 0.009 && !medios.length) {
+                medios = mediosEfectivoAutomaticos();
+            }
+            if (aCobrarActual() > 0.009 && !medios.length) {
+                msg('Indicá al menos un medio de pago (efectivo, transferencia o LISTO)', false);
+                return;
+            }
+            if (aCobrarActual() > 0.009) {
+                var cobrado = medios.reduce(function (s, m) { return s + (Number(m.monto) || 0); }, 0);
+                if (Math.abs(cobrado - aCobrarActual()) > 0.05) {
+                    msg('La suma de medios ($ ' + cobrado.toFixed(2) + ') no coincide con el total ($ ' + aCobrarActual().toFixed(2) + ')', false);
+                    return;
+                }
+            }
+            var cuponPend = filaCuponPendiente();
+            if (cuponPend) {
+                msg('Completá el nº de cupón del medio seleccionado', false);
+                cuponPend.focus();
                 return;
             }
         }
@@ -1040,8 +1241,8 @@
             destinatario: ($('ri-destinatario') && $('ri-destinatario').value) || '',
             leyenda: ($('ri-leyenda') && $('ri-leyenda').value) || '',
             observacion: ($('ri-observacion') && $('ri-observacion').value) || '',
-            lineas: cart,
-            medios: []
+            lineas: lineasValidas,
+            medios: medios
         }).then(function (res) {
             overlay(false);
             var b = res.body || {};

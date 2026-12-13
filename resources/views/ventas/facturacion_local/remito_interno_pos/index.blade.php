@@ -115,6 +115,7 @@ window.FACTURACION_LOCAL = {
 <script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/stock/talle/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/talle/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/stock/color/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/color/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno_pos/pos.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/remito_interno_pos/pos.js')) ?: time() }}"></script>
 @endsection
 
@@ -226,6 +227,8 @@ window.FACTURACION_LOCAL = {
                             <th>Var.</th>
                             <th>Cant.</th>
                             <th class="ri-col-precio">Precio</th>
+                            <th class="ri-col-dto">Dto%</th>
+                            <th class="ri-col-dto">Dto $</th>
                             <th class="ri-col-importe">Importe</th>
                             <th></th>
                         </tr>
@@ -240,6 +243,9 @@ window.FACTURACION_LOCAL = {
             <p class="fl-keys">
                 <kbd>F1</kbd> consulta art. · <kbd>F2</kbd> emitir · <kbd>Esc</kbd> limpia carrito
             </p>
+            <p class="small text-muted mb-0 ri-bloque-total" id="ri-ayuda-rex">
+                Cantidad negativa = cambio/devolución en el mismo remito. Dto $ resta pesos exactos (redondeo).
+            </p>
         </div>
         <div class="fl-panel">
             <h4>Datos</h4>
@@ -252,6 +258,30 @@ window.FACTURACION_LOCAL = {
                 <textarea class="form-control form-control-sm" id="ri-observacion" rows="2" maxlength="2000" placeholder="Opcional"></textarea>
             </div>
 
+            <div class="ri-bloque-cobro" id="ri-bloque-cobro" style="{{ ($tipo ?? '') === 'REX' ? '' : 'display:none;' }}">
+                <h4>Cobranza</h4>
+                <div class="table-responsive fl-cobranza-scroll">
+                    <table class="table table-sm table-bordered mb-0 bg-white" id="ri-cuenta-table">
+                        <thead style="background:#85C1E9;color:#17202A;">
+                            <tr>
+                                <th style="width:42%;">Cuenta de caja</th>
+                                <th style="width:22%;">Monto</th>
+                                <th style="width:21%;">Cupón</th>
+                                <th style="width:15%;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-ri-cuenta-table"></tbody>
+                    </table>
+                </div>
+                <div class="mt-1 fl-cobranza-acciones">
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="ri-add-medio">+ Renglón</button>
+                    <div id="ri-medios-rapidos" role="group" aria-label="Medios de pago rápidos"></div>
+                </div>
+                <small class="text-muted d-block mt-1">
+                    Efectivo = fondo fijo del local (se completa solo si no elegís otro medio). Transferencias y LISTO disponibles.
+                </small>
+            </div>
+
             <div class="mt-3 d-flex flex-column" style="gap:8px;">
                 <button type="button" class="fl-btn fl-btn-ok" id="ri-emitir">Emitir (F2)</button>
             </div>
@@ -262,6 +292,32 @@ window.FACTURACION_LOCAL = {
 </div>
 <iframe id="ri-iframe-impresion" title="Impresión remito" aria-hidden="true" style="position:fixed;left:0;top:0;width:0;height:0;border:0;opacity:0;"></iframe>
 <div id="fl-overlay"><div class="box"><i class="fa fa-spinner fa-spin"></i> <span id="fl-overlay-txt">Procesando…</span></div></div>
+
+<template id="ri-template-renglon-cuenta">
+    <tr class="item-cuenta-ri">
+        <td>
+            <div class="fl-cc-cuenta-wrap">
+                <input type="hidden" class="cuentacaja_id" value="">
+                <button type="button" title="Consulta cuentas (uso REX)" class="btn-accion-tabla consultacuentacaja tooltipsC">
+                    <i class="fa fa-search text-primary"></i>
+                </button>
+                <input type="text" class="form-control form-control-sm fl-cc-codigo codigo codigocuentacaja" value="" placeholder="Cód." autocomplete="off">
+                <input type="text" class="form-control form-control-sm fl-cc-nombre nombre" value="" placeholder="Descripción cuenta" readonly>
+            </div>
+        </td>
+        <td>
+            <input type="number" step="0.01" class="form-control form-control-sm fl-cc-monto monto" value="">
+        </td>
+        <td>
+            <input type="text" class="form-control form-control-sm fl-cc-cupon numerocupon d-none" value="" placeholder="Nº cupón" autocomplete="off" inputmode="numeric">
+        </td>
+        <td class="text-center">
+            <button type="button" title="Eliminar línea" class="btn-accion-tabla fl-eliminar-cuenta">
+                <i class="fa fa-times-circle text-danger"></i>
+            </button>
+        </td>
+    </tr>
+</template>
 
 <div class="modal fade" id="ri-modal-var" tabindex="-1">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
@@ -311,7 +367,8 @@ window.FACTURACION_LOCAL = {
 
                 <div class="form-group mb-0">
                     <label>Cantidad</label>
-                    <input type="number" step="1" id="ri-var-cant" class="form-control" value="1" min="1">
+                    <input type="number" step="1" id="ri-var-cant" class="form-control" value="1"
+                        title="En REX podés usar negativo para cambio/devolución">
                 </div>
             </div>
             <div class="modal-footer">
@@ -325,4 +382,5 @@ window.FACTURACION_LOCAL = {
 @include('includes.stock.modalconsultaarticulo')
 @include('includes.stock.modalconsultatalle')
 @include('includes.stock.modalconsultacolor')
+@include('includes.caja.modalconsultacuentacaja')
 @endsection

@@ -45,12 +45,26 @@ class RemitoInternoService
         $query = RemitoInterno::query()
             ->select('remito_interno.*')
             ->leftJoin('local_venta', 'local_venta.id', '=', 'remito_interno.local_venta_id')
-            ->with(['localVenta:id,codigo,nombre', 'deposito:id,codigo,nombre'])
-            ->orderByDesc('remito_interno.numero');
+            ->with([
+                'localVenta:id,codigo,nombre',
+                'deposito:id,codigo,nombre',
+                'empresa:id,nombre',
+                'lineas' => static fn ($q) => $q->orderBy('orden'),
+                'lineas.articulo:id,sku,descripcion',
+            ])
+            // Cada tipo (RIN/REX) y local tiene su propia serie de número: ordenar solo
+            // por numero esconde los REX (1..N) detrás de los RIN de Lugano (6000+).
+            ->orderByDesc('remito_interno.fecha')
+            ->orderByDesc('remito_interno.id');
 
         RemitoInternoListadoFiltros::aplicar($query, $filtros);
 
-        return $paginar ? $query->paginate(10) : $query->get();
+        $resultado = $paginar ? $query->paginate(10) : $query->get();
+        foreach ($resultado as $row) {
+            $row->nombreempresa = $row->empresa->nombre ?? '';
+        }
+
+        return $resultado;
     }
 
     /**
@@ -334,7 +348,11 @@ class RemitoInternoService
         foreach ($lineas as $raw) {
             $articuloId = (int) ($raw['articulo_id'] ?? 0);
             $cantidad = (float) ($raw['cantidad'] ?? 0);
-            if ($articuloId <= 0 || $cantidad <= 0) {
+            // REX admite cantidad firmada (+/-) para cambio/canje; RIN solo positiva.
+            if ($articuloId <= 0 || abs($cantidad) < 0.0001) {
+                continue;
+            }
+            if (! $esRex && $cantidad <= 0) {
                 continue;
             }
 
@@ -460,12 +478,14 @@ class RemitoInternoService
             $tallesId[] = $linea->talle_id ? (int) $linea->talle_id : null;
             $coloresId[] = $linea->color_id ? (int) $linea->color_id : null;
             $modulosId[] = $linea->modulo_id ? (int) $linea->modulo_id : null;
-            $cant = abs((float) $linea->cantidad);
+            // Cantidad firmada: + salida (R) / − entrada (canje), igual que mov. stock canje.
+            $cantFirmada = (float) $linea->cantidad;
+            $cantAbs = abs($cantFirmada);
             $precioLinea = abs((float) ($linea->precio ?? 0));
-            $cantidades[] = $cant;
+            $cantidades[] = $cantFirmada;
             $precios[] = $precioLinea;
             $cajas[] = 0;
-            $piezas[] = $cant;
+            $piezas[] = $cantAbs;
             $listas[] = null;
             $incluye[] = '0';
             $monedas[] = null;
@@ -477,7 +497,7 @@ class RemitoInternoService
             if ((int) ($linea->talle_id ?: 0) > 0) {
                 $medidas[] = json_encode([[
                     'talle_id' => (int) $linea->talle_id,
-                    'cantidad' => $cant,
+                    'cantidad' => $cantFirmada,
                     'precio' => $precioLinea,
                     'medida' => '',
                 ]], JSON_UNESCAPED_UNICODE);

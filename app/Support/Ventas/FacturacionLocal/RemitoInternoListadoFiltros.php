@@ -16,13 +16,20 @@ class RemitoInternoListadoFiltros
 
     public const MODO_CAMPO = 'campo';
 
-    /** @var array<string, array{column: string, type: string, label: string}> */
+    /** @var array<string, array{column: string, type: string, label: string, via_lineas?: bool}> */
     public const CAMPOS = [
         'numero' => ['column' => 'remito_interno.numero', 'type' => 'entero', 'label' => 'Nº remito'],
         'estado' => ['column' => 'remito_interno.estado', 'type' => 'texto', 'label' => 'Estado'],
         'destinatario' => ['column' => 'remito_interno.destinatario', 'type' => 'texto', 'label' => 'Destinatario'],
         'leyenda' => ['column' => 'remito_interno.leyenda', 'type' => 'texto', 'label' => 'Leyenda'],
         'local' => ['column' => 'local_venta.nombre', 'type' => 'texto', 'label' => 'Local'],
+        'sku' => ['column' => 'articulo.sku', 'type' => 'texto', 'label' => 'SKU artículo', 'via_lineas' => true],
+        'descripcion_articulo' => [
+            'column' => 'articulo.descripcion',
+            'type' => 'texto',
+            'label' => 'Descripción artículo',
+            'via_lineas' => true,
+        ],
     ];
 
     /** @var list<string> */
@@ -30,6 +37,9 @@ class RemitoInternoListadoFiltros
         'remito_interno.destinatario',
         'remito_interno.leyenda',
         'local_venta.nombre',
+        'articulo.sku',
+        'articulo.descripcion',
+        'remito_interno_linea.descripcion',
     ];
 
     /** @var array<string, string> */
@@ -199,7 +209,11 @@ class RemitoInternoListadoFiltros
         if ($modo === self::MODO_CAMPO) {
             $campo = (string) ($filtros['campo'] ?? 'numero');
             $meta = self::CAMPOS[$campo] ?? self::CAMPOS['numero'];
-            self::aplicarOperadorCampo($query, $meta['column'], $meta['type'], $operador, $valor);
+            if (! empty($meta['via_lineas'])) {
+                self::aplicarOperadorViaLineas($query, $meta['column'], $operador, $valor);
+            } else {
+                self::aplicarOperadorCampo($query, $meta['column'], $meta['type'], $operador, $valor);
+            }
 
             return $query;
         }
@@ -207,9 +221,16 @@ class RemitoInternoListadoFiltros
         $query->where(function (Builder $q) use ($valor) {
             foreach (self::CAMPOS as $meta) {
                 $q->orWhere(function (Builder $sub) use ($meta, $valor) {
-                    self::aplicarOperadorCampo($sub, $meta['column'], $meta['type'], 'contiene', $valor);
+                    if (! empty($meta['via_lineas'])) {
+                        self::aplicarOperadorViaLineas($sub, $meta['column'], 'contiene', $valor);
+                    } else {
+                        self::aplicarOperadorCampo($sub, $meta['column'], $meta['type'], 'contiene', $valor);
+                    }
                 });
             }
+            $q->orWhere(function (Builder $sub) use ($valor) {
+                self::aplicarOperadorViaLineas($sub, 'remito_interno_linea.descripcion', 'contiene', $valor, false);
+            });
         });
 
         return $query;
@@ -273,6 +294,59 @@ class RemitoInternoListadoFiltros
             }),
             default => self::aplicarContiene($query, $column, $valor),
         };
+    }
+
+    /**
+     * Filtra remitos por texto en líneas / artículo.
+     *
+     * @param  bool  $viaArticulo  true = columna en articulo; false = columna en remito_interno_linea
+     */
+    private static function aplicarOperadorViaLineas(
+        Builder $query,
+        string $column,
+        string $operador,
+        string $valor,
+        bool $viaArticulo = true
+    ): void {
+        if ($operador === 'vacio') {
+            if ($viaArticulo) {
+                $query->where(function (Builder $q) use ($column) {
+                    $q->whereDoesntHave('lineas')
+                        ->orWhereHas('lineas', function (Builder $linea) use ($column) {
+                            $linea->whereHas('articulo', function (Builder $art) use ($column) {
+                                $art->where(function (Builder $w) use ($column) {
+                                    $w->whereNull($column)->orWhere($column, '');
+                                });
+                            });
+                        });
+                });
+            } else {
+                $query->where(function (Builder $q) use ($column) {
+                    $q->whereDoesntHave('lineas')
+                        ->orWhereHas('lineas', function (Builder $linea) use ($column) {
+                            $linea->where(function (Builder $w) use ($column) {
+                                $w->whereNull($column)->orWhere($column, '');
+                            });
+                        });
+                });
+            }
+
+            return;
+        }
+
+        if ($valor === '') {
+            return;
+        }
+
+        $query->whereHas('lineas', function (Builder $linea) use ($column, $operador, $valor, $viaArticulo) {
+            if ($viaArticulo) {
+                $linea->whereHas('articulo', function (Builder $art) use ($column, $operador, $valor) {
+                    self::aplicarOperadorCampo($art, $column, 'texto', $operador, $valor);
+                });
+            } else {
+                self::aplicarOperadorCampo($linea, $column, 'texto', $operador, $valor);
+            }
+        });
     }
 
     private static function aplicarContiene(Builder $query, string $column, string $valor): void

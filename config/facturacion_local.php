@@ -15,7 +15,7 @@ return [
     // Opcional: forzar id de usocuentacaja (si vacío resuelve por nombre).
     'usocuentacaja_id' => env('FACTURACION_LOCAL_USO_CUENTACAJA_ID'),
 
-    // Cobro REX: uso dedicado (solo efectivo / fondo fijo del local).
+    // Cobro REX: uso dedicado (efectivo/fondo fijo, transferencias, LISTO).
     'usocuentacaja_rex_nombre' => env('FACTURACION_LOCAL_USO_CUENTACAJA_REX', 'REX'),
 
     'usocuentacaja_rex_id' => env('FACTURACION_LOCAL_USO_CUENTACAJA_REX_ID'),

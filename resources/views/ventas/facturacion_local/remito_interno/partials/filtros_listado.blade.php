@@ -54,6 +54,7 @@
                        value="{{ $f['valor'] ?? '' }}" autocomplete="off">
             </div>
             <input type="hidden" name="filtro_estado" value="{{ $f['estado'] ?? '' }}">
+            <input type="hidden" name="filtro_tipo" value="{{ $f['tipo'] ?? '' }}">
             <input type="hidden" name="filtro_local_venta_id" value="{{ (int) ($f['local_venta_id'] ?? 0) ?: '' }}">
             <div class="form-group col-md-auto mb-2">
                 <button type="submit" class="btn btn-sm btn-primary">Aplicar filtros</button>

@@ -118,8 +118,14 @@ final class RemitoInternoCobroService
 
         $remito->loadMissing(['medios', 'localVenta.puntoventa', 'localVenta.puntoventas']);
         $total = round((float) ($remito->total ?? 0), 2);
+        if ($total < -0.009) {
+            throw new InvalidArgumentException(
+                'El REX no puede tener total negativo (devoluciones mayores a ventas). Ajustá las líneas.'
+            );
+        }
+        // Cambio equivalente (neto ≈ 0): stock sí, cobro no.
         if ($total <= 0.009) {
-            throw new InvalidArgumentException('El REX debe tener total > 0 (precios en las líneas).');
+            return 0;
         }
 
         $medios = $remito->medios;

@@ -533,6 +533,10 @@
 #ri-medios-rapidos .fl-medio-tema-transfer { border-color: #d5d8dc; background: #f8f9f9; }
 #fl-medios-rapidos .fl-medio-tema-transfer .fl-medio-icon,
 #ri-medios-rapidos .fl-medio-tema-transfer .fl-medio-icon { background: #eaecee; color: #566573; }
+#fl-medios-rapidos .fl-medio-tema-listo,
+#ri-medios-rapidos .fl-medio-tema-listo { border-color: #82e0aa; background: #eafaf1; }
+#fl-medios-rapidos .fl-medio-tema-listo .fl-medio-icon,
+#ri-medios-rapidos .fl-medio-tema-listo .fl-medio-icon { background: #d5f5e3; color: #145a32; }
 #fl-medios-rapidos .fl-medio-tema-nube,
 #ri-medios-rapidos .fl-medio-tema-nube { border-color: #aed6f1; background: #f4f9fd; }
 #fl-medios-rapidos .fl-medio-tema-nube .fl-medio-icon,
