@@ -99,24 +99,28 @@ function activa_eventos_consultapartidagasto() {
 		$('#consultapartidagastoModal').modal('show');
 	});
 
-	$('#consultapartidagastoModal').off('shown.bs.modal.consultaPdgReq').on('shown.bs.modal.consultaPdgReq', function () {
-		var empresaId = $('#empresa_id').val();
-		$('#consultapartidagasto').val('');
-		if (!empresaId) {
-			$('#datospartidagasto').html('<tr><td colspan="5">Seleccione una empresa en el encabezado.</td></tr>');
-		} else {
-			buscar_datos_partidagasto('');
-		}
-		$(this).find('#consultapartidagasto').focus();
-	});
-
-	$('#aceptaconsultapartidagastoModal').off('click.consultaPdgReq').on('click.consultaPdgReq', function () {
-		$('#consultapartidagastoModal').modal('hide');
-	});
-
-	$(document).off('keyup.consultaPdgReq', '#consultapartidagasto').on('keyup.consultaPdgReq', '#consultapartidagasto', function () {
-		buscar_datos_partidagasto($(this).val() || '');
-	});
+	if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+		window.ConsultaModalUx.activar({
+			ns: 'partidagasto',
+			modalSelector: '#consultapartidagastoModal',
+			buscadorSelector: '#consultapartidagasto',
+			tbodySelector: '#datospartidagasto',
+			eligeSelector: '.eligeconsultapartidagasto',
+			aceptaSelector: '#aceptaconsultapartidagastoModal',
+			buscar: buscar_datos_partidagasto,
+			liveSearch: true,
+			onShown: function (h) {
+				var empresaId = $('#empresa_id').val();
+				$('#consultapartidagasto').val('');
+				if (!empresaId) {
+					$('#datospartidagasto').html('<tr><td colspan="5">Seleccione una empresa en el encabezado.</td></tr>');
+				} else {
+					buscar_datos_partidagasto('');
+				}
+				h.enfocarBuscador();
+			},
+		});
+	}
 
 	$(document).off('change.consultaPdgReq', '#consultapartidagasto_centrocosto_id').on('change.consultaPdgReq', '#consultapartidagasto_centrocosto_id', function () {
 		buscar_datos_partidagasto($('#consultapartidagasto').val() || '');

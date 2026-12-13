@@ -33,15 +33,6 @@
         });
     }
 
-    function elegirPrimeraColor() {
-        var $btn = $('#datoscolor .elige-color').first();
-        if ($btn.length) {
-            $btn.trigger('click');
-            return true;
-        }
-        return false;
-    }
-
     function aplicarColorEnCampo($campo, data) {
         if (!$campo || !$campo.length || !data) {
             return;
@@ -93,38 +84,34 @@
                 $('#consultacolorModal').modal('show');
             });
 
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'color',
+                modalSelector: '#consultacolorModal',
+                buscadorSelector: '#consultacolor',
+                tbodySelector: '#datoscolor',
+                eligeSelector: '.elige-color',
+                aceptaSelector: '#aceptaconsultacolorModal',
+                buscar: function (termino) {
+                    clearTimeout(buscaTimer);
+                    buscaTimer = setTimeout(function () { buscar_datos_color(termino); }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                    buscar_datos_color(String($('#consultacolor').val() || '').trim());
+                },
+            });
+        }
+
         $('#consultacolorModal')
-            .off('shown.bs.modal.consultaColor')
-            .on('shown.bs.modal.consultaColor', function () {
-                modalAbriendo = false;
-                $('#consultacolor').trigger('focus');
-                buscar_datos_color('');
-            })
             .off('hidden.bs.modal.consultaColor')
             .on('hidden.bs.modal.consultaColor', function () {
                 modalAbriendo = false;
             });
 
         $(document)
-            .off('keyup.consultaColorBuscar', '#consultacolor')
-            .on('keyup.consultaColorBuscar', '#consultacolor', function (e) {
-                if (e.which === 13) {
-                    return;
-                }
-                clearTimeout(buscaTimer);
-                var v = String($(this).val() || '').trim();
-                buscaTimer = setTimeout(function () { buscar_datos_color(v); }, 250);
-            })
-            .off('keydown.consultaColorEnter', '#consultacolor')
-            .on('keydown.consultaColorEnter', '#consultacolor', function (e) {
-                if (e.which !== 13 && e.key !== 'Enter') {
-                    return;
-                }
-                e.preventDefault();
-                if (!elegirPrimeraColor()) {
-                    buscar_datos_color(String($(this).val() || '').trim());
-                }
-            })
             .off('click.eligeColor', '.elige-color')
             .on('click.eligeColor', '.elige-color', function () {
                 var $tr = $(this).closest('tr');
@@ -137,12 +124,6 @@
                     aplicarColorEnCampo(window.ptrcolor_campo, data);
                 }
                 $('#consultacolorModal').modal('hide');
-            })
-            .off('click.aceptaColor', '#aceptaconsultacolorModal')
-            .on('click.aceptaColor', '#aceptaconsultacolorModal', function () {
-                if (!elegirPrimeraColor()) {
-                    $('#consultacolorModal').modal('hide');
-                }
             })
             .off('keydown.colorF1', '.codigocolor')
             .on('keydown.colorF1', '.codigocolor', function (e) {

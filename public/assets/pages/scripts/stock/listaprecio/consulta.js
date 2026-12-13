@@ -360,43 +360,20 @@ function registrarAtajosTecladoListaprecio() {
     }, true);
 }
 
-$(document).on('keyup', '#consultalistaprecio', function (e) {
-    if (e.which === 13 || e.key === 'Enter') {
-        return;
-    }
-    buscar_datos_listaprecio($(this).val());
-});
-
-function elegirPrimeraListaprecioDelModal() {
-    var $btn = $('#datoslistaprecio .eligeconsultalistaprecio').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
-$(document)
-    .off('keydown.consultaListaprecioEnter', '#consultalistaprecio')
-    .on('keydown.consultaListaprecioEnter', '#consultalistaprecio', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimeraListaprecioDelModal()) {
-            buscar_datos_listaprecio($(this).val());
-        }
-    });
-
-// Evita que Enter en el buscador del modal recargue la página; Enter = primera fila.
-$(document).on('submit', '#consultalistaprecioModal form', function (e) {
-    e.preventDefault();
-    elegirPrimeraListaprecioDelModal();
-    return false;
-});
-
 function activa_eventos_consultalistaprecio() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'listaprecio',
+            modalSelector: '#consultalistaprecioModal',
+            buscadorSelector: '#consultalistaprecio',
+            tbodySelector: '#datoslistaprecio',
+            eligeSelector: '.eligeconsultalistaprecio',
+            aceptaSelector: '#aceptaconsultalistaprecioModal',
+            buscar: buscar_datos_listaprecio,
+            liveSearch: true,
+        });
+    }
+
     registrarAtajosTecladoListaprecio();
 
     // Sacarlo del layout anidado (modales/cards) para que Bootstrap lo muestre bien
@@ -439,7 +416,6 @@ function activa_eventos_consultalistaprecio() {
     $('#consultalistaprecioModal').off('shown.bs.modal.listaprecio').on('shown.bs.modal.listaprecio', function () {
         // Bootstrap atrapa el foco en el modal padre; liberar para poder usar la lupa anidada
         $(document).off('focusin.modal');
-        $(this).find('#consultalistaprecio').trigger('focus');
     });
 
     $('#consultalistaprecioModal').off('hidden.bs.modal.listaprecio').on('hidden.bs.modal.listaprecio', function () {
@@ -450,12 +426,6 @@ function activa_eventos_consultalistaprecio() {
         }
         if (document.querySelectorAll('.modal.show, .modal.in').length > 0) {
             $('body').addClass('modal-open');
-        }
-    });
-
-    $('#aceptaconsultalistaprecioModal').off('click.listaprecio').on('click.listaprecio', function () {
-        if (!elegirPrimeraListaprecioDelModal()) {
-            $('#consultalistaprecioModal').modal('hide');
         }
     });
 

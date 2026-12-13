@@ -182,27 +182,26 @@
                 $('#consultasifabmaestroModalLabel').text(titulosModal[recurso] || 'Maestros SIFAB');
             });
 
+        // Carga inicial del listado al abrir (el recurso se fija antes de mostrar).
+        // Foco, Enter, Acepta, click fila y live search: ConsultaModalUx.
         $('#consultasifabmaestroModal')
             .off('shown.bs.modal.consultaSifabMaestro')
             .on('shown.bs.modal.consultaSifabMaestro', function () {
-                var $input = $('#consultasifabmaestro');
-                setTimeout(function () {
-                    $input.trigger('focus').select();
-                }, 0);
-                buscarDatosSifabMaestro($input.val());
+                buscarDatosSifabMaestro($('#consultasifabmaestro').val());
             });
 
-        $('#aceptaconsultasifabmaestroModal')
-            .off('click.consultaSifabMaestro')
-            .on('click.consultaSifabMaestro', function () {
-                $('#consultasifabmaestroModal').modal('hide');
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'sifab_maestro',
+                modalSelector: '#consultasifabmaestroModal',
+                buscadorSelector: '#consultasifabmaestro',
+                tbodySelector: '#datossifabmaestro',
+                eligeSelector: '.eligeconsultasifabmaestro',
+                aceptaSelector: '#aceptaconsultasifabmaestroModal',
+                buscar: buscarDatosSifabMaestro,
+                liveSearch: true,
             });
-
-        $(document)
-            .off('keyup.consultaSifabMaestro', '#consultasifabmaestro')
-            .on('keyup.consultaSifabMaestro', '#consultasifabmaestro', function () {
-                buscarDatosSifabMaestro($(this).val());
-            });
+        }
 
         $(document)
             .off('click.eligeconsultasifabmaestro')

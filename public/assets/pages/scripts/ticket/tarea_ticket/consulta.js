@@ -39,15 +39,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultatarea_ticket', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_tarea_ticket(valor);
-    } else {
-        buscar_datos_tarea_ticket();
-    }
-});
-
 function activa_eventos_consultatarea_ticket()
 {
     $('.consultatarea_ticket').on('click', function (event) {
@@ -63,13 +54,19 @@ function activa_eventos_consultatarea_ticket()
             buscar_datos_tarea_ticket();
     });
 
-    $('#consultatarea_ticketModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultatarea_ticketModal').on('click', function () {
-        $('#consultatarea_ticketModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tarea_ticket',
+            modalSelector: '#consultatarea_ticketModal',
+            buscadorSelector: '#consultatarea_ticket',
+            tbodySelector: '#datostarea_ticket',
+            eligeSelector: '.eligeconsultatarea_ticket',
+            aceptaSelector: '#aceptaconsultatarea_ticketModal',
+            buscar: buscar_datos_tarea_ticket,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultatarea_ticket', function () {
         let seleccion = $(this).parents("tr").children().html();

@@ -263,15 +263,6 @@ $(document).on('keydown', 'input', function (e) {
     }
 });
 
-$(document).on('keyup', '#consultausuario', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_usuario(valor);
-    } else {
-        buscar_datos_usuario();
-    }
-});
-
 function limpiarCamposUsuarioConsulta($cont) {
     $cont.find('.usuario_id_arbol').val('');
     $cont.find('.usuario_id').not('.usuario_id_arbol').val('');
@@ -412,6 +403,19 @@ $('#usuario_id').on('change', function (event) {
 
 function activa_eventos_consultausuario()
 {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'usuario',
+            modalSelector: '#consultausuarioModal',
+            buscadorSelector: '#consultausuario',
+            tbodySelector: '#datosusuario',
+            eligeSelector: '.eligeconsultausuario',
+            aceptaSelector: '#aceptaconsultausuarioModal',
+            buscar: buscar_datos_usuario,
+            liveSearch: true,
+        });
+    }
+
     $('.consultausuario').off('click.consultaUsuario').on('click.consultaUsuario', function (event) {
         event.preventDefault();
         var $btn = $(this);
@@ -455,10 +459,6 @@ function activa_eventos_consultausuario()
         if (typeof window.liberarPantallaModalesBloqueados === 'function') {
             window.liberarPantallaModalesBloqueados();
         }
-    });
-
-    $('#aceptaconsultausuarioModal').off('click.consultaUsuario').on('click.consultaUsuario', function () {
-        $('#consultausuarioModal').modal('hide');
     });
 
     $('#empresa_id').off('change.consultaUsuario').on('change.consultaUsuario', function (event) {

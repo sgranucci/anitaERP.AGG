@@ -1,0 +1,78 @@
+---
+description: UX compartida de modales de consulta (click fila, Enter/Acepta primero, modalidad)
+globs: "**/consulta.js,**/modalconsulta*.blade.php,**/consulta-modal-ux.js"
+alwaysApply: false
+---
+
+# Modales de consulta: UX compartida
+
+Helper único: `public/assets/js/consulta-modal-ux.js` (`window.ConsultaModalUx`), cargado en el layout.
+
+## Política (obligatoria)
+
+| Acción | Comportamiento |
+|--------|----------------|
+| Click en fila | Dispara **Elegir** (si hay botón elegible) |
+| Enter en buscador | Elige el **primero**; si no hay filas, busca |
+| **Acepta** | Igual que Enter (primero; si no hay, cierra) |
+| Modalidad | Solo consultas **grandes** (cliente, proveedor, artículo, …). Catálogos chicos: no |
+
+Modalidad: select Genérica (contiene) / `{Nombre} empieza con`, memoria `localStorage` por clave `anitaerp.consulta_{recurso}_modalidad`. Partial Blade: `includes.consulta_modal_modalidad`.
+
+## Uso
+
+```js
+ConsultaModalUx.activar({
+  ns: 'proveedor',
+  modalSelector: '#consultaproveedorModal',
+  buscadorSelector: '#consultaproveedor',
+  tbodySelector: '#datosproveedor',
+  eligeSelector: '.eligeconsultaproveedor',
+  aceptaSelector: '#aceptaconsultaproveedorModal',
+  buscar: buscar_datos_proveedor,
+  liveSearch: true,
+  cacheUltimaBusqueda: true, // opcional
+  modalidad: { // solo grandes
+    selectSelector: '#consulta_proveedor_modalidad',
+    storageKey: 'anitaerp.consulta_proveedor_modalidad',
+    values: ['generica', 'nombre_empieza'],
+    defaultValue: 'generica',
+  },
+  esFilaElegible: function ($tr) { return String($tr.attr('data-elegible') || '1') !== '0'; },
+  onEnterBuscador: function (e, api) { /* return true si ya manejó */ },
+});
+```
+
+En el `done` del AJAX, si hay cache: `ux.guardarCache(termino, html)`.
+
+## Ya migrados (~72)
+
+**Con modalidad:** cliente, proveedor, artículo.
+
+**Sin modalidad:** el grueso de maestros operativos (caja/contable/stock/ventas/compras/sueldos/config/presupuesto/producción/UIF/ticket/receptivo), más mozo/descuento gastro, descuento estacionamiento, cobrador, distribuidor, conceptogasto, bien de uso (+rubro/subrubro/índice), SIFAB, concepto solicitud pago.
+
+## Salteados a propósito
+
+| Modal | Motivo |
+|-------|--------|
+| Chequera / cheque cartera | Fila activa + dblclick + flechas; no es “primero” |
+| Importación / asiento ref. / picking / Crown kardex | Proceso, no maestro código+nombre |
+| `ventas/cuentacorriente`, `compras/cuentacorriente` | Scripts cortos de proceso CC, no modal estándar |
+| ~~`uif/cliente_congelado_uif`~~ | **Hecho:** modal + campo + `ConsultaModalUx` + wire en index (“Consultar padrón”). Partial `uif.partials.campo_consulta_cliente_congelado_uif` para formularios. |
+| `ventas/…/cliente_vip_emita` | Revisar si tiene modal blade y consumidor antes de alinear |
+
+## Al tocar un modal nuevo o alinear otro
+
+1. No reimplementar click fila / Enter / Acepta / hover.
+2. Conservar handlers de dominio (`.elige*`, F1, blur, filtros de contexto).
+3. Modalidad + backend `modalidad` solo si el maestro es grande.
+4. Extras de dominio (Enter vacío en asiento, dblclick chequera) van en `onEnterBuscador` / handlers propios.
+5. Si el módulo hace `.off('shown.bs.modal.…')`, usar un namespace **distinto** del `ns` del helper (el helper usa `cMux_{ns}`).
+
+## Prohibido
+
+- Enter “solo si hay un único” (la política es **primero**).
+- Acepta que solo cierra sin elegir.
+- Copiar el bloque de click/Enter/Acepta en cada `consulta.js`.
+- Modalidad en color/talle/ticket y catálogos chicos.
+- `.off('shown.bs.modal.' + mismoNsDelHelper)` que borre el foco del buscador.

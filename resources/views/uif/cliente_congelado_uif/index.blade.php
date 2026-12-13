@@ -5,11 +5,20 @@
 
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/uif/cliente_congelado_uif/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/uif/cliente_congelado_uif/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script>
+    $(function () {
+        if (typeof activa_eventos_consultacliente_congelado_uif === 'function') {
+            activa_eventos_consultacliente_congelado_uif();
+        }
+    });
+</script>
 @endsection
 
 <?php use App\Helpers\biblioteca ?>
 
 @section('contenido')
+@include('includes.uif.modalconsultacliente_congelado_uif')
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
@@ -18,6 +27,9 @@
                 <h3 class="card-title">Clientes Congelados</h3>
                 <div class="card-tools">
                     @include('includes.uif.boton-manual')
+                    <button type="button" class="btn btn-outline-info btn-sm consultacliente_congelado_uif" title="Buscar en el padrón (Enter elige / Consultar abre ABM)">
+                        <i class="fa fa-search"></i> Consultar padrón
+                    </button>
                     <a href="{{route('crear_importacion_cliente_congelado_uif')}}" class="btn btn-outline-secondary btn-sm">
                        	@if (can('importar-cliente-congelado-uif', false))
                         	<i class="fa fa-fw fa-file-excel"></i> Importa clientes congelados

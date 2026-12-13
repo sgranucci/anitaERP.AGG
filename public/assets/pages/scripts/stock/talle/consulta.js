@@ -33,15 +33,6 @@
         });
     }
 
-    function elegirPrimeraTalle() {
-        var $btn = $('#datostalle .elige-talle').first();
-        if ($btn.length) {
-            $btn.trigger('click');
-            return true;
-        }
-        return false;
-    }
-
     function aplicarTalleEnCampo($campo, data) {
         if (!$campo || !$campo.length || !data) {
             return;
@@ -93,38 +84,34 @@
                 $('#consultatalleModal').modal('show');
             });
 
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'talle',
+                modalSelector: '#consultatalleModal',
+                buscadorSelector: '#consultatalle',
+                tbodySelector: '#datostalle',
+                eligeSelector: '.elige-talle',
+                aceptaSelector: '#aceptaconsultatalleModal',
+                buscar: function (termino) {
+                    clearTimeout(buscaTimer);
+                    buscaTimer = setTimeout(function () { buscar_datos_talle(termino); }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                    buscar_datos_talle(String($('#consultatalle').val() || '').trim());
+                },
+            });
+        }
+
         $('#consultatalleModal')
-            .off('shown.bs.modal.consultaTalle')
-            .on('shown.bs.modal.consultaTalle', function () {
-                modalAbriendo = false;
-                $('#consultatalle').trigger('focus');
-                buscar_datos_talle('');
-            })
             .off('hidden.bs.modal.consultaTalle')
             .on('hidden.bs.modal.consultaTalle', function () {
                 modalAbriendo = false;
             });
 
         $(document)
-            .off('keyup.consultaTalleBuscar', '#consultatalle')
-            .on('keyup.consultaTalleBuscar', '#consultatalle', function (e) {
-                if (e.which === 13) {
-                    return;
-                }
-                clearTimeout(buscaTimer);
-                var v = String($(this).val() || '').trim();
-                buscaTimer = setTimeout(function () { buscar_datos_talle(v); }, 250);
-            })
-            .off('keydown.consultaTalleEnter', '#consultatalle')
-            .on('keydown.consultaTalleEnter', '#consultatalle', function (e) {
-                if (e.which !== 13 && e.key !== 'Enter') {
-                    return;
-                }
-                e.preventDefault();
-                if (!elegirPrimeraTalle()) {
-                    buscar_datos_talle(String($(this).val() || '').trim());
-                }
-            })
             .off('click.eligeTalle', '.elige-talle')
             .on('click.eligeTalle', '.elige-talle', function () {
                 var $tr = $(this).closest('tr');
@@ -137,12 +124,6 @@
                     aplicarTalleEnCampo(window.ptrtalle_campo, data);
                 }
                 $('#consultatalleModal').modal('hide');
-            })
-            .off('click.aceptaTalle', '#aceptaconsultatalleModal')
-            .on('click.aceptaTalle', '#aceptaconsultatalleModal', function () {
-                if (!elegirPrimeraTalle()) {
-                    $('#consultatalleModal').modal('hide');
-                }
             })
             .off('keydown.talleF1', '.codigotalle')
             .on('keydown.talleF1', '.codigotalle', function (e) {

@@ -81,20 +81,25 @@ function activa_eventos_consultamotivo_sancion() {
         $('#consultamotivo_sancion').val('');
         $('#consultamotivo_sancionModal').modal('show');
     });
-    $('#consultamotivo_sancionModal').on('shown.bs.modal', function () {
-        _motivoSancionModalAbriendose = false;
-        $('#consultamotivo_sancion').trigger('focus');
-    });
-    $(document).on('input.consultaMotivoSancion', '#consultamotivo_sancion', function () {
-        if (_motivoSancionTimer) { window.clearTimeout(_motivoSancionTimer); }
-        var v = this.value;
-        _motivoSancionTimer = window.setTimeout(function () { buscar_datos_motivo_sancion(v); }, 250);
-    });
-    $(document).on('keydown.consultaMotivoSancion', '#consultamotivo_sancion', function (e) {
-        if (e.key !== 'Enter') { return; }
-        e.preventDefault();
-        $('#datosmotivo_sancion .eligeconsultamotivo_sancion').first().trigger('click');
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'motivo_sancion',
+            modalSelector: '#consultamotivo_sancionModal',
+            buscadorSelector: '#consultamotivo_sancion',
+            tbodySelector: '#datosmotivo_sancion',
+            eligeSelector: '.eligeconsultamotivo_sancion',
+            aceptaSelector: '#aceptaconsultamotivo_sancionModal',
+            buscar: function (termino) {
+                if (_motivoSancionTimer) { window.clearTimeout(_motivoSancionTimer); }
+                _motivoSancionTimer = window.setTimeout(function () { buscar_datos_motivo_sancion(termino); }, 250);
+            },
+            liveSearch: true,
+            onShown: function (h) {
+                _motivoSancionModalAbriendose = false;
+                h.enfocarBuscador();
+            },
+        });
+    }
     $(document).on('click.consultaMotivoSancion', '.eligeconsultamotivo_sancion', function () {
         var $tr = $(this).closest('tr');
         aplicarMotivoSancionEnCampo(ptrCampoMotivoSancion, {

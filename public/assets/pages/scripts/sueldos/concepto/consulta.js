@@ -200,29 +200,12 @@ function leerFilaConceptoSueldosConsulta($link) {
     };
 }
 
-function elegirPrimeraFilaConceptoSueldosModal() {
-    var $btn = $('#datosconcepto_sueldos .eligeconsultaconcepto_sueldos').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
 document.addEventListener('keydown', function (e) {
     if (!(e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13)) {
         return;
     }
     var target = e.target;
     if (!target || target.readOnly || target.disabled) {
-        return;
-    }
-    if (target.id === 'consultaconcepto_sueldos') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimeraFilaConceptoSueldosModal()) {
-            buscar_datos_concepto_sueldos(String($(target).val() || '').trim());
-        }
         return;
     }
     if (!target.classList.contains('codigoconcepto_sueldos')) {
@@ -293,6 +276,20 @@ $(document).on('keyup', '#consultaconcepto_sueldos', function () {
 });
 
 function activa_eventos_consultaconcepto_sueldos() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'concepto_sueldos',
+            modalSelector: '#consultaconcepto_sueldosModal',
+            buscadorSelector: '#consultaconcepto_sueldos',
+            tbodySelector: '#datosconcepto_sueldos',
+            eligeSelector: '.eligeconsultaconcepto_sueldos',
+            aceptaSelector: '#aceptaconsultaconcepto_sueldosModal',
+            buscar: buscar_datos_concepto_sueldos,
+            // El módulo ya tiene su propio keyup con debounce (250 ms).
+            liveSearch: false,
+        });
+    }
+
     $(document)
         .off('click.consultaConceptoSueldosAbrir', '.consultaconcepto_sueldos')
         .on('click.consultaConceptoSueldosAbrir', '.consultaconcepto_sueldos', function (event) {
@@ -310,7 +307,6 @@ function activa_eventos_consultaconcepto_sueldos() {
         })
         .on('shown.bs.modal.consultaConceptoSueldos', function () {
             _conceptoSueldosModalAbriendose = false;
-            $(this).find('#consultaconcepto_sueldos').focus();
         })
         .on('hidden.bs.modal.consultaConceptoSueldos', function () {
             _conceptoSueldosModalAbriendose = false;

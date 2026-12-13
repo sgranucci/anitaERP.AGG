@@ -200,13 +200,6 @@ $(document)
                 false
             );
         }
-    })
-    .on('input', '#consultaliquidacion_sueldos', function () {
-        window.clearTimeout(liquidacionSueldosBusquedaTimer);
-        var valor = $(this).val();
-        liquidacionSueldosBusquedaTimer = window.setTimeout(function () {
-            buscarLiquidacionesSueldos(valor);
-        }, 250);
     });
 
 document.addEventListener('keydown', function (e) {
@@ -220,14 +213,7 @@ document.addEventListener('keydown', function (e) {
     if (!(e.key === 'Enter' || e.keyCode === 13)) {
         return;
     }
-    if (e.target.id === 'consultaliquidacion_sueldos') {
-        e.preventDefault();
-        var $primera = $('#datosliquidacion_sueldos .eligeconsultaliquidacion_sueldos').first();
-        if ($primera.length) {
-            $primera.trigger('click');
-        }
-        return;
-    }
+    // Enter en el buscador del modal: lo maneja ConsultaModalUx.
     if ($target.hasClass('numeroliquidacion_sueldos')) {
         e.preventDefault();
         e.stopPropagation();
@@ -244,13 +230,34 @@ $('#consultaliquidacion_sueldosModal')
     .on('show.bs.modal', function () {
         liquidacionSueldosModalAbriendose = true;
     })
-    .on('shown.bs.modal', function () {
-        liquidacionSueldosModalAbriendose = false;
-        $('#consultaliquidacion_sueldos').focus();
-    })
     .on('hidden.bs.modal', function () {
         liquidacionSueldosModalAbriendose = false;
     });
+
+$(function () {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function'
+        && $('#consultaliquidacion_sueldosModal').length) {
+        window.ConsultaModalUx.activar({
+            ns: 'liquidacion_sueldos',
+            modalSelector: '#consultaliquidacion_sueldosModal',
+            buscadorSelector: '#consultaliquidacion_sueldos',
+            tbodySelector: '#datosliquidacion_sueldos',
+            eligeSelector: '.eligeconsultaliquidacion_sueldos',
+            aceptaSelector: '#aceptaconsultaliquidacion_sueldosModal',
+            buscar: function (termino) {
+                window.clearTimeout(liquidacionSueldosBusquedaTimer);
+                liquidacionSueldosBusquedaTimer = window.setTimeout(function () {
+                    buscarLiquidacionesSueldos(termino);
+                }, 250);
+            },
+            liveSearch: true,
+            onShown: function (h) {
+                liquidacionSueldosModalAbriendose = false;
+                h.enfocarBuscador();
+            },
+        });
+    }
+});
 
 function actualizarLiquidacionFijaSuscripcion($select) {
     var $form = $select.closest('form');

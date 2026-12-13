@@ -149,16 +149,20 @@ function abrirModalConsultaMventaDesdeInput($input) {
     buscar_datos_mventa('');
 }
 
-function elegirPrimeraMventaDelModal() {
-    var $btn = $('#datosmventa .eligeconsultamventa').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
 function activa_eventos_consultamventa() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'mventa',
+            modalSelector: '#consultamventaModal',
+            buscadorSelector: '#consultamventa',
+            tbodySelector: '#datosmventa',
+            eligeSelector: '.eligeconsultamventa',
+            aceptaSelector: '#aceptaconsultamventaModal',
+            buscar: buscar_datos_mventa,
+            liveSearch: true,
+        });
+    }
+
     var $modal = $('#consultamventaModal');
     if ($modal.length && $modal.parent()[0] !== document.body) {
         $modal.appendTo('body');
@@ -187,43 +191,12 @@ function activa_eventos_consultamventa() {
 
     $modal.off('shown.bs.modal.mventa').on('shown.bs.modal.mventa', function () {
         $(document).off('focusin.modal');
-        $('#consultamventa').trigger('focus');
     });
 
     $modal.off('hidden.bs.modal.mventa').on('hidden.bs.modal.mventa', function () {
         $(this).css('z-index', '');
         if (document.querySelectorAll('.modal.show, .modal.in').length > 0) {
             $('body').addClass('modal-open');
-        }
-    });
-
-    $(document).off('keyup.consultamventa', '#consultamventa').on('keyup.consultamventa', '#consultamventa', function (e) {
-        if (e.which === 13 || e.key === 'Enter') {
-            return;
-        }
-        buscar_datos_mventa($(this).val());
-    });
-
-    $(document).off('keydown.consultamventaEnter', '#consultamventa').on('keydown.consultamventaEnter', '#consultamventa', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimeraMventaDelModal()) {
-            buscar_datos_mventa($(this).val());
-        }
-    });
-
-    $(document).off('submit.consultamventa', '#consultamventaModal form').on('submit.consultamventa', '#consultamventaModal form', function (e) {
-        e.preventDefault();
-        elegirPrimeraMventaDelModal();
-        return false;
-    });
-
-    $('#aceptaconsultamventaModal').off('click.mventa').on('click.mventa', function () {
-        if (!elegirPrimeraMventaDelModal()) {
-            $('#consultamventaModal').modal('hide');
         }
     });
 

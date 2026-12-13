@@ -138,14 +138,23 @@ function activa_eventos_consultadescuento() {
         $('#consultadescuentoModal').modal('show');
     });
 
+    // Carga el listado al abrir; foco, Enter, Acepta, click fila y live search: ConsultaModalUx.
     $('#consultadescuentoModal').off('shown.bs.modal.estDescuento').on('shown.bs.modal.estDescuento', function () {
-        $(this).find('[autofocus]').focus();
         buscar_datos_descuento($('#consultadescuento').val());
     });
 
-    $('#aceptaconsultadescuentoModal').off('click.estDescuento').on('click.estDescuento', function () {
-        $('#consultadescuentoModal').modal('hide');
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'descuento_estacionamiento',
+            modalSelector: '#consultadescuentoModal',
+            buscadorSelector: '#consultadescuento',
+            tbodySelector: '#datosdescuento',
+            eligeSelector: '.eligeconsultadescuento',
+            aceptaSelector: '#aceptaconsultadescuentoModal',
+            buscar: buscar_datos_descuento,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.estDescuentoElige', '.eligeconsultadescuento');
     $(document).on('click.estDescuentoElige', '.eligeconsultadescuento', function () {
@@ -174,11 +183,6 @@ function activa_eventos_consultadescuento() {
     $('#codigodescuento').off('change.estDescuento').on('change.estDescuento', function (event) {
         event.preventDefault();
         leerDescuentoPorCodigo($('#codigodescuento').val(), null);
-    });
-
-    $(document).off('keyup.estDescuentoBuscar', '#consultadescuento');
-    $(document).on('keyup.estDescuentoBuscar', '#consultadescuento', function () {
-        buscar_datos_descuento($(this).val());
     });
 }
 

@@ -37,10 +37,6 @@ function buscar_datos_tipotransaccion_stock(consulta) {
         });
 }
 
-$(document).on('keyup', '#consultatipotransaccionstock', function () {
-    buscar_datos_tipotransaccion_stock($(this).val());
-});
-
 var capturaEnterAbreviaturaTipotransaccionStockActiva = false;
 
 function manejarEnterAbreviaturaTipotransaccionStock(e) {
@@ -88,6 +84,19 @@ function activarCapturaEnterAbreviaturaTipotransaccionStock() {
 }
 
     function activa_eventos_consultatipotransaccionstock() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tipotransaccion_stock',
+            modalSelector: '#consultatipotransaccionstockModal',
+            buscadorSelector: '#consultatipotransaccionstock',
+            tbodySelector: '#datostipotransaccionstock',
+            eligeSelector: '.eligeconsultatipotransaccionstock',
+            aceptaSelector: '#aceptaconsultatipotransaccionstockModal',
+            buscar: buscar_datos_tipotransaccion_stock,
+            liveSearch: true,
+        });
+    }
+
     $('.consultatipotransaccionstock')
         .off('click.consultaTipotransaccionStock')
         .on('click.consultaTipotransaccionStock', function () {
@@ -119,22 +128,12 @@ function activarCapturaEnterAbreviaturaTipotransaccionStock() {
         .off('shown.bs.modal.consultaTipotransaccionStock')
         .on('shown.bs.modal.consultaTipotransaccionStock', function () {
             $(this).removeAttr('inert');
-            var $input = $('#consultatipotransaccionstock');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
-            buscar_datos_tipotransaccion_stock($input.val());
-        });
-
-    $('#aceptaconsultatipotransaccionstockModal')
-        .off('click.consultaTipotransaccionStock')
-        .on('click.consultaTipotransaccionStock', function () {
-            $('#consultatipotransaccionstockModal').modal('hide');
+            buscar_datos_tipotransaccion_stock($('#consultatipotransaccionstock').val());
         });
 
     $(document)
-        .off('click.eligeconsultatipotransaccionstock')
-        .on('click', '.eligeconsultatipotransaccionstock', function () {
+        .off('click.eligeconsultatipotransaccionstock', '.eligeconsultatipotransaccionstock')
+        .on('click.eligeconsultatipotransaccionstock', '.eligeconsultatipotransaccionstock', function () {
             var $tr = $(this).parents('tr');
             var textoCelda = window.textoCeldaConsulta || function ($el) {
                 return $el && $el.length ? String($el.text() || '').trim() : '';

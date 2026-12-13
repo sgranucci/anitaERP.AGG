@@ -80,20 +80,18 @@
             $('#consultabienusosubrubroModal').modal('show');
         });
 
-        $('#consultabienusosubrubroModal').off('shown.bs.modal.busubro').on('shown.bs.modal.busubro', function () {
-            $(this).find('#consultabienusosubrubro').focus().select();
-        });
-
-        $(document).off('keyup.busubro', '#consultabienusosubrubro').on('keyup.busubro', '#consultabienusosubrubro', function (e) {
-            if (e.key === 'Enter') return;
-            buscar($(this).val());
-        });
-
-        $(document).off('keydown.busubroModal', '#consultabienusosubrubro').on('keydown.busubroModal', '#consultabienusosubrubro', function (e) {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            $('#datosbienusosubrubro .eligeconsultabienusosubrubro').first().trigger('click');
-        });
+        // UX compartida: click fila = Elegir, Enter = primero (si no hay, busca), foco, live search.
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'bien_uso_subrubro',
+                modalSelector: '#consultabienusosubrubroModal',
+                buscadorSelector: '#consultabienusosubrubro',
+                tbodySelector: '#datosbienusosubrubro',
+                eligeSelector: '.eligeconsultabienusosubrubro',
+                buscar: buscar,
+                liveSearch: true,
+            });
+        }
 
         $(document).off('click.busubroElegir', '.eligeconsultabienusosubrubro').on('click.busubroElegir', '.eligeconsultabienusosubrubro', function (e) {
             e.preventDefault();

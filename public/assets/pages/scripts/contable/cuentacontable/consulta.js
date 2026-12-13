@@ -653,51 +653,6 @@ $(document).off('keyup.consultactaBuscar input.consultactaBuscar', '#consultacue
         programarBusquedaCuentaContable($(this).val());
     });
 
-function elegirPrimeraCuentaContableDelModal() {
-    var $btn = $('#datoscuentas .eligeconsultacuentacontable').first();
-    if (!$btn.length) {
-        return false;
-    }
-    var el = $btn.get(0);
-    if (el && typeof el.click === 'function') {
-        el.click();
-        return true;
-    }
-    $btn.trigger('click');
-    return true;
-}
-
-/** Enter en buscador: solo si hay un único resultado. */
-function elegirUnicaCuentaContableDelModal() {
-    var $btns = $('#datoscuentas .eligeconsultacuentacontable');
-    if ($btns.length !== 1) {
-        return false;
-    }
-    return elegirPrimeraCuentaContableDelModal();
-}
-
-function manejarEnterBuscadorCuentaContable(e) {
-    if (!(e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13)) {
-        return;
-    }
-    var target = e.target;
-    if (!target || target.id !== 'consultacuentacontable') {
-        return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof e.stopImmediatePropagation === 'function') {
-        e.stopImmediatePropagation();
-    }
-    var textoBuscador = String(target.value || '').trim();
-    if (textoBuscador === '' && borrarUltimaLineaAsientoSiCuentaVaciaDesdeModal()) {
-        return;
-    }
-    if (!elegirUnicaCuentaContableDelModal()) {
-        programarBusquedaCuentaContable(textoBuscador);
-    }
-}
-
 /** Enter en el buscador vacío: cierra el modal y borra la última línea sin cuenta. */
 function borrarUltimaLineaAsientoSiCuentaVaciaDesdeModal() {
     var $ctx = (typeof ptrCuentacontableContext !== 'undefined' && ptrCuentacontableContext)
@@ -725,20 +680,34 @@ function borrarUltimaLineaAsientoSiCuentaVaciaDesdeModal() {
     return true;
 }
 
-document.addEventListener('keydown', manejarEnterBuscadorCuentaContable, true);
-
-$(document)
-    .off('keydown.consultaCtaEnter', '#consultacuentacontable')
-    .on('keydown.consultaCtaEnter', '#consultacuentacontable', manejarEnterBuscadorCuentaContable);
-
-$(document)
-    .off('submit.consultaCtaEnter', '#consultacuentaModal form')
-    .on('submit.consultaCtaEnter', '#consultacuentaModal form', function (e) {
-        e.preventDefault();
-        elegirPrimeraCuentaContableDelModal();
-        return false;
+var consultaCuentacontableUx = null;
+if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+    consultaCuentacontableUx = window.ConsultaModalUx.activar({
+        ns: 'cuentacontable',
+        modalSelector: '#consultacuentaModal',
+        buscadorSelector: '#consultacuentacontable',
+        tbodySelector: '#datoscuentas',
+        eligeSelector: '.eligeconsultacuentacontable',
+        aceptaSelector: '#aceptaconsultacuentaModal',
+        buscar: function (termino) {
+            programarBusquedaCuentaContable(termino);
+        },
+        cacheUltimaBusqueda: false,
+        liveSearch: false,
+        onEnterBuscador: function (e, api) {
+            if (api.termino === '' && borrarUltimaLineaAsientoSiCuentaVaciaDesdeModal()) {
+                return true;
+            }
+            if (!api.elegirPrimero()) {
+                programarBusquedaCuentaContable(api.termino);
+            }
+            return true;
+        },
+        onShown: function () {
+            // El shown.bs.modal.consultacta propio enfoca y busca.
+        },
     });
-
+}
 /**
  * Al tipear en el código abre el modal de consulta (sin F1), igual que el ABM de asiento.
  * Cubre facturas de proveedor, preview IE IVA y cualquier .codigocuentacontable.
@@ -887,26 +856,6 @@ function activa_eventos_consulta_cuentacontable()
             abriendoModalCuentaContable = false;
             clearTimeout(consultaCuentaContableTimer);
             // Conservar texto de búsqueda para la próxima apertura (F1).
-        });
-
-    $('#aceptaconsultacuentaModal').off('click.consultacta').on('click.consultacta', function () {
-        if (!elegirPrimeraCuentaContableDelModal()) {
-            $('#consultacuentaModal').modal('hide');
-        }
-    });
-
-    $(document)
-        .off('click.filaConsultaCuenta', '#datoscuentas tr')
-        .on('click.filaConsultaCuenta', '#datoscuentas tr', function (event) {
-            if ($(event.target).closest('a, button, input, label').length) {
-                return;
-            }
-            var $btn = $(this).find('.eligeconsultacuentacontable').first();
-            if (!$btn.length) {
-                return;
-            }
-            event.preventDefault();
-            $btn.get(0).click();
         });
 
     $(document).off('click.eligeconsultacuentacontable').on('click.eligeconsultacuentacontable', '.eligeconsultacuentacontable', function () {

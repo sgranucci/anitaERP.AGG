@@ -116,29 +116,24 @@
                 $('#consultapaisModal').modal('hide');
             });
 
-        $('#consultapais')
-            .off('keyup.consultaPais')
-            .on('keyup.consultaPais', function (e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    $('#datospais .eligeconsultapais').first().trigger('click');
-                    return;
-                }
-                buscar($(this).val());
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'pais',
+                modalSelector: '#consultapaisModal',
+                buscadorSelector: '#consultapais',
+                tbodySelector: '#datospais',
+                eligeSelector: '.eligeconsultapais',
+                aceptaSelector: '#aceptaconsultapaisModal',
+                buscar: buscar,
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                },
             });
-
-        $('#aceptaconsultapaisModal')
-            .off('click.aceptaPais')
-            .on('click.aceptaPais', function () {
-                $('#datospais .eligeconsultapais').first().trigger('click');
-            });
+        }
 
         $('#consultapaisModal')
-            .off('shown.bs.modal.pais')
-            .on('shown.bs.modal.pais', function () {
-                modalAbriendo = false;
-                $('#consultapais').trigger('focus');
-            })
             .off('hidden.bs.modal.pais')
             .on('hidden.bs.modal.pais', function () {
                 modalAbriendo = false;

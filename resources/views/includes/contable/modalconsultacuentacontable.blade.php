@@ -20,10 +20,6 @@
 			      </div>
         </form>
         
-        <style>
-          #consultacuentaModal #datoscuentas tr:has(.eligeconsultacuentacontable) { cursor: pointer; }
-          #consultacuentaModal #datoscuentas tr:has(.eligeconsultacuentacontable):hover > td { background-color: #d6eaf8; }
-        </style>
         <table class="table table-striped table-bordered table-hover" id="tabla-consulta-cuentacontable">
           <thead>
               <th>ID</th>

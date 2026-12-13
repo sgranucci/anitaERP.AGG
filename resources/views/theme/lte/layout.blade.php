@@ -291,6 +291,7 @@
         @endif
     @endauth
     <script src="{{ asset('assets/js/enter-campos.js') }}?v={{ @filemtime(public_path('assets/js/enter-campos.js')) ?: time() }}"></script>
+    <script src="{{ asset('assets/js/consulta-modal-ux.js') }}?v={{ @filemtime(public_path('assets/js/consulta-modal-ux.js')) ?: time() }}"></script>
     @yield("scripts")
 </body>
 

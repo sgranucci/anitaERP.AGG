@@ -36,15 +36,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaprovincia_uif', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_provincia_uif(valor);
-    } else {
-        buscar_datos_provincia_uif();
-    }
-});
-
 function activa_eventos_consultaprovincia_uif()
 {
     // Consulta de servicios
@@ -62,13 +53,21 @@ function activa_eventos_consultaprovincia_uif()
             buscar_datos_provincia_uif();
     });
 
-    $('#consultaprovincia_uifModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultaprovincia_uifModal').on('click', function () {
-        $('#consultaprovincia_uifModal').modal('hide');
-    });
+    // UX compartida: click fila = Elegir, Enter/Acepta = primero (si no hay, busca/cierra), foco y live search.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'provincia_uif',
+            modalSelector: '#consultaprovincia_uifModal',
+            buscadorSelector: '#consultaprovincia_uif',
+            tbodySelector: '#datosprovincia_uif',
+            eligeSelector: '.eligeconsultaprovincia_uif',
+            aceptaSelector: '#aceptaconsultaprovincia_uifModal',
+            buscar: function (termino) {
+                buscar_datos_provincia_uif(termino);
+            },
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultaprovincia_uif', function () {
         let seleccion = $(this).parents("tr").children().html();

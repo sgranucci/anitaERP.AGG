@@ -99,24 +99,28 @@ function activa_eventos_consultacapex() {
 		$('#consultacapexModal').modal('show');
 	});
 
-	$('#consultacapexModal').off('shown.bs.modal.consultaCapexReq').on('shown.bs.modal.consultaCapexReq', function () {
-		var empresaId = $('#empresa_id').val();
-		$('#consultacapex').val('');
-		if (!empresaId) {
-			$('#datoscapex').html('<tr><td colspan="5">Seleccione una empresa en el encabezado.</td></tr>');
-		} else {
-			buscar_datos_capex('');
-		}
-		$(this).find('#consultacapex').focus();
-	});
-
-	$('#aceptaconsultacapexModal').off('click.consultaCapexReq').on('click.consultaCapexReq', function () {
-		$('#consultacapexModal').modal('hide');
-	});
-
-	$(document).off('keyup.consultaCapexReq', '#consultacapex').on('keyup.consultaCapexReq', '#consultacapex', function () {
-		buscar_datos_capex($(this).val() || '');
-	});
+	if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+		window.ConsultaModalUx.activar({
+			ns: 'capex',
+			modalSelector: '#consultacapexModal',
+			buscadorSelector: '#consultacapex',
+			tbodySelector: '#datoscapex',
+			eligeSelector: '.eligeconsultacapex',
+			aceptaSelector: '#aceptaconsultacapexModal',
+			buscar: buscar_datos_capex,
+			liveSearch: true,
+			onShown: function (h) {
+				var empresaId = $('#empresa_id').val();
+				$('#consultacapex').val('');
+				if (!empresaId) {
+					$('#datoscapex').html('<tr><td colspan="5">Seleccione una empresa en el encabezado.</td></tr>');
+				} else {
+					buscar_datos_capex('');
+				}
+				h.enfocarBuscador();
+			},
+		});
+	}
 
 	$(document).off('change.consultaCapexReq', '#consultacapex_centrocosto_id').on('change.consultaCapexReq', '#consultacapex_centrocosto_id', function () {
 		buscar_datos_capex($('#consultacapex').val() || '');

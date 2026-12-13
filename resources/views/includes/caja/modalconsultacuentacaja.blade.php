@@ -19,10 +19,6 @@
           <input type="hidden" name="consultaempresacaja" id="consultaempresacaja_id">
         </div>
 
-        <style>
-          #consultacuentacajaModal #datoscuentacaja tr:has(.eligeconsultacuentacaja) { cursor: pointer; }
-          #consultacuentacajaModal #datoscuentacaja tr:has(.eligeconsultacuentacaja):hover > td { background-color: #d6eaf8; }
-        </style>
         <div class="table-responsive" style="max-height: 65vh;">
           <table class="table table-striped table-bordered table-hover mb-0" id="tabla-data">
             <thead>

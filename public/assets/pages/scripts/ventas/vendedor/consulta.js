@@ -118,26 +118,6 @@ function buscar_datos_vendedor(consulta) {
     });
 }
 
-$(document).on('keydown', '#consultavendedor', function (e) {
-    if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        buscar_datos_vendedor($(this).val());
-    }
-});
-
-$(document).on('keyup', '#consultavendedor', function (e) {
-    if (e.key === 'Enter') {
-        return;
-    }
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_vendedor(valor);
-    } else {
-        buscar_datos_vendedor('');
-    }
-});
-
 function resolverPorCodigoVendedor(codigo, $ctx) {
     var urlRes = carpetaBase + '/ventas/leervendedor/' + encodeURIComponent(codigo);
     $.get(urlRes, function (data) {
@@ -179,18 +159,26 @@ if (!window.__vendedorF1CaptureActivo) {
     window.__vendedorF1CaptureActivo = true;
 }
 
+var consultaVendedorUx = null;
+
 function activa_eventos_consultavendedor()
 {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaVendedorUx = window.ConsultaModalUx.activar({
+            ns: 'vendedor',
+            modalSelector: '#consultavendedorModal',
+            buscadorSelector: '#consultavendedor',
+            tbodySelector: '#datosvendedor',
+            eligeSelector: '.eligeconsultavendedor',
+            aceptaSelector: '#aceptaconsultavendedorModal',
+            buscar: buscar_datos_vendedor,
+            cacheUltimaBusqueda: false,
+            liveSearch: true,
+        });
+    }
+
     $('.consultavendedor').off('click').on('click', function () {
         abrirModalConsultaVendedorDesde(this);
-    });
-
-    $('#consultavendedorModal').off('shown.bs.modal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultavendedorModal').off('click').on('click', function () {
-        $('#consultavendedorModal').modal('hide');
     });
 
     $(document).off('click.eligeconsultavendedor').on('click.eligeconsultavendedor', '.eligeconsultavendedor', function () {

@@ -37,15 +37,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaguia', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_guia(valor);
-    } else {
-        buscar_datos_guia();
-    }
-});
-
 function activa_eventos_consultaguia()
 {
     // Consulta de servicios
@@ -58,13 +49,19 @@ function activa_eventos_consultaguia()
         $("#consultaguiaModal").modal('show');
     });
 
-    $('#consultaguiaModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultaguiaModal').on('click', function () {
-        $('#consultaguiaModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'guia',
+            modalSelector: '#consultaguiaModal',
+            buscadorSelector: '#consultaguia',
+            tbodySelector: '#datosguia',
+            eligeSelector: '.eligeconsultaguia',
+            aceptaSelector: '#aceptaconsultaguiaModal',
+            buscar: buscar_datos_guia,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultaguia', function () {
         let seleccion = $(this).parents("tr").children().html();

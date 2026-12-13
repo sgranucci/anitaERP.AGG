@@ -37,10 +37,6 @@ function buscar_datos_tipotransaccion_compra(consulta) {
         });
 }
 
-$(document).on('keyup', '#consultatipotransaccioncompra', function () {
-    buscar_datos_tipotransaccion_compra($(this).val());
-});
-
 var capturaEnterAbreviaturaTipotransaccionCompraActiva = false;
 
 function apuntarTipotransaccionCompraDesde(target) {
@@ -372,6 +368,18 @@ function activarCapturaSubmitTipotransaccionCompra() {
 }
 
 function activa_eventos_consultatipotransaccioncompra() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tipotransaccion_compra',
+            modalSelector: '#consultatipotransaccioncompraModal',
+            buscadorSelector: '#consultatipotransaccioncompra',
+            tbodySelector: '#datostipotransaccioncompra',
+            eligeSelector: '.eligeconsultatipotransaccioncompra',
+            aceptaSelector: '#aceptaconsultatipotransaccioncompraModal',
+            buscar: buscar_datos_tipotransaccion_compra,
+            liveSearch: true,
+        });
+    }
     activarCapturaEnterAbreviaturaTipotransaccionCompra();
     activarCapturaSubmitTipotransaccionCompra();
     marcarAbreviaturasTipotransaccionCompraIniciales();
@@ -400,22 +408,12 @@ function activa_eventos_consultatipotransaccioncompra() {
         .off('shown.bs.modal.consultaTipotransaccionCompra')
         .on('shown.bs.modal.consultaTipotransaccionCompra', function () {
             $(this).removeAttr('inert');
-            var $input = $('#consultatipotransaccioncompra');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
-            buscar_datos_tipotransaccion_compra($input.val());
-        });
-
-    $('#aceptaconsultatipotransaccioncompraModal')
-        .off('click.consultaTipotransaccionCompra')
-        .on('click.consultaTipotransaccionCompra', function () {
-            $('#consultatipotransaccioncompraModal').modal('hide');
+            buscar_datos_tipotransaccion_compra($('#consultatipotransaccioncompra').val());
         });
 
     $(document)
-        .off('click.eligeconsultatipotransaccioncompra')
-        .on('click', '.eligeconsultatipotransaccioncompra', function () {
+        .off('click.eligeconsultatipotransaccioncompra', '.eligeconsultatipotransaccioncompra')
+        .on('click.eligeconsultatipotransaccioncompra', '.eligeconsultatipotransaccioncompra', function () {
             var $tr = $(this).parents('tr');
             aplicarTipotransaccionCompraElegido(
                 $tr.find('.id').html(),

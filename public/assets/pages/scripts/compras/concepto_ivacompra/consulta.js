@@ -220,17 +220,18 @@ function activa_eventos_consultaconcepto_ivacompra() {
         buscar_datos_concepto_ivacompra('');
     });
 
-    $('#consultaconcepto_ivacompraModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultaconcepto_ivacompraModal').on('click', function () {
-        $('#consultaconcepto_ivacompraModal').modal('hide');
-    });
-
-    $(document).on('keyup', '#consultaconcepto_ivacompra', function () {
-        buscar_datos_concepto_ivacompra($(this).val());
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'concepto_ivacompra',
+            modalSelector: '#consultaconcepto_ivacompraModal',
+            buscadorSelector: '#consultaconcepto_ivacompra',
+            tbodySelector: '#datosconcepto_ivacompra',
+            eligeSelector: '.eligeconsultaconcepto_ivacompra',
+            aceptaSelector: '#aceptaconsultaconcepto_ivacompraModal',
+            buscar: buscar_datos_concepto_ivacompra,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultaconcepto_ivacompra', function () {
         var $tr = $(this).closest('tr');

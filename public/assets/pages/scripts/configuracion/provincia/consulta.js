@@ -36,15 +36,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaprovincia', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_provincia(valor);
-    } else {
-        buscar_datos_provincia();
-    }
-});
-
 /**
  * Contenedor del campo: bloque .tm-provincia-campo (varios por fila) o tr de grilla.
  */
@@ -237,13 +228,7 @@ function activa_eventos_consultaprovincia()
         }
         var $target = $(target);
 
-        // Enter en el buscador del modal: elige la primera fila.
-        if ($target.is('#consultaprovincia')) {
-            e.preventDefault();
-            e.stopPropagation();
-            $('#datosprovincia').find('.eligeconsultaprovincia').first().trigger('click');
-            return;
-        }
+        // Enter en el buscador del modal: lo maneja ConsultaModalUx.
 
         if (!esCampoCodigoProvincia($target)) {
             return;
@@ -261,13 +246,18 @@ function activa_eventos_consultaprovincia()
             $(this).removeAttr('data-provincia-invalida');
         });
 
-    $('#consultaprovinciaModal').off('shown.bs.modal.consultaProvincia').on('shown.bs.modal.consultaProvincia', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultaprovinciaModal').off('click.consultaProvincia').on('click.consultaProvincia', function () {
-        $('#consultaprovinciaModal').modal('hide');
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'provincia',
+            modalSelector: '#consultaprovinciaModal',
+            buscadorSelector: '#consultaprovincia',
+            tbodySelector: '#datosprovincia',
+            eligeSelector: '.eligeconsultaprovincia',
+            aceptaSelector: '#aceptaconsultaprovinciaModal',
+            buscar: buscar_datos_provincia,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultaprovincia').on('click.eligeconsultaprovincia', '.eligeconsultaprovincia', function () {
         let $fila = $(this).parents('tr');

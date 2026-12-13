@@ -308,17 +308,27 @@ $('input').keydown(function (e) {
     return false;
 });
 
-$(document).on('keyup', '#consultatransporte', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_transporte(valor);
-    } else {
-        buscar_datos_transporte();
-    }
-});
+var consultaTransporteUx = null;
 
 function activa_eventos_consultatransporte()
 {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaTransporteUx = window.ConsultaModalUx.activar({
+            ns: 'transporte',
+            modalSelector: '#consultatransporteModal',
+            buscadorSelector: '#consultatransporte',
+            tbodySelector: '#datostransporte',
+            eligeSelector: '.eligeconsultatransporte',
+            aceptaSelector: '#aceptaconsultatransporteModal',
+            buscar: buscar_datos_transporte,
+            liveSearch: true,
+            onShown: function (api) {
+                apilarModalConsultaTransporteSiAnidado();
+                api.enfocarBuscador();
+            },
+        });
+    }
+
     $(document).off('click.transporte', '.consultatransporte').on('click.transporte', '.consultatransporte', function (event) {
         event.preventDefault();
         ptrTransporteContext = $(this).closest('.tm-transporte-campo');
@@ -329,11 +339,6 @@ function activa_eventos_consultatransporte()
         buscar_datos_transporte('');
     });
 
-    $('#consultatransporteModal').off('shown.bs.modal.transporte').on('shown.bs.modal.transporte', function () {
-        apilarModalConsultaTransporteSiAnidado();
-        $(this).find('[autofocus]').focus();
-    });
-
     $('#consultatransporteModal').off('hidden.bs.modal.transporteStack').on('hidden.bs.modal.transporteStack', function () {
         desapilarModalConsultaTransporteSiAnidado();
         if (contextoTransporteEnAsignaKilos()) {
@@ -341,10 +346,6 @@ function activa_eventos_consultatransporte()
                 $('#asigna_kilos_porcentaje').trigger('focus');
             }, 50);
         }
-    });
-
-    $('#aceptaconsultatransporteModal').off('click.transporte').on('click.transporte', function () {
-        $('#consultatransporteModal').modal('hide');
     });
 
     $(document).off('click.eligeconsultatransporte').on('click.eligeconsultatransporte', '.eligeconsultatransporte', function () {

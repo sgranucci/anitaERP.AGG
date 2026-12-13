@@ -171,32 +171,28 @@
             abrirModal(campoDesde(this));
         });
 
-        $('#consultamaestro_sueldosModal')
-            .off('shown.bs.modal.consultaMaestroSueldos')
-            .on('shown.bs.modal.consultaMaestroSueldos', function () {
-                modalAbriendose = false;
-                $('#consultamaestro_sueldos').trigger('focus');
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'maestro_sueldos',
+                modalSelector: '#consultamaestro_sueldosModal',
+                buscadorSelector: '#consultamaestro_sueldos',
+                tbodySelector: '#datosmaestro_sueldos',
+                eligeSelector: '.eligeconsultamaestro_sueldos',
+                aceptaSelector: '#aceptaconsultamaestro_sueldosModal',
+                buscar: function (termino) {
+                    if (timerBusqueda) {
+                        window.clearTimeout(timerBusqueda);
+                    }
+                    var maestro = String($('#consultamaestro_sueldosModal').attr('data-maestro') || '');
+                    timerBusqueda = window.setTimeout(function () { buscar(maestro, termino); }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendose = false;
+                    h.enfocarBuscador();
+                },
             });
-
-        $(document).on('input.consultaMaestroSueldos', '#consultamaestro_sueldos', function () {
-            if (timerBusqueda) {
-                window.clearTimeout(timerBusqueda);
-            }
-            var v = this.value;
-            var maestro = String($('#consultamaestro_sueldosModal').attr('data-maestro') || '');
-            timerBusqueda = window.setTimeout(function () { buscar(maestro, v); }, 250);
-        });
-
-        $(document).on('keydown.consultaMaestroSueldos', '#consultamaestro_sueldos', function (e) {
-            if (e.key !== 'Enter') {
-                return;
-            }
-            e.preventDefault();
-            var $btn = $('#datosmaestro_sueldos .eligeconsultamaestro_sueldos').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            }
-        });
+        }
 
         $(document).on('click.consultaMaestroSueldos', '.eligeconsultamaestro_sueldos', function (e) {
             e.preventDefault();

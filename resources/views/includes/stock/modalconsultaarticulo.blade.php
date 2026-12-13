@@ -24,17 +24,17 @@
       </div>
       <div class="modal-body">
         {{-- Sin form anidado: el partial va dentro de otros forms; HTML cerraría el padre y el submit fallaría. --}}
-        <div class="form-group row">
-          <label for="consulta" class="col-form-label">Buscar:</label>
-          <input type="text" name="consulta" id="consulta" class="form-control" autocomplete="off" placeholder="SKU o descripci&oacute;n">
+        <div class="form-group row align-items-center mb-2" style="gap: 8px;">
+          <label for="consulta" class="col-form-label mb-0">Buscar:</label>
+          <input type="text" name="consulta" id="consulta" class="form-control form-control-sm" style="max-width: 18rem;" autocomplete="off" placeholder="SKU o descripci&oacute;n">
+          @include('includes.consulta_modal_modalidad', [
+              'selectId' => 'consulta_articulo_modalidad',
+              'nombreCampo' => 'Descripción',
+          ])
           <input type="hidden" name="consultaarticulo" id="consultaarticulo_id">
         </div>
 
         <div style="max-height: 60vh; overflow: auto;">
-        <style>
-          #consultaarticuloModal #datos tr:has(.eligeconsultaarticulo) { cursor: pointer; }
-          #consultaarticuloModal #datos tr:has(.eligeconsultaarticulo):hover > td { background-color: #d6eaf8; }
-        </style>
         <table class="table table-striped table-bordered table-hover" id="consultaarticulo-tabla">
           <thead>
             <tr>

@@ -191,21 +191,22 @@ function activa_eventos_consultacontratoventa() {
             $(this).removeData('cv-invalido');
         });
 
-    $(document).off('keyup.cvContratoBuscar', '#consultacontratoventa')
-        .on('keyup.cvContratoBuscar', '#consultacontratoventa', function () {
-            buscar_datos_contrato_venta($(this).val());
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'contratoventa',
+            modalSelector: '#consultacontratoventaModal',
+            buscadorSelector: '#consultacontratoventa',
+            tbodySelector: '#datoscontratoventa',
+            eligeSelector: '.eligeconsultacontratoventa',
+            aceptaSelector: '#aceptaconsultacontratoventaModal',
+            buscar: buscar_datos_contrato_venta,
+            liveSearch: true,
+            onShown: function (h) {
+                abriendoModalContratoVenta = false;
+                h.enfocarBuscador();
+            },
         });
-
-    $(document).off('keydown.cvContratoBuscarEnter', '#consultacontratoventa')
-        .on('keydown.cvContratoBuscarEnter', '#consultacontratoventa', function (e) {
-            if (e.key === 'Enter' || e.keyCode === 13) {
-                e.preventDefault();
-                var $first = $('#datoscontratoventa tr').first();
-                if ($first.length) {
-                    $first.find('.eligeconsultacontratoventa').trigger('click');
-                }
-            }
-        });
+    }
 
     $(document).off('click.cvContratoElige', '.eligeconsultacontratoventa')
         .on('click.cvContratoElige', '.eligeconsultacontratoventa', function () {
@@ -238,11 +239,7 @@ function activa_eventos_consultacontratoventa() {
             $('#consultacontratoventaModal').modal('hide');
         });
 
-    $('#consultacontratoventaModal').off('shown.bs.modal.cvContrato hidden.bs.modal.cvContrato')
-        .on('shown.bs.modal.cvContrato', function () {
-            abriendoModalContratoVenta = false;
-            $('#consultacontratoventa').focus();
-        })
+    $('#consultacontratoventaModal').off('hidden.bs.modal.cvContrato')
         .on('hidden.bs.modal.cvContrato', function () {
             abriendoModalContratoVenta = false;
         });

@@ -83,21 +83,25 @@ function activa_eventos_consultatipo_sancion() {
         $('#consultatipo_sancion').val('');
         $('#consultatipo_sancionModal').modal('show');
     });
-    $('#consultatipo_sancionModal').on('shown.bs.modal', function () {
-        _tipoSancionModalAbriendose = false;
-        $('#consultatipo_sancion').trigger('focus');
-    });
-    $(document).on('input.consultaTipoSancion', '#consultatipo_sancion', function () {
-        if (_tipoSancionTimer) { window.clearTimeout(_tipoSancionTimer); }
-        var v = this.value;
-        _tipoSancionTimer = window.setTimeout(function () { buscar_datos_tipo_sancion(v); }, 250);
-    });
-    $(document).on('keydown.consultaTipoSancion', '#consultatipo_sancion', function (e) {
-        if (e.key !== 'Enter') { return; }
-        e.preventDefault();
-        var $btn = $('#datostipo_sancion .eligeconsultatipo_sancion').first();
-        if ($btn.length) { $btn.trigger('click'); }
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tipo_sancion',
+            modalSelector: '#consultatipo_sancionModal',
+            buscadorSelector: '#consultatipo_sancion',
+            tbodySelector: '#datostipo_sancion',
+            eligeSelector: '.eligeconsultatipo_sancion',
+            aceptaSelector: '#aceptaconsultatipo_sancionModal',
+            buscar: function (termino) {
+                if (_tipoSancionTimer) { window.clearTimeout(_tipoSancionTimer); }
+                _tipoSancionTimer = window.setTimeout(function () { buscar_datos_tipo_sancion(termino); }, 250);
+            },
+            liveSearch: true,
+            onShown: function (h) {
+                _tipoSancionModalAbriendose = false;
+                h.enfocarBuscador();
+            },
+        });
+    }
     $(document).on('click.consultaTipoSancion', '.eligeconsultatipo_sancion', function () {
         var $tr = $(this).closest('tr');
         aplicarTipoSancionEnCampo(ptrCampoTipoSancion, {

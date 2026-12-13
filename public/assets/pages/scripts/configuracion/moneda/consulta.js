@@ -207,43 +207,22 @@ function activa_eventos_consultamoneda() {
             $('#consultamonedaModal').removeAttr('inert').css('display', '').modal('show');
         });
 
-    $('#consultamonedaModal')
-        .off('shown.bs.modal.consultaMoneda')
-        .on('shown.bs.modal.consultaMoneda', function () {
-            var $input = $('#consultamoneda');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
-            buscar_datos_moneda($input.val());
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'moneda',
+            modalSelector: '#consultamonedaModal',
+            buscadorSelector: '#consultamoneda',
+            tbodySelector: '#datosmoneda',
+            eligeSelector: '.eligeconsultamoneda',
+            aceptaSelector: '#aceptaconsultamonedaModal',
+            buscar: buscar_datos_moneda,
+            liveSearch: true,
+            onShown: function (h) {
+                h.enfocarBuscador();
+                buscar_datos_moneda($('#consultamoneda').val());
+            },
         });
-
-    $(document)
-        .off('keyup.consultaMoneda')
-        .on('keyup.consultaMoneda', '#consultamoneda', function (e) {
-            if (e.key === 'Enter') {
-                return;
-            }
-            buscar_datos_moneda($(this).val());
-        });
-
-    $(document)
-        .off('keydown.consultaMonedaEnter')
-        .on('keydown.consultaMonedaEnter', '#consultamoneda', function (e) {
-            if (e.key !== 'Enter' && e.which !== 13) {
-                return;
-            }
-            e.preventDefault();
-            var $elegir = $('#datosmoneda .eligeconsultamoneda').first();
-            if ($elegir.length) {
-                $elegir.trigger('click');
-            }
-        });
-
-    $('#aceptaconsultamonedaModal')
-        .off('click.consultaMoneda')
-        .on('click.consultaMoneda', function () {
-            $('#consultamonedaModal').modal('hide');
-        });
+    }
 
     $(document)
         .off('click.eligeconsultamoneda')

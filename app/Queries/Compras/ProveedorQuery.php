@@ -115,13 +115,18 @@ class ProveedorQuery implements ProveedorQueryInterface
         return $data;
     }
 
-    public function consultaProveedor($consulta, ?int $empresaId = null, bool $incluirSuspendidos = false): array
-    {
+    public function consultaProveedor(
+        $consulta,
+        ?int $empresaId = null,
+        bool $incluirSuspendidos = false,
+        string $modalidad = 'generica'
+    ): array {
 		$columns = ['proveedor.id', 'proveedor.codigo', 'proveedor.nombre', 'proveedor.nroinscripcion', 'proveedor.domicilio', 'localidad.nombre', 'proveedor.telefono'];
 		$columnsOut = ['proveedor_id', 'codigoproveedor', 'nombreproveedor', 'cuit', 'domicilio', 'localidad', 'telefono'];
 
         $count = count($columns);
         $consulta = trim((string) $consulta);
+        $modalidad = strtolower(trim($modalidad)) === 'nombre_empieza' ? 'nombre_empieza' : 'generica';
         $limite = 250;
         $filtroEmpresaAplicado = config('proveedor.filtro_empresa') && $empresaId !== null && $empresaId > 0;
         // Siempre listamos Suspendido para que el usuario vea que existe (en rojo / no elegible),
@@ -142,19 +147,23 @@ class ProveedorQuery implements ProveedorQueryInterface
         }
 
         if ($consulta !== '') {
-            $digitosCuit = preg_replace('/\D+/', '', $consulta) ?? '';
-            $query->where(function ($q) use ($count, $consulta, $columns, $digitosCuit) {
-                for ($i = 0; $i < $count; $i++) {
-                    $q->orWhere($columns[$i], 'LIKE', '%'.$consulta.'%');
-                }
-                // 30-71419817-9 también se encuentra escribiendo 30714198179.
-                if ($digitosCuit !== '') {
-                    $q->orWhereRaw(
-                        "REPLACE(REPLACE(REPLACE(IFNULL(proveedor.nroinscripcion, ''), '-', ''), '.', ''), ' ', '') LIKE ?",
-                        ['%'.$digitosCuit.'%']
-                    );
-                }
-            });
+            if ($modalidad === 'nombre_empieza') {
+                $query->where('proveedor.nombre', 'LIKE', $consulta.'%');
+            } else {
+                $digitosCuit = preg_replace('/\D+/', '', $consulta) ?? '';
+                $query->where(function ($q) use ($count, $consulta, $columns, $digitosCuit) {
+                    for ($i = 0; $i < $count; $i++) {
+                        $q->orWhere($columns[$i], 'LIKE', '%'.$consulta.'%');
+                    }
+                    // 30-71419817-9 también se encuentra escribiendo 30714198179.
+                    if ($digitosCuit !== '') {
+                        $q->orWhereRaw(
+                            "REPLACE(REPLACE(REPLACE(IFNULL(proveedor.nroinscripcion, ''), '-', ''), '.', ''), ' ', '') LIKE ?",
+                            ['%'.$digitosCuit.'%']
+                        );
+                    }
+                });
+            }
         }
 
         $rows = $query->orderBy('proveedor.nombre')->limit($limite)->get();

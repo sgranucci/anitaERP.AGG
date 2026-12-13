@@ -36,13 +36,25 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultareserva', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_reserva(valor);
-    } else {
-        buscar_datos_reserva();
+// UX del modal (click fila, Enter = primero, Acepta, foco, live search): ConsultaModalUx.
+// La apertura y el Elegir (.eligeconsultareserva) viven en caja/voucher/crear.js.
+function activa_ux_consultareserva() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'reserva',
+            modalSelector: '#consultareservaModal',
+            buscadorSelector: '#consultareserva',
+            tbodySelector: '#datosreserva',
+            eligeSelector: '.eligeconsultareserva',
+            aceptaSelector: '#aceptaconsultareservaModal',
+            buscar: buscar_datos_reserva,
+            liveSearch: true,
+        });
     }
+}
+
+$(function () {
+    activa_ux_consultareserva();
 });
 
 

@@ -531,11 +531,23 @@ function programarBusquedaConsultaArticulo(valorExplicito) {
     }, CONSULTA_ARTICULO_DEBOUNCE_MS);
 }
 
+var consultaArticuloUx = null;
+
+function modalidadConsultaArticuloActual() {
+    if (consultaArticuloUx && consultaArticuloUx.modalidad) {
+        return consultaArticuloUx.modalidad.actual();
+    }
+    return 'generica';
+}
+
 function buscar_datos_articulo(consulta) {
     if (consultaArticuloAjax && consultaArticuloAjax.readyState !== 4) {
         consultaArticuloAjax.abort();
     }
-    var postData = { consulta: consulta };
+    var postData = {
+        consulta: consulta,
+        modalidad: modalidadConsultaArticuloActual(),
+    };
     var prefFiltro = $('#consultaarticuloModal').data('articuloSkuPrefijoFiltro');
     if (typeof prefFiltro === 'string' && prefFiltro.length > 0) {
         postData.sku_prefijo = prefFiltro;
@@ -619,10 +631,6 @@ $(document).off('keydown.ocNoEnterSubmitArticulo', 'input').on('keydown.ocNoEnte
 	}
 	if (this.id === 'consulta' && $(this).closest('#consultaarticuloModal').length) {
 		e.preventDefault();
-		var $elegir = $('#consultaarticuloModal #datos .eligeconsultaarticulo');
-		if ($elegir.length === 1) {
-			$elegir.trigger('click');
-		}
 		return false;
 	}
 	// Búsqueda rápida del index (lupa / Enter): no bloquear.
@@ -673,8 +681,112 @@ $(document).off('keydown.ocNoEnterSubmitArticulo', 'input').on('keydown.ocNoEnte
 	return false;
 });
 
+function esTeclaF1Articulo(e) {
+    return e && (e.key === 'F1' || e.code === 'F1' || e.keyCode === 112);
+}
+
+function esInputCodigoArticulo(el) {
+    if (!el || !el.classList) {
+        return false;
+    }
+    // Buscador del propio modal, no el código de línea.
+    if (el.id === 'consulta' && el.closest && el.closest('#consultaarticuloModal')) {
+        return false;
+    }
+    if (el.id === 'codigoarticulo') {
+        return true;
+    }
+    return el.classList.contains('codigoarticulo') || el.classList.contains('codigoarticulolocal');
+}
+
+function modalConsultaArticuloAbierto() {
+    var m = document.getElementById('consultaarticuloModal');
+    return !!(m && (m.classList.contains('show') || m.classList.contains('in')));
+}
+
+function abrirModalConsultaArticuloDesdeInput($input) {
+    var $ctx = consultaArticuloContextoLinea($input);
+    var $btn = $ctx.find('button.consultaarticulo, .consultaarticulo').first();
+    if (!$btn.length) {
+        $btn = $input.closest('.tm-articulo-campo, .form-group, td, tr')
+            .find('button.consultaarticulo, .consultaarticulo')
+            .first();
+    }
+    if ($btn.length) {
+        $btn.trigger('click');
+        return;
+    }
+    // Sin lupa cercana: abre el modal con el contexto del input (pantallas de un solo campo).
+    ptrcodigoarticulo = $input;
+    ptrarticulo_id = $ctx.find('.articulo_id').first();
+    if (!ptrarticulo_id.length) {
+        ptrarticulo_id = $('#articulo_id');
+    }
+    ptrnombrearticulo = $ctx.find('.descripcionarticulo').first();
+    if (!ptrnombrearticulo.length) {
+        ptrnombrearticulo = $('#descripcionarticulo, #nombrearticulo');
+    }
+    $('#consultaarticuloModal').data('articuloBusquedaInicial', String($input.val() || '').trim());
+    if (!$('#consultaarticuloModal').parent().is('body')) {
+        $('#consultaarticuloModal').appendTo('body');
+    }
+    $('#consultaarticuloModal').modal('show');
+}
+
+function manejarF1CodigoArticuloCapture(e) {
+    if (!esTeclaF1Articulo(e)) {
+        return;
+    }
+    var target = e.target;
+    if (!esInputCodigoArticulo(target)) {
+        return;
+    }
+    if (target.readOnly || target.disabled) {
+        return;
+    }
+    if (!$('#consultaarticuloModal').length) {
+        return;
+    }
+    if (modalConsultaArticuloAbierto()) {
+        return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    abrirModalConsultaArticuloDesdeInput($(target));
+}
+
+if (!window.__articuloF1CaptureActivo) {
+    document.addEventListener('keydown', manejarF1CodigoArticuloCapture, true);
+    window.__articuloF1CaptureActivo = true;
+}
+
 function activa_eventos_consultaarticulo()
 {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaArticuloUx = window.ConsultaModalUx.activar({
+            ns: 'articulo',
+            modalSelector: '#consultaarticuloModal',
+            buscadorSelector: '#consulta',
+            tbodySelector: '#consultaarticuloModal #datos',
+            eligeSelector: '.eligeconsultaarticulo',
+            aceptaSelector: '#aceptaconsultaarticuloModal',
+            buscar: function (termino) {
+                programarBusquedaConsultaArticulo(termino);
+            },
+            cacheUltimaBusqueda: false,
+            liveSearch: false,
+            modalidad: {
+                selectSelector: '#consulta_articulo_modalidad',
+                storageKey: 'anitaerp.consulta_articulo_modalidad',
+                values: ['generica', 'nombre_empieza'],
+                defaultValue: 'generica',
+            },
+            onShown: function () {
+                // show/shown propios del módulo buscan y enfocan.
+            },
+        });
+    }
+
     // Consulta de artículo (delegado para filas agregadas dinámicamente)
     $(document).off('click.consultaArtBtn', '.consultaarticulo').on('click.consultaArtBtn', '.consultaarticulo', function (event) {
         var prefijoSku = ($(this).attr('data-sku-prefijo-filtro') || '').trim();
@@ -842,24 +954,6 @@ function activa_eventos_consultaarticulo()
             programarBusquedaConsultaArticulo(t.value);
         }, true);
     }
-
-    $('#aceptaconsultaarticuloModal').on('click', function () {
-        $('#consultaarticuloModal').modal('hide');
-    });
-
-    $(document)
-        .off('click.filaConsultaArticulo', '#consultaarticuloModal #datos tr')
-        .on('click.filaConsultaArticulo', '#consultaarticuloModal #datos tr', function (event) {
-            if ($(event.target).closest('a, button, input, label').length) {
-                return;
-            }
-            var $btn = $(this).find('.eligeconsultaarticulo').first();
-            if (!$btn.length) {
-                return;
-            }
-            event.preventDefault();
-            $btn.trigger('click');
-        });
 
     $(document).on('click', '.eligeconsultaarticulo', function () {
         var $trArt = $(this).parents('tr');

@@ -43,16 +43,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultasubcategoria_ticket', function () {
-    var valor = $(this).val();
-
-    if (valor != "") {
-        buscar_datos_subcategoria_ticket(valor);
-    } else {
-        buscar_datos_subcategoria_ticket();
-    }
-});
-
 function activa_eventos_consultasubcategoria_ticket()
 {
     // Consulta de servicios
@@ -79,13 +69,19 @@ function activa_eventos_consultasubcategoria_ticket()
         $("#nombresubcategoria_ticket").val("");
     });
 
-    $('#consultasubcategoria_ticketModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultasubcategoria_ticketModal').on('click', function () {
-        $('#consultasubcategoria_ticketModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'subcategoria_ticket',
+            modalSelector: '#consultasubcategoria_ticketModal',
+            buscadorSelector: '#consultasubcategoria_ticket',
+            tbodySelector: '#datossubcategoria_ticket',
+            eligeSelector: '.eligeconsultasubcategoria_ticket',
+            aceptaSelector: '#aceptaconsultasubcategoria_ticketModal',
+            buscar: buscar_datos_subcategoria_ticket,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultasubcategoria_ticket', function () {
         let seleccion = $(this).parents("tr").children().html();

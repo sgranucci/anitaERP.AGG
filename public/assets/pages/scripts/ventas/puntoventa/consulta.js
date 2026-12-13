@@ -117,6 +117,19 @@ function resolverPuntoventaPorCodigo(codigo, $ctx, alertar) {
 }
 
 function activa_eventos_consultapuntoventa() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'puntoventa',
+            modalSelector: '#consultapuntoventaModal',
+            buscadorSelector: '#consultapuntoventa',
+            tbodySelector: '#datospuntoventa',
+            eligeSelector: '.eligeconsultapuntoventa',
+            aceptaSelector: '#aceptaconsultapuntoventaModal',
+            buscar: buscar_datos_puntoventa,
+            liveSearch: true,
+        });
+    }
+
     $(document)
         .off('click.consultaPuntoventa', '.consultapuntoventa')
         .on('click.consultaPuntoventa', '.consultapuntoventa', function () {
@@ -127,33 +140,7 @@ function activa_eventos_consultapuntoventa() {
     $('#consultapuntoventaModal')
         .off('shown.bs.modal.consultaPuntoventa')
         .on('shown.bs.modal.consultaPuntoventa', function () {
-            var $input = $('#consultapuntoventa');
-            setTimeout(function () { $input.trigger('focus').select(); }, 0);
-            buscar_datos_puntoventa($input.val());
-        });
-
-    $(document)
-        .off('keyup.consultaPuntoventa', '#consultapuntoventa')
-        .on('keyup.consultaPuntoventa', '#consultapuntoventa', function (e) {
-            if (e.which === 13 || e.key === 'Enter') {
-                return;
-            }
-            buscar_datos_puntoventa($(this).val());
-        });
-
-    $(document)
-        .off('keydown.consultaPuntoventa', '#consultapuntoventa')
-        .on('keydown.consultaPuntoventa', '#consultapuntoventa', function (e) {
-            if (e.which !== 13 && e.key !== 'Enter') {
-                return;
-            }
-            e.preventDefault();
-            var $btn = $('#datospuntoventa .eligeconsultapuntoventa').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                buscar_datos_puntoventa($(this).val());
-            }
+            buscar_datos_puntoventa($('#consultapuntoventa').val());
         });
 
     $(document)
@@ -166,17 +153,6 @@ function activa_eventos_consultapuntoventa() {
                 nombre: $tr.find('.nombre').text().trim(),
             });
             $('#consultapuntoventaModal').modal('hide');
-        });
-
-    $('#aceptaconsultapuntoventaModal')
-        .off('click.consultaPuntoventa')
-        .on('click.consultaPuntoventa', function () {
-            var $btn = $('#datospuntoventa .eligeconsultapuntoventa').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                $('#consultapuntoventaModal').modal('hide');
-            }
         });
 
     $(document)

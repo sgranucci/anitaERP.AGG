@@ -36,15 +36,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaconceptogasto', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_conceptogasto(valor);
-    } else {
-        buscar_datos_conceptogasto();
-    }
-});
-
 function activa_eventos_consultaconceptogasto()
 {
     // Consulta de servicios
@@ -56,13 +47,19 @@ function activa_eventos_consultaconceptogasto()
         $("#consultaconceptogastoModal").modal('show');
     });
 
-    $('#consultaconceptogastoModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultaconceptogastoModal').on('click', function () {
-        $('#consultaconceptogastoModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'conceptogasto',
+            modalSelector: '#consultaconceptogastoModal',
+            buscadorSelector: '#consultaconceptogasto',
+            tbodySelector: '#datosconceptogasto',
+            eligeSelector: '.eligeconsultaconceptogasto',
+            aceptaSelector: '#aceptaconsultaconceptogastoModal',
+            buscar: buscar_datos_conceptogasto,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultaconceptogasto', function () {
         let seleccion = $(this).parents("tr").children().html();

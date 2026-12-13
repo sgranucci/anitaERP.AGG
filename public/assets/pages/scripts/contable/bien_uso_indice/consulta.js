@@ -74,20 +74,18 @@
             $('#consultabienusoindiceModal').modal('show');
         });
 
-        $('#consultabienusoindiceModal').off('shown.bs.modal.buindice').on('shown.bs.modal.buindice', function () {
-            $(this).find('#consultabienusoindice').focus().select();
-        });
-
-        $(document).off('keyup.buindice', '#consultabienusoindice').on('keyup.buindice', '#consultabienusoindice', function (e) {
-            if (e.key === 'Enter') return;
-            buscar($(this).val());
-        });
-
-        $(document).off('keydown.buindiceModal', '#consultabienusoindice').on('keydown.buindiceModal', '#consultabienusoindice', function (e) {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            $('#datosbienusoindice .eligeconsultabienusoindice').first().trigger('click');
-        });
+        // UX compartida: click fila = Elegir, Enter = primero (si no hay, busca), foco, live search.
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'bien_uso_indice',
+                modalSelector: '#consultabienusoindiceModal',
+                buscadorSelector: '#consultabienusoindice',
+                tbodySelector: '#datosbienusoindice',
+                eligeSelector: '.eligeconsultabienusoindice',
+                buscar: buscar,
+                liveSearch: true,
+            });
+        }
 
         $(document).off('click.buindiceElegir', '.eligeconsultabienusoindice').on('click.buindiceElegir', '.eligeconsultabienusoindice', function (e) {
             e.preventDefault();

@@ -263,31 +263,29 @@ if (!window.__zonavtaEnterGuardActivo) {
     window.__zonavtaEnterGuardActivo = true;
 }
 
-$(document).on('keyup', '#consultazonavta', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_zonavta(valor);
-    } else {
-        buscar_datos_zonavta();
-    }
-});
+var consultaZonavtaUx = null;
 
 function activa_eventos_consultazonavta()
 {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaZonavtaUx = window.ConsultaModalUx.activar({
+            ns: 'zonavta',
+            modalSelector: '#consultazonavtaModal',
+            buscadorSelector: '#consultazonavta',
+            tbodySelector: '#datoszonavta',
+            eligeSelector: '.eligeconsultazonavta',
+            aceptaSelector: '#aceptaconsultazonavtaModal',
+            buscar: buscar_datos_zonavta,
+            liveSearch: true,
+        });
+    }
+
     $('.consultazonavta').off('click.zonavta').on('click.zonavta', function (event) {
         event.preventDefault();
         ptrZonavtaContext = resolverContextoZonavta($(this));
 
         $("#consultazonavtaModal").modal('show');
         buscar_datos_zonavta('');
-    });
-
-    $('#consultazonavtaModal').off('shown.bs.modal.zonavta').on('shown.bs.modal.zonavta', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultazonavtaModal').off('click.zonavta').on('click.zonavta', function () {
-        $('#consultazonavtaModal').modal('hide');
     });
 
     $(document).off('click.eligeconsultazonavta').on('click.eligeconsultazonavta', '.eligeconsultazonavta', function () {

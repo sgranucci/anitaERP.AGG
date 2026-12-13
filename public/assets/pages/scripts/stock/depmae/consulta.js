@@ -361,29 +361,28 @@ $(document).on('keyup', '#consultadeposito', function (e) {
     buscar_datos_deposito($(this).val());
 });
 
-function elegirPrimerDepositoDelModal() {
-    var $btn = $('#datosdeposito .eligeconsultadeposito').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
-$(document)
-    .off('keydown.consultaDepositoEnter', '#consultadeposito')
-    .on('keydown.consultaDepositoEnter', '#consultadeposito', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimerDepositoDelModal()) {
-            buscar_datos_deposito($(this).val());
-        }
-    });
+var consultaDepositoUx = null;
 
 function activa_eventos_consultadeposito() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaDepositoUx = window.ConsultaModalUx.activar({
+            ns: 'deposito',
+            modalSelector: '#consultadepositoModal',
+            buscadorSelector: '#consultadeposito',
+            tbodySelector: '#datosdeposito',
+            eligeSelector: '.eligeconsultadeposito',
+            aceptaSelector: '#aceptaconsultadepositoModal',
+            buscar: buscar_datos_deposito,
+            cacheUltimaBusqueda: false,
+            liveSearch: false,
+            onShown: function (api) {
+                var $input = $('#consultadeposito');
+                buscar_datos_deposito($input.val());
+                api.enfocarBuscador();
+            },
+        });
+    }
+
     $(document)
         .off('click.consultaDeposito', '.consultadeposito')
         .on('click.consultaDeposito', '.consultadeposito', function () {
@@ -417,22 +416,9 @@ function activa_eventos_consultadeposito() {
         });
 
     $('#consultadepositoModal')
-        .off('shown.bs.modal.consultaDeposito')
-        .on('shown.bs.modal.consultaDeposito', function () {
+        .off('shown.bs.modal.consultaDepositoInert')
+        .on('shown.bs.modal.consultaDepositoInert', function () {
             $(this).removeAttr('inert');
-            var $input = $('#consultadeposito');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
-            buscar_datos_deposito($input.val());
-        });
-
-    $('#aceptaconsultadepositoModal')
-        .off('click.consultaDeposito')
-        .on('click.consultaDeposito', function () {
-            if (!elegirPrimerDepositoDelModal()) {
-                $('#consultadepositoModal').modal('hide');
-            }
         });
 
     $(document)

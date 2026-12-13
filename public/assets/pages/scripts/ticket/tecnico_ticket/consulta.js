@@ -39,15 +39,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultatecnico_ticket', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_tecnico_ticket(valor);
-    } else {
-        buscar_datos_tecnico_ticket();
-    }
-});
-
 function activa_eventos_consultatecnico_ticket()
 {
     $('.consultatecnico_ticket').on('click', function (event) {
@@ -63,13 +54,19 @@ function activa_eventos_consultatecnico_ticket()
             buscar_datos_tecnico_ticket();
     });
 
-    $('#consultatecnico_ticketModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultatecnico_ticketModal').on('click', function () {
-        $('#consultatecnico_ticketModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tecnico_ticket',
+            modalSelector: '#consultatecnico_ticketModal',
+            buscadorSelector: '#consultatecnico_ticket',
+            tbodySelector: '#datostecnico_ticket',
+            eligeSelector: '.eligeconsultatecnico_ticket',
+            aceptaSelector: '#aceptaconsultatecnico_ticketModal',
+            buscar: buscar_datos_tecnico_ticket,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultatecnico_ticket', function () {
         let seleccion = $(this).parents("tr").children().html();

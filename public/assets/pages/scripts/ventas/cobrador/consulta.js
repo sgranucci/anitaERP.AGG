@@ -72,15 +72,6 @@ function buscar_datos_cobrador(consulta) {
     });
 }
 
-$(document).on('keyup', '#consultacobrador', function () {
-    var valor = $(this).val();
-    if (valor != '') {
-        buscar_datos_cobrador(valor);
-    } else {
-        buscar_datos_cobrador();
-    }
-});
-
 function resolverPorCodigoCobrador(codigo, $ctx) {
     var urlRes = carpetaBase + '/ventas/leercobrador/' + encodeURIComponent(codigo);
     $.get(urlRes, function(data) {
@@ -105,13 +96,19 @@ function activa_eventos_consultacobrador() {
         buscar_datos_cobrador('');
     });
 
-    $('#consultacobradorModal').off('shown.bs.modal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultacobradorModal').off('click').on('click', function () {
-        $('#consultacobradorModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'cobrador',
+            modalSelector: '#consultacobradorModal',
+            buscadorSelector: '#consultacobrador',
+            tbodySelector: '#datoscobrador',
+            eligeSelector: '.eligeconsultacobrador',
+            aceptaSelector: '#aceptaconsultacobradorModal',
+            buscar: buscar_datos_cobrador,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultacobrador').on('click.eligeconsultacobrador', '.eligeconsultacobrador', function () {
         var $row = $(this).closest('tr');

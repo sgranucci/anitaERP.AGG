@@ -132,31 +132,23 @@
                 $('#consultacondicionventaModal').modal('hide');
             });
 
-        $('#consultacondicionventa')
-            .off('keyup.consultaCondicionventa')
-            .on('keyup.consultaCondicionventa', function (e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    var $first = $('#datoscondicionventa .eligeconsultacondicionventa').first();
-                    if ($first.length) {
-                        $first.trigger('click');
-                    }
-                    return;
-                }
-                buscar($(this).val());
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'condicionventa',
+                modalSelector: '#consultacondicionventaModal',
+                buscadorSelector: '#consultacondicionventa',
+                tbodySelector: '#datoscondicionventa',
+                eligeSelector: '.eligeconsultacondicionventa',
+                aceptaSelector: '#aceptaconsultacondicionventaModal',
+                buscar: buscar,
+                liveSearch: true,
             });
-
-        $('#aceptaconsultacondicionventaModal')
-            .off('click.aceptaCondicionventa')
-            .on('click.aceptaCondicionventa', function () {
-                $('#datoscondicionventa .eligeconsultacondicionventa').first().trigger('click');
-            });
+        }
 
         $('#consultacondicionventaModal')
             .off('shown.bs.modal.condicionventa')
             .on('shown.bs.modal.condicionventa', function () {
                 modalAbriendo = false;
-                $('#consultacondicionventa').trigger('focus');
             })
             .off('hidden.bs.modal.condicionventa')
             .on('hidden.bs.modal.condicionventa', function () {

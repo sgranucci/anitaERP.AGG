@@ -2,11 +2,19 @@ var proveedorxcodigo = $();
 var ptrproveedor_id = $();
 var ptrnombreproveedor = $();
 var ptrcodigoproveedor = $();
+var consultaProveedorUx = null;
 
 /** Evita reconsultar/alertar el mismo código inválido en cada blur (loop con alert). */
 var ultimoCodigoProveedorIntentado = null;
 var ultimoCodigoProveedorFallo = false;
 var avisoProveedorMostrandose = false;
+
+function modalidadConsultaProveedorActual() {
+    if (consultaProveedorUx && consultaProveedorUx.modalidad) {
+        return consultaProveedorUx.modalidad.actual();
+    }
+    return 'generica';
+}
 
 function actualizarCondicionPagoProveedorDesdeJson(data) {
     if ($('#condicionpago_proveedor_show').length) {
@@ -89,8 +97,10 @@ function urlAppCompras(path) {
 }
 
 function buscar_datos_proveedor(consulta) {
+    var termino = consulta == null ? '' : String(consulta).trim();
     var payload = {
-        consulta: consulta,
+        consulta: termino,
+        modalidad: modalidadConsultaProveedorActual(),
         _token: $('meta[name="csrf-token"]').attr('content') || $('input[name="_token"]').first().val()
     };
     var empresaId = empresaIdConsultaProveedor();
@@ -117,6 +127,9 @@ function buscar_datos_proveedor(consulta) {
                 html = '<tr><td colspan="9" class="text-muted">Sin resultados</td></tr>';
             }
             $('#datosproveedor').html(html);
+            if (consultaProveedorUx && typeof consultaProveedorUx.guardarCache === 'function' && termino !== '') {
+                consultaProveedorUx.guardarCache(termino, html);
+            }
         })
         .fail(function (xhr) {
             var msg = 'Error al consultar proveedores';
@@ -562,67 +575,31 @@ document.addEventListener('keydown', function (e) {
     abrirModalConsultaProveedorDesdeInput($(target));
 }, true);
 
-$(document).on('keyup', '#consultaproveedor', function (e) {
-    if (e.which === 13 || e.key === 'Enter') {
-        return;
-    }
-    buscar_datos_proveedor(String($(this).val() || '').trim());
-});
-
-function botonesElegirProveedorDelModal() {
-    return $('#datosproveedor a.eligeconsultaproveedor, #datosproveedor .eligeconsultaproveedor').filter(function () {
-        var $tr = $(this).closest('tr');
-        if (String($tr.attr('data-elegible') || '1') === '0') {
-            return false;
-        }
-        return $tr.find('td.proveedor_id').text().trim() !== '';
-    });
-}
-
-/** Acepta: elige la primera fila con botón Elegir. */
-function elegirPrimerProveedorDelModal() {
-    var $btn = botonesElegirProveedorDelModal().first();
-    if (!$btn.length) {
-        return false;
-    }
-    $btn.get(0).click();
-    return true;
-}
-
-/** Enter en el buscador: elige solo si la búsqueda dejó un único proveedor. */
-function elegirUnicoProveedorDelModal() {
-    var $btns = botonesElegirProveedorDelModal();
-    if ($btns.length !== 1) {
-        return false;
-    }
-    return elegirPrimerProveedorDelModal();
-}
-
-function manejarEnterBuscadorProveedor(e) {
-    if (!(e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13)) {
-        return;
-    }
-    var target = e.target;
-    if (!target || target.id !== 'consultaproveedor') {
-        return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    if (typeof e.stopImmediatePropagation === 'function') {
-        e.stopImmediatePropagation();
-    }
-    if (!elegirUnicoProveedorDelModal()) {
-        buscar_datos_proveedor(String(target.value || '').trim());
-    }
-}
-
-document.addEventListener('keydown', manejarEnterBuscadorProveedor, true);
-
-$(document)
-    .off('keydown.consultaProveedorEnter', '#consultaproveedor')
-    .on('keydown.consultaProveedorEnter', '#consultaproveedor', manejarEnterBuscadorProveedor);
-
 function activa_eventos_consultaproveedor() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaProveedorUx = window.ConsultaModalUx.activar({
+            ns: 'proveedor',
+            modalSelector: '#consultaproveedorModal',
+            buscadorSelector: '#consultaproveedor',
+            tbodySelector: '#datosproveedor',
+            eligeSelector: '.eligeconsultaproveedor',
+            aceptaSelector: '#aceptaconsultaproveedorModal',
+            buscar: buscar_datos_proveedor,
+            cacheUltimaBusqueda: true,
+            liveSearch: true,
+            modalidad: {
+                selectSelector: '#consulta_proveedor_modalidad',
+                storageKey: 'anitaerp.consulta_proveedor_modalidad',
+                values: ['generica', 'nombre_empieza'],
+                defaultValue: 'generica',
+            },
+            esFilaElegible: function ($tr) {
+                return String($tr.attr('data-elegible') || '1') !== '0'
+                    && $tr.find('.eligeconsultaproveedor').length > 0;
+            },
+        });
+    }
+
     $(document)
         .off('click.consultaProveedorAbrir', '.consultaproveedor')
         .on('click.consultaProveedorAbrir', '.consultaproveedor', function (event) {
@@ -639,46 +616,6 @@ function activa_eventos_consultaproveedor() {
                 buscar_datos_proveedor('');
             }
             $('#consultaproveedorModal').modal('show');
-        });
-
-    $('#consultaproveedorModal')
-        .off('shown.bs.modal.consultaProveedor')
-        .on('shown.bs.modal.consultaProveedor', function () {
-            window.setTimeout(function () {
-                if (!modalConsultaProveedorAbierto()) {
-                    return;
-                }
-                var input = document.getElementById('consultaproveedor');
-                if (!input || input.disabled) {
-                    return;
-                }
-                input.focus();
-                if (input.value && typeof input.select === 'function') {
-                    input.select();
-                }
-            }, 0);
-        });
-
-    $('#aceptaconsultaproveedorModal')
-        .off('click.consultaProveedor')
-        .on('click.consultaProveedor', function () {
-            if (!elegirPrimerProveedorDelModal()) {
-                $('#consultaproveedorModal').modal('hide');
-            }
-        });
-
-    $(document)
-        .off('click.filaConsultaProveedor', '#datosproveedor tr')
-        .on('click.filaConsultaProveedor', '#datosproveedor tr', function (event) {
-            if ($(event.target).closest('a, button, input, label').length) {
-                return;
-            }
-            var $btn = $(this).find('.eligeconsultaproveedor').first();
-            if (!$btn.length || String($(this).attr('data-elegible') || '1') === '0') {
-                return;
-            }
-            event.preventDefault();
-            $btn.get(0).click();
         });
 
     $(document)

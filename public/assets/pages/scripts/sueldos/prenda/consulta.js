@@ -20,15 +20,6 @@
         });
     }
 
-    function elegirPrimeraPrenda() {
-        var $btn = $('#datosprenda .elige-prenda').first();
-        if ($btn.length) {
-            $btn.trigger('click');
-            return true;
-        }
-        return false;
-    }
-
     function aplicarPrendaEnCampo($campo, data) {
         if (!$campo || !$campo.length || !data) {
             return;
@@ -82,38 +73,34 @@
                 $('#consultaprendaModal').modal('show');
             });
 
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'prenda',
+                modalSelector: '#consultaprendaModal',
+                buscadorSelector: '#consultaprenda',
+                tbodySelector: '#datosprenda',
+                eligeSelector: '.elige-prenda',
+                aceptaSelector: '#aceptaconsultaprendaModal',
+                buscar: function (termino) {
+                    clearTimeout(buscaTimer);
+                    buscaTimer = setTimeout(function () { buscar_datos_prenda(termino); }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                    buscar_datos_prenda(String($('#consultaprenda').val() || '').trim());
+                },
+            });
+        }
+
         $('#consultaprendaModal')
-            .off('shown.bs.modal.consultaPrenda')
-            .on('shown.bs.modal.consultaPrenda', function () {
-                modalAbriendo = false;
-                $('#consultaprenda').trigger('focus');
-                buscar_datos_prenda('');
-            })
             .off('hidden.bs.modal.consultaPrenda')
             .on('hidden.bs.modal.consultaPrenda', function () {
                 modalAbriendo = false;
             });
 
         $(document)
-            .off('keyup.consultaPrendaBuscar', '#consultaprenda')
-            .on('keyup.consultaPrendaBuscar', '#consultaprenda', function (e) {
-                if (e.which === 13) {
-                    return;
-                }
-                clearTimeout(buscaTimer);
-                var v = String($(this).val() || '').trim();
-                buscaTimer = setTimeout(function () { buscar_datos_prenda(v); }, 250);
-            })
-            .off('keydown.consultaPrendaEnter', '#consultaprenda')
-            .on('keydown.consultaPrendaEnter', '#consultaprenda', function (e) {
-                if (e.which !== 13 && e.key !== 'Enter') {
-                    return;
-                }
-                e.preventDefault();
-                if (!elegirPrimeraPrenda()) {
-                    buscar_datos_prenda(String($(this).val() || '').trim());
-                }
-            })
             .off('click.eligePrenda', '.elige-prenda')
             .on('click.eligePrenda', '.elige-prenda', function () {
                 var $tr = $(this).closest('tr');
@@ -126,12 +113,6 @@
                     aplicarPrendaEnCampo(window.ptrprenda_campo, data);
                 }
                 $('#consultaprendaModal').modal('hide');
-            })
-            .off('click.aceptaPrenda', '#aceptaconsultaprendaModal')
-            .on('click.aceptaPrenda', '#aceptaconsultaprendaModal', function () {
-                if (!elegirPrimeraPrenda()) {
-                    $('#consultaprendaModal').modal('hide');
-                }
             })
             .off('keydown.prendaF1', '.codigoprenda')
             .on('keydown.prendaF1', '.codigoprenda', function (e) {

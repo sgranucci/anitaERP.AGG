@@ -202,11 +202,6 @@ $(document).on('keydown', 'input', function (e) {
     return false;
 });
 
-$(document).on('keyup', '#consultamozo', function () {
-    var valor = $(this).val();
-    buscar_datos_mozo(valor);
-});
-
 function activa_eventos_consultamozo() {
     $('.consultamozo')
         .off('click.consultaMozo')
@@ -244,11 +239,20 @@ function activa_eventos_consultamozo() {
             buscar_datos_mozo($('#consultamozo').val());
         });
 
-    $('#aceptaconsultamozoModal')
-        .off('click.consultaMozo')
-        .on('click.consultaMozo', function () {
-            $('#consultamozoModal').modal('hide');
+    // UX compartida: click fila = Elegir, Enter/Acepta = primero, live search.
+    // El foco lo sigue manejando enfocarCampoConsultaMozo (apilado sobre modal padre).
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'mozo_gastronomia',
+            modalSelector: '#consultamozoModal',
+            buscadorSelector: '#consultamozo',
+            tbodySelector: '#datosmozo',
+            eligeSelector: '.eligeconsultamozo',
+            aceptaSelector: '#aceptaconsultamozoModal',
+            buscar: buscar_datos_mozo,
+            liveSearch: true,
         });
+    }
 
     $(document).on('click', '.eligeconsultamozo', function () {
         let seleccion = $(this).parents('tr').find('.id').html();

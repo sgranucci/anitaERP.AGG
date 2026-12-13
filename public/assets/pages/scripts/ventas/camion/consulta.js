@@ -223,13 +223,6 @@ function leerFilaCamionConsulta($link) {
     };
 }
 
-function elegirPrimeraFilaCamion() {
-    var $first = $('#datoscamion .eligeconsultacamion').first();
-    if ($first.length) {
-        $first.trigger('click');
-    }
-}
-
 function manejarF1CodigoCamionCapture(e) {
     if (!esTeclaF1Camion(e)) {
         return;
@@ -273,19 +266,6 @@ if (!window.__camionF1CaptureActivo) {
     window.__camionF1CaptureActivo = true;
 }
 
-$(document).on('keyup', '#consultacamion', function () {
-    buscar_datos_camion(String($(this).val() || '').trim());
-});
-
-$(document).on('keydown', '#consultacamion', function (e) {
-    if (!(e.key === 'Enter' || e.which === 13 || e.keyCode === 13)) {
-        return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    elegirPrimeraFilaCamion();
-});
-
 function activa_eventos_consultacamion() {
     $('.consultacamion')
         .off('click.consultaCamion')
@@ -294,26 +274,27 @@ function activa_eventos_consultacamion() {
             abrirModalConsultaCamionDesdeInput($(this));
         });
 
-    $('#consultacamionModal')
-        .off('shown.bs.modal.consultaCamion')
-        .on('shown.bs.modal.consultaCamion', function () {
-            camionModalAbriendo = false;
-            var $input = $('#consultacamion');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'camion',
+            modalSelector: '#consultacamionModal',
+            buscadorSelector: '#consultacamion',
+            tbodySelector: '#datoscamion',
+            eligeSelector: '.eligeconsultacamion',
+            aceptaSelector: '#aceptaconsultacamionModal',
+            buscar: buscar_datos_camion,
+            liveSearch: true,
+            onShown: function (h) {
+                camionModalAbriendo = false;
+                h.enfocarBuscador();
+            },
         });
+    }
 
     $('#consultacamionModal')
         .off('hidden.bs.modal.consultaCamion')
         .on('hidden.bs.modal.consultaCamion', function () {
             camionModalAbriendo = false;
-        });
-
-    $('#aceptaconsultacamionModal')
-        .off('click.consultaCamion')
-        .on('click.consultaCamion', function () {
-            $('#consultacamionModal').modal('hide');
         });
 
     $(document)

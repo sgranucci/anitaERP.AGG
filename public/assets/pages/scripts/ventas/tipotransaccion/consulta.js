@@ -380,28 +380,11 @@ function manejarEnterAbreviaturaTipotransaccionVenta(e) {
     });
 }
 
-function manejarEnterModalTipotransaccionVenta(e) {
-    var target = e.target;
-    if (!target || target.id !== 'consultatipotransaccionventa') {
-        return;
-    }
-    if (e.key !== 'Enter' && e.code !== 'Enter' && e.which !== 13 && e.keyCode !== 13) {
-        return;
-    }
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    var $btn = $('#datostipotransaccionventa .eligeconsultatipotransaccionventa').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-    }
-}
-
 function activarCapturaEnterTipotransaccionVenta() {
     if (window.__tipoVentaEnterCapture) {
         return;
     }
     document.addEventListener('keydown', manejarEnterAbreviaturaTipotransaccionVenta, true);
-    document.addEventListener('keydown', manejarEnterModalTipotransaccionVenta, true);
     window.__tipoVentaEnterCapture = true;
 }
 
@@ -450,6 +433,18 @@ function marcarAbreviaturasTipotransaccionVentaIniciales() {
 }
 
 function activa_eventos_consultatipotransaccionventa() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tipotransaccion_venta',
+            modalSelector: '#consultatipotransaccionventaModal',
+            buscadorSelector: '#consultatipotransaccionventa',
+            tbodySelector: '#datostipotransaccionventa',
+            eligeSelector: '.eligeconsultatipotransaccionventa',
+            aceptaSelector: '#aceptaconsultatipotransaccionventaModal',
+            buscar: buscar_datos_tipotransaccion_venta,
+            liveSearch: true,
+        });
+    }
     activarCapturaEnterTipotransaccionVenta();
     marcarAbreviaturasTipotransaccionVentaIniciales();
 
@@ -476,33 +471,7 @@ function activa_eventos_consultatipotransaccionventa() {
     $('#consultatipotransaccionventaModal')
         .off('shown.bs.modal.consultaTipoVenta')
         .on('shown.bs.modal.consultaTipoVenta', function () {
-            var $input = $('#consultatipotransaccionventa');
-            setTimeout(function () { $input.trigger('focus').select(); }, 0);
-            buscar_datos_tipotransaccion_venta($input.val());
-        });
-
-    $(document)
-        .off('keyup.consultaTipoVenta', '#consultatipotransaccionventa')
-        .on('keyup.consultaTipoVenta', '#consultatipotransaccionventa', function (e) {
-            if (e.which === 13 || e.key === 'Enter') {
-                return;
-            }
-            buscar_datos_tipotransaccion_venta($(this).val());
-        });
-
-    $(document)
-        .off('keydown.consultaTipoVenta', '#consultatipotransaccionventa')
-        .on('keydown.consultaTipoVenta', '#consultatipotransaccionventa', function (e) {
-            if (e.which !== 13 && e.key !== 'Enter') {
-                return;
-            }
-            e.preventDefault();
-            var $btn = $('#datostipotransaccionventa .eligeconsultatipotransaccionventa').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                buscar_datos_tipotransaccion_venta($(this).val());
-            }
+            buscar_datos_tipotransaccion_venta($('#consultatipotransaccionventa').val());
         });
 
     $(document)
@@ -518,17 +487,6 @@ function activa_eventos_consultatipotransaccionventa() {
             setTimeout(function () {
                 enfocarCodigoClienteTrasTipoValido();
             }, 0);
-        });
-
-    $('#aceptaconsultatipotransaccionventaModal')
-        .off('click.consultaTipoVenta')
-        .on('click.consultaTipoVenta', function () {
-            var $btn = $('#datostipotransaccionventa .eligeconsultatipotransaccionventa').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                $('#consultatipotransaccionventaModal').modal('hide');
-            }
         });
 
     $(document)

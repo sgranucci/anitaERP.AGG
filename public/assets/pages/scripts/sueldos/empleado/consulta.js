@@ -262,38 +262,6 @@
         resolver($(target), { avanzarFoco: true, avisar: true });
     }
 
-    function enterEnBuscador(evento) {
-        if (!esEnter(evento)) {
-            return;
-        }
-        var buscador = document.getElementById('consultaempleado_sueldos');
-        if (!buscador) {
-            return;
-        }
-        var target = evento.target;
-        var esBuscador = target === buscador;
-        var modal = document.getElementById('consultaempleado_sueldosModal');
-        if (!esBuscador) {
-            if (!modalEstaAbierto(modal)) {
-                return;
-            }
-            if (target && target.closest && target.closest('#consultaempleado_sueldosModal')) {
-                return;
-            }
-        }
-        evento.preventDefault();
-        evento.stopImmediatePropagation();
-        var termino = String(buscador.value || '').trim();
-        if (/^\d+$/.test(termino)) {
-            validarCodigo(termino);
-            return;
-        }
-        if (termino === busquedaLista && elegirPrimeraFila()) {
-            return;
-        }
-        buscar(termino, true);
-    }
-
     function abrir($campo) {
         if (!$campo.length) {
             return;
@@ -342,12 +310,6 @@
                 resolver($(this), { avanzarFoco: false, avisar: false });
             }
         })
-        .on('keyup', '#consultaempleado_sueldos', function (e) {
-            if (e.key === 'Enter' || e.keyCode === 13) {
-                return;
-            }
-            buscar(String($(this).val() || '').trim());
-        })
         .on('click', '.elegir-empleado-sueldos', function () {
             var fila = filasActuales[parseInt($(this).data('indice'), 10)];
             if (!fila) {
@@ -365,23 +327,43 @@
 
     if (!window.__empleadoSueldosEnterModal) {
         document.addEventListener('keydown', enterEnCodigo, true);
-        document.addEventListener('keydown', enterEnBuscador, true);
         window.__empleadoSueldosEnterModal = true;
     }
 
     $('#consultaempleado_sueldosModal')
         .on('shown.bs.modal', function () {
             abriendoModal = false;
-            var buscador = document.getElementById('consultaempleado_sueldos');
-            if (buscador) {
-                window.setTimeout(function () {
-                    buscador.focus();
-                }, 0);
-            }
         })
         .on('hidden.bs.modal', function () {
             abriendoModal = false;
         });
+
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'empleado_sueldos',
+            modalSelector: '#consultaempleado_sueldosModal',
+            buscadorSelector: '#consultaempleado_sueldos',
+            tbodySelector: '#datosempleado_sueldos',
+            eligeSelector: '.elegir-empleado-sueldos',
+            buscar: function (termino) {
+                buscar(termino);
+            },
+            liveSearch: true,
+            // Dominio: Enter con solo dígitos valida el legajo; sin filas, busca y elige al volver.
+            onEnterBuscador: function (e, api) {
+                var termino = api.termino;
+                if (/^\d+$/.test(termino)) {
+                    validarCodigo(termino);
+                    return true;
+                }
+                if (api.elegirPrimero()) {
+                    return true;
+                }
+                buscar(termino, true);
+                return true;
+            },
+        });
+    }
 
     /*
      * El legajo llega desde el filtro o lo restaura el navegador al recargar,

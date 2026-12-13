@@ -69,8 +69,6 @@
 		if (!flInicio)
 		{
 			$('.consultareserva').off('click');
-			$('#consultareservaModal').off('shown.bs.modal');
-			$('#aceptaconsultareservaModal').off('click');
 			$('.eligeconsultareserva').off('click');
 			$('.consultacuentacaja').off('click');
 			$('.pax').off('change');
@@ -100,13 +98,7 @@
 			$("#consultareservaModal").modal('show');
     	});
 
-		$('#consultareservaModal').on('shown.bs.modal', function () {
-			$(this).find('[autofocus]').focus();
-		})
-
-    	$('#aceptaconsultareservaModal').on('click', function () {
-        	$('#consultareservaModal').modal('hide');
-    	});
+		// Foco, Enter, Acepta, click fila y live search de reserva/servicio terrestre: ConsultaModalUx (consulta.js de cada uno).
 
 		$(document).on('click', '.eligeconsultareserva', function () {
 			let seleccion = $(this).parents("tr").children().html();
@@ -224,14 +216,6 @@
 
         	// Abre modal de consulta
 			$("#consultaservicioterrestreModal").modal('show');
-    	});
-
-		$('#consultaservicioterrestreModal').on('shown.bs.modal', function () {
-			$(this).find('[autofocus]').focus();
-		})
-
-    	$('#aceptaconsultaservicioterrestreModal').on('click', function () {
-        	$('#consultaservicioterrestreModal').modal('hide');
     	});
 
 		$(document).on('click', '.eligeconsultaservicioterrestre', function () {

@@ -193,35 +193,34 @@
                 avanzarSiguiente(ptrCampoEmpleado);
             });
 
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'empleado_produccion',
+                modalSelector: '#consultaempleadoModal',
+                buscadorSelector: '#consultaempleado',
+                tbodySelector: '#datosempleado',
+                eligeSelector: '.eligeconsultaempleado',
+                aceptaSelector: '#aceptaconsultaempleadoModal',
+                buscar: function (termino) {
+                    if (timerBusqueda) {
+                        clearTimeout(timerBusqueda);
+                    }
+                    timerBusqueda = setTimeout(function () {
+                        buscar(termino);
+                    }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                },
+            });
+        }
+
         $('#consultaempleadoModal')
-            .off('shown.bs.modal.consultaEmpleadoProd hidden.bs.modal.consultaEmpleadoProd')
-            .on('shown.bs.modal.consultaEmpleadoProd', function () {
-                modalAbriendo = false;
-                $('#consultaempleado').trigger('focus');
-            })
+            .off('hidden.bs.modal.consultaEmpleadoProd')
             .on('hidden.bs.modal.consultaEmpleadoProd', function () {
                 modalAbriendo = false;
-            });
-
-        $('#consultaempleado')
-            .off('keyup.consultaEmpleadoProd keydown.consultaEmpleadoProd')
-            .on('keydown.consultaEmpleadoProd', function (e) {
-                if (e.key === 'Enter' || e.keyCode === 13) {
-                    e.preventDefault();
-                    var $primera = $('#datosempleado .eligeconsultaempleado').first();
-                    if ($primera.length) {
-                        $primera.trigger('click');
-                    }
-                }
-            })
-            .on('keyup.consultaEmpleadoProd', function () {
-                var valor = $(this).val() || '';
-                if (timerBusqueda) {
-                    clearTimeout(timerBusqueda);
-                }
-                timerBusqueda = setTimeout(function () {
-                    buscar(valor);
-                }, 250);
             });
     };
 

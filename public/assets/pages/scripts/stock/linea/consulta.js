@@ -149,16 +149,20 @@ function abrirModalConsultaLineaDesdeInput($input) {
     buscar_datos_linea('');
 }
 
-function elegirPrimeraLineaDelModal() {
-    var $btn = $('#datoslinea .eligeconsultalinea').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
 function activa_eventos_consultalinea() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'linea',
+            modalSelector: '#consultalineaModal',
+            buscadorSelector: '#consultalinea',
+            tbodySelector: '#datoslinea',
+            eligeSelector: '.eligeconsultalinea',
+            aceptaSelector: '#aceptaconsultalineaModal',
+            buscar: buscar_datos_linea,
+            liveSearch: true,
+        });
+    }
+
     var $modal = $('#consultalineaModal');
     if ($modal.length && $modal.parent()[0] !== document.body) {
         $modal.appendTo('body');
@@ -187,43 +191,12 @@ function activa_eventos_consultalinea() {
 
     $modal.off('shown.bs.modal.linea').on('shown.bs.modal.linea', function () {
         $(document).off('focusin.modal');
-        $('#consultalinea').trigger('focus');
     });
 
     $modal.off('hidden.bs.modal.linea').on('hidden.bs.modal.linea', function () {
         $(this).css('z-index', '');
         if (document.querySelectorAll('.modal.show, .modal.in').length > 0) {
             $('body').addClass('modal-open');
-        }
-    });
-
-    $(document).off('keyup.consultalinea', '#consultalinea').on('keyup.consultalinea', '#consultalinea', function (e) {
-        if (e.which === 13 || e.key === 'Enter') {
-            return;
-        }
-        buscar_datos_linea($(this).val());
-    });
-
-    $(document).off('keydown.consultalineaEnter', '#consultalinea').on('keydown.consultalineaEnter', '#consultalinea', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimeraLineaDelModal()) {
-            buscar_datos_linea($(this).val());
-        }
-    });
-
-    $(document).off('submit.consultalinea', '#consultalineaModal form').on('submit.consultalinea', '#consultalineaModal form', function (e) {
-        e.preventDefault();
-        elegirPrimeraLineaDelModal();
-        return false;
-    });
-
-    $('#aceptaconsultalineaModal').off('click.linea').on('click.linea', function () {
-        if (!elegirPrimeraLineaDelModal()) {
-            $('#consultalineaModal').modal('hide');
         }
     });
 

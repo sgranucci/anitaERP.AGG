@@ -286,11 +286,20 @@ document.addEventListener('keydown', function (e) {
     abrirModalConsultaBanco(campoBancoDesde($(target)));
 }, true);
 
-$(document).on('keyup', '#consultabanco', function () {
-    buscar_datos_banco(String($(this).val() || '').trim());
-});
-
 function activa_eventos_consultabanco() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'banco',
+            modalSelector: '#consultabancoModal',
+            buscadorSelector: '#consultabanco',
+            tbodySelector: '#datosbanco',
+            eligeSelector: '.eligeconsultabanco',
+            aceptaSelector: '#aceptaconsultabancoModal',
+            buscar: buscar_datos_banco,
+            liveSearch: true,
+        });
+    }
+
     $(document)
         .off('click.consultaBancoAbrir', '.consultabanco')
         .on('click.consultaBancoAbrir', '.consultabanco', function (event) {
@@ -299,18 +308,6 @@ function activa_eventos_consultabanco() {
             }
             event.preventDefault();
             abrirModalConsultaBanco(campoBancoDesde($(this)));
-        });
-
-    $('#consultabancoModal')
-        .off('shown.bs.modal.consultaBanco')
-        .on('shown.bs.modal.consultaBanco', function () {
-            $(this).find('#consultabanco').focus();
-        });
-
-    $('#aceptaconsultabancoModal')
-        .off('click.consultaBancoAcepta')
-        .on('click.consultaBancoAcepta', function () {
-            $('#consultabancoModal').modal('hide');
         });
 
     $(document)

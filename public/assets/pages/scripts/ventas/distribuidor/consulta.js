@@ -68,15 +68,6 @@ function buscar_datos_distribuidor(consulta) {
     });
 }
 
-$(document).on('keyup', '#consultadistribuidor', function () {
-    var valor = $(this).val();
-    if (valor != '') {
-        buscar_datos_distribuidor(valor);
-    } else {
-        buscar_datos_distribuidor();
-    }
-});
-
 function resolverPorCodigoDistribuidor(codigo, $ctx) {
     var urlRes = carpetaBase + '/ventas/leerdistribuidor/' + encodeURIComponent(codigo);
     $.get(urlRes, function(data) {
@@ -101,13 +92,19 @@ function activa_eventos_consultadistribuidor() {
         buscar_datos_distribuidor('');
     });
 
-    $('#consultadistribuidorModal').off('shown.bs.modal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultadistribuidorModal').off('click').on('click', function () {
-        $('#consultadistribuidorModal').modal('hide');
-    });
+    // Click fila, Enter (primero), Acepta, foco y live search: ConsultaModalUx.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'distribuidor',
+            modalSelector: '#consultadistribuidorModal',
+            buscadorSelector: '#consultadistribuidor',
+            tbodySelector: '#datosdistribuidor',
+            eligeSelector: '.eligeconsultadistribuidor',
+            aceptaSelector: '#aceptaconsultadistribuidorModal',
+            buscar: buscar_datos_distribuidor,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultadistribuidor').on('click.eligeconsultadistribuidor', '.eligeconsultadistribuidor', function () {
         var $row = $(this).closest('tr');

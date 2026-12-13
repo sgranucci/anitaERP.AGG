@@ -167,6 +167,18 @@ function leerCentrocostoPorCodigo(codigo, ptrrenglon, onDone) {
 }
 
 function activa_eventos_consultacentrocosto() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'centrocosto',
+            modalSelector: '#consultacentrocostoModal',
+            buscadorSelector: '#consultacentrocosto',
+            tbodySelector: '#datoscentrocosto',
+            eligeSelector: '.eligeconsultacentrocosto',
+            buscar: buscar_datos_centrocosto,
+            liveSearch: true,
+        });
+    }
+
     $(document)
         .off('click.ccConsulta', '.consultacentrocosto')
         .on('click.ccConsulta', '.consultacentrocosto', function (e) {
@@ -185,36 +197,12 @@ function activa_eventos_consultacentrocosto() {
         .off('shown.bs.modal.ccConsulta')
         .on('shown.bs.modal.ccConsulta', function () {
             apilarModalConsultaCentrocostoSiAnidado();
-            $(this).find('#consultacentrocosto').focus().select();
         });
 
     $('#consultacentrocostoModal')
         .off('hidden.bs.modal.ccConsultaStack')
         .on('hidden.bs.modal.ccConsultaStack', function () {
             desapilarModalConsultaCentrocostoSiAnidado();
-        });
-
-    $(document)
-        .off('keyup.ccConsultaBuscar', '#consultacentrocosto')
-        .on('keyup.ccConsultaBuscar', '#consultacentrocosto', function (e) {
-            if (e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13) {
-                return;
-            }
-            buscar_datos_centrocosto($(this).val());
-        });
-
-    $(document)
-        .off('keydown.ccConsultaEnterModal', '#consultacentrocosto')
-        .on('keydown.ccConsultaEnterModal', '#consultacentrocosto', function (e) {
-            if (!(e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13)) {
-                return;
-            }
-            e.preventDefault();
-            e.stopPropagation();
-            var $btn = $('#datoscentrocosto .eligeconsultacentrocosto').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            }
         });
 
     $(document)

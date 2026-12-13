@@ -64,12 +64,26 @@ class Cliente_Congelado_UifController extends Controller
      * @param  int  $id
      * @return \Illuminate\Http\Response
      */
-    public function editar($id)
+    public function editar(Request $request, $id)
     {
-        can('editar-cliente-congelado-uif');
-        $data = $this->repository->findOrFail($id);
+        $origenModal = $request->query('origen') === 'modal_consulta';
+        $puedeEditar = can('editar-cliente-congelado-uif', false);
+        $puedeConsultar = $puedeEditar
+            || can('listar-cliente-congelado-uif', false);
 
-        return view('uif.cliente_congelado_uif.editar', compact('data'));
+        if ($origenModal) {
+            if (! $puedeConsultar) {
+                abort(403);
+            }
+        } else {
+            can('editar-cliente-congelado-uif');
+        }
+
+        $data = $this->repository->findOrFail($id);
+        $ocultarVolver = $origenModal;
+        $soloConsulta = $origenModal && ! can('actualizar-cliente-congelado-uif', false);
+
+        return view('uif.cliente_congelado_uif.editar', compact('data', 'ocultarVolver', 'soloConsulta'));
     }
 
     /**
@@ -84,6 +98,16 @@ class Cliente_Congelado_UifController extends Controller
         can('actualizar-cliente-congelado-uif');
 
         $this->repository->update($request->all(), $id);
+
+        if ($request->query('origen') === 'modal_consulta' || $request->input('origen') === 'modal_consulta') {
+            return redirect()
+                ->route('edita_cliente_congelado_uif', [
+                    'id' => $id,
+                    'origen' => 'modal_consulta',
+                    'vista' => 'consulta',
+                ])
+                ->with('mensaje', 'Cliente congelado actualizado con éxito');
+        }
 
         return redirect('uif/cliente_congelado_uif')->with('mensaje', 'Cliente congelado actualizado con éxito');
     }
@@ -116,8 +140,16 @@ class Cliente_Congelado_UifController extends Controller
 
     public function leeUnCliente_Congelado_Uif($cliente_congelado_uif_id)
     {
-        return ($this->repository->find($cliente_congelado_uif_id));
-	}
+        $row = $this->repository->find((int) $cliente_congelado_uif_id);
+
+        return response()->json([
+            'id' => (int) $row->id,
+            'nombre' => (string) ($row->nombre ?? ''),
+            'numerodocumento' => (string) ($row->numerodocumento ?? ''),
+            'resolucion' => (string) ($row->resolucion ?? ''),
+            'fechacaducidad' => $row->fechacaducidad,
+        ], 200, [], JSON_UNESCAPED_UNICODE);
+    }
     
     // Importar clientes congelados desde excel
 

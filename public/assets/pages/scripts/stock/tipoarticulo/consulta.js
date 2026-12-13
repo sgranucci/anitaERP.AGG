@@ -126,15 +126,6 @@ function abrirModalConsultaTipoarticuloDesdeInput($input) {
     buscar_datos_tipoarticulo('');
 }
 
-function elegirPrimerTipoarticuloDelModal() {
-    var $btn = $('#datostipoarticulo .eligeconsultatipoarticulo').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
 function activa_eventos_consultatipoarticulo() {
     var $modal = $('#consultatipoarticuloModal');
     if ($modal.length && $modal.parent()[0] !== document.body) {
@@ -151,33 +142,18 @@ function activa_eventos_consultatipoarticulo() {
         abrirModalConsultaTipoarticuloDesdeInput($(this));
     });
 
-    $modal.off('shown.bs.modal.tipoarticulo').on('shown.bs.modal.tipoarticulo', function () {
-        $('#consultatipoarticulo').trigger('focus');
-    });
-
-    $(document).off('keyup.consultatipoarticulo', '#consultatipoarticulo').on('keyup.consultatipoarticulo', '#consultatipoarticulo', function (e) {
-        if (e.which === 13 || e.key === 'Enter') {
-            return;
-        }
-        buscar_datos_tipoarticulo($(this).val());
-    });
-
-    $(document).off('keydown.consultatipoarticuloEnter', '#consultatipoarticulo').on('keydown.consultatipoarticuloEnter', '#consultatipoarticulo', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimerTipoarticuloDelModal()) {
-            buscar_datos_tipoarticulo($(this).val());
-        }
-    });
-
-    $('#aceptaconsultatipoarticuloModal').off('click.tipoarticulo').on('click.tipoarticulo', function () {
-        if (!elegirPrimerTipoarticuloDelModal()) {
-            $('#consultatipoarticuloModal').modal('hide');
-        }
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'tipoarticulo',
+            modalSelector: '#consultatipoarticuloModal',
+            buscadorSelector: '#consultatipoarticulo',
+            tbodySelector: '#datostipoarticulo',
+            eligeSelector: '.eligeconsultatipoarticulo',
+            aceptaSelector: '#aceptaconsultatipoarticuloModal',
+            buscar: buscar_datos_tipoarticulo,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultatipoarticulo', '.eligeconsultatipoarticulo').on('click.eligeconsultatipoarticulo', '.eligeconsultatipoarticulo', function (e) {
         e.preventDefault();

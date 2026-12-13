@@ -133,39 +133,28 @@ function activa_eventos_consultasalida() {
             $('#consultasalidaModal').modal('show');
         });
 
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'salida',
+            modalSelector: '#consultasalidaModal',
+            buscadorSelector: '#consultasalida',
+            tbodySelector: '#datossalida',
+            eligeSelector: '.eligeconsultasalida',
+            aceptaSelector: '#aceptaconsultasalidaModal',
+            buscar: buscar_datos_salida,
+            liveSearch: true,
+            onShown: function (h) {
+                salidaConsultaAbriendo = false;
+                h.enfocarBuscador();
+                buscar_datos_salida($('#consultasalida').val());
+            },
+        });
+    }
+
     $('#consultasalidaModal')
-        .off('shown.bs.modal.consultaSalida')
-        .on('shown.bs.modal.consultaSalida', function () {
-            salidaConsultaAbriendo = false;
-            var $input = $('#consultasalida');
-            setTimeout(function () { $input.trigger('focus').select(); }, 0);
-            buscar_datos_salida($input.val());
-        })
         .off('hidden.bs.modal.consultaSalida')
         .on('hidden.bs.modal.consultaSalida', function () {
             salidaConsultaAbriendo = false;
-        });
-
-    $(document)
-        .off('keyup.consultaSalida', '#consultasalida')
-        .on('keyup.consultaSalida', '#consultasalida', function (e) {
-            if (e.which === 13 || e.key === 'Enter') {
-                return;
-            }
-            buscar_datos_salida($(this).val());
-        });
-
-    $(document)
-        .off('keydown.consultaSalida', '#consultasalida')
-        .on('keydown.consultaSalida', '#consultasalida', function (e) {
-            if (e.which !== 13 && e.key !== 'Enter') {
-                return;
-            }
-            e.preventDefault();
-            var $btn = $('#datossalida .eligeconsultasalida').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            }
         });
 
     $(document)
@@ -178,17 +167,6 @@ function activa_eventos_consultasalida() {
                 descripcion: $tr.find('.descripcion').text().trim(),
             });
             $('#consultasalidaModal').modal('hide');
-        });
-
-    $('#aceptaconsultasalidaModal')
-        .off('click.consultaSalida')
-        .on('click.consultaSalida', function () {
-            var $btn = $('#datossalida .eligeconsultasalida').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                $('#consultasalidaModal').modal('hide');
-            }
         });
 
     $(document)

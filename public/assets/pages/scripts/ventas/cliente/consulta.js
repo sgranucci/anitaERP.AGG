@@ -1,42 +1,16 @@
 var ptrcliente_id;
 var ptrnombrecliente;
-var CONSULTA_CLIENTE_MODALIDAD_STORAGE = 'anitaerp.consulta_cliente_modalidad';
-var ultimaConsultaClienteTermino = '';
-var ultimaConsultaClienteModalidad = 'generica';
-var ultimoDatosClienteHtml = '';
+var consultaClienteUx = null;
 var consultaClienteModalAbriendo = false;
 var leeClienteEnCursoClave = '';
 var clienteInvalidoAvisadoClave = '';
 
-function normalizarModalidadConsultaCliente(valor) {
-    return String(valor || '').trim() === 'nombre_empieza' ? 'nombre_empieza' : 'generica';
-}
-
-function leerModalidadConsultaClientePersistida() {
-    try {
-        if (window.localStorage) {
-            return normalizarModalidadConsultaCliente(localStorage.getItem(CONSULTA_CLIENTE_MODALIDAD_STORAGE));
-        }
-    } catch (e) {
-        // sin storage
+function modalidadConsultaClienteActual() {
+    if (consultaClienteUx && consultaClienteUx.modalidad) {
+        return consultaClienteUx.modalidad.actual();
     }
     return 'generica';
 }
-
-function persistirModalidadConsultaCliente(modalidad) {
-    var v = normalizarModalidadConsultaCliente(modalidad);
-    ultimaConsultaClienteModalidad = v;
-    try {
-        if (window.localStorage) {
-            localStorage.setItem(CONSULTA_CLIENTE_MODALIDAD_STORAGE, v);
-        }
-    } catch (e) {
-        // sin storage
-    }
-    return v;
-}
-
-ultimaConsultaClienteModalidad = leerModalidadConsultaClientePersistida();
 
 if (typeof window.clienteEstaHabilitadoParaFacturacion !== 'function') {
     window.clienteEstaHabilitadoParaFacturacion = function (estado) {
@@ -101,22 +75,6 @@ function enfocarCampoTrasClienteCargado() {
 
 function mensajeInicialConsultaCliente() {
     return '<tr><td colspan="8" class="text-muted">Ingrese al menos 2 caracteres para buscar.</td></tr>';
-}
-
-function modalidadConsultaClienteActual() {
-    var $sel = $('#consulta_cliente_modalidad');
-    if (!$sel.length) {
-        return ultimaConsultaClienteModalidad || 'generica';
-    }
-    return normalizarModalidadConsultaCliente($sel.val() || ultimaConsultaClienteModalidad || 'generica');
-}
-
-function aplicarModalidadConsultaClienteEnSelect(modalidad) {
-    var $sel = $('#consulta_cliente_modalidad');
-    if (!$sel.length) {
-        return;
-    }
-    $sel.val(normalizarModalidadConsultaCliente(modalidad || ultimaConsultaClienteModalidad || 'generica'));
 }
 
 function procesoEsNotaCreditoMostrador() {
@@ -227,23 +185,6 @@ function parsearHtmlConsultaCliente(respuesta) {
     } catch (e) {
         return resp;
     }
-}
-
-function guardarUltimaConsultaCliente(termino, html, modalidad) {
-    ultimaConsultaClienteTermino = termino;
-    persistirModalidadConsultaCliente(modalidad || modalidadConsultaClienteActual());
-    ultimoDatosClienteHtml = html;
-}
-
-function restaurarUltimaConsultaClienteEnModal() {
-    aplicarModalidadConsultaClienteEnSelect(ultimaConsultaClienteModalidad || leerModalidadConsultaClientePersistida());
-    if (ultimoDatosClienteHtml) {
-        $('#consultacliente').val(ultimaConsultaClienteTermino);
-        $('#datoscliente').html(ultimoDatosClienteHtml);
-        return;
-    }
-    $('#consultacliente').val('');
-    $('#datoscliente').html(mensajeInicialConsultaCliente());
 }
 
 /** Gastronomía y otras pantallas sin fila tr: resuelve inputs destino desde el botón lupa. */
@@ -431,20 +372,6 @@ function enfocarBuscadorConsultaCliente() {
     }, 0);
 }
 
-/** Enter en el buscador: elige solo si la búsqueda dejó un único cliente. */
-function elegirUnicoClienteDelModal() {
-    var $btns = $('#datoscliente .eligeconsultacliente');
-    if ($btns.length !== 1) {
-        return false;
-    }
-    $btns.trigger('click');
-    return true;
-}
-
-function clicFueraDeAccionConsulta(event) {
-    return $(event.target).closest('a, button, input, label').length === 0;
-}
-
 function manejarF1CodigoClienteCapture(e) {
     if (!esTeclaF1Cliente(e)) {
         return;
@@ -498,31 +425,20 @@ if (!window.__clienteEnterCaptureActivo) {
     window.__clienteEnterCaptureActivo = true;
 }
 
-function manejarEnterBuscadorClienteCapture(e) {
-    if (!(e && (e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13))) {
-        return;
-    }
-    var target = e.target;
-    if (!target || target.id !== 'consultacliente') {
-        return;
-    }
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (!elegirUnicoClienteDelModal()) {
-        buscar_datos_cliente(target.value);
-    }
-}
-
-if (!window.__clienteEnterModalCaptureActivo) {
-    document.addEventListener('keydown', manejarEnterBuscadorClienteCapture, true);
-    window.__clienteEnterModalCaptureActivo = true;
-}
-
 function buscar_datos_cliente(consulta) {
     var termino = (consulta != null && consulta !== undefined) ? String(consulta).trim() : '';
     var modalidad = modalidadConsultaClienteActual();
     var token = $('meta[name="csrf-token"]').attr('content')
         || ($('input[name="_token"]').first().val() || '');
+
+    if (termino === '' && consultaClienteUx && consultaClienteUx.getCache && consultaClienteUx.getCache().html) {
+        $('#datoscliente').html(consultaClienteUx.getCache().html);
+        return;
+    }
+    if (termino === '') {
+        $('#datoscliente').html(mensajeInicialConsultaCliente());
+        return;
+    }
 
     $.ajax({
         url: carpetaBase+'/ventas/consultacliente',
@@ -544,8 +460,8 @@ function buscar_datos_cliente(consulta) {
     .done (function(respuesta) {
         const html = parsearHtmlConsultaCliente(respuesta);
         $("#datoscliente").html(html);
-        if (termino !== '') {
-            guardarUltimaConsultaCliente(termino, html, modalidad);
+        if (consultaClienteUx && typeof consultaClienteUx.guardarCache === 'function') {
+            consultaClienteUx.guardarCache(termino, html);
         }
     })
     .fail (function(jqXHR) {
@@ -566,29 +482,39 @@ $("input").keydown(function (e){
     return false;
   });
 
-$(document).on('keyup', '#consultacliente', function () {
-    var valor = String($(this).val() || '').trim();
-    if (valor === '' && ultimoDatosClienteHtml) {
-        $('#datoscliente').html(ultimoDatosClienteHtml);
-        return;
-    }
-    buscar_datos_cliente(valor);
-});
-
-$(document).on('change', '#consulta_cliente_modalidad', function () {
-    persistirModalidadConsultaCliente($(this).val());
-    var valor = String($('#consultacliente').val() || '').trim();
-    ultimoDatosClienteHtml = '';
-    if (valor === '') {
-        $('#datoscliente').html(mensajeInicialConsultaCliente());
-        return;
-    }
-    buscar_datos_cliente(valor);
-});
-
 function activa_eventos_consultacliente()
 {
-    aplicarModalidadConsultaClienteEnSelect(ultimaConsultaClienteModalidad || leerModalidadConsultaClientePersistida());
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        consultaClienteUx = window.ConsultaModalUx.activar({
+            ns: 'cliente',
+            modalSelector: '#consultaclienteModal',
+            buscadorSelector: '#consultacliente',
+            tbodySelector: '#datoscliente',
+            eligeSelector: '.eligeconsultacliente',
+            aceptaSelector: '#aceptaconsultaclienteModal',
+            buscar: buscar_datos_cliente,
+            cacheUltimaBusqueda: true,
+            liveSearch: true,
+            modalidad: {
+                selectSelector: '#consulta_cliente_modalidad',
+                storageKey: 'anitaerp.consulta_cliente_modalidad',
+                values: ['generica', 'nombre_empieza'],
+                defaultValue: 'generica',
+            },
+            esFilaElegible: function ($tr) {
+                return String($tr.attr('data-permite') || '1') !== '0'
+                    && $tr.find('.eligeconsultacliente').length > 0;
+            },
+            onShown: function (api) {
+                consultaClienteModalAbriendo = false;
+                if (!api.restaurarCache()) {
+                    $('#consultacliente').val('');
+                    $('#datoscliente').html(mensajeInicialConsultaCliente());
+                }
+                api.enfocarBuscador();
+            },
+        });
+    }
 
     $(document)
         .off('click.consultaClienteAbrir', '.consultacliente')
@@ -606,33 +532,9 @@ function activa_eventos_consultacliente()
         });
 
     $('#consultaclienteModal')
-        .off('shown.bs.modal.consultaCliente hidden.bs.modal.consultaCliente')
-        .on('shown.bs.modal.consultaCliente', function () {
-            consultaClienteModalAbriendo = false;
-            restaurarUltimaConsultaClienteEnModal();
-            enfocarBuscadorConsultaCliente();
-        })
+        .off('hidden.bs.modal.consultaCliente')
         .on('hidden.bs.modal.consultaCliente', function () {
             consultaClienteModalAbriendo = false;
-        });
-
-    $('#consultaclienteModal form')
-        .off('submit.consultaCliente')
-        .on('submit.consultaCliente', function (e) {
-            e.preventDefault();
-        });
-
-    $(document)
-        .off('keydown.consultaClienteEnterModal', '#consultacliente')
-        .on('keydown.consultaClienteEnterModal', '#consultacliente', function (e) {
-            if (e.which !== 13 && e.key !== 'Enter') {
-                return;
-            }
-            e.preventDefault();
-            e.stopPropagation();
-            if (!elegirUnicoClienteDelModal()) {
-                buscar_datos_cliente($(this).val());
-            }
         });
 
     $(document)
@@ -650,26 +552,6 @@ function activa_eventos_consultacliente()
             e.preventDefault();
             e.stopPropagation();
             abrirModalConsultaClienteDesdeInput($(this));
-        });
-
-    $('#aceptaconsultaclienteModal')
-        .off('click.consultaCliente')
-        .on('click.consultaCliente', function () {
-            $('#consultaclienteModal').modal('hide');
-        });
-
-    $(document)
-        .off('click.filaConsultaCliente', '#datoscliente tr')
-        .on('click.filaConsultaCliente', '#datoscliente tr', function (event) {
-            if (!clicFueraDeAccionConsulta(event)) {
-                return;
-            }
-            var $btn = $(this).find('.eligeconsultacliente').first();
-            if (!$btn.length) {
-                return;
-            }
-            event.preventDefault();
-            $btn.trigger('click');
         });
 
     $(document)

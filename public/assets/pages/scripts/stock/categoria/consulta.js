@@ -149,16 +149,20 @@ function abrirModalConsultaCategoriaDesdeInput($input) {
     buscar_datos_categoria('');
 }
 
-function elegirPrimeraCategoriaDelModal() {
-    var $btn = $('#datoscategoria .eligeconsultacategoria').first();
-    if ($btn.length) {
-        $btn.trigger('click');
-        return true;
-    }
-    return false;
-}
-
 function activa_eventos_consultacategoria() {
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'categoria',
+            modalSelector: '#consultacategoriaModal',
+            buscadorSelector: '#consultacategoria',
+            tbodySelector: '#datoscategoria',
+            eligeSelector: '.eligeconsultacategoria',
+            aceptaSelector: '#aceptaconsultacategoriaModal',
+            buscar: buscar_datos_categoria,
+            liveSearch: true,
+        });
+    }
+
     var $modal = $('#consultacategoriaModal');
     if ($modal.length && $modal.parent()[0] !== document.body) {
         $modal.appendTo('body');
@@ -187,43 +191,12 @@ function activa_eventos_consultacategoria() {
 
     $modal.off('shown.bs.modal.categoria').on('shown.bs.modal.categoria', function () {
         $(document).off('focusin.modal');
-        $('#consultacategoria').trigger('focus');
     });
 
     $modal.off('hidden.bs.modal.categoria').on('hidden.bs.modal.categoria', function () {
         $(this).css('z-index', '');
         if (document.querySelectorAll('.modal.show, .modal.in').length > 0) {
             $('body').addClass('modal-open');
-        }
-    });
-
-    $(document).off('keyup.consultacategoria', '#consultacategoria').on('keyup.consultacategoria', '#consultacategoria', function (e) {
-        if (e.which === 13 || e.key === 'Enter') {
-            return;
-        }
-        buscar_datos_categoria($(this).val());
-    });
-
-    $(document).off('keydown.consultacategoriaEnter', '#consultacategoria').on('keydown.consultacategoriaEnter', '#consultacategoria', function (e) {
-        if (e.which !== 13 && e.key !== 'Enter') {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        if (!elegirPrimeraCategoriaDelModal()) {
-            buscar_datos_categoria($(this).val());
-        }
-    });
-
-    $(document).off('submit.consultacategoria', '#consultacategoriaModal form').on('submit.consultacategoria', '#consultacategoriaModal form', function (e) {
-        e.preventDefault();
-        elegirPrimeraCategoriaDelModal();
-        return false;
-    });
-
-    $('#aceptaconsultacategoriaModal').off('click.categoria').on('click.categoria', function () {
-        if (!elegirPrimeraCategoriaDelModal()) {
-            $('#consultacategoriaModal').modal('hide');
         }
     });
 

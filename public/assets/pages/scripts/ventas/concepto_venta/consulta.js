@@ -1041,30 +1041,26 @@ function activa_eventos_consultaconceptoventa() {
         abrirModalConceptoVenta($(this));
     });
 
-    $('#consultaconceptoventaModal').off('shown.bs.modal').on('shown.bs.modal', function () {
-        abriendoModalConceptoVenta = false;
-        $(this).find('[autofocus]').trigger('focus');
-    });
-
-    $('#consultaconceptoventaModal').off('hidden.bs.modal').on('hidden.bs.modal', function () {
+    $('#consultaconceptoventaModal').off('shown.bs.modal.conceptoVentaDominio').on('shown.bs.modal.conceptoVentaDominio', function () {
         abriendoModalConceptoVenta = false;
     });
 
-    $('#aceptaconsultaconceptoventaModal').off('click').on('click', function () {
-        $('#consultaconceptoventaModal').modal('hide');
+    $('#consultaconceptoventaModal').off('hidden.bs.modal.conceptoVentaDominio').on('hidden.bs.modal.conceptoVentaDominio', function () {
+        abriendoModalConceptoVenta = false;
     });
 
-    $(document).off('keyup.consultaconceptoventa').on('keyup.consultaconceptoventa', '#consultaconceptoventa', function (e) {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            var $primera = $('#datosconceptoventa tr').first();
-            if ($primera.length && $primera.find('.eligeconsultaconceptoventa').length) {
-                $primera.find('.eligeconsultaconceptoventa').trigger('click');
-            }
-            return;
-        }
-        buscar_datos_concepto_venta($(this).val());
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'concepto_venta',
+            modalSelector: '#consultaconceptoventaModal',
+            buscadorSelector: '#consultaconceptoventa',
+            tbodySelector: '#datosconceptoventa',
+            eligeSelector: '.eligeconsultaconceptoventa',
+            aceptaSelector: '#aceptaconsultaconceptoventaModal',
+            buscar: buscar_datos_concepto_venta,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultaconceptoventa').on('click.eligeconsultaconceptoventa', '.eligeconsultaconceptoventa', function () {
         var data = dataConceptoDesdeFila($(this).closest('tr'));

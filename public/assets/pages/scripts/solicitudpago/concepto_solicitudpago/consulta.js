@@ -312,10 +312,6 @@ document.addEventListener('keydown', function (e) {
     abrirModalConsultaConceptoSolicitudpago();
 }, true);
 
-$(document).on('keyup', '#consultaconcepto_solicitudpago', function () {
-    buscar_datos_concepto_solicitudpago(String($(this).val() || '').trim());
-});
-
 function activa_eventos_consultaconcepto_solicitudpago() {
     $(document)
         .off('click.consultaConceptoSpAbrir', '.consultaconcepto_solicitudpago')
@@ -327,11 +323,19 @@ function activa_eventos_consultaconcepto_solicitudpago() {
             abrirModalConsultaConceptoSolicitudpago();
         });
 
-    $('#consultaconcepto_solicitudpagoModal')
-        .off('shown.bs.modal.consultaConceptoSp')
-        .on('shown.bs.modal.consultaConceptoSp', function () {
-            $(this).find('#consultaconcepto_solicitudpago').focus();
+    // UX compartida: click fila = Elegir, Enter/Acepta = primero, foco y live search.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'concepto_solicitudpago',
+            modalSelector: '#consultaconcepto_solicitudpagoModal',
+            buscadorSelector: '#consultaconcepto_solicitudpago',
+            tbodySelector: '#datosconcepto_solicitudpago',
+            eligeSelector: '.eligeconsultaconcepto_solicitudpago',
+            aceptaSelector: '#aceptaconsultaconcepto_solicitudpagoModal',
+            buscar: buscar_datos_concepto_solicitudpago,
+            liveSearch: true,
         });
+    }
 
     $(document)
         .off('click.eligeConsultaConceptoSp', '.eligeconsultaconcepto_solicitudpago')

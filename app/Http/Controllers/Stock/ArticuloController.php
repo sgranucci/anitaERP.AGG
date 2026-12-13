@@ -1772,6 +1772,8 @@ class ArticuloController extends Controller
                 0,
                 'articulo.sku',
             );
+        } elseif (strtolower(trim((string) $request->input('modalidad', 'generica'))) === 'nombre_empieza') {
+            $query->where('articulo.descripcion', 'LIKE', addcslashes($consulta, '%_\\').'%');
         } elseif (ArticuloListadoFiltros::terminoPareceCodigo($consulta)) {
             $like = '%'.addcslashes($consulta, '%_\\').'%';
             $query->where(function ($q) use ($consulta, $like) {

@@ -98,25 +98,22 @@
             $('#consultacombinacionModal').modal('show');
         });
 
-        $('#consultacombinacionModal')
-            .off('shown.bs.modal.consultaComb')
-            .on('shown.bs.modal.consultaComb', function () {
-                $('#consultacombinacion').trigger('focus');
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'combinacion',
+                modalSelector: '#consultacombinacionModal',
+                buscadorSelector: '#consultacombinacion',
+                tbodySelector: '#datoscombinacion',
+                eligeSelector: '.eligeconsultacombinacion',
+                aceptaSelector: '#aceptaconsultacombinacionModal',
+                buscar: renderModal,
+                // La búsqueda es local y ya se dispara en 'input' (cubre pegar con el mouse).
+                liveSearch: false,
             });
+        }
 
         $(document).off('input.consultaComb', '#consultacombinacion').on('input.consultaComb', '#consultacombinacion', function () {
             renderModal(String($(this).val() || '').trim());
-        });
-
-        $(document).off('keydown.consultaCombEnter', '#consultacombinacion').on('keydown.consultaCombEnter', '#consultacombinacion', function (e) {
-            if (e.which !== 13) {
-                return;
-            }
-            e.preventDefault();
-            var $btn = $('#datoscombinacion .eligeconsultacombinacion').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            }
         });
 
         $(document).off('click.eligeComb', '.eligeconsultacombinacion').on('click.eligeComb', '.eligeconsultacombinacion', function () {
@@ -132,15 +129,6 @@
                 false
             );
             $('#consultacombinacionModal').modal('hide');
-        });
-
-        $(document).off('click.aceptaComb', '#aceptaconsultacombinacionModal').on('click.aceptaComb', '#aceptaconsultacombinacionModal', function () {
-            var $btn = $('#datoscombinacion .eligeconsultacombinacion').first();
-            if ($btn.length) {
-                $btn.trigger('click');
-            } else {
-                $('#consultacombinacionModal').modal('hide');
-            }
         });
 
         $(document).off('click.todasComb', '#seleccionartodascombinacionModal').on('click.todasComb', '#seleccionartodascombinacionModal', function () {

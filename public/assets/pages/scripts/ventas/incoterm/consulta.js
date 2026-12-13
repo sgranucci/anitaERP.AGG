@@ -117,32 +117,24 @@
                 $('#consultaincotermModal').modal('hide');
             });
 
-        $('#consultaincoterm')
-            .off('keyup.consultaIncoterm')
-            .on('keyup.consultaIncoterm', function (e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    var $first = $('#datosincoterm .eligeconsultaincoterm').first();
-                    if ($first.length) {
-                        $first.trigger('click');
-                    }
-                    return;
-                }
-                buscar($(this).val());
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'incoterm',
+                modalSelector: '#consultaincotermModal',
+                buscadorSelector: '#consultaincoterm',
+                tbodySelector: '#datosincoterm',
+                eligeSelector: '.eligeconsultaincoterm',
+                aceptaSelector: '#aceptaconsultaincotermModal',
+                buscar: buscar,
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                },
             });
-
-        $('#aceptaconsultaincotermModal')
-            .off('click.aceptaIncoterm')
-            .on('click.aceptaIncoterm', function () {
-                $('#datosincoterm .eligeconsultaincoterm').first().trigger('click');
-            });
+        }
 
         $('#consultaincotermModal')
-            .off('shown.bs.modal.incoterm')
-            .on('shown.bs.modal.incoterm', function () {
-                modalAbriendo = false;
-                $('#consultaincoterm').trigger('focus');
-            })
             .off('hidden.bs.modal.incoterm')
             .on('hidden.bs.modal.incoterm', function () {
                 modalAbriendo = false;

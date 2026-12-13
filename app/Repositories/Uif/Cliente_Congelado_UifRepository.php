@@ -75,49 +75,79 @@ class Cliente_Congelado_UifRepository implements Cliente_Congelado_UifRepository
 
     public function leeCliente_Congelado_Uif($consulta)
     {
-		$columns = ['cliente_congelado_uif.id', 'cliente_congelado_uif.nombre', 'cliente_congelado_uif.numerodocumento', 'cliente_congelado_uif.resolucion', 'cliente_congelado_uif.fechacaducidad'];
+        $columns = [
+            'cliente_congelado_uif.id',
+            'cliente_congelado_uif.nombre',
+            'cliente_congelado_uif.numerodocumento',
+            'cliente_congelado_uif.resolucion',
+            'cliente_congelado_uif.fechacaducidad',
+        ];
         $columnsOut = ['id', 'nombre', 'documento', 'resolucion', 'fechacaducidad'];
+        $colspan = count($columnsOut) + 1;
+        $consulta = strtoupper(trim((string) $consulta));
+        $limite = 250;
 
-		$consulta = strtoupper($consulta);
+        $query = $this->model->select(
+            'cliente_congelado_uif.id as id',
+            'cliente_congelado_uif.nombre as nombre',
+            'cliente_congelado_uif.numerodocumento as documento',
+            'cliente_congelado_uif.resolucion as resolucion',
+            'cliente_congelado_uif.fechacaducidad as fechacaducidad'
+        );
 
-		$count = count($columns);
-		$data = $this->model->select('cliente_congelado_uif.id as id',
-									'cliente_congelado_uif.nombre as nombre',
-                                    'cliente_congelado_uif.numerodocumento as documento',
-									'cliente_congelado_uif.resolucion as resolucion',
-                                    'cliente_congelado_uif.fechacaducidad as fechacaducidad');
+        if ($consulta !== '') {
+            $count = count($columns);
+            $query->where(function ($q) use ($count, $consulta, $columns) {
+                for ($i = 0; $i < $count; $i++) {
+                    $q->orWhere($columns[$i], 'LIKE', '%'.$consulta.'%');
+                }
+            });
+        }
 
-		$data = $data->Where(function ($query) use ($count, $consulta, $columns) {
-                        			for ($i = 0; $i < $count; $i++)
-                            			$query->orWhere($columns[$i], "LIKE", '%'. $consulta . '%');
-                            })	
-                            ->get();								
+        $rows = $query->orderBy('cliente_congelado_uif.nombre')->limit($limite)->get();
 
-        $output = [];
-		$output['data'] = '';	
-        $flSinDatos = true;
-        $count = count($columns);
-		if (count($data) > 0)
-		{
-			foreach ($data as $row)
-			{
-                $flSinDatos = false;
+        $puedeAbrirAbm = function_exists('can') && (
+            can('editar-cliente-congelado-uif', false)
+            || can('listar-cliente-congelado-uif', false)
+        );
+
+        $output = ['data' => ''];
+        if (count($rows) > 0) {
+            foreach ($rows as $row) {
                 $output['data'] .= '<tr>';
-                for ($i = 0; $i < $count; $i++)
-                    $output['data'] .= '<td class="'.$columnsOut[$i].'">' . $row->{$columnsOut[$i]} . '</td>';	
-                $output['data'] .= '<td><a class="btn btn-warning btn-sm eligeconsultacliente_congelado_uif">Elegir</a></td>';
-                $output['data'] .= '</tr>';
-			}
-		}
+                foreach ($columnsOut as $col) {
+                    $valor = $row->{$col} ?? '';
+                    if ($col === 'fechacaducidad' && $valor) {
+                        try {
+                            $valor = \Carbon\Carbon::parse($valor)->format('d/m/Y');
+                        } catch (\Throwable $e) {
+                            // deja el valor crudo
+                        }
+                    }
+                    $output['data'] .= '<td class="'.e($col).'">'.e((string) $valor).'</td>';
+                }
+                $output['data'] .= '<td class="text-nowrap">';
+                $output['data'] .= '<a href="javascript:void(0)" class="btn btn-warning btn-sm eligeconsultacliente_congelado_uif">Elegir</a>';
+                if ($puedeAbrirAbm) {
+                    $url = route('edita_cliente_congelado_uif', [
+                        'id' => (int) $row->id,
+                        'origen' => 'modal_consulta',
+                        'vista' => 'consulta',
+                    ]);
+                    $output['data'] .= ' <a class="btn btn-info btn-sm" href="'.e($url).'" target="_blank" rel="noopener">Consultar</a>';
+                }
+                $output['data'] .= '</td></tr>';
+            }
+            if (count($rows) >= $limite) {
+                $output['data'] .= '<tr><td colspan="'.$colspan.'" class="text-muted small">Mostrando los primeros '
+                    .$limite.' resultados. Escribí en Buscar para acotar.</td></tr>';
+            }
+        } else {
+            $output['data'] = '<tr><td colspan="'.$colspan.'" class="text-muted">Sin resultados</td></tr>';
+        }
 
-        if ($flSinDatos)
-		{
-			$output['data'] .= '<tr>';
-			$output['data'] .= '<td>Sin resultados</td>';
-			$output['data'] .= '</tr>';
-		}
-		return(json_encode($output, JSON_UNESCAPED_UNICODE));
-    }    
+        return json_encode($output, JSON_UNESCAPED_UNICODE);
+    }
 
     // Busca cliente congelado por nombre + numerodocumento + resolucion + fechacaducidad
 

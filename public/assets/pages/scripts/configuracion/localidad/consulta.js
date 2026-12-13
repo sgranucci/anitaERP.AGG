@@ -278,12 +278,7 @@ function activa_eventos_consultalocalidad() {
         }
         var $target = $(target);
 
-        if ($target.is('#consultalocalidad')) {
-            e.preventDefault();
-            e.stopPropagation();
-            $('#datoslocalidad').find('.eligeconsultalocalidad').first().trigger('click');
-            return;
-        }
+        // Enter en el buscador del modal: lo maneja ConsultaModalUx.
 
         if (!esCampoCodigoLocalidad($target)) {
             return;
@@ -300,13 +295,18 @@ function activa_eventos_consultalocalidad() {
             $(this).removeAttr('data-localidad-invalida');
         });
 
-    $('#consultalocalidadModal').off('shown.bs.modal.consultaLocalidad').on('shown.bs.modal.consultaLocalidad', function () {
-        $(this).find('[autofocus]').focus();
-    });
-
-    $('#aceptaconsultalocalidadModal').off('click.consultaLocalidad').on('click.consultaLocalidad', function () {
-        $('#consultalocalidadModal').modal('hide');
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'localidad',
+            modalSelector: '#consultalocalidadModal',
+            buscadorSelector: '#consultalocalidad',
+            tbodySelector: '#datoslocalidad',
+            eligeSelector: '.eligeconsultalocalidad',
+            aceptaSelector: '#aceptaconsultalocalidadModal',
+            buscar: buscar_datos_localidad,
+            liveSearch: true,
+        });
+    }
 
     $(document).off('click.eligeconsultalocalidad').on('click.eligeconsultalocalidad', '.eligeconsultalocalidad', function () {
         var $fila = $(this).parents('tr');
@@ -352,15 +352,6 @@ function activa_eventos_consultalocalidad() {
             leerLocalidadPorCodigo($(this).val(), this, false);
         });
 }
-
-$(document).off('keyup.consultaLocalidad', '#consultalocalidad').on('keyup.consultaLocalidad', '#consultalocalidad', function () {
-    var valor = $(this).val();
-    if (valor !== '') {
-        buscar_datos_localidad(valor);
-    } else {
-        buscar_datos_localidad();
-    }
-});
 
 $(function () {
     activa_eventos_consultalocalidad();

@@ -36,15 +36,6 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaactividad_uif', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_actividad_uif(valor);
-    } else {
-        buscar_datos_actividad_uif();
-    }
-});
-
 function activa_eventos_consultaactividad_uif()
 {
     // Consulta de servicios
@@ -62,13 +53,21 @@ function activa_eventos_consultaactividad_uif()
             buscar_datos_actividad_uif();
     });
 
-    $('#consultaactividad_uifModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultaactividad_uifModal').on('click', function () {
-        $('#consultaactividad_uifModal').modal('hide');
-    });
+    // UX compartida: click fila = Elegir, Enter/Acepta = primero (si no hay, busca/cierra), foco y live search.
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'actividad_uif',
+            modalSelector: '#consultaactividad_uifModal',
+            buscadorSelector: '#consultaactividad_uif',
+            tbodySelector: '#datosactividad_uif',
+            eligeSelector: '.eligeconsultaactividad_uif',
+            aceptaSelector: '#aceptaconsultaactividad_uifModal',
+            buscar: function (termino) {
+                buscar_datos_actividad_uif(termino);
+            },
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultaactividad_uif', function () {
         let seleccion = $(this).parents("tr").children().html();

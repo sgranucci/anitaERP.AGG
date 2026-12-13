@@ -30,7 +30,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-dismiss="modal">Cierra</button>
-        <button type="button" id="aceptaconsultaconcepto_sueldosModal" class="btn btn-primary" data-dismiss="modal">Acepta</button>
+        <button type="button" id="aceptaconsultaconcepto_sueldosModal" class="btn btn-primary">Acepta</button>
       </div>
     </div>
   </div>

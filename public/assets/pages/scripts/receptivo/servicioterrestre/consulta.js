@@ -33,13 +33,27 @@ $("input").keydown(function (e){
     }
   });
 
-$(document).on('keyup', '#consultaservicioterrestre', function () {
-    var valor = $(this).val();
-    if (valor != "") {
-        buscar_datos_servicioterrestre(valor);
-    } else {
-        buscar_datos_servicioterrestre();
+// UX del modal (click fila, Enter = primero, Acepta, foco, live search). Idempotente.
+// Se activa tambien al cargar: voucher abre este modal con su propio JS y no llama
+// a activa_eventos_consultaservicioterrestre().
+function activa_ux_consultaservicioterrestre()
+{
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'servicioterrestre',
+            modalSelector: '#consultaservicioterrestreModal',
+            buscadorSelector: '#consultaservicioterrestre',
+            tbodySelector: '#datosservicioterrestre',
+            eligeSelector: '.eligeconsultaservicioterrestre',
+            aceptaSelector: '#aceptaconsultaservicioterrestreModal',
+            buscar: buscar_datos_servicioterrestre,
+            liveSearch: true,
+        });
     }
+}
+
+$(function () {
+    activa_ux_consultaservicioterrestre();
 });
 
 function activa_eventos_consultaservicioterrestre()
@@ -50,13 +64,7 @@ function activa_eventos_consultaservicioterrestre()
         $("#consultaservicioterrestreModal").modal('show');
     });
 
-    $('#consultaservicioterrestreModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
-    })
-
-    $('#aceptaconsultaservicioterrestreModal').on('click', function () {
-        $('#consultaservicioterrestreModal').modal('hide');
-    });
+    activa_ux_consultaservicioterrestre();
 
     $(document).on('click', '.eligeconsultaservicioterrestre', function () {
         let seleccion = $(this).parents("tr").children().html();

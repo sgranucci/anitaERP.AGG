@@ -81,11 +81,6 @@ $('input').keydown(function (e) {
     }
 });
 
-$(document).on('keyup', '#consultadescuento', function () {
-    var valor = $(this).val();
-    buscar_datos_descuento(valor);
-});
-
 function activa_eventos_consultadescuento() {
     $('.consultadescuento').off('click.consultaDescuento').on('click.consultaDescuento', function () {
         var $btn = $(this);
@@ -106,14 +101,23 @@ function activa_eventos_consultadescuento() {
         $('#consultadescuentoModal').modal('show');
     });
 
-    $('#consultadescuentoModal').on('shown.bs.modal', function () {
-        $(this).find('[autofocus]').focus();
+    // Carga el listado al abrir; foco, Enter, Acepta, click fila y live search: ConsultaModalUx.
+    $('#consultadescuentoModal').off('shown.bs.modal.consultaDescuentoGastro').on('shown.bs.modal.consultaDescuentoGastro', function () {
         buscar_datos_descuento($('#consultadescuento').val());
     });
 
-    $('#aceptaconsultadescuentoModal').on('click', function () {
-        $('#consultadescuentoModal').modal('hide');
-    });
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'descuento_gastronomia',
+            modalSelector: '#consultadescuentoModal',
+            buscadorSelector: '#consultadescuento',
+            tbodySelector: '#datosdescuento',
+            eligeSelector: '.eligeconsultadescuento',
+            aceptaSelector: '#aceptaconsultadescuentoModal',
+            buscar: buscar_datos_descuento,
+            liveSearch: true,
+        });
+    }
 
     $(document).on('click', '.eligeconsultadescuento', function () {
         var seleccion = $(this).parents('tr').find('.id').html();

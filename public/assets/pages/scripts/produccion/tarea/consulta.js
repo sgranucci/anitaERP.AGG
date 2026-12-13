@@ -193,35 +193,34 @@
                 avanzarSiguiente(ptrCampoTarea);
             });
 
-        $('#consultatareaModal')
-            .off('shown.bs.modal.consultaTarea hidden.bs.modal.consultaTarea')
-            .on('shown.bs.modal.consultaTarea', function () {
-                modalAbriendo = false;
-                $('#consultatarea').trigger('focus');
-            })
-            .on('hidden.bs.modal.consultaTarea', function () {
-                modalAbriendo = false;
-            });
-
-        $('#consultatarea')
-            .off('keyup.consultaTarea keydown.consultaTarea')
-            .on('keydown.consultaTarea', function (e) {
-                if (e.key === 'Enter' || e.keyCode === 13) {
-                    e.preventDefault();
-                    var $primera = $('#datostarea .eligeconsultatarea').first();
-                    if ($primera.length) {
-                        $primera.trigger('click');
+        if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+            window.ConsultaModalUx.activar({
+                ns: 'tarea_produccion',
+                modalSelector: '#consultatareaModal',
+                buscadorSelector: '#consultatarea',
+                tbodySelector: '#datostarea',
+                eligeSelector: '.eligeconsultatarea',
+                aceptaSelector: '#aceptaconsultatareaModal',
+                buscar: function (termino) {
+                    if (timerBusqueda) {
+                        clearTimeout(timerBusqueda);
                     }
-                }
-            })
-            .on('keyup.consultaTarea', function () {
-                var valor = $(this).val() || '';
-                if (timerBusqueda) {
-                    clearTimeout(timerBusqueda);
-                }
-                timerBusqueda = setTimeout(function () {
-                    buscar(valor);
-                }, 250);
+                    timerBusqueda = setTimeout(function () {
+                        buscar(termino);
+                    }, 250);
+                },
+                liveSearch: true,
+                onShown: function (h) {
+                    modalAbriendo = false;
+                    h.enfocarBuscador();
+                },
+            });
+        }
+
+        $('#consultatareaModal')
+            .off('hidden.bs.modal.consultaTareaProd')
+            .on('hidden.bs.modal.consultaTareaProd', function () {
+                modalAbriendo = false;
             });
     };
 

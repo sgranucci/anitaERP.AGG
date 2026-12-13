@@ -189,13 +189,6 @@ function leerFilaCodigosenasaConsulta($link) {
     };
 }
 
-function elegirPrimeraFilaCodigosenasa() {
-    var $first = $('#datoscodigosenasa .eligeconsultacodigosenasa').first();
-    if ($first.length) {
-        $first.trigger('click');
-    }
-}
-
 function manejarF1CodigoCodigosenasaCapture(e) {
     if (!esTeclaF1Codigosenasa(e)) {
         return;
@@ -239,19 +232,6 @@ if (!window.__codigosenasaF1CaptureActivo) {
     window.__codigosenasaF1CaptureActivo = true;
 }
 
-$(document).on('keyup', '#consultacodigosenasa', function () {
-    buscar_datos_codigosenasa(String($(this).val() || '').trim());
-});
-
-$(document).on('keydown', '#consultacodigosenasa', function (e) {
-    if (!(e.key === 'Enter' || e.which === 13 || e.keyCode === 13)) {
-        return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    elegirPrimeraFilaCodigosenasa();
-});
-
 function activa_eventos_consultacodigosenasa() {
     $('.consultacodigosenasa')
         .off('click.consultaCodigosenasa')
@@ -260,26 +240,27 @@ function activa_eventos_consultacodigosenasa() {
             abrirModalConsultaCodigosenasaDesdeInput($(this));
         });
 
-    $('#consultacodigosenasaModal')
-        .off('shown.bs.modal.consultaCodigosenasa')
-        .on('shown.bs.modal.consultaCodigosenasa', function () {
-            codigosenasaModalAbriendo = false;
-            var $input = $('#consultacodigosenasa');
-            setTimeout(function () {
-                $input.trigger('focus').select();
-            }, 0);
+    if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'function') {
+        window.ConsultaModalUx.activar({
+            ns: 'codigosenasa',
+            modalSelector: '#consultacodigosenasaModal',
+            buscadorSelector: '#consultacodigosenasa',
+            tbodySelector: '#datoscodigosenasa',
+            eligeSelector: '.eligeconsultacodigosenasa',
+            aceptaSelector: '#aceptaconsultacodigosenasaModal',
+            buscar: buscar_datos_codigosenasa,
+            liveSearch: true,
+            onShown: function (h) {
+                codigosenasaModalAbriendo = false;
+                h.enfocarBuscador();
+            },
         });
+    }
 
     $('#consultacodigosenasaModal')
         .off('hidden.bs.modal.consultaCodigosenasa')
         .on('hidden.bs.modal.consultaCodigosenasa', function () {
             codigosenasaModalAbriendo = false;
-        });
-
-    $('#aceptaconsultacodigosenasaModal')
-        .off('click.consultaCodigosenasa')
-        .on('click.consultaCodigosenasa', function () {
-            $('#consultacodigosenasaModal').modal('hide');
         });
 
     $(document)
