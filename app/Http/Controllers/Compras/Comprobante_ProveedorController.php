@@ -39,7 +39,6 @@ use App\Support\Compras\ComprobanteProveedorCotizacionSupport;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorDuplicadoException;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
-use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\ComprobanteProveedorYaExistenteEnAnitaException;
 use App\Support\Compras\PrecargaComprobanteEstados;
@@ -781,7 +780,6 @@ class Comprobante_ProveedorController extends Controller
         $documentoEventual = trim((string) $request->input('proveedor_documento_eventual', ''));
         $excluirComprobanteId = (int) $request->input('excluir_comprobante_id', 0) ?: null;
         $excluirPrecargaId = (int) $request->input('excluir_precarga_id', 0) ?: null;
-        $excluirAnitaNro = (int) $request->input('excluir_anita_nro_interno', 0) ?: null;
         $esFce = $request->exists('es_fce') ? $request->boolean('es_fce') : null;
 
         $erp = ComprobanteProveedorUnicidadSupport::consultarDuplicadoCabecera(
@@ -863,67 +861,6 @@ class Comprobante_ProveedorController extends Controller
             ]);
         }
 
-        // Anita: no cortar la UI si el bridge falla; el contabilizar sigue validando en duro.
-        $avisoAnita = null;
-        $htmlAnita = '';
-        if ($proveedorId !== null && $proveedorId > 0 && $tipoId > 0 && $letra !== '' && $numero > 0) {
-            try {
-                $fila = ComprobanteProveedorAnitaCompraExistenciaSupport::buscar(
-                    $empresaId,
-                    $proveedorId,
-                    $tipoId,
-                    $letra,
-                    $sucursal,
-                    $numero,
-                    $excluirAnitaNro,
-                    $esFce,
-                );
-                if ($fila !== null) {
-                    $tipoArca = ComprobanteProveedorAnitaCompraExistenciaSupport::tipoArcaDesdeTipoId($tipoId, $letra);
-                    $mensaje = ComprobanteProveedorAnitaCompraExistenciaSupport::mensajeDuplicado(
-                        $fila,
-                        $letra,
-                        $sucursal,
-                        $numero,
-                        $tipoArca,
-                    );
-                    $avisoAnita = [
-                        'mensaje' => $mensaje,
-                        'nro_interno' => ((int) ($fila['com_nro_interno'] ?? 0)) ?: null,
-                        'fila' => $fila,
-                        'ya_marcada' => false,
-                        'comprobante_id' => $excluirComprobanteId,
-                    ];
-                    $htmlAnita = view('compras.precarga_comprobante_proveedor.partials.aviso_ya_en_anita', [
-                        'facturaYaEnAnita' => $avisoAnita,
-                    ])->render();
-                }
-            } catch (\Throwable $e) {
-                Log::warning('comprobante_proveedor.verificar_duplicado_anita_error', [
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        if ($avisoAnita !== null) {
-            return response()->json([
-                'ok' => true,
-                'listo' => true,
-                'duplicado' => true,
-                'fuente' => 'anita',
-                'mensaje' => $avisoAnita['mensaje'],
-                'comprobante_id' => null,
-                'precarga_id' => null,
-                'url_editar' => null,
-                'html' => $htmlAnita,
-                'bloquea_contabilizar' => true,
-                'aviso' => $avisoAnita,
-                'aviso_intercompany' => (bool) ($intercompany['hay_aviso'] ?? false),
-                'html_intercompany' => $htmlIntercompany,
-                'mensaje_intercompany' => $intercompany['mensaje'] ?? null,
-            ]);
-        }
-
         return response()->json([
             'ok' => true,
             'listo' => true,
@@ -956,21 +893,20 @@ class Comprobante_ProveedorController extends Controller
                 return response()->json(['ok' => true, 'aviso' => null, 'html' => '']);
             }
 
-            $aviso = ComprobanteProveedorAnitaCompraExistenciaSupport::avisoDuplicadoDesdeComprobante($comprobante);
-            if ($aviso === null) {
-                return response()->json(['ok' => true, 'aviso' => null, 'html' => '']);
-            }
-
-            $html = view('compras.precarga_comprobante_proveedor.partials.aviso_ya_en_anita', [
-                'facturaYaEnAnita' => $aviso,
-            ])->render();
-
-            return response()->json([
-                'ok' => true,
-                'aviso' => $aviso,
-                'html' => $html,
-                'ya_marcada' => false,
-            ]);
+            return $this->respuestaAvisoDuplicadoErp(
+                ComprobanteProveedorUnicidadSupport::consultarDuplicadoCabecera(
+                    (int) ($comprobante->empresa_id ?? 0),
+                    (int) ($comprobante->tipotransaccion_compra_id ?? 0),
+                    (string) ($comprobante->letra ?? ''),
+                    (int) ($comprobante->sucursal ?? 0),
+                    (int) ($comprobante->numerocomprobante ?? 0),
+                    (int) ($comprobante->proveedor_id ?? 0) ?: null,
+                    $comprobante->proveedor_documento_eventual ?? null,
+                    (int) $comprobante->id,
+                    (int) ($comprobante->precarga_comprobante_proveedor_id ?? 0) ?: null,
+                    (bool) ($comprobante->es_fce ?? false),
+                )
+            );
         }
 
         $precargaId = (int) $request->query('precarga_id', 0);
@@ -988,16 +924,55 @@ class Comprobante_ProveedorController extends Controller
             return response()->json(['ok' => true, 'aviso' => null, 'html' => '']);
         }
 
-        $aviso['precarga_id'] = $precargaId;
-        $html = view('compras.precarga_comprobante_proveedor.partials.aviso_ya_en_anita', [
-            'facturaYaEnAnita' => $aviso,
+        if (! empty($aviso['ya_marcada'])) {
+            $aviso['precarga_id'] = $precargaId;
+            $html = view('compras.precarga_comprobante_proveedor.partials.aviso_ya_en_anita', [
+                'facturaYaEnAnita' => $aviso,
+            ])->render();
+
+            return response()->json([
+                'ok' => true,
+                'aviso' => $aviso,
+                'html' => $html,
+                'ya_marcada' => true,
+            ]);
+        }
+
+        return $this->respuestaAvisoDuplicadoErp($aviso);
+    }
+
+    /**
+     * @param  array<string, mixed>  $erp
+     */
+    private function respuestaAvisoDuplicadoErp(array $erp): JsonResponse
+    {
+        if (! ($erp['duplicado'] ?? false)) {
+            return response()->json(['ok' => true, 'aviso' => null, 'html' => '']);
+        }
+
+        $comprobanteIdDup = (int) ($erp['comprobante_id'] ?? 0);
+        $precargaIdDup = (int) ($erp['precarga_id'] ?? 0);
+        $html = view('compras.comprobante_proveedor.partials.aviso_duplicado_cabecera', [
+            'fuente' => $erp['fuente'] ?? null,
+            'titulo' => $erp['titulo'] ?? null,
+            'mensaje' => $erp['mensaje'] ?? '',
+            'comprobanteId' => $comprobanteIdDup ?: null,
+            'precargaId' => $precargaIdDup ?: null,
+            'urlEditar' => $comprobanteIdDup > 0
+                ? route('editar_comprobante_proveedor', ['id' => $comprobanteIdDup])
+                : null,
         ])->render();
 
         return response()->json([
             'ok' => true,
-            'aviso' => $aviso,
+            'aviso' => [
+                'mensaje' => $erp['mensaje'] ?? null,
+                'fuente' => $erp['fuente'] ?? null,
+                'comprobante_id' => $comprobanteIdDup ?: null,
+                'precarga_id' => $precargaIdDup ?: null,
+            ],
             'html' => $html,
-            'ya_marcada' => (bool) ($aviso['ya_marcada'] ?? false),
+            'ya_marcada' => false,
         ]);
     }
 
@@ -1583,7 +1558,12 @@ class Comprobante_ProveedorController extends Controller
 
     public function validarProveedorArcaApoc(Request $request): JsonResponse
     {
-        can('editar-comprobante-proveedor');
+        if (! can('crear-comprobante-proveedor', false)
+            && ! can('editar-comprobante-proveedor', false)
+            && ! can('actualizar-comprobante-proveedor', false)
+            && ! can('contabilizar-comprobante-proveedor', false)) {
+            can('editar-comprobante-proveedor');
+        }
 
         $support = app(ProveedorFacturasApocrifasSupport::class);
         if (! $support->habilitadoParaComprobante()) {
@@ -1657,8 +1637,8 @@ class Comprobante_ProveedorController extends Controller
     }
 
     /**
-     * Solo estado ERP (sin bridge Anita). La consulta a tabla compra va por AJAX
-     * para no bloquear la apertura del alta.
+     * Estado local de la precarga (marcada como cargada). El duplicado fiscal
+     * se consulta en el ERP, sin bridge Anita.
      *
      * @param  array<string, mixed>  $prefill
      */

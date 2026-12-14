@@ -18,13 +18,22 @@
             @break
         @case('estado')
             @php
-                $badgeEstado = match ((string) ($data->estado ?? '')) {
-                    NovedadSueldosCatalogo::ESTADO_INCLUIDA => 'badge-success',
-                    NovedadSueldosCatalogo::ESTADO_ANULADA => 'badge-secondary',
+                $badgeEstado = NovedadSueldosCatalogo::normalizarEstado($data->estado ?? null) === NovedadSueldosCatalogo::ESTADO_ANULADA
+                    ? 'badge-secondary'
+                    : 'badge-primary';
+            @endphp
+            <span class="badge {{ $badgeEstado }}">{{ $texto }}</span>
+            @break
+        @case('situacion')
+            @php
+                $badgeSituacion = match (NovedadSueldosCatalogo::codigoSituacion($data)) {
+                    NovedadSueldosCatalogo::SITUACION_LIQUIDADA => 'badge-success',
+                    NovedadSueldosCatalogo::SITUACION_VIGENTE => 'badge-info',
+                    NovedadSueldosCatalogo::SITUACION_ANULADA => 'badge-secondary',
                     default => 'badge-warning',
                 };
             @endphp
-            <span class="badge {{ $badgeEstado }}">{{ $texto }}</span>
+            <span class="badge {{ $badgeSituacion }}">{{ $texto }}</span>
             @break
         @case('vigencia')
             @if (empty($data->fecha_desde))

@@ -18,7 +18,6 @@ use App\Repositories\Compras\Comprobante_Proveedor_ConceptoRepositoryInterface;
 use App\Repositories\Compras\Comprobante_ProveedorRepositoryInterface;
 use App\Repositories\Compras\Concepto_IvacompraRepositoryInterface;
 use App\Support\Compras\AnitaImport\ComprobanteProveedorAnitaImportFormapagoSupport;
-use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
@@ -432,17 +431,6 @@ class ComprobanteProveedorPersistenciaService
             (bool) ($payload['es_fce'] ?? false),
         );
 
-        ComprobanteProveedorAnitaCompraExistenciaSupport::assertNoDuplicadoEnAnita(
-            (int) $payload['empresa_id'],
-            (int) $payload['proveedor_id'],
-            (int) $payload['tipotransaccion_compra_id'],
-            (string) $payload['letra'],
-            (int) $payload['sucursal'],
-            (int) $payload['numerocomprobante'],
-            null,
-            (bool) ($payload['es_fce'] ?? false),
-        );
-
         $this->ejecutarControlesDesdeRequest($request, $payload, null);
 
         ComprobanteProveedorPrecargaTotalSupport::assertCuadraConPrecarga(
@@ -592,17 +580,6 @@ class ComprobanteProveedorPersistenciaService
             (bool) ($payload['es_fce'] ?? false),
         );
 
-        ComprobanteProveedorAnitaCompraExistenciaSupport::assertNoDuplicadoEnAnita(
-            (int) $payload['empresa_id'],
-            (int) $payload['proveedor_id'],
-            (int) $payload['tipotransaccion_compra_id'],
-            (string) $payload['letra'],
-            (int) $payload['sucursal'],
-            (int) $payload['numerocomprobante'],
-            (int) ($comprobante->anita_nro_interno ?? 0) ?: null,
-            (bool) ($payload['es_fce'] ?? false),
-        );
-
         $this->ejecutarControlesDesdeRequest($request, $payload, $id);
 
         ComprobanteProveedorPrecargaTotalSupport::assertCuadraConPrecarga(
@@ -743,17 +720,6 @@ class ComprobanteProveedorPersistenciaService
             $precargaId,
             $payload['numerocae'] ?? null,
             $payload['tipo_autorizacion'] ?? null,
-            (bool) ($payload['es_fce'] ?? false),
-        );
-
-        ComprobanteProveedorAnitaCompraExistenciaSupport::assertNoDuplicadoEnAnita(
-            (int) $payload['empresa_id'],
-            (int) ($payload['proveedor_id'] ?? 0),
-            (int) $payload['tipotransaccion_compra_id'],
-            (string) $payload['letra'],
-            (int) $payload['sucursal'],
-            (int) $payload['numerocomprobante'],
-            null,
             (bool) ($payload['es_fce'] ?? false),
         );
 

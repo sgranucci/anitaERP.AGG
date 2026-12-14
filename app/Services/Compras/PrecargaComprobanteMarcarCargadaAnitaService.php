@@ -4,6 +4,7 @@ namespace App\Services\Compras;
 
 use App\Models\Compras\Precarga_Comprobante_Proveedor;
 use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
+use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\PrecargaComprobanteEstados;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -183,9 +184,10 @@ class PrecargaComprobanteMarcarCargadaAnitaService
     }
 
     /**
-     * Consulta Anita sin abortar el alta si el bridge falla.
+     * Aviso al abrir el alta desde precarga. El duplicado fiscal se busca en el ERP.
+     * El estado local «cargada en Anita» no consulta el bridge.
      *
-     * @return array{mensaje: string, nro_interno: int|null, fila: array<string, mixed>}|null
+     * @return array<string, mixed>|null
      */
     public function avisoSiYaExisteEnAnita(Precarga_Comprobante_Proveedor $precarga): ?array
     {
@@ -202,41 +204,24 @@ class PrecargaComprobanteMarcarCargadaAnitaService
             ];
         }
 
-        try {
-            $fila = ComprobanteProveedorAnitaCompraExistenciaSupport::buscar(
-                (int) $precarga->empresa_id,
-                (int) $precarga->proveedor_id,
-                (int) $precarga->tipotransaccion_compra_id,
-                (string) $precarga->letra,
-                (int) $precarga->sucursal,
-                (int) $precarga->numerocomprobante,
-            );
-        } catch (\Throwable $e) {
-            Log::warning('precarga.aviso_anita_compra_error', [
-                'precarga_id' => $precarga->id,
-                'error' => $e->getMessage(),
-            ]);
+        $erp = ComprobanteProveedorUnicidadSupport::consultarDuplicadoCabecera(
+            (int) $precarga->empresa_id,
+            (int) $precarga->tipotransaccion_compra_id,
+            (string) $precarga->letra,
+            (int) $precarga->sucursal,
+            (int) $precarga->numerocomprobante,
+            (int) $precarga->proveedor_id ?: null,
+            null,
+            null,
+            (int) $precarga->id,
+            null,
+        );
 
+        if (! ($erp['duplicado'] ?? false)) {
             return null;
         }
 
-        if ($fila === null) {
-            return null;
-        }
-
-        $nroInterno = (int) ($fila['com_nro_interno'] ?? 0);
-
-        return [
-            'mensaje' => ComprobanteProveedorAnitaCompraExistenciaSupport::mensajeDuplicado(
-                $fila,
-                (string) $precarga->letra,
-                (int) $precarga->sucursal,
-                (int) $precarga->numerocomprobante,
-            ),
-            'nro_interno' => $nroInterno > 0 ? $nroInterno : null,
-            'fila' => $fila,
-            'ya_marcada' => false,
-        ];
+        return $erp + ['ya_marcada' => false];
     }
 
     private function quitarPrecargaEnAnita(int $precargaId): ?string

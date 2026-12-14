@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Sueldos\Liquidacion_Sueldos;
 use App\Support\Sueldos\LiquidacionAlcanceRecibo;
+use App\Support\Sueldos\LiquidacionReplicaDestino;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -60,6 +61,16 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
             'empleados_modo' => ['nullable', 'string', Rule::in(['todos', 'seleccion'])],
             'empleado_ids' => ['nullable', 'array'],
             'empleado_ids.*' => ['integer', 'exists:empleado_sueldos,id'],
+            'destino_corrida' => ['nullable', 'string', Rule::in([
+                LiquidacionReplicaDestino::SOLO_ACTUAL,
+                LiquidacionReplicaDestino::ELEGIR,
+            ])],
+            'replica_empresa_ids' => ['nullable', 'array'],
+            'replica_empresa_ids.*' => ['integer', 'exists:empresa,id'],
+            'replicar_novedades' => ['nullable', 'boolean'],
+            'novedad_empresas_elegidas' => ['nullable', 'boolean'],
+            'novedad_empresa_ids' => ['nullable', 'array'],
+            'novedad_empresa_ids.*' => ['integer', 'exists:empresa,id'],
         ];
     }
 
@@ -71,6 +82,10 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
             if ($modo === 'seleccion' && $ids === []) {
                 $v->errors()->add('empleado_ids', 'Seleccioná al menos un empleado, o usá «Todos los que correspondan».');
             }
+
+            if (! $this->route('id')) {
+                $this->validarReplicaEmpresas($v);
+            }
         });
     }
 
@@ -78,6 +93,9 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
     {
         return [
             'empresa_id' => 'empresa',
+            'replica_empresa_ids' => 'empresas a replicar',
+            'novedad_empresa_ids' => 'empresas para las novedades',
+            'destino_corrida' => 'destino de la corrida',
             'numero' => 'código Anita',
             'descripcion' => 'descripción',
             'tipo' => 'tipo de liquidación',
@@ -92,6 +110,27 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
         $numero = $this->input('numero');
         $tipo = (string) $this->input('tipo');
         $tipoVac = $this->input('tipo_vacaciones');
+        $destino = (string) $this->input('destino_corrida');
+        $destino = in_array($destino, [LiquidacionReplicaDestino::SOLO_ACTUAL, LiquidacionReplicaDestino::ELEGIR], true)
+            ? $destino
+            : LiquidacionReplicaDestino::SOLO_ACTUAL;
+        $origenEmpresa = (int) $this->input('empresa_id');
+        $replicas = array_values(array_unique(array_filter(array_map(
+            'intval',
+            (array) $this->input('replica_empresa_ids', [])
+        ), fn (int $id) => $id > 0 && $id !== $origenEmpresa)));
+        if ($destino !== LiquidacionReplicaDestino::ELEGIR) {
+            $replicas = [];
+        }
+        $pidioListaNovedades = $this->boolean('novedad_empresas_elegidas') || $this->exists('novedad_empresa_ids');
+        $novedadIds = null;
+        if ($pidioListaNovedades) {
+            $novedadIds = array_values(array_unique(array_filter(array_map(
+                'intval',
+                (array) $this->input('novedad_empresa_ids', [])
+            ), fn (int $id) => $id > 0 && $id !== $origenEmpresa)));
+        }
+
         $this->merge([
             'periodo' => preg_replace('/\D+/', '', (string) $this->input('periodo')),
             'numero' => ($numero === null || $numero === '') ? null : (int) preg_replace('/\D+/', '', (string) $numero),
@@ -109,6 +148,51 @@ class ValidacionLiquidacion_Sueldos extends FormRequest
                 array_filter((array) $this->input('empleado_ids', []))
             ))),
             'motivoegreso_id' => $this->filled('motivoegreso_id') ? $this->input('motivoegreso_id') : null,
+            'destino_corrida' => $destino,
+            'replica_empresa_ids' => $replicas,
+            'replicar_novedades' => $this->boolean('replicar_novedades'),
+            'novedad_empresas_elegidas' => $this->boolean('novedad_empresas_elegidas'),
+            'novedad_empresa_ids' => $novedadIds,
         ]);
+    }
+
+    private function validarReplicaEmpresas($validator): void
+    {
+        $destino = (string) $this->input('destino_corrida', LiquidacionReplicaDestino::SOLO_ACTUAL);
+        $replicas = array_map('intval', (array) $this->input('replica_empresa_ids', []));
+        if ($destino === LiquidacionReplicaDestino::ELEGIR && $replicas === []) {
+            $validator->errors()->add('replica_empresa_ids', 'Elegí al menos una empresa para replicar la corrida.');
+        }
+        $novedades = array_map('intval', (array) $this->input('novedad_empresa_ids', []));
+        if ($this->boolean('replicar_novedades') && $this->boolean('novedad_empresas_elegidas') && $novedades === []) {
+            $validator->errors()->add('novedad_empresa_ids', 'Marcá al menos una empresa para copiar las novedades.');
+        }
+
+        $asignadas = collect(session('usuario_empresas', []))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->values()
+            ->all();
+        if ($asignadas === []) {
+            return;
+        }
+
+        $origen = (int) $this->input('empresa_id');
+        if ($origen > 0 && ! in_array($origen, $asignadas, true)) {
+            $validator->errors()->add('empresa_id', 'La empresa no está asignada a tu usuario.');
+        }
+        foreach ($replicas as $id) {
+            if (! in_array($id, $asignadas, true)) {
+                $validator->errors()->add('replica_empresa_ids', 'Hay empresas que no están asignadas a tu usuario.');
+                break;
+            }
+        }
+        foreach ($novedades as $id) {
+            if (! in_array($id, $asignadas, true)) {
+                $validator->errors()->add('novedad_empresa_ids', 'Hay empresas que no están asignadas a tu usuario.');
+                break;
+            }
+        }
     }
 }

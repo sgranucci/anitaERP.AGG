@@ -53,19 +53,24 @@
         <div id="preview-meta" class="small text-muted mb-2">Elegí período y pulsá Simular.</div>
         <div id="preview-errores" class="d-none"></div>
         <div class="row text-center mb-2" id="preview-totales" style="display:none;">
-            <div class="col-4">
+            <div class="col-3">
                 <small class="text-muted d-block">Haberes</small>
                 <strong id="preview-tot-haber">0</strong>
             </div>
-            <div class="col-4">
+            <div class="col-3">
                 <small class="text-muted d-block">Descuentos</small>
                 <strong id="preview-tot-descuento">0</strong>
             </div>
-            <div class="col-4">
+            <div class="col-3">
+                <small class="text-muted d-block" title="Aportes del empleador. Figuran en el recibo y no modifican el neto.">Contrib. empleador</small>
+                <strong id="preview-tot-contrib" class="text-info">0</strong>
+            </div>
+            <div class="col-3">
                 <small class="text-muted d-block">Neto est.</small>
                 <strong id="preview-tot-neto" class="text-success">0</strong>
             </div>
         </div>
+        <div class="small font-weight-bold mb-1">Recibo</div>
         <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
             <table class="table table-sm table-bordered table-striped mb-0" id="tabla-preview-conceptos">
                 <thead style="background:#85C1E9;color:#17202A; position: sticky; top: 0; z-index: 1;">
@@ -83,6 +88,31 @@
                     </tr>
                 </tbody>
             </table>
+        </div>
+        <div class="mt-2">
+            <button type="button" class="btn btn-link btn-sm p-0" data-toggle="collapse" data-target="#preview-fuera-wrap">
+                <i class="fa fa-eye-slash"></i> Conceptos calculados que no van al recibo
+                <span id="preview-fuera-count" class="text-muted"></span>
+            </button>
+            <div class="collapse" id="preview-fuera-wrap">
+                <p class="small text-muted mb-1 mt-1">Se calculan para f&oacute;rmulas y reportes. No entran en haberes, descuentos ni neto.</p>
+                <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+                    <table class="table table-sm table-bordered table-striped mb-0">
+                        <thead style="background:#f5e6c8;color:#17202A;">
+                            <tr>
+                                <th>C&oacute;d.</th>
+                                <th>Concepto</th>
+                                <th>Origen</th>
+                                <th>Tipo</th>
+                                <th class="text-right">Importe</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-preview-fuera">
+                            <tr><td colspan="5" class="text-muted text-center small">Sin datos.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
         <div class="mt-2">
             <button type="button" class="btn btn-link btn-sm p-0" data-toggle="collapse" data-target="#preview-excluidos-wrap">

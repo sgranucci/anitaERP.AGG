@@ -42,7 +42,7 @@
                             <th>Concepto</th>
                             <th class="text-right">Valor 1</th>
                             <th class="text-right">Valor 2</th>
-                            <th>Estado</th>
+                            <th>Situaci&oacute;n</th>
                             <th>Origen</th>
                             <th style="width:70px"></th>
                         </tr>
@@ -55,7 +55,7 @@
                             <td>{{ optional($data->concepto)->codigo }} — {{ optional($data->concepto)->descripcion }}</td>
                             <td class="text-right">{{ number_format((float) $data->valor1, 2, ',', '.') }}</td>
                             <td class="text-right">{{ number_format((float) $data->valor2, 2, ',', '.') }}</td>
-                            <td>{{ NovedadSueldosCatalogo::etiquetaEstado($data->estado) }}</td>
+                            <td>{{ NovedadSueldosCatalogo::etiquetaSituacion($data) }}</td>
                             <td>{{ NovedadSueldosCatalogo::etiquetaOrigen($data->origen) }}</td>
                             <td>
                                 @if (can('editar-novedad-sueldos', false))

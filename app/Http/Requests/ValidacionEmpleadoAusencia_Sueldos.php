@@ -20,6 +20,8 @@ class ValidacionEmpleadoAusencia_Sueldos extends FormRequest
             'anio_imputacion' => 'nullable|integer|min:1990|max:2100',
             'fecha_desde' => 'required|date',
             'fecha_hasta' => 'required|date|after_or_equal:fecha_desde',
+            'fecha_programada' => 'nullable|date',
+            'fecha_real' => 'nullable|date',
             'dias' => 'nullable|numeric|min:0|max:999',
             'tipo_dias' => ['nullable', 'string', Rule::in(['corridos', 'habiles'])],
             'modalidad_vacaciones' => [

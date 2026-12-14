@@ -19,13 +19,149 @@
     </div>
 </div>
 @else
+@php
+    $empresasAlta = collect($empresas ?? $empresa_query ?? []);
+    $presetEmpresa = (int) ($empresaActualId ?? 0);
+@endphp
 @include('includes.form-empresa-asignada', [
-    'empresa_query' => $empresas ?? $empresa_query ?? collect(),
-    'empresa_id' => old('empresa_id'),
+    'empresa_query' => $empresasAlta,
+    'empresa_id' => old('empresa_id', $presetEmpresa > 0 ? $presetEmpresa : null),
+    'label' => $empresasAlta->count() > 1 ? 'Empresa actual' : 'Empresa',
     'col_label' => 'col-lg-3 control-label text-right pr-2',
     'col_input' => 'col-lg-6',
     'required' => true,
 ])
+@if ($empresasAlta->count() > 1)
+@php
+    $modoDestino = old('destino_corrida', 'actual');
+    $elegidasReplica = array_map('intval', (array) old('replica_empresa_ids', []));
+    $empresaPresetReplica = (int) old('empresa_id', $presetEmpresa);
+    $etiquetaEmpresaReplica = function ($emp) {
+        $codigo = trim((string) ($emp->codigo ?? ''));
+        $nombre = (string) ($emp->nombre ?? '');
+
+        return $codigo !== '' ? $codigo.' — '.$nombre : $nombre;
+    };
+@endphp
+<div class="form-group row" id="bloque-replica-empresas">
+    <label class="col-lg-3 col-form-label text-right">Replicar a</label>
+    <div class="col-lg-6">
+        <div class="custom-control custom-radio">
+            <input type="radio" id="destino_corrida_actual" name="destino_corrida" value="actual" class="custom-control-input"
+                   {{ $modoDestino !== 'elegir' ? 'checked' : '' }}>
+            <label class="custom-control-label" for="destino_corrida_actual">Solo la empresa actual</label>
+        </div>
+        <div class="custom-control custom-radio mt-1">
+            <input type="radio" id="destino_corrida_elegir" name="destino_corrida" value="elegir" class="custom-control-input"
+                   {{ $modoDestino === 'elegir' ? 'checked' : '' }}>
+            <label class="custom-control-label" for="destino_corrida_elegir">Elegir empresas del grupo</label>
+        </div>
+        <div id="panel-replica-empresas" class="border rounded p-2 mt-2" style="{{ $modoDestino === 'elegir' ? '' : 'display:none' }}">
+            <div class="mb-2">
+                <button type="button" class="btn btn-xs btn-outline-secondary" id="btn-replica-todas">Todas</button>
+                <button type="button" class="btn btn-xs btn-outline-secondary" id="btn-replica-ninguna">Ninguna</button>
+            </div>
+            <div style="max-height: 180px; overflow: auto;">
+                @foreach ($empresasAlta as $emp)
+                    <div class="custom-control custom-checkbox replica-empresa-item" data-empresa="{{ (int) $emp->id }}">
+                        <input type="checkbox" class="custom-control-input replica-empresa-check"
+                               id="replica_empresa_{{ (int) $emp->id }}"
+                               name="replica_empresa_ids[]"
+                               value="{{ (int) $emp->id }}"
+                               {{ in_array((int) $emp->id, $elegidasReplica, true) ? 'checked' : '' }}>
+                        <label class="custom-control-label" for="replica_empresa_{{ (int) $emp->id }}">
+                            {{ $emp->nombre }}
+                            @if (! empty($emp->codigo))
+                                <span class="text-muted">({{ $emp->codigo }})</span>
+                            @endif
+                        </label>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+        <small class="form-text text-muted">
+            La corrida se crea en la empresa de arriba.
+            Si eleg&iacute;s otras, se copia el mismo per&iacute;odo y tipo (el c&oacute;digo Anita se mantiene si est&aacute; libre).
+        </small>
+        @error('replica_empresa_ids')
+            <div class="text-danger small">{{ $message }}</div>
+        @enderror
+
+        <div class="d-flex flex-wrap align-items-start justify-content-end mt-3" id="bloque-replica-novedades">
+            <input type="hidden" name="novedad_empresas_elegidas" value="1">
+            <div class="text-right">
+                <button type="submit" class="btn btn-outline-primary btn-sm" name="replicar_novedades" value="1"
+                        title="Copia solo novedades de vacaciones (420/422/423/430) al mismo legajo activo en otras empresas">
+                    <i class="fa fa-copy"></i> Replicar vacaciones a otras empresas
+                </button>
+                <div class="text-muted small mt-1" id="novedades-multiempresa-destino">
+                    Tambi&eacute;n en: <span id="novedades-destino-texto">{{ $empresasAlta->filter(fn ($emp) => (int) $emp->id !== $empresaPresetReplica)->map($etiquetaEmpresaReplica)->implode(', ') }}</span>
+                </div>
+            </div>
+            <div class="d-none" id="novedades-destino-ids">
+                @foreach ($empresasAlta as $emp)
+                    <input type="hidden" class="novedad-empresa-check" name="novedad_empresa_ids[]"
+                           data-empresa="{{ (int) $emp->id }}" data-etiqueta="{{ $etiquetaEmpresaReplica($emp) }}"
+                           value="{{ (int) $emp->id }}">
+                @endforeach
+            </div>
+            @error('novedad_empresa_ids')
+                <div class="text-danger small w-100 text-right">{{ $message }}</div>
+            @enderror
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var actual = document.getElementById('destino_corrida_actual');
+    var elegir = document.getElementById('destino_corrida_elegir');
+    var panel = document.getElementById('panel-replica-empresas');
+    var empresa = document.getElementById('empresa_id');
+    if (!actual || !elegir || !panel) return;
+
+    function sync() {
+        var modoElegir = elegir.checked;
+        panel.style.display = modoElegir ? '' : 'none';
+        var empresaActual = empresa ? String(empresa.value || '') : '';
+        document.querySelectorAll('.replica-empresa-item').forEach(function (item) {
+            var id = item.getAttribute('data-empresa');
+            var input = item.querySelector('input');
+            var esActual = id === empresaActual;
+            item.style.display = esActual ? 'none' : '';
+            if (!input) return;
+            if (esActual) input.checked = false;
+            input.disabled = esActual || !modoElegir;
+        });
+        var destinoTexto = document.getElementById('novedades-destino-texto');
+        var etiquetas = [];
+        document.querySelectorAll('.novedad-empresa-check').forEach(function (input) {
+            var esActual = String(input.getAttribute('data-empresa') || '') === empresaActual;
+            input.disabled = esActual;
+            if (!esActual) etiquetas.push(input.getAttribute('data-etiqueta') || '');
+        });
+        if (destinoTexto) destinoTexto.textContent = etiquetas.filter(Boolean).join(', ');
+    }
+
+    actual.addEventListener('change', sync);
+    elegir.addEventListener('change', sync);
+    if (empresa) empresa.addEventListener('change', sync);
+
+    var todas = document.getElementById('btn-replica-todas');
+    var ninguna = document.getElementById('btn-replica-ninguna');
+    if (todas) todas.addEventListener('click', function () {
+        document.querySelectorAll('.replica-empresa-check').forEach(function (input) {
+            if (!input.disabled) input.checked = true;
+        });
+    });
+    if (ninguna) ninguna.addEventListener('click', function () {
+        document.querySelectorAll('.replica-empresa-check').forEach(function (input) {
+            input.checked = false;
+        });
+    });
+    sync();
+})();
+</script>
+@endif
 @endif
 
 {{-- Código Anita (mael_liquidacion). El id de la corrida es el PK automático del ERP. --}}

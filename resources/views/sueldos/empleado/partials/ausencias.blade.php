@@ -162,7 +162,8 @@
                                 @endif
                                 <th>Tipo</th>
                                 <th>Plus/Adelanto</th>
-                                <th>Desde</th>
+                                <th title="Salida de vacempl, la que se programó">Fecha programada</th>
+                                <th title="Salida de vacreal. Puede cambiar si se enferma u otro motivo">Fecha real</th>
                                 <th>Hasta</th>
                                 <th class="text-right">Días</th>
                                 <th>Imputa</th>
@@ -180,6 +181,8 @@
                                         'anio_imputacion' => $a->anio_imputacion,
                                         'fecha_desde' => optional($a->fecha_desde)->format('Y-m-d'),
                                         'fecha_hasta' => optional($a->fecha_hasta)->format('Y-m-d'),
+                                        'fecha_programada' => optional($a->fecha_programada)->format('Y-m-d'),
+                                        'fecha_real' => optional($a->fecha_real)->format('Y-m-d'),
                                         'dias' => (float) $a->dias,
                                         'tipo_dias' => $a->tipo_dias,
                                         'modalidad_vacaciones' => $a->modalidad_vacaciones,
@@ -209,7 +212,13 @@
                                             {{ $labModalidad }}
                                         @endif
                                     </td>
-                                    <td>{{ optional($a->fecha_desde)->format('d/m/Y') }}</td>
+                                    @php
+                                        $prog = optional($a->fecha_programada)->format('d/m/Y');
+                                        $real = optional($a->fecha_real)->format('d/m/Y');
+                                        $distintas = $prog !== '' && $real !== '' && $prog !== $real;
+                                    @endphp
+                                    <td>{{ $prog !== '' ? $prog : '—' }}</td>
+                                    <td class="{{ $distintas ? 'text-danger font-weight-bold' : '' }}" @if($distintas) title="La salida real no es la programada" @endif>{{ $real !== '' ? $real : '—' }}</td>
                                     <td>{{ optional($a->fecha_hasta)->format('d/m/Y') }}</td>
                                     <td class="text-right">{{ number_format((float) $a->dias, 2, ',', '.') }}</td>
                                     <td>{{ $a->anio_imputacion ?? '—' }}</td>
@@ -273,7 +282,7 @@
                                 </select>
                             </div>
                             <div class="form-group col-md-2">
-                                <label class="small mb-1">Desde</label>
+                                <label class="small mb-1" title="Inicio del tramo que usa la liquidación">Desde</label>
                                 <input type="date" id="ausencia_desde" class="form-control form-control-sm" required>
                             </div>
                             <div class="form-group col-md-2">
@@ -293,6 +302,14 @@
                             </div>
                         </div>
                         <div class="form-row">
+                            <div class="form-group col-md-2">
+                                <label class="small mb-1" title="Salida programada (vacempl)">Fecha programada</label>
+                                <input type="date" id="ausencia_programada" class="form-control form-control-sm">
+                            </div>
+                            <div class="form-group col-md-2">
+                                <label class="small mb-1" title="Salida real (vacreal). Vacío si todavía no se movió">Fecha real</label>
+                                <input type="date" id="ausencia_real" class="form-control form-control-sm">
+                            </div>
                             <div class="form-group col-md-2">
                                 <label class="small mb-1">Imputa período</label>
                                 <input type="number" id="ausencia_anio" class="form-control form-control-sm" min="1990" max="2100" placeholder="{{ $anioActual }}">
@@ -318,7 +335,12 @@
                         </div>
                         <p class="text-muted small mt-2 mb-0">
                             Se guarda solo la ausencia (AJAX), no el legajo completo. Aparece en la grilla de arriba.
+                            <strong>Fecha programada</strong> es la salida de Anita (vacempl).
+                            <strong>Fecha real</strong> es la de vacreal: si se enferma u otro motivo, puede ser otro día y queda en rojo.
+                            <strong>Desde / Hasta</strong> es el tramo que usa la liquidación; no se mueve solo.
                             Solo <strong>Tomada</strong> y <strong>Liquidada</strong> descuentan del saldo de vacaciones.
+                            Al cerrar la corrida de vacaciones, los tramos que entraron pasan a Liquidada.
+                            Si se reabre o se anula, vuelven a Tomada.
                         </p>
                     </div>
                 </div>

@@ -438,7 +438,7 @@ class DescuentoFalloProcesoService
             'concepto_codigo' => (int) $concepto->codigo,
             'valor1' => (float) $mov->importe,
             'valor2' => 0,
-            'estado' => NovedadSueldosCatalogo::ESTADO_PENDIENTE,
+            'estado' => NovedadSueldosCatalogo::ESTADO_ACTIVA,
             'fecha_desde' => $desde->toDateString(),
             'fecha_hasta' => $hasta->toDateString(),
             'periodo' => $periodo,

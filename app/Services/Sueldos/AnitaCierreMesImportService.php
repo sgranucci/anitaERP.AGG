@@ -185,7 +185,7 @@ class AnitaCierreMesImportService
         $asignadas = DB::table('novedad_sueldos')
             ->where('origen', NovedadSueldosCatalogo::ORIGEN_SYNC_ANITA)
             ->whereNull('liquidacion_id')
-            ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
+            ->whereIn('estado', [NovedadSueldosCatalogo::ESTADO_ACTIVA, 'pendiente'])
             ->where('observacion', 'Sync Anita liq 0')
             ->where(function ($q) {
                 $q->whereNull('periodo')->orWhere('periodo', 0);

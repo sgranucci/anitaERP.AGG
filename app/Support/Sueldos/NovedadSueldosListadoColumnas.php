@@ -141,7 +141,18 @@ final class NovedadSueldosListadoColumnas
             'source' => 'novedad_sueldos.estado',
             'attr' => 'estado',
             'group' => self::GRUPO_NOVEDAD,
-            'ancho' => 130,
+            'ancho' => 100,
+        ],
+        'situacion' => [
+            'label' => 'Situación',
+            'default' => true,
+            'export' => true,
+            'filterable' => false,
+            'type' => 'texto',
+            'source' => '',
+            'attr' => 'situacion',
+            'group' => self::GRUPO_NOVEDAD,
+            'ancho' => 170,
         ],
         'vigencia' => [
             'label' => 'Vigencia',
@@ -286,7 +297,19 @@ final class NovedadSueldosListadoColumnas
             }
         }
 
-        return $keys === [] ? self::defaultsVisibles() : $keys;
+        if ($keys === []) {
+            return self::defaultsVisibles();
+        }
+
+        $grillaAnterior = [
+            'corrida', 'periodo', 'empresa', 'legajo', 'empleado', 'concepto',
+            'valor1', 'valor2', 'estado', 'vigencia', 'origen',
+        ];
+        if ($keys === $grillaAnterior) {
+            return self::defaultsVisibles();
+        }
+
+        return $keys;
     }
 
     /**
@@ -341,6 +364,8 @@ final class NovedadSueldosListadoColumnas
         switch ($key) {
             case 'estado':
                 return NovedadSueldosCatalogo::etiquetaEstado(self::texto($data->estado ?? null));
+            case 'situacion':
+                return NovedadSueldosCatalogo::etiquetaSituacion($data);
             case 'origen':
                 return NovedadSueldosCatalogo::etiquetaOrigen(self::texto($data->origen ?? null));
             case 'concepto':

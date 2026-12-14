@@ -13,7 +13,7 @@ class NovedadSueldosListadoColumnasTest extends TestCase
         $visibles = NovedadSueldosListadoColumnas::defaultsVisibles();
 
         $this->assertSame(
-            ['corrida', 'periodo', 'empresa', 'legajo', 'empleado', 'concepto', 'valor1', 'valor2', 'estado', 'vigencia', 'origen'],
+            ['corrida', 'periodo', 'empresa', 'legajo', 'empleado', 'concepto', 'valor1', 'valor2', 'estado', 'situacion', 'vigencia', 'origen'],
             $visibles
         );
 
@@ -26,6 +26,13 @@ class NovedadSueldosListadoColumnasTest extends TestCase
     {
         $this->assertSame(['empresa', 'valor1'], NovedadSueldosListadoColumnas::normalizarVisibles(['empresa', 'xx', 'valor1']));
         $this->assertSame(NovedadSueldosListadoColumnas::defaultsVisibles(), NovedadSueldosListadoColumnas::normalizarVisibles(['xx']));
+        $this->assertSame(
+            NovedadSueldosListadoColumnas::defaultsVisibles(),
+            NovedadSueldosListadoColumnas::normalizarVisibles([
+                'corrida', 'periodo', 'empresa', 'legajo', 'empleado', 'concepto',
+                'valor1', 'valor2', 'estado', 'vigencia', 'origen',
+            ])
+        );
     }
 
     public function test_valor_celda_concepto_estado_y_vigencia(): void
@@ -41,7 +48,8 @@ class NovedadSueldosListadoColumnasTest extends TestCase
         ];
 
         $this->assertSame('150 — Presentismo', NovedadSueldosListadoColumnas::valorCelda($row, 'concepto'));
-        $this->assertNotSame('', NovedadSueldosListadoColumnas::valorCelda($row, 'estado'));
+        $this->assertSame('Activa', NovedadSueldosListadoColumnas::valorCelda($row, 'estado'));
+        $this->assertSame('Vigente', NovedadSueldosListadoColumnas::valorCelda($row, 'situacion'));
         $this->assertSame('01/01/2026 — ∞', NovedadSueldosListadoColumnas::valorCelda($row, 'vigencia'));
         $this->assertSame('1.234,50', NovedadSueldosListadoColumnas::valorCelda($row, 'valor1'));
         $this->assertSame('Ferli SA', NovedadSueldosListadoColumnas::valorCelda($row, 'empresa'));

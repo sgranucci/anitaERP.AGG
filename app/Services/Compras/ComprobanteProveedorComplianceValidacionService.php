@@ -18,7 +18,6 @@ use App\Support\Compras\ComprobanteProveedorIibbPadronFechaSupport;
 use App\Support\Compras\ComprobanteProveedorTipoAutorizacion;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\ConceptoIvacompraFormulaSupport;
-use App\Support\Compras\ProveedorFacturasApocrifasSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalMapeosSupport;
 use App\Support\Contable\MontoEsArSupport;
 use Illuminate\Support\Facades\Auth;
@@ -28,8 +27,9 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Validaciones premium al grabar factura de proveedor:
- * WSCDC (comprobantes recibidos), WSAPOC (apócrifas), gravados↔alícuotas IVA.
+ * Validaciones al grabar factura de proveedor:
+ * WSCDC (comprobantes recibidos) y gravados↔alícuotas IVA.
+ * WSAPOC corre en la pantalla, antes de habilitar Guardar.
  * IIBB vs padrones: al grabar solo avisa (el cotejo de concepto vive en precarga/agente).
  *
  * @phpstan-type ResultadoCompliance array{
@@ -46,7 +46,6 @@ class ComprobanteProveedorComplianceValidacionService
 
     public function __construct(
         private WscdcConstatacionService $wscdcService,
-        private ProveedorFacturasApocrifasSupport $apocrifasSupport,
         private IIBBService $iibbService,
     ) {}
 
@@ -65,7 +64,6 @@ class ComprobanteProveedorComplianceValidacionService
             'apoc' => null,
         ];
 
-        $this->validarApoc($payload, $resultado);
         $this->validarWscdc($payload, $resultado);
         $this->validarGravadosVsTasas($lineasConcepto, $resultado);
         $this->validarFacturaARiConIva($payload, $lineasConcepto, $resultado);
@@ -430,40 +428,6 @@ class ComprobanteProveedorComplianceValidacionService
             'tipo_autorizacion' => (string) ($comprobante->tipo_autorizacion ?? ''),
             'proveedor_documento_eventual' => $comprobante->proveedor_documento_eventual ?? null,
         ];
-    }
-
-    /** @param ResultadoCompliance $resultado */
-    private function validarApoc(array $payload, array &$resultado): void
-    {
-        if (! $this->apocrifasSupport->habilitadoParaComprobante()) {
-            return;
-        }
-
-        $proveedorId = (int) ($payload['proveedor_id'] ?? 0);
-        if ($proveedorId <= 0) {
-            return;
-        }
-
-        $proveedor = Proveedor::query()->find($proveedorId);
-        if (! $proveedor) {
-            $resultado['errores'][] = 'Proveedor inexistente para validación de facturas apócrifas.';
-
-            return;
-        }
-
-        $eval = $this->apocrifasSupport->evaluarProveedor($proveedor, suspenderSiApocrifo: false);
-        $resultado['apoc'] = $eval;
-
-        if (! empty($eval['error_servicio'])) {
-            $resultado['avisos'][] = (string) ($eval['mensaje'] ?? 'WSAPOC no disponible; se continúa sin bloqueo.');
-
-            return;
-        }
-
-        if (! empty($eval['es_apocrifo'])) {
-            $resultado['errores'][] = (string) ($eval['mensaje']
-                ?? 'El proveedor figura en la base de facturas apócrifas de ARCA (WSAPOC).');
-        }
     }
 
     /** @param ResultadoCompliance $resultado */

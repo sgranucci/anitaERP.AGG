@@ -6631,6 +6631,10 @@ Route::post('sueldos/empleado/{empleado}/ausencias/modalidad', 'Sueldos\Empleado
 Route::put('sueldos/ausencia/{id}', 'Sueldos\Empleado_AusenciaSueldosController@actualizar')->name('actualizar_ausencia_empleado_sueldos');
 Route::delete('sueldos/ausencia/{id}', 'Sueldos\Empleado_AusenciaSueldosController@eliminar')->name('eliminar_ausencia_empleado_sueldos');
 
+Route::get('sueldos/vacaciones-reales/importar', 'Sueldos\VacacionRealExcelImportController@index')->name('importar_vacaciones_reales_sueldos');
+Route::post('sueldos/vacaciones-reales/previsualizar', 'Sueldos\VacacionRealExcelImportController@previsualizar')->name('previsualizar_vacaciones_reales_sueldos');
+Route::post('sueldos/vacaciones-reales/confirmar', 'Sueldos\VacacionRealExcelImportController@confirmar')->name('confirmar_vacaciones_reales_sueldos');
+
 /*
  * Expediente disciplinario del empleado (solapa AJAX + carta PDF).
  */

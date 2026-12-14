@@ -4762,9 +4762,6 @@ $(function () {
         var proveedorInicial = parseInt($('#proveedor_id').val() || '0', 10);
         if (proveedorInicial > 0) {
             window.cpValidarProveedorArca(proveedorInicial);
-            if (typeof window.cpValidarProveedorArcaApoc === 'function') {
-                window.cpValidarProveedorArcaApoc(proveedorInicial);
-            }
         }
     })();
 
@@ -4774,22 +4771,187 @@ $(function () {
             return;
         }
 
+        var habilitado = String($cfg.data('arca-apoc-habilitado') || '0') === '1';
+        var seq = 0;
+        var estado = { id: 0, ok: true, mensaje: '' };
+        var pendienteSubmit = false;
+        var pendienteSubmitter = null;
+        var $slot = $('#cp-apoc-async-slot');
+
+        function botonesGrabar() {
+            return $('button[type="submit"][form="form-comprobante-proveedor"], #form-comprobante-proveedor button[type="submit"]');
+        }
+
+        function pintar(tipo, mensaje) {
+            if (!mensaje) {
+                $slot.addClass('d-none').removeClass('alert alert-info alert-danger alert-warning').empty();
+                return;
+            }
+            var cls = tipo === 'error' ? 'alert-danger' : (tipo === 'aviso' ? 'alert-warning' : 'alert-info');
+            $slot
+                .removeClass('d-none alert-info alert-danger alert-warning')
+                .addClass('alert ' + cls + ' py-2 mb-2')
+                .text(mensaje);
+        }
+
+        function deshabilitarGrabar(titulo) {
+            botonesGrabar().each(function () {
+                var $b = $(this);
+                if ($b.prop('disabled') && !$b.attr('data-cp-apoc-lock')) {
+                    return;
+                }
+                $b.attr('data-cp-apoc-lock', '1').prop('disabled', true);
+                if (titulo) {
+                    $b.attr('title', titulo);
+                }
+            });
+        }
+
+        function habilitarGrabar() {
+            var hayDuplicado = $('#cp-aviso-duplicado-cabecera-slot').children().length
+                || $('#cp-aviso-anita-async-slot').children().length;
+            botonesGrabar().filter('[data-cp-apoc-lock]').each(function () {
+                var $b = $(this);
+                $b.removeAttr('data-cp-apoc-lock');
+                if (hayDuplicado && $b.hasClass('js-cp-contabilizar')) {
+                    return;
+                }
+                $b.prop('disabled', false).removeAttr('title');
+            });
+        }
+
+        function reenviarPendiente() {
+            if (!pendienteSubmit) {
+                return;
+            }
+            pendienteSubmit = false;
+            var submitter = pendienteSubmitter;
+            pendienteSubmitter = null;
+            if (typeof $form[0].requestSubmit === 'function') {
+                if (submitter) {
+                    try {
+                        $form[0].requestSubmit(submitter);
+                        return;
+                    } catch (err) {
+                        //
+                    }
+                }
+                $form[0].requestSubmit();
+            } else {
+                $form.trigger('submit');
+            }
+        }
+
+        function mensajeApoc(json) {
+            json = json || {};
+            if (json.message) {
+                return String(json.message);
+            }
+            if (json.validacion && json.validacion.mensaje) {
+                return String(json.validacion.mensaje);
+            }
+            return 'El proveedor figura en la base de facturas apócrifas de ARCA.';
+        }
+
+        function esApocrifo(json) {
+            json = json || {};
+            if (json.facturas_apocrifas) {
+                return true;
+            }
+            return !!(json.validacion && json.validacion.es_apocrifo);
+        }
+
+        function aplicarResultado(json) {
+            json = json || {};
+            if (esApocrifo(json) || json.ok === false) {
+                estado.ok = false;
+                estado.mensaje = mensajeApoc(json);
+                pendienteSubmit = false;
+                pendienteSubmitter = null;
+                pintar('error', estado.mensaje);
+                deshabilitarGrabar(estado.mensaje);
+                return;
+            }
+            estado.ok = true;
+            estado.mensaje = '';
+            if (json.validacion && json.validacion.error_servicio) {
+                pintar('aviso', json.validacion.mensaje || json.message || 'Consulta de facturas apócrifas no disponible. Puede grabar.');
+            } else {
+                pintar('', '');
+            }
+            habilitarGrabar();
+            reenviarPendiente();
+        }
+
         window.cpLimpiarAvisoProveedorArcaApoc = function () {
             window.ArcaApocValidacionAsync.limpiarUltimoModal();
+            pintar('', '');
         };
 
         window.cpValidarProveedorArcaApoc = function (proveedorId) {
             var id = parseInt(proveedorId || '0', 10);
-            if (id <= 0) {
+            if (!habilitado || id <= 0) {
+                seq += 1;
+                estado = { id: id, ok: true, mensaje: '' };
                 window.cpLimpiarAvisoProveedorArcaApoc();
+                habilitarGrabar();
                 return;
             }
+            if (estado.id === id && estado.ok === true) {
+                return;
+            }
+            if (estado.id === id && estado.ok === false) {
+                deshabilitarGrabar(estado.mensaje);
+                return;
+            }
+            var my = ++seq;
+            estado = { id: id, ok: null, mensaje: '' };
+            pintar('loading', 'Consultando facturas apócrifas en ARCA…');
+            deshabilitarGrabar('Consultando facturas apócrifas en ARCA…');
             window.ArcaApocValidacionAsync.encolar({
                 $config: $cfg,
                 proveedorId: id,
                 suspenderUi: false,
+                onResult: function (json) {
+                    if (my !== seq) {
+                        return;
+                    }
+                    aplicarResultado(json);
+                }
             });
         };
+
+        $form.on('submit.cpApocGate', function (e) {
+            if (!habilitado) {
+                return;
+            }
+            var id = parseInt($('#proveedor_id').val() || '0', 10);
+            if (id <= 0) {
+                return;
+            }
+            if (estado.id === id && estado.ok === true) {
+                return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (estado.id === id && estado.ok === false) {
+                pendienteSubmit = false;
+                alert(estado.mensaje || 'El proveedor figura en la base de facturas apócrifas de ARCA.');
+                return;
+            }
+            pendienteSubmit = true;
+            pendienteSubmitter = (e.originalEvent && e.originalEvent.submitter) || pendienteSubmitter;
+            pintar('loading', 'Consultando facturas apócrifas en ARCA antes de grabar…');
+            if (estado.id !== id || estado.ok === true) {
+                estado.ok = null;
+                window.cpValidarProveedorArcaApoc(id);
+            }
+        });
+
+        var proveedorInicial = parseInt($('#proveedor_id').val() || '0', 10);
+        if (proveedorInicial > 0) {
+            window.cpValidarProveedorArcaApoc(proveedorInicial);
+        }
     })();
 
     var paramsUrl = new URLSearchParams(window.location.search);
@@ -5501,7 +5663,7 @@ $(function () {
             $('#cp-aviso-duplicado-cabecera-slot').empty();
             $('#cp-aviso-intercompany-cabecera-slot').empty();
             if (!$('#cp-aviso-anita-async-slot').children().length) {
-                $('.js-cp-contabilizar').prop('disabled', false).removeAttr('title');
+                $('.js-cp-contabilizar').not('[data-cp-apoc-lock]').prop('disabled', false).removeAttr('title');
             }
             ultimoAvisoKey = '';
             $('#numerocomprobante').removeAttr('data-cp-duplicado-key');
@@ -5538,7 +5700,7 @@ $(function () {
             if (!res || !res.duplicado) {
                 $('#cp-aviso-duplicado-cabecera-slot').empty();
                 if (!$('#cp-aviso-anita-async-slot').children().length) {
-                    $('.js-cp-contabilizar').prop('disabled', false).removeAttr('title');
+                    $('.js-cp-contabilizar').not('[data-cp-apoc-lock]').prop('disabled', false).removeAttr('title');
                 }
                 if (!(res && res.aviso_intercompany)) {
                     ultimoAvisoKey = '';
@@ -5631,7 +5793,7 @@ $(function () {
                 return;
             }
             $('#cp-aviso-anita-async-slot').html(res.html);
-            $('.js-cp-contabilizar').prop('disabled', true).attr('title', 'Ya existe en Anita: no se puede contabilizar');
+            $('.js-cp-contabilizar').prop('disabled', true).attr('title', 'Factura ya cargada: no se puede contabilizar');
         }
 
         if (comprobanteId > 0) {
@@ -5925,6 +6087,7 @@ $(function () {
         var seq = 0;
         var ultimaKey = '';
         var pendienteSubmit = false;
+        var pendienteSubmitter = null;
         var $slot = $('#cp-wscdc-async-slot');
         var $token = $('#wscdc_async_token');
         var $fp = $('#wscdc_async_fingerprint');
@@ -6003,8 +6166,18 @@ $(function () {
                 return;
             }
             pendienteSubmit = false;
+            var submitter = pendienteSubmitter;
+            pendienteSubmitter = null;
             // Con token ya cargado, el gate deja pasar y corren el resto de validaciones.
             if (typeof $form[0].requestSubmit === 'function') {
+                if (submitter) {
+                    try {
+                        $form[0].requestSubmit(submitter);
+                        return;
+                    } catch (err) {
+                        // El botón ya no pertenece al form: reenviar sin submitter.
+                    }
+                }
                 $form[0].requestSubmit();
             } else {
                 $form.trigger('submit');
@@ -6108,6 +6281,7 @@ $(function () {
             e.preventDefault();
             e.stopImmediatePropagation();
             pendienteSubmit = true;
+            pendienteSubmitter = (e.originalEvent && e.originalEvent.submitter) || pendienteSubmitter;
             pintar('loading', 'Constando comprobante en ARCA antes de grabar…');
             clearTimeout(timer);
             disparar();

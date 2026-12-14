@@ -144,7 +144,7 @@ class NovedadSueldosListadoExport implements FromView, ShouldAutoSize, WithColum
         foreach ($this->columnasExport() as $i => $key) {
             $anchos[ListadoExportPresentacionSupport::columnaLetra($i)] = match ($key) {
                 'empleado', 'concepto', 'observacion' => 32,
-                'empresa', 'vigencia', 'estado', 'origen' => 22,
+                'empresa', 'vigencia', 'estado', 'situacion', 'origen' => 22,
                 default => 12,
             };
         }
