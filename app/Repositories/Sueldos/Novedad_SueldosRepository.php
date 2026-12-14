@@ -94,6 +94,7 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
                 'novedad_sueldos.*',
                 'empresa.nombre as nombreempresa',
                 'liquidacion_sueldos.numero as liquidacion_numero',
+                'liquidacion_sueldos.estado as liquidacion_estado',
                 'empleado_sueldos.legajo as empleado_legajo',
                 'empleado_sueldos.nombre as empleado_nombre',
                 'concepto_sueldos.codigo as concepto_maestro_codigo',
@@ -561,7 +562,7 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
             'concepto_id' => (int) $concepto->id,
             'valor1' => (float) ($fila['valor1'] ?? 0),
             'valor2' => (float) ($fila['valor2'] ?? 0),
-            'estado' => $fila['estado'] ?? NovedadSueldosCatalogo::ESTADO_PENDIENTE,
+            'estado' => $fila['estado'] ?? NovedadSueldosCatalogo::ESTADO_ACTIVA,
             'fecha_vto' => $fila['fecha_vto'] ?? null,
             'fecha_desde' => $fila['fecha_desde'] ?? null,
             'fecha_hasta' => $fila['fecha_hasta'] ?? null,
@@ -579,17 +580,11 @@ class Novedad_SueldosRepository implements Novedad_SueldosRepositoryInterface
     private function mapEstadoAnita(string $estado): string
     {
         $c = strtoupper(trim($estado));
-        if ($c === '' || $c === 'P' || $c === '0') {
-            return NovedadSueldosCatalogo::ESTADO_PENDIENTE;
-        }
-        if ($c === 'I' || $c === 'L' || $c === '1') {
-            return NovedadSueldosCatalogo::ESTADO_INCLUIDA;
-        }
         if ($c === 'A' || $c === 'B' || $c === 'X') {
             return NovedadSueldosCatalogo::ESTADO_ANULADA;
         }
 
-        return NovedadSueldosCatalogo::ESTADO_PENDIENTE;
+        return NovedadSueldosCatalogo::ESTADO_ACTIVA;
     }
 
     private function fechaAnita(int $yyyymmdd): ?string

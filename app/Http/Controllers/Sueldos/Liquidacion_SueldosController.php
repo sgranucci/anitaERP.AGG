@@ -17,9 +17,11 @@ use App\Services\Sueldos\ImportarAuxconfLiquidacionService;
 use App\Services\Sueldos\LiquidacionAsientoService;
 use App\Services\Sueldos\LiquidacionSolicitudpagoService;
 use App\Services\Sueldos\LiquidacionCalculadorService;
+use App\Services\Sueldos\LiquidacionReplicaService;
 use App\Services\Sueldos\LiquidacionReciboEliminarService;
 use App\Services\Sueldos\LsdGeneradorPresentacionService;
 use App\Services\Sueldos\PlanCuotaLiquidacionService;
+use App\Services\Sueldos\VacacionLiquidacionCierreService;
 use App\Services\Sueldos\ReciboAnexoIIIArmadorService;
 use App\Services\Sueldos\ReciboLotePdfService;
 use App\Services\Sueldos\ReciboMultiempresaService;
@@ -177,10 +179,11 @@ class Liquidacion_SueldosController extends Controller
         can('crear-liquidacion-sueldos');
 
         $empresas = $this->empresas();
-        $empresaDefault = (int) (old('empresa_id') ?: optional($empresas->first())->id ?: 0);
+        $empresaDefault = $this->empresaActualId($empresas);
 
         return view('sueldos.liquidacion.crear', [
             'empresas' => $empresas,
+            'empresaActualId' => $empresaDefault,
             'motivosegreso' => $this->motivosegreso(),
             'numeroSugerido' => $empresaDefault > 0 ? $this->repository->proximoNumero($empresaDefault) : null,
         ]);
@@ -261,13 +264,14 @@ class Liquidacion_SueldosController extends Controller
         ]);
     }
 
-    public function guardar(ValidacionLiquidacion_Sueldos $request)
+    public function guardar(ValidacionLiquidacion_Sueldos $request, LiquidacionReplicaService $replica)
     {
         can('crear-liquidacion-sueldos');
-        $liq = $this->repository->create($request->validated());
+        $grupoIds = $this->empresas()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $resultado = $replica->crear($request->validated(), $grupoIds);
 
         return redirect('sueldos/liquidacion')
-            ->with('mensaje', 'Corrida de liquidación creada (cód. Anita '.$liq->numero.')');
+            ->with('mensaje', $resultado['mensaje']);
     }
 
     public function editar($id)
@@ -331,7 +335,7 @@ class Liquidacion_SueldosController extends Controller
      * Transiciones de estado del workflow (sin cálculo aún: el motor llega en la
      * etapa siguiente). Valida transiciones permitidas.
      */
-    public function estado(Request $request, PlanCuotaLiquidacionService $planCuotas, $id)
+    public function estado(Request $request, PlanCuotaLiquidacionService $planCuotas, VacacionLiquidacionCierreService $vacaciones, $id)
     {
         can('cerrar-liquidacion-sueldos');
 
@@ -367,6 +371,7 @@ class Liquidacion_SueldosController extends Controller
             $this->repository->cambiarEstado((int) $id, 'calculada');
             // Retrocede el contador de cuotas confirmadas al cerrar.
             $planCuotas->revertir($liq);
+            $vacaciones->revertir($liq);
 
             return back()->with('mensaje', 'Corrida '.((int) $liq->numero).' reabierta (calculada).');
         }
@@ -390,11 +395,13 @@ class Liquidacion_SueldosController extends Controller
         // al anular retrocede lo confirmado y limpia los movimientos de la corrida.
         if ($destino === 'cerrada') {
             $planCuotas->confirmar($liq);
+            $vacaciones->confirmar($liq);
             if (Schema::hasTable('lsd_recibo_base_sueldos')) {
                 app(LsdGeneradorPresentacionService::class)->persistirBasesCierre($liq->fresh());
             }
         } elseif ($destino === 'anulada') {
             $planCuotas->revertir($liq);
+            $vacaciones->revertir($liq);
         }
 
         return back()->with('mensaje', 'Corrida actualizada a: '.(Liquidacion_Sueldos::ESTADOS[$destino] ?? $destino));
@@ -1130,6 +1137,25 @@ class Liquidacion_SueldosController extends Controller
     private function empresas()
     {
         return $this->empresaRepository->allFiltrado();
+    }
+
+    /**
+     * Empresa de la sesión si está entre las asignadas; si no, la primera del grupo.
+     */
+    private function empresaActualId($empresas): int
+    {
+        $desdeForm = (int) old('empresa_id');
+        if ($desdeForm > 0) {
+            return $desdeForm;
+        }
+
+        $ids = collect($empresas)->pluck('id')->map(fn ($id) => (int) $id);
+        $sesion = (int) session('empresa_id');
+        if ($sesion > 0 && $ids->contains($sesion)) {
+            return $sesion;
+        }
+
+        return (int) ($ids->first() ?? 0);
     }
 
     private function motivosegreso()

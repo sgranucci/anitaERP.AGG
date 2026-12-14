@@ -852,7 +852,14 @@ class LiquidacionCalculadorService
      *
      * @return array{
      *   lineas: list<array<string, mixed>>,
-     *   totales: array{haber: float, descuento: float, contribucion: float, neto: float, cantidad: int},
+     *   totales: array{
+     *     haber: float,
+     *     descuento: float,
+     *     contribucion: float,
+     *     neto: float,
+     *     cantidad: int,
+     *     cantidad_fuera_recibo: int
+     *   },
      *   periodo: int,
      *   tipo: string,
      *   liquidacion_id: int|null,
@@ -897,23 +904,27 @@ class LiquidacionCalculadorService
             $errores[] = $e->getMessage();
         }
 
-        $totales = ['haber' => 0.0, 'descuento' => 0.0, 'contribucion' => 0.0, 'neto' => 0.0, 'cantidad' => count($lineas)];
+        // Misma regla que el recibo persistido: va_recibo=false se calcula para fórmulas
+        // pero no compone haberes, descuentos ni neto. La contribución empleador va al
+        // recibo (CE) y se informa aparte: no entra en el neto.
+        $rec = $this->totalesRecibo($lineas);
+        $cantRecibo = 0;
+        $cantFuera = 0;
         foreach ($lineas as $l) {
-            $col = $l['columna'] ?? 'informativo';
-            $imp = (float) ($l['importe'] ?? 0);
-            if ($col === 'haber') {
-                $totales['haber'] += $imp;
-            } elseif ($col === 'descuento') {
-                $totales['descuento'] += $imp;
-            } elseif ($col === 'contribucion' || ($l['tipo'] ?? '') === 'contribucion') {
-                $totales['contribucion'] += $imp;
-            } elseif ($col === 'neto') {
-                $totales['neto'] += $imp;
+            if (! empty($l['va_recibo'])) {
+                $cantRecibo++;
+            } else {
+                $cantFuera++;
             }
         }
-        if ($totales['neto'] == 0.0) {
-            $totales['neto'] = $totales['haber'] - $totales['descuento'];
-        }
+        $totales = [
+            'haber' => round($rec['rem'] + $rec['norem'] + $rec['asig'], 2),
+            'descuento' => round($rec['desc'], 2),
+            'contribucion' => round($rec['contrib'], 2),
+            'neto' => $rec['neto'],
+            'cantidad' => $cantRecibo,
+            'cantidad_fuera_recibo' => $cantFuera,
+        ];
 
         $label = $liqReal
             ? 'Corrida N° '.$liqReal->numero.' · '.$liqReal->descripcion.' ('.$liqReal->estado.')'
@@ -1615,15 +1626,15 @@ class LiquidacionCalculadorService
                     if ((int) $liq->id > 0) {
                         $q->orWhere('liquidacion_id', (int) $liq->id);
                     }
-                    // Pendientes sueltas: con ventana 1q/2q la salida debe caer adentro
+                    // Sueltas (sin corrida): con ventana 1q/2q la salida debe caer adentro
                     // (igual que ausencias). Si solo se filtra por periodo YYYYMM, las
                     // novedades de la 2ª quincena reentran en la corrida de la 1ª.
+                    // El estado ya está acotado arriba: solo se excluye anulada.
                     if ($tieneVentana) {
                         $q->orWhere(function ($q2) use ($ini, $fin) {
                             $q2->where(function ($q3) {
                                 $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
                             })
-                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
                                 ->whereNotNull('fecha_desde')
                                 ->whereDate('fecha_desde', '>=', $ini)
                                 ->whereDate('fecha_desde', '<=', $fin);
@@ -1633,14 +1644,12 @@ class LiquidacionCalculadorService
                             $q2->where(function ($q3) {
                                 $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
                             })
-                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
                                 ->where('periodo', $periodoYm);
                         });
                         $q->orWhere(function ($q2) use ($ini, $fin) {
                             $q2->where(function ($q3) {
                                 $q3->whereNull('liquidacion_id')->orWhere('liquidacion_id', 0);
                             })
-                                ->where('estado', NovedadSueldosCatalogo::ESTADO_PENDIENTE)
                                 ->whereNotNull('fecha_desde')
                                 ->whereDate('fecha_desde', '<=', $fin)
                                 ->where(function ($q3) use ($ini) {

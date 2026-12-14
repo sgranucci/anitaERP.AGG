@@ -6,6 +6,7 @@ use App\ApiAnita;
 use App\Models\Sueldos\Empleado_Ausencia_Sueldos;
 use App\Models\Sueldos\Empleado_Sueldos;
 use App\Models\Sueldos\Tipo_Ausencia_Sueldos;
+use App\Support\Sueldos\NovedadSueldosCatalogo;
 use App\Support\Sueldos\VacacionPlanAnitaMapper;
 use Illuminate\Support\Facades\DB;
 
@@ -205,6 +206,8 @@ class AnitaVacacionPlanImportService
                     'anio_imputacion' => $evento['anio'],
                     'fecha_desde' => $evento['fecha_desde'],
                     'fecha_hasta' => $evento['fecha_hasta'],
+                    'fecha_programada' => $evento['fecha_desde'],
+                    'fecha_real' => null,
                     'dias' => $evento['dias'],
                     'tipo_dias' => 'corridos',
                     'estado' => $evento['estado'],
@@ -247,6 +250,8 @@ class AnitaVacacionPlanImportService
                 'anio_imputacion' => $anio,
                 'fecha_desde' => $desde,
                 'fecha_hasta' => $hasta,
+                'fecha_programada' => null,
+                'fecha_real' => null,
                 'dias' => round($diasLiq, 2),
                 'tipo_dias' => 'corridos',
                 'estado' => 'liquidada',
@@ -298,7 +303,8 @@ class AnitaVacacionPlanImportService
         try {
         DB::transaction(function () use ($filas, $anioDesde, $anioHasta, $ahora, &$res, &$bloqueo) {
             // Novedades de las ausencias que se van a reemplazar: la FK las deja sin ausencia (SET NULL).
-            // Pendientes: se anulan y se regeneran con las ausencias nuevas. Incluidas en liquidación: se corta.
+            // Activas sin corrida liquidada: se anulan y se regeneran. Si ya entraron en una
+            // corrida calculada o cerrada, se corta.
             $idsReemplazo = DB::table('empleado_ausencia_sueldos')
                 ->where('observacion', 'like', self::MARCA.'%')
                 ->where('anio_imputacion', '>=', $anioDesde)
@@ -306,12 +312,14 @@ class AnitaVacacionPlanImportService
                 ->pluck('id')
                 ->all();
             if ($idsReemplazo !== []) {
-                $incluidas = DB::table('novedad_sueldos')
-                    ->whereIn('ausencia_id', $idsReemplazo)
-                    ->where('estado', 'incluida')
+                $incluidas = DB::table('novedad_sueldos as n')
+                    ->join('liquidacion_sueldos as l', 'l.id', '=', 'n.liquidacion_id')
+                    ->whereIn('n.ausencia_id', $idsReemplazo)
+                    ->where('n.estado', '!=', NovedadSueldosCatalogo::ESTADO_ANULADA)
+                    ->whereIn('l.estado', NovedadSueldosCatalogo::ESTADOS_CORRIDA_LIQUIDADA)
                     ->count();
                 if ($incluidas > 0) {
-                    $bloqueo = "Hay {$incluidas} novedad(es) ya incluidas en liquidación ligadas a vacaciones Anita: no se reimporta.";
+                    $bloqueo = "Hay {$incluidas} novedad(es) ya liquidadas ligadas a vacaciones Anita: no se reimporta.";
                     throw new \RuntimeException('bloqueo_importacion');
                 }
                 DB::table('novedad_sueldos')

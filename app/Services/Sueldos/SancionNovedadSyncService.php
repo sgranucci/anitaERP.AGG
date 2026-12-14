@@ -71,7 +71,7 @@ class SancionNovedadSyncService
             'concepto_codigo' => $codigo,
             'valor1' => (float) $sancion->cant_dias,
             'valor2' => (float) $sancion->importe_perdida,
-            'estado' => NovedadSueldosCatalogo::ESTADO_PENDIENTE,
+            'estado' => NovedadSueldosCatalogo::ESTADO_ACTIVA,
             'fecha_desde' => $desde->toDateString(),
             'fecha_hasta' => $hasta->toDateString(),
             'periodo' => (int) $desde->format('Ym'),

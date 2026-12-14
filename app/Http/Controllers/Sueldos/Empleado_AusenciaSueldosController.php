@@ -175,6 +175,8 @@ class Empleado_AusenciaSueldosController extends Controller
             'anio_imputacion' => $anioImputacion ? (int) $anioImputacion : null,
             'fecha_desde' => $desde->toDateString(),
             'fecha_hasta' => $hasta->toDateString(),
+            'fecha_programada' => $this->fechaOpcional($request->input('fecha_programada')),
+            'fecha_real' => $this->fechaOpcional($request->input('fecha_real')),
             'dias' => (float) $dias,
             'tipo_dias' => $tipoDias,
             'modalidad_vacaciones' => $modalidad,
@@ -182,6 +184,15 @@ class Empleado_AusenciaSueldosController extends Controller
             'observacion' => $request->input('observacion'),
             'usuario_id' => $this->usuarioId(),
         ];
+    }
+
+    private function fechaOpcional(mixed $valor): ?string
+    {
+        if ($valor === null || $valor === '') {
+            return null;
+        }
+
+        return Carbon::parse($valor)->toDateString();
     }
 
     private function responderPanel(Empleado_Sueldos $empleado, ?string $mensaje = null)

@@ -135,24 +135,34 @@ class NovedadMultiempresaReplicatorService
         ];
     }
 
-    public function replicarNovedad(Novedad_Sueldos $origen): void
+    /**
+     * @param  list<int>|null  $empresaIds  null = todas las empresas con el mismo legajo activo
+     * @return int legajos destino escritos
+     */
+    public function replicarNovedad(Novedad_Sueldos $origen, ?array $empresaIds = null): int
     {
         if (self::$replicando) {
-            return;
+            return 0;
         }
 
         if (! self::esNovedadVacacionesReplicable($origen)) {
-            return;
+            return 0;
         }
 
         $empleado = Empleado_Sueldos::find($origen->empleado_id);
         if (! $empleado) {
-            return;
+            return 0;
         }
 
         $hermanos = $this->hermanos($empleado);
+        if ($empresaIds !== null) {
+            $permitidas = array_fill_keys(array_map('intval', $empresaIds), true);
+            $hermanos = $hermanos
+                ->filter(fn (Empleado_Sueldos $h) => isset($permitidas[(int) $h->empresa_id]))
+                ->values();
+        }
         if ($hermanos->isEmpty()) {
-            return;
+            return 0;
         }
 
         self::$replicando = true;
@@ -191,6 +201,8 @@ class NovedadMultiempresaReplicatorService
         } finally {
             self::$replicando = false;
         }
+
+        return $hermanos->count();
     }
 
     public function anularNovedadHermanas(Novedad_Sueldos $origen): void
@@ -254,6 +266,8 @@ class NovedadMultiempresaReplicatorService
                     'anio_imputacion' => $origen->anio_imputacion,
                     'fecha_desde' => $origen->fecha_desde,
                     'fecha_hasta' => $origen->fecha_hasta,
+                    'fecha_programada' => $origen->fecha_programada,
+                    'fecha_real' => $origen->fecha_real,
                     'dias' => $origen->dias,
                     'tipo_dias' => $origen->tipo_dias,
                     'estado' => (string) $origen->estado,

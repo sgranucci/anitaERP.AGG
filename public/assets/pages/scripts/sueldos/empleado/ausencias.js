@@ -82,6 +82,8 @@
             anio_imputacion: $('#ausencia_anio').val(),
             fecha_desde: $('#ausencia_desde').val(),
             fecha_hasta: $('#ausencia_hasta').val(),
+            fecha_programada: $('#ausencia_programada').val(),
+            fecha_real: $('#ausencia_real').val(),
             dias: $('#ausencia_dias').val(),
             tipo_dias: $('#ausencia_tipo_dias').val(),
             modalidad_vacaciones: $('#ausencia_modalidad_wrap').is(':visible')
@@ -105,6 +107,8 @@
         $('#form-ausencia').removeData('url-update');
         $('#ausencia_desde').val('');
         $('#ausencia_hasta').val('');
+        $('#ausencia_programada').val('');
+        $('#ausencia_real').val('');
         $('#ausencia_dias').val('');
         $('#ausencia_anio').val('');
         $('#ausencia_obs').val('');
@@ -234,6 +238,8 @@
         $('#ausencia_anio').val(a.anio_imputacion || '');
         $('#ausencia_desde').val(a.fecha_desde || '');
         $('#ausencia_hasta').val(a.fecha_hasta || '');
+        $('#ausencia_programada').val(a.fecha_programada || '');
+        $('#ausencia_real').val(a.fecha_real || '');
         $('#ausencia_dias').val(a.dias || '');
         $('#ausencia_tipo_dias').val(a.tipo_dias || 'corridos');
         $('#ausencia_modalidad').val(a.modalidad_vacaciones || '1');

@@ -13,8 +13,8 @@ use App\Models\Compras\Ordencompra;
 use App\Models\Compras\Proveedor_Cuentacorriente;
 use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
-use App\Support\Compras\ComprobanteProveedorAnitaCompraExistenciaSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
+use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\ComprobanteProveedorAsientoPreviewSupport;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
@@ -393,8 +393,21 @@ class ComprobanteProveedorContabilizarService
 
         $this->assertComAsignadaSigueValida($comprobante);
 
-        // Antes de asentar ERP: si Anita ya tiene la misma clave fiscal, no confirmar.
-        ComprobanteProveedorAnitaCompraExistenciaSupport::assertDesdeComprobante($comprobante);
+        // Misma clave fiscal ya cargada en el ERP: no confirmar.
+        ComprobanteProveedorUnicidadSupport::assertUnico(
+            (int) ($comprobante->empresa_id ?? 0),
+            (int) ($comprobante->tipotransaccion_compra_id ?? 0),
+            (string) ($comprobante->letra ?? ''),
+            (int) ($comprobante->sucursal ?? 0),
+            (int) ($comprobante->numerocomprobante ?? 0),
+            (int) ($comprobante->proveedor_id ?? 0) ?: null,
+            $comprobante->proveedor_documento_eventual ?? null,
+            (int) $comprobante->id,
+            (int) ($comprobante->precarga_comprobante_proveedor_id ?? 0) ?: null,
+            $comprobante->numerocae ?? null,
+            $comprobante->tipo_autorizacion ?? null,
+            (bool) ($comprobante->es_fce ?? false),
+        );
 
         $generaAsiento = TipotransaccionCompraAsientoSupport::generaDesdeComprobante($comprobante);
         $escribeAnita = $generaAsiento

@@ -82,7 +82,7 @@
     <div class="col-lg-3">
         <select name="estado" id="estado" class="form-control" required>
             @foreach(($estados ?? NovedadSueldosCatalogo::ESTADOS) as $cod => $label)
-                <option value="{{ $cod }}" {{ old('estado', $d->estado ?? 'pendiente') === $cod ? 'selected' : '' }}>{{ $label }}</option>
+                <option value="{{ $cod }}" {{ old('estado', NovedadSueldosCatalogo::normalizarEstado($d->estado ?? null)) === $cod ? 'selected' : '' }}>{{ $label }}</option>
             @endforeach
         </select>
     </div>

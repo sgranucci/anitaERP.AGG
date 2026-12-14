@@ -7,16 +7,35 @@ namespace App\Support\Sueldos;
  */
 class NovedadSueldosCatalogo
 {
-    public const ESTADO_PENDIENTE = 'pendiente';
-
-    public const ESTADO_INCLUIDA = 'incluida';
+    /** Disponible para el motor. Reemplaza a pendiente e incluida. */
+    public const ESTADO_ACTIVA = 'activa';
 
     public const ESTADO_ANULADA = 'anulada';
 
+    public const SITUACION_ANULADA = 'anulada';
+
+    public const SITUACION_VIGENTE = 'vigente';
+
+    public const SITUACION_LIQUIDADA = 'liquidada';
+
+    public const SITUACION_SIN_LIQUIDAR = 'sin_liquidar';
+
+    /**
+     * Corrida que ya tomó la novedad. Borrador y anulada no cuentan.
+     *
+     * @var list<string>
+     */
+    public const ESTADOS_CORRIDA_LIQUIDADA = [
+        'calculada',
+        'revisada',
+        'cerrada',
+        'contabilizada',
+        'pagada',
+    ];
+
     /** @var array<string, string> */
     public const ESTADOS = [
-        self::ESTADO_PENDIENTE => 'Pendiente',
-        self::ESTADO_INCLUIDA => 'Incluida en liquidación',
+        self::ESTADO_ACTIVA => 'Activa',
         self::ESTADO_ANULADA => 'Anulada',
     ];
 
@@ -50,7 +69,56 @@ class NovedadSueldosCatalogo
 
     public static function etiquetaEstado(?string $estado): string
     {
-        return self::ESTADOS[$estado] ?? (string) $estado;
+        $normalizado = self::normalizarEstado($estado);
+
+        return self::ESTADOS[$normalizado] ?? $normalizado;
+    }
+
+    /**
+     * Etiqueta de lectura: no se graba. Recurrente → Vigente.
+     * One-shot en corrida ya calculada o cerrada → Liquidada. Si no → Sin liquidar.
+     *
+     * @param  object|array<string, mixed>  $row
+     */
+    public static function codigoSituacion(object|array $row): string
+    {
+        if (self::normalizarEstado(self::texto(data_get($row, 'estado'))) === self::ESTADO_ANULADA) {
+            return self::SITUACION_ANULADA;
+        }
+
+        $desde = data_get($row, 'fecha_desde');
+        if ($desde !== null && $desde !== '') {
+            return self::SITUACION_VIGENTE;
+        }
+
+        $liqId = (int) (data_get($row, 'liquidacion_id') ?? 0);
+        $liqEstado = (string) (data_get($row, 'liquidacion_estado') ?? '');
+        if ($liqEstado === '') {
+            $liqEstado = (string) (data_get($row, 'liquidacion.estado') ?? '');
+        }
+        if ($liqId > 0 && self::corridaYaLiquidada($liqEstado)) {
+            return self::SITUACION_LIQUIDADA;
+        }
+
+        return self::SITUACION_SIN_LIQUIDAR;
+    }
+
+    /**
+     * @param  object|array<string, mixed>  $row
+     */
+    public static function etiquetaSituacion(object|array $row): string
+    {
+        return match (self::codigoSituacion($row)) {
+            self::SITUACION_ANULADA => 'Anulada',
+            self::SITUACION_VIGENTE => 'Vigente',
+            self::SITUACION_LIQUIDADA => self::textoLiquidada($row),
+            default => 'Sin liquidar',
+        };
+    }
+
+    public static function corridaYaLiquidada(?string $estadoLiquidacion): bool
+    {
+        return in_array((string) $estadoLiquidacion, self::ESTADOS_CORRIDA_LIQUIDADA, true);
     }
 
     public static function etiquetaOrigen(?string $origen): string
@@ -60,19 +128,26 @@ class NovedadSueldosCatalogo
 
     public static function normalizarEstado(?string $estado): string
     {
-        $estado = trim((string) $estado);
+        $estado = strtolower(trim((string) $estado));
+        $estado = strtr($estado, [
+            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u',
+        ]);
 
-        return isset(self::ESTADOS[$estado]) ? $estado : self::ESTADO_PENDIENTE;
+        if (in_array($estado, [self::ESTADO_ANULADA, 'a', 'b', 'x'], true)) {
+            return self::ESTADO_ANULADA;
+        }
+
+        return self::ESTADO_ACTIVA;
     }
 
     /**
-     * Estado leído de Excel. Vacío = pendiente. null = texto no reconocido.
+     * Estado leído de Excel. Vacío = activa. null = texto no reconocido.
      */
     public static function interpretarEstadoImport(mixed $valor): ?string
     {
         $texto = strtolower(trim((string) $valor));
         if ($texto === '') {
-            return self::ESTADO_PENDIENTE;
+            return self::ESTADO_ACTIVA;
         }
 
         $texto = strtr($texto, [
@@ -82,14 +157,15 @@ class NovedadSueldosCatalogo
         $texto = trim($texto, '_');
 
         $mapa = [
-            'pendiente' => self::ESTADO_PENDIENTE,
-            'p' => self::ESTADO_PENDIENTE,
-            '0' => self::ESTADO_PENDIENTE,
-            'incluida' => self::ESTADO_INCLUIDA,
-            'incluida_en_liquidacion' => self::ESTADO_INCLUIDA,
-            'i' => self::ESTADO_INCLUIDA,
-            'l' => self::ESTADO_INCLUIDA,
-            '1' => self::ESTADO_INCLUIDA,
+            'activa' => self::ESTADO_ACTIVA,
+            'pendiente' => self::ESTADO_ACTIVA,
+            'p' => self::ESTADO_ACTIVA,
+            '0' => self::ESTADO_ACTIVA,
+            'incluida' => self::ESTADO_ACTIVA,
+            'incluida_en_liquidacion' => self::ESTADO_ACTIVA,
+            'i' => self::ESTADO_ACTIVA,
+            'l' => self::ESTADO_ACTIVA,
+            '1' => self::ESTADO_ACTIVA,
             'anulada' => self::ESTADO_ANULADA,
             'a' => self::ESTADO_ANULADA,
             'b' => self::ESTADO_ANULADA,
@@ -116,5 +192,28 @@ class NovedadSueldosCatalogo
     public static function origenesPermitidos(): array
     {
         return array_keys(self::ORIGENES);
+    }
+
+    /**
+     * @param  object|array<string, mixed>  $row
+     */
+    private static function textoLiquidada(object|array $row): string
+    {
+        $numero = data_get($row, 'liquidacion_numero');
+        if ($numero === null || $numero === '') {
+            $numero = data_get($row, 'liquidacion.numero');
+        }
+        $numero = trim((string) $numero);
+
+        return $numero !== '' ? 'Liquidada · N° '.$numero : 'Liquidada';
+    }
+
+    private static function texto(mixed $valor): string
+    {
+        if ($valor instanceof \DateTimeInterface) {
+            return $valor->format('Y-m-d');
+        }
+
+        return trim((string) $valor);
     }
 }

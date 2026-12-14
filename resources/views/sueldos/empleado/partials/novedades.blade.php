@@ -126,7 +126,7 @@
                     <th>Concepto</th>
                     <th class="text-right">V1</th>
                     <th class="text-right">V2</th>
-                    <th>Estado</th>
+                    <th>Situaci&oacute;n</th>
                     <th>Vigencia</th>
                     <th>Origen</th>
                     <th style="width:90px"></th>
@@ -134,7 +134,7 @@
             </thead>
             <tbody>
                 @forelse ($novedades as $n)
-                    @php $esAnulada = (string) $n->estado === NovedadSueldosCatalogo::ESTADO_ANULADA; @endphp
+                    @php $esAnulada = NovedadSueldosCatalogo::normalizarEstado($n->estado) === NovedadSueldosCatalogo::ESTADO_ANULADA; @endphp
                     <tr>
                         @if ($puedeReplicarMultiempresa)
                             <td class="text-center">
@@ -148,7 +148,7 @@
                         <td>{{ optional($n->concepto)->codigo }} — {{ optional($n->concepto)->descripcion }}</td>
                         <td class="text-right">{{ number_format((float) $n->valor1, 2, ',', '.') }}</td>
                         <td class="text-right">{{ number_format((float) $n->valor2, 2, ',', '.') }}</td>
-                        <td>{{ NovedadSueldosCatalogo::etiquetaEstado($n->estado) }}</td>
+                        <td>{{ NovedadSueldosCatalogo::etiquetaSituacion($n) }}</td>
                         <td class="small">
                             @if ($n->fecha_desde)
                                 {{ \Illuminate\Support\Carbon::parse($n->fecha_desde)->format('d/m/Y') }}
@@ -170,7 +170,7 @@
                                         data-liquidacion-desc="{{ trim((optional($n->liquidacion)->periodo ? optional($n->liquidacion)->periodo.' · ' : '').(optional($n->liquidacion)->descripcion ?? '')) }}"
                                         data-valor1="{{ $n->valor1 }}"
                                         data-valor2="{{ $n->valor2 }}"
-                                        data-estado="{{ $n->estado }}"
+                                        data-estado="{{ NovedadSueldosCatalogo::normalizarEstado($n->estado) }}"
                                         data-fecha-vto="{{ $n->fecha_vto ? \Illuminate\Support\Carbon::parse($n->fecha_vto)->format('Y-m-d') : '' }}"
                                         data-fecha-desde="{{ $n->fecha_desde ? \Illuminate\Support\Carbon::parse($n->fecha_desde)->format('Y-m-d') : '' }}"
                                         data-fecha-hasta="{{ $n->fecha_hasta ? \Illuminate\Support\Carbon::parse($n->fecha_hasta)->format('Y-m-d') : '' }}"
