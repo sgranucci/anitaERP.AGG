@@ -100,15 +100,18 @@ class RemitoInternoController extends Controller
     public function crear()
     {
         $this->assertFerli();
+        // Alta solo por el POS RIN/REX; el ABM clásico queda para consultar/anular.
+        if (
+            can('usar-remito-interno-pos-facturacion-local', false)
+            || can('crear-remito-interno-facturacion-local', false)
+        ) {
+            return redirect()->route('facturacion_local_remito_interno_pos', array_filter([
+                'tipo' => request()->input('tipo'),
+                'local_id' => request()->input('local_id'),
+            ]));
+        }
+
         can('crear-remito-interno-facturacion-local');
-
-        $data = new RemitoInterno([
-            'fecha' => now()->toDateString(),
-            'estado' => RemitoInternoEstadosSupport::BORRADOR,
-            'tipo' => RemitoInternoTiposSupport::RIN,
-        ]);
-
-        return view('ventas.facturacion_local.remito_interno.crear', $this->formData($data, true));
     }
 
     public function guardar(ValidacionRemitoInterno $request)

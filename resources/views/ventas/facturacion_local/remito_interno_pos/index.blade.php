@@ -155,7 +155,9 @@ window.FACTURACION_LOCAL = {
             {{ \App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport::etiqueta($tipo) }}
         </span>
         <div class="ml-auto d-flex align-items-center" style="gap:8px;">
-            <a href="{{ route('facturacion_local_remitos_internos') }}" class="fl-btn fl-btn-ghost" title="Listado clásico">Listado</a>
+            <a href="{{ route('facturacion_local_remitos_internos') }}" class="fl-btn fl-btn-ghost" title="Volver al listado">
+                <i class="fa fa-reply-all"></i> Volver al listado
+            </a>
             <a href="{{ route('facturacion_local_locales') }}" class="fl-btn fl-btn-ghost">Locales</a>
         </div>
     </div>

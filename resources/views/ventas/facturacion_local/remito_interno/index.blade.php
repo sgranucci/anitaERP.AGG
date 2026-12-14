@@ -16,6 +16,14 @@
     use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
     $limpiarUrl = route('facturacion_local_remitos_internos');
     $tiposRemito = $tiposRemito ?? RemitoInternoTiposSupport::opcionesSelect();
+    $puedeNuevoPos = can('usar-remito-interno-pos-facturacion-local', false)
+        || can('crear-remito-interno-facturacion-local', false);
+    $nuevoPosQuery = array_filter([
+        'local_id' => (int) ($filtros['local_venta_id'] ?? 0) ?: null,
+        'tipo' => in_array((string) ($filtros['tipo'] ?? ''), ['RIN', 'REX'], true)
+            ? (string) $filtros['tipo']
+            : null,
+    ], static fn ($v) => $v !== null && $v !== '');
 @endphp
 
 @section('contenido')
@@ -35,8 +43,15 @@
                         'toggleTarget' => '#panel-filtros-ri',
                         'toggleId' => 'btn-toggle-filtros-ri',
                         'inputId' => 'filtro_valor',
-                        'nuevoRegistroUrl' => route('crear_remito_interno'),
-                        'nuevoRegistroCan' => 'crear-remito-interno-facturacion-local',
+                        'nuevoRegistroUrl' => $puedeNuevoPos
+                            ? route('facturacion_local_remito_interno_pos', $nuevoPosQuery)
+                            : null,
+                        'nuevoRegistroCan' => $puedeNuevoPos
+                            ? (can('usar-remito-interno-pos-facturacion-local', false)
+                                ? 'usar-remito-interno-pos-facturacion-local'
+                                : 'crear-remito-interno-facturacion-local')
+                            : '',
+                        'nuevoRegistroLabel' => 'Nuevo remito',
                     ])
                 </div>
             </div>
