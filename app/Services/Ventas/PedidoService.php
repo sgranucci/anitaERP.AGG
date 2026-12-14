@@ -17,6 +17,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Configuracion\SalidaImpresionFallbackSupport;
 use App\Support\Configuracion\SeteoSalidaProgramaSupport;
 use App\Support\Ventas\ClienteEntregaPedidoSupport;
+use App\Support\Ventas\ComprobanteImpresionDespachoSupport;
 use App\Support\Ventas\PedidoBierzoAnitaNumeracionSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\ClienteProvinciaIibbSupport;
@@ -454,7 +455,7 @@ class PedidoService
 		$process->setTimeout((int) config('pedido.imprimir_timeout_segundos', 60));
 		$process->setEnv([
 			'IMPRESION_PEDIDO_TIMEOUT' => (string) config('pedido.imprimir_esperar_job_segundos', 60),
-		]);
+		] + ComprobanteImpresionDespachoSupport::variablesEntornoPapel());
 		$process->run();
 
 		if ($process->isSuccessful()) {

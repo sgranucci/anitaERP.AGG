@@ -9,6 +9,27 @@ use Symfony\Component\Process\Process;
 final class ComprobanteImpresionDespachoSupport
 {
     /**
+     * Hoja que bin/imprimir-pedido.sh pide a CUPS. Toda salida que use ese script tiene que
+     * recibirla: sin las excepciones por cola, una impresora cargada con Letter retiene el trabajo A4.
+     *
+     * @return array<string, string>
+     */
+    public static function variablesEntornoPapel(): array
+    {
+        $variables = [];
+        $media = trim((string) config('impresion_comprobante.papel_media', 'A4'));
+        if ($media !== '') {
+            $variables['IMPRESION_PAPEL_MEDIA'] = $media;
+        }
+        $mediaColas = trim((string) config('impresion_comprobante.papel_media_colas', ''));
+        if ($mediaColas !== '') {
+            $variables['IMPRESION_PAPEL_MEDIA_COLAS'] = $mediaColas;
+        }
+
+        return $variables;
+    }
+
+    /**
      * @return array{ok: bool, mensaje: string, medio: string}
      */
     public static function despachar(string $rutaPdf, ?Salida $salida, ?string $destinoNas = null): array
@@ -60,13 +81,8 @@ final class ComprobanteImpresionDespachoSupport
         if ($destinoNas !== null && $destinoNas !== '') {
             $comando = 'IMPRESION_NAS_DESTINO='.escapeshellarg($destinoNas).' '.$comando;
         }
-        $media = trim((string) config('impresion_comprobante.papel_media', 'A4'));
-        if ($media !== '') {
-            $comando = 'IMPRESION_PAPEL_MEDIA='.escapeshellarg($media).' '.$comando;
-        }
-        $mediaColas = trim((string) config('impresion_comprobante.papel_media_colas', ''));
-        if ($mediaColas !== '') {
-            $comando = 'IMPRESION_PAPEL_MEDIA_COLAS='.escapeshellarg($mediaColas).' '.$comando;
+        foreach (self::variablesEntornoPapel() as $variable => $valor) {
+            $comando = $variable.'='.escapeshellarg($valor).' '.$comando;
         }
         $process = Process::fromShellCommandline($comando);
         $process->setTimeout(60);
