@@ -56,7 +56,7 @@ class ValidacionBienUso extends FormRequest
             'numero_serie' => 'nullable|max:100',
             'estado' => 'required|in:A,I,P',
             'centrocosto_id' => 'required|integer|exists:centrocosto,id',
-            'tipo_bien' => 'required|in:I,M,P',
+            'tipo_bien' => 'nullable|in:I,M,P',
             'observaciones' => 'nullable|max:2000',
         ];
 

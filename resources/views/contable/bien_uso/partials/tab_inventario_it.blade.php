@@ -1,9 +1,9 @@
 {{-- Inventario IT: PC / m&aacute;quina / instalaciones --}}
 <div class="form-group row">
-    <label for="tipo_bien" class="col-lg-4 control-label text-right pr-2 requerido">Tipo de bien</label>
+    <label for="tipo_bien" class="col-lg-4 control-label text-right pr-2">Tipo de bien</label>
     <div class="col-lg-3">
-        <select id="tipo_bien" name="tipo_bien" class="form-control" required>
-            <option value="">-- Elija tipo --</option>
+        <select id="tipo_bien" name="tipo_bien" class="form-control">
+            <option value="">No aplica</option>
             @foreach ($tipo_bien_enum as $item)
                 <option value="{{ $item['valor'] }}"
                     {{ (string) old('tipo_bien', $data->tipo_bien ?? '') === $item['valor'] ? 'selected' : '' }}>
@@ -11,6 +11,7 @@
                 </option>
             @endforeach
         </select>
+        <small class="form-text text-muted">Opcional. Solo si el bien es de inventario de sistemas (PC, m&aacute;quina o instalaci&oacute;n).</small>
     </div>
 </div>
 
@@ -37,6 +38,7 @@
         'empresa_query' => $empresa_query ?? collect(),
         'empresa_id' => old('empresa_id', $data->empresa_id ?? null),
         'solo_lectura' => false,
+        'required' => false,
         'col_label' => 'col-lg-4 control-label text-right pr-2',
         'col_input' => 'col-lg-7',
     ])

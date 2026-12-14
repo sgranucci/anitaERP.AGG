@@ -239,6 +239,10 @@ class BienUsoRepository implements BienUsoRepositoryInterface
             $data['hostname'] = null;
         }
 
+        if (array_key_exists('tipo_bien', $data) && ($data['tipo_bien'] === '' || $data['tipo_bien'] === null)) {
+            $data['tipo_bien'] = null;
+        }
+
         if (($data['tipo_bien'] ?? '') === 'M') {
             $data['hostname'] = null;
         }

@@ -65,10 +65,15 @@ function actualizarCamposBienUsoTipo() {
 
     var $hostname = $('#hostname');
     var $uid = $('#uid');
+    var $empresa = $('#empresa_id');
     if ($hostname.length) {
         $hostname.prop('required', esPc);
     }
     if ($uid.length) {
         $uid.prop('required', tipo === 'M');
+    }
+    if ($empresa.length && $empresa.is('select')) {
+        $empresa.prop('required', esMaquina);
+        $empresa.closest('.form-group').find('label[for="empresa_id"]').toggleClass('requerido', esMaquina);
     }
 }
