@@ -253,6 +253,13 @@ function eliminarPedido(event) {
                                            rel="noopener">
                                             <i class="fas fa-file-invoice text-primary"></i>
                                         </a>
+                                        <a href="{{ route('lista_una_factura_copias', array_filter(['id' => $ventaPedido->id, 'retorno' => $retornoImpresionPath])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Imprimir eligiendo copias {{ $ventaPedido->codigo }}"
+                                           target="_blank"
+                                           rel="noopener">
+                                            <i class="fa fa-copy"></i>
+                                        </a>
                                     @endforeach
                                     @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente'
                                         && ! \App\Support\Ventas\PedidoOrigenSupport::esDeAnitaEnListado($pedido))

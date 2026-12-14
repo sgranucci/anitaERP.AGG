@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\DB;
  * Suma stkmov de Villafranca + Bierzo. Entran todos los comprobantes de venta
  * (tcomp_oper_stk 2 y 3: facturas y notas de crédito), no la lista del informe
  * de Marcela. El saldo es salida − entrada + bonificación.
+ *
+ * Bonif. = kilos a precio 0 (tipos 01/02/03) + kilos del % de línea
+ * (`cantidad × stkv_descuento / 100`) en ambos sistemas.
  */
 final class StkmovIntAgrupacionReporteSupport
 {
@@ -34,8 +37,9 @@ final class StkmovIntAgrupacionReporteSupport
         }
 
         $dto = StkmovIntAgrupacionReporteFiltros::dtoCobro($filtros['dto_cobro'] ?? null);
+        // Ambos: precio 0 + % descuento de línea como kilos bonificados.
         $villa = self::leerAnita(StkmovIntMailSupport::pathVillafranca(), $desde, $hasta, true);
-        $bierzo = self::leerAnita(StkmovIntMailSupport::pathBierzo(), $desde, $hasta, false);
+        $bierzo = self::leerAnita(StkmovIntMailSupport::pathBierzo(), $desde, $hasta, true);
         $claves = array_values(array_unique(array_merge(array_keys($villa['por_clave']), array_keys($bierzo['por_clave']))));
         $skus = [];
         foreach ($claves as $clave) {

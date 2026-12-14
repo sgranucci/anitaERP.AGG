@@ -556,7 +556,7 @@ class RemitoController extends Controller
     }
 
     /**
-     * F5 remito Z: kilos de hoy en Villafranca (comprob/compaux). FAC+ND suman, NC resta.
+     * F5 remito Z: kilos de hoy en Villafranca desde el ERP. FAC+ND suman, NC resta.
      */
     public function asignarKilos(Request $request)
     {

@@ -233,7 +233,7 @@ return [
             'titulo' => '9. Remito Z (asignar kilos con F5)',
             'parrafos' => [
                 'En planta, el remito Z es el alta de remito que se arma con Asignar kilos (F5). No es otro tipo de comprobante: lo que se guarda sigue siendo un REM letra R. En Anita queda marcado penm_ref_tipo Z (origen asignakilos). F5 está en el alta del remito. También se abre con la tecla F5 (Ctrl+F5 sigue siendo recargar el navegador). Hace falta el permiso de crear remitos.',
-                'El cuadro toma los kilos facturados hoy de ese reparto. Suman facturas y notas de débito. Restan las notas de crédito. Remitos y cobranzas de ese origen no entran. El porcentaje, de 0 a 100, es la parte que se deja afuera: 0 deja el total de esos kilos y 100 no deja kilos.',
+                'El cuadro toma los kilos facturados hoy de ese reparto en el ERP (comprobantes Villafranca). Suman facturas y notas de débito. Restan las notas de crédito. Remitos y cobranzas no entran. El porcentaje, de 0 a 100, es la parte que se deja afuera: 0 deja el total de esos kilos y 100 no deja kilos.',
                 'Un remito Z no se presenta en el COT electrónico ni se importa como remito Anita «normal», ni aparece como huérfano a asignar a una factura del mismo modo que un remito de traslado. Sirve para documentar kilos de planta; la factura Villafranca (si corresponde) ya está del otro lado.',
             ],
             'items' => [
@@ -244,7 +244,7 @@ return [
                 'Revisá y Guardar. F5 no graba solo.',
             ],
             'parrafos2' => [
-                'El aviso de éxito nombra la cantidad de ítems y de comprobantes leídos, y pide revisar antes de guardar. Si un código no existe en el ERP, lo lista como «Sin artículo ERP». Errores habituales: «Reparto inválido», «Porcentaje inválido», «Reparto sin código Anita», «No hay comprobantes del día para ese reparto», «Ningún SKU existe en el ERP» y «Sin kilos resultantes tras aplicar el porcentaje».',
+                'El aviso de éxito nombra la cantidad de ítems y de comprobantes leídos, y pide revisar antes de guardar. Si un código no existe en el ERP, lo lista como «Sin artículo ERP». Errores habituales: «Reparto inválido», «Porcentaje inválido», «Reparto sin código», «No hay comprobantes del día en Villafranca para ese reparto», «Ningún SKU existe en el ERP» y «Sin kilos resultantes tras aplicar el porcentaje».',
             ],
         ],
         [

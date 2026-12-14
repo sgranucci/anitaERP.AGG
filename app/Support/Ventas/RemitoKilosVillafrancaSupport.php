@@ -2,20 +2,20 @@
 
 namespace App\Support\Ventas;
 
-use App\ApiAnita;
 use App\Support\Stock\ArticuloSumaKilosSupport;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 /**
- * F5 remito Z: kilos del día desde Anita Villafranca (comprob + compaux).
+ * F5 remito Z: kilos del día desde el ERP (venta + venta_emision de PV Villafranca).
  *
  * FAC y ND suman; NC restan. Remitos, cobranzas y otros tipos no entran.
+ * No lee Anita (/usr2/villafranca): usa los comprobantes ya grabados en anitaERP.
  */
 final class RemitoKilosVillafrancaSupport
 {
     /**
-     * Signo de kilos según tipo Anita Villafranca (t_comp).
+     * Signo de kilos según abreviatura de tipo (FAC/ND/NC).
      * NC → -1, FAC/ND → +1, resto (REM, cobranzas, etc.) → 0.
      */
     public static function signoTipo(string $tipoAnita): int
@@ -61,17 +61,12 @@ final class RemitoKilosVillafrancaSupport
         return $sinCeros !== '' ? $sinCeros : $sku;
     }
 
-    public static function claveComprob(string $tipo, string $letra, int $sucursal, int $nro): string
-    {
-        return strtoupper(trim($tipo)).'|'.strtoupper(trim($letra)).'|'.$sucursal.'|'.$nro;
-    }
-
     /**
-     * Lee comprob+compaux de Villafranca del día y agrega kilos por SKU (ya firmados).
+     * Lee venta+venta_emision Villafranca del día y agrega kilos por SKU (ya firmados).
      *
      * @return array{ok: bool, error?: string, fecha: string, fecha_anita: int, items: list<array<string, mixed>>, comprobantes: int}
      */
-    public static function agregarKilosDelDia(int $codigoReparto): array
+    public static function agregarKilosDelDia(int $transporteId): array
     {
         $fecha = self::fechaHoy();
         $fechaAnita = self::fechaAnitaHoy();
@@ -83,81 +78,90 @@ final class RemitoKilosVillafrancaSupport
             'comprobantes' => 0,
         ];
 
-        if ($codigoReparto <= 0) {
+        if ($transporteId <= 0) {
             $base['error'] = 'Reparto inválido';
 
             return $base;
         }
 
-        $comprobs = self::listarComprobDelDia($codigoReparto, $fechaAnita);
-        if (isset($comprobs['error'])) {
-            $base['error'] = $comprobs['error'];
+        $pvDivision = PedidoFacturaAnitaArchivosSupport::idsPuntoVentaDivision();
+        if ($pvDivision === []) {
+            $base['error'] = 'No hay puntos de venta Villafranca configurados';
 
             return $base;
         }
 
-        /** @var array<string, int> $signoPorClave */
-        $signoPorClave = [];
-        foreach ($comprobs['filas'] as $fila) {
-            $row = (array) $fila;
-            $tipo = trim((string) ($row['comp_tipo'] ?? ''));
-            $signo = self::signoTipo($tipo);
-            if ($signo === 0) {
-                continue;
-            }
-            $clave = self::claveComprob(
-                $tipo,
-                (string) ($row['comp_letra'] ?? ''),
-                (int) ($row['comp_sucursal'] ?? 0),
-                (int) ($row['comp_nro_fact'] ?? 0),
-            );
-            $signoPorClave[$clave] = $signo;
-        }
+        $filas = DB::table('venta as v')
+            ->join('tipotransaccion as tt', 'tt.id', '=', 'v.tipotransaccion_id')
+            ->join('venta_emision as e', 'e.venta_id', '=', 'v.id')
+            ->leftJoin('articulo as a', 'a.id', '=', 'e.articulo_id')
+            ->whereDate('v.fecha', $fecha->toDateString())
+            ->where('v.transporte_id', $transporteId)
+            ->whereIn('v.puntoventa_id', $pvDivision)
+            ->orderBy('v.id')
+            ->orderBy('e.id')
+            ->get([
+                'v.id as venta_id',
+                'tt.abreviatura as tipo_abrev',
+                'a.sku as articulo_sku',
+                'e.detalle as linea_detalle',
+                'a.descripcion as articulo_descripcion',
+                'e.cantidad',
+                'e.pieza',
+                'e.caja',
+                'e.precio',
+                'e.incluyeimpuesto',
+            ]);
 
-        if ($signoPorClave === []) {
+        if ($filas->isEmpty()) {
             $base['error'] = 'No hay comprobantes del día en Villafranca para ese reparto';
 
             return $base;
         }
 
-        $lineas = self::listarCompauxDelDia($fechaAnita);
-        if (isset($lineas['error'])) {
-            $base['error'] = $lineas['error'];
+        $agg = [];
+        $ventasConSigno = [];
+        foreach ($filas as $fila) {
+            $signo = self::signoTipo((string) ($fila->tipo_abrev ?? ''));
+            if ($signo === 0) {
+                continue;
+            }
+            $ventasConSigno[(int) $fila->venta_id] = true;
+            self::acumularLinea($agg, [
+                'sku' => (string) ($fila->articulo_sku ?? ''),
+                'descripcion' => trim((string) ($fila->linea_detalle ?? '')) !== ''
+                    ? trim((string) $fila->linea_detalle)
+                    : trim((string) ($fila->articulo_descripcion ?? '')),
+                'kilo' => (float) ($fila->cantidad ?? 0),
+                'pieza' => (float) ($fila->pieza ?? 0),
+                'caja' => (float) ($fila->caja ?? 0),
+                'precio' => (float) ($fila->precio ?? 0),
+                'incluyeimpuesto' => $fila->incluyeimpuesto ?? 'N',
+            ], $signo);
+        }
+
+        if ($ventasConSigno === []) {
+            $base['error'] = 'No hay comprobantes del día en Villafranca para ese reparto';
 
             return $base;
         }
 
-        $agg = [];
-        foreach ($lineas['filas'] as $fila) {
-            $row = (array) $fila;
-            $clave = self::claveComprob(
-                (string) ($row['compa_tipo'] ?? ''),
-                (string) ($row['compa_letra'] ?? ''),
-                (int) ($row['compa_sucursal'] ?? 0),
-                (int) ($row['compa_nro_fact'] ?? 0),
-            );
-            if (! isset($signoPorClave[$clave])) {
-                continue;
-            }
-            self::acumularLinea($agg, $row, $signoPorClave[$clave]);
-        }
-
         if ($agg === []) {
-            $base['error'] = 'No hay ítems en compaux de Villafranca para ese reparto';
+            $base['error'] = 'No hay ítems con kilos en Villafranca para ese reparto';
 
             return $base;
         }
 
         $base['ok'] = true;
         $base['items'] = array_values($agg);
-        $base['comprobantes'] = count($signoPorClave);
+        $base['comprobantes'] = count($ventasConSigno);
 
         return $base;
     }
 
     /**
      * @param  array<string, array<string, mixed>>  $agg
-     * @param  array<string, mixed>  $linea
+     * @param  array<string, mixed>  $linea  claves: sku|compa_articulo, kilo|compa_cantidad, pieza|compa_pieza, …
      */
     public static function acumularLinea(array &$agg, array $linea, int $signo): void
     {
@@ -165,40 +169,45 @@ final class RemitoKilosVillafrancaSupport
             return;
         }
 
-        $skuRaw = trim((string) ($linea['compa_articulo'] ?? ''));
+        $skuRaw = trim((string) ($linea['sku'] ?? $linea['compa_articulo'] ?? ''));
         if (self::esLineaExcluida($skuRaw)) {
             return;
         }
 
         $sku = self::normalizarSku($skuRaw);
-        $kilo = (float) ($linea['compa_cantidad'] ?? 0);
-        $pieza = (float) ($linea['compa_pieza'] ?? 0);
-        if ($kilo == 0.0 && $pieza == 0.0) {
+        $kilo = (float) ($linea['kilo'] ?? $linea['compa_cantidad'] ?? 0);
+        $pieza = (float) ($linea['pieza'] ?? $linea['compa_pieza'] ?? 0);
+        $caja = (float) ($linea['caja'] ?? 0);
+        if ($kilo == 0.0 && $pieza == 0.0 && $caja == 0.0) {
             return;
         }
 
         if (! isset($agg[$sku])) {
+            $descripcion = trim((string) ($linea['descripcion'] ?? $linea['compa_desc'] ?? ''));
             $agg[$sku] = [
                 'sku' => $sku,
                 'sku_anita' => $skuRaw,
-                'descripcion' => trim((string) ($linea['compa_desc'] ?? '')),
+                'descripcion' => $descripcion,
                 'kilo' => 0.0,
                 'pieza' => 0.0,
                 'caja' => 0.0,
                 'precio' => 0.0,
-                'incluyeimpuesto' => self::incluyeImpuestoAnita($linea['compa_incl_imp'] ?? 'N'),
+                'incluyeimpuesto' => self::incluyeImpuestoRemito(
+                    $linea['incluyeimpuesto'] ?? $linea['compa_incl_imp'] ?? 'N'
+                ),
             ];
         }
 
         $agg[$sku]['kilo'] += $kilo * $signo;
         $agg[$sku]['pieza'] += $pieza * $signo;
+        $agg[$sku]['caja'] += $caja * $signo;
 
-        $precio = (float) ($linea['compa_precio'] ?? 0);
+        $precio = (float) ($linea['precio'] ?? $linea['compa_precio'] ?? 0);
         if ($precio > 0 && $agg[$sku]['precio'] <= 0) {
             $agg[$sku]['precio'] = $precio;
         }
         if (trim((string) ($agg[$sku]['descripcion'] ?? '')) === '') {
-            $agg[$sku]['descripcion'] = trim((string) ($linea['compa_desc'] ?? ''));
+            $agg[$sku]['descripcion'] = trim((string) ($linea['descripcion'] ?? $linea['compa_desc'] ?? ''));
         }
     }
 
@@ -224,63 +233,8 @@ final class RemitoKilosVillafrancaSupport
         return $out;
     }
 
-    /**
-     * @return array{filas: list<object>, error?: string}
-     */
-    private static function listarComprobDelDia(int $codigoReparto, int $fechaAnita): array
+    private static function incluyeImpuestoRemito(mixed $valor): string
     {
-        $codigoSql = (int) $codigoReparto;
-
-        return self::listarAnita('comprob', '
-                comp_tipo, comp_letra, comp_sucursal, comp_nro_fact,
-                comp_fecha, comp_transporte
-            ', ' WHERE comp_fecha = '.$fechaAnita
-                .' AND comp_transporte = '.$codigoSql.' ');
-    }
-
-    /**
-     * @return array{filas: list<object>, error?: string}
-     */
-    private static function listarCompauxDelDia(int $fechaAnita): array
-    {
-        return self::listarAnita('compaux', '
-                compa_tipo, compa_letra, compa_sucursal, compa_nro_fact,
-                compa_articulo, compa_cantidad, compa_pieza, compa_precio,
-                compa_desc, compa_incl_imp, compa_fecha
-            ', ' WHERE compa_fecha = '.$fechaAnita.' ');
-    }
-
-    /**
-     * @return array{filas: list<object>, error?: string}
-     */
-    private static function listarAnita(string $tabla, string $campos, string $where): array
-    {
-        $api = new ApiAnita();
-        $parseado = ApiAnita::parsearRespuestaLista($api->apiCall([
-            'acc' => 'list',
-            'sistema' => 'ventas',
-            'tabla' => $tabla,
-            'campos' => $campos,
-            'whereArmado' => $where,
-            'path_sistema' => VillafrancaFacturacionSupport::pathSistema(),
-        ]));
-
-        if ($parseado['error_lectura'] !== null) {
-            Log::warning('remito.f5.villafranca.'.$tabla, [
-                'mensaje' => $parseado['error_lectura'],
-                'where' => $where,
-            ]);
-
-            return ['filas' => [], 'error' => 'No se pudo leer '.$tabla.' de Villafranca: '.$parseado['error_lectura']];
-        }
-
-        return ['filas' => $parseado['filas']];
-    }
-
-    private static function incluyeImpuestoAnita(mixed $valor): string
-    {
-        $v = strtoupper(trim((string) $valor));
-
-        return $v === 'S' ? 'S' : 'N';
+        return FacturaLineaPrecioImpresionSupport::precioIncluyeImpuesto($valor) ? 'S' : 'N';
     }
 }

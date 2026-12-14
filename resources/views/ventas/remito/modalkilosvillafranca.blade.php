@@ -1,4 +1,4 @@
-{{-- F5 remito Z: kilos de hoy en Villafranca (comprob/compaux). FAC+ND-NC. --}}
+{{-- F5 remito Z: kilos de hoy en Villafranca (ERP venta/venta_emision). FAC+ND-NC. --}}
 <div class="modal fade" id="asignarKilosRemitoModal" tabindex="-1" role="dialog" aria-labelledby="asignarKilosRemitoLabel" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
@@ -58,5 +58,5 @@
     'tituloId' => 'asignar-kilos-remito-overlay-titulo',
     'subtituloId' => 'asignar-kilos-remito-overlay-subtitulo',
     'titulo' => 'Calculando remito Z…',
-    'subtitulo' => 'Leyendo kilos de Villafranca. Puede demorar. No cierre la página.',
+    'subtitulo' => 'Leyendo kilos Villafranca del ERP. No cierre la página.',
 ])

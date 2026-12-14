@@ -76,7 +76,7 @@ $agregarParrafos = [
         'Este pedido no entra en la división ni en el reparto 101: no hay factura de Bierzo ni de Villafranca. El stock se mueve entre depósitos del ERP. El destino es el depósito cargado en el transporte, no el punto de venta 00015 ni el 00001.',
     ],
     '9. Remito Z (asignar kilos con F5)' => [
-        'El origen de esos kilos es Anita Villafranca (/usr2/villafranca), tablas comprob y compaux del día, filtradas por el código del reparto. Facturas y notas de débito suman. Notas de crédito restan. No entran remitos ni cobranzas. Se excluyen el SKU vacío, los que empiezan con «texto» y el código 0000000000903. El porcentaje del cuadro es lo que se descuenta, a un decimal: 0 deja el 100 % de esos kilos. El remito que se guarda es un REM letra R de El Bierzo. F5 no crea la factura de Villafranca: esa factura ya está del otro lado.',
+        'El origen de esos kilos es el ERP: facturas Villafranca del día (puntos de división 00015 / 00002 / 00001) con el mismo reparto, renglones de venta_emision. Facturas y notas de débito suman. Notas de crédito restan. No entran remitos ni cobranzas. Se excluyen el SKU vacío, los que empiezan con «texto» y los artículos con suma_kilos=false. El porcentaje del cuadro es lo que se descuenta, a un decimal: 0 deja el 100 % de esos kilos. El remito que se guarda es un REM letra R de El Bierzo. F5 no crea la factura de Villafranca: esa factura ya está del otro lado. No depende de que la réplica a Anita Villafranca haya cerrado.',
     ],
     '12. Asignar un remito a una factura ya emitida' => [
         'La consulta es de una empresa por vez para no mezclar el punto 00015 de Villafranca con El Bierzo. Un pedido 101 ya facturado quedó vinculado a la factura Villafranca y no aparece como huérfano. Sí aparecen remitos de F5, o de un Solo Remito, que todavía no tienen factura.',
@@ -106,7 +106,7 @@ foreach ($secciones as $sec) {
                 ['No se pudo reservar FAC {letra} sucursal 1 en Anita Villafranca.', 'Falta compemis o falla el numerador en /usr2/villafranca.'],
                 ['El punto de venta de remito no tiene numerador configurado en Anita.', 'Falta REM R en el Anita de Bierzo.'],
                 ['No pudo actualizar el numerador del remito en Anita.', 'El número del remito no coincidió con el ya reservado.'],
-                ['No hay comprobantes del día en Villafranca para ese reparto.', 'F5 no encontró FAC, ND o NC de hoy para ese código.'],
+                ['No hay comprobantes del día en Villafranca para ese reparto.', 'F5 no encontró FAC, ND o NC de hoy en el ERP (PV Villafranca) para ese reparto.'],
             ],
         ];
     }

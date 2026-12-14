@@ -869,7 +869,8 @@ class RemitoService
     }
 
     /**
-     * F5 remito Z: kilos de hoy en Villafranca (comprob/compaux). FAC y ND suman, NC resta.
+     * F5 remito Z: kilos de hoy en Villafranca desde el ERP (venta/venta_emision).
+     * FAC y ND suman, NC resta. No lee Anita.
      */
     public function asignarKilosVillafranca(int $transporteId, float $porcentaje, int $clienteId = 0): array
     {
@@ -883,10 +884,10 @@ class RemitoService
         $transporte = Transporte::query()->find($transporteId);
         $codigoReparto = (int) ($transporte->codigo ?? 0);
         if (! $transporte || $codigoReparto <= 0) {
-            return ['error' => 'Reparto sin código Anita'];
+            return ['error' => 'Reparto sin código'];
         }
 
-        $leido = RemitoKilosVillafrancaSupport::agregarKilosDelDia($codigoReparto);
+        $leido = RemitoKilosVillafrancaSupport::agregarKilosDelDia($transporteId);
         if (! ($leido['ok'] ?? false)) {
             return ['error' => (string) ($leido['error'] ?? 'No se pudieron leer los kilos de Villafranca')];
         }
@@ -976,7 +977,7 @@ class RemitoService
             'porcentaje' => $porcentaje,
             'fecha' => $leido['fecha'],
             'origen' => RemitoZSupport::ORIGEN,
-            'fuente' => 'villafranca_comprob',
+            'fuente' => 'erp_venta_villafranca',
             'comprobantes' => (int) ($leido['comprobantes'] ?? 0),
             'kilos_base' => $kilosBase,
             'piezas_base' => $piezasBase,

@@ -70,4 +70,24 @@ class RemitoKilosVillafrancaSupportTest extends TestCase
         $this->assertEquals(8.0, $items[0]['kilo']);
         $this->assertEquals(8.0, $items[0]['pieza']);
     }
+
+    public function test_acumula_claves_erp(): void
+    {
+        $agg = [];
+        RemitoKilosVillafrancaSupport::acumularLinea($agg, [
+            'sku' => '108',
+            'kilo' => 12.5,
+            'pieza' => 5.5,
+            'caja' => 0.6,
+            'precio' => 100,
+            'descripcion' => 'Salamin',
+            'incluyeimpuesto' => '2',
+        ], 1);
+
+        $this->assertSame('108', $agg['108']['sku']);
+        $this->assertEquals(12.5, $agg['108']['kilo']);
+        $this->assertEquals(5.5, $agg['108']['pieza']);
+        $this->assertEquals(0.6, $agg['108']['caja']);
+        $this->assertSame('N', $agg['108']['incluyeimpuesto']);
+    }
 }

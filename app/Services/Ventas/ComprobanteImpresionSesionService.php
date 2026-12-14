@@ -775,8 +775,12 @@ class ComprobanteImpresionSesionService
 
         try {
             $pdfsLote = $this->generarPdfsLoteFactura($sesion, $idxsPapel === [] ? [] : $idxsPapel);
+            $resultadosPapel = config('impresion_comprobante.papel_trabajo_unico', true)
+                ? $this->ejecutarPapelTrabajoUnico($pack, $idxsPapel, $pdfsLote, $modo, $usuarioId)
+                : [];
             foreach ($idxsPapel as $idx) {
-                $resultado = $this->ejecutarLinea($pack[$idx] ?? [], $modo, $usuarioId, null, $pdfsLote[$idx] ?? null);
+                $resultado = $resultadosPapel[$idx]
+                    ?? $this->ejecutarLinea($pack[$idx] ?? [], $modo, $usuarioId, null, $pdfsLote[$idx] ?? null);
                 $resultados[$idx] = $resultado;
                 if (
                     ! empty($resultado['pdf_path'])
@@ -798,6 +802,139 @@ class ComprobanteImpresionSesionService
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    /**
+     * Copias de papel con la misma salida van en un solo PDF / trabajo, en el orden del pack.
+     * Devuelve solo los idx despachados así; el resto sigue por ejecutarLinea.
+     *
+     * @param  array<int, array<string, mixed>>  $pack
+     * @param  list<int>  $idxs
+     * @param  array<int, string>  $pdfsLote
+     * @return array<int, array<string, mixed>>
+     */
+    private function ejecutarPapelTrabajoUnico(array $pack, array $idxs, array $pdfsLote, string $modo, ?int $usuarioId): array
+    {
+        $grupos = [];
+        $pdfs = [];
+        foreach ($idxs as $idx) {
+            $linea = $pack[$idx] ?? [];
+            if (! empty($linea['destino_path'])) {
+                continue;
+            }
+            $pdf = $pdfsLote[$idx] ?? null;
+            if (! is_string($pdf) || ! is_file($pdf)) {
+                try {
+                    $pdf = $this->generarPdf(
+                        (string) ($linea['formulario'] ?? ''),
+                        (int) ($linea['documento_id'] ?? 0),
+                        (string) ($linea['leyenda'] ?? 'ORIGINAL'),
+                        $linea
+                    );
+                } catch (\Throwable) {
+                    continue;
+                }
+            }
+            $salida = $this->resolverSalida($linea);
+            if ($salida === null || ! is_file($pdf)) {
+                continue;
+            }
+            $pdfs[$idx] = $pdf;
+            $grupos[$salida->id]['salida'] = $salida;
+            $grupos[$salida->id]['idxs'][] = $idx;
+        }
+
+        $resultados = [];
+        foreach ($grupos as $grupo) {
+            if (count($grupo['idxs']) < 2) {
+                continue;
+            }
+            $unido = $this->unirPdfsTrabajo(array_map(fn (int $i) => $pdfs[$i], $grupo['idxs']));
+            if ($unido === null) {
+                continue;
+            }
+            try {
+                $despacho = ComprobanteImpresionDespachoSupport::despachar($unido, $grupo['salida'], null);
+            } finally {
+                @unlink($unido);
+            }
+            foreach ($grupo['idxs'] as $idx) {
+                $resultados[$idx] = $this->registrarDespachoLinea($pack[$idx] ?? [], $modo, $usuarioId, $grupo['salida'], $despacho, $pdfs[$idx]);
+            }
+        }
+
+        return $resultados;
+    }
+
+    /**
+     * @param  list<string>  $rutas
+     */
+    private function unirPdfsTrabajo(array $rutas): ?string
+    {
+        $dir = storage_path('pdf/impresion_sesion');
+        if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
+            return null;
+        }
+        $destino = $dir.'/trabajo-'.uniqid('', true).'.pdf';
+        $temporales = [];
+        try {
+            $merger = new PDFMerger;
+            foreach ($rutas as $i => $ruta) {
+                $tmp = $dir.'/trabajo-src-'.uniqid('', true).'-'.$i.'.pdf';
+                copy($ruta, $tmp);
+                $temporales[] = $tmp;
+                $merger->addPDF($tmp, 'all', $this->orientacionPdf($tmp));
+            }
+            $merger->merge('file', $destino);
+        } catch (\Throwable $e) {
+            report($e);
+            @unlink($destino);
+
+            return null;
+        } finally {
+            foreach ($temporales as $tmp) {
+                @unlink($tmp);
+            }
+        }
+
+        return is_file($destino) ? $destino : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $linea
+     * @param  array{ok: bool, mensaje: string, medio: string}  $despacho
+     * @return array<string, mixed>
+     */
+    private function registrarDespachoLinea(array $linea, string $modo, ?int $usuarioId, Salida $salida, array $despacho, string $pdfPath): array
+    {
+        $ok = (bool) $despacho['ok'];
+        $estado = $ok ? ComprobanteImpresionLog::ESTADO_OK : ComprobanteImpresionLog::ESTADO_ERROR;
+        $formulario = (string) ($linea['formulario'] ?? '');
+        $leyenda = (string) ($linea['leyenda'] ?? 'ORIGINAL');
+
+        ComprobanteImpresionLog::query()->create([
+            'documento_tipo' => $linea['documento_tipo'] ?? $formulario,
+            'documento_id' => (int) ($linea['documento_id'] ?? 0),
+            'formulario' => $formulario,
+            'copia_codigo' => (string) ($linea['copia_codigo'] ?? ''),
+            'copia_leyenda' => $leyenda,
+            'salida_id' => $salida->id,
+            'destino_path' => null,
+            'estado' => $estado,
+            'mensaje' => $despacho['mensaje'],
+            'intentos' => 1,
+            'medio' => $despacho['medio'],
+            'modo' => $modo,
+            'usuario_id' => $usuarioId,
+        ]);
+
+        return array_merge($linea, [
+            'ok' => $ok,
+            'mensaje' => $despacho['mensaje'],
+            'estado' => $estado,
+            'pdf_path' => $pdfPath,
+            'incluir_en_pdf_sesion' => (bool) ($linea['incluir_en_pdf_sesion'] ?? false),
+        ]);
     }
 
     /**

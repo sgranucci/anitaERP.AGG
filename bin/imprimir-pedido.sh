@@ -149,9 +149,23 @@ fi
 
 adaptar_pdf_xerox_b230
 
-# DomPDF del pedido siempre es A4. Sin media=A4, colas CUPS en Letter (ej. BIE_PS_204)
-# + fit-to-page achican ~6–9% y la hoja se ve “muy chica” frente a impresoras ya en A4.
-LP_OUT="$(lp -d "$COLA" -o media=A4 -o fit-to-page "$FILE" 2>&1)" || {
+# Pedir A4 a una impresora cargada con Letter (BIE_PS_204) la deja retenida hasta
+# liberarla desde el panel; con Letter + fit-to-page el PDF A4 sale ~6% más chico, pero sale.
+# IMPRESION_PAPEL_MEDIA_COLAS="BIE_PS_204=Letter,OTRA=cola" pisa IMPRESION_PAPEL_MEDIA por cola.
+MEDIA="${IMPRESION_PAPEL_MEDIA:-A4}"
+IFS=',' read -r -a MEDIA_COLAS <<<"${IMPRESION_PAPEL_MEDIA_COLAS:-}"
+for par in "${MEDIA_COLAS[@]}"; do
+  par="${par// /}"
+  if [[ "${par%%=*}" == "$COLA" && -n "${par#*=}" ]]; then
+    MEDIA="${par#*=}"
+  fi
+done
+if [[ "${MEDIA,,}" == "cola" ]]; then
+  MEDIA="$(lpoptions -p "$COLA" -l 2>/dev/null | sed -n 's/^PageSize[^:]*:.*\*\([^ ]*\).*/\1/p' | head -1)"
+  MEDIA="${MEDIA:-A4}"
+fi
+
+LP_OUT="$(lp -d "$COLA" -o "media=${MEDIA}" -o fit-to-page "$FILE" 2>&1)" || {
   echo "Error al enviar a la cola «${COLA}»: ${LP_OUT}" >&2
   exit 1
 }

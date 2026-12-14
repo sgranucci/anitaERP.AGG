@@ -60,6 +60,14 @@ final class ComprobanteImpresionDespachoSupport
         if ($destinoNas !== null && $destinoNas !== '') {
             $comando = 'IMPRESION_NAS_DESTINO='.escapeshellarg($destinoNas).' '.$comando;
         }
+        $media = trim((string) config('impresion_comprobante.papel_media', 'A4'));
+        if ($media !== '') {
+            $comando = 'IMPRESION_PAPEL_MEDIA='.escapeshellarg($media).' '.$comando;
+        }
+        $mediaColas = trim((string) config('impresion_comprobante.papel_media_colas', ''));
+        if ($mediaColas !== '') {
+            $comando = 'IMPRESION_PAPEL_MEDIA_COLAS='.escapeshellarg($mediaColas).' '.$comando;
+        }
         $process = Process::fromShellCommandline($comando);
         $process->setTimeout(60);
         $process->run();
