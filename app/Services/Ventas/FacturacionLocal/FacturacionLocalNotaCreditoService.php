@@ -49,8 +49,9 @@ final class FacturacionLocalNotaCreditoService
      * }|null  $opciones  Solo Facturación Local / marketplace Ferli (no gastronomía).
      *   venta_emision_ids limita la NC a esos ítems (cambio: solo lo devuelto).
      *   precios_por_emision reemplaza el precio de la factura (precio editado en el legajo).
-     *   Con ese array se marca respetar_precios_enviados: si no, calculaFacturaGeneral
-     *   vuelve a copiar el precio pagado de la factura (2x1 / promo de Tiendanube).
+     *   El payload ya manda el precio de lista (el guardado está neto del % de línea).
+     *   respetar_precios_enviados evita que calculaFacturaGeneral lo pise con ese neto
+     *   y el % se aplique otra vez (FAC A 585.000 → NCD 380.250, dto 35 %).
      *   precios_finales: el unitario enviado ya es el importe a acreditar (precio lleno),
      *   sin reaplicar el descuento de línea ni el de pie, y sin tope al precio cobrado.
      *   omitir_tope_factura: la nota puede superar el total de la factura origen.
@@ -574,8 +575,9 @@ final class FacturacionLocalNotaCreditoService
                 // Anulación completa: no se usan, el asiento copia el de la factura.
                 // Parcial: FacturacionService los descarta y la contrapartida es L-notas de crédito.
                 'asiento_medios_pago' => $this->cobranzaService->mediosDesdeVentaFac((int) $ventaOrigen->id),
-                // El legajo manda el precio (lista / corregido). Sin esto se pisa con el pagado en la FAC.
-                'respetar_precios_enviados' => $preciosPorEmision !== null,
+                // El precio del payload ya es el de lista (o el editado / final).
+                // Si se deja copiar el neto guardado, el % de línea se descuenta dos veces.
+                'respetar_precios_enviados' => true,
             ],
             '_descuentos_linea_item' => $descuentos,
         ];
