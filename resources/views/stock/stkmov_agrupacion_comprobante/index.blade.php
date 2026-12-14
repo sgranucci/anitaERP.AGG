@@ -16,8 +16,9 @@
             </div>
             <div class="card-body">
                 <p class="text-muted small">
-                    El saldo suma los kilos de los comprobantes marcados como salida y resta los de entrada.
-                    Factura suma. Nota de crédito resta. Para sumar otro, cargue el código de tres letras.
+                    En el reporte se elige qué comprobantes entran. Acá se define si un código suma o resta
+                    cuando el criterio tiene que ser distinto al del tipo de transacción: salida suma, entrada resta.
+                    Factura suma. Nota de crédito resta. Para un código que no está en el maestro, cárguelo acá.
                 </p>
                 <table class="table table-sm table-bordered">
                     <thead style="background:#85C1E9;color:#17202A;">

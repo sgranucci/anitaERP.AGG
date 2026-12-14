@@ -4,6 +4,7 @@ namespace App\Support\Stock;
 
 use App\ApiAnita;
 use App\Models\Stock\StkmovAgrupacionComprobante;
+use App\Models\Ventas\Tipotransaccion;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -11,14 +12,91 @@ use Illuminate\Support\Facades\DB;
  *
  * Primero lee las facturas del ERP. Anita completa los comprobantes que el ERP no tiene
  * (misma clave tipo + letra + sucursal + número + artículo). El saldo es kilos de salida
- * menos kilos de entrada, según el signo configurado de cada comprobante. El porcentaje
- * de importe y el de kilos se miden contra el total del período. El cociente es el
- * cociente de esos dos porcentajes.
+ * menos kilos de entrada. El signo sale de la configuración del comprobante; si no está
+ * cargado, la salida de stock suma y la entrada resta. El porcentaje de importe y el
+ * de kilos se miden contra el total del período. El cociente es el cociente de esos
+ * dos porcentajes.
  */
 final class StkmovAgrupacionReporteSupport
 {
+    /** @var list<array{codigo: string, nombre: string, signo: int}>|null */
+    private static ?array $catalogoCache = null;
+
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string}  $filtros
+     * Comprobantes de venta que mueven stock, más los que estén solo en la configuración.
+     *
+     * @return list<array{codigo: string, nombre: string, signo: int}>
+     */
+    public static function catalogo(): array
+    {
+        if (self::$catalogoCache !== null) {
+            return self::$catalogoCache;
+        }
+
+        $config = StkmovAgrupacionComprobante::mapaSignos();
+        $out = [];
+        $filas = Tipotransaccion::query()
+            ->where('estado', 'A')
+            ->whereIn('operacionstock', ['S', 'E'])
+            ->whereNotNull('abreviatura')
+            ->orderBy('abreviatura')
+            ->get(['abreviatura', 'nombre', 'operacionstock']);
+
+        foreach ($filas as $fila) {
+            $codigo = strtoupper(trim((string) $fila->abreviatura));
+            if (preg_match('/^[A-Z0-9]{1,3}$/', $codigo) !== 1 || isset($out[$codigo])) {
+                continue;
+            }
+            $out[$codigo] = [
+                'codigo' => $codigo,
+                'nombre' => trim((string) $fila->nombre),
+                'signo' => $config[$codigo] ?? (strtoupper((string) $fila->operacionstock) === 'E' ? -1 : 1),
+            ];
+        }
+
+        foreach ($config as $codigo => $signo) {
+            if (isset($out[$codigo])) {
+                continue;
+            }
+            $out[$codigo] = [
+                'codigo' => $codigo,
+                'nombre' => '',
+                'signo' => $signo,
+            ];
+        }
+
+        ksort($out);
+        self::$catalogoCache = array_values($out);
+
+        return self::$catalogoCache;
+    }
+
+    /**
+     * @param  list<string>  $codigos
+     * @return array<string, int>
+     */
+    public static function signosDe(array $codigos): array
+    {
+        $pedidos = [];
+        foreach ($codigos as $codigo) {
+            $codigo = strtoupper(trim((string) $codigo));
+            if ($codigo !== '') {
+                $pedidos[$codigo] = true;
+            }
+        }
+
+        $signos = [];
+        foreach (self::catalogo() as $opcion) {
+            if (isset($pedidos[$opcion['codigo']])) {
+                $signos[$opcion['codigo']] = (int) $opcion['signo'];
+            }
+        }
+
+        return $signos;
+    }
+
+    /**
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, comprobantes?: list<string>}  $filtros
      * @return array{
      *   filas: list<array<string, mixed>>,
      *   totales: array<string, float|int|string>,
@@ -33,9 +111,9 @@ final class StkmovAgrupacionReporteSupport
             throw new \InvalidArgumentException('Indique desde y hasta fecha.');
         }
 
-        $signos = StkmovAgrupacionComprobante::mapaSignos();
+        $signos = self::signosDe($filtros['comprobantes'] ?? []);
         if ($signos === []) {
-            throw new \InvalidArgumentException('No hay comprobantes configurados para este reporte.');
+            throw new \InvalidArgumentException('Indique al menos un comprobante.');
         }
 
         $erp = self::leerErp($desde, $hasta, $signos);

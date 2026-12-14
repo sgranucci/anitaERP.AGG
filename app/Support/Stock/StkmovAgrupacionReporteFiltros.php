@@ -9,8 +9,11 @@ use Illuminate\Http\Request;
  */
 final class StkmovAgrupacionReporteFiltros
 {
+    /** @var list<string> */
+    public const COMPROBANTES_DEFAULT = ['FAC', 'NCD', 'NCE'];
+
     /**
-     * @return array{fecha_desde: string, fecha_hasta: string}
+     * @return array{fecha_desde: string, fecha_hasta: string, comprobantes: list<string>}
      */
     public static function resolverDesdeRequest(Request $request): array
     {
@@ -23,24 +26,29 @@ final class StkmovAgrupacionReporteFiltros
         return [
             'fecha_desde' => $desde,
             'fecha_hasta' => $hasta,
+            'comprobantes' => self::comprobantes($request),
         ];
     }
 
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string}  $filtros
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, comprobantes?: list<string>}  $filtros
      * @return array<string, mixed>
      */
     public static function paraQueryString(array $filtros): array
     {
+        $comprobantes = array_values($filtros['comprobantes'] ?? []);
+
         return array_filter([
             'fecha_desde' => $filtros['fecha_desde'] ?? null,
             'fecha_hasta' => $filtros['fecha_hasta'] ?? null,
+            'comprobantes' => $comprobantes,
+            'comprobantes_envio' => $comprobantes !== [] ? 1 : null,
             'consultar' => 1,
-        ], static fn ($v) => $v !== null && $v !== '');
+        ], static fn ($v) => $v !== null && $v !== '' && $v !== []);
     }
 
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string}  $filtros
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, comprobantes?: list<string>}  $filtros
      * @param  list<string>  $codigos
      */
     public static function subtitulo(array $filtros, array $codigos): string
@@ -83,5 +91,32 @@ final class StkmovAgrupacionReporteFiltros
         }
 
         return '';
+    }
+
+    /**
+     * Sin envío del formulario: FAC, NCD y NCE. Con envío y ninguna tilde: lista vacía.
+     *
+     * @return list<string>
+     */
+    private static function comprobantes(Request $request): array
+    {
+        if (! $request->has('comprobantes') && ! $request->boolean('comprobantes_envio')) {
+            return self::COMPROBANTES_DEFAULT;
+        }
+
+        $raw = $request->input('comprobantes', []);
+        if (! is_array($raw)) {
+            $raw = [$raw];
+        }
+
+        $out = [];
+        foreach ($raw as $codigo) {
+            $codigo = strtoupper(trim((string) $codigo));
+            if (preg_match('/^[A-Z0-9]{1,3}$/', $codigo) === 1) {
+                $out[$codigo] = $codigo;
+            }
+        }
+
+        return array_values($out);
     }
 }

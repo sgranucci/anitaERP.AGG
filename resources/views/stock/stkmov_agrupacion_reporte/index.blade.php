@@ -36,10 +36,8 @@
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
                         Totales por agrupación, en kilos. Toma la facturación del ERP y completa con Anita
-                        los comprobantes que acá todavía no están.
-                        @if (! empty($codigos))
-                            Entran: {{ implode(', ', $codigos) }}.
-                        @endif
+                        los comprobantes que acá todavía no están. La factura y la nota de débito suman.
+                        La nota de crédito resta.
                     </p>
                     @if (! empty($error))
                         <div class="alert alert-warning">{{ $error }}</div>
@@ -57,6 +55,31 @@
                         <div class="col-lg-3">
                             <input type="date" name="fecha_hasta" id="fecha_hasta" class="form-control"
                                    value="{{ $filtros['fecha_hasta'] ?? '' }}" required>
+                        </div>
+                    </div>
+                    <div class="form-group row">
+                        <label class="col-lg-2 control-label text-right pr-2">Comprobantes</label>
+                        <div class="col-lg-10">
+                            <input type="hidden" name="comprobantes_envio" value="1">
+                            <div class="d-flex flex-wrap align-items-center" style="gap:.35rem 1.1rem;">
+                                @foreach ($catalogo as $opcion)
+                                    <div class="custom-control custom-checkbox">
+                                        <input type="checkbox"
+                                               class="custom-control-input js-comprobante-agrupacion"
+                                               id="comp-{{ $opcion['codigo'] }}"
+                                               name="comprobantes[]"
+                                               value="{{ $opcion['codigo'] }}"
+                                               @checked(in_array($opcion['codigo'], $filtros['comprobantes'] ?? [], true))>
+                                        <label class="custom-control-label" for="comp-{{ $opcion['codigo'] }}"
+                                               title="{{ (int) $opcion['signo'] < 0 ? 'Resta kilos' : 'Suma kilos' }}">
+                                            {{ $opcion['codigo'] }}
+                                            @if ($opcion['nombre'] !== '')
+                                                <span class="text-muted">{{ $opcion['nombre'] }}</span>
+                                            @endif
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
                         </div>
                     </div>
                     <div class="form-group row mb-0">

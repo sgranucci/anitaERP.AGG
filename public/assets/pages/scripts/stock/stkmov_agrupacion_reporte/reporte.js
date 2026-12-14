@@ -50,8 +50,13 @@
 
     var form = document.getElementById('form-stkmov-agrupacion');
     if (form) {
-        form.addEventListener('submit', function () {
+        form.addEventListener('submit', function (e) {
             if (!form.checkValidity()) {
+                return;
+            }
+            if (!form.querySelector('.js-comprobante-agrupacion:checked')) {
+                e.preventDefault();
+                alert('Indique al menos un comprobante.');
                 return;
             }
             mostrar('Consultando movimientos…', 'Lee el ERP y, si hace falta, Anita. Puede demorar. No cierre la página.');

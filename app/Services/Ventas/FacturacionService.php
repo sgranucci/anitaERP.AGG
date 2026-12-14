@@ -3965,6 +3965,11 @@ class FacturacionService
 		$comprobantesAsociadosMostrador = null;
 		if ($esMostradorNcFce) {
 			$refCodigo = trim((string) ($data['fce_comprobante_referenciado'] ?? ''));
+			// En el resto del formulario 0 es «ninguno» (transporte, condición). No es un comprobante.
+			if ($refCodigo !== '' && preg_match('/^0+$/', $refCodigo)) {
+				$refCodigo = '';
+				$data['fce_comprobante_referenciado'] = '';
+			}
 			$asocParsed = $refCodigo !== ''
 				? ArcaFceNcMostradorSupport::parsearCodigoComprobante($refCodigo)
 				: null;
@@ -3978,7 +3983,8 @@ class FacturacionService
 				// NC/ND FE sin asociación: no informar CbteAsoc; MTXCA usa periodoComprobantesAsociados.
 				$comprobantesAsociadosMostrador = [];
 			} elseif ($asocParsed === null) {
-				return ['error' => 'Comprobante referenciado inválido (ej. FCE A-00008-00001234 o FAC A-00008-00001234).'];
+				$recibido = mb_substr($refCodigo, 0, 40);
+				return ['error' => 'Comprobante referenciado inválido ("'.$recibido.'"). Ej.: FCE A-00008-00001234 o FAC A-00008-00001234.'];
 			} elseif (ArcaFceNcMostradorSupport::esTipoFacturaFce((int) $asocParsed['tipo'])) {
 				$referenciaFactura = $refCodigo;
 				$comprobantesAsociadosMostrador = [$asocParsed];

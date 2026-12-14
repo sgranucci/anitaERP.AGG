@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Stock;
 
 use App\Exports\Stock\StkmovAgrupacionReporteExport;
 use App\Http\Controllers\Controller;
-use App\Models\Stock\StkmovAgrupacionComprobante;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\DompdfListadoSupport;
@@ -26,13 +25,15 @@ class StkmovAgrupacionReporteController extends Controller
             $filtros['fecha_hasta'] = $filtros['fecha_hasta'] !== '' ? $filtros['fecha_hasta'] : date('Y-m-d');
         }
 
+        $signos = StkmovAgrupacionReporteSupport::signosDe($filtros['comprobantes']);
+        $filtros['comprobantes'] = array_keys($signos);
         $filtrosQuery = StkmovAgrupacionReporteFiltros::paraQueryString($filtros);
         $consultado = $request->boolean('consultar');
         $filas = null;
         $totales = null;
         $aviso = '';
         $error = null;
-        $codigos = array_keys(StkmovAgrupacionComprobante::mapaSignos());
+        $codigos = array_keys($signos);
 
         if ($consultado) {
             try {
@@ -69,6 +70,7 @@ class StkmovAgrupacionReporteController extends Controller
             'aviso' => $aviso,
             'error' => $error,
             'codigos' => $codigos,
+            'catalogo' => StkmovAgrupacionReporteSupport::catalogo(),
             'subtitulo' => StkmovAgrupacionReporteFiltros::subtitulo($filtros, $codigos),
             'puede_configurar' => can('editar-stkmov-agrupacion-comprobante', false),
             'puede_ver_articulo' => can('editar-articulos', false) || can('listar-articulos', false),
@@ -84,7 +86,8 @@ class StkmovAgrupacionReporteController extends Controller
         ini_set('max_execution_time', '0');
 
         $filtros = StkmovAgrupacionReporteFiltros::resolverDesdeRequest($request);
-        $codigos = array_keys(StkmovAgrupacionComprobante::mapaSignos());
+        $filtros['comprobantes'] = array_keys(StkmovAgrupacionReporteSupport::signosDe($filtros['comprobantes']));
+        $codigos = $filtros['comprobantes'];
         try {
             $resultado = $this->resultado($filtros);
         } catch (\Throwable $e) {
@@ -139,12 +142,14 @@ class StkmovAgrupacionReporteController extends Controller
     }
 
     /**
-     * @param  array{fecha_desde: string, fecha_hasta: string}  $filtros
+     * @param  array{fecha_desde: string, fecha_hasta: string, comprobantes: list<string>}  $filtros
      * @return array{filas: list<array<string, mixed>>, totales: array<string, mixed>, aviso: string}
      */
     private function resultado(array $filtros): array
     {
-        $firma = md5(json_encode($filtros).'|'.json_encode(StkmovAgrupacionComprobante::mapaSignos()));
+        $signos = StkmovAgrupacionReporteSupport::signosDe($filtros['comprobantes'] ?? []);
+        $filtros['comprobantes'] = array_keys($signos);
+        $firma = md5(json_encode($filtros).'|'.json_encode($signos));
         $cache = session('stkmov_agrupacion_reporte');
         if (is_array($cache) && ($cache['firma'] ?? '') === $firma && is_array($cache['resultado'] ?? null)) {
             return $cache['resultado'];

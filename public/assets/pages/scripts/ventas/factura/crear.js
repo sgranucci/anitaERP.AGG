@@ -3385,6 +3385,10 @@
 			return true;
 		}
 		var ref = $.trim($('#fce_comprobante_referenciado').val() || '');
+		if (/^0+$/.test(ref)) {
+			ref = '';
+			$('#fce_comprobante_referenciado').val('');
+		}
 		var esNce = facturaTipoEsNcNdFceMostrador();
 
 		if (esNce) {

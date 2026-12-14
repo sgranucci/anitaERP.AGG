@@ -208,9 +208,10 @@ function resolverFacturaReferenciaPorCodigo(avisar) {
         return;
     }
     var codigo = $.trim($('#fce_comprobante_referenciado').val() || '');
-    if (codigo === '') {
+    // 0 es «sin comprobante», igual que dejar el campo vacío.
+    if (codigo === '' || /^0+$/.test(codigo)) {
         facturaReferenciaInvalidaMarcada = false;
-        $('#fce_comprobante_referenciado').removeAttr('data-factura-referencia-invalida');
+        $('#fce_comprobante_referenciado').val('').removeAttr('data-factura-referencia-invalida');
         return;
     }
     if ($('#fce_comprobante_referenciado').attr('data-factura-referencia-invalida') === codigo) {
