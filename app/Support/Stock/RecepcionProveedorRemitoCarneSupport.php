@@ -2,6 +2,7 @@
 
 namespace App\Support\Stock;
 
+use App\ApiAnita;
 use App\Models\Compras\Proveedor;
 use App\Services\Arca\ArcaWsremcarneService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -10,8 +11,8 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Remito electrónico cárnico (wsremcarne) en la recepción de proveedor.
- * El certificado de El Bierzo consulta como receptor y puede informar ACE (entregado).
+ * Remito Surmar en recepción: kilos y artículo desde Anita (/usr2/surmar pendmov).
+ * ARCA (wsremcarne) aporta estado y permite marcar ACE (entregado).
  */
 final class RecepcionProveedorRemitoCarneSupport
 {
@@ -149,47 +150,191 @@ final class RecepcionProveedorRemitoCarneSupport
         if (self::esProveedorSurmar($proveedorId)) {
             self::recordarPunto((int) $parsed['punto']);
         }
-        $empresaCert = self::empresaCertificado();
-        // El papel del punto 6 lo emite El Bierzo (CUIT del certificado), no el CUIT del proveedor.
+
+        $esSurmar = self::esProveedorSurmar($proveedorId);
+        $lineasAnita = [];
+        if ($esSurmar) {
+            $lineasAnita = self::cruzarPendmovSurmarConOc(
+                self::leerPendmovSurmar($parsed['punto'], $parsed['numero']),
+                $ordencompraId
+            );
+        }
+
+        $remitoArca = self::consultarArcaOpcional($proveedorId, $parsed['punto'], $parsed['numero']);
+        $estado = (string) ($remitoArca['estado'] ?? '');
+        $lineas = $lineasAnita !== []
+            ? $lineasAnita
+            : self::cruzarMercaderiaConOc($remitoArca['mercaderias'] ?? [], $ordencompraId);
+
+        if ($lineas === []) {
+            $avisoArca = (string) ($remitoArca['aviso'] ?? '');
+            $tieneArca = trim((string) ($remitoArca['cod_remito'] ?? '')) !== ''
+                || (($remitoArca['mercaderias'] ?? []) !== []);
+            if (! $tieneArca) {
+                throw new RuntimeException(
+                    $avisoArca !== ''
+                        ? $avisoArca
+                        : ('No se encontró el remito REM R '.$parsed['punto'].'-'.$parsed['numero']
+                            .' en Surmar (/usr2/surmar) ni en ARCA.')
+                );
+            }
+        }
+
+        return [
+            'cod_remito' => (string) ($remitoArca['cod_remito'] ?? ''),
+            'estado' => $estado,
+            'estado_etiqueta' => $estado !== '' ? self::etiquetaEstado($estado) : ($lineasAnita !== [] ? 'Surmar (Anita)' : 'Sin estado'),
+            'tipo_comprobante' => (int) ($remitoArca['tipo_comprobante'] ?? 995),
+            'punto_emision' => (int) ($remitoArca['punto_emision'] ?? $parsed['punto']),
+            'nro_remito' => (string) ($remitoArca['nro_remito'] ?? $parsed['numero']),
+            'cod_autorizacion' => (string) ($remitoArca['cod_autorizacion'] ?? ''),
+            'fecha_emision' => (string) ($remitoArca['fecha_emision'] ?? ''),
+            'fecha_vencimiento' => (string) ($remitoArca['fecha_vencimiento'] ?? ''),
+            'cuit_titular' => (string) ($remitoArca['cuit_titular'] ?? ''),
+            'cuit_receptor' => (string) ($remitoArca['cuit_receptor'] ?? ''),
+            'categoria_receptor' => (int) ($remitoArca['categoria_receptor'] ?? 0),
+            'tipo_receptor' => (string) ($remitoArca['tipo_receptor'] ?? ''),
+            'mercaderias' => $remitoArca['mercaderias'] ?? [],
+            'cuit_emisor' => (string) ($remitoArca['cuit_emisor'] ?? ''),
+            'fuente_lineas' => $lineasAnita !== [] ? 'surmar_anita' : 'arca',
+            'lineas' => $lineas,
+            'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
+            'aviso_arca' => (string) ($remitoArca['aviso'] ?? ''),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function consultarArcaOpcional(int $proveedorId, int $punto, int $numero): ?array
+    {
         $cuits = self::esProveedorSurmar($proveedorId)
             ? array_values(array_unique([self::cuitTitular(), self::cuitProveedor($proveedorId)]))
             : [self::cuitProveedor($proveedorId)];
 
-        $remito = null;
-        $cuitEmisor = $cuits[0];
+        $empresaCert = self::empresaCertificado();
         $ultimoError = null;
         foreach ($cuits as $cuitCandidato) {
             try {
                 $remito = app(ArcaWsremcarneService::class)->consultarRemitoPorComprobante(
                     $empresaCert,
                     $cuitCandidato,
-                    $parsed['punto'],
-                    $parsed['numero'],
+                    $punto,
+                    $numero,
                 );
-                $cuitEmisor = $cuitCandidato;
-                break;
+                $remito['cuit_emisor'] = (string) $cuitCandidato;
+
+                return $remito;
             } catch (\Throwable $e) {
                 $ultimoError = $e;
-                if (stripos($e->getMessage(), 'ticket vigente') !== false
-                    || stripos($e->getMessage(), 'ya posee un TA') !== false
-                    || stripos($e->getMessage(), 'WSAA') !== false) {
-                    throw $e;
-                }
             }
         }
-        if (! is_array($remito)) {
-            throw $ultimoError ?? new RuntimeException('ARCA no devolvió el remito.');
+
+        return $ultimoError === null ? null : ['aviso' => $ultimoError->getMessage(), 'mercaderias' => []];
+    }
+
+    /**
+     * Kilos del remito Surmar: pendmov (coincide con el papel). stkmov guarda otra cantidad.
+     *
+     * @return list<object>
+     */
+    private static function leerPendmovSurmar(int $punto, int $numero): array
+    {
+        $path = rtrim((string) config('anita.surmar_path', '/usr2/surmar'), '/') ?: '/usr2/surmar';
+        $api = new ApiAnita();
+        $raw = $api->apiCall([
+            'acc' => 'list',
+            'sistema' => 'ventas',
+            'path_sistema' => $path,
+            'tabla' => 'pendmov',
+            'campos' => 'penv_articulo,penv_cantidad,penv_pieza,penv_orden,penv_tipo,penv_letra,penv_sucursal,penv_nro',
+            'whereArmado' => " WHERE penv_tipo='REM' AND penv_letra='R'"
+                .' AND penv_sucursal='.$punto
+                .' AND penv_nro='.$numero.' ',
+            'orderBy' => 'penv_orden',
+        ]);
+        $msg = ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null);
+        if ($msg !== null) {
+            throw new RuntimeException('Surmar Anita: '.$msg);
         }
 
-        $lineas = self::cruzarMercaderiaConOc($remito['mercaderias'] ?? [], $ordencompraId);
-        $estado = (string) ($remito['estado'] ?? '');
+        return ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '');
+    }
 
-        return $remito + [
-            'cuit_emisor' => (string) $cuitEmisor,
-            'lineas' => $lineas,
-            'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
-            'estado_etiqueta' => self::etiquetaEstado($estado),
-        ];
+    /**
+     * @param  list<object|array<string, mixed>>  $filasPendmov
+     * @return list<array<string, mixed>>
+     */
+    private static function cruzarPendmovSurmarConOc(array $filasPendmov, int $ordencompraId): array
+    {
+        $porSku = [];
+        foreach ($filasPendmov as $fila) {
+            $f = is_array($fila) ? $fila : (array) $fila;
+            $skuRaw = trim((string) ($f['penv_articulo'] ?? ''));
+            $sku = ltrim($skuRaw, '0');
+            if ($sku === '') {
+                continue;
+            }
+            if (! isset($porSku[$sku])) {
+                $porSku[$sku] = [
+                    'sku' => $sku,
+                    'kilos' => 0.0,
+                    'unidades' => 0.0,
+                    'orden' => (int) ($f['penv_orden'] ?? 0),
+                ];
+            }
+            $porSku[$sku]['kilos'] += (float) ($f['penv_cantidad'] ?? 0);
+            $porSku[$sku]['unidades'] += (float) ($f['penv_pieza'] ?? 0);
+        }
+
+        $ocPorSku = [];
+        if ($ordencompraId > 0) {
+            $filas = DB::table('ordencompra_articulo as oa')
+                ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
+                ->where('oa.ordencompra_id', $ordencompraId)
+                ->orderBy('oa.id')
+                ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion']);
+            foreach ($filas as $fila) {
+                $sku = ltrim(trim((string) $fila->sku), '0');
+                if ($sku === '') {
+                    continue;
+                }
+                $ocPorSku[$sku][] = $fila;
+            }
+        }
+
+        $usadas = [];
+        $lineas = [];
+        $orden = 0;
+        foreach ($porSku as $sku => $agg) {
+            $orden++;
+            $match = null;
+            foreach ($ocPorSku[$sku] ?? [] as $candidata) {
+                $idLinea = (int) $candidata->ordencompra_articulo_id;
+                if (isset($usadas[$idLinea])) {
+                    continue;
+                }
+                $usadas[$idLinea] = true;
+                $match = $candidata;
+                break;
+            }
+            $kilos = round($agg['kilos'], 4);
+            $unidades = round($agg['unidades'], 4);
+            $lineas[] = [
+                'orden' => $agg['orden'] > 0 ? $agg['orden'] : $orden,
+                'cod_tipo_prod' => '',
+                'tropa' => 0,
+                'kilos' => $kilos,
+                'unidades' => $unidades,
+                'cantidad_sugerida' => $kilos > 0.000001 ? $kilos : $unidades,
+                'ordencompra_articulo_id' => $match ? (int) $match->ordencompra_articulo_id : 0,
+                'articulo_id' => $match ? (int) $match->articulo_id : 0,
+                'sku' => $match ? (string) $match->sku : $sku,
+                'descripcion' => $match ? (string) $match->descripcion : '',
+            ];
+        }
+
+        return $lineas;
     }
 
     /**

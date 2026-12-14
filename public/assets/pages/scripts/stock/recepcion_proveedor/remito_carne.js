@@ -31,12 +31,15 @@
             return;
         }
         html += '<table class="table table-sm table-bordered mb-0"><thead style="background:#85C1E9;color:#17202A;">';
-        html += '<tr><th>Orden</th><th>Tipo carne</th><th class="text-right">Kilos</th><th class="text-right">Unidades</th><th>Tropa</th><th>Artículo OC</th></tr></thead><tbody>';
+        html += '<tr><th>Orden</th><th>Artículo</th><th class="text-right">Kilos</th><th class="text-right">Piezas</th><th>Artículo OC</th></tr></thead><tbody>';
         lineas.forEach(function (lin) {
-            var art = lin.sku ? (esc(lin.sku) + ' ' + esc(lin.descripcion || '')) : 'Sin artículo en la OC';
-            html += '<tr><td>' + esc(lin.orden) + '</td><td>' + esc(lin.cod_tipo_prod) + '</td>';
+            var art = lin.articulo_id
+                ? (esc(lin.sku || '') + ' ' + esc(lin.descripcion || ''))
+                : 'Sin artículo en la OC';
+            var skuRemito = esc(lin.sku || lin.cod_tipo_prod || '');
+            html += '<tr><td>' + esc(lin.orden) + '</td><td>' + skuRemito + '</td>';
             html += '<td class="text-right">' + esc(lin.kilos) + '</td><td class="text-right">' + esc(lin.unidades) + '</td>';
-            html += '<td>' + (lin.tropa ? esc(lin.tropa) : '') + '</td><td>' + art + '</td></tr>';
+            html += '<td>' + art + '</td></tr>';
         });
         html += '</tbody></table>';
         $('#rp-remito-carne-detalle').html(html);
@@ -66,7 +69,7 @@
         }
         var proveedorId = parseInt($('#proveedor_id').val(), 10) || 0;
         var ordencompraId = parseInt($('#ordencompra_id').val(), 10) || 0;
-        aviso('Consultando ARCA…', true);
+        aviso('Consultando remito Surmar…', true);
         $('#rp-remito-carne-entregado').prop('disabled', true);
         $.get(cfg.consultarUrl, {
             numero: numero,
@@ -87,18 +90,24 @@
             pintarDetalle(data);
             var cruce = aplicarEnGrilla(data);
             var texto = 'Remito ' + (data.punto_emision || '') + '-' + (data.nro_remito || '')
-                + ', estado ' + (data.estado_etiqueta || data.estado || 'sin estado') + '.';
+                + ', ' + (data.estado_etiqueta || data.estado || 'sin estado') + '.';
+            if (data.fuente_lineas === 'surmar_anita') {
+                texto += ' Cantidades desde Surmar (Anita).';
+            }
             if (cruce && cruce.aplicadas > 0) {
                 texto += ' Se cargaron ' + cruce.aplicadas + ' cantidades en la grilla.';
             }
             if (cruce && cruce.sin_articulo > 0) {
-                texto += ' ' + cruce.sin_articulo + ' renglones no tienen grupo/tipo de carne en el artículo de la OC.';
+                texto += ' ' + cruce.sin_articulo + ' renglones sin artículo en la OC.';
+            }
+            if (data.aviso_arca) {
+                texto += ' ARCA: ' + data.aviso_arca;
             }
             aviso(texto, true);
             var puede = data.cod_remito && !data.ya_entregado && data.estado !== 'ANU';
             $('#rp-remito-carne-entregado').prop('disabled', !puede);
         }).fail(function (xhr) {
-            var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'No se pudo consultar el remito en ARCA.';
+            var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'No se pudo consultar el remito.';
             aviso(msg, false);
             $('#rp-remito-carne-detalle').empty();
         });

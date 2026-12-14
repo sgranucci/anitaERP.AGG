@@ -438,14 +438,14 @@
             <div id="rp-remito-carne" class="border rounded p-2 mt-2 bg-light">
                 <div class="d-flex flex-wrap align-items-center">
                     <button type="button" class="btn btn-outline-primary btn-sm mr-2 mb-1" id="rp-remito-carne-traer">
-                        Traer remito ARCA
+                        Traer remito Surmar
                     </button>
                     <button type="button" class="btn btn-outline-success btn-sm mb-1" id="rp-remito-carne-entregado" disabled>
                         Marcar entregado en ARCA
                     </button>
                 </div>
                 <small class="text-muted d-block mt-1">
-                    Con el punto y el número trae el remito cárnico del proveedor.
+                    Trae artículo y kilos desde Surmar (Anita) y los carga en la grilla.
                     Marcar entregado informa a ARCA la aceptación total.
                 </small>
                 <div id="rp-remito-carne-aviso" class="small mt-2"></div>
