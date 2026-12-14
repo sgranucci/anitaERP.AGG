@@ -10,6 +10,7 @@ use App\Models\Listado\ListadoEnvioProgramado;
 use App\Models\Listado\ListadoVista;
 use App\Http\Requests\ValidacionPagoproveedor;
 use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
+use App\Models\Caja\Caja_Movimiento;
 use App\Models\Caja\Cheque;
 use App\Models\Compras\Pagoproveedor;
 use App\Models\Compras\Pagoproveedor_Comprobante;
@@ -22,6 +23,7 @@ use App\Repositories\Compras\Proveedor_CuentacorrienteRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Repositories\Configuracion\MonedaRepositoryInterface;
 use App\Repositories\Contable\CentrocostoRepositoryInterface;
+use App\Services\Caja\IngresoEgresoAnularRevertirService;
 use App\Services\Compras\PagoproveedorAnularRevertirService;
 use App\Services\Compras\PagoproveedorComprobantePdfService;
 use App\Services\Compras\PagoproveedorDeshacerAopService;
@@ -72,6 +74,7 @@ class PagoproveedorController extends Controller
         private PagoproveedorRepositoryInterface $pagoproveedorRepository,
         private PagoproveedorService $pagoproveedorService,
         private PagoproveedorAnularRevertirService $anularRevertirService,
+        private IngresoEgresoAnularRevertirService $ingresoEgresoAnularRevertirService,
         private PagoproveedorDeshacerAopService $deshacerAopService,
         private PagoproveedorDevolverRetencionesService $devolverRetencionesService,
         private EmpresaRepositoryInterface $empresaRepository,
@@ -437,6 +440,35 @@ class PagoproveedorController extends Controller
             $this->anularRevertirService->anularFisicamente($id);
 
             return redirect()->route('pagoproveedor')->with('mensaje', 'Orden de pago anulada físicamente.');
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('mensaje', $e->getMessage());
+        }
+    }
+
+    /**
+     * Borra una OPP que está solo en ingresos/egresos (sin fila de pagoproveedor).
+     * El mismo permiso que anular una OPP del módulo. No alcanza a OPA, EGR ni otros I/E.
+     */
+    public function anularOppIngresoEgreso(int $id)
+    {
+        can('anular-pagoproveedor');
+
+        $movimiento = Caja_Movimiento::query()->with('tipotransaccioncajas')->find($id);
+        if ($movimiento === null || (int) ($movimiento->pagoproveedor_id ?? 0) > 0) {
+            return redirect()->route('pagoproveedor')->with('mensaje', 'La OPP no está en este listado.');
+        }
+        if (! $this->empresaRepository->empresaIdPermitida((int) $movimiento->empresa_id)) {
+            abort(404);
+        }
+        $abreviatura = strtoupper(trim((string) ($movimiento->tipotransaccioncajas->abreviatura ?? '')));
+        if ($abreviatura !== 'OPP') {
+            return redirect()->back()->with('mensaje', 'Solo se puede borrar una OPP.');
+        }
+
+        try {
+            $this->ingresoEgresoAnularRevertirService->anularFisicamente($id, false);
+
+            return redirect()->route('pagoproveedor')->with('mensaje', 'OPP borrada.');
         } catch (\Throwable $e) {
             return redirect()->back()->with('mensaje', $e->getMessage());
         }

@@ -90,6 +90,12 @@ final class PagoproveedorListadoFila
             && preg_match('/^AOP\b/i', trim($this->etiqueta)) === 1;
     }
 
+    /** Orden de pago (no anticipo OPA ni compensatorio AOP). */
+    public function esOpp(): bool
+    {
+        return preg_match('/^OPP\b/i', trim($this->etiqueta)) === 1;
+    }
+
     /**
      * Descripción para grilla/export: la OPP revertida mantiene el texto original
      * ("Orden de pago Nro.…") mientras la AOP ya dice "ANULA OPP…". Prefija

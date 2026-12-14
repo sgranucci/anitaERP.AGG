@@ -4866,6 +4866,7 @@ Route::put('compras/pagoproveedor/{id}', 'Compras\PagoproveedorController@actual
 Route::post('compras/pagoproveedor/{id}/confirmar', 'Compras\PagoproveedorController@confirmar')->name('confirmar_pagoproveedor');
 Route::delete('compras/pagoproveedor/{id}', 'Compras\PagoproveedorController@eliminar')->name('eliminar_pagoproveedor');
 Route::post('compras/pagoproveedor/{id}/anular', 'Compras\PagoproveedorController@anularFisicamente')->name('anular_pagoproveedor');
+Route::post('compras/pagoproveedor/opp-ingreso/{id}/anular', 'Compras\PagoproveedorController@anularOppIngresoEgreso')->name('anular_opp_ingreso_pagoproveedor')->whereNumber('id');
 Route::post('compras/pagoproveedor/{id}/revertir', 'Compras\PagoproveedorController@revertir')->name('revertir_pagoproveedor');
 Route::get('compras/pagoproveedor/{id}/deshacer-aop/plan', 'Compras\PagoproveedorController@planDeshacerAop')->name('plan_deshacer_aop_pagoproveedor');
 Route::post('compras/pagoproveedor/{id}/deshacer-aop', 'Compras\PagoproveedorController@deshacerAop')->name('deshacer_aop_pagoproveedor');

@@ -382,7 +382,7 @@
                 }
                 $sumaAnchosPantalla = max(1, LwGrilla::sumaAnchosVisibles($layoutPantalla));
                 $usaScrollHorizontal = LwGrilla::debeUsarScrollHorizontal($grillaLayout ?? []);
-                $anchoAcciones = 184;
+                $anchoAcciones = 260;
                 $pctDatosDisponible = $usaScrollHorizontal
                     ? 100.0
                     : round(100 * $sumaAnchosPantalla / ($sumaAnchosPantalla + $anchoAcciones), 2);
@@ -470,6 +470,21 @@
                                             </a>
                                         @endif
                                         @if (
+                                            can('anular-pagoproveedor', false)
+                                            && $fila instanceof \App\Support\Compras\PagoproveedorListadoFila
+                                            && $fila->esOpp()
+                                            && $fila->revertible
+                                        )
+                                            <form action="{{ route('anular_opp_ingreso_pagoproveedor', $fila->id) }}"
+                                                  class="d-inline form-eliminar" method="POST"
+                                                  onsubmit="return confirm('¿Borrar esta OPP? Se anula en el ERP y en Anita. No se puede deshacer.');">
+                                                @csrf
+                                                <button type="submit" class="btn-accion-tabla tooltipsC" title="Borrar OPP">
+                                                    <i class="fa fa-times-circle text-danger"></i>
+                                                </button>
+                                            </form>
+                                        @endif
+                                        @if (
                                             can('revertir-ingresos-egresos-caja', false)
                                             && $fila instanceof \App\Support\Compras\PagoproveedorListadoFila
                                             && $fila->revertible
@@ -494,6 +509,37 @@
                                         <a class="btn-accion-tabla tooltipsC" target="_blank" rel="noopener" href="{{ route('imprimir_pagoproveedor', $fila->id) }}" title="Imprimir">
                                             <i class="fa fa-print"></i>
                                         </a>
+                                        @if (
+                                            can('borrar-pagoproveedor', false)
+                                            && $fila instanceof \App\Support\Compras\PagoproveedorListadoFila
+                                            && $fila->esOpp()
+                                            && strtoupper(trim((string) $fila->estado)) === 'PRE CARGA'
+                                        )
+                                            <form action="{{ route('eliminar_pagoproveedor', $fila->id) }}"
+                                                  class="d-inline form-eliminar" method="POST"
+                                                  onsubmit="return confirm('¿Borrar esta OPP en precarga?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn-accion-tabla tooltipsC" title="Borrar OPP">
+                                                    <i class="fa fa-times-circle text-danger"></i>
+                                                </button>
+                                            </form>
+                                        @endif
+                                        @if (
+                                            can('anular-pagoproveedor', false)
+                                            && $fila instanceof \App\Support\Compras\PagoproveedorListadoFila
+                                            && $fila->esOpp()
+                                            && $fila->revertible
+                                        )
+                                            <form action="{{ route('anular_pagoproveedor', $fila->id) }}"
+                                                  class="d-inline form-eliminar" method="POST"
+                                                  onsubmit="return confirm('¿Borrar esta OPP? Se anula en el ERP y en Anita. No se puede deshacer.');">
+                                                @csrf
+                                                <button type="submit" class="btn-accion-tabla tooltipsC" title="Borrar OPP">
+                                                    <i class="fa fa-times-circle text-danger"></i>
+                                                </button>
+                                            </form>
+                                        @endif
                                         @if (can('listar-pagoproveedor', false) || can('editar-pagoproveedor', false))
                                             <button type="button"
                                                 class="btn-accion-tabla tooltipsC js-op-documentos-relacionados text-primary"
