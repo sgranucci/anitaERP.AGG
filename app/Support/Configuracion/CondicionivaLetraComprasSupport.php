@@ -66,6 +66,38 @@ final class CondicionivaLetraComprasSupport
         return self::letra($condicioniva);
     }
 
+    /**
+     * Null si la letra del comprobante es compatible con la condición IVA de compras.
+     * Exterior (E) no se valida acá.
+     */
+    public static function mensajeLetraIncompatible(?Condicioniva $condicioniva, string $letraComprobante): ?string
+    {
+        $letra = strtoupper(substr(trim($letraComprobante), 0, 1));
+        if ($letra === '' || $letra === 'E' || $condicioniva === null) {
+            return null;
+        }
+
+        $esperada = self::letra($condicioniva);
+        if ($esperada === '' || $letra === $esperada) {
+            return null;
+        }
+
+        $nombre = trim((string) ($condicioniva->nombre ?? ''));
+        $etiqueta = $nombre !== '' ? $nombre : 'su condición de IVA';
+
+        return 'La letra del comprobante ('.$letra.') no coincide con la de compras del proveedor ('
+            .$esperada.' para '.$etiqueta.'). '
+            .'Corregí la letra o la condición de IVA en la ficha del proveedor.';
+    }
+
+    public static function assertLetraCompatible(?Condicioniva $condicioniva, string $letraComprobante): void
+    {
+        $mensaje = self::mensajeLetraIncompatible($condicioniva, $letraComprobante);
+        if ($mensaje !== null) {
+            throw new \RuntimeException($mensaje);
+        }
+    }
+
     public static function esMonotributo(?Condicioniva $condicioniva): bool
     {
         if ($condicioniva === null) {

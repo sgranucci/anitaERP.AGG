@@ -14,8 +14,10 @@ use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\OrdencompraEnvioCuentasAPagarGateSupport;
 use App\Support\Compras\OrdencompraLegajoFacturaArcaSupport;
 use App\Support\Compras\PrecargaComprobanteOrigenEntrada;
-use App\Support\Compras\PrecargaProveedorMonedaFacturaSupport;
 use App\Support\Compras\PrecargaFacturaScanPathResolver;
+use App\Support\Compras\PrecargaProveedor\PrecargaProveedorAbreviaturaTipoSupport;
+use App\Support\Compras\PrecargaProveedorMonedaFacturaSupport;
+use App\Support\Configuracion\CondicionivaLetraComprasSupport;
 use Illuminate\Http\UploadedFile;
 use RuntimeException;
 
@@ -64,10 +66,12 @@ class OrdencompraLegajoFacturaPdfService
             throw new RuntimeException('La orden de compra debe tener empresa y proveedor para asignar la factura.');
         }
 
-        $proveedor = Proveedor::query()->find($proveedorId);
+        $proveedor = Proveedor::query()->with('condicionivas')->find($proveedorId);
         if (! $proveedor) {
             throw new RuntimeException('Proveedor de la orden de compra inexistente.');
         }
+
+        CondicionivaLetraComprasSupport::assertLetraCompatible($proveedor->condicionivas, $letra);
 
         app(ComprobanteProveedorReceptorPdfSupport::class)
             ->assertReceptorEs((string) $pdf->getRealPath(), $empresaId, 'la OC '.$oc->numeroordencompra);
@@ -84,6 +88,17 @@ class OrdencompraLegajoFacturaPdfService
             $tipoGenerico,
         );
         if ($tipoId <= 0) {
+            $abrevEsperada = PrecargaProveedorAbreviaturaTipoSupport::abreviaturaDesdeOrdencompra(
+                $oc,
+                $tipoGenerico
+            );
+            if ($abrevEsperada !== null && $abrevEsperada !== '') {
+                throw new RuntimeException(
+                    'La OC resuelve el tipo '.$abrevEsperada.' (familia '.$tipoGenerico
+                    .'), pero no existe en el maestro de tipos de compra. No se asigna FGA por defecto.'
+                );
+            }
+
             throw new RuntimeException(
                 'No se pudo resolver el tipo de factura por el centro de costo de la OC. No se asigna FGA por defecto.'
             );
@@ -190,7 +205,7 @@ class OrdencompraLegajoFacturaPdfService
             throw new RuntimeException('La orden de compra debe tener empresa y proveedor para adjuntar la factura.');
         }
 
-        $proveedor = Proveedor::query()->find($proveedorId);
+        $proveedor = Proveedor::query()->with('condicionivas')->find($proveedorId);
         if (! $proveedor) {
             throw new RuntimeException('Proveedor de la orden de compra inexistente.');
         }
@@ -199,17 +214,19 @@ class OrdencompraLegajoFacturaPdfService
             ->assertReceptorEs((string) $pdf->getRealPath(), $empresaId, 'la OC '.$oc->numeroordencompra);
 
         $ruta = $this->guardarPdfLegajo($pdf, $oc, $proveedor);
+        $letraDefault = CondicionivaLetraComprasSupport::letra($proveedor->condicionivas) ?: 'A';
 
         // Solo rellenar precarga sin PDF; si ya hay facturas con archivo, crear otra.
         $existente = OrdencompraEnvioCuentasAPagarGateSupport::precargaDelLegajoSinPdf($oc);
 
         if ($existente) {
+            $letraExistente = strtoupper(substr(trim((string) ($existente->letra ?? '')), 0, 1));
             $this->precargaRepository->update([
                 'empresa_id' => $empresaId,
                 'proveedor_id' => $proveedorId,
                 'tipotransaccion_compra_id' => (int) ($existente->tipotransaccion_compra_id
                     ?: OrdencompraEnvioCuentasAPagarGateSupport::tipotransaccionCompraIdParaOrdencompra($oc)),
-                'letra' => (string) ($existente->letra ?: 'A'),
+                'letra' => $letraExistente !== '' ? $letraExistente : $letraDefault,
                 'sucursal' => (int) ($existente->sucursal ?? 0),
                 'numerocomprobante' => (int) ($existente->numerocomprobante ?? 0),
                 'numeroordencompra' => (string) $oc->numeroordencompra,
@@ -233,7 +250,7 @@ class OrdencompraLegajoFacturaPdfService
             'empresa_id' => $empresaId,
             'proveedor_id' => $proveedorId,
             'tipotransaccion_compra_id' => $tipoId,
-            'letra' => 'A',
+            'letra' => $letraDefault,
             'sucursal' => 0,
             'numerocomprobante' => $numeroProvisorio,
             'fechafactura' => now()->format('Y-m-d'),

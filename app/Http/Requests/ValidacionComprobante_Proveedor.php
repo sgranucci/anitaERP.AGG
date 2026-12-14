@@ -14,6 +14,7 @@ use App\Support\Compras\ProveedorExteriorSupport;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Proveedor;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
+use App\Support\Configuracion\CondicionivaLetraComprasSupport;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -160,16 +161,27 @@ class ValidacionComprobante_Proveedor extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if (strtoupper((string) $this->input('letra')) === ProveedorExteriorSupport::LETRA_EXTERIOR
-                && ! $validator->errors()->has('letra')
-            ) {
-                $paisId = (int) Proveedor::query()->whereKey((int) $this->input('proveedor_id'))->value('pais_id');
-                if (ProveedorExteriorSupport::esDelExterior($paisId) === false) {
-                    $validator->errors()->add(
-                        'letra',
-                        'La letra E es para proveedores del exterior y este proveedor tiene país Argentina. '
-                        .'Si es del exterior, corregí el país en la ficha del proveedor.'
+            if (! $validator->errors()->has('letra')) {
+                $letraIn = strtoupper((string) $this->input('letra'));
+                $proveedorId = (int) $this->input('proveedor_id', 0);
+                if ($letraIn === ProveedorExteriorSupport::LETRA_EXTERIOR) {
+                    $paisId = (int) Proveedor::query()->whereKey($proveedorId)->value('pais_id');
+                    if (ProveedorExteriorSupport::esDelExterior($paisId) === false) {
+                        $validator->errors()->add(
+                            'letra',
+                            'La letra E es para proveedores del exterior y este proveedor tiene país Argentina. '
+                            .'Si es del exterior, corregí el país en la ficha del proveedor.'
+                        );
+                    }
+                } elseif ($proveedorId > 0) {
+                    $proveedor = Proveedor::query()->with('condicionivas')->find($proveedorId);
+                    $mensajeLetra = CondicionivaLetraComprasSupport::mensajeLetraIncompatible(
+                        $proveedor?->condicionivas,
+                        $letraIn,
                     );
+                    if ($mensajeLetra !== null) {
+                        $validator->errors()->add('letra', $mensajeLetra);
+                    }
                 }
             }
 

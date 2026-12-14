@@ -1393,11 +1393,37 @@
         });
     }
 
+    function fechaConciliacionActual() {
+        var el = document.getElementById('fecha-conciliacion');
+        if (el && el.value) return el.value;
+        var filtro = document.getElementById('filtro-fecha');
+        if (filtro && filtro.value) return filtro.value;
+        var hoy = new Date();
+        return hoy.getFullYear()
+            + '-' + String(hoy.getMonth() + 1).padStart(2, '0')
+            + '-' + String(hoy.getDate()).padStart(2, '0');
+    }
+
+    function sincronizarFechaConciliacionDesdeFiltro() {
+        var filtro = document.getElementById('filtro-fecha');
+        var conc = document.getElementById('fecha-conciliacion');
+        if (!filtro || !conc) return;
+        if (filtro.value) {
+            conc.value = filtro.value;
+        } else if (!conc.value) {
+            var hoy = new Date();
+            conc.value = hoy.getFullYear()
+                + '-' + String(hoy.getMonth() + 1).padStart(2, '0')
+                + '-' + String(hoy.getDate()).padStart(2, '0');
+        }
+    }
+
     function postConciliar(c, b, forzar, unaPata) {
         var body = new URLSearchParams();
         body.set('empresa_id', cfg.empresaId);
         body.set('cuentacaja_id', cfg.cuentacajaId);
         body.set('forzar', forzar ? '1' : '0');
+        body.set('fecha_conciliacion', fechaConciliacionActual());
         if (unaPata) body.set('una_pata', '1');
         c.forEach(function (mov, i) { appendMovimiento(body, 'contables', mov, i); });
         b.forEach(function (mov, i) { appendMovimiento(body, 'bancos', mov, i); });
@@ -1641,6 +1667,7 @@
         if (!el) return false;
         var id = el.id || '';
         return id === 'filtro-texto' || id === 'filtro-importe' || id === 'filtro-fecha'
+            || id === 'fecha-conciliacion'
             || id === 'select-modo-workspace' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA';
     }
 
@@ -1772,6 +1799,7 @@
         });
     }
     document.getElementById('filtro-fecha').addEventListener('change', function () {
+        sincronizarFechaConciliacionDesdeFiltro();
         cargar();
     });
     document.getElementById('solo-pendientes').addEventListener('change', pintar);
@@ -1838,6 +1866,7 @@
             + '-' + String(hoy.getMonth() + 1).padStart(2, '0')
             + '-' + String(hoy.getDate()).padStart(2, '0');
     }
+    sincronizarFechaConciliacionDesdeFiltro();
 
     cargar();
 })();

@@ -20,6 +20,7 @@ use App\Support\Caja\InterbankingCuentacajaParametrosSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaConciliadoReporteSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCruceChequesIbSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaEngancheSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaMarcaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaModoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaResultadoCache;
 use Auth;
@@ -599,80 +600,95 @@ class ConciliacionBancariaController extends Controller
             abort(403);
         }
 
+        $fechaConciliacion = ConciliacionBancariaMarcaSupport::normalizarFechaNegocio(
+            $request->input('fecha_conciliacion')
+        );
+        // Sin fecha en el POST: hoy (mismo corte que “conciliar al día” en pantalla).
+        $fechaConciliacion ??= now()->toDateString();
+
         try {
-            // Una sola pata: marca suelta (gasto sin Interbanking, o extracto sin asiento).
-            if ($unaPata || $soloBancos) {
-                $lado = $soloBancos ? ConciliacionBancariaMarca::LADO_BANCO : ConciliacionBancariaMarca::LADO_ERP;
-                $movimientos = $soloBancos ? $bancos : $contables;
-                $marcas = $this->service->marcarUnaPata(
-                    $empresaId,
-                    $cuentacajaId,
-                    $lado,
-                    $movimientos,
-                    (int) Auth::id(),
-                );
+            return ConciliacionBancariaMarcaSupport::conFechaConciliacion(
+                $fechaConciliacion,
+                function () use ($request, $empresaId, $cuentacajaId, $contables, $bancos, $soloContables, $soloBancos, $unaPata, $fechaConciliacion) {
+                    // Una sola pata: marca suelta (gasto sin Interbanking, o extracto sin asiento).
+                    if ($unaPata || $soloBancos) {
+                        $lado = $soloBancos ? ConciliacionBancariaMarca::LADO_BANCO : ConciliacionBancariaMarca::LADO_ERP;
+                        $movimientos = $soloBancos ? $bancos : $contables;
+                        $marcas = $this->service->marcarUnaPata(
+                            $empresaId,
+                            $cuentacajaId,
+                            $lado,
+                            $movimientos,
+                            (int) Auth::id(),
+                        );
 
-                return response()->json([
-                    'ok' => true,
-                    'tipo' => 'marca',
-                    'n_marcas' => count($marcas),
-                    'n_contable' => $lado === ConciliacionBancariaMarca::LADO_ERP ? count($marcas) : 0,
-                    'n_banco' => $lado === ConciliacionBancariaMarca::LADO_BANCO ? count($marcas) : 0,
-                    'marca_ids' => array_map(static fn ($m) => (int) $m->id, $marcas),
-                ]);
-            }
+                        return response()->json([
+                            'ok' => true,
+                            'tipo' => 'marca',
+                            'n_marcas' => count($marcas),
+                            'n_contable' => $lado === ConciliacionBancariaMarca::LADO_ERP ? count($marcas) : 0,
+                            'n_banco' => $lado === ConciliacionBancariaMarca::LADO_BANCO ? count($marcas) : 0,
+                            'marca_ids' => array_map(static fn ($m) => (int) $m->id, $marcas),
+                            'fecha_conciliacion' => $fechaConciliacion,
+                        ]);
+                    }
 
-            if ($soloContables) {
-                // Orden de pago + su "ANULA OPP": cruce contable sin banco.
-                $grupo = $this->service->conciliarAnulacionOp(
-                    $empresaId,
-                    $cuentacajaId,
-                    $contables,
-                    (int) Auth::id(),
-                );
+                    if ($soloContables) {
+                        // Orden de pago + su "ANULA OPP": cruce contable sin banco.
+                        $grupo = $this->service->conciliarAnulacionOp(
+                            $empresaId,
+                            $cuentacajaId,
+                            $contables,
+                            (int) Auth::id(),
+                        );
 
-                return response()->json([
-                    'ok' => true,
-                    'tipo' => 'grupo',
-                    'grupo_id' => (int) ($grupo->id ?? 0),
-                    'n_contable' => count($contables),
-                    'n_banco' => 0,
-                ]);
-            }
+                        return response()->json([
+                            'ok' => true,
+                            'tipo' => 'grupo',
+                            'grupo_id' => (int) ($grupo->id ?? 0),
+                            'n_contable' => count($contables),
+                            'n_banco' => 0,
+                            'fecha_conciliacion' => $fechaConciliacion,
+                        ]);
+                    }
 
-            if (count($contables) === 1 && count($bancos) === 1) {
-                $par = $this->service->conciliarManual(
-                    $empresaId,
-                    $cuentacajaId,
-                    $contables[0],
-                    $bancos[0],
-                    (int) Auth::id(),
-                    $request->boolean('forzar'),
-                );
+                    if (count($contables) === 1 && count($bancos) === 1) {
+                        $par = $this->service->conciliarManual(
+                            $empresaId,
+                            $cuentacajaId,
+                            $contables[0],
+                            $bancos[0],
+                            (int) Auth::id(),
+                            $request->boolean('forzar'),
+                        );
 
-                return response()->json([
-                    'ok' => true,
-                    'tipo' => 'par',
-                    'par_id' => (int) $par->id,
-                ]);
-            }
+                        return response()->json([
+                            'ok' => true,
+                            'tipo' => 'par',
+                            'par_id' => (int) $par->id,
+                            'fecha_conciliacion' => $fechaConciliacion,
+                        ]);
+                    }
 
-            $grupo = $this->service->conciliarGrupoManual(
-                $empresaId,
-                $cuentacajaId,
-                $contables,
-                $bancos,
-                (int) Auth::id(),
-                $request->boolean('forzar'),
+                    $grupo = $this->service->conciliarGrupoManual(
+                        $empresaId,
+                        $cuentacajaId,
+                        $contables,
+                        $bancos,
+                        (int) Auth::id(),
+                        $request->boolean('forzar'),
+                    );
+
+                    return response()->json([
+                        'ok' => true,
+                        'tipo' => 'grupo',
+                        'grupo_id' => (int) ($grupo->id ?? 0),
+                        'n_contable' => count($contables),
+                        'n_banco' => count($bancos),
+                        'fecha_conciliacion' => $fechaConciliacion,
+                    ]);
+                }
             );
-
-            return response()->json([
-                'ok' => true,
-                'tipo' => 'grupo',
-                'grupo_id' => (int) ($grupo->id ?? 0),
-                'n_contable' => count($contables),
-                'n_banco' => count($bancos),
-            ]);
         } catch (\Throwable $e) {
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }

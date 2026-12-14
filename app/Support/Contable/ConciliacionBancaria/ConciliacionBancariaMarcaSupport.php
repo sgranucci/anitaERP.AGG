@@ -45,8 +45,53 @@ final class ConciliacionBancariaMarcaSupport
 
     private static ?bool $tabla = null;
 
+    /**
+     * Fecha de negocio (Y-m-d) para marcas creadas dentro de {@see conFechaConciliacion}.
+     * Separa el corte del reporte (“al día”) de conciliado_at (momento del clic).
+     */
+    private static ?string $fechaConciliacionOverride = null;
+
     /** @var array{marcas: array{C: array<string, true>, B: array<string, true>}, pares: array<int, true>, grupos: array<int, true>, ignorar: array{C: array<string, true>, B: array<string, true>}}|null */
     private static ?array $simulacion = null;
+
+    /**
+     * Ejecuta el alta de cruces/marcas con una fecha de conciliación de negocio.
+     * Si $fechaYmd es null o inválida, se usa el comportamiento histórico (fecha = conciliado_at / f. mov.).
+     *
+     * @template T
+     * @param  callable(): T  $fn
+     * @return T
+     */
+    public static function conFechaConciliacion(?string $fechaYmd, callable $fn): mixed
+    {
+        $prev = self::$fechaConciliacionOverride;
+        $norm = self::normalizarFechaNegocio($fechaYmd);
+        self::$fechaConciliacionOverride = $norm;
+        try {
+            return $fn();
+        } finally {
+            self::$fechaConciliacionOverride = $prev;
+        }
+    }
+
+    /** Normaliza Y-m-d; futuras → hoy; inválida → null. */
+    public static function normalizarFechaNegocio(?string $fechaYmd): ?string
+    {
+        if ($fechaYmd === null || trim($fechaYmd) === '') {
+            return null;
+        }
+        try {
+            $d = Carbon::parse(trim($fechaYmd))->startOfDay();
+        } catch (\Throwable) {
+            return null;
+        }
+        $hoy = now()->startOfDay();
+        if ($d->greaterThan($hoy)) {
+            $d = $hoy;
+        }
+
+        return $d->toDateString();
+    }
 
     public static function existeTabla(): bool
     {
@@ -289,10 +334,7 @@ final class ConciliacionBancariaMarcaSupport
             return null;
         }
         $lado = $lado === self::LADO_BANCO ? self::LADO_BANCO : self::LADO_ERP;
-        $cuando = self::cuando($fechaMov);
-        if ($cuando->isFuture()) {
-            $cuando = now();
-        }
+        [$fechaConc, $conciliadoAt] = self::resolverFechasMarca(self::cuando($fechaMov));
         $base = [
             'empresa_id' => $empresaId,
             'cuentacaja_id' => $cuentacajaId,
@@ -302,9 +344,9 @@ final class ConciliacionBancariaMarcaSupport
             'grupo_id' => null,
             'importe' => $importe,
         ];
-        self::insertar($base, $cuando, $lado, $hash, $mov, $fechaMov);
+        self::insertar($base, $fechaConc, $lado, $hash, $mov, $fechaMov, $conciliadoAt);
         if ($lado === self::LADO_ERP) {
-            self::insertarIdentidadCheque($base, $cuando, $mov, $fechaMov);
+            self::insertarIdentidadCheque($base, $fechaConc, $mov, $fechaMov, $conciliadoAt);
         }
 
         return ConciliacionBancariaMarca::query()
@@ -323,7 +365,9 @@ final class ConciliacionBancariaMarcaSupport
         if (! self::existeTabla()) {
             return 0;
         }
-        $cuando = self::cuando($par->conciliado_at ?? $par->created_at);
+        [$fechaConc, $conciliadoAt] = self::resolverFechasMarca(
+            self::cuando($par->conciliado_at ?? $par->created_at)
+        );
         $base = [
             'empresa_id' => (int) $par->empresa_id,
             'cuentacaja_id' => (int) $par->cuentacaja_id,
@@ -337,9 +381,9 @@ final class ConciliacionBancariaMarcaSupport
         $banco = is_array($par->banco_json) ? $par->banco_json : [];
 
         $n = 0;
-        $n += self::insertar($base, $cuando, self::LADO_ERP, (string) $par->hash_contable, $contable, $par->fecha_contable);
-        $n += self::insertar($base, $cuando, self::LADO_BANCO, (string) $par->hash_banco, $banco, $par->fecha_banco);
-        $n += self::insertarIdentidadCheque($base, $cuando, $contable, $par->fecha_contable);
+        $n += self::insertar($base, $fechaConc, self::LADO_ERP, (string) $par->hash_contable, $contable, $par->fecha_contable, $conciliadoAt);
+        $n += self::insertar($base, $fechaConc, self::LADO_BANCO, (string) $par->hash_banco, $banco, $par->fecha_banco, $conciliadoAt);
+        $n += self::insertarIdentidadCheque($base, $fechaConc, $contable, $par->fecha_contable, $conciliadoAt);
 
         return $n;
     }
@@ -356,7 +400,9 @@ final class ConciliacionBancariaMarcaSupport
         if ($grupo === null) {
             return 0;
         }
-        $cuando = self::cuando($grupo->conciliado_at ?? $grupo->created_at);
+        [$fechaConc, $conciliadoAt] = self::resolverFechasMarca(
+            self::cuando($grupo->conciliado_at ?? $grupo->created_at)
+        );
         $base = [
             'empresa_id' => (int) $grupo->empresa_id,
             'cuentacaja_id' => (int) $linea->cuentacaja_id,
@@ -369,9 +415,9 @@ final class ConciliacionBancariaMarcaSupport
         $mov = is_array($linea->movimiento_json) ? $linea->movimiento_json : [];
         $lado = $linea->lado === ConciliacionBancariaGrupoLinea::LADO_BANCO ? self::LADO_BANCO : self::LADO_ERP;
 
-        $n = self::insertar($base, $cuando, $lado, (string) $linea->hash, $mov, $linea->fecha);
+        $n = self::insertar($base, $fechaConc, $lado, (string) $linea->hash, $mov, $linea->fecha, $conciliadoAt);
         if ($lado === self::LADO_ERP) {
-            $n += self::insertarIdentidadCheque($base, $cuando, $mov, $linea->fecha);
+            $n += self::insertarIdentidadCheque($base, $fechaConc, $mov, $linea->fecha, $conciliadoAt);
         }
 
         return $n;
@@ -447,28 +493,42 @@ final class ConciliacionBancariaMarcaSupport
      * @param  array<string, mixed>  $base
      * @param  array<string, mixed>  $mov
      */
-    private static function insertarIdentidadCheque(array $base, Carbon $cuando, array $mov, mixed $fechaMov): int
-    {
+    private static function insertarIdentidadCheque(
+        array $base,
+        Carbon $fechaConciliacion,
+        array $mov,
+        mixed $fechaMov,
+        ?Carbon $conciliadoAt = null,
+    ): int {
         $hash = self::hashIdentidadCheque($mov);
         if ($hash === null) {
             return 0;
         }
 
-        return self::insertar($base, $cuando, self::LADO_ERP, $hash, [
+        return self::insertar($base, $fechaConciliacion, self::LADO_ERP, $hash, [
             'tipo_comp' => explode('|', $hash)[1] ?? 'CHP',
             'nro' => explode('|', $hash)[2] ?? '',
             'descripcion' => (string) ($mov['descripcion'] ?? ''),
-        ], $fechaMov);
+        ], $fechaMov, $conciliadoAt);
     }
 
     /**
      * Escribe una marca si el movimiento todavía no la tiene (clave única cuenta + lado + hash).
      *
+     * fecha_conciliacion = corte de negocio (“al día”); conciliado_at = cuándo se grabó el cruce.
+     *
      * @param  array<string, mixed>  $base
      * @param  array<string, mixed>  $mov
      */
-    private static function insertar(array $base, Carbon $cuando, string $lado, string $hash, array $mov, mixed $fechaMov): int
-    {
+    private static function insertar(
+        array $base,
+        Carbon $fechaConciliacion,
+        string $lado,
+        string $hash,
+        array $mov,
+        mixed $fechaMov,
+        ?Carbon $conciliadoAt = null,
+    ): int {
         if ($hash === '') {
             return 0;
         }
@@ -483,14 +543,15 @@ final class ConciliacionBancariaMarcaSupport
             ? (string) ($mov['code_description_bank'] ?? $mov['depositor_description'] ?? '')
             : (string) ($mov['descripcion'] ?? '');
 
+        $conciliadoAt ??= $fechaConciliacion->copy();
         $ahora = now();
         $fila = [
             'empresa_id' => $base['empresa_id'],
             'cuentacaja_id' => $base['cuentacaja_id'],
             'lado' => $lado,
             'hash' => mb_substr($hash, 0, 100),
-            'fecha_conciliacion' => $cuando->toDateString(),
-            'conciliado_at' => $cuando->toDateTimeString(),
+            'fecha_conciliacion' => $fechaConciliacion->toDateString(),
+            'conciliado_at' => $conciliadoAt->toDateTimeString(),
             'origen' => $base['origen'],
             'tipo' => mb_substr($tipo, 0, 20) ?: null,
             'numero' => mb_substr($numero, 0, 40) ?: null,
@@ -660,6 +721,33 @@ final class ConciliacionBancariaMarcaSupport
         }
 
         return ['stock' => $stock, 'cartera' => $cartera];
+    }
+
+    /**
+     * Fecha de negocio (corte) + momento real del cruce.
+     * Con override: F.Conc = fecha pedida, conciliado_at = ahora.
+     * Sin override: ambas salen de $default (histórico: una pata = f. mov.; par/grupo = conciliado_at).
+     *
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    private static function resolverFechasMarca(Carbon $default): array
+    {
+        $conciliadoAt = $default->copy();
+        if ($conciliadoAt->isFuture()) {
+            $conciliadoAt = now();
+        }
+
+        $override = self::$fechaConciliacionOverride;
+        if ($override === null || $override === '') {
+            return [$conciliadoAt->copy()->startOfDay(), $conciliadoAt];
+        }
+
+        $fechaConc = self::cuando($override)->startOfDay();
+        if ($fechaConc->isFuture()) {
+            $fechaConc = now()->startOfDay();
+        }
+
+        return [$fechaConc, now()];
     }
 
     private static function cuando(mixed $valor): Carbon

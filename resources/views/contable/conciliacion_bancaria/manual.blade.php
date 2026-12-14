@@ -98,6 +98,11 @@
                     </label>
                     <input type="file" id="input-extracto" class="d-none" accept=".xlsx,.xls,.csv,.txt,.ofx,.qfx,.xml,.sta,.mt940">
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sugerir" title="Sugerir par 1:1 o lote de gastos/acuerdos (S)">Sugerir par</button>
+                    <div>
+                        <label class="mb-0 small" for="fecha-conciliacion">F. conciliación</label>
+                        <input type="date" id="fecha-conciliacion" class="form-control form-control-sm" style="width:150px;"
+                               title="Fecha con la que queda marcado el cruce (corta el Excel sin conciliar a esa fecha). Por defecto sigue la Fecha del filtro.">
+                    </div>
                     <button type="button" class="btn btn-success btn-sm" id="btn-conciliar" title="Conciliar selección (Enter). Soporta multi-match">Conciliar</button>
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-limpiar-sel" title="Limpiar selección (Esc)">Limpiar</button>
                     <button type="button" class="btn btn-outline-warning btn-sm" id="btn-cerrar-periodo" title="Cierra el período para auditoría">Cerrar período</button>

@@ -13,6 +13,7 @@ use App\Services\Configuracion\IIBBService;
 use App\Support\Arca\WscdcImporteMargenSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
 use App\Support\Compras\ComprobanteProveedorConceptosIvaCoherenciaSupport;
+use App\Support\Compras\ComprobanteProveedorFacturaARiIvaSupport;
 use App\Support\Compras\ComprobanteProveedorIibbPadronFechaSupport;
 use App\Support\Compras\ComprobanteProveedorTipoAutorizacion;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
@@ -67,6 +68,7 @@ class ComprobanteProveedorComplianceValidacionService
         $this->validarApoc($payload, $resultado);
         $this->validarWscdc($payload, $resultado);
         $this->validarGravadosVsTasas($lineasConcepto, $resultado);
+        $this->validarFacturaARiConIva($payload, $lineasConcepto, $resultado);
         $this->validarIibbPadrones($payload, $lineasConcepto, $resultado);
 
         $resultado['ok'] = $resultado['errores'] === [];
@@ -659,6 +661,33 @@ class ComprobanteProveedorComplianceValidacionService
      * @param  list<array{concepto_ivacompra_id: int, monto: float}>  $lineas
      * @param  ResultadoCompliance  $resultado
      */
+    /**
+     * Factura A de RI: tiene que haber IVA tipoconcepto I (no percepción / no vacío).
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  list<array{concepto_ivacompra_id: int, monto: float}>  $lineas
+     * @param  ResultadoCompliance  $resultado
+     */
+    private function validarFacturaARiConIva(array $payload, array $lineas, array &$resultado): void
+    {
+        $letra = strtoupper(substr(trim((string) ($payload['letra'] ?? '')), 0, 1));
+        if ($letra !== 'A') {
+            return;
+        }
+
+        $proveedorId = (int) ($payload['proveedor_id'] ?? 0);
+        $condicioniva = null;
+        if ($proveedorId > 0) {
+            $proveedor = Proveedor::query()->with('condicionivas')->find($proveedorId);
+            $condicioniva = $proveedor?->condicionivas;
+        }
+
+        $mensaje = ComprobanteProveedorFacturaARiIvaSupport::mensajeSiFaltaIva($letra, $condicioniva, $lineas);
+        if ($mensaje !== null) {
+            $resultado['errores'][] = $mensaje;
+        }
+    }
+
     private function validarGravadosVsTasas(array $lineas, array &$resultado): void
     {
         if ($lineas === []) {
