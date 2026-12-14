@@ -195,6 +195,7 @@
                                 <small class="form-text text-muted mb-0 pt-2">
                                     Use el número que ve en el listado (ej. OPP <strong>1-126512</strong> → sucursal 1, número 126512).
                                     Vacío en sucursal incluye todas.
+                                    También entran las OPP y OPA cargadas por ingresos y egresos.
                                 </small>
                             </div>
                         </div>
@@ -346,7 +347,7 @@
                                 @forelse ($filas as $fila)
                                     <tr>
                                         <td class="text-center">
-                                            <input type="checkbox" class="op-pdf-check" value="{{ $fila['id'] }}" checked>
+                                            <input type="checkbox" class="op-pdf-check" value="{{ ($fila['origen'] ?? 'pp') === 'ie' ? 'ie' : 'pp' }}:{{ $fila['id'] }}" checked>
                                         </td>
                                         <td>
                                             <strong>{{ $fila['etiqueta'] }}</strong>

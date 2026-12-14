@@ -7,6 +7,12 @@ use PHPUnit\Framework\TestCase;
 
 class AsientoOrigenProcesoSupportTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        AsientoOrigenProcesoSupport::forzarControlEdicionSubsistema(null);
+        parent::tearDown();
+    }
+
     public function test_orden_de_compra_sola_no_bloquea_un_asiento_contable(): void
     {
         $asiento = (object) [
@@ -74,5 +80,20 @@ class AsientoOrigenProcesoSupportTest extends TestCase
         $this->assertStringContainsString('No se puede editar', $mensaje);
         $this->assertStringContainsString('Pago a proveedor #7242', $mensaje);
         $this->assertStringContainsString('operación de origen', $mensaje);
+    }
+
+    public function test_con_el_control_inactivo_un_pago_se_edita_pero_no_se_revierte(): void
+    {
+        AsientoOrigenProcesoSupport::forzarControlEdicionSubsistema(false);
+        $asiento = (object) [
+            'pagoproveedor_id' => 7242,
+        ];
+
+        $this->assertFalse(AsientoOrigenProcesoSupport::bloqueaEdicion($asiento));
+        $this->assertSame('', AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'editar'));
+        $this->assertStringContainsString(
+            'Pago a proveedor #7242',
+            AsientoOrigenProcesoSupport::mensajeBloqueo($asiento, 'revertir')
+        );
     }
 }

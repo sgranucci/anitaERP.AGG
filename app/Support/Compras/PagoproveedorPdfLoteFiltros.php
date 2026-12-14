@@ -170,6 +170,49 @@ final class PagoproveedorPdfLoteFiltros
         return array_values($ok);
     }
 
+    /**
+     * Marcas del listado: pp:{id} orden a proveedor, ie:{id} ingreso/egreso.
+     * Un entero suelto se toma como orden a proveedor.
+     *
+     * @return array{pp: list<int>, ie: list<int>}
+     */
+    public static function seleccionDesdeRequest(Request $request): array
+    {
+        $raw = $request->input('ids', []);
+        if (is_string($raw)) {
+            $raw = preg_split('/[,\s]+/', trim($raw)) ?: [];
+        }
+
+        $pp = [];
+        $ie = [];
+        foreach ((array) $raw as $item) {
+            $item = trim((string) $item);
+            if (preg_match('/^ie:(\d+)$/i', $item, $m) === 1) {
+                $id = (int) $m[1];
+                if ($id > 0) {
+                    $ie[$id] = $id;
+                }
+                continue;
+            }
+            if (preg_match('/^pp:(\d+)$/i', $item, $m) === 1) {
+                $id = (int) $m[1];
+                if ($id > 0) {
+                    $pp[$id] = $id;
+                }
+                continue;
+            }
+            $id = (int) $item;
+            if ($id > 0) {
+                $pp[$id] = $id;
+            }
+        }
+
+        return [
+            'pp' => array_values($pp),
+            'ie' => array_values($ie),
+        ];
+    }
+
     private static function enteroOpcional(mixed $valor): ?int
     {
         if ($valor === null || $valor === '') {

@@ -102,6 +102,8 @@ final class CierreRendicionMaquinaAsientoSupport
             );
         }
 
+        self::assertCentrosCostoHabilitados($asientos);
+
         if (abs($debe - $haber) > self::TOLERANCIA_CUADRE) {
             $advertencias[] = 'Los asientos no cuadran en conjunto: debe '
                 .number_format($debe, 2, ',', '.').' vs haber '.number_format($haber, 2, ',', '.').'.';
@@ -346,6 +348,7 @@ final class CierreRendicionMaquinaAsientoSupport
         $centrocostoIds = [];
         $cotizaciones = [];
         $observaciones = [];
+        $etiquetasLinea = [];
 
         foreach ($lineasAsiento as $ln) {
             if (! empty($ln['separador'])) {
@@ -374,6 +377,8 @@ final class CierreRendicionMaquinaAsientoSupport
             $cotizacion = (float) ($ln['cotizacion'] ?? 1);
             $cotizaciones[] = $cotizacion > 0 ? $cotizacion : 1.;
             $observaciones[] = $leyenda;
+            $concepto = trim((string) ($ln['concepto'] ?? ''));
+            $etiquetasLinea[] = $concepto !== '' ? $concepto : ('Línea '.(count($etiquetasLinea) + 1));
         }
 
         $sumDebe = round(array_sum(array_filter($debes, 'is_numeric')), 2);
@@ -395,8 +400,52 @@ final class CierreRendicionMaquinaAsientoSupport
             'centrocosto_ids' => $centrocostoIds,
             'cotizaciones' => $cotizaciones,
             'observaciones' => $observaciones,
+            'etiquetas_linea' => $etiquetasLinea,
             // No setear path_sistema (no pisar ANITA_BDD_PATH).
         ];
+    }
+
+    /**
+     * @param  list<array{leyenda: string, lineas: list<array<string, mixed>>}>  $asientos
+     */
+    private static function assertCentrosCostoHabilitados(array $asientos): void
+    {
+        $pares = [];
+        foreach ($asientos as $asiento) {
+            $leyendaAsiento = trim((string) ($asiento['leyenda'] ?? self::DESCRIPCION_ASIENTO));
+            if ($leyendaAsiento === '') {
+                $leyendaAsiento = self::DESCRIPCION_ASIENTO;
+            }
+            foreach ($asiento['lineas'] ?? [] as $ln) {
+                $debeLn = round((float) ($ln['debe'] ?? 0), 2);
+                $haberLn = round((float) ($ln['haber'] ?? 0), 2);
+                if (abs($debeLn) <= 0.0001 && abs($haberLn) <= 0.0001) {
+                    continue;
+                }
+                $cuentaId = (int) ($ln['cuenta_id'] ?? 0);
+                if ($cuentaId <= 0) {
+                    continue;
+                }
+                $concepto = trim((string) ($ln['concepto'] ?? ''));
+                $etiqueta = $concepto !== ''
+                    ? 'Concepto «'.$concepto.'» (asiento «'.$leyendaAsiento.'»)'
+                    : 'Asiento «'.$leyendaAsiento.'»';
+                $pares[] = [
+                    'cuentacontable_id' => $cuentaId,
+                    'centrocosto_id' => (int) ($ln['centrocosto_id'] ?? 0),
+                    'etiqueta' => $etiqueta,
+                ];
+            }
+        }
+
+        $mensajes = CuentaCentrocostoHabilitadoSupport::mensajes($pares);
+        if ($mensajes === []) {
+            return;
+        }
+
+        throw new InvalidArgumentException(
+            'No se puede cerrar la rendición de máquinas. '.implode(' ', $mensajes),
+        );
     }
 
     public static function assertRendicionCerrable(RendicionMaquina $rendicion): void

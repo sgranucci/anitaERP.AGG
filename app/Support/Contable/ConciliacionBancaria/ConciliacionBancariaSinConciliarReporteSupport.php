@@ -7,6 +7,7 @@ namespace App\Support\Contable\ConciliacionBancaria;
 use App\Models\Caja\Cheque;
 use App\Models\Compras\Pagoproveedor;
 use App\Models\Contable\ConciliacionBancariaPar;
+use App\Support\Contable\CierreRendicionMaquinaAsientoSupport;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -277,9 +278,42 @@ final class ConciliacionBancariaSinConciliarReporteSupport
     }
 
     /**
+     * Asiento de cierre de rendición de máquinas: queda en el mayor de la cuenta, no en pendientes de conciliar.
+     *
+     * @param  array<string, mixed>  $mov
+     */
+    public static function esMovimientoCierreRendicionMaquinas(array $mov): bool
+    {
+        $tipo = strtoupper(trim((string) ($mov['tipo_comp'] ?? $mov['tip'] ?? '')));
+        $abrev = strtoupper(trim((string) config(
+            'rendicion_maquina_anita.cierre_rendicion_contable.tipoasiento_abreviatura',
+            'MAQ',
+        )));
+        if ($abrev !== '' && $tipo === $abrev) {
+            return true;
+        }
+
+        // Cheques, OP y cobranzas no se descartan aunque el texto mencione un cierre.
+        if (in_array($tipo, self::TIPS_ANITA, true)) {
+            return false;
+        }
+
+        $texto = trim(
+            (string) ($mov['descripcion'] ?? '').' '
+            .(string) ($mov['emisor'] ?? '').' '
+            .(string) ($mov['observacion'] ?? '').' '
+            .(string) ($mov['detalle'] ?? '')
+        );
+        $prefijo = CierreRendicionMaquinaAsientoSupport::DESCRIPCION_ASIENTO;
+
+        return $prefijo !== '' && $texto !== '' && stripos($texto, $prefijo) !== false;
+    }
+
+    /**
      * Lo pendiente del ERP es lo mismo que muestra la pantalla de conciliación: movimientos del mayor
      * que no están en ningún cruce. Sin filtro por tipo ni stock de pendientes de Anita.
-     * Excepción: asientos RECLA CHEQUES (cierre) no se listan; van al Mayor/carátula.
+     * Excepciones: asientos RECLA CHEQUES y cierres de rendición de máquinas (tipo MAQ).
+     * No son movimientos de banco pendientes de conciliar.
      *
      * @param  list<array<string, mixed>>  $contablesPendientes  Movimientos del mayor (con `hash`) sin cruce
      * @param  array<string, mixed>  $resultado  Cabecera: empresa_id, cuentacaja, mes, anio, fecha_desde, fecha_hasta
@@ -298,6 +332,10 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             }
             // RECLA CHEQUES: asiento de cierre (Mayor/carátula), no pendiente de conciliar.
             if (ConciliacionBancariaReclaSupport::esMovimientoReclaCheques($mov)) {
+                continue;
+            }
+            // Cierre de rendición de máquinas: asiento interno, no movimiento de banco.
+            if (self::esMovimientoCierreRendicionMaquinas($mov)) {
                 continue;
             }
             $fila = self::desdeContable($mov);

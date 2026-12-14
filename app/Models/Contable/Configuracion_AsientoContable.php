@@ -28,11 +28,13 @@ class Configuracion_AsientoContable extends Model implements Auditable
         'formato_impresion_alta',
         'mail_asunto_aprobado_solicitante',
         'mail_asunto_rechazado_solicitante',
+        'bloquear_edicion_origen_subsistema',
     ];
 
     protected $casts = [
         'enviar_mail_aprobacion' => 'boolean',
         'horas_validez_token' => 'integer',
+        'bloquear_edicion_origen_subsistema' => 'boolean',
     ];
 
     /** @return list<string> */
@@ -99,5 +101,20 @@ class Configuracion_AsientoContable extends Model implements Auditable
         $email = trim((string) ($this->mail_aprobador ?? ''));
 
         return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+    }
+
+    /**
+     * True si el ABM de asientos no deja modificar un asiento nacido en un subsistema
+     * (pago, factura, caja, stock, etc.). Recepción y comprobante de proveedor tienen
+     * su propia excepción. Revertir y borrar no dependen de este tilde.
+     */
+    public static function bloqueaEdicionOrigenSubsistema(): bool
+    {
+        $valor = self::query()->orderBy('id')->value('bloquear_edicion_origen_subsistema');
+        if ($valor === null) {
+            return true;
+        }
+
+        return (int) $valor === 1;
     }
 }

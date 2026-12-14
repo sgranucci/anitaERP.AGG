@@ -1668,7 +1668,119 @@
         var id = el.id || '';
         return id === 'filtro-texto' || id === 'filtro-importe' || id === 'filtro-fecha'
             || id === 'fecha-conciliacion'
+            || id === 'codigo-banco-manual' || id === 'consultacuentacaja'
             || id === 'select-modo-workspace' || el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA';
+    }
+
+    function modalBancoAbierto() {
+        var modal = document.getElementById('consultacuentacajaModal');
+        return !!(modal && (modal.classList.contains('show') || modal.getAttribute('aria-hidden') === 'false'));
+    }
+
+    var cambiandoBanco = false;
+    var timerBusquedaBanco = null;
+
+    function restaurarBancoActual() {
+        var input = document.getElementById('codigo-banco-manual');
+        var nombre = document.getElementById('nombre-banco-manual');
+        if (input) input.value = cfg.cuentacajaCodigo || '';
+        if (nombre) nombre.value = cfg.cuentacajaNombre || '';
+    }
+
+    function irABanco(id) {
+        id = parseInt(id, 10) || 0;
+        if (id <= 0 || id === parseInt(cfg.cuentacajaId, 10)) return;
+        var params = new URLSearchParams();
+        params.set('empresa_id', String(cfg.empresaId));
+        params.set('cuentacaja_id', String(id));
+        params.set('mes', String(cfg.mes));
+        params.set('anio', String(cfg.anio));
+        var fecha = fechaFiltro();
+        if (fecha) params.set('fecha', fecha);
+        var anteriores = document.getElementById('incluir-anteriores');
+        if (anteriores && anteriores.checked) params.set('incluir_anteriores', '1');
+        window.location.href = cfg.manualUrl + '?' + params.toString();
+    }
+
+    function cambiarBancoPorCodigo() {
+        if (cambiandoBanco) return;
+        var input = document.getElementById('codigo-banco-manual');
+        var nombre = document.getElementById('nombre-banco-manual');
+        if (!input || !cfg.cuentacajaPorCodigoUrl) return;
+        var codigo = String(input.value || '').trim();
+        if (codigo === '') {
+            restaurarBancoActual();
+            return;
+        }
+        if (codigo === String(cfg.cuentacajaCodigo || '').trim()) return;
+        cambiandoBanco = true;
+        var url = cfg.cuentacajaPorCodigoUrl.replace('__CODIGO__', encodeURIComponent(codigo));
+        var sep = url.indexOf('?') === -1 ? '?' : '&';
+        fetch(url + sep + 'empresa_id=' + encodeURIComponent(cfg.empresaId), {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        }).then(function (r) {
+            return r.json().then(function (data) {
+                return { ok: r.ok, data: data || {} };
+            }).catch(function () {
+                return { ok: false, data: {} };
+            });
+        }).then(function (res) {
+            var id = parseInt(res.data && res.data.id, 10) || 0;
+            if (!res.ok || id <= 0) {
+                throw new Error((res.data && res.data.error) || 'No hay cuenta de caja con Interbanking para ese código.');
+            }
+            if (nombre) nombre.value = res.data.nombre || '';
+            if (res.data.codigo) input.value = res.data.codigo;
+            if (id === parseInt(cfg.cuentacajaId, 10)) {
+                cfg.cuentacajaCodigo = res.data.codigo || codigo;
+                cfg.cuentacajaNombre = res.data.nombre || '';
+                cambiandoBanco = false;
+                return;
+            }
+            irABanco(id);
+        }).catch(function (e) {
+            cambiandoBanco = false;
+            alert(e.message || 'No se encontró el banco.');
+            restaurarBancoActual();
+            input.focus();
+            if (typeof input.select === 'function') input.select();
+        });
+    }
+
+    function buscarBancos(consulta) {
+        var tbody = document.getElementById('datoscuentacaja');
+        if (!tbody || !cfg.consultaCuentacajaUrl) return;
+        tbody.innerHTML = '<tr><td colspan="10" class="text-muted">Buscando…</td></tr>';
+        var body = new URLSearchParams();
+        body.set('consulta', consulta || '');
+        body.set('empresa_id', String(cfg.empresaId || ''));
+        body.set('solo_con_interbanking', '1');
+        fetch(cfg.consultaCuentacajaUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'X-CSRF-TOKEN': token(),
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: body.toString()
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            tbody.innerHTML = (data && data.data) ? data.data : '<tr><td colspan="10">Sin resultados</td></tr>';
+        }).catch(function () {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-danger">Error al buscar cuentas.</td></tr>';
+        });
+    }
+
+    function abrirBusquedaBanco() {
+        var empresaHidden = document.getElementById('consultaempresacaja_id');
+        var inputBuscar = document.getElementById('consultacuentacaja');
+        if (empresaHidden) empresaHidden.value = String(cfg.empresaId || '');
+        if (inputBuscar) inputBuscar.value = '';
+        if (window.jQuery) window.jQuery('#consultacuentacajaModal').modal('show');
+        buscarBancos('');
+        if (inputBuscar) window.setTimeout(function () { inputBuscar.focus(); }, 300);
     }
 
     function navegarLista(delta) {
@@ -1780,6 +1892,59 @@
     });
     document.getElementById('select-modo-workspace').addEventListener('change', guardarModo);
 
+    var codigoBanco = document.getElementById('codigo-banco-manual');
+    var btnBuscarBanco = document.getElementById('btn-buscar-banco');
+    if (codigoBanco) {
+        codigoBanco.addEventListener('keydown', function (ev) {
+            if (ev.key === 'F1' || ev.code === 'F1' || ev.keyCode === 112) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                abrirBusquedaBanco();
+                return;
+            }
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                ev.stopPropagation();
+                cambiarBancoPorCodigo();
+            }
+        });
+        codigoBanco.addEventListener('blur', function (ev) {
+            var dest = ev.relatedTarget;
+            if (dest && dest.closest && dest.closest('#btn-buscar-banco')) return;
+            cambiarBancoPorCodigo();
+        });
+    }
+    if (btnBuscarBanco) {
+        btnBuscarBanco.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            abrirBusquedaBanco();
+        });
+    }
+    var inputBuscarBanco = document.getElementById('consultacuentacaja');
+    if (inputBuscarBanco) {
+        inputBuscarBanco.addEventListener('keyup', function () {
+            var valor = inputBuscarBanco.value;
+            window.clearTimeout(timerBusquedaBanco);
+            timerBusquedaBanco = window.setTimeout(function () { buscarBancos(valor); }, 250);
+        });
+        inputBuscarBanco.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                ev.stopPropagation();
+            }
+        });
+    }
+    document.addEventListener('click', function (ev) {
+        var elegir = ev.target.closest('#consultacuentacajaModal .eligeconsultacuentacaja');
+        if (!elegir) return;
+        ev.preventDefault();
+        var tr = elegir.closest('tr');
+        var celda = tr ? tr.querySelector('.cuentacaja_id') : null;
+        var id = parseInt(String(celda ? celda.textContent : '').trim(), 10) || 0;
+        if (window.jQuery) window.jQuery('#consultacuentacajaModal').modal('hide');
+        if (id > 0) irABanco(id);
+    });
+
     ['filtro-texto', 'filtro-importe'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', pintar);
     });
@@ -1806,6 +1971,7 @@
     document.getElementById('incluir-anteriores').addEventListener('change', cargar);
 
     document.addEventListener('keydown', function (ev) {
+        if (modalBancoAbierto()) return;
         if (esCampoFiltro(ev.target) && ev.key !== 'Escape' && ev.key !== 'Enter') {
             return;
         }
@@ -1866,6 +2032,18 @@
             + '-' + String(hoy.getMonth() + 1).padStart(2, '0')
             + '-' + String(hoy.getDate()).padStart(2, '0');
     }
+    (function restaurarFiltrosAlCambiarBanco() {
+        var params = new URLSearchParams(window.location.search);
+        var fecha = params.get('fecha') || '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+            var elFecha = document.getElementById('filtro-fecha');
+            if (elFecha) elFecha.value = fecha;
+        }
+        if (params.get('incluir_anteriores') === '1') {
+            var ant = document.getElementById('incluir-anteriores');
+            if (ant) ant.checked = true;
+        }
+    })();
     sincronizarFechaConciliacionDesdeFiltro();
 
     cargar();

@@ -29,6 +29,11 @@
         descargarEvidenciaUrl: @json(url('contable/conciliacion-bancaria/api/descargar-evidencia')),
         puedeAprobar: @json(can('aprobar-conciliacion-bancaria', false)),
         exportarUrl: @json(route('conciliacion_bancaria_manual_exportar')),
+        manualUrl: @json(route('conciliacion_bancaria_manual')),
+        cuentacajaPorCodigoUrl: @json(route('conciliacion_bancaria_api_cuentacaja_por_codigo', ['codigo' => '__CODIGO__'])),
+        consultaCuentacajaUrl: @json(route('consulta_cuentacaja')),
+        cuentacajaCodigo: @json($cuentacaja->codigo ?? ''),
+        cuentacajaNombre: @json($cuentacaja->nombre ?? ''),
         preferencias: @json($modo_prefs ?? []),
         tolerancia: {{ (float) \App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReglasSupport::toleranciaImporte() }}
     };
@@ -69,6 +74,19 @@
                 <p class="small text-muted mb-2" id="ayuda-modo">{{ $prefs['ayuda'] ?? '' }}</p>
 
                 <div class="cm-toolbar d-flex flex-wrap align-items-end mb-2" style="gap:8px;">
+                    <div>
+                        <label class="mb-0 small" for="codigo-banco-manual">Banco</label>
+                        <div class="d-flex" style="gap:4px;">
+                            <input type="text" id="codigo-banco-manual" class="form-control form-control-sm" style="width:88px;"
+                                   autocomplete="off" value="{{ $cuentacaja->codigo ?? '' }}" placeholder="Código"
+                                   title="Código de la cuenta. Enter cambia el banco. F1 busca.">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-buscar-banco" title="Buscar cuenta (F1)">
+                                <i class="fa fa-search"></i>
+                            </button>
+                            <input type="text" id="nombre-banco-manual" class="form-control form-control-sm" style="width:200px;"
+                                   readonly tabindex="-1" value="{{ $cuentacaja->nombre ?? '' }}" title="Cuenta en conciliación">
+                        </div>
+                    </div>
                     <div>
                         <label class="mb-0 small" for="filtro-fecha">Fecha</label>
                         <input type="date" id="filtro-fecha" class="form-control form-control-sm" style="width:150px;" title="Filtra y permite traer movimientos IB de ese día">
@@ -231,6 +249,7 @@
                     Al tildar un movimiento se tilda solo el mejor par del otro lado; confirmá con Enter (no concilia solo).
                     Varios cheques o transferencias a la vez: tildá el casillero (o Ctrl+clic) en cada uno y se trae su contrapartida (mismo número de cheque o importe); un solo Enter guarda cada par por separado.
                     Multi-match: Ctrl+clic para N:M; si las sumas coinciden, se guarda el grupo.
+                    Banco: el código de la barra cambia la cuenta sin volver atrás (Enter aplica, F1 busca).
                     Extracto: Excel Contaduría, CSV (fecha;importe;concepto), OFX, CAMT.053 o MT940 — también para bancos sin Interbanking.
                     Evidencia: adjuntá el respaldo al cerrar o aprobar el período (o con Adjuntar si ya hay corrida).
                 </p>
@@ -363,6 +382,7 @@
         }, 400);
     });
 </script>
+@include('includes.caja.modalconsultacuentacaja')
 @include('includes.proceso_overlay_aviso', [
     'overlayId' => 'conciliacion-manual-overlay',
     'tituloId' => 'conciliacion-manual-titulo',

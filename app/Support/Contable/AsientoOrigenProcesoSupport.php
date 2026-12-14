@@ -14,9 +14,12 @@ use Illuminate\Support\Facades\DB;
  * Incidente Crown 02/12/2026: edición del asiento OPA 6798 (+90.000) sin
  * tocar pago/CC → alerta de delta conjunto.
  *
- * Excepción de edición (AGG): recepción y factura/comprobante de proveedor
- * sí se pueden corregir desde Contable (cuentas / centros). Revertir y borrar
- * siguen bloqueados; hay que hacerlo desde el documento origen.
+ * La edición se puede apagar por instalación (configuracion_asiento_contable.
+ * bloquear_edicion_origen_subsistema). En AGG queda inactiva: se corrige
+ * cualquier asiento desde Contable. Revertir y borrar siguen bloqueados.
+ *
+ * Con el control activo, recepción y factura/comprobante de proveedor igual
+ * se pueden corregir desde Contable (cuentas / centros).
  *
  * ordencompra_id es una referencia (también acompaña recepción o comprobante).
  * Un asiento contable puede quedar asociado a una OC anterior sin que la OC
@@ -24,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class AsientoOrigenProcesoSupport
 {
+    /** null = lee la configuración; true/false lo fijan los tests. */
+    private static ?bool $controlEdicionForzado = null;
+
     /**
      * @var array<string, array{label: string, route: string|null, permiso: list<string>, bloquea?: bool, bloquea_editar?: bool}>
      */
@@ -161,13 +167,51 @@ final class AsientoOrigenProcesoSupport
 
     /**
      * True si alguna FK de proceso impide editar desde el ABM de asientos.
-     * Recepción y comprobante proveedor permiten edición (bloquea_editar=false).
+     * Si el control está inactivo, ningún origen bloquea la edición.
+     * Con el control activo, recepción y comprobante proveedor igual se editan.
      *
      * @param  object|array<string, mixed>  $asiento
      */
     public static function bloqueaEdicion(object|array $asiento): bool
     {
-        return self::fksQueBloqueanEdicion($asiento) !== [];
+        if (self::fksQueBloqueanEdicion($asiento) === []) {
+            return false;
+        }
+
+        return self::controlEdicionSubsistemaActivo();
+    }
+
+    /**
+     * @internal tests
+     */
+    public static function forzarControlEdicionSubsistema(?bool $activo): void
+    {
+        self::$controlEdicionForzado = $activo;
+    }
+
+    /**
+     * True: el ABM no deja modificar asientos nacidos en un subsistema.
+     * Sin aplicación o sin la columna, el control sigue activo.
+     */
+    public static function controlEdicionSubsistemaActivo(): bool
+    {
+        if (self::$controlEdicionForzado !== null) {
+            return self::$controlEdicionForzado;
+        }
+
+        try {
+            if (! function_exists('app') || app() === null) {
+                return true;
+            }
+        } catch (\Throwable) {
+            return true;
+        }
+
+        try {
+            return \App\Models\Contable\Configuracion_AsientoContable::bloqueaEdicionOrigenSubsistema();
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     /**
@@ -235,6 +279,9 @@ final class AsientoOrigenProcesoSupport
     {
         $accion = strtolower(trim($accion));
         $esEdicion = in_array($accion, ['editar', 'modificar', 'actualizar'], true);
+        if ($esEdicion && ! self::controlEdicionSubsistemaActivo()) {
+            return '';
+        }
         $activas = $esEdicion
             ? self::fksQueBloqueanEdicion($asiento)
             : self::fksOrigenProceso($asiento);

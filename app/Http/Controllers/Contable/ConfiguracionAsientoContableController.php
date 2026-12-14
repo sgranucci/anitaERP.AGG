@@ -24,6 +24,7 @@ class ConfiguracionAsientoContableController extends Controller
         $config = Configuracion_AsientoContable::vigente();
         $data = $request->validated();
         $data['enviar_mail_aprobacion'] = (bool) ($request->input('enviar_mail_aprobacion', false));
+        $data['bloquear_edicion_origen_subsistema'] = $request->boolean('bloquear_edicion_origen_subsistema');
         $config->fill($data)->save();
 
         return redirect('contable/configuracion-asiento')

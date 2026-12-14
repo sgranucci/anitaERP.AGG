@@ -244,7 +244,7 @@ final class ConciliacionBancariaEscenas
                 ],
                 'columnas' => ['Código', 'Cuenta', 'Concepto IVA', 'Etiqueta'],
                 'filas' => [
-                    ['2', '532050000', '—', 'Imp. débito/crédito'],
+                    ['2', '—', '550/555', 'Imp. débito/crédito 33/67'],
                     ['3', '—', '150', 'IIBB retención'],
                     ['4', '—', '140', 'IIBB percepción'],
                     ['7', '532040001', '—', 'Comisiones/intereses'],
@@ -266,7 +266,8 @@ final class ConciliacionBancariaEscenas
                 ],
                 'columnas' => ['Código', 'Descripción', 'Importe', 'Cuenta / Concepto'],
                 'filas' => [
-                    ['2', 'IMPUESTO AL DEBITO/CREDITO', '185.420,10', '532050000'],
+                    ['2', 'IMP A LOS CREDITOS BANCO', '61.170,00', 'Concepto 550'],
+                    ['2', 'IMPUESTO AL DEBITO MO COMP', '124.250,10', 'Concepto 555'],
                     ['3', 'I BRUTOS RETENCION', '42.300,00', 'Concepto 150'],
                     ['7', 'COMISIONES/INTERESES/SELLOS', '98.750,55', '532040001'],
                 ],

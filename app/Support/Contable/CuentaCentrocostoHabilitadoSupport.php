@@ -41,6 +41,8 @@ final class CuentaCentrocostoHabilitadoSupport
         $centrosPrevios = is_array($payload['centrocosto_id_previo'] ?? null) ? $payload['centrocosto_id_previo'] : [];
         $debes = is_array($payload['debes'] ?? null) ? $payload['debes'] : [];
         $haberes = is_array($payload['haberes'] ?? null) ? $payload['haberes'] : [];
+        $etiquetas = is_array($payload['etiquetas_linea'] ?? null) ? $payload['etiquetas_linea'] : [];
+        $observaciones = is_array($payload['observaciones'] ?? null) ? $payload['observaciones'] : [];
         $n = max(count($cuentas), count($centros), count($debes), count($haberes));
         $pares = [];
 
@@ -63,11 +65,22 @@ final class CuentaCentrocostoHabilitadoSupport
             $pares[] = [
                 'cuentacontable_id' => $cuentaId,
                 'centrocosto_id' => $centroId,
-                'etiqueta' => 'Línea '.($i + 1),
+                'etiqueta' => self::etiquetaLinea($i + 1, $etiquetas[$i] ?? $observaciones[$i] ?? null),
             ];
         }
 
         return $pares;
+    }
+
+    private static function etiquetaLinea(int $numero, mixed $detalle): string
+    {
+        $base = 'Línea '.$numero;
+        $texto = trim((string) $detalle);
+        if ($texto === '') {
+            return $base;
+        }
+
+        return $base.' («'.$texto.'»)';
     }
 
     /**

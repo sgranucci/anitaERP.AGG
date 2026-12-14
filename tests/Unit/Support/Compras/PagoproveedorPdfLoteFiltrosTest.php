@@ -49,6 +49,18 @@ class PagoproveedorPdfLoteFiltrosTest extends TestCase
         $this->assertSame([10, 22], PagoproveedorPdfLoteFiltros::idsDesdeRequest($request));
     }
 
+    public function test_seleccion_separa_orden_e_ingreso_egreso(): void
+    {
+        $request = Request::create('/compras/pagoproveedor-pdf-lote/descargar', 'GET', [
+            'ids' => ['pp:30183', 'ie:194104', '22', 'ie:0', 'x'],
+        ]);
+
+        $this->assertSame([
+            'pp' => [30183, 22],
+            'ie' => [194104],
+        ], PagoproveedorPdfLoteFiltros::seleccionDesdeRequest($request));
+    }
+
     public function test_limpia_numero_con_texto(): void
     {
         $request = Request::create('/compras/pagoproveedor-pdf-lote', 'GET', [

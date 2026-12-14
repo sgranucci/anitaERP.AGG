@@ -76,6 +76,8 @@ return [
         '4 3 4' => 7,
         '4 2 8' => 7,
         '4 1 0' => 7,
+        // IIBB BS AS (percepción). El 4 1 7 no va acá: lo comparten COM.LECTOR (10) y D GTOS COM (7).
+        '6 6 4' => 4,
         '6 1 1' => 2,
         '6 1 2' => 2,
         '6 4 1' => 3,
@@ -144,6 +146,14 @@ return [
                 'patrones_concepto' => ['DEB.INTERN'],
             ],
         ],
+        // Mismo P.C.C. que D GTOS COM (comisión, código 7). COM.LECTOR es liquidación de lectores, código 10.
+        '4 1 7' => [
+            [
+                'codigo' => 10,
+                'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS',
+                'patrones_concepto' => ['COM.LECTOR'],
+            ],
+        ],
     ],
 
     /**
@@ -156,6 +166,8 @@ return [
         'TRF.DATA' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'CRED.INT' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'FDO.COM.IN' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
+        'COM.LECTOR' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
+        'IIBB BS AS' => ['codigo' => 4, 'descripcion' => 'II.BB. PERCEPCION'],
         'CR.TITULOS' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'CABAL' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
         'PAGO.REMUN' => ['codigo' => 10, 'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS'],
@@ -188,6 +200,8 @@ return [
         '772' => 10,
         '261' => 10,
         '705' => 10,
+        '911' => 10,
+        'U56' => 4,
         '817' => 5,
         'M42' => 6,
         '308' => 7,
@@ -224,6 +238,7 @@ return [
                 'PER IIBB PBS',
                 'PERCEPCION IN',
                 'PERCIB',
+                'IIBB BS AS',
             ],
         ],
         5 => [
@@ -248,7 +263,7 @@ return [
         ],
         10 => [
             'descripcion' => 'TRANSFERENCIAS/PAGOS/DEPOSITOS',
-            'patrones' => ['TRF.DATA', 'TRFDAT', 'TRANSF', 'DEPOSIT', 'SUELDO', 'PAGO.REMUN', 'CABAL', 'CR.TITULOS', 'CRED.INT', 'SUSFOREMBR', 'RESCATE', 'IDEP'],
+            'patrones' => ['TRF.DATA', 'TRFDAT', 'TRANSF', 'DEPOSIT', 'SUELDO', 'PAGO.REMUN', 'CABAL', 'CR.TITULOS', 'CRED.INT', 'SUSFOREMBR', 'RESCATE', 'IDEP', 'COM.LECTOR'],
         ],
     ],
 
@@ -262,23 +277,43 @@ return [
      * Código 9 (cheques) y 10 (transferencias) no entran al documento.
      * Fallback: tabla conciliacion_bancaria_doc_gasto + reglas documento_tipo_* si hay datos.
      *
+     * Código 2 (imp. débitos/créditos): no va a una sola cuenta. Se unen débito y
+     * crédito del extracto y se parten 33 % computable / 67 % gasto (planilla Contaduría).
+     *
      * @var array{
      *   tipo_caja_abreviatura: string,
      *   tipo_compra_abreviatura: string,
-     *   lineas: array<int, array{cuenta_codigo: ?string, concepto_ivacompra_codigo: ?string}>
+     *   centrocosto_codigo: string,
+     *   lineas: array<int, array{cuenta_codigo: ?string, concepto_ivacompra_codigo: ?string}>,
+     *   impuesto_debito_credito?: array{
+     *     codigo: int,
+     *     ratio_computable: float,
+     *     33: string,
+     *     67: string
+     *   }
      * }
      */
     'documento_gastos' => [
         'tipo_caja_abreviatura' => 'EGR',
         'tipo_compra_abreviatura' => 'ICO',
+        // Cuentas que manejan centro de costo (comisiones, imp. débito no computable).
+        'centrocosto_codigo' => '98',
         'lineas' => [
-            2 => ['cuenta_codigo' => '532050000', 'concepto_ivacompra_codigo' => null],
+            // Código 2: ver impuesto_debito_credito (no usar una sola cuenta 532050000).
+            2 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => null],
             3 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => '150'],
             4 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => '140'],
             5 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => '221'],
             6 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => '103'],
             7 => ['cuenta_codigo' => '532040001', 'concepto_ivacompra_codigo' => null],
             8 => ['cuenta_codigo' => null, 'concepto_ivacompra_codigo' => '151'],
+        ],
+        // Neto código 2 → dos renglones ICO (Contaduría: 33% créditos / 67% débito no computable).
+        'impuesto_debito_credito' => [
+            'codigo' => 2,
+            'ratio_computable' => 0.33,
+            '33' => '550', // Ley s/credito 33% → 214010005 IMP A LOS CREDITOS BANCO
+            '67' => '555', // Ley s/debito 67% → 532050001 IMPUESTO AL DEBITO NO COMPUTA
         ],
     ],
 ];

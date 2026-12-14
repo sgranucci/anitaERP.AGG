@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Compras;
 
+use App\Models\Caja\Caja_Movimiento;
 use App\Models\Compras\Pagoproveedor;
+use App\Services\Caja\IngresoEgresoComprobantePdfService;
 use App\Support\Compras\PagoproveedorImputacionApSupport;
 use App\Support\Compras\PagoproveedorPdfLoteFiltros;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,12 +18,14 @@ use Throwable;
 use ZipArchive;
 
 /**
- * Lista y emite PDF de OPP/OPA por rango de número (estilo Anita): PDF único o ZIP.
+ * Lista y emite PDF de OPP/OPA por rango de número: órdenes a proveedor
+ * e ingresos/egresos de caja que no tienen orden de pago a proveedor.
  */
 class PagoproveedorPdfLoteService
 {
     public function __construct(
         private readonly PagoproveedorComprobantePdfService $pagoPdf,
+        private readonly IngresoEgresoComprobantePdfService $iePdf,
     ) {}
 
     /**
@@ -34,22 +38,27 @@ class PagoproveedorPdfLoteService
             return collect();
         }
 
-        return $this->query($filtros)
-            ->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)
-            ->get()
-            ->map(fn (Pagoproveedor $pago) => $this->fila($pago))
+        $filas = $this->filasPagoproveedor($filtros)
+            ->concat($this->filasIngresoEgreso($filtros))
+            ->sortBy([
+                ['numero', 'asc'],
+                ['sucursal', 'asc'],
+                ['id', 'asc'],
+            ])
             ->values();
+
+        return $filas->take(PagoproveedorPdfLoteFiltros::MAX_OP + 1)->values();
     }
 
     /**
      * @param  array<string, mixed>  $filtros
-     * @param  list<int>  $ids
+     * @param  array{pp: list<int>, ie: list<int>}|null  $seleccion  null = todo el rango
      * @return array{ruta: string, nombre: string, incluidos: int, faltantes: int}
      */
-    public function armarZip(array $filtros, array $ids = []): array
+    public function armarZip(array $filtros, ?array $seleccion = null): array
     {
-        $pagos = $this->pagosParaEmitir($filtros, $ids);
-        if ($pagos->isEmpty()) {
+        $docs = $this->documentosParaEmitir($filtros, $seleccion);
+        if ($docs->isEmpty()) {
             throw new RuntimeException('No hay órdenes de pago para armar el ZIP.');
         }
 
@@ -66,12 +75,12 @@ class PagoproveedorPdfLoteService
         $incluidos = 0;
         $faltantes = [];
 
-        foreach ($pagos as $pago) {
+        foreach ($docs as $doc) {
             try {
-                $archivo = $this->pagoPdf->generarArchivo((int) $pago->id);
+                $archivo = $this->archivoDe($doc);
                 $nombre = $this->nombreUnicoZip($archivo['nombre'], $usados);
                 if (! is_readable($archivo['ruta'])) {
-                    $faltantes[] = $pago->etiquetaComprobante().' — PDF no legible';
+                    $faltantes[] = $doc['etiqueta'].' — PDF no legible';
                     continue;
                 }
                 $zip->addFile($archivo['ruta'], $nombre);
@@ -79,7 +88,7 @@ class PagoproveedorPdfLoteService
                 $incluidos++;
             } catch (Throwable $e) {
                 report($e);
-                $faltantes[] = $pago->etiquetaComprobante().' — '.$e->getMessage();
+                $faltantes[] = $doc['etiqueta'].' — '.$e->getMessage();
             }
         }
 
@@ -102,27 +111,23 @@ class PagoproveedorPdfLoteService
 
         $zip->close();
 
-        $nombre = $this->nombreLote($filtros, 'zip');
-
         return [
             'ruta' => $ruta,
-            'nombre' => $nombre,
+            'nombre' => $this->nombreLote($filtros, 'zip'),
             'incluidos' => $incluidos,
             'faltantes' => count($faltantes),
         ];
     }
 
     /**
-     * Un solo PDF con todas las OP del rango (una tras otra).
-     *
      * @param  array<string, mixed>  $filtros
-     * @param  list<int>  $ids
+     * @param  array{pp: list<int>, ie: list<int>}|null  $seleccion
      * @return array{ruta: string, nombre: string, incluidos: int, faltantes: int}
      */
-    public function armarPdfUnico(array $filtros, array $ids = []): array
+    public function armarPdfUnico(array $filtros, ?array $seleccion = null): array
     {
-        $pagos = $this->pagosParaEmitir($filtros, $ids);
-        if ($pagos->isEmpty()) {
+        $docs = $this->documentosParaEmitir($filtros, $seleccion);
+        if ($docs->isEmpty()) {
             throw new RuntimeException('No hay órdenes de pago para armar el PDF.');
         }
 
@@ -133,17 +138,17 @@ class PagoproveedorPdfLoteService
         $faltantes = [];
 
         try {
-            foreach ($pagos as $pago) {
+            foreach ($docs as $doc) {
                 try {
-                    $archivo = $this->pagoPdf->generarArchivo((int) $pago->id);
+                    $archivo = $this->archivoDe($doc);
                     if (! is_readable($archivo['ruta'])) {
-                        $faltantes[] = $pago->etiquetaComprobante();
+                        $faltantes[] = $doc['etiqueta'];
                         continue;
                     }
                     $partes[] = $archivo['ruta'];
                 } catch (Throwable $e) {
                     report($e);
-                    $faltantes[] = $pago->etiquetaComprobante();
+                    $faltantes[] = $doc['etiqueta'];
                 }
             }
 
@@ -175,16 +180,29 @@ class PagoproveedorPdfLoteService
                 'faltantes' => count($faltantes),
             ];
         } finally {
-            // Los PDF individuales viven en storage/pdf/pagoproveedor y se reusan; no borrar.
+            // Los PDF individuales viven en storage y se reusan; no borrar.
         }
     }
 
     /**
-     * @param  array<string, mixed>  $filtros
-     * @param  list<int>  $ids
-     * @return Collection<int, Pagoproveedor>
+     * @param  array{origen: string, id: int}  $doc
+     * @return array{ruta: string, nombre: string}
      */
-    private function pagosParaEmitir(array $filtros, array $ids): Collection
+    private function archivoDe(array $doc): array
+    {
+        if ($doc['origen'] === 'ie') {
+            return $this->iePdf->generarArchivo((int) $doc['id']);
+        }
+
+        return $this->pagoPdf->generarArchivo((int) $doc['id']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @param  array{pp: list<int>, ie: list<int>}|null  $seleccion
+     * @return Collection<int, array{origen: string, id: int, etiqueta: string, numero: int, sucursal: int}>
+     */
+    private function documentosParaEmitir(array $filtros, ?array $seleccion): Collection
     {
         if (! PagoproveedorPdfLoteFiltros::tieneCriteriosAplicados($filtros)) {
             throw new RuntimeException(
@@ -192,20 +210,87 @@ class PagoproveedorPdfLoteService
             );
         }
 
-        $query = $this->query($filtros);
-        if ($ids !== []) {
-            $query->whereIn('id', $ids);
+        $pp = $this->query($filtros);
+        $ie = $this->queryIe($filtros);
+        if ($seleccion !== null) {
+            $ppIds = $seleccion['pp'] ?? [];
+            $ieIds = $seleccion['ie'] ?? [];
+            $pp->whereIn('id', $ppIds === [] ? [0] : $ppIds);
+            if ($ie !== null) {
+                $ie->whereIn('id', $ieIds === [] ? [0] : $ieIds);
+            }
         }
 
-        $pagos = $query->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)->get();
-        if ($pagos->count() > PagoproveedorPdfLoteFiltros::MAX_OP) {
+        $docs = $pp->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)->get()
+            ->map(function (Pagoproveedor $pago): array {
+                return [
+                    'origen' => 'pp',
+                    'id' => (int) $pago->id,
+                    'etiqueta' => $pago->etiquetaComprobante(),
+                    'numero' => (int) preg_replace('/\D/', '', (string) $pago->numerotransaccion),
+                    'sucursal' => (int) $pago->sucursal,
+                ];
+            });
+
+        if ($ie !== null) {
+            $docs = $docs->concat(
+                $ie->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)->get()->map(function (Caja_Movimiento $mov): array {
+                    $tipo = strtoupper(trim((string) ($mov->tipotransaccioncajas->abreviatura ?? 'OPP')));
+
+                    return [
+                        'origen' => 'ie',
+                        'id' => (int) $mov->id,
+                        'etiqueta' => sprintf('%s %d-%s', $tipo, (int) $mov->empresa_id, $mov->numerotransaccion),
+                        'numero' => (int) preg_replace('/\D/', '', (string) $mov->numerotransaccion),
+                        'sucursal' => (int) $mov->empresa_id,
+                    ];
+                })
+            );
+        }
+
+        $docs = $docs->sortBy([
+            ['numero', 'asc'],
+            ['sucursal', 'asc'],
+            ['id', 'asc'],
+        ])->values();
+
+        if ($docs->count() > PagoproveedorPdfLoteFiltros::MAX_OP) {
             throw new RuntimeException(
                 'El rango supera el máximo de '.PagoproveedorPdfLoteFiltros::MAX_OP
                 .' órdenes de pago. Achique el rango o marque un subconjunto.'
             );
         }
 
-        return $pagos;
+        return $docs;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function filasPagoproveedor(array $filtros): Collection
+    {
+        return $this->query($filtros)
+            ->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)
+            ->get()
+            ->map(fn (Pagoproveedor $pago) => $this->fila($pago));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function filasIngresoEgreso(array $filtros): Collection
+    {
+        $query = $this->queryIe($filtros);
+        if ($query === null) {
+            return collect();
+        }
+
+        return $query
+            ->limit(PagoproveedorPdfLoteFiltros::MAX_OP + 1)
+            ->get()
+            ->map(fn (Caja_Movimiento $mov) => $this->filaIe($mov));
     }
 
     /**
@@ -225,6 +310,65 @@ class PagoproveedorPdfLoteService
             $query->where('sucursal', (int) $filtros['sucursal']);
         }
 
+        $this->aplicarNumeroYFecha($query, $filtros);
+
+        if (! empty($filtros['solo_activas'])) {
+            $query->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS);
+        }
+
+        return $query
+            ->orderByRaw('CAST(numerotransaccion AS UNSIGNED)')
+            ->orderBy('sucursal')
+            ->orderBy('id');
+    }
+
+    /**
+     * OPP/OPA de ingresos y egresos sin fila en pagoproveedor.
+     * No tienen sucursal propia: el número visible es {empresa}-{nro}.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return Builder<Caja_Movimiento>|null
+     */
+    private function queryIe(array $filtros): ?Builder
+    {
+        $sucursal = $filtros['sucursal'] ?? null;
+        $empresaId = (int) ($filtros['empresa_id'] ?? 0);
+        if ($sucursal !== null && (int) $sucursal !== $empresaId) {
+            return null;
+        }
+
+        $tipos = array_values(array_filter(array_map(
+            static fn ($t) => strtoupper(trim((string) $t)),
+            $filtros['tipos'] ?? []
+        )));
+        if ($tipos === []) {
+            return null;
+        }
+
+        $query = Caja_Movimiento::query()
+            ->with(['proveedores', 'tipotransaccioncajas', 'caja_movimiento_cuentacajas'])
+            ->where('empresa_id', $empresaId)
+            ->whereNull('pagoproveedor_id')
+            ->whereNull('caja_movimiento_origen_id')
+            ->whereNull('caja_movimiento_revertido_por_id')
+            ->whereHas('tipotransaccioncajas', function (Builder $q) use ($tipos) {
+                $placeholders = implode(',', array_fill(0, count($tipos), '?'));
+                $q->whereRaw('UPPER(TRIM(abreviatura)) IN ('.$placeholders.')', $tipos);
+            });
+
+        $this->aplicarNumeroYFecha($query, $filtros);
+
+        return $query
+            ->orderByRaw('CAST(numerotransaccion AS UNSIGNED)')
+            ->orderBy('id');
+    }
+
+    /**
+     * @param  Builder<Pagoproveedor>|Builder<Caja_Movimiento>  $query
+     * @param  array<string, mixed>  $filtros
+     */
+    private function aplicarNumeroYFecha(Builder $query, array $filtros): void
+    {
         $desde = $filtros['numero_desde'] ?? null;
         $hasta = $filtros['numero_hasta'] ?? null;
         if ($desde !== null) {
@@ -242,15 +386,6 @@ class PagoproveedorPdfLoteService
         if ($fHasta !== '') {
             $query->whereDate('fecha', '<=', $fHasta);
         }
-
-        if (! empty($filtros['solo_activas'])) {
-            $query->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS);
-        }
-
-        return $query
-            ->orderByRaw('CAST(numerotransaccion AS UNSIGNED)')
-            ->orderBy('sucursal')
-            ->orderBy('id');
     }
 
     /**
@@ -258,28 +393,75 @@ class PagoproveedorPdfLoteService
      */
     private function fila(Pagoproveedor $pago): array
     {
-        $fecha = $pago->fecha;
-        $fechaTxt = '';
-        if ($fecha) {
-            try {
-                $fechaTxt = \Carbon\Carbon::parse($fecha)->format('d/m/Y');
-            } catch (Throwable) {
-                $fechaTxt = (string) $fecha;
-            }
-        }
+        $tipo = strtoupper((string) ($pago->tipocomprobante ?? 'OPP'));
+        $numero = (int) preg_replace('/\D/', '', (string) $pago->numerotransaccion);
 
         return [
             'id' => (int) $pago->id,
+            'origen' => 'pp',
             'etiqueta' => $pago->etiquetaComprobante(),
-            'fecha' => $fechaTxt,
+            'fecha' => $this->fechaTxt($pago->fecha),
             'proveedor' => (string) ($pago->proveedores->nombre ?? ''),
             'estado' => (string) ($pago->estado ?? ''),
             'monto' => (float) ($pago->monto ?? 0),
-            'tipo' => strtoupper((string) ($pago->tipocomprobante ?? 'OPP')),
-            'numero' => (int) preg_replace('/\D/', '', (string) $pago->numerotransaccion),
+            'tipo' => $tipo,
+            'numero' => $numero,
+            'sucursal' => (int) $pago->sucursal,
             'pdf_url' => route('imprimir_pagoproveedor', ['id' => $pago->id]),
             'editar_url' => route('editar_pagoproveedor', ['id' => $pago->id]),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function filaIe(Caja_Movimiento $mov): array
+    {
+        $tipo = strtoupper(trim((string) ($mov->tipotransaccioncajas->abreviatura ?? 'OPP')));
+        $numero = (int) preg_replace('/\D/', '', (string) $mov->numerotransaccion);
+        $sucursal = (int) $mov->empresa_id;
+
+        return [
+            'id' => (int) $mov->id,
+            'origen' => 'ie',
+            'etiqueta' => sprintf('%s %d-%s', $tipo, $sucursal, $mov->numerotransaccion),
+            'fecha' => $this->fechaTxt($mov->fecha),
+            'proveedor' => (string) ($mov->proveedores->nombre ?? ''),
+            'estado' => 'Ingresos y egresos',
+            'monto' => $this->montoIe($mov),
+            'tipo' => $tipo,
+            'numero' => $numero,
+            'sucursal' => $sucursal,
+            'pdf_url' => route('imprimir_ingresoegreso', ['id' => $mov->id]),
+            'editar_url' => null,
+        ];
+    }
+
+    private function montoIe(Caja_Movimiento $mov): float
+    {
+        $total = 0.0;
+        foreach ($mov->caja_movimiento_cuentacajas as $linea) {
+            $moneda = (int) ($linea->moneda_id ?? 1);
+            $cotiz = $moneda > 1 ? (float) ($linea->cotizacion ?? 1) : 1.0;
+            if ($cotiz <= 0) {
+                $cotiz = 1.0;
+            }
+            $total += abs((float) ($linea->monto ?? 0) * $cotiz);
+        }
+
+        return round($total, 2);
+    }
+
+    private function fechaTxt(mixed $fecha): string
+    {
+        if (! $fecha) {
+            return '';
+        }
+        try {
+            return \Carbon\Carbon::parse($fecha)->format('d/m/Y');
+        } catch (Throwable) {
+            return (string) $fecha;
+        }
     }
 
     /**

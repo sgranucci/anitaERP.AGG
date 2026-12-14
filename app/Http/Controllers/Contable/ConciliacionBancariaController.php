@@ -1109,7 +1109,14 @@ class ConciliacionBancariaController extends Controller
         }
 
         try {
-            $resultado = $this->gastoDocumentoService->generar($empresaId, $cuentacajaId, $mes, $anio);
+            $fecha = trim((string) $request->input('fecha', ''));
+            $resultado = $this->gastoDocumentoService->generar(
+                $empresaId,
+                $cuentacajaId,
+                $mes,
+                $anio,
+                $fecha !== '' ? $fecha : null,
+            );
         } catch (\Throwable $e) {
             report($e);
 

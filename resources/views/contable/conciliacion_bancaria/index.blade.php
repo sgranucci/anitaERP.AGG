@@ -190,7 +190,7 @@
                                     @if (array_key_exists('pendientes_erp_otros', $c))
                                         <tr><th>Otros pendientes ERP</th><td class="text-right">{{ number_format($c['pendientes_erp_otros'] ?? 0, 2, ',', '.') }}</td></tr>
                                         <tr><th>Pendientes banco</th><td class="text-right">{{ number_format($c['pendientes_banco_neto'] ?? 0, 2, ',', '.') }}</td></tr>
-                                        <tr><th>Gastos bancarios del mes <span class="small text-muted">(sin egreso generado)</span></th><td class="text-right">{{ number_format($c['gastos_bancarios_pendientes'] ?? 0, 2, ',', '.') }}</td></tr>
+                                        <tr><th>Gastos de Interbanking <span class="small text-muted">(sin asiento)</span></th><td class="text-right">{{ number_format($c['gastos_bancarios_pendientes'] ?? 0, 2, ',', '.') }}</td></tr>
                                     @else
                                         <tr><th>Pendientes banco</th><td class="text-right">{{ number_format($c['movimientos_pendientes_banco'] ?? 0, 2, ',', '.') }}</td></tr>
                                     @endif
@@ -474,8 +474,10 @@
                         <div class="tab-pane" id="tab-banco-pend">
                             @if (! empty($resultado['alineado_modulo']))
                                 <p class="text-muted small mb-2">
-                                    Movimientos del extracto (Interbanking) sin cruce, grupo ni marca de conciliado: el mismo listado del
-                                    reporte «Interbanking sin conciliar». Créditos y débitos, incluidos cheques y gastos bancarios.
+                                    Movimientos del extracto (Interbanking) sin cruce, grupo ni marca de conciliado al
+                                    {{ \Carbon\Carbon::parse($resultado['fecha_hasta'] ?? 'now')->format('d/m/Y') }}:
+                                    el mismo listado del reporte «Interbanking sin conciliar». Créditos y débitos, incluidos cheques y gastos.
+                                    Lo conciliado después de esa fecha sigue figurando pendiente en este período.
                                 </p>
                             @else
                                 <p class="text-muted small mb-2">

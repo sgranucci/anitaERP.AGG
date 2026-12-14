@@ -96,4 +96,63 @@ class ConciliacionBancariaGastosNetoTest extends TestCase
         // Código 10 es transferencia: el resumen de gastos lo excluye.
         $this->assertSame([], ConciliacionBancariaCodificacionSupport::resumirGastosDiarios($movs));
     }
+
+    public function test_com_lector_es_codigo_10_aunque_comparta_pcc_con_gastos(): void
+    {
+        $mov = $this->movimiento('COM.LECTOR', -2932913.32, 'D', '2026-11-04');
+        $mov['grouping_code_ib'] = '4 1 7';
+        $mov['operation_code_ib'] = '911';
+        $mov['code_description_bank'] = 'FACSERDAT - DB FACT SERVI';
+
+        $clasif = ConciliacionBancariaCodificacionSupport::clasificarMovimientoBanco($mov);
+
+        $this->assertSame(10, $clasif['codigo']);
+        $this->assertSame([], ConciliacionBancariaCodificacionSupport::resumirGastosDiarios([$mov]));
+    }
+
+    public function test_d_gtos_com_en_el_mismo_pcc_sigue_siendo_comision(): void
+    {
+        $mov = $this->movimiento('D GTOS COM', -1500, 'D', '2026-11-04');
+        $mov['grouping_code_ib'] = '4 1 7';
+        $mov['operation_code_ib'] = 'S36';
+
+        $clasif = ConciliacionBancariaCodificacionSupport::clasificarMovimientoBanco($mov);
+
+        $this->assertSame(7, $clasif['codigo']);
+    }
+
+    public function test_iibb_bs_as_es_percepcion_codigo_4(): void
+    {
+        $mov = $this->movimiento('IIBB BS AS', -9.10, 'D', '2026-11-27');
+        $mov['grouping_code_ib'] = '6 6 4';
+        $mov['operation_code_ib'] = 'U56';
+        $mov['code_description_bank'] = 'PERIBCABA - PERCEP. IIBB';
+
+        $clasif = ConciliacionBancariaCodificacionSupport::clasificarMovimientoBanco($mov);
+
+        $this->assertSame(4, $clasif['codigo']);
+        $resumen = ConciliacionBancariaCodificacionSupport::resumirGastosDiarios([$mov]);
+        $this->assertCount(1, $resumen);
+        $this->assertSame(4, $resumen[0]['codigo']);
+    }
+
+    public function test_caratula_no_suma_gastos_ya_cruzados_contra_un_asiento(): void
+    {
+        $conAsiento = $this->movimiento('IMPUESTO AL DEBITO', 1000, 'D', '2026-11-02');
+        $conAsiento['hash'] = 'hash-con-asiento';
+        $sinAsiento = $this->movimiento('IVA 21%', 200, 'D', '2026-11-03');
+        $sinAsiento['hash'] = 'hash-sin-asiento';
+        $pendiente = $this->movimiento('COM.TEF DN', 50, 'D', '2026-11-04');
+        $pendiente['hash'] = 'hash-pendiente';
+
+        $total = ConciliacionBancariaCodificacionSupport::sumarGastosSinContabilizar(
+            [$conAsiento, $sinAsiento, $pendiente],
+            [],
+            ['hash-pendiente' => true],
+            ['hash-con-asiento' => true],
+        );
+
+        // El de 1.000 ya tiene asiento. El de 50 sigue en pendientes banco. Queda el de 200, en negativo.
+        $this->assertSame(-200.0, $total);
+    }
 }

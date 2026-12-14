@@ -71,6 +71,21 @@ Configuración de asientos contables
                     </div>
 
                     <hr>
+                    <h5>Asientos generados por un subsistema</h5>
+                    <div class="form-check mb-2">
+                        <input type="checkbox" class="form-check-input" name="bloquear_edicion_origen_subsistema" id="bloquear_edicion_origen_subsistema" value="1"
+                            @if (old('bloquear_edicion_origen_subsistema', $config->bloquear_edicion_origen_subsistema ?? true)) checked @endif>
+                        <label class="form-check-label" for="bloquear_edicion_origen_subsistema">
+                            Bloquear la edición de asientos nacidos en un subsistema
+                        </label>
+                    </div>
+                    <p class="text-muted small mb-3">
+                        Desmarcado: desde Contable se puede modificar cualquier asiento (cuentas, importes, centros),
+                        aunque lo haya generado un pago, una factura, un movimiento de caja, stock u otra operación.
+                        Revertir y borrar el asiento sigue haciéndose desde esa operación.
+                    </p>
+
+                    <hr>
                     <h5>Impresión al dar de alta</h5>
                     <div class="form-group">
                         <label for="formato_impresion_alta">Formato de salida automática</label>

@@ -247,4 +247,55 @@ class ConciliacionBancariaSinConciliarReporteSupportTest extends TestCase
         $this->assertSame(19241.95, $reporte['totales']['creditos']);
         $this->assertSame(0.0, $reporte['totales']['debitos']);
     }
+
+    public function test_armar_desde_tablero_excluye_cierre_rendicion_maquinas(): void
+    {
+        $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarDesdeTablero([
+            [
+                'tipo_comp' => 'MAQ',
+                'nro' => '371220',
+                'nro_asiento' => '371220',
+                'fecha' => '2026-11-26',
+                'descripcion' => 'Cierre rendición máquinas — 26/11/2026',
+                'debe' => 5855908,
+                'haber' => 0,
+                'hash' => 'maq-371220',
+            ],
+            [
+                'tipo_comp' => 'CONT',
+                'nro' => '371223',
+                'nro_asiento' => '371223',
+                'fecha' => '2026-11-27',
+                'descripcion' => 'Cierre rendición máquinas — 27/11/2026',
+                'debe' => 14440000,
+                'haber' => 0,
+                'hash' => 'maq-371223',
+            ],
+            [
+                'tipo_comp' => 'OPP',
+                'nro' => '111975',
+                'fecha' => '2026-11-15',
+                'descripcion' => 'Pago proveedor',
+                'debe' => 0,
+                'haber' => 19241.95,
+                'hash' => 'opp-111975',
+            ],
+        ], [
+            'empresa_id' => 1,
+            'cuentacaja' => (object) ['id' => 150, 'codigo' => '1112', 'nombre' => 'BSA'],
+            'fecha_desde' => '2019-01-01',
+            'fecha_hasta' => '2026-11-30',
+            'mes' => 11,
+            'anio' => 2026,
+        ]);
+
+        $this->assertSame(1, $reporte['totales']['n']);
+        $this->assertSame('OPP', $reporte['filas'][0]['tip']);
+        $this->assertSame('111975', $reporte['filas'][0]['numero']);
+        $tips = array_column($reporte['filas'], 'tip');
+        $this->assertNotContains('MAQ', $tips);
+        $this->assertNotContains('CONT', $tips);
+        $this->assertSame(19241.95, $reporte['totales']['creditos']);
+        $this->assertSame(0.0, $reporte['totales']['debitos']);
+    }
 }

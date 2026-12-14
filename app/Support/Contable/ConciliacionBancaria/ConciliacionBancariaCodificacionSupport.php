@@ -128,7 +128,8 @@ final class ConciliacionBancariaCodificacionSupport
         }
 
         $esPercepcionBsas = false;
-        foreach (['PERCIBBSAS', 'PER IIBB PBS', 'PERCEPCION BSAS', 'PERCEPCION IN', 'IIBBPERCEP'] as $pat) {
+        // Macro etiqueta la percepción BSAS como concepto "IIBB BS AS" (descripción bancaria PERIBCABA).
+        foreach (['PERCIBBSAS', 'PER IIBB PBS', 'PERCEPCION BSAS', 'PERCEPCION IN', 'IIBBPERCEP', 'IIBB BS AS'] as $pat) {
             if (str_contains($textoDesc, $pat) || str_contains($concepto, $pat)) {
                 $esPercepcionBsas = true;
                 break;
@@ -358,5 +359,43 @@ final class ConciliacionBancariaCodificacionSupport
 
         // Solo gasto neto: un código cuyo neto es cero o positivo no es un gasto.
         return array_values(array_filter($netos, fn (array $g) => (float) $g['importe'] < -0.004));
+    }
+
+    /**
+     * Gastos del extracto que la carátula suma porque todavía no están en la contabilidad.
+     *
+     * Los que siguen sin conciliar ya entran por «pendientes banco». Los cruzados contra un
+     * asiento (par o grupo con lado contable) ya están en el mayor y no se vuelven a sumar.
+     * Quedan los marcados conciliados que no tienen asiento. Cheques (9) y transferencias (10) no entran.
+     *
+     * @param  list<array<string, mixed>>  $movimientos
+     * @param  array<string, int|string>  $overridesSaldo
+     * @param  array<string, true>  $hashesPendientes
+     * @param  array<string, true>  $hashesConAsiento
+     */
+    public static function sumarGastosSinContabilizar(
+        array $movimientos,
+        array $overridesSaldo,
+        array $hashesPendientes,
+        array $hashesConAsiento,
+    ): float {
+        $sinAsiento = [];
+        foreach ($movimientos as $mov) {
+            $hash = (string) ($mov['hash'] ?? '');
+            if ($hash !== '' && isset($hashesConAsiento[$hash])) {
+                continue;
+            }
+            $sinAsiento[] = $mov;
+        }
+
+        $total = 0.0;
+        foreach (self::resumirGastosDiarios($sinAsiento, $overridesSaldo, $hashesPendientes, false) as $g) {
+            if ((string) ($g['codigo'] ?? '') === '9') {
+                continue;
+            }
+            $total += (float) ($g['importe_conciliado'] ?? 0);
+        }
+
+        return round($total, 2);
     }
 }

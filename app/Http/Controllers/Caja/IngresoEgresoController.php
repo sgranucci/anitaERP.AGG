@@ -25,7 +25,6 @@ use App\Services\Caja\IngresoEgresoComprobanteIvaPdfIaService;
 use App\Services\Caja\IngresoEgresoComprobanteIvaService;
 use App\Services\Caja\IngresoEgresoCanjeChequeDetalleIaService;
 use App\Services\Caja\IngresoEgresoService;
-use App\Services\Compras\PagoproveedorComprobantePdfService;
 use App\Services\Caja\IngresoEgresoAnularRevertirService;
 use App\Support\Compras\ComprobanteProveedorTipoTesoreria;
 use App\Support\Caja\IngresoEgresoCanjeChequeSupport;
@@ -59,7 +58,6 @@ use App\Support\Caja\IngresoEgresoEmpresaSupport;
 use App\Support\Caja\IngresoEgresoVisibilidadSupport;
 use App\Queries\Caja\Caja_MovimientoQueryInterface;
 use App\Exports\Caja\Caja_MovimientoExport;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use App\Support\Listado\RecuerdaFiltrosListado;
 use Illuminate\Support\Facades\Storage;
@@ -661,81 +659,11 @@ class IngresoEgresoController extends Controller
         can('listar-ingresos-egresos-caja');
         IngresoEgresoVisibilidadSupport::abortSiNoAccesible($id);
 
-        $movimiento = $this->caja_movimientoRepository->find($id);
+        $archivo = app(\App\Services\Caja\IngresoEgresoComprobantePdfService::class)->generarArchivo($id);
 
-        // La OP de proveedores guarda el asiento, las retenciones y las facturas
-        // aplicadas en pagoproveedor (el asiento no lleva caja_movimiento_id).
-        // El comprobante de caja no los ve y sale incompleto.
-        $pagoId = (int) ($movimiento->pagoproveedor_id ?? 0);
-        if ($pagoId > 0) {
-            return app(PagoproveedorComprobantePdfService::class)->generarRespuesta($pagoId);
-        }
-
-        $movimiento->loadMissing([
-            'solicitudpagos.conceptos',
-            'solicitudpagos.centrocostos',
-            'solicitudpagos.monedas',
-            'solicitudpagos.cuentas.centrocostos',
-            'empresas.localidad',
-            'proveedores.condicionivas',
-            'proveedores.condicionIIBBs',
-            'usuarios',
-            'tipotransaccioncajas',
-            'caja_movimiento_cuentacajas.cuentacajas',
-            'caja_movimiento_cuentacajas.monedas',
-            'cheques.bancos',
-            'cheques.monedas',
-            'asientos.asiento_movimientos.cuentacontables',
-            'asientos.asiento_movimientos.centrocostos',
-            'comprobante_proveedores.tipotransaccion_compras',
-            'comprobante_proveedores.comprobante_proveedor_conceptos.concepto_ivacompras',
-            'comprobante_proveedores.proveedores',
-        ]);
-
-        $cobranzaTarjeta = IngresoEgresoLiquidacionTarjetaSupport::resumenImpresion(
-            $movimiento->comprobante_proveedores
-        );
-
-        $pdf = Pdf::loadView('caja.ingresoegreso.comprobante', [
-            'movimiento' => $movimiento,
-            'cobranzaTarjeta' => $cobranzaTarjeta,
-        ])->setPaper('a4');
-
-        $dir = storage_path('pdf/ingresoegreso');
-        if (! is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
-        // Asegurar escritura por www-data aunque el dir lo haya creado CLI/otro usuario.
-        if (! is_writable($dir)) {
-            @chmod($dir, 0775);
-        }
-        if (! is_writable($dir)) {
-            throw new \RuntimeException(
-                'No se puede escribir en '.$dir.'. Revisar permisos (grupo www-data, 775).'
-            );
-        }
-        $path = $dir.'/op_'.$movimiento->id.'.pdf';
-        $pdf->save($path);
-
-        $tipoCaja = $movimiento->tipotransaccioncajas ?? null;
-        $abrevArchivo = strtoupper(trim((string) ($tipoCaja->abreviatura ?? '')));
-        $abrev3 = IngresoEgresoImputacionDiariaSupport::tipoDesdeAbreviatura($abrevArchivo);
-        if (IngresoEgresoTransferenciaSupport::esTransferencia($tipoCaja)) {
-            $nombreArchivo = 'transferencia_'.$movimiento->numerotransaccion.'.pdf';
-        } elseif (IngresoEgresoCanjeChequeSupport::esCanje($tipoCaja)) {
-            $nombreArchivo = 'canje_'.$movimiento->numerotransaccion.'.pdf';
-        } elseif (! empty($cobranzaTarjeta['es'])) {
-            $nombreArchivo = 'cobranza_tarjeta_'.$movimiento->numerotransaccion.'.pdf';
-        } elseif (IngresoEgresoImputacionDiariaSupport::esTipoOppIe($abrev3)) {
-            $nombreArchivo = 'orden_pago_'.$movimiento->numerotransaccion.'.pdf';
-        } else {
-            $slug = $abrevArchivo !== '' ? strtolower($abrevArchivo) : 'ingreso_egreso';
-            $nombreArchivo = $slug.'_'.$movimiento->numerotransaccion.'.pdf';
-        }
-
-        return response()->file($path, [
+        return response()->file($archivo['ruta'], [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="'.$nombreArchivo.'"',
+            'Content-Disposition' => 'inline; filename="'.$archivo['nombre'].'"',
         ]);
     }
 

@@ -7,7 +7,9 @@ use App\Models\Caja\Cuentacaja;
 use App\Models\Caja\InterbankingMovimiento;
 use App\Models\Caja\Tipotransaccion_Caja;
 use App\Models\Compras\Tipotransaccion_Compra;
+use App\Models\Contable\Centrocosto;
 use App\Services\Caja\IngresoEgresoService;
+use App\Support\Contable\CuentaCentrocostoAsignadosSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaGastoDocumentoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaHashSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPeriodoLockSupport;
@@ -52,7 +54,7 @@ class ConciliacionBancariaGastoDocumentoService
     /**
      * @return array{ok: bool, mensaje: string, caja_movimiento_id?: int, numero?: string, url?: string}
      */
-    public function generar(int $empresaId, int $cuentacajaId, int $mes, int $anio): array
+    public function generar(int $empresaId, int $cuentacajaId, int $mes, int $anio, ?string $fecha = null): array
     {
         $cuentacaja = Cuentacaja::query()->with('cuentacontables')->findOrFail($cuentacajaId);
         if (! $cuentacaja->perteneceAEmpresa($empresaId)) {
@@ -81,14 +83,13 @@ class ConciliacionBancariaGastoDocumentoService
             throw new RuntimeException($motivo);
         }
 
-        // Generar EGR/ICO sí contabiliza: exige período abierto (alcance Interbanking)
-        // además del control de Caja dentro de guardaIngresoEgreso.
-        ConciliacionBancariaPeriodoLockSupport::assertMesOperable(
-            $empresaId,
-            $mes,
-            $anio,
-            Auth::id() ? (int) Auth::id() : null,
-        );
+        $borrador['fecha'] = ConciliacionBancariaGastoDocumentoSupport::normalizarFechaEgreso($fecha, $mes, $anio);
+
+        // Generar EGR/ICO sí contabiliza: exige la fecha elegida y el mes abiertos
+        // (alcance Interbanking), además del control de Caja dentro de guardaIngresoEgreso.
+        $usuarioId = Auth::id() ? (int) Auth::id() : null;
+        ConciliacionBancariaPeriodoLockSupport::assertFechaOperable($empresaId, (string) $borrador['fecha'], $usuarioId);
+        ConciliacionBancariaPeriodoLockSupport::assertMesOperable($empresaId, $mes, $anio, $usuarioId);
 
         $tipoCaja = Tipotransaccion_Caja::query()
             ->where('abreviatura', (string) $borrador['tipo_caja'])
@@ -165,14 +166,16 @@ class ConciliacionBancariaGastoDocumentoService
         $manual = [];
         $conceptos = [];
         $debitos = [];
+        $centroGastosId = $this->centrocostoGastosId();
 
         foreach ($borrador['lineas'] as $linea) {
             $importe = round((float) $linea['importe'], 2);
             $cuentaId = (int) $linea['cuentacontable_id'];
+            $centroId = CuentaCentrocostoAsignadosSupport::maneja($cuentaId) ? $centroGastosId : 0;
             $cuentas[] = $cuentaId;
             $codigos[] = (string) $linea['cuenta_codigo'];
             $nombres[] = (string) $linea['cuenta_nombre'];
-            $centros[] = '';
+            $centros[] = $centroId > 0 ? $centroId : '';
             $monedasAsiento[] = $monedaId;
             $cotizAsiento[] = 1;
             $debe[] = $importe;
@@ -185,12 +188,13 @@ class ConciliacionBancariaGastoDocumentoService
                     'concepto_ivacompra_id' => (int) $linea['concepto_ivacompra_id'],
                     'monto' => $importe,
                     'cuentacontabledebe_id' => $cuentaId,
+                    'centrocosto_id' => $centroId,
                 ];
             } else {
                 $debitos[] = [
                     'cuentacontable_id' => $cuentaId,
                     'importe' => $importe,
-                    'centrocosto_id' => 0,
+                    'centrocosto_id' => $centroId,
                 ];
             }
         }
@@ -246,6 +250,24 @@ class ConciliacionBancariaGastoDocumentoService
             'carga_cuentacontable_manuales' => $manual,
             'comprobantes_ivacompra_json' => json_encode([$comprobante], JSON_UNESCAPED_UNICODE),
         ];
+    }
+
+    /**
+     * Centro de costo de las líneas de gasto que lo exigen (código 98, Tesorería).
+     */
+    private function centrocostoGastosId(): int
+    {
+        $codigo = trim((string) config('conciliacion_bancaria.documento_gastos.centrocosto_codigo', '98'));
+        if ($codigo === '') {
+            throw new RuntimeException('Falta el centro de costo de los gastos bancarios.');
+        }
+
+        $id = (int) (Centrocosto::query()->where('codigo', $codigo)->value('id') ?? 0);
+        if ($id <= 0) {
+            throw new RuntimeException('No existe el centro de costo '.$codigo.' para los gastos bancarios.');
+        }
+
+        return $id;
     }
 
     /**

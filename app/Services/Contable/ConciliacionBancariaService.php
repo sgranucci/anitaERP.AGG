@@ -759,8 +759,13 @@ class ConciliacionBancariaService
             return ((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0));
         });
 
+        $contablesTablero = array_values(array_filter(
+            array_merge($contables, $anteriores),
+            static fn (array $mov): bool => ! ConciliacionBancariaSinConciliarReporteSupport::esMovimientoCierreRendicionMaquinas($mov),
+        ));
+
         return [
-            'contables' => array_merge($contables, $anteriores),
+            'contables' => $contablesTablero,
             'banco' => $banco,
             'pares' => $paresTablero,
             'hashes_contables' => array_keys($hashesGlobal['contables']),
@@ -2039,7 +2044,20 @@ class ConciliacionBancariaService
         $tablero = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, true, null, true);
         $erp = $this->reporteErpDesdeTablero($tablero, $empresaId, $cuentacajaId, $mes, $anio, $fechaHasta);
 
-        $usadosB = array_fill_keys($tablero['hashes_banco'], true);
+        // Mismo criterio que el lado ERP / Interbanking sin conciliar: con fecha_hasta del período
+        // solo cuentan marcas ≤ ese día. Lo conciliado después (p. ej. 11/12) sigue pendiente en noviembre.
+        $hastaNorm = is_string($fechaHasta) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaHasta) === 1
+            ? $fechaHasta
+            : null;
+        if ($hastaNorm !== null) {
+            $usadosB = ConciliacionBancariaMarcaSupport::hashes(
+                $empresaId,
+                $cuentacajaId,
+                $hastaNorm,
+            )[ConciliacionBancariaMarcaSupport::LADO_BANCO];
+        } else {
+            $usadosB = array_fill_keys($tablero['hashes_banco'], true);
+        }
         $pendBanco = array_values(array_filter(
             $tablero['banco'],
             static fn (array $mov): bool => ! isset($usadosB[(string) ($mov['hash'] ?? '')]),
@@ -2077,23 +2095,19 @@ class ConciliacionBancariaService
         $partBanco = ConciliacionBancariaPendienteSupport::particionarBanco($pendBanco);
         $sumaBanco = round((float) $partBanco['suma_creditos'] + (float) $partBanco['suma_debitos'], 2);
 
-        // Gastos bancarios del mes: débitos del extracto que el ERP todavía no contabilizó mientras no se
-        // genere el egreso del mes (misma línea «Gastos bancarios» de la solapa del mes de Contaduría).
-        // Los gastos que siguen pendientes de conciliar ya están en «Pendientes banco»; acá van solo los
-        // conciliados (marcados) que no tienen asiento en el ERP, para no contarlos dos veces.
+        // Gastos de Interbanking que todavía no tienen asiento. Los que siguen sin conciliar
+        // ya están en «Pendientes banco». Los cruzados contra un egreso u otro asiento no se suman.
         $documentoGastos = is_array($resultado['documento_gastos'] ?? null) ? $resultado['documento_gastos'] : [];
         $gastosPendientes = 0.0;
         if (empty($documentoGastos['ya_generado'])) {
             $movimientosBancoGastos = is_array($resultado['movimientos_banco'] ?? null) ? array_values($resultado['movimientos_banco']) : [];
             $codigosGastos = is_array($resultado['codigos_saldo_excel'] ?? null) ? $resultado['codigos_saldo_excel'] : [];
-            // Sin netear reversos: así la diferencia de la conciliación se calcula igual que siempre.
-            foreach (ConciliacionBancariaCodificacionSupport::resumirGastosDiarios($movimientosBancoGastos, $codigosGastos, $hashPendBanco, false) as $g) {
-                if ((string) ($g['codigo'] ?? '') === '9') {
-                    continue;
-                }
-                $gastosPendientes += (float) ($g['importe_conciliado'] ?? 0);
-            }
-            $gastosPendientes = round($gastosPendientes, 2);
+            $gastosPendientes = ConciliacionBancariaCodificacionSupport::sumarGastosSinContabilizar(
+                $movimientosBancoGastos,
+                $codigosGastos,
+                $hashPendBanco,
+                $this->hashesBancoConAsiento($cuentacajaId, $movimientosBancoGastos),
+            );
         }
 
         $saldoBanco = (float) ($resultado['saldo_banco'] ?? 0);
@@ -2128,7 +2142,8 @@ class ConciliacionBancariaService
         $caratula['pendientes_erp_otros'] = $netoOtros;
         $caratula['pendientes_banco_neto'] = round(-1 * $sumaBanco, 2);
         $caratula['gastos_bancarios_pendientes'] = round(-1 * $gastosPendientes, 2);
-        // Excel de Contaduría: «movimientos pendientes por soporte» = todo lo no cheque, de ERP y de banco.
+        // «Movimientos pendientes de soporte»: otros del ERP, pendientes del banco y gastos de
+        // Interbanking que todavía no tienen asiento.
         $caratula['movimientos_pendientes_banco'] = round($netoOtros - $sumaBanco - $gastosPendientes, 2);
         $caratula['saldo_banco_ajustado'] = $saldoAjustado;
         $caratula['diferencia'] = $diferencia;
@@ -2161,6 +2176,64 @@ class ConciliacionBancariaService
         );
 
         return $resultado;
+    }
+
+    /**
+     * Hashes de Interbanking cruzados contra un movimiento del mayor (par 1:1 o grupo con lado contable).
+     *
+     * @param  list<array<string, mixed>>  $movimientos
+     * @return array<string, true>
+     */
+    private function hashesBancoConAsiento(int $cuentacajaId, array $movimientos): array
+    {
+        $hashes = [];
+        foreach ($movimientos as $mov) {
+            $hash = (string) ($mov['hash'] ?? '');
+            if ($hash !== '') {
+                $hashes[$hash] = true;
+            }
+        }
+        if ($hashes === [] || $cuentacajaId <= 0) {
+            return [];
+        }
+
+        $buscados = array_keys($hashes);
+        $conAsiento = [];
+
+        $lineas = ConciliacionBancariaGrupoLinea::query()
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->where('lado', ConciliacionBancariaGrupoLinea::LADO_BANCO)
+            ->whereIn('hash', $buscados)
+            ->get(['hash', 'grupo_id']);
+        $grupoIds = $lineas->pluck('grupo_id')->unique()->filter()->values();
+        $gruposConContable = $grupoIds->isEmpty()
+            ? []
+            : ConciliacionBancariaGrupoLinea::query()
+                ->whereIn('grupo_id', $grupoIds)
+                ->where('lado', ConciliacionBancariaGrupoLinea::LADO_CONTABLE)
+                ->pluck('grupo_id')
+                ->flip()
+                ->all();
+        foreach ($lineas as $linea) {
+            if (isset($gruposConContable[$linea->grupo_id])) {
+                $conAsiento[(string) $linea->hash] = true;
+            }
+        }
+
+        ConciliacionBancariaPar::query()
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->whereIn('hash_banco', $buscados)
+            ->whereNotNull('hash_contable')
+            ->where('hash_contable', '!=', '')
+            ->pluck('hash_banco')
+            ->each(function ($hash) use (&$conAsiento): void {
+                $hash = (string) $hash;
+                if ($hash !== '') {
+                    $conAsiento[$hash] = true;
+                }
+            });
+
+        return $conAsiento;
     }
 
     /**
@@ -2578,11 +2651,13 @@ class ConciliacionBancariaService
      * Hashes ya conciliados de la cuenta (todos los períodos): un movimiento está conciliado si y solo si
      * tiene marca. Los cruces y grupos escriben sus marcas (ver los observers); acá no se deduce nada.
      *
+     * Con $hastaYmd: solo marcas con fecha_conciliacion ≤ esa fecha (estado “al día” del período).
+     *
      * @return array{contables: array<string, true>, banco: array<string, true>}
      */
-    public function hashesConciliadosCuenta(int $empresaId, int $cuentacajaId): array
+    public function hashesConciliadosCuenta(int $empresaId, int $cuentacajaId, ?string $hastaYmd = null): array
     {
-        $marcas = ConciliacionBancariaMarcaSupport::hashes($empresaId, $cuentacajaId);
+        $marcas = ConciliacionBancariaMarcaSupport::hashes($empresaId, $cuentacajaId, $hastaYmd);
 
         return [
             'contables' => $marcas[ConciliacionBancariaMarcaSupport::LADO_ERP],

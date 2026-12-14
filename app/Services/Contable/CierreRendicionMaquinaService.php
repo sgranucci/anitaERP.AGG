@@ -248,7 +248,17 @@ class CierreRendicionMaquinaService
                 }
                 $payload['tipoasiento_id'] = $tipoAsientoId;
 
-                $asiento = $this->asientoRepository->create($payload);
+                try {
+                    $asiento = $this->asientoRepository->create($payload);
+                } catch (InvalidArgumentException $e) {
+                    $detalle = preg_replace('/^No se puede grabar el asiento\.\s*/u', '', $e->getMessage());
+                    throw new InvalidArgumentException(
+                        'No se puede cerrar la rendición de máquinas (asiento «'.$leyenda.'»). '
+                        .($detalle !== null && $detalle !== '' ? $detalle : $e->getMessage()),
+                        0,
+                        $e,
+                    );
+                }
                 if ($asiento === 'Error' || $asiento === null) {
                     throw new RuntimeException('Error al grabar asiento «'.$leyenda.'» en ERP/ctamov.');
                 }
@@ -680,7 +690,12 @@ class CierreRendicionMaquinaService
         }
 
         if ($ok === [] && $errores !== []) {
-            throw new InvalidArgumentException($errores[0]['mensaje']);
+            $primero = $errores[0];
+            $clave = trim((string) ($primero['grupo_clave'] ?? ''));
+            $mensaje = (string) ($primero['mensaje'] ?? 'Error al cerrar.');
+            throw new InvalidArgumentException(
+                $clave !== '' ? 'Grupo '.$clave.': '.$mensaje : $mensaje,
+            );
         }
 
         return ['ok' => $ok, 'errores' => $errores];

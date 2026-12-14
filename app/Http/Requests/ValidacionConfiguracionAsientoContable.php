@@ -17,6 +17,7 @@ class ValidacionConfiguracionAsientoContable extends FormRequest
     {
         return [
             'enviar_mail_aprobacion' => ['nullable', 'boolean'],
+            'bloquear_edicion_origen_subsistema' => ['nullable', 'boolean'],
             'mail_aprobador' => ['nullable', 'email', 'max:255'],
             'mail_copia_a' => ['nullable', 'string', 'max:255'],
             'horas_validez_token' => ['required', 'integer', 'min:1', 'max:8760'],

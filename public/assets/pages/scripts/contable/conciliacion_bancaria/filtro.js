@@ -371,11 +371,31 @@
             });
     });
 
+    var fechaEgreso = document.getElementById('fecha-egreso-gastos');
+    if (fechaEgreso) {
+        fechaEgreso.addEventListener('change', function () {
+            var texto = document.getElementById('fecha-egreso-gastos-texto');
+            if (!texto || !fechaEgreso.value) return;
+            var partes = fechaEgreso.value.split('-');
+            if (partes.length === 3) {
+                texto.textContent = partes[2] + '/' + partes[1] + '/' + partes[0];
+            }
+        });
+    }
+
     document.addEventListener('click', function (ev) {
         var btn = ev.target.closest('#btn-generar-gastos');
         if (!btn) return;
         var total = btn.getAttribute('data-total') || '';
-        if (!confirm('Se va a grabar el egreso y el ICO por ' + total + '. ¿Continuar?')) return;
+        var fechaInput = document.getElementById('fecha-egreso-gastos');
+        var fecha = fechaInput ? fechaInput.value : '';
+        if (!fecha) {
+            alert('Indicá la fecha del egreso.');
+            return;
+        }
+        var partesFecha = fecha.split('-');
+        var fechaTxt = partesFecha.length === 3 ? partesFecha[2] + '/' + partesFecha[1] + '/' + partesFecha[0] : fecha;
+        if (!confirm('Se va a grabar el egreso y el ICO por ' + total + ' con fecha ' + fechaTxt + '. ¿Continuar?')) return;
         btn.disabled = true;
         mostrarOverlay('Generando egreso e ICO…', 'No cierre la página.');
         var body = new URLSearchParams();
@@ -383,6 +403,7 @@
         body.set('cuentacaja_id', btn.getAttribute('data-cuenta'));
         body.set('mes', btn.getAttribute('data-mes'));
         body.set('anio', btn.getAttribute('data-anio'));
+        body.set('fecha', fecha);
         fetch(btn.getAttribute('data-url'), {
             method: 'POST',
             credentials: 'same-origin',

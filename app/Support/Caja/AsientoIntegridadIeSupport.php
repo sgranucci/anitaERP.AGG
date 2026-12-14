@@ -6,6 +6,7 @@ use App\Models\Caja\Caja_Movimiento_Cuentacaja;
 use App\Models\Caja\Cuentacaja;
 use App\Models\Contable\Asiento;
 use App\Models\Contable\Asiento_Movimiento;
+use App\Support\Contable\AsientoOrigenProcesoSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use InvalidArgumentException;
 
@@ -21,6 +22,8 @@ use InvalidArgumentException;
  *
  * Compara, en pesos, la lista de líneas de banco (cuenta contable + importe) antes y
  * después del guardado. Cualquier diferencia se rechaza.
+ * Si el control de edición de asientos de subsistema está inactivo, no aplica:
+ * desde el asiento se puede cambiar también la línea de banco.
  */
 final class AsientoIntegridadIeSupport
 {
@@ -34,6 +37,10 @@ final class AsientoIntegridadIeSupport
      */
     public static function assertPuedeGuardar(Asiento $asiento, array $payload): void
     {
+        if (! AsientoOrigenProcesoSupport::controlEdicionSubsistemaActivo()) {
+            return;
+        }
+
         $cajaId = (int) ($asiento->caja_movimiento_id ?? 0);
         if ($cajaId <= 0) {
             return;

@@ -106,13 +106,19 @@ class PagoproveedorPdfLoteController extends Controller
             $modo = 'pdf';
         }
 
-        $ids = PagoproveedorPdfLoteFiltros::idsDesdeRequest($request);
+        $seleccion = $request->exists('ids')
+            ? PagoproveedorPdfLoteFiltros::seleccionDesdeRequest($request)
+            : null;
         $queryRedirect = PagoproveedorPdfLoteFiltros::paraQueryString($filtros) + ['consultar' => 1];
+        if ($seleccion !== null && $seleccion['pp'] === [] && $seleccion['ie'] === []) {
+            return redirect()->route('pagoproveedor_pdf_lote', $queryRedirect)
+                ->with('mensaje_error', 'Marque al menos una orden de pago.');
+        }
 
         try {
             $resultado = $modo === 'zip'
-                ? $this->service->armarZip($filtros, $ids)
-                : $this->service->armarPdfUnico($filtros, $ids);
+                ? $this->service->armarZip($filtros, $seleccion)
+                : $this->service->armarPdfUnico($filtros, $seleccion);
         } catch (RuntimeException $e) {
             return redirect()->route('pagoproveedor_pdf_lote', $queryRedirect)
                 ->with('mensaje_error', $e->getMessage());

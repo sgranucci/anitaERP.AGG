@@ -110,9 +110,16 @@ final class IngresoEgresoComprobanteIvaExcelSupport
                 ? 'Cuenta contable y código de concepto coinciden'
                 : 'Cuenta contable';
         } elseif (count($porCuenta) > 1) {
-            $concepto = $porCuenta[0];
-            $detectado = 'ambiguo';
-            $etiqueta = 'La cuenta contable está en más de un concepto';
+            $elegido = $this->elegirConceptoDebitoCredito($porCuenta, $descripcion, $codigos);
+            if ($elegido !== null) {
+                $concepto = $elegido;
+                $detectado = 'cuenta_contable';
+                $etiqueta = 'Cuenta contable (discriminó débito/crédito por descripción o código)';
+            } else {
+                $concepto = $porCuenta[0];
+                $detectado = 'ambiguo';
+                $etiqueta = 'La cuenta contable está en más de un concepto';
+            }
         } elseif ($porCuenta !== [] && $porCodigo !== [] && ! $this->mismosIds($porCuenta, $porCodigo)) {
             $concepto = $porCuenta[0];
             $detectado = 'ambiguo';
@@ -458,5 +465,58 @@ final class IngresoEgresoComprobanteIvaExcelSupport
     private function clave(string $codigo): string
     {
         return strtoupper(str_replace(' ', '', trim($codigo)));
+    }
+
+    /**
+     * Misma cuenta 214010-005 / 532050-001 sirve a Ley s/crédito y Ley s/débito.
+     * Contaduría discrimina por código (550/551 vs 552/555) o por el texto de la fila.
+     *
+     * @param  array<int, array<string, mixed>>  $conceptos
+     * @param  array<int, string>  $codigos
+     * @return array<string, mixed>|null
+     */
+    private function elegirConceptoDebitoCredito(array $conceptos, string $descripcion, array $codigos): ?array
+    {
+        $hay = array_values(array_filter(
+            $conceptos,
+            static function (array $c): bool {
+                $codigo = strtoupper((string) ($c['codigo'] ?? ''));
+                $nombre = strtoupper((string) ($c['nombre'] ?? ''));
+
+                return in_array($codigo, ['550', '551', '552', '555'], true)
+                    || str_contains($nombre, 'LEY S/CREDITO')
+                    || str_contains($nombre, 'LEY S/DEBITO')
+                    || str_contains($nombre, 'LEY S/CRÉDITO')
+                    || str_contains($nombre, 'LEY S/DÉBITO');
+            }
+        ));
+        if (count($hay) < 2) {
+            return null;
+        }
+
+        $texto = strtoupper(trim($descripcion.' '.implode(' ', $codigos)));
+        $quiereCredito = str_contains($texto, 'CREDITO') || str_contains($texto, 'CRÉDITO')
+            || in_array('550', $codigos, true) || in_array('551', $codigos, true);
+        $quiereDebito = str_contains($texto, 'DEBITO') || str_contains($texto, 'DÉBITO')
+            || in_array('552', $codigos, true) || in_array('555', $codigos, true);
+
+        if ($quiereCredito === $quiereDebito) {
+            return null;
+        }
+
+        foreach ($hay as $concepto) {
+            $codigo = (string) ($concepto['codigo'] ?? '');
+            $nombre = strtoupper((string) ($concepto['nombre'] ?? ''));
+            $esCredito = in_array($codigo, ['550', '551'], true) || str_contains($nombre, 'CREDITO') || str_contains($nombre, 'CRÉDITO');
+            $esDebito = in_array($codigo, ['552', '555'], true) || str_contains($nombre, 'DEBITO') || str_contains($nombre, 'DÉBITO');
+            if ($quiereCredito && $esCredito && ! $esDebito) {
+                return $concepto;
+            }
+            if ($quiereDebito && $esDebito && ! $esCredito) {
+                return $concepto;
+            }
+        }
+
+        return null;
     }
 }
