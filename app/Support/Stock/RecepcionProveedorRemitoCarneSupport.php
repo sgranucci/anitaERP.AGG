@@ -1,0 +1,336 @@
+<?php
+
+namespace App\Support\Stock;
+
+use App\Models\Compras\Proveedor;
+use App\Services\Arca\ArcaWsremcarneService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\RemitoPrecioEditableSupport;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * Remito electrónico cárnico (wsremcarne) en la recepción de proveedor.
+ * El certificado de El Bierzo consulta como receptor y puede informar ACE (entregado).
+ */
+final class RecepcionProveedorRemitoCarneSupport
+{
+    /** Aceptación total en registrarRecepcion. */
+    public const ESTADO_ENTREGADO = 'ACE';
+
+    /** Último punto de emisión cargado en una recepción Surmar (sesión del usuario). */
+    private const SESION_PUNTO = 'recepcion_surmar_punto_remito';
+
+    public static function habilitado(): bool
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return false;
+        }
+        if (! filter_var(config('arca_wsremcarne.habilitado', true), FILTER_VALIDATE_BOOLEAN)) {
+            return false;
+        }
+
+        $empresas = config('arca_wsremcarne.empresas', []);
+
+        return is_array($empresas) && $empresas !== [];
+    }
+
+    /**
+     * Punto de emisión de los remitos cárnicos de Surmar (PV 00006).
+     */
+    public static function puntoEmision(): int
+    {
+        return (int) RemitoPrecioEditableSupport::CODIGO_PV_SURMAR_REMITOS;
+    }
+
+    public static function puntoRecordado(): int
+    {
+        $guardado = (int) session(self::SESION_PUNTO, 0);
+
+        return $guardado > 0 ? $guardado : self::puntoEmision();
+    }
+
+    public static function recordarPunto(int $punto): void
+    {
+        if ($punto > 0) {
+            session([self::SESION_PUNTO => $punto]);
+        }
+    }
+
+    public static function armarReferencia(int $punto, string $numero): string
+    {
+        $digitos = ltrim(preg_replace('/\D/', '', $numero) ?? '', '0');
+        if ($punto <= 0 || $digitos === '') {
+            return '';
+        }
+
+        return 'REM '.$punto.'-'.$digitos;
+    }
+
+    public static function esProveedorSurmar(int $proveedorId): bool
+    {
+        if (! EntornoEmpresaSupport::esElBierzo() || $proveedorId <= 0) {
+            return false;
+        }
+
+        $nombre = (string) Proveedor::query()->whereKey($proveedorId)->value('nombre');
+
+        return $nombre !== '' && stripos($nombre, 'SURMAR') !== false;
+    }
+
+    /**
+     * Lo que se guarda y lo que lee Anita: REM, el punto cargado y el número sin ceros.
+     */
+    public static function referenciaCanonico(string $texto): string
+    {
+        $texto = trim($texto);
+        if ($texto === '') {
+            return '';
+        }
+
+        $parsed = self::parsearNumero($texto, self::puntoRecordado());
+
+        return 'REM '.$parsed['punto'].'-'.$parsed['numero'];
+    }
+
+    /**
+     * Lo que ve el operador en el campo: solo el número.
+     */
+    public static function numeroVisible(string $texto): string
+    {
+        $texto = trim($texto);
+        if ($texto === '') {
+            return '';
+        }
+
+        try {
+            return (string) self::parsearNumero($texto, self::puntoEmision())['numero'];
+        } catch (RuntimeException) {
+            return $texto;
+        }
+    }
+
+    /**
+     * @return array{punto: int, numero: int}
+     */
+    public static function parsearNumero(string $texto, ?int $puntoSiSoloNumero = null): array
+    {
+        $texto = trim($texto);
+        if (preg_match('/(\d{1,5})\s*[-–]\s*(\d+)/', $texto, $m) === 1) {
+            $punto = (int) ltrim($m[1], '0');
+            $numero = (int) ltrim($m[2], '0');
+            if ($punto <= 0 || $numero <= 0) {
+                throw new RuntimeException('El número de remito tiene que ser mayor a cero.');
+            }
+
+            return ['punto' => $punto, 'numero' => $numero];
+        }
+
+        if ($puntoSiSoloNumero !== null && $puntoSiSoloNumero > 0 && preg_match('/^\s*(?:REM\s+)?\d+\s*$/i', $texto) === 1) {
+            $numero = (int) ltrim(preg_replace('/\D/', '', $texto) ?? '', '0');
+            if ($numero <= 0) {
+                throw new RuntimeException('El número de remito tiene que ser mayor a cero.');
+            }
+
+            return ['punto' => $puntoSiSoloNumero, 'numero' => $numero];
+        }
+
+        throw new RuntimeException('Indique el punto y el número del remito, por ejemplo 6 y 9270.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function consultar(int $proveedorId, string $numero, int $ordencompraId = 0): array
+    {
+        self::assertHabilitado();
+        $puntoFijo = self::esProveedorSurmar($proveedorId) ? self::puntoRecordado() : null;
+        $parsed = self::parsearNumero($numero, $puntoFijo);
+        if (self::esProveedorSurmar($proveedorId)) {
+            self::recordarPunto((int) $parsed['punto']);
+        }
+        $empresaCert = self::empresaCertificado();
+        // El papel del punto 6 lo emite El Bierzo (CUIT del certificado), no el CUIT del proveedor.
+        $cuits = self::esProveedorSurmar($proveedorId)
+            ? array_values(array_unique([self::cuitTitular(), self::cuitProveedor($proveedorId)]))
+            : [self::cuitProveedor($proveedorId)];
+
+        $remito = null;
+        $cuitEmisor = $cuits[0];
+        $ultimoError = null;
+        foreach ($cuits as $cuitCandidato) {
+            try {
+                $remito = app(ArcaWsremcarneService::class)->consultarRemitoPorComprobante(
+                    $empresaCert,
+                    $cuitCandidato,
+                    $parsed['punto'],
+                    $parsed['numero'],
+                );
+                $cuitEmisor = $cuitCandidato;
+                break;
+            } catch (\Throwable $e) {
+                $ultimoError = $e;
+                if (stripos($e->getMessage(), 'ticket vigente') !== false
+                    || stripos($e->getMessage(), 'ya posee un TA') !== false
+                    || stripos($e->getMessage(), 'WSAA') !== false) {
+                    throw $e;
+                }
+            }
+        }
+        if (! is_array($remito)) {
+            throw $ultimoError ?? new RuntimeException('ARCA no devolvió el remito.');
+        }
+
+        $lineas = self::cruzarMercaderiaConOc($remito['mercaderias'] ?? [], $ordencompraId);
+        $estado = (string) ($remito['estado'] ?? '');
+
+        return $remito + [
+            'cuit_emisor' => (string) $cuitEmisor,
+            'lineas' => $lineas,
+            'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
+            'estado_etiqueta' => self::etiquetaEstado($estado),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function marcarEntregado(int $codRemito, int $categoriaReceptor = 0): array
+    {
+        self::assertHabilitado();
+        if ($codRemito <= 0) {
+            throw new RuntimeException('Primero traiga el remito desde ARCA.');
+        }
+
+        return app(ArcaWsremcarneService::class)->registrarRecepcion(
+            self::empresaCertificado(),
+            $codRemito,
+            self::ESTADO_ENTREGADO,
+            $categoriaReceptor,
+        );
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $mercaderias
+     * @return list<array<string, mixed>>
+     */
+    private static function cruzarMercaderiaConOc(array $mercaderias, int $ordencompraId): array
+    {
+        $porCodigo = [];
+        if ($ordencompraId > 0) {
+            $filas = DB::table('ordencompra_articulo as oa')
+                ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
+                ->where('oa.ordencompra_id', $ordencompraId)
+                ->orderBy('oa.id')
+                ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion', 'a.grupocarne', 'a.tipocarne']);
+            foreach ($filas as $fila) {
+                $clave = ((int) $fila->grupocarne).'.'.((int) $fila->tipocarne);
+                if ($clave === '0.0') {
+                    continue;
+                }
+                $porCodigo[$clave][] = $fila;
+            }
+        }
+
+        $usadas = [];
+        $lineas = [];
+        foreach ($mercaderias as $m) {
+            $clave = self::claveTipoProd((string) ($m['cod_tipo_prod'] ?? ''));
+            $kilos = (float) ($m['kilos'] ?? 0);
+            $unidades = (float) ($m['unidades'] ?? 0);
+            $cantidad = $kilos > 0.000001 ? $kilos : $unidades;
+            $match = null;
+            foreach ($porCodigo[$clave] ?? [] as $candidata) {
+                $idLinea = (int) $candidata->ordencompra_articulo_id;
+                if (isset($usadas[$idLinea])) {
+                    continue;
+                }
+                $usadas[$idLinea] = true;
+                $match = $candidata;
+                break;
+            }
+
+            $lineas[] = [
+                'orden' => (int) ($m['orden'] ?? 0),
+                'cod_tipo_prod' => (string) ($m['cod_tipo_prod'] ?? ''),
+                'tropa' => (int) ($m['tropa'] ?? 0),
+                'kilos' => $kilos,
+                'unidades' => $unidades,
+                'cantidad_sugerida' => $cantidad,
+                'articulo_id' => $match ? (int) $match->articulo_id : null,
+                'ordencompra_articulo_id' => $match ? (int) $match->ordencompra_articulo_id : null,
+                'sku' => $match ? (string) $match->sku : '',
+                'descripcion' => $match ? (string) $match->descripcion : '',
+            ];
+        }
+
+        return $lineas;
+    }
+
+    private static function claveTipoProd(string $codTipoProd): string
+    {
+        $partes = explode('.', trim($codTipoProd), 2);
+        $grupo = (int) ($partes[0] ?? 0);
+        $tipo = (int) ($partes[1] ?? 0);
+
+        return $grupo.'.'.$tipo;
+    }
+
+    private static function cuitTitular(): int
+    {
+        $digits = preg_replace('/\D+/', '', (string) config('arca_wsremcarne.cuit_titular_default', '')) ?? '';
+        if (strlen($digits) !== 11) {
+            throw new RuntimeException('Falta el CUIT titular del remito cárnico.');
+        }
+
+        return (int) $digits;
+    }
+
+    private static function cuitProveedor(int $proveedorId): int
+    {
+        if ($proveedorId <= 0) {
+            throw new RuntimeException('Cargue el proveedor antes de consultar el remito.');
+        }
+        $proveedor = Proveedor::query()->find($proveedorId);
+        if ($proveedor === null) {
+            throw new RuntimeException('No se encontró el proveedor.');
+        }
+        $digits = preg_replace('/\D+/', '', (string) ($proveedor->nroinscripcion ?? '')) ?? '';
+        if (strlen($digits) !== 11) {
+            throw new RuntimeException('El proveedor no tiene CUIT de 11 dígitos. ARCA identifica al emisor del remito con ese CUIT.');
+        }
+
+        return (int) $digits;
+    }
+
+    private static function empresaCertificado(): int
+    {
+        $empresas = config('arca_wsremcarne.empresas', []);
+        if (! is_array($empresas) || $empresas === []) {
+            throw new RuntimeException('wsremcarne no tiene certificado configurado.');
+        }
+
+        return (int) array_key_first($empresas);
+    }
+
+    private static function assertHabilitado(): void
+    {
+        if (! self::habilitado()) {
+            throw new RuntimeException('El remito cárnico ARCA no está habilitado en este entorno.');
+        }
+    }
+
+    private static function etiquetaEstado(string $estado): string
+    {
+        return match ($estado) {
+            'ACE' => 'Aceptado (entregado)',
+            'ACP' => 'Aceptado parcial',
+            'NAC' => 'No aceptado',
+            'PEN' => 'Pendiente de recepción',
+            'EMI' => 'Emitido',
+            'ANU' => 'Anulado',
+            '' => 'Sin estado',
+            default => $estado,
+        };
+    }
+}

@@ -12,6 +12,9 @@
         var hayProveedor = !!proveedorIdFormulario();
         $('#consultaocrecepcion-filtro-proveedor').toggleClass('d-none', !hayProveedor);
         $('#btn-limpiar-proveedor-recepcion').toggleClass('d-none', !hayProveedor);
+        if (typeof window.recepcionReferenciaSurmarRefrescar === 'function') {
+            window.recepcionReferenciaSurmarRefrescar();
+        }
     }
 
     function limpiarProveedorRecepcion() {

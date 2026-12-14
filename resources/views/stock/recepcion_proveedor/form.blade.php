@@ -355,22 +355,104 @@
             <small class="form-text text-muted">La devolución se registra con la fecha de hoy.</small>
         @endif
     </div>
+    @php
+        $facturaRemito = (string) old('numerofactura', $recepcion->numerofactura ?? '');
+        $mostrarCamposSurmar = \App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo()
+            && ! ($soloLectura ?? false)
+            && ! ($modoDevolucion ?? false);
+        $nombreProveedorReferencia = (string) old(
+            'proveedor_nombre',
+            $proveedorNombreForm ?: optional(optional($recepcion)->proveedores)->nombre ?? ''
+        );
+        $modoSurmarReferencia = $mostrarCamposSurmar && stripos($nombreProveedorReferencia, 'SURMAR') !== false;
+        $puntoSurmar = old('surmar_punto_remito');
+        $numeroSurmar = old('surmar_numero_remito');
+        if ($mostrarCamposSurmar && ($puntoSurmar === null || $numeroSurmar === null) && trim($facturaRemito) !== '') {
+            try {
+                $partesRemito = \App\Support\Stock\RecepcionProveedorRemitoCarneSupport::parsearNumero(
+                    $facturaRemito,
+                    \App\Support\Stock\RecepcionProveedorRemitoCarneSupport::puntoRecordado()
+                );
+                if ($puntoSurmar === null) {
+                    $puntoSurmar = $partesRemito['punto'];
+                }
+                if ($numeroSurmar === null) {
+                    $numeroSurmar = $partesRemito['numero'];
+                }
+            } catch (\Throwable $e) {
+                $puntoSurmar = $puntoSurmar ?? '';
+                $numeroSurmar = $numeroSurmar ?? '';
+            }
+        }
+        if ($mostrarCamposSurmar && ($puntoSurmar === null || $puntoSurmar === '')) {
+            $puntoSurmar = \App\Support\Stock\RecepcionProveedorRemitoCarneSupport::puntoRecordado();
+        }
+    @endphp
     <label class="col-lg-2 col-form-label text-right">
-        Nº factura remito
+        <span id="rp-label-factura-remito">{{ $modoSurmarReferencia ? 'Nº remito' : 'Nº factura remito' }}</span>
         <i class="fa fa-question-circle text-muted tooltipsC ml-1"
-           title="Referencia del comprobante del proveedor. Solo número (ej. 265): se toma como factura FAC con la letra del proveedor. Con guión: sucursal-número (ej. 1-265). Con tipo: FAC 1-265, REM 999, ND, NC. Opcional."></i>
+           title="Referencia del comprobante del proveedor. En Surmar: punto y número del remito, sin ceros. El punto queda recordado. En el resto: solo número (265) es FAC; con guión, sucursal-número; o FAC, REM, ND, NC."></i>
     </label>
     <div class="col-lg-4">
-        <input type="text" name="numerofactura" class="form-control" maxlength="50"
-            value="{{ old('numerofactura', $recepcion->numerofactura ?? '') }}"
+        @if($mostrarCamposSurmar)
+        <div id="rp-surmar-referencia" class="{{ $modoSurmarReferencia ? '' : 'd-none' }}">
+            <div class="form-row">
+                <div class="col-4 pr-1">
+                    <label class="small mb-0 text-muted" for="surmar_punto_remito">Punto</label>
+                    <input type="text" name="surmar_punto_remito" id="surmar_punto_remito" class="form-control"
+                        inputmode="numeric" maxlength="5" placeholder="Punto"
+                        title="Punto de emisión. Queda recordado para la próxima recepción."
+                        value="{{ $puntoSurmar }}"
+                        @if(! $modoSurmarReferencia) disabled @endif>
+                </div>
+                <div class="col-8 pl-1">
+                    <label class="small mb-0 text-muted" for="surmar_numero_remito">Número</label>
+                    <input type="text" name="surmar_numero_remito" id="surmar_numero_remito" class="form-control"
+                        inputmode="numeric" maxlength="8" placeholder="Número"
+                        title="Número del remito, sin ceros."
+                        value="{{ $numeroSurmar }}"
+                        @if(! $modoSurmarReferencia) disabled @endif>
+                </div>
+            </div>
+            <small class="form-text text-muted">Punto y número, sin ceros. Se guarda como REM. El punto queda para la próxima carga.</small>
+        </div>
+        @endif
+        <input type="text" name="numerofactura" id="numerofactura" class="form-control {{ $modoSurmarReferencia ? 'd-none' : '' }}" maxlength="50"
+            value="{{ $facturaRemito }}"
             placeholder="265 · 1-265 · FAC 1-265"
-            @if($soloLectura) readonly @endif>
+            @if($soloLectura) readonly @endif
+            @if($modoSurmarReferencia) disabled @endif>
         @if(!$soloLectura)
-        <small class="form-text text-muted">
+        <small id="rp-ayuda-factura" class="form-text text-muted {{ $modoSurmarReferencia ? 'd-none' : '' }}">
             Formas válidas: <strong>solo número</strong> (<code>265</code> → FAC con letra del proveedor);
             <strong>sucursal-número</strong> (<code>1-265</code>);
             <strong>tipo y número</strong> (<code>FAC 1-265</code>, <code>REM 999</code>, <code>ND</code>, <code>NC</code>).
         </small>
+        @endif
+        @php
+            $remitoCarneHabilitado = \App\Support\Stock\RecepcionProveedorRemitoCarneSupport::habilitado()
+                && ! ($soloLectura ?? false)
+                && ! ($modoDevolucion ?? false);
+        @endphp
+        @if ($remitoCarneHabilitado)
+            <div id="rp-remito-carne" class="border rounded p-2 mt-2 bg-light">
+                <div class="d-flex flex-wrap align-items-center">
+                    <button type="button" class="btn btn-outline-primary btn-sm mr-2 mb-1" id="rp-remito-carne-traer">
+                        Traer remito ARCA
+                    </button>
+                    <button type="button" class="btn btn-outline-success btn-sm mb-1" id="rp-remito-carne-entregado" disabled>
+                        Marcar entregado en ARCA
+                    </button>
+                </div>
+                <small class="text-muted d-block mt-1">
+                    Con el punto y el número trae el remito cárnico del proveedor.
+                    Marcar entregado informa a ARCA la aceptación total.
+                </small>
+                <div id="rp-remito-carne-aviso" class="small mt-2"></div>
+                <div id="rp-remito-carne-detalle" class="mt-2"></div>
+                <input type="hidden" id="rp-remito-carne-cod" value="">
+                <input type="hidden" id="rp-remito-carne-categoria" value="">
+            </div>
         @endif
     </div>
 </div>

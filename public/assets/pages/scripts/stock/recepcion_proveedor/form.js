@@ -3514,4 +3514,102 @@
             $(this).closest('.recepcion-archivo-item').remove();
         });
     });
+
+    window.recepcionProveedorAplicarRemitoCarne = function (lineas) {
+        var aplicadas = 0;
+        var sinArticulo = 0;
+        (lineas || []).forEach(function (lin) {
+            var articuloId = parseInt(lin.articulo_id, 10) || 0;
+            var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
+            if (!articuloId) {
+                sinArticulo++;
+                return;
+            }
+            var item = null;
+            itemsActuales.forEach(function (candidato) {
+                if (item || !lineaEsDeOc(candidato)) {
+                    return;
+                }
+                if (ocLineaId && parseInt(candidato.ordencompra_articulo_id, 10) === ocLineaId) {
+                    item = candidato;
+                } else if (!ocLineaId && parseInt(candidato.articulo_id, 10) === articuloId) {
+                    item = candidato;
+                }
+            });
+            if (!item) {
+                sinArticulo++;
+                return;
+            }
+            var cantidad = parseFloat(lin.cantidad_sugerida);
+            if (!isFinite(cantidad) || cantidad < 0) {
+                cantidad = 0;
+            }
+            item.cantidad = cantidad;
+            item.cantidad_stock = cantidad * coefEfectivo(item);
+            var tropa = parseInt(lin.tropa, 10) || 0;
+            if (tropa > 0) {
+                item.lote_proveedor = String(tropa).substring(0, 14);
+            }
+            aplicadas++;
+        });
+        renderItems(itemsActuales);
+
+        return { aplicadas: aplicadas, sin_articulo: sinArticulo };
+    };
+
+    function partirReferenciaSurmar(texto) {
+        var t = $.trim(texto || '');
+        var conGuion = t.match(/(\d{1,5})\s*[-–]\s*0*(\d+)/);
+        if (conGuion) {
+            return {
+                punto: String(parseInt(conGuion[1], 10)),
+                numero: String(parseInt(conGuion[2], 10))
+            };
+        }
+        var solo = t.match(/^(?:REM\s+)?0*(\d+)$/i);
+        if (solo) {
+            return { punto: '', numero: String(parseInt(solo[1], 10)) };
+        }
+        return null;
+    }
+
+    window.recepcionReferenciaSurmarRefrescar = function () {
+        var $box = $('#rp-surmar-referencia');
+        if (!$box.length) {
+            return;
+        }
+        var surmar = /surmar/i.test($('#proveedor_nombre').val() || '');
+        var $factura = $('#numerofactura');
+        var $punto = $('#surmar_punto_remito');
+        var $numero = $('#surmar_numero_remito');
+        var $ayuda = $('#rp-ayuda-factura');
+        var $label = $('#rp-label-factura-remito');
+        if (surmar) {
+            var partes = partirReferenciaSurmar($factura.val());
+            if (partes && !$.trim($numero.val() || '')) {
+                $numero.val(partes.numero);
+                if (partes.punto) {
+                    $punto.val(partes.punto);
+                }
+            }
+            $box.removeClass('d-none');
+            $punto.prop('disabled', false);
+            $numero.prop('disabled', false);
+            $factura.addClass('d-none').prop('disabled', true);
+            $ayuda.addClass('d-none');
+            $label.text('Nº remito');
+            return;
+        }
+        var punto = parseInt($punto.val(), 10) || 0;
+        var numero = String($numero.val() || '').replace(/\D/g, '').replace(/^0+/, '');
+        if (punto > 0 && numero && $factura.prop('disabled')) {
+            $factura.val('REM ' + punto + '-' + numero);
+        }
+        $box.addClass('d-none');
+        $punto.prop('disabled', true);
+        $numero.prop('disabled', true);
+        $factura.removeClass('d-none').prop('disabled', false);
+        $ayuda.removeClass('d-none');
+        $label.text('Nº factura remito');
+    };
 })();

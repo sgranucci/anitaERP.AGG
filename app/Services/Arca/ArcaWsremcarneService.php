@@ -150,8 +150,192 @@ class ArcaWsremcarneService
         }
 
         $ret = $raw->consultarRemitoReturn ?? $raw;
+        $this->assertSinErrores($ret, 'consultarRemito');
 
-        return ['raw' => $ret];
+        return $this->normalizarConsultaRemito($ret);
+    }
+
+    /**
+     * Remito cárnico por emisor + punto de emisión + número (lo que se tipea 0006-00009270).
+     *
+     * @return array<string, mixed>
+     */
+    public function consultarRemitoPorComprobante(
+        int $empresaId,
+        int $cuitEmisor,
+        int $puntoEmision,
+        int $nroComprobante,
+        ?int $tipoComprobante = null,
+    ): array {
+        $this->assertHabilitado();
+        if ($cuitEmisor <= 0 || $puntoEmision <= 0 || $nroComprobante <= 0) {
+            throw new Exception('wsremcarne: faltan CUIT emisor, punto de emisión o número de remito.');
+        }
+
+        $cuit = $this->cuitRepresentada($empresaId, null);
+        $ctx = $this->resolveWsaaContext($empresaId);
+        $ts = $this->wsaa->getTokenSign((string) config('arca_wsremcarne.wsaa_service_id'), $ctx);
+        $client = $this->soapClient();
+        $tipo = $tipoComprobante ?? (int) config('arca_wsremcarne.defaults.tipo_comprobante', 995);
+
+        $req = [
+            'authRequest' => [
+                'token' => $ts['token'],
+                'sign' => $ts['sign'],
+                'cuitRepresentada' => $cuit,
+            ],
+            'cuitEmisor' => $cuitEmisor,
+            'tipoComprobante' => $tipo,
+            'puntoEmision' => $puntoEmision,
+            'nroComprobante' => $nroComprobante,
+        ];
+
+        try {
+            $raw = $client->consultarRemito($req);
+        } catch (SoapFault $e) {
+            throw new Exception($this->formatSoapFault('consultarRemito', $e, $client));
+        }
+
+        $ret = $raw->consultarRemitoReturn ?? $raw;
+        $this->assertSinErrores($ret, 'consultarRemito');
+
+        return $this->normalizarConsultaRemito($ret);
+    }
+
+    /**
+     * El receptor informa la recepción. ACE = aceptación total (entregado).
+     *
+     * @param  list<array{orden: int, kilos: float, unidades: float}>  $mercaderias
+     * @return array<string, mixed>
+     */
+    public function registrarRecepcion(
+        int $empresaId,
+        int $codRemito,
+        string $estado,
+        int $categoriaReceptor,
+        array $mercaderias = [],
+    ): array {
+        $this->assertHabilitado();
+        $estado = strtoupper(trim($estado));
+        if (! in_array($estado, ['ACE', 'ACP', 'NAC', 'PEN'], true)) {
+            throw new Exception('wsremcarne: estado de recepción inválido (ACE, ACP, NAC o PEN).');
+        }
+        if ($codRemito <= 0) {
+            throw new Exception('wsremcarne: falta el código de remito ARCA.');
+        }
+        if ($estado === 'ACP' && $mercaderias === []) {
+            throw new Exception('wsremcarne: la aceptación parcial pide kilos y unidades por renglón.');
+        }
+
+        $cuit = $this->cuitRepresentada($empresaId, null);
+        $ctx = $this->resolveWsaaContext($empresaId);
+        $ts = $this->wsaa->getTokenSign((string) config('arca_wsremcarne.wsaa_service_id'), $ctx);
+        $client = $this->soapClient();
+
+        $req = [
+            'authRequest' => [
+                'token' => $ts['token'],
+                'sign' => $ts['sign'],
+                'cuitRepresentada' => $cuit,
+            ],
+            'codRemito' => $codRemito,
+            'estado' => $estado,
+            'categoriaReceptor' => $categoriaReceptor > 0
+                ? $categoriaReceptor
+                : (int) config('arca_wsremcarne.defaults.categoria_receptor', 2),
+        ];
+        if ($mercaderias !== []) {
+            $req['arrayRecepcionMercaderia'] = [
+                'recepcionMercaderia' => array_map(static fn (array $m): array => [
+                    'orden' => (int) $m['orden'],
+                    'kilos' => (float) $m['kilos'],
+                    'unidades' => (float) $m['unidades'],
+                ], $mercaderias),
+            ];
+        }
+
+        try {
+            $raw = $client->registrarRecepcion($req);
+        } catch (SoapFault $e) {
+            throw new Exception($this->formatSoapFault('registrarRecepcion', $e, $client));
+        }
+
+        $ret = $raw->registrarRecepcionReturn ?? null;
+        if ($ret === null) {
+            throw new Exception('wsremcarne: registrarRecepcion sin registrarRecepcionReturn.');
+        }
+        $this->assertSinErrores($ret, 'registrarRecepcion');
+
+        $resultado = (string) ($ret->resultado ?? '');
+        if ($resultado !== '' && strtoupper($resultado[0]) !== 'A') {
+            throw new Exception('wsremcarne registrarRecepcion rechazado: resultado='.$resultado);
+        }
+
+        return [
+            'cod_remito' => (string) ($ret->codRemito ?? $codRemito),
+            'resultado' => $resultado,
+            'estado' => $estado,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function normalizarConsultaRemito(object $ret): array
+    {
+        $remito = is_object($ret->remito ?? null) ? $ret->remito : null;
+        if ($remito === null) {
+            $msg = $this->formatErrList($this->normalizeErrCollection($ret->arrayErrores->codigoDescripcion ?? null));
+            throw new Exception($msg !== '' ? 'wsremcarne consultarRemito: '.$msg : 'wsremcarne: ARCA no devolvió el remito.');
+        }
+
+        $emision = is_object($remito->datosEmision ?? null) ? $remito->datosEmision : null;
+        $mercaderias = [];
+        foreach ($this->nodosLista($remito->arrayMercaderias->mercaderia ?? null) as $item) {
+            $mercaderias[] = [
+                'orden' => (int) ($item->orden ?? 0),
+                'cod_tipo_prod' => trim((string) ($item->codTipoProd ?? '')),
+                'tropa' => (int) ($item->tropa ?? 0),
+                'kilos' => (float) ($item->kilos ?? 0),
+                'unidades' => (float) ($item->unidades ?? 0),
+                'kilos_rec' => (float) ($item->kilosRec ?? 0),
+                'unidades_rec' => (float) ($item->unidadesRec ?? 0),
+            ];
+        }
+
+        return [
+            'cod_remito' => (string) ($remito->codRemito ?? ''),
+            'estado' => trim((string) ($remito->estado ?? '')),
+            'tipo_comprobante' => (int) ($remito->tipoComprobante ?? 0),
+            'punto_emision' => (int) ($remito->puntoEmision ?? 0),
+            'nro_remito' => (string) ($emision->nroRemito ?? ''),
+            'cod_autorizacion' => (string) ($emision->codAutorizacion ?? ''),
+            'fecha_emision' => substr((string) ($emision->fechaEmision ?? ''), 0, 10),
+            'fecha_vencimiento' => substr((string) ($emision->fechaVencimiento ?? ''), 0, 10),
+            'cuit_titular' => (string) ($remito->cuitTitularMercaderia ?? ''),
+            'cuit_receptor' => (string) ($remito->cuitReceptor ?? ''),
+            'categoria_receptor' => (int) ($remito->categoriaReceptor ?? 0),
+            'tipo_receptor' => trim((string) ($remito->tipoReceptor ?? '')),
+            'mercaderias' => $mercaderias,
+        ];
+    }
+
+    /**
+     * @return list<object>
+     */
+    private function nodosLista(mixed $nodo): array
+    {
+        if ($nodo === null) {
+            return [];
+        }
+        if (is_object($nodo)) {
+            return [$nodo];
+        }
+        if (! is_array($nodo)) {
+            return [];
+        }
+
+        return array_values(array_filter($nodo, 'is_object'));
     }
 
     /**

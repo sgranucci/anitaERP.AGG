@@ -12,6 +12,15 @@ Recepción {{ $recepcion->numerorecepcion }}
 <script src="{{ asset('assets/pages/scripts/compras/articulo_proveedor/operativo.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/form.js')) ?: time() }}" type="text/javascript"></script>
+@if (\App\Support\Stock\RecepcionProveedorRemitoCarneSupport::habilitado())
+<script>
+window.recepcionRemitoCarne = {
+    consultarUrl: @json(route('recepcion_proveedor_remito_carne')),
+    entregarUrl: @json(route('recepcion_proveedor_remito_carne_entregado'))
+};
+</script>
+<script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/remito_carne.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/remito_carne.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 <script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/consulta_oc.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/consulta_oc.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}" type="text/javascript"></script>
 @if (config('recepcion_proveedor.modal_articulo_proveedor_habilitado'))

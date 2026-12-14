@@ -2144,6 +2144,8 @@ Route::get('stock/recepcion-proveedor/{id}/api/preview-recalcular-tra-tito', 'St
 Route::post('stock/recepcion-proveedor/{id}/api/aplicar-recalcular-tra-tito', 'Stock\RecepcionProveedorController@apiAplicarRecalcularTraTito')->name('recepcion_proveedor_aplicar_recalcular_tra_tito');
 Route::post('stock/recepcion-proveedor/api/preview-articulo-proveedor', 'Stock\RecepcionProveedorController@apiPreviewArticuloProveedor')->name('recepcion_proveedor_preview_articulo_proveedor');
 Route::get('stock/recepcion-proveedor/api/precarga-oc', 'Stock\RecepcionProveedorController@apiPrecargaOc')->name('recepcion_proveedor_precarga_oc');
+Route::get('stock/recepcion-proveedor/api/remito-carne', 'Stock\RecepcionProveedorRemitoCarneController@consultar')->name('recepcion_proveedor_remito_carne');
+Route::post('stock/recepcion-proveedor/api/remito-carne/entregado', 'Stock\RecepcionProveedorRemitoCarneController@marcarEntregado')->name('recepcion_proveedor_remito_carne_entregado');
 Route::get('stock/recepcion-proveedor/api/cotizacion-moneda-fecha', 'Stock\RecepcionProveedorController@apiCotizacionMonedaFecha')->name('recepcion_proveedor_cotizacion_moneda_fecha');
 Route::get('stock/recepcion-proveedor/api/buscar-oc-pendientes', 'Stock\RecepcionProveedorController@apiBuscarOcPendientes')->name('recepcion_proveedor_buscar_oc_pendientes');
 Route::get('stock/listarecepcionproveedor/{formato?}/{busqueda?}', 'Stock\RecepcionProveedorController@listar')->name('lista_recepcion_proveedor');

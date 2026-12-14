@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Models\Compras\Ordencompra;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Depmae;
+use App\Support\Stock\RecepcionProveedorRemitoCarneSupport;
 use App\Support\Stock\RecepcionProveedorAccionLineaOc;
 use App\Support\Stock\RecepcionProveedorAnitaLoteSupport;
 use App\Support\Stock\RecepcionProveedorArticuloExtraSupport;
@@ -15,6 +16,7 @@ use App\Support\Stock\RecepcionProveedorIntercompanySupport;
 use App\Support\Stock\UsuarioDepositoAutorizado;
 use App\Support\Stock\MovimientoStockColorTalleExclusividadSupport;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class ValidacionRecepcionProveedor extends FormRequest
@@ -26,6 +28,8 @@ class ValidacionRecepcionProveedor extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->normalizarReferenciaSurmar();
+
         $depositoCabecera = $this->input('deposito_id');
         if ($depositoCabecera === '' || $depositoCabecera === null || (int) $depositoCabecera <= 0) {
             $this->merge(['deposito_id' => null]);
@@ -60,6 +64,47 @@ class ValidacionRecepcionProveedor extends FormRequest
         ));
 
         $this->merge(['items' => $items]);
+    }
+
+    private function normalizarReferenciaSurmar(): void
+    {
+        $proveedorId = (int) $this->input('proveedor_id');
+        if (! RecepcionProveedorRemitoCarneSupport::esProveedorSurmar($proveedorId)) {
+            return;
+        }
+
+        $numero = trim((string) $this->input('surmar_numero_remito', ''));
+        $punto = (int) $this->input('surmar_punto_remito', 0);
+        if ($numero !== '') {
+            if ($punto <= 0) {
+                $punto = RecepcionProveedorRemitoCarneSupport::puntoRecordado();
+            }
+            $armada = RecepcionProveedorRemitoCarneSupport::armarReferencia($punto, $numero);
+            if ($armada === '') {
+                throw ValidationException::withMessages([
+                    'surmar_numero_remito' => 'Indique el número del remito, sin ceros.',
+                ]);
+            }
+            RecepcionProveedorRemitoCarneSupport::recordarPunto($punto);
+            $this->merge(['numerofactura' => $armada]);
+
+            return;
+        }
+
+        $actual = trim((string) $this->input('numerofactura', ''));
+        if ($actual === '') {
+            return;
+        }
+
+        try {
+            $canonico = RecepcionProveedorRemitoCarneSupport::referenciaCanonico($actual);
+        } catch (\Throwable) {
+            return;
+        }
+        $this->merge(['numerofactura' => $canonico]);
+        if (preg_match('/^REM\s+(\d+)-/', $canonico, $m) === 1) {
+            RecepcionProveedorRemitoCarneSupport::recordarPunto((int) $m[1]);
+        }
     }
 
     public function rules(): array

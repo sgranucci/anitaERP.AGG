@@ -64,7 +64,15 @@ class WsaaService
             ]),
         ]);
 
-        $resp = $client->loginCms(['in0' => $cms]);
+        try {
+            $resp = $client->loginCms(['in0' => $cms]);
+        } catch (\SoapFault $e) {
+            $recuperado = $this->taDesdeRespuestaYaVigente($e, $client);
+            if ($recuperado !== null) {
+                return $recuperado;
+            }
+            throw $e;
+        }
 
         $xml = $resp->loginCmsReturn ?? null;
         if (! is_string($xml) || trim($xml) === '') {
@@ -72,6 +80,35 @@ class WsaaService
         }
 
         return $xml;
+    }
+
+    /**
+     * AFIP rechaza un loginCms nuevo mientras el certificado ya tiene ticket.
+     * A veces el ticket vigente viene igual en el cuerpo de la falla.
+     */
+    private function taDesdeRespuestaYaVigente(\SoapFault $e, SoapClient $client): ?string
+    {
+        $texto = $e->faultstring.' '.(string) $e->getMessage();
+        if (stripos($texto, 'ya posee un TA') === false) {
+            return null;
+        }
+
+        $respuesta = '';
+        try {
+            $respuesta = (string) $client->__getLastResponse();
+        } catch (\Throwable) {
+            $respuesta = '';
+        }
+
+        $plano = html_entity_decode($respuesta, ENT_QUOTES | ENT_XML1, 'UTF-8');
+        if (preg_match('/<loginTicketResponse\b.*?<\/loginTicketResponse>/s', $plano, $m) !== 1) {
+            throw new Exception(
+                'ARCA ya tiene un ticket vigente para el certificado de remito cárnico y no lo devolvió. '.
+                'Lo está usando el sistema que emite esos remitos. No se puede pedir otro hasta que ese ticket venza.'
+            );
+        }
+
+        return $m[0];
     }
 
     private function createTraXml(string $serviceId): string
