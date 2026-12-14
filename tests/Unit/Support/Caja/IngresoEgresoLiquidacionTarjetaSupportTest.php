@@ -13,6 +13,15 @@ class IngresoEgresoLiquidacionTarjetaSupportTest extends TestCase
         $this->assertFalse(IngresoEgresoLiquidacionTarjetaSupport::cierra(1435700.00, 93689.27, 1342000.00));
     }
 
+    public function test_cierra_con_gastos_mayores_al_bruto(): void
+    {
+        // Cupones 32.000 − gastos 69.743 = −37.743 → caja con 37.743 (egreso).
+        $this->assertTrue(IngresoEgresoLiquidacionTarjetaSupport::cierra(32000.00, 69743.00, 37743.00));
+        $this->assertFalse(IngresoEgresoLiquidacionTarjetaSupport::cierra(32000.00, 69743.00, 32000.00));
+        $this->assertSame(32000.0, IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCaja(32000.00, 69743.00));
+        $this->assertSame(93689.27, IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCaja(1435700.00, 93689.27));
+    }
+
     public function test_la_leyenda_guarda_la_tarjeta_y_el_bruto(): void
     {
         $leyenda = IngresoEgresoLiquidacionTarjetaSupport::leyenda(267, 1435700, 'VISA');

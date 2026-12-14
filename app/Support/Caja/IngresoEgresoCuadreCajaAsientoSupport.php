@@ -315,8 +315,9 @@ final class IngresoEgresoCuadreCajaAsientoSupport
     }
 
     /**
-     * Gastos del DTC (comisiones, IVA, retenciones). La caja queda por el neto
-     * y el asiento por el bruto de cupones.
+     * Parte del asiento de liquidación de tarjeta que no entra en la caja.
+     * Con neto a favor: asiento = bruto, caja = bruto − gastos → por encima = gastos.
+     * Con gastos > bruto: asiento = gastos, caja = gastos − bruto → por encima = bruto.
      *
      * @param  array<string, mixed>  $data
      */
@@ -332,14 +333,16 @@ final class IngresoEgresoCuadreCajaAsientoSupport
         }
 
         $gastos = 0.0;
+        $bruto = 0.0;
         foreach ($lista as $comprobante) {
             if (! is_array($comprobante) || ! IngresoEgresoLiquidacionTarjetaSupport::es($comprobante)) {
                 continue;
             }
             $gastos += NumeroDecimalLocalSupport::aFloat($comprobante['total'] ?? 0);
+            $bruto += IngresoEgresoLiquidacionTarjetaSupport::bruto($comprobante);
         }
 
-        return round(max(0, $gastos), 2);
+        return IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCaja($bruto, $gastos);
     }
 
     /**

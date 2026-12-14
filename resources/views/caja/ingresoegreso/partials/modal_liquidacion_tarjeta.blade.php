@@ -56,6 +56,10 @@
         background: #D6EAF8;
         font-weight: 700;
     }
+    #modal-ie-liquidacion-tarjeta .ie-lt-cobrado-box.ie-lt-cobrado-egreso {
+        background: #F5B7B1;
+        color: #7B241C;
+    }
     #modal-ie-liquidacion-tarjeta #tm_cuentacaja_ie_liquidacion_caja.d-flex {
         display: block !important;
     }
@@ -80,7 +84,7 @@
                         <i class="fa fa-credit-card"></i> Liquidación de tarjeta
                     </h5>
                     <div class="ie-lt-subtitulo">
-                        El bruto acredita la tarjeta. Los gastos van al DTC. El neto entra en la cuenta de caja de esta pantalla.
+                        El bruto acredita la tarjeta. Los gastos van al DTC. El neto entra en la cuenta de caja; si los gastos superan el bruto, sale como egreso (EGR).
                     </div>
                 </div>
                 <button type="button" class="close text-white" data-dismiss="modal" aria-label="Cerrar">
@@ -116,7 +120,7 @@
                                     'inputId' => 'ie-lt-caja-id',
                                     'required' => false,
                                     'mostrar_editar' => true,
-                                    'ayuda' => 'Donde entra el neto. Al armar el DTC se carga en la pantalla principal.',
+                                    'ayuda' => 'Banco o caja del neto (entra si hay cobrado; sale si los gastos superan el bruto). Al armar el DTC se carga en la pantalla principal.',
                                 ])
                             </div>
                         </div>
@@ -201,7 +205,7 @@
                     </div>
                     <div class="ie-lt-resumen d-flex justify-content-between align-items-center">
                         <span>Total gastos: <strong id="ie-lt-gastos">0,00</strong></span>
-                        <span class="ie-lt-cobrado-box px-2 py-1">Total cobrado: <span id="ie-lt-cobrado">0,00</span></span>
+                        <span class="ie-lt-cobrado-box px-2 py-1"><span id="ie-lt-cobrado-label">Total cobrado</span>: <span id="ie-lt-cobrado">0,00</span></span>
                     </div>
                     <div class="px-3 py-2">
                         <p class="small text-muted mb-0" id="ie-lt-cuenta-haber"></p>

@@ -19,7 +19,8 @@ use App\Support\Numerico\NumeroDecimalLocalSupport;
  *
  * El bruto de cupones se acredita en la cuenta contable de la tarjeta.
  * Los gastos van al comprobante DTC. La cuenta de caja del movimiento
- * queda por el neto depositado: bruto − gastos.
+ * queda por |bruto − gastos|: Cobranza si el neto es a favor; Egreso (EGR)
+ * si los gastos superan el bruto.
  */
 final class IngresoEgresoLiquidacionTarjetaSupport
 {
@@ -159,9 +160,28 @@ final class IngresoEgresoLiquidacionTarjetaSupport
         ];
     }
 
+    /**
+     * El importe en caja es |bruto − gastos| (entra si hay neto a favor; sale si los
+     * gastos superan los cupones). `$cobrado` es el absoluto de las líneas de caja.
+     */
     public static function cierra(float $bruto, float $gastos, float $cobrado, float $tolerancia = self::TOLERANCIA): bool
     {
-        return abs(round($bruto - $gastos - $cobrado, 2)) <= $tolerancia;
+        return abs(round(abs($bruto - $gastos) - abs($cobrado), 2)) <= $tolerancia;
+    }
+
+    /** Parte del asiento que no está en la caja: el menor entre cupones y gastos. */
+    public static function importeAsientoNoEnCaja(float $bruto, float $gastos): float
+    {
+        $bruto = round(max(0, $bruto), 2);
+        $gastos = round(max(0, $gastos), 2);
+        if ($bruto <= 0) {
+            return $gastos;
+        }
+        if ($gastos <= 0) {
+            return $bruto;
+        }
+
+        return round(min($bruto, $gastos), 2);
     }
 
     public static function leyenda(int $cuentacajaId, float $bruto, string $texto = ''): string
@@ -238,19 +258,27 @@ final class IngresoEgresoLiquidacionTarjetaSupport
         $bruto = round($bruto, 2);
         $gastos = IngresoEgresoComprobanteIvaValidacionSupport::totalComprobantes($comprobantes, $monedaReferenciaId);
         $cobrado = IngresoEgresoComprobanteIvaValidacionSupport::totalPagoCaja($lineasCaja, $monedaReferenciaId);
+        $neto = round($bruto - $gastos, 2);
 
-        if ($cobrado <= 0) {
-            throw new \RuntimeException('Cargá en la cuenta de caja el total cobrado (lo que depositó la tarjeta).');
+        if (abs($neto) > self::TOLERANCIA && $cobrado <= 0) {
+            throw new \RuntimeException(
+                $neto > 0
+                    ? 'Cargá en la cuenta de caja el total cobrado (lo que depositó la tarjeta).'
+                    : 'Cargá en la cuenta de caja el neto a debitar (gastos mayores al bruto de cupones).'
+            );
         }
         if (! self::cierra($bruto, $gastos, $cobrado)) {
+            $esperado = round(abs($neto), 2);
             throw new \RuntimeException(
                 'La liquidación no cierra: cupones '
                 .self::formato($bruto)
                 .' − gastos '
                 .self::formato($gastos)
-                .' = cobrado '
-                .self::formato(round($bruto - $gastos, 2))
-                .'. En la caja hay '
+                .' = neto '
+                .self::formato($neto)
+                .' (importe en caja '
+                .self::formato($esperado)
+                .'). En la caja hay '
                 .self::formato($cobrado)
                 .'.'
             );

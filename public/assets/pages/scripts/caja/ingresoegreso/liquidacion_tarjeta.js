@@ -106,6 +106,15 @@
         $('#ie-lt-total-puestos').text(formato(puestos));
         $('#ie-lt-gastos').text(formato(gastos));
         $('#ie-lt-cobrado').text(formato(cobrado));
+        var $cobradoBox = $('.ie-lt-cobrado-box');
+        var $cobradoLabel = $('#ie-lt-cobrado-label');
+        if (cobrado < -0.009) {
+            $cobradoBox.addClass('ie-lt-cobrado-egreso');
+            $cobradoLabel.text('Neto a debitar');
+        } else {
+            $cobradoBox.removeClass('ie-lt-cobrado-egreso');
+            $cobradoLabel.text('Total cobrado');
+        }
         return { bruto: bruto, gastos: gastos, cobrado: cobrado };
     }
 
@@ -223,16 +232,17 @@
         $('#ie-lt-caja-id_nombre').val($.trim($fila.find('.nombre').val() || ''));
     }
 
-    function elegirCobranza() {
+    function elegirTipoPorNeto(cobrado) {
         var $sel = $('#tipotransaccion_caja_id');
         if (!$sel.length || $sel.is(':disabled')) {
             return;
         }
-        var $cob = $sel.find('option').filter(function () {
-            return String($(this).attr('data-abreviatura') || '').toUpperCase() === 'COB';
+        var abrev = cobrado < -0.009 ? 'EGR' : 'COB';
+        var $opt = $sel.find('option').filter(function () {
+            return String($(this).attr('data-abreviatura') || '').toUpperCase() === abrev;
         }).first();
-        if ($cob.length && String($sel.val() || '') === '') {
-            $sel.val($cob.attr('value')).trigger('change');
+        if ($opt.length) {
+            $sel.val($opt.attr('value')).trigger('change');
         }
     }
 
@@ -284,10 +294,6 @@
             fallo('Cargá al menos un gasto.');
             return;
         }
-        if (totales.cobrado < -0.009) {
-            fallo('Los gastos superan el bruto de cupones.');
-            return;
-        }
         var nombre = $.trim($('#ie-lt-nombre').val() || '');
         var cuit = soloDigitos($('#ie-lt-cuit').val());
         var condicion = parseInt($('#ie-lt-condicioniva').val() || '0', 10) || 0;
@@ -295,9 +301,15 @@
             fallo('El DTC necesita emisor, CUIT de 11 dígitos y condición de IVA.');
             return;
         }
-        elegirCobranza();
+        var netoNegativo = totales.cobrado < -0.009;
+        elegirTipoPorNeto(totales.cobrado);
         var signoTipo = String($('#tipotransaccion_caja_id option:selected').attr('data-signo') || '').toUpperCase();
-        if (signoTipo !== '' && signoTipo !== 'I' && signoTipo !== '1') {
+        if (netoNegativo) {
+            if (signoTipo !== '' && signoTipo !== 'E' && signoTipo !== '-1') {
+                fallo('Los gastos superan el bruto: elegí un egreso (EGR). El neto sale de la cuenta de caja.');
+                return;
+            }
+        } else if (signoTipo !== '' && signoTipo !== 'I' && signoTipo !== '1') {
             fallo('Elegí un tipo de ingreso (Cobranza). El neto tiene que entrar a la cuenta de caja.');
             return;
         }
@@ -371,13 +383,14 @@
             return;
         }
         window.aplicarLiquidacionTarjetaEnGrilla(payload);
-        pasarCobradoACaja(totales.cobrado, {
+        // En caja el monto va absoluto; el tipo COB/EGR define si entra o sale.
+        pasarCobradoACaja(Math.abs(totales.cobrado), {
             id: cajaId,
             codigo: $.trim($('#ie-lt-caja-id_codigo').val() || ''),
             nombre: $.trim($('#ie-lt-caja-id_nombre').val() || ''),
             moneda_id: parseInt($('#ie-lt-caja-id').attr('data-moneda-id') || '0', 10) || 0
         });
-        elegirCobranza();
+        elegirTipoPorNeto(totales.cobrado);
         if (typeof flModificaAsiento !== 'undefined') {
             flModificaAsiento = true;
         }

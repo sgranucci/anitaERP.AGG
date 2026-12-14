@@ -1171,7 +1171,8 @@ var brutoSpIe = 0;
 	}
 
 	/**
-	 * Gastos del DTC. La caja queda por el neto y el asiento por el bruto de cupones.
+	 * Parte del asiento de liquidación que no está en la caja:
+	 * min(bruto, gastos). Con neto a favor asiento=bruto; con gastos > bruto asiento=gastos.
 	 */
 	function gastosLiquidacionTarjetaIe()
 	{
@@ -1179,6 +1180,7 @@ var brutoSpIe = 0;
 			? window.obtenerComprobantesIvaIngresoEgreso()
 			: [];
 		var gastos = 0;
+		var bruto = 0;
 		(lista || []).forEach(function (c) {
 			if (!c || !(c.liquidacion_tarjeta || c.tipo_tesoreria === 'LIQUIDACION_TARJETA')) {
 				return;
@@ -1187,8 +1189,20 @@ var brutoSpIe = 0;
 			if (!isNaN(n) && n > 0) {
 				gastos += n;
 			}
+			var b = parseFloat(c.bruto_cupones);
+			if (!isNaN(b) && b > 0) {
+				bruto += b;
+			}
 		});
-		return Math.round(gastos * 100) / 100;
+		gastos = Math.round(gastos * 100) / 100;
+		bruto = Math.round(bruto * 100) / 100;
+		if (bruto <= 0) {
+			return gastos;
+		}
+		if (gastos <= 0) {
+			return bruto;
+		}
+		return Math.round(Math.min(bruto, gastos) * 100) / 100;
 	}
 
 	/**

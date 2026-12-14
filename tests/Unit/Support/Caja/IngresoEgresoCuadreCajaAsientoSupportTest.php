@@ -91,6 +91,24 @@ class IngresoEgresoCuadreCajaAsientoSupportTest extends TestCase
         $this->assertTrue(true);
     }
 
+    public function test_liquidacion_tarjeta_acepta_gastos_mayores_al_bruto(): void
+    {
+        // Asiento = gastos; caja = gastos − bruto; por encima = bruto.
+        IngresoEgresoCuadreCajaAsientoSupport::assertCuadre([
+            'cuentacaja_ids' => [10],
+            'montos' => [37743],
+            'debeasientos' => [69743, 0, 0],
+            'haberasientos' => [0, 32000, 37743],
+            'comprobantes_ivacompra_json' => json_encode([[
+                'tipo_tesoreria' => 'LIQUIDACION_TARJETA',
+                'total' => 69743,
+                'bruto_cupones' => 32000,
+            ]]),
+        ]);
+
+        $this->assertTrue(true);
+    }
+
     public function test_sin_retenciones_la_caja_tiene_que_igualar_al_asiento(): void
     {
         $this->expectException(\InvalidArgumentException::class);
