@@ -1,0 +1,14 @@
+# Digest diario ops anitaERP (slow queries + tráfico + laravel) + mail.
+# Instalar / actualizar:
+#   sudo cp /var/www/html/anitaERP/deploy/cron/anitaERP-ops-digest /etc/cron.d/anitaERP-ops-digest
+#   sudo chmod 644 /etc/cron.d/anitaERP-ops-digest
+#   # o: sudo /var/www/html/anitaERP/scripts/ops/instalar-digest-cron.sh
+#
+# 09:30 — genera el día ANTERIOR, purga >7 días y envía mail (OPS_DIGEST_EMAIL).
+# Log: storage/logs/ops/cron.log (recortado automáticamente).
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+MAILTO=""
+
+30 9 * * * root /var/www/html/anitaERP/scripts/ops-digest-diario.sh --mail >> /var/www/html/anitaERP/storage/logs/ops/cron.log 2>&1

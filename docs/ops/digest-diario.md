@@ -1,0 +1,49 @@
+# Digest diario de ops (consultas lentas + tráfico)
+
+Cada mañana a las **09:30** se genera el resumen del **día anterior** y se envía por mail. Ocupa poco disco (retención **7 días**).
+
+## Salida
+
+`storage/logs/ops/YYYY-MM-DD/` (y symlink `latest/`):
+
+| Archivo | Contenido |
+|---|---|
+| `resumen.txt` | Totales + top slow + top errores (va en el mail) |
+| `slow-queries.txt` | Fingerprints SQL >1 s |
+| `traffic-top.txt` | Requests, 500, pico, top URLs |
+| `laravel-errores.txt` | warning+ agrupados |
+
+## Disco
+
+- Top acotado (25).
+- `OPS_DIGEST_RETENER_DIAS=7` borra carpetas más viejas.
+- `cron.log` se recorta si crece (>200 KB).
+
+## Mail 09:30
+
+- Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
+- Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail`.
+
+## Instalar / actualizar cron
+
+```bash
+sudo /var/www/html/anitaERP/scripts/ops/instalar-digest-cron.sh
+# Probar mail ahora:
+sudo /var/www/html/anitaERP/scripts/ops/instalar-digest-cron.sh --con-mail
+```
+
+## Manual
+
+```bash
+sudo ./scripts/ops-digest-diario.sh              # ayer
+sudo ./scripts/ops-digest-diario.sh --hoy --mail # hoy + mail
+php artisan ops:enviar-digest-diario --hoy --mail
+```
+
+## Prompt Cursor (opcional, si querés profundizar)
+
+```
+Leé storage/logs/ops/latest/.
+Priorizá slow-queries nuevas/peores y HTTP 500.
+Hallazgos cortos; sin escribir BD.
+```

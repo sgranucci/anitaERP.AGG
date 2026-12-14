@@ -146,7 +146,7 @@ return [
             'path' => storage_path('logs/wigos-monitor-servidor-activo.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
-            'permission' => 0666,
+            'permission' => 0664,
         ],
     ],
 

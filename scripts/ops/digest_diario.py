@@ -1,0 +1,597 @@
+#!/usr/bin/env python3
+"""
+Digest diario de ops: slow queries MariaDB + tráfico Apache + errores Laravel.
+
+Salida (por defecto): storage/logs/ops/YYYY-MM-DD/
+  - resumen.txt
+  - slow-queries.txt
+  - traffic-top.txt
+  - laravel-errores.txt
+
+Uso:
+  python3 scripts/ops/digest_diario.py
+  python3 scripts/ops/digest_diario.py --fecha 2026-12-13
+  python3 scripts/ops/digest_diario.py --hoy
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Iterable, Iterator, Optional, TextIO
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUT = ROOT / "storage" / "logs" / "ops"
+
+SLOW_LOG = Path("/var/log/mysql/mariadb-slow.log")
+APACHE_ACCESS_CANDIDATES = [
+    Path("/var/log/apache2/server1ng.local.casinosdelrio.com.ar-access.log"),
+    Path("/var/log/apache2/anitaerp-lan-access.log"),
+]
+
+# combined: IP - - [14/Dec/2026:09:15:01 -0300] "GET /path?x=1 HTTP/1.1" 200 1234 ...
+RE_ACCESS = re.compile(
+    r'^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) ([^"]*?) HTTP/[^"]*" (\d{3})'
+)
+RE_ACCESS_DATE = re.compile(r"^(\d{2})/(\w{3})/(\d{4}):")
+MONTHS = {
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}
+
+RE_SLOW_TIME = re.compile(r"^# Time:\s+(\d{6})\s+(\d{1,2}:\d{2}:\d{2})")
+RE_SLOW_QTIME = re.compile(
+    r"^# Query_time:\s+([\d.]+)\s+Lock_time:\s+([\d.]+)\s+"
+    r"Rows_sent:\s+(\d+)\s+Rows_examined:\s+(\d+)"
+)
+RE_SLOW_SCHEMA = re.compile(r"Schema:\s+(\S+)")
+
+RE_LARAVEL_TS = re.compile(r"^\[(\d{4}-\d{2}-\d{2})")
+# Normaliza literales para agrupar fingerprints de SQL.
+RE_SQL_NUM = re.compile(r"\b\d+\b")
+RE_SQL_STR = re.compile(r"'([^']|'')*'")
+RE_SQL_WS = re.compile(r"\s+")
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Digest diario ops anitaERP")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--fecha", help="YYYY-MM-DD (default: ayer)")
+    g.add_argument("--hoy", action="store_true", help="Usar la fecha de hoy")
+    p.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Directorio base de salida (default: storage/logs/ops)",
+    )
+    p.add_argument(
+        "--slow-log",
+        type=Path,
+        default=SLOW_LOG,
+        help="Ruta del slow query log",
+    )
+    p.add_argument(
+        "--access-log",
+        action="append",
+        type=Path,
+        default=None,
+        help="Access log Apache (repetible). Default: vhosts Crown conocidos",
+    )
+    p.add_argument("--top", type=int, default=25, help="Top N items (default 25, poco disco)")
+    p.add_argument(
+        "--retener-dias",
+        type=int,
+        default=int(os.environ.get("OPS_DIGEST_RETENER_DIAS", "7")),
+        help="Borrar digests más viejos que N días (default 7). 0 = no purgar.",
+    )
+    return p.parse_args()
+
+
+def resolve_fecha(args: argparse.Namespace) -> date:
+    if args.hoy:
+        return date.today()
+    if args.fecha:
+        return datetime.strptime(args.fecha, "%Y-%m-%d").date()
+    return date.today() - timedelta(days=1)
+
+
+def open_text_maybe_gz(path: Path) -> TextIO:
+    if str(path).endswith(".gz"):
+        return gzip.open(path, "rt", encoding="utf-8", errors="replace")
+    return path.open("r", encoding="utf-8", errors="replace")
+
+
+def path_readable(path: Path) -> bool:
+    try:
+        return path.exists() and path.is_file()
+    except PermissionError:
+        return False
+
+
+def rotated_variants(base: Path) -> list[Path]:
+    """Archivo actual + rotados típicos (.1, .1.gz, -YYYYMMDD, etc.)."""
+    out: list[Path] = []
+    if path_readable(base):
+        out.append(base)
+    for suffix in (".1", ".1.gz", ".2", ".2.gz"):
+        cand = Path(str(base) + suffix)
+        if path_readable(cand):
+            out.append(cand)
+    # logrotate dateext posible
+    parent = base.parent
+    name = base.name
+    try:
+        if parent.is_dir():
+            for p in sorted(parent.glob(name + "*")):
+                if p not in out and path_readable(p):
+                    out.append(p)
+    except PermissionError:
+        # Sin rx en /var/log/apache2: solo intentamos el path base (root sí puede).
+        if not out:
+            try:
+                # Si el archivo existe pero no pudimos listar el dir, igual lo probamos.
+                with open_text_maybe_gz(base):
+                    out.append(base)
+            except (PermissionError, OSError, FileNotFoundError):
+                pass
+    return out
+
+
+def normalize_sql(sql: str) -> str:
+    s = sql.strip().rstrip(";")
+    s = RE_SQL_STR.sub("'?'", s)
+    s = RE_SQL_NUM.sub("?", s)
+    s = RE_SQL_WS.sub(" ", s)
+    return s[:500]
+
+
+def path_from_request(uri: str) -> str:
+    raw = uri.split("?", 1)[0]
+    # Quitar prefijo de app si viene completo
+    if raw.startswith("http"):
+        # raro en combined, por las dudas
+        raw = "/" + raw.split("/", 3)[-1] if raw.count("/") >= 3 else raw
+    return raw or "/"
+
+
+def access_line_date(ts: str) -> Optional[date]:
+    m = RE_ACCESS_DATE.match(ts)
+    if not m:
+        return None
+    day, mon, year = int(m.group(1)), MONTHS.get(m.group(2), 0), int(m.group(3))
+    if mon == 0:
+        return None
+    try:
+        return date(year, mon, day)
+    except ValueError:
+        return None
+
+
+def digest_access(
+    paths: Iterable[Path],
+    target: date,
+    top_n: int,
+) -> tuple[str, dict]:
+    by_path: Counter[str] = Counter()
+    by_status: Counter[str] = Counter()
+    by_ip: Counter[str] = Counter()
+    by_minute: Counter[str] = Counter()
+    total = 0
+    unreadable: list[str] = []
+    files_used: list[str] = []
+
+    for base in paths:
+        try:
+            variants = rotated_variants(base)
+        except PermissionError:
+            unreadable.append(f"{base} (sin permiso en directorio)")
+            continue
+        if not variants:
+            unreadable.append(f"{base} (no existe o sin permiso)")
+            continue
+        for path in variants:
+            try:
+                with open_text_maybe_gz(path) as fh:
+                    files_used.append(str(path))
+                    for line in fh:
+                        m = RE_ACCESS.match(line)
+                        if not m:
+                            continue
+                        ip, ts, _method, uri, status = m.groups()
+                        d = access_line_date(ts)
+                        if d != target:
+                            continue
+                        total += 1
+                        pth = path_from_request(uri)
+                        by_path[pth] += 1
+                        by_status[status] += 1
+                        by_ip[ip] += 1
+                        # minuto para pico RPS aproximado
+                        # ts: 14/Dec/2026:09:15:01 -0300
+                        try:
+                            minute = ts[12:18]  # HH:MM:
+                            by_minute[minute.rstrip(":")] += 1
+                        except Exception:
+                            pass
+            except PermissionError:
+                unreadable.append(f"{path} (sin permiso)")
+            except OSError as e:
+                unreadable.append(f"{path} ({e})")
+
+    peak_minute, peak_count = ("—", 0)
+    if by_minute:
+        peak_minute, peak_count = by_minute.most_common(1)[0]
+        # RPS approx = count/60
+    lines = [
+        f"Fecha: {target.isoformat()}",
+        f"Total requests: {total}",
+        f"Pico aproximado: {peak_count} req en el minuto {peak_minute} "
+        f"(~{peak_count / 60:.1f} rps)",
+        "",
+        "Por status HTTP:",
+    ]
+    for st, n in by_status.most_common():
+        lines.append(f"  {st}: {n}")
+    lines.append("")
+    lines.append(f"Top {top_n} URLs (sin query string):")
+    for pth, n in by_path.most_common(top_n):
+        lines.append(f"  {n:7d}  {pth}")
+    lines.append("")
+    lines.append(f"Top {min(15, top_n)} IPs:")
+    for ip, n in by_ip.most_common(min(15, top_n)):
+        lines.append(f"  {n:7d}  {ip}")
+    if files_used:
+        lines.append("")
+        lines.append("Archivos leídos:")
+        for f in files_used:
+            lines.append(f"  - {f}")
+    if unreadable:
+        lines.append("")
+        lines.append("No legibles:")
+        for u in unreadable:
+            lines.append(f"  - {u}")
+
+    meta = {
+        "total": total,
+        "status_500": by_status.get("500", 0),
+        "peak_minute": peak_minute,
+        "peak_count": peak_count,
+        "top_paths": by_path.most_common(10),
+    }
+    return "\n".join(lines) + "\n", meta
+
+
+def parse_slow_time(yymmdd: str, hhmmss: str) -> Optional[datetime]:
+    try:
+        yy, mm, dd = int(yymmdd[0:2]), int(yymmdd[2:4]), int(yymmdd[4:6])
+        year = 2000 + yy
+        h, mi, s = [int(x) for x in hhmmss.split(":")]
+        return datetime(year, mm, dd, h, mi, s)
+    except (ValueError, IndexError):
+        return None
+
+
+def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
+    try:
+        exists = path.exists()
+    except PermissionError:
+        return (
+            f"Sin permiso para acceder a {path}. Correr como root o dar ACL a sergio.\n",
+            {"count": 0, "top": []},
+        )
+    if not exists:
+        return f"Slow log no existe: {path}\n", {"count": 0, "top": []}
+    try:
+        fh = open_text_maybe_gz(path)
+    except PermissionError:
+        return (
+            f"Sin permiso para leer {path}. Correr como root o dar ACL a sergio.\n",
+            {"count": 0, "top": []},
+        )
+
+    # fingerprint -> stats
+    stats: dict[str, dict] = defaultdict(
+        lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
+    )
+    current_dt: Optional[datetime] = None
+    current_qtime = 0.0
+    current_rows = 0
+    current_schema = ""
+    collecting = False
+    sql_buf: list[str] = []
+    total = 0
+
+    def flush() -> None:
+        nonlocal total
+        if not sql_buf or current_dt is None:
+            return
+        if current_dt.date() != target:
+            return
+        sql = " ".join(sql_buf).strip()
+        if not sql or sql.upper().startswith("SET TIMESTAMP"):
+            # a veces la línea SET queda suelta
+            sql = "\n".join(
+                x for x in sql_buf if not x.upper().startswith("SET TIMESTAMP")
+            ).strip()
+        if not sql:
+            return
+        fp = normalize_sql(sql)
+        total += 1
+        st = stats[fp]
+        st["count"] += 1
+        st["time_sum"] += current_qtime
+        st["time_max"] = max(st["time_max"], current_qtime)
+        st["rows_max"] = max(st["rows_max"], current_rows)
+        if not st["sample"]:
+            st["sample"] = sql[:800]
+            if current_schema:
+                st["schema"] = current_schema
+
+    with fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            m_t = RE_SLOW_TIME.match(line)
+            if m_t:
+                flush()
+                sql_buf = []
+                collecting = False
+                current_dt = parse_slow_time(m_t.group(1), m_t.group(2))
+                continue
+            m_q = RE_SLOW_QTIME.match(line)
+            if m_q:
+                current_qtime = float(m_q.group(1))
+                current_rows = int(m_q.group(4))
+                continue
+            if line.startswith("#"):
+                m_s = RE_SLOW_SCHEMA.search(line)
+                if m_s:
+                    current_schema = m_s.group(1)
+                continue
+            if line.upper().startswith("SET TIMESTAMP"):
+                collecting = True
+                sql_buf = []
+                continue
+            if collecting:
+                if line.startswith("#"):
+                    flush()
+                    sql_buf = []
+                    collecting = False
+                else:
+                    sql_buf.append(line)
+        flush()
+
+    ranked = sorted(
+        stats.items(),
+        key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
+        reverse=True,
+    )
+
+    lines = [
+        f"Fecha: {target.isoformat()}",
+        f"Slow log: {path}",
+        f"Consultas > long_query_time en el día: {total}",
+        f"Fingerprints distintos: {len(stats)}",
+        "",
+        f"Top {top_n} por tiempo total (count × avg):",
+        "",
+    ]
+    top_meta = []
+    for i, (fp, st) in enumerate(ranked[:top_n], 1):
+        avg = st["time_sum"] / st["count"] if st["count"] else 0
+        lines.append(
+            f"#{i}  count={st['count']}  sum={st['time_sum']:.2f}s  "
+            f"avg={avg:.2f}s  max={st['time_max']:.2f}s  "
+            f"rows_exam_max={st['rows_max']}"
+        )
+        lines.append(f"    {fp}")
+        lines.append(f"    sample: {st['sample'][:240]}")
+        lines.append("")
+        top_meta.append(
+            {
+                "count": st["count"],
+                "sum": round(st["time_sum"], 2),
+                "max": round(st["time_max"], 2),
+                "fp": fp[:200],
+            }
+        )
+
+    if total == 0:
+        lines.append("(sin consultas lentas ese día, o el log no cubre la fecha)")
+
+    return "\n".join(lines) + "\n", {"count": total, "top": top_meta}
+
+
+def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
+    log_path = ROOT / "storage" / "logs" / f"laravel-{target.isoformat()}.log"
+    if not log_path.exists():
+        return f"No hay {log_path.name}\n", {"count": 0, "top": []}
+
+    levels = Counter()
+    messages: Counter[str] = Counter()
+    total = 0
+    # capturar mensaje corto tras nivel
+    re_line = re.compile(
+        r"^\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s+\w+\.(\w+):\s*(.{0,160})"
+    )
+
+    try:
+        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = re_line.match(line)
+                if not m:
+                    continue
+                if m.group(1) != target.isoformat():
+                    continue
+                level = m.group(2).lower()
+                if level not in ("error", "critical", "alert", "emergency", "warning"):
+                    continue
+                total += 1
+                levels[level] += 1
+                msg = m.group(3).strip()
+                # fingerprint liviano
+                msg_fp = RE_SQL_NUM.sub("N", msg)
+                msg_fp = re.sub(r"[0-9a-f]{8,}", "H", msg_fp, flags=re.I)
+                messages[f"{level}: {msg_fp}"] += 1
+    except PermissionError:
+        return f"Sin permiso para leer {log_path}\n", {"count": 0, "top": []}
+
+    lines = [
+        f"Fecha: {target.isoformat()}",
+        f"Archivo: {log_path}",
+        f"Eventos warning+: {total}",
+        "",
+        "Por nivel:",
+    ]
+    for lv, n in levels.most_common():
+        lines.append(f"  {lv}: {n}")
+    lines.append("")
+    lines.append(f"Top {top_n} mensajes:")
+    for msg, n in messages.most_common(top_n):
+        lines.append(f"  {n:5d}  {msg}")
+
+    return "\n".join(lines) + "\n", {"count": total, "top": messages.most_common(10)}
+
+
+def write_file(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    try:
+        os.chmod(path, 0o664)
+    except OSError:
+        pass
+
+
+def purgar_viejos(out_base: Path, retener_dias: int, conservar: date) -> list[str]:
+    """Borra carpetas YYYY-MM-DD más viejas que retener_dias. Devuelve rutas borradas."""
+    if retener_dias <= 0:
+        return []
+    corte = date.today() - timedelta(days=retener_dias)
+    borrados: list[str] = []
+    if not out_base.is_dir():
+        return borrados
+    for child in out_base.iterdir():
+        if not child.is_dir():
+            continue
+        if child.name == "latest":
+            continue
+        try:
+            d = datetime.strptime(child.name, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if d < corte and d != conservar:
+            try:
+                for f in child.iterdir():
+                    f.unlink(missing_ok=True)
+                child.rmdir()
+                borrados.append(str(child))
+            except OSError:
+                pass
+    # cron.log: no dejar crecer (máx ~200 KiB)
+    cron_log = out_base / "cron.log"
+    try:
+        if cron_log.is_file() and cron_log.stat().st_size > 200_000:
+            data = cron_log.read_bytes()[-120_000:]
+            cron_log.write_bytes(data)
+    except OSError:
+        pass
+    return borrados
+
+
+def main() -> int:
+    args = parse_args()
+    target = resolve_fecha(args)
+    out_base = args.out or DEFAULT_OUT
+    out_dir = out_base / target.isoformat()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(out_base, 0o775)
+        os.chmod(out_dir, 0o775)
+    except OSError:
+        pass
+
+    access_logs = args.access_log or APACHE_ACCESS_CANDIDATES
+    traffic_txt, traffic_meta = digest_access(access_logs, target, args.top)
+    slow_txt, slow_meta = digest_slow(args.slow_log, target, args.top)
+    laravel_txt, laravel_meta = digest_laravel(target, args.top)
+
+    # Textos acotados: top corto + sin samples enormes → poco disco.
+    write_file(out_dir / "traffic-top.txt", traffic_txt)
+    write_file(out_dir / "slow-queries.txt", slow_txt)
+    write_file(out_dir / "laravel-errores.txt", laravel_txt)
+
+    resumen = [
+        f"anitaERP ops digest — {target.isoformat()}",
+        f"Generado: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Host / proyecto: {ROOT}",
+        "",
+        "== Tráfico ==",
+        f"  Requests: {traffic_meta.get('total', 0)}",
+        f"  HTTP 500: {traffic_meta.get('status_500', 0)}",
+        f"  Pico: {traffic_meta.get('peak_count', 0)} req/min "
+        f"({traffic_meta.get('peak_minute', '—')})",
+        "",
+        "== Slow queries (>1s) ==",
+        f"  Total: {slow_meta.get('count', 0)}",
+    ]
+    for i, row in enumerate(slow_meta.get("top", [])[:5], 1):
+        resumen.append(
+            f"  #{i} count={row['count']} sum={row['sum']}s max={row['max']}s"
+        )
+        resumen.append(f"      {row['fp'][:160]}")
+    resumen.extend(
+        [
+            "",
+            "== Laravel warning+ ==",
+            f"  Total: {laravel_meta.get('count', 0)}",
+        ]
+    )
+    for msg, n in laravel_meta.get("top", [])[:5]:
+        resumen.append(f"  {n:4d}  {msg[:140]}")
+    resumen.extend(
+        [
+            "",
+            "Archivos:",
+            f"  {out_dir / 'resumen.txt'}",
+            f"  {out_dir / 'slow-queries.txt'}",
+            f"  {out_dir / 'traffic-top.txt'}",
+            f"  {out_dir / 'laravel-errores.txt'}",
+            "",
+            "Prompt Cursor: docs/ops/digest-diario.md",
+        ]
+    )
+    resumen_txt = "\n".join(resumen) + "\n"
+    write_file(out_dir / "resumen.txt", resumen_txt)
+
+    # También un symlink/copia "latest" para el prompt fijo
+    latest = out_base / "latest"
+    try:
+        if latest.is_symlink() or latest.exists():
+            if latest.is_symlink() or latest.is_file():
+                latest.unlink()
+            elif latest.is_dir() and not any(latest.iterdir()):
+                latest.rmdir()
+        if not latest.exists():
+            latest.symlink_to(out_dir.name, target_is_directory=True)
+    except OSError:
+        # fallback: copiar resumen
+        write_file(out_base / "latest-resumen.txt", resumen_txt)
+
+    borrados = purgar_viejos(out_base, args.retener_dias, target)
+    if borrados:
+        sys.stdout.write(
+            f"Purga: {len(borrados)} día(s) >{args.retener_dias}d eliminados\n"
+        )
+
+    sys.stdout.write(resumen_txt)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

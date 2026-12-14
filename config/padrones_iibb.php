@@ -6,15 +6,30 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Interruptor global (instalaciones sin padrones, ej. Crown)
+    |--------------------------------------------------------------------------
+    |
+    | false: no vigila bandeja, no alerta, no sincroniza ARBA, no drena la cola
+    | desde el schedule ni purga archivos. La pantalla/jobs siguen existiendo.
+    |
+    */
+
+    'habilitado' => filter_var(env('PADRON_IIBB_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cola dedicada para importación masiva de padrones IIBB (CABA/ARBA/Santa Fe)
     |--------------------------------------------------------------------------
     |
-    | Worker: deploy/supervisor/anitaERP-queue-padrones.conf
+    | Worker: deploy/supervisor/anitaERP-queue-padrones.conf (redis --queue=padrones)
     | TIMEOUT del job y --timeout del worker deben ser <= QUEUE_RETRY_AFTER.
+    | Conexión del drenado schedule: redis (misma que QUEUE_CONNECTION / supervisor).
     |
     */
 
     'cola' => env('PADRON_IIBB_COLA', 'padrones'),
+
+    'cola_conexion' => env('PADRON_IIBB_COLA_CONEXION', 'redis'),
 
     'job_timeout' => (int) env('PADRON_IIBB_JOB_TIMEOUT', 7200),
 

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Digest diario ops: slow query MariaDB + tráfico Apache + errores Laravel.
+# Opcionalmente envía mail (Laravel) con --mail.
+#
+# Pensado para cron como root (lectura de /var/log/mysql y /var/log/apache2).
+# Escribe poco disco: top acotado + retención (default 7 días) en storage/logs/ops/.
+#
+# Uso:
+#   sudo ./scripts/ops-digest-diario.sh                 # ayer
+#   sudo ./scripts/ops-digest-diario.sh --hoy
+#   sudo ./scripts/ops-digest-diario.sh --fecha 2026-12-13
+#   sudo ./scripts/ops-digest-diario.sh --mail          # genera ayer + mail
+#   sudo ./scripts/ops-digest-diario.sh --hoy --mail
+#
+# Cron 09:30: deploy/cron/anitaERP-ops-digest
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+OUT_BASE="$ROOT/storage/logs/ops"
+mkdir -p "$OUT_BASE"
+chmod 775 "$OUT_BASE" 2>/dev/null || true
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  chown -R sergio:erpadmin "$OUT_BASE" 2>/dev/null || chown -R sergio:sergio "$OUT_BASE" 2>/dev/null || true
+fi
+
+WANT_MAIL=0
+PY_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --mail) WANT_MAIL=1 ;;
+    *) PY_ARGS+=("$arg") ;;
+  esac
+done
+
+# Retención desde .env si está (poco disco).
+if [[ -f "$ROOT/.env" ]]; then
+  RET=$(grep -E '^OPS_DIGEST_RETENER_DIAS=' "$ROOT/.env" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+  if [[ -n "${RET:-}" ]]; then
+    export OPS_DIGEST_RETENER_DIAS="$RET"
+  fi
+fi
+
+export PYTHONUNBUFFERED=1
+/usr/bin/python3 "$ROOT/scripts/ops/digest_diario.py" "${PY_ARGS[@]}"
+
+if [[ "$WANT_MAIL" -eq 1 ]]; then
+  MAIL_ARGS=(ops:enviar-digest-diario --mail)
+  # Propagar --hoy / --fecha al comando de mail
+  for arg in "${PY_ARGS[@]}"; do
+    case "$arg" in
+      --hoy) MAIL_ARGS+=(--hoy) ;;
+      --fecha) ;; # valor en el siguiente
+      --fecha=*)
+        MAIL_ARGS+=("$arg")
+        ;;
+      *)
+        if [[ "${prev:-}" == "--fecha" ]]; then
+          MAIL_ARGS+=(--fecha="$arg")
+        fi
+        ;;
+    esac
+    prev="$arg"
+  done
+  /usr/bin/php "$ROOT/artisan" "${MAIL_ARGS[@]}"
+fi

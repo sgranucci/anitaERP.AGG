@@ -139,9 +139,9 @@ class Kernel extends ConsoleKernel
             ->when(fn () => (bool) config('tracking_facturas.migracion_pdf.habilitada', false));
         // Red de seguridad: si el worker dedicado de supervisor no está levantado,
         // igual se drenan las importaciones de padrones encoladas desde la pantalla.
-        // Con el worker activo esta corrida no encuentra trabajos y sale enseguida.
+        // Misma conexión que supervisor (redis); no usar `database` (ruido en reportes / jobs table).
         $schedule->command('queue:work', [
-            'database',
+            (string) config('padrones_iibb.cola_conexion', 'redis'),
             '--queue' => (string) config('padrones_iibb.cola', 'padrones'),
             '--stop-when-empty',
             '--tries' => 1,
@@ -153,13 +153,22 @@ class Kernel extends ConsoleKernel
             // candado, el drenado se recupera en minutos y no en horas. Que dos
             // workers se solapen no es problema: la cola bloquea cada job.
             ->withoutOverlapping(10)
-            ->appendOutputTo(storage_path('logs/queue-padrones-schedule.log'));
+            ->appendOutputTo(storage_path('logs/queue-padrones-schedule.log'))
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
 
-        $schedule->command('padron-iibb-tasa:purge')->monthlyOn(10, '03:00');
-        $schedule->command('padron-iibb-arba:purge')->monthlyOn(10, '03:05');
-        $schedule->command('padron-iibb-caba:purge')->monthlyOn(10, '03:10');
+        $schedule->command('padron-iibb-tasa:purge')
+            ->monthlyOn(10, '03:00')
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
+        $schedule->command('padron-iibb-arba:purge')
+            ->monthlyOn(10, '03:05')
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
+        $schedule->command('padron-iibb-caba:purge')
+            ->monthlyOn(10, '03:10')
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
         // SIRCIP: borra períodos más viejos que padrones_iibb.sircip.conservar_periodos (nunca el último cargado).
-        $schedule->command('padron-sircip:purge')->monthlyOn(10, '03:15');
+        $schedule->command('padron-sircip:purge')
+            ->monthlyOn(10, '03:15')
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
 
         // Archivos de padrón ya importados (bandeja ok/error + storage): libera disco en todas las instalaciones.
         $horaPurgeArchivos = (string) config('padrones_iibb.archivos_purga.hora', '04:10');
@@ -167,7 +176,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt($horaPurgeArchivos)
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/padron-iibb-purge-archivos.log'))
-            ->when(fn () => (bool) config('padrones_iibb.archivos_purga.habilitada', true));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && (bool) config('padrones_iibb.archivos_purga.habilitada', true));
 
         // Descarga DFE ARBA + encola import: último día del mes, padrón del mes siguiente.
         // Se prende con el mismo tilde de Buenos Aires que el resto de los padrones.
@@ -180,13 +190,14 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(7200)
             ->appendOutputTo(storage_path('logs/padron-iibb-arba-sincronizar-schedule.log'))
-            ->when(fn () => in_array(
-                PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_BUENOS_AIRES,
-                EmpresaJurisdiccionIibbSupport::jurisdiccionesAgente(),
-                true
-            ) && EmpresaJurisdiccionIibbSupport::publicaPadron(
-                PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_BUENOS_AIRES
-            ));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && in_array(
+                    PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_BUENOS_AIRES,
+                    EmpresaJurisdiccionIibbSupport::jurisdiccionesAgente(),
+                    true
+                ) && EmpresaJurisdiccionIibbSupport::publicaPadron(
+                    PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_BUENOS_AIRES
+                ));
 
         // Salvo ARBA, los padrones se bajan a mano con clave fiscal. Se avisa antes
         // de que arranque el mes y en los primeros días, que es cuando todavía se
@@ -195,7 +206,8 @@ class Kernel extends ConsoleKernel
             ->cron('0 8 1,3,5,26,28 * *')
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/padron-iibb-alertar-vencidos.log'))
-            ->when(fn () => (bool) config('padrones_iibb.alertar_vencidos', true));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && (bool) config('padrones_iibb.alertar_vencidos', true));
 
         // SIRCIP: todos los días a las 8 revisa si falta el padrón del mes en curso o,
         // desde padrones_iibb.sircip.alertar_desde_dia, el del mes siguiente. Solo manda mail si falta.
@@ -203,7 +215,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt('08:00')
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/padron-sircip-alertar-faltante.log'))
-            ->when(fn () => (bool) config('padrones_iibb.alertar_vencidos', true));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && (bool) config('padrones_iibb.alertar_vencidos', true));
 
         // Calendario impositivo: mail diario 9 h a cada colaboradora (solo días hábiles).
         $schedule->command('contable:avisar-calendario-impositivo')
@@ -219,7 +232,8 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(10)
             ->appendOutputTo(storage_path('logs/padron-iibb-bandeja.log'))
-            ->when(fn () => (bool) config('padrones_iibb.bandeja.habilitada', true));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && (bool) config('padrones_iibb.bandeja.habilitada', true));
 
         $schedule->command('bitacora-acceso:purge')
             ->dailyAt('03:20')
@@ -427,7 +441,8 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/seguridad-alerta-abono-sin-ingresos.log'))
             ->when(fn () => (bool) config('ingreso_proveedor.abono_alerta_habilitado', true));
 
-        $schedule->command('contable:verificar-saldos-cuenta-mes', ['--mail' => true])
+        // Flag VALUE_NONE: no pasar ['--mail' => true] (Symfony lo trata como valor y falla).
+        $schedule->command('contable:verificar-saldos-cuenta-mes --mail')
             ->dailyAt((string) config('contable.saldos_cuenta_mes.integridad_diaria.hora', '06:10'))
             ->runInBackground()
             ->withoutOverlapping(120)
