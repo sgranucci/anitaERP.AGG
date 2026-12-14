@@ -308,18 +308,19 @@ class PrecioController extends Controller
             ->get(['id', 'codigo', 'nombre']);
     }
 
-    public function asignaPrecio($articulo_id, $talle_id)
+    public function asignaPrecio($articulo_id, $talle_id = null, $combinacion_id = 0)
     {
         if (MovimientoStockFerliSupport::esCalzadosFerli()) {
             $fechaHoy = Carbon::now();
-            $talle_id = preg_replace('([^A-Za-z0-9,])', '', $talle_id);
+            $talle_id = preg_replace('([^A-Za-z0-9,])', '', (string) $talle_id);
             $array_talle = explode(',', $talle_id);
             $array_precio = [];
+            $combinacion_id = (int) ($combinacion_id ?: 0);
             if ($talle_id) {
                 $talle = Talle::select('nombre', 'id')->whereIn('id', $array_talle)->get();
                 $precioServiceFerli = app(\App\Services\Stock\PrecioServiceFerli::class);
                 foreach ($talle as $value) {
-                    $precio = $precioServiceFerli->asignaPrecio($articulo_id, 0, $value->id, $fechaHoy);
+                    $precio = $precioServiceFerli->asignaPrecio($articulo_id, $combinacion_id, $value->id, $fechaHoy);
                     if (count($precio) > 0) {
                         $array_precio[] = [
                             'precio' => $precio[0]['precio'],

@@ -227,6 +227,7 @@
 		precios2_txt = "";
 		tallesid2_txt = "";
 		nombre_modulo = "";
+		modulo_actual = 1;
 
 		// Lee talles del modulo (devuelve jqXHR para poder esperar N ítems al facturar)
 		return $.get(''+carpetaBase+'/stock/leertalles/'+modulo_id, function(data){
@@ -351,13 +352,17 @@
 		}
 	}
 
-	function asignaPrecio(Particulo_id, Ptalle_id, alTerminar)
+	function asignaPrecio(Particulo_id, Ptalle_id, alTerminar, Pcombinacion_id)
 	{
 		dpr = [];
 		dlp = [];
 		dii = [];
 		dmo = [];
-        $.get(''+carpetaBase+'/stock/asignaprecio/'+Particulo_id+'/'+Ptalle_id, function(data){
+		var url = ''+carpetaBase+'/stock/asignaprecio/'+Particulo_id+'/'+Ptalle_id;
+		if (Pcombinacion_id) {
+			url += '/' + Pcombinacion_id;
+		}
+        $.get(url, function(data){
            	var prec = $.map(data, function(value, index){
                	return [value];
            	});
@@ -642,28 +647,27 @@
         	$("#cantmodulo").off('change');
 
 			$("#cantmodulo").on('change', function () {
+				var cantmodulo = parseFloat($("#cantmodulo").val());
+				if (!cantmodulo || cantmodulo <= 0) {
+					return;
+				}
 
-				// Multiplica por la cantidad de modulos a cada cantidad por talle
+				// Escala cantidades por talle al nuevo N de módulos (el precio unitario no cambia)
 				$("#medidasModal .cantidadesportalles").each(function(index) {
 					var cantidad = $(this).val();
-					var cantmodulo = $("#cantmodulo").val();
 					
 					if (cantidad != '')
 					{
-						if (modulo_actual > 0 && modulo_actual != cantmodulo)
-						{
-							var cantidad_base = parseFloat(cantidad) / modulo_actual;
-							var nueva_cantidad = cantidad_base * parseFloat(cantmodulo);
-						}
-						else	
-							var nueva_cantidad = parseFloat(cantidad)*parseFloat(cantmodulo);
+						var factorBase = (modulo_actual > 0) ? modulo_actual : 1;
+						var cantidad_base = parseFloat(cantidad) / factorBase;
+						var nueva_cantidad = cantidad_base * cantmodulo;
 
 				  		$(this).val(nueva_cantidad);
 						sumaPares(modalActivo, 'cantidadesportalles');
 						muestraTotalPares();
 					}
 				});
-
+				modulo_actual = cantmodulo;
 			});
 
 		});
@@ -729,7 +733,7 @@
 				$(filaCantidad).parents('tr').find('.listaprecio_id').val(lis);
 				$(filaCantidad).parents('tr').find('.incluyeimpuesto').val(inc);
 				$(filaCantidad).parents('tr').find('.moneda_id').val(mon);
-			});
+			}, combinacion_id);
 
 			$('#medidasModal').modal('hide');
 

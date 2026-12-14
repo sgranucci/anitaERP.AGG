@@ -659,7 +659,7 @@ $('#aceptaModal').on('click', function () {
 
     let jsonTallesId = JSON.stringify(talleid); 
 
-    asignaPrecio(articulo_id, jsonTallesId);
+    asignaPrecio(articulo_id, jsonTallesId, combinacion_id);
     
     // La fila partida muestra el saldo. El lápiz sigue editando la curva fabricada.
     var $filaPares = $(ptr_cantidad).parents("tr");
@@ -738,10 +738,13 @@ $('#medidasModal').on('hidden.bs.modal', function () {
     tallesid_txt = "";
 });
 
-function asignaPrecio(Particulo_id, Ptalle_id)
+function asignaPrecio(Particulo_id, Ptalle_id, Pcombinacion_id)
 {
-    // Lee talles del modulo
-    $.get(carpetaBase+'/stock/asignaprecio/'+Particulo_id+'/'+Ptalle_id, function(data){
+    var url = carpetaBase+'/stock/asignaprecio/'+Particulo_id+'/'+Ptalle_id;
+    if (Pcombinacion_id) {
+        url += '/' + Pcombinacion_id;
+    }
+    $.get(url, function(data){
            var prec = $.map(data, function(value, index){
                return [value];
            });

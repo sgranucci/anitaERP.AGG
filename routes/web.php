@@ -777,7 +777,7 @@ Route::post('stock/precio', 'Stock\PrecioController@guardar')->name('guardar_pre
 Route::get('stock/precio/{id}/editar', 'Stock\PrecioController@editar')->name('editar_precio');
 Route::put('stock/precio/{id}', 'Stock\PrecioController@actualizar')->name('actualizar_precio');
 Route::delete('stock/precio/{id}', 'Stock\PrecioController@eliminar')->name('eliminar_precio');
-Route::get('stock/asignaprecio/{id}/{talle?}', 'Stock\PrecioController@asignaPrecio')->name('asigna_precio');
+Route::get('stock/asignaprecio/{id}/{talle?}/{combinacion?}', 'Stock\PrecioController@asignaPrecio')->name('asigna_precio');
 Route::get('stock/asignapreciocliente/{articulo_id}/{cliente_id}', 'Stock\PrecioController@asignaPrecioPorCliente')->name('asigna_precio_cliente');
 Route::get('stock/precio/crearimportacionprecio', 'Stock\PrecioController@crearImportacion')->name('crear_importacion_precio');
 Route::post('stock/importarprecio', 'Stock\PrecioController@importar')->name('importar_precio');
