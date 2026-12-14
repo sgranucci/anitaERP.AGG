@@ -51,7 +51,7 @@
             'anexo8' => 'listar_anexo8_tesoreria_crown_jornada',
             default => 'listar_anexo1_tesoreria_crown_jornada',
         };
-        if ($modoRango && in_array($panel ?? '', ['anexo', 'anexo8'], true)) {
+        if ($modoRango && \App\Support\Caja\TesoreriaCrownAnexoRangoSupport::panelAdmiteRango((string) ($panel ?? ''))) {
             $exportAnexoParams = array_filter([
                 'sala_id' => $sala->id ?? null,
                 'fecha_desde' => $fechaDesde ?? null,
@@ -213,10 +213,38 @@
                         'anexosBaseQuery' => $anexosBaseQuery,
                     ])
                 @elseif ($panel === 'anexo3')
-                    @include('caja.tesoreria_crown.jornada.partials.anexo3', [
-                        'anexosBaseUrl' => $anexosBaseUrl,
-                        'anexosBaseQuery' => $anexosBaseQuery,
-                    ])
+                    @if ($modoRango && count($anexos3Rango ?? []) > 1)
+                        @include('caja.tesoreria_crown.jornada.partials.anexos_tabs', [
+                            'anexosBaseUrl' => $anexosBaseUrl,
+                            'anexosBaseQuery' => $anexosBaseQuery,
+                            'jornada' => $jornada,
+                        ])
+                        @foreach ($anexos3Rango as $indiceAnexo3 => $bloque)
+                            @php
+                                $jornada = $bloque['jornada'];
+                                $anexo3 = $bloque['anexo3'];
+                                $anexo3Error = $bloque['error'];
+                            @endphp
+                            <h5 class="mt-3 mb-2 border-bottom pb-1">
+                                {{ $jornada->fecha->format('d/m/Y') }}
+                                <a href="{{ route('ver_tesoreria_crown_jornada', $jornada->id) }}?panel=anexo3"
+                                   class="btn btn-outline-info btn-sm ml-2" target="_blank" rel="noopener">
+                                    <i class="fa fa-desktop"></i>
+                                </a>
+                            </h5>
+                            @include('caja.tesoreria_crown.jornada.partials.anexo3', [
+                                'anexosBaseUrl' => $anexosBaseUrl,
+                                'anexosBaseQuery' => $anexosBaseQuery,
+                                'ocultarTabsAnexo' => true,
+                                'ocultarModalAuditoria' => $indiceAnexo3 > 0,
+                            ])
+                        @endforeach
+                    @else
+                        @include('caja.tesoreria_crown.jornada.partials.anexo3', [
+                            'anexosBaseUrl' => $anexosBaseUrl,
+                            'anexosBaseQuery' => $anexosBaseQuery,
+                        ])
+                    @endif
                 @elseif ($panel === 'anexo7')
                     @include('caja.tesoreria_crown.jornada.partials.anexo7', [
                         'anexosBaseUrl' => $anexosBaseUrl,

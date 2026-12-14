@@ -8,7 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Rango de fechas para Anexo I / VIII solo desde el menú Anexos
+ * Rango de fechas para Anexo I / III / VIII solo desde el menú Anexos
  * (no desde el escritorio de la jornada).
  */
 final class TesoreriaCrownAnexoRangoSupport
@@ -16,7 +16,7 @@ final class TesoreriaCrownAnexoRangoSupport
     public const MAX_DIAS = 62;
 
     /** @var list<string> */
-    public const PANELES = ['anexo', 'anexo8'];
+    public const PANELES = ['anexo', 'anexo3', 'anexo8'];
 
     public static function panelAdmiteRango(string $panel): bool
     {

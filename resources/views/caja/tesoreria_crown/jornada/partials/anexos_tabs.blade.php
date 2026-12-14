@@ -12,8 +12,8 @@
     $anexosBaseQuery = $anexosBaseQuery ?? [];
     $urlPanelAnexo = function (string $clave) use ($anexosBaseUrl, $anexosBaseQuery): string {
         $query = array_merge($anexosBaseQuery, ['panel' => $clave]);
-        // I y VIII en menú llevan rango; el resto de anexos del menú usa la fecha hasta.
-        if (in_array($clave, ['anexo', 'anexo8'], true)) {
+        // I, III y VIII en menú llevan rango; el resto de anexos del menú usa la fecha hasta.
+        if (\App\Support\Caja\TesoreriaCrownAnexoRangoSupport::panelAdmiteRango($clave)) {
             if (! empty($anexosBaseQuery['fecha_desde']) || ! empty($anexosBaseQuery['fecha_hasta'])) {
                 $query['consultar'] = 1;
             }

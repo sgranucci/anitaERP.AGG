@@ -192,91 +192,109 @@ class TesoreriaCrownAnexoController extends Controller
 
     public function listarAnexo3(Request $request, $formato = null)
     {
+        $desdeMenuRango = (string) $request->input('origen') === 'menu'
+            && TesoreriaCrownAnexoRangoSupport::tieneRangoEnRequest($request);
+
+        if ($desdeMenuRango) {
+            return $this->listarAnexo3PorRangoMenu($request, $formato);
+        }
+
         return $this->exportar($request, $formato, 'anexo3', function (TesoreriaCrownJornada $jornada) {
             $armado = TesoreriaCrownResumenCajeroCalculo::deJornada($jornada);
-            $vacio = array_fill(0, 23, '');
-            $filaNums = static function (array $f): array {
-                return [
-                    $f['caja'] ?? '',
-                    $f['cajero'] ?? '',
-                    (float) ($f['cierre_x'] ?? 0),
-                    (float) ($f['egresos'] ?? 0),
-                    (float) ($f['efectivo'] ?? 0),
-                    (float) ($f['tarjeta_credito'] ?? 0),
-                    (float) ($f['tarjeta_debito'] ?? 0),
-                    (float) ($f['total_qr'] ?? 0),
-                    (float) ($f['recargo_fin'] ?? 0),
-                    (float) ($f['ctacte'] ?? 0),
-                    (float) ($f['transferencia_hotel'] ?? 0),
-                    (float) ($f['ingresos'] ?? 0),
-                    (float) ($f['hab_fichas'] ?? 0),
-                    (float) ($f['rend_fichas'] ?? 0),
-                    (float) ($f['fichas_casino'] ?? 0),
-                    (float) ($f['pago_cashless'] ?? 0),
-                    (float) ($f['vta_cashless'] ?? 0),
-                    (float) ($f['pago_online'] ?? 0),
-                    (float) ($f['venta_online'] ?? 0),
-                    (float) ($f['online'] ?? 0),
-                    (float) ($f['apuestas'] ?? 0),
-                    (float) ($f['resultado'] ?? 0),
-                    (float) ($f['diferencia'] ?? 0),
-                ];
-            };
-            $filas = [];
-            foreach ($armado['grupos'] as $grupo) {
-                $filas[] = array_replace($vacio, [0 => $grupo['titulo']]);
-                foreach ($grupo['filas'] as $fila) {
-                    $filas[] = $filaNums($fila);
-                }
-                $filas[] = $filaNums(array_merge($grupo['totales'], [
-                    'caja' => 'Total '.$grupo['titulo'],
-                    'cajero' => '',
-                ]));
-            }
-            if ($armado['grupos'] !== []) {
-                $filas[] = $filaNums(array_merge($armado['totales'], [
-                    'caja' => 'Total general',
-                    'cajero' => '',
-                ]));
-                $filas[] = array_replace($vacio, [
-                    0 => 'Total de Tarj. Credito + Tarj. Debito + Total QR + Recargo fin.',
-                    2 => (float) ($armado['total_tarjetas'] ?? 0),
-                ]);
-            }
 
             return [
                 'titulo' => 'Anexo III '.$jornada->fecha->format('d/m/Y'),
                 'subtitulo' => 'Cajeros ampliado · l-anexo3new.c',
                 'archivo' => 'anexo3_'.$jornada->fecha->format('Ymd'),
                 'titulo_corto' => 'Anexo III',
-                'columnas' => [
-                    ['label' => 'Caja', 'ancho' => 10],
-                    ['label' => 'Cajero', 'ancho' => 20, 'wrap' => true],
-                    ['label' => 'Cierre X', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Egresos', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Efectivo', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'T. crédito', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'T. débito', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'QR', 'ancho' => 9, 'numero' => true],
-                    ['label' => 'Recargo', 'ancho' => 9, 'numero' => true],
-                    ['label' => 'Cta.cte.', 'ancho' => 9, 'numero' => true],
-                    ['label' => 'Transf. hotel', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Ingresos', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Hab. fichas', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Rend. fichas', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Fichas Casino', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Pago cashless', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Vta. cashless', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Pagos online', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Ventas online', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Del Rio ONLINE', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Apuestas Dep.', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Resultado', 'ancho' => 10, 'numero' => true],
-                    ['label' => 'Dif. cajero', 'ancho' => 10, 'numero' => true],
-                ],
-                'filas' => $filas,
+                'columnas' => TesoreriaCrownAnexoListadoFilasSupport::columnasAnexo3(),
+                'filas' => TesoreriaCrownAnexoListadoFilasSupport::anexo3($armado),
             ];
         });
+    }
+
+    /**
+     * Export Anexo III por rango: solo menú Anexos (origen=menu). El escritorio sigue con un día.
+     */
+    private function listarAnexo3PorRangoMenu(Request $request, $formato)
+    {
+        TesoreriaCrownAcceso::abortSiNoEsCrown();
+        can('listar-tesoreria-crown-anexo');
+
+        $fechas = TesoreriaCrownAnexoRangoSupport::resolverFechas($request);
+        $sala = TesoreriaCrownSalaSupport::pedida($request, TesoreriaCrownSalaSupport::salas());
+        $volver = TesoreriaCrownAnexoRangoSupport::paraQueryString(
+            $sala ? (int) $sala->id : null,
+            $fechas['fecha_desde'],
+            $fechas['fecha_hasta'],
+            [
+                'panel' => 'anexo3',
+                'consultar' => 1,
+            ]
+        );
+
+        if ($formato === null || $formato === '' || $sala === null || $fechas['fecha_desde'] === null || $fechas['fecha_hasta'] === null) {
+            return redirect()->route('tesoreria_crown_anexo1', $volver);
+        }
+
+        ini_set('memory_limit', '-1');
+        ini_set('max_execution_time', '0');
+
+        $jornadas = TesoreriaCrownAnexoRangoSupport::jornadasEnRango(
+            (int) $sala->id,
+            $fechas['fecha_desde'],
+            $fechas['fecha_hasta']
+        );
+        if ($jornadas->isEmpty()) {
+            return redirect()->route('tesoreria_crown_anexo1', $volver)
+                ->with('mensaje-error', 'No hay jornadas en el rango para exportar el Anexo III.');
+        }
+
+        $filas = [];
+        $varios = $jornadas->count() > 1;
+        foreach ($jornadas as $jornada) {
+            if ($varios) {
+                $filas[] = TesoreriaCrownAnexoListadoFilasSupport::corteDiaAnexo3(
+                    '—— '.$jornada->fecha->format('d/m/Y').' ——'
+                );
+            }
+            $armado = TesoreriaCrownResumenCajeroCalculo::deJornada($jornada);
+            foreach (TesoreriaCrownAnexoListadoFilasSupport::anexo3($armado) as $fila) {
+                $filas[] = $fila;
+            }
+            if ($varios) {
+                $filas[] = TesoreriaCrownAnexoListadoFilasSupport::corteDiaAnexo3('');
+            }
+        }
+
+        $primera = $jornadas->first();
+        $ultima = $jornadas->last();
+        $archivo = $varios
+            ? 'anexo3_'.$primera->fecha->format('Ymd').'_'.$ultima->fecha->format('Ymd')
+            : 'anexo3_'.$primera->fecha->format('Ymd');
+
+        $payload = [
+            'titulo' => $varios
+                ? 'Anexo III '.$primera->fecha->format('d/m/Y').' al '.$ultima->fecha->format('d/m/Y')
+                : 'Anexo III '.$primera->fecha->format('d/m/Y'),
+            'subtitulo' => TesoreriaCrownAnexoRangoSupport::subtituloRango(
+                $fechas['fecha_desde'],
+                $fechas['fecha_hasta'],
+                $jornadas->count()
+            ).' · Cajeros ampliado · l-anexo3new.c',
+            'archivo' => $archivo,
+            'titulo_corto' => 'Anexo III',
+            'columnas' => TesoreriaCrownAnexoListadoFilasSupport::columnasAnexo3(),
+            'filas' => $filas,
+            'coleccion' => collect([(object) ['nombreempresa' => (string) ($primera->empresa->nombre ?? '')]]),
+        ];
+
+        $respuesta = TesoreriaCrownListadoDocumento::responder((string) $formato, $payload);
+        if ($respuesta) {
+            return $respuesta;
+        }
+
+        return redirect()->route('tesoreria_crown_anexo1', $volver);
     }
 
     public function listarAnexo7(Request $request, $formato = null)

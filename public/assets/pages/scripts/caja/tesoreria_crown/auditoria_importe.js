@@ -144,7 +144,7 @@
         if (!modal) {
             return;
         }
-        var urlBase = modal.getAttribute('data-url');
+        var urlBase = boton.getAttribute('data-url') || modal.getAttribute('data-url');
         if (!urlBase) {
             return;
         }

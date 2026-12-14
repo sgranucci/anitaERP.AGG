@@ -1,4 +1,4 @@
-{{-- Rango Desde/Hasta solo en menú Anexos (I y VIII). El escritorio de jornada no usa este partial. --}}
+{{-- Rango Desde/Hasta solo en menú Anexos (I, III y VIII). El escritorio de jornada no usa este partial. --}}
 @php
     $ruta = $ruta ?? '';
     $queryExtra = $queryExtra ?? [];

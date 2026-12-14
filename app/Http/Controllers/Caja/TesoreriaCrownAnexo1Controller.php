@@ -93,6 +93,8 @@ class TesoreriaCrownAnexo1Controller extends Controller
         $anexosRango = [];
         /** @var list<array{jornada: TesoreriaCrownJornada, anexo8: array<string, mixed>|null, error: string|null}> $anexos8Rango */
         $anexos8Rango = [];
+        /** @var list<array{jornada: TesoreriaCrownJornada, anexo3: array<string, mixed>|null, error: string|null}> $anexos3Rango */
+        $anexos3Rango = [];
 
         if ($jornada && ! $modoRango) {
             if ($panel === 'anexo2') {
@@ -131,7 +133,26 @@ class TesoreriaCrownAnexo1Controller extends Controller
         }
 
         if ($modoRango && $jornadasRango->isNotEmpty() && $consultar) {
-            if ($panel === 'anexo') {
+            if ($panel === 'anexo3') {
+                foreach ($jornadasRango as $jornadaDia) {
+                    $armado = null;
+                    $error = null;
+                    try {
+                        $armado = TesoreriaCrownResumenCajeroCalculo::deJornada($jornadaDia);
+                    } catch (\RuntimeException $e) {
+                        $error = $e->getMessage();
+                    }
+                    $anexos3Rango[] = [
+                        'jornada' => $jornadaDia,
+                        'anexo3' => $armado,
+                        'error' => $error,
+                    ];
+                }
+                if (count($anexos3Rango) === 1) {
+                    $anexo3 = $anexos3Rango[0]['anexo3'];
+                    $anexo3Error = $anexos3Rango[0]['error'];
+                }
+            } elseif ($panel === 'anexo') {
                 foreach ($jornadasRango as $jornadaDia) {
                     $armado = null;
                     $error = null;
@@ -190,6 +211,7 @@ class TesoreriaCrownAnexo1Controller extends Controller
             'modoRango' => $modoRango,
             'jornadasRango' => $jornadasRango,
             'anexosRango' => $anexosRango,
+            'anexos3Rango' => $anexos3Rango,
             'anexos8Rango' => $anexos8Rango,
             'consultar' => $consultar,
             'panel' => $panel,

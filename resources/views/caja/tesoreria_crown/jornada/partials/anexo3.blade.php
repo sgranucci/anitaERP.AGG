@@ -13,12 +13,15 @@
         'pago_cashless', 'vta_cashless', 'pago_online', 'venta_online', 'online', 'apuestas',
         'resultado', 'diferencia',
     ];
-    $auditCelda = function (float $valor, string $columna, string $scope, ?int $cajeroCrownId = null, ?string $tipo = null) use ($pesos) {
+    $urlAuditoria = route('auditoria_anexo3_tesoreria_crown_jornada', $jornada->id);
+    $tablaId = ! empty($ocultarTabsAnexo) ? 'tabla-anexo3-'.$jornada->id : 'tabla-paginada';
+    $auditCelda = function (float $valor, string $columna, string $scope, ?int $cajeroCrownId = null, ?string $tipo = null) use ($pesos, $urlAuditoria) {
         $texto = $pesos($valor);
         if ($texto === '') {
             return '';
         }
         $attrs = ' type="button" class="btn btn-link btn-sm p-0 text-primary js-tc-audit"';
+        $attrs .= ' data-url="'.e($urlAuditoria).'"';
         $attrs .= ' data-columna="'.e($columna).'" data-scope="'.e($scope).'"';
         if ($cajeroCrownId) {
             $attrs .= ' data-cajero-crown-id="'.(int) $cajeroCrownId.'"';
@@ -36,7 +39,9 @@
         <h3 class="card-title mb-0"><i class="fa fa-list-alt"></i> Anexo III — Cajeros ampliado</h3>
     </div>
     <div class="card-body pb-2">
-        @include('caja.tesoreria_crown.jornada.partials.anexos_tabs')
+        @if (empty($ocultarTabsAnexo))
+            @include('caja.tesoreria_crown.jornada.partials.anexos_tabs')
+        @endif
         <p class="text-muted small mb-2">
             Formato de <code>l-anexo3new.c</code> (ENCAB1). Tocá un importe para ver cómo se calcula y los documentos que lo arman.
         </p>
@@ -57,7 +62,7 @@
                         <div class="tabla-ancha-scroll-top-inner"></div>
                     </div>
                     <div class="tabla-ancha-wrap">
-                        <table class="table table-sm table-bordered mb-0 tabla-ancha tc-tabla-ordenable" id="tabla-paginada">
+                        <table class="table table-sm table-bordered mb-0 tabla-ancha tc-tabla-ordenable" id="{{ $tablaId }}">
                             <thead style="background:#85C1E9;color:#17202A;">
                                 <tr>
                                     <th class="col-fija-1">Caja</th>
@@ -145,6 +150,8 @@
     </div>
 </div>
 
-@include('caja.tesoreria_crown.jornada.partials.modal_auditoria_importe', [
-    'urlAuditoria' => route('auditoria_anexo3_tesoreria_crown_jornada', $jornada->id),
-])
+@if (empty($ocultarModalAuditoria))
+    @include('caja.tesoreria_crown.jornada.partials.modal_auditoria_importe', [
+        'urlAuditoria' => $urlAuditoria,
+    ])
+@endif
