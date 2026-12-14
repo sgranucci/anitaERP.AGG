@@ -2051,11 +2051,21 @@
         }, 400);
     }
 
+    function modalSinConceptosConMonto() {
+        return Math.abs(sumaImportesConceptosModal()) < 0.0001
+            && Math.abs(parseFloat($('#ie-cp-total').val() || '0') || 0) < 0.0001;
+    }
+
     function recargarPreviewAsiento(seq) {
         var $modal = $('#modal-ie-comprobante-iva');
         var url = $modal.data('preview-url');
         var empresaId = $('#empresa_id').val();
         if (!url || !empresaId || seq !== previewSeq) {
+            return;
+        }
+
+        // Modal vacío / sin montos: no pedir asiento (mismo criterio que CP).
+        if (modalSinConceptosConMonto()) {
             return;
         }
 

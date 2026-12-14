@@ -43,6 +43,7 @@
     $textoConfirmActualizarContabilizado = $anitaEnLinea
         ? 'El comprobante está contabilizado. Al guardar se regenerará el asiento, la cuenta corriente y Anita. ¿Continuar?'
         : 'El comprobante está contabilizado. Al guardar se regenera el asiento y la cuenta corriente. Si ya estaba en Anita se borra ahora y se vuelve a grabar en segundo plano. ¿Continuar?';
+    $textoConfirmActualizarConPagos = 'El comprobante tiene pagos. Se actualizan las cuentas y los centros de costo del asiento. El monto total no puede cambiar y los pagos siguen aplicados. ¿Continuar?';
     if (! $generaAsientoTipoConfirm) {
         $textoConfirmActualizarContabilizado = 'El comprobante está contabilizado. Al guardar se regenerará la cuenta corriente (este tipo no lleva asiento). ¿Continuar?';
     }
@@ -243,6 +244,7 @@
                 @endif
                 {{-- Asiento grabado (asiento_id): no pisar la solapa con preview AJAX. Import Anita sin asiento sigue editable. --}}
                 data-contabilizado="{{ ! empty($congelar_preview_asiento) ? '1' : '0' }}"
+                data-edicion-cuentas-con-pagos="{{ ! empty($edicion_cuentas_con_pagos) ? '1' : '0' }}"
                 data-preview-url="{{ ($esEdicion && ($data->id ?? null)) ? route('preview_asiento_comprobante_proveedor', ['id' => $data->id]) : route('preview_asiento_comprobante_proveedor_nuevo') }}"
                 data-puede-editar-concepto-iva="{{ can('editar-concepto-iva-compra', false) ? '1' : '0' }}"
                 data-url-editar-concepto-iva="{{ url('compras/concepto_ivacompra/__ID__/editar') }}"
@@ -491,7 +493,20 @@
                     </div>
                 </div>
 
-                @if ($esEdicion && empty($origen_ingreso_egreso) && ($tiene_pagos ?? false))
+                @if ($esEdicion && empty($origen_ingreso_egreso) && ! empty($edicion_cuentas_con_pagos))
+                    <div class="alert alert-warning mx-3 mt-3">
+                        <i class="fa fa-unlock-alt"></i>
+                        Comprobante con pagos aplicados. Puede cambiar las <strong>cuentas</strong> y los <strong>centros de costo</strong>.
+                        El monto total queda en {{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}
+                        y los pagos siguen aplicados.
+                        @if (($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO)
+                            Asiento #{{ $data->asiento_id ?? '—' }}
+                            @if ($data->anita_nro_interno)
+                                · Anita nro interno {{ $data->anita_nro_interno }}
+                            @endif
+                        @endif
+                    </div>
+                @elseif ($esEdicion && empty($origen_ingreso_egreso) && ($tiene_pagos ?? false))
                     <div class="alert alert-warning mx-3 mt-3">
                         <i class="fa fa-lock"></i>
                         Comprobante con pagos aplicados: no se puede modificar ni borrar.
@@ -535,7 +550,9 @@
                     <div class="col-lg-3"></div>
                     <div class="col-lg-6 d-flex flex-wrap align-items-center">
                         <button type="submit" form="form-comprobante-proveedor" class="btn botonsubmit btn-success mr-2 mb-1"
-                            @if (($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO)
+                            @if (! empty($edicion_cuentas_con_pagos))
+                            onclick="return confirm(@json($textoConfirmActualizarConPagos));"
+                            @elseif (($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO)
                             onclick="return confirm(@json($textoConfirmActualizarContabilizado));"
                             @endif
                         >Actualizar</button>

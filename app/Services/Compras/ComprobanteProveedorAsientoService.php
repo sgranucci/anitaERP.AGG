@@ -35,6 +35,7 @@ use App\Support\Compras\ComprobanteProveedorImporteYaFacturadoLegajoSupport;
 use App\Support\Compras\ComprobanteProveedorMonedaMotor;
 use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
+use App\Support\Compras\ComprobanteProveedorPagoSupport;
 use App\Support\Compras\ComprobanteProveedorIngresoEgresoEdicionSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
@@ -194,6 +195,118 @@ class ComprobanteProveedorAsientoService
             'numeroasiento' => $numeroAsiento,
             'payload_anita' => $payloadAnita,
         ];
+    }
+
+    /**
+     * Reescribe las líneas del asiento ya grabado (mismo id y número).
+     * No crea otro asiento ni toca la cuenta corriente.
+     *
+     * @param  array<string, mixed>  $payloadNuevo
+     * @return array<string, mixed> payload anterior, para restaurar si Anita no graba el ctamov
+     */
+    public function reemplazarLineasAsientoErp(Comprobante_Proveedor $comprobante, array $payloadNuevo): array
+    {
+        $asiento = $this->asientoGrabadoDelComprobante($comprobante);
+        $anterior = $this->payloadLineasDesdeAsiento((int) $asiento->id);
+
+        $payload = $payloadNuevo;
+        unset(
+            $payload['editable_cuentas'],
+            $payload['editable_importes'],
+            $payload['concepto_ivacompra_ids'],
+            $payload['origenes'],
+        );
+        $payload['omitir_anita'] = true;
+
+        $this->asientoMovimientoRepository->update($payload, (int) $asiento->id);
+        TransaccionServidorSupport::assertSigueAbierta();
+        if (! ComprobanteProveedorReversoAsientoEspejoSupport::aplica($comprobante)) {
+            $this->assertAsientoBalanceado((int) $asiento->id);
+        }
+
+        return $anterior;
+    }
+
+    /**
+     * ctamov Anita del asiento que ya tiene número. Borra e inserta por esa clave.
+     *
+     * @param  array<string, mixed>  $payloadAsiento
+     */
+    public function empujarCtamovAsientoGrabado(Comprobante_Proveedor $comprobante, array $payloadAsiento): void
+    {
+        $asiento = $this->asientoGrabadoDelComprobante($comprobante);
+        $numero = trim((string) ($asiento->numeroasiento ?? ''));
+        $fecha = $asiento->fecha instanceof \DateTimeInterface
+            ? $asiento->fecha->format('Y-m-d')
+            : (string) $asiento->fecha;
+
+        $payloadAnita = array_merge($payloadAsiento, [
+            'numeroasiento' => $numero,
+            'empresa_id' => (int) $comprobante->empresa_id,
+            'tipoasiento_id' => (int) ($payloadAsiento['tipoasiento_id'] ?? $asiento->tipoasiento_id),
+            'fecha' => $fecha,
+        ]);
+        unset(
+            $payloadAnita['editable_cuentas'],
+            $payloadAnita['editable_importes'],
+            $payloadAnita['concepto_ivacompra_ids'],
+            $payloadAnita['origenes'],
+        );
+
+        $this->sincronizarCtamovAnita($comprobante, $payloadAnita);
+    }
+
+    private function asientoGrabadoDelComprobante(Comprobante_Proveedor $comprobante): Asiento
+    {
+        $asientoId = (int) ($comprobante->asiento_id ?? 0);
+        if ($asientoId <= 0) {
+            throw new RuntimeException('El comprobante no tiene asiento para actualizar la imputación.');
+        }
+
+        $asiento = Asiento::query()->find($asientoId);
+        if (! $asiento) {
+            throw new RuntimeException('No se encontró el asiento #'.$asientoId.'.');
+        }
+        if (trim((string) ($asiento->numeroasiento ?? '')) === '') {
+            throw new RuntimeException('El asiento #'.$asientoId.' no tiene número.');
+        }
+
+        return $asiento;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payloadLineasDesdeAsiento(int $asientoId): array
+    {
+        $movimientos = Asiento_Movimiento::query()
+            ->where('asiento_id', $asientoId)
+            ->orderBy('id')
+            ->get();
+
+        $payload = [
+            'cuentacontable_ids' => [],
+            'moneda_ids' => [],
+            'centrocosto_ids' => [],
+            'debes' => [],
+            'haberes' => [],
+            'cotizaciones' => [],
+            'observaciones' => [],
+            'omitir_anita' => true,
+        ];
+
+        foreach ($movimientos as $movimiento) {
+            $monto = (float) ($movimiento->monto ?? 0);
+            $payload['cuentacontable_ids'][] = (int) ($movimiento->cuentacontable_id ?? 0);
+            $payload['moneda_ids'][] = (int) ($movimiento->moneda_id ?? 0);
+            $payload['centrocosto_ids'][] = (int) ($movimiento->centrocosto_id ?? 0);
+            $payload['debes'][] = $monto > 0 ? $monto : 0;
+            $payload['haberes'][] = $monto < 0 ? abs($monto) : 0;
+            $payload['cotizaciones'][] = (float) ($movimiento->cotizacion ?? 0);
+            $payload['observaciones'][] = (string) ($movimiento->observacion ?? '');
+        }
+
+        return $payload;
     }
 
     private function assertAsientoBalanceado(int $asientoId): void
@@ -1415,11 +1528,18 @@ class ComprobanteProveedorAsientoService
         );
 
         if ($existente && $existente->estado === ComprobanteProveedorEstados::CONTABILIZADO) {
+            $conPagos = ComprobanteProveedorPagoSupport::tienePagosAplicados((int) $existente->id);
             $preview['avisos'][] = [
                 'tipo' => 'info',
-                'mensaje' => 'Vista previa del asiento que se regenerará al Actualizar '
-                    .'(Prorratear CC / centros; NC/ND invierte Debe/Haber).',
+                'mensaje' => $conPagos
+                    ? 'Puede cambiar cuentas y centros de costo. El monto total de la factura no se modifica y los pagos siguen aplicados.'
+                    : 'Vista previa del asiento que se regenerará al Actualizar '
+                        .'(Prorratear CC / centros; NC/ND invierte Debe/Haber).',
             ];
+            if ($conPagos) {
+                $preview['permite_prorratear_concepto'] = false;
+                $preview['reimputacion_con_pagos'] = true;
+            }
             // Marcar como preview aunque exista asiento grabado: el HTML no debe confundirse con el asiento vigente.
             $preview['es_preview'] = true;
             unset($preview['asiento_id'], $preview['numeroasiento']);
@@ -1636,27 +1756,34 @@ class ComprobanteProveedorAsientoService
                 'permite_editar_cuentas' => true,
             ];
         } catch (\Throwable $e) {
-            Log::warning('comprobante_proveedor.asiento_preview_error', [
-                'comprobante_id' => (int) ($comprobante->id ?? 0),
-                'total' => (float) ($comprobante->total ?? 0),
-                'modo_carga' => (string) ($comprobante->modo_carga ?? ''),
-                'ordencompra_id' => (int) ($comprobante->ordencompra_id ?? 0),
-                'conceptos' => ($comprobante->comprobante_proveedor_conceptos ?? collect())
-                    ->filter(static fn ($l) => abs((float) ($l->monto ?? 0)) >= 0.0001)
-                    ->map(static fn ($l) => [
-                        'concepto_id' => (int) ($l->concepto_ivacompra_id ?? 0),
-                        'codigo' => (string) ($l->concepto_ivacompras?->codigo ?? ''),
-                        'tipo' => (string) ($l->concepto_ivacompras?->tipoconcepto ?? ''),
-                        'monto' => (float) ($l->monto ?? 0),
-                        'cta' => (int) ($l->cuentacontabledebe_id ?? 0),
-                    ])->values()->all(),
-                'debe_gastos' => ($comprobante->comprobante_proveedor_debe_gastos ?? collect())
-                    ->map(static fn ($g) => [
-                        'cuenta' => (int) ($g->cuentacontable_id ?? 0),
-                        'importe' => (float) ($g->importe ?? 0),
-                    ])->values()->all(),
-                'error' => $e->getMessage(),
-            ]);
+            $msgPreview = $e->getMessage();
+            $esAltaVacia = (int) ($comprobante->id ?? 0) === 0
+                && abs((float) ($comprobante->total ?? 0)) < 0.0001
+                && str_contains($msgPreview, 'No hay conceptos con monto');
+            // Alta sin conceptos: ruido esperado si el browser aún dispara preview; no saturar el log.
+            if (! $esAltaVacia) {
+                Log::warning('comprobante_proveedor.asiento_preview_error', [
+                    'comprobante_id' => (int) ($comprobante->id ?? 0),
+                    'total' => (float) ($comprobante->total ?? 0),
+                    'modo_carga' => (string) ($comprobante->modo_carga ?? ''),
+                    'ordencompra_id' => (int) ($comprobante->ordencompra_id ?? 0),
+                    'conceptos' => ($comprobante->comprobante_proveedor_conceptos ?? collect())
+                        ->filter(static fn ($l) => abs((float) ($l->monto ?? 0)) >= 0.0001)
+                        ->map(static fn ($l) => [
+                            'concepto_id' => (int) ($l->concepto_ivacompra_id ?? 0),
+                            'codigo' => (string) ($l->concepto_ivacompras?->codigo ?? ''),
+                            'tipo' => (string) ($l->concepto_ivacompras?->tipoconcepto ?? ''),
+                            'monto' => (float) ($l->monto ?? 0),
+                            'cta' => (int) ($l->cuentacontabledebe_id ?? 0),
+                        ])->values()->all(),
+                    'debe_gastos' => ($comprobante->comprobante_proveedor_debe_gastos ?? collect())
+                        ->map(static fn ($g) => [
+                            'cuenta' => (int) ($g->cuentacontable_id ?? 0),
+                            'importe' => (float) ($g->importe ?? 0),
+                        ])->values()->all(),
+                    'error' => $msgPreview,
+                ]);
+            }
 
             return [
                 'activo' => true,

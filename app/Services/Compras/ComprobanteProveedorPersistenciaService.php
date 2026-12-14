@@ -4,6 +4,7 @@ namespace App\Services\Compras;
 
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Comprobante_Proveedor_Archivo;
+use App\Models\Compras\Comprobante_Proveedor_Concepto;
 use App\Models\Compras\Comprobante_Proveedor_Articulo;
 use App\Models\Compras\Comprobante_Proveedor_Cuota;
 use App\Models\Compras\Comprobante_Proveedor_Debe_Gasto;
@@ -18,6 +19,7 @@ use App\Repositories\Compras\Comprobante_Proveedor_ConceptoRepositoryInterface;
 use App\Repositories\Compras\Comprobante_ProveedorRepositoryInterface;
 use App\Repositories\Compras\Concepto_IvacompraRepositoryInterface;
 use App\Support\Compras\AnitaImport\ComprobanteProveedorAnitaImportFormapagoSupport;
+use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
@@ -44,6 +46,7 @@ use App\Support\Compras\ComprobanteProveedorPrecargaTotalSupport;
 use App\Support\Compras\ComprobanteProveedorProvinciaDestinoSupport;
 use App\Support\Compras\ComprobanteProveedorServicioSupport;
 use App\Support\Compras\ComprobanteProveedorPagoSupport;
+use App\Support\Compras\ComprobanteProveedorReversoAsientoEspejoSupport;
 use App\Support\Compras\ComprobanteProveedorTipoAutorizacion;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
@@ -516,7 +519,9 @@ class ComprobanteProveedorPersistenciaService
         }
 
         ComprobanteProveedorIngresoEgresoEdicionSupport::assertPuedeModificarDesdeComprobante($comprobante);
-        ComprobanteProveedorPagoSupport::assertSinPagosAplicados($id, 'actualizar');
+        if (ComprobanteProveedorPagoSupport::tienePagosAplicados($id)) {
+            return $this->reimputarCuentasConservandoPagos($request, $comprobante);
+        }
         $this->assertTipoProrrateadoContraOc($request);
         $this->alinearConceptosAlTipo($request);
 
@@ -1045,6 +1050,305 @@ class ComprobanteProveedorPersistenciaService
         );
         if ($errores !== []) {
             throw new RuntimeException($errores[0]);
+        }
+    }
+
+    /**
+     * Factura con pagos: se cambian cuentas y centros de costo.
+     * El total, los importes de los conceptos, las cuotas y las aplicaciones quedan.
+     */
+    private function reimputarCuentasConservandoPagos(Request $request, Comprobante_Proveedor $comprobante): Comprobante_Proveedor
+    {
+        if ((string) ($comprobante->origen_entrada ?? '') === ComprobanteProveedorOrigenEntrada::ANITA_IMPORT) {
+            throw new RuntimeException(
+                'No se puede cambiar la imputación: el comprobante entró por importación Anita.'
+            );
+        }
+        if (ComprobanteProveedorReversoAsientoEspejoSupport::aplica($comprobante)) {
+            throw new RuntimeException(
+                'No se puede cambiar la imputación de un reverso: el asiento copia el de la factura de origen.'
+            );
+        }
+        if ($comprobante->estado !== ComprobanteProveedorEstados::CONTABILIZADO
+            || (int) ($comprobante->asiento_id ?? 0) <= 0) {
+            throw new RuntimeException(
+                'No se puede cambiar la imputación: el comprobante tiene pagos y no está contabilizado.'
+            );
+        }
+        if (! TipotransaccionCompraAsientoSupport::generaDesdeComprobante($comprobante)) {
+            throw new RuntimeException('Este tipo de comprobante no lleva asiento contable.');
+        }
+
+        $comprobante->loadMissing([
+            'comprobante_proveedor_conceptos.concepto_ivacompras',
+            'comprobante_proveedor_debe_gastos',
+        ]);
+
+        $totalGuardado = round(abs((float) ($comprobante->total ?? 0)), 2);
+        $lineas = $this->assertConceptosConservanMontos($comprobante, $request, $totalGuardado);
+
+        $snapshotConceptos = [];
+        foreach ($comprobante->comprobante_proveedor_conceptos as $fila) {
+            $snapshotConceptos[(int) $fila->id] = [
+                'cuentacontabledebe_id' => $fila->cuentacontabledebe_id,
+                'centrocosto_id' => $fila->centrocosto_id,
+            ];
+        }
+        $snapshotGastos = $comprobante->comprobante_proveedor_debe_gastos
+            ->map(static fn ($fila) => [
+                'orden' => (int) ($fila->orden ?? 0),
+                'cuentacontable_id' => (int) ($fila->cuentacontable_id ?? 0),
+                'importe' => (float) ($fila->importe ?? 0),
+                'centrocosto_id' => (int) ($fila->centrocosto_id ?? 0) ?: null,
+            ])
+            ->values()
+            ->all();
+
+        $payloadAnterior = [];
+        $payloadNuevo = [];
+        $totalTexto = number_format($totalGuardado, 2, ',', '.');
+
+        DB::transaction(function () use ($request, $comprobante, $lineas, $totalGuardado, &$payloadAnterior, &$payloadNuevo) {
+            $this->aplicarCuentasYCentrosSinCambiarMontos($comprobante, $lineas);
+            if ($request->exists('debe_gasto_cuenta_ids') || $request->exists('debe_gasto_importes')) {
+                $this->sincronizarDebeGastos($request, $comprobante);
+            }
+
+            $fresco = $this->comprobanteRepository->find((int) $comprobante->id);
+            if (! $fresco) {
+                throw new RuntimeException('Comprobante de proveedor inexistente.');
+            }
+            $this->assertCentrosCostoHabilitadosAlGrabar($fresco);
+
+            $preview = $this->asientoService->armarPreview($fresco);
+            $totalTras = round(abs((float) ($fresco->total ?? 0)), 2);
+            if (abs($totalTras - $totalGuardado) > 0.01) {
+                throw new RuntimeException(
+                    'No se puede actualizar: el comprobante tiene pagos y el monto total pasaría de '
+                    .number_format($totalGuardado, 2, ',', '.')
+                    .' a '.number_format($totalTras, 2, ',', '.')
+                    .'. Puede cambiar las cuentas y los centros de costo mientras el total quede igual.'
+                );
+            }
+            if (! empty($preview['cuentas_pendientes'])) {
+                throw new RuntimeException(
+                    'Falta indicar la cuenta contable del neto en la solapa Asiento contable.'
+                );
+            }
+
+            $payloadAnterior = $this->asientoService->reemplazarLineasAsientoErp(
+                $fresco,
+                $preview['payload_asiento']
+            );
+            $payloadNuevo = $preview['payload_asiento'];
+        });
+
+        $fresco = $this->comprobanteRepository->find((int) $comprobante->id);
+        if (! $fresco) {
+            throw new RuntimeException('Comprobante de proveedor inexistente.');
+        }
+
+        if (ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada()) {
+            try {
+                $this->asientoService->empujarCtamovAsientoGrabado($fresco, $payloadNuevo);
+            } catch (Throwable $e) {
+                $this->restaurarImputacionTrasFalloAnita(
+                    (int) $comprobante->id,
+                    $snapshotConceptos,
+                    $snapshotGastos,
+                    $payloadAnterior
+                );
+                throw new RuntimeException(
+                    'No se pudo actualizar el asiento en Anita ('.$e->getMessage()
+                    .'). La imputación volvió a la anterior. El total sigue en '.$totalTexto.'.'
+                );
+            }
+        } else {
+            $this->ultimosAvisosControles[] = 'El asiento del ERP quedó actualizado. Anita no se regrabó: la escritura del bridge está apagada.';
+        }
+
+        Comprobante_Proveedor_Estado::query()->create([
+            'comprobante_proveedor_id' => (int) $comprobante->id,
+            'fecha' => now()->format('Y-m-d'),
+            'estado' => ComprobanteProveedorEstados::CONTABILIZADO,
+            'usuario_id' => Auth::id(),
+            'observacion' => 'Imputación actualizada con pagos aplicados. El total '.$totalTexto
+                .' y la cuenta corriente no se modificaron.',
+        ]);
+
+        $this->ultimosAvisosControles[] = 'Se actualizaron las cuentas del asiento. El monto total ('
+            .$totalTexto.') y los pagos quedaron igual.';
+
+        return $fresco->fresh([
+            'comprobante_proveedor_conceptos',
+            'comprobante_proveedor_cuotas',
+            'comprobante_proveedor_archivos',
+            'ordencompras',
+        ]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function assertConceptosConservanMontos(
+        Comprobante_Proveedor $comprobante,
+        Request $request,
+        float $totalGuardado,
+    ): array {
+        $lineas = ComprobanteProveedorConceptosIvaCoherenciaSupport::lineasDesdeArrays(
+            $request->input('concepto_ivacompra_ids', []),
+            $request->input('montos', []),
+            $request->input('cuentacontabledebe_ids', []),
+            $request->input('concepto_centrocosto_ids', []),
+        );
+        if ($lineas === []) {
+            throw new RuntimeException(
+                'No se puede actualizar: no llegaron los conceptos de la factura.'
+            );
+        }
+
+        $suma = round(array_sum(array_map(static fn (array $l) => (float) ($l['monto'] ?? 0), $lineas)), 2);
+        if (abs($suma - $totalGuardado) > 0.01) {
+            throw new RuntimeException(
+                'No se puede actualizar: el comprobante tiene pagos y el monto total pasaría de '
+                .number_format($totalGuardado, 2, ',', '.')
+                .' a '.number_format($suma, 2, ',', '.')
+                .'. Puede cambiar las cuentas y los centros de costo mientras el total quede igual.'
+            );
+        }
+
+        $guardados = $comprobante->comprobante_proveedor_conceptos
+            ->filter(static fn ($fila) => abs((float) ($fila->monto ?? 0)) >= 0.0001)
+            ->sortBy(static fn ($fila) => sprintf('%08d-%08d', (int) ($fila->orden ?? 0), (int) $fila->id))
+            ->values();
+
+        if ($guardados->count() !== count($lineas)) {
+            throw new RuntimeException(
+                'No se puede actualizar: el comprobante tiene pagos. Los conceptos y sus importes tienen que quedar igual'
+                .' (el total sigue en '.number_format($totalGuardado, 2, ',', '.').').'
+                .' Puede cambiar las cuentas y los centros de costo.'
+            );
+        }
+
+        foreach ($guardados as $i => $fila) {
+            $linea = $lineas[$i];
+            $conceptoOk = (int) ($fila->concepto_ivacompra_id ?? 0) === (int) ($linea['concepto_ivacompra_id'] ?? 0);
+            $montoOk = abs((float) ($fila->monto ?? 0) - (float) ($linea['monto'] ?? 0)) <= 0.01;
+            if (! $conceptoOk || ! $montoOk) {
+                throw new RuntimeException(
+                    'No se puede actualizar: el comprobante tiene pagos. Los importes de los conceptos tienen que quedar igual'
+                    .' (el total sigue en '.number_format($totalGuardado, 2, ',', '.').').'
+                    .' Puede cambiar las cuentas y los centros de costo.'
+                );
+            }
+        }
+
+        return $lineas;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private function aplicarCuentasYCentrosSinCambiarMontos(Comprobante_Proveedor $comprobante, array $lineas): void
+    {
+        $comprobante->loadMissing(['comprobante_proveedor_conceptos.concepto_ivacompras']);
+        $filas = $comprobante->comprobante_proveedor_conceptos
+            ->filter(static fn ($fila) => abs((float) ($fila->monto ?? 0)) >= 0.0001)
+            ->sortBy(static fn ($fila) => sprintf('%08d-%08d', (int) ($fila->orden ?? 0), (int) $fila->id))
+            ->values();
+
+        foreach ($filas as $i => $fila) {
+            $linea = $lineas[$i] ?? null;
+            if (! is_array($linea)) {
+                continue;
+            }
+            $concepto = $fila->concepto_ivacompras;
+            if (! $concepto) {
+                throw new RuntimeException('Concepto IVA compra del renglón '.$fila->id.' inexistente.');
+            }
+
+            $cuentaDebeId = ! empty($linea['cuentacontabledebe_id'])
+                ? (int) $linea['cuentacontabledebe_id']
+                : null;
+            if (ComprobanteProveedorConceptoIvaTipos::esImpuesto((string) ($concepto->tipoconcepto ?? ''))) {
+                $empresaId = (int) ($comprobante->empresa_id ?? 0);
+                $maestro = (int) $concepto->cuentacontableDebeIdParaEmpresa(
+                    $empresaId > 0 ? $empresaId : null
+                );
+                if ($maestro > 0) {
+                    $cuentaDebeId = $maestro;
+                }
+            }
+            if ($cuentaDebeId > 0 && ComprobanteProveedorNetoCuentaIvaSupport::aplicaAConcepto(
+                (string) ($concepto->tipoconcepto ?? ''),
+                (string) ($concepto->codigo ?? '')
+            )) {
+                ComprobanteProveedorNetoCuentaIvaSupport::assertCuentaIdPermitidaParaNeto(
+                    $cuentaDebeId,
+                    'el neto «'.$concepto->nombre.'»'
+                );
+            }
+
+            $fila->cuentacontabledebe_id = $cuentaDebeId;
+            $fila->centrocosto_id = ! empty($linea['centrocosto_id'])
+                ? (int) $linea['centrocosto_id']
+                : null;
+            $fila->save();
+        }
+    }
+
+    /**
+     * @param  array<int, array{cuentacontabledebe_id: mixed, centrocosto_id: mixed}>  $snapshotConceptos
+     * @param  list<array{orden: int, cuentacontable_id: int, importe: float, centrocosto_id: ?int}>  $snapshotGastos
+     * @param  array<string, mixed>  $payloadAnterior
+     */
+    private function restaurarImputacionTrasFalloAnita(
+        int $comprobanteId,
+        array $snapshotConceptos,
+        array $snapshotGastos,
+        array $payloadAnterior,
+    ): void {
+        $comprobante = $this->comprobanteRepository->find($comprobanteId);
+        if (! $comprobante) {
+            return;
+        }
+
+        DB::transaction(function () use ($comprobante, $snapshotConceptos, $snapshotGastos, $payloadAnterior) {
+            foreach ($snapshotConceptos as $conceptoFilaId => $previo) {
+                $filaConcepto = Comprobante_Proveedor_Concepto::query()->find((int) $conceptoFilaId);
+                if (! $filaConcepto) {
+                    continue;
+                }
+                $filaConcepto->cuentacontabledebe_id = $previo['cuentacontabledebe_id'];
+                $filaConcepto->centrocosto_id = $previo['centrocosto_id'];
+                $filaConcepto->save();
+            }
+
+            EloquentAuditDeleteSupport::each(
+                Comprobante_Proveedor_Debe_Gasto::query()
+                    ->where('comprobante_proveedor_id', (int) $comprobante->id)
+            );
+            foreach ($snapshotGastos as $fila) {
+                Comprobante_Proveedor_Debe_Gasto::query()->create([
+                    'comprobante_proveedor_id' => (int) $comprobante->id,
+                    'orden' => (int) $fila['orden'],
+                    'cuentacontable_id' => (int) $fila['cuentacontable_id'],
+                    'importe' => (float) $fila['importe'],
+                    'centrocosto_id' => $fila['centrocosto_id'],
+                ]);
+            }
+
+            if ($payloadAnterior !== []) {
+                $this->asientoService->reemplazarLineasAsientoErp($comprobante, $payloadAnterior);
+            }
+        });
+
+        if ($payloadAnterior !== [] && ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada()) {
+            try {
+                $this->asientoService->empujarCtamovAsientoGrabado($comprobante, $payloadAnterior);
+            } catch (Throwable $e) {
+                $this->ultimosAvisosControles[] = 'Anita no pudo volver al asiento anterior: '.$e->getMessage();
+            }
         }
     }
 

@@ -526,6 +526,7 @@
                 @endphp
                 <input type="number" step="0.0001" name="cotizacion" id="cotizacion" class="form-control text-right"
                     value="{{ old('cotizacion', $data->cotizacion ?? 1) }}"
+                    @if (! empty($bloqueado_edicion)) readonly @endif
                     data-cotizacion-origen="{{ $cotOrigenRef }}"
                     data-cotizacion-dia="{{ $cotDiaRef }}"
                     data-cotizacion-factura="{{ $cotFacturaRef !== null ? $cotFacturaRef : '' }}">

@@ -63,6 +63,7 @@ use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ProveedorSuspendidoOperacionSupport;
 use App\Support\Compras\ComprobanteProveedorIngresoEgresoEdicionSupport;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
+use App\Support\Compras\ComprobanteProveedorReversoAsientoEspejoSupport;
 use App\Support\Compras\ComprobanteProveedorTipoCargaSesion;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Compras\ComprobanteProveedorRetornoLegajoSupport;
@@ -1756,6 +1757,8 @@ class Comprobante_ProveedorController extends Controller
             : false;
         $bloqueadoEdicion = $tienePagos
             || ($data->estado ?? '') === ComprobanteProveedorEstados::ANULADO;
+        // Con pagos el resto del comprobante sigue cerrado. Las cuentas sí, si el total no cambia.
+        $edicionCuentasConPagos = false;
         // Consulta (Control de Gestión, etc.): listar/editar sin actualizar → formulario solo lectura.
         if ($comprobanteId && ! can('actualizar-comprobante-proveedor', false)) {
             $bloqueadoEdicion = true;
@@ -1769,8 +1772,18 @@ class Comprobante_ProveedorController extends Controller
             $numeroIngresoEgreso = optional($data->caja_movimientos)->numerotransaccion;
             $urlIngresoEgreso = ComprobanteProveedorIngresoEgresoEdicionSupport::urlMovimiento($data);
         }
+        $edicionCuentasConPagos = $tienePagos
+            && $contabilizado
+            && ! $origenIngresoEgreso
+            && ($data->estado ?? '') !== ComprobanteProveedorEstados::ANULADO
+            && can('actualizar-comprobante-proveedor', false)
+            && (string) ($data->origen_entrada ?? '') !== ComprobanteProveedorOrigenEntrada::ANITA_IMPORT
+            && (int) ($data->asiento_id ?? 0) > 0
+            && $data instanceof \App\Models\Compras\Comprobante_Proveedor
+            && TipotransaccionCompraAsientoSupport::generaDesdeComprobante($data)
+            && ! ComprobanteProveedorReversoAsientoEspejoSupport::aplica($data);
         $puedeActualizar = (bool) $comprobanteId
-            && ! $bloqueadoEdicion
+            && (! $bloqueadoEdicion || $edicionCuentasConPagos)
             && can('actualizar-comprobante-proveedor', false);
         // Solapa asiento: solo si el tipo genera asiento (o ya hay asiento grabado).
         $asientoPreview = ['activo' => true, 'es_preview' => true, 'lineas' => []];
@@ -1831,11 +1844,12 @@ class Comprobante_ProveedorController extends Controller
             $asientoImportAnita = $tieneAsientoGrabado
                 && (string) ($data->origen_entrada ?? '') === ComprobanteProveedorOrigenEntrada::ANITA_IMPORT;
             // Contabilizado sin pagos (CAP/compras): preview regenerable con Prorratear CC.
-            // Import Anita / I/E / con pagos: asiento grabado en solo lectura.
-            $puedeEditarAsientoPreview = ! $bloqueadoEdicion
+            // Con pagos: mismas cuentas editables, el total no se toca.
+            // Import Anita / I/E: asiento grabado en solo lectura.
+            $puedeEditarAsientoPreview = ($edicionCuentasConPagos || ! $bloqueadoEdicion)
                 && ! $origenIngresoEgreso
                 && ! $asientoImportAnita;
-            if ($bloqueadoEdicion || $origenIngresoEgreso || ($tieneAsientoGrabado && ! $puedeEditarAsientoPreview)) {
+            if ((! $edicionCuentasConPagos && $bloqueadoEdicion) || $origenIngresoEgreso || ($tieneAsientoGrabado && ! $puedeEditarAsientoPreview)) {
                 $asientoPreview = $this->asientoPreviewSoloLectura($asientoPreview);
                 if ($asientoImportAnita || $origenIngresoEgreso) {
                     $asientoPreview['avisos'] = [];
@@ -1848,6 +1862,22 @@ class Comprobante_ProveedorController extends Controller
                     'comprobante_proveedor_recepciones',
                 ]);
                 $asientoPreview = $this->asientoService->previewRegenerableParaEdicion($data);
+                if ($edicionCuentasConPagos) {
+                    $asientoPreview['permite_prorratear_concepto'] = false;
+                    $asientoPreview['reimputacion_con_pagos'] = true;
+                    $avisos = is_array($asientoPreview['avisos'] ?? null) ? $asientoPreview['avisos'] : [];
+                    $avisos = array_values(array_filter(
+                        $avisos,
+                        static fn ($aviso) => ! is_array($aviso)
+                            || ! str_contains((string) ($aviso['mensaje'] ?? ''), 'se reemplaza el asiento vigente')
+                    ));
+                    $avisos[] = [
+                        'tipo' => 'info',
+                        'mensaje' => 'Puede cambiar cuentas y centros de costo. El monto total de la factura no se modifica'
+                            .' y los pagos siguen aplicados. Al guardar se reemplaza solo el asiento.',
+                    ];
+                    $asientoPreview['avisos'] = $avisos;
+                }
             } else {
                 $data->loadMissing([
                     'comprobante_proveedor_conceptos.concepto_ivacompras',
@@ -2104,6 +2134,7 @@ class Comprobante_ProveedorController extends Controller
             'tipos_asiento_contable' => TipotransaccionCompraAsientoSupport::mapaDesdeColeccion($tiposCompra),
             'tipos_genera_bien_de_uso' => TipotransaccionCompraBienUsoSupport::mapaDesdeColeccion($tiposCompra),
             'tiene_pagos' => $tienePagos,
+            'edicion_cuentas_con_pagos' => $edicionCuentasConPagos,
             'origen_ingreso_egreso' => $origenIngresoEgreso,
             'url_ingreso_egreso' => $urlIngresoEgreso,
             'numero_ingreso_egreso' => $numeroIngresoEgreso,
@@ -2111,11 +2142,12 @@ class Comprobante_ProveedorController extends Controller
                 ? $this->pagosVisiblesDelComprobante((int) $comprobanteId)
                 : [],
             'bloqueado_edicion' => $bloqueadoEdicion,
-            // Congelar solo si no se puede editar (pagos / anulado / I/E / sin permiso) o
-            // import Anita ya enganchado al asiento. Contabilizado sin pagos: CAP puede
+            // Congelar solo si no se puede editar (anulado / I/E / sin permiso) o
+            // import Anita ya enganchado al asiento. Con pagos las cuentas siguen editables
+            // mientras el total no cambie. Contabilizado sin pagos: CAP puede
             // Prorratear CC y Actualizar (regenera asiento + CC + Anita).
             // ANITA_IMPORT sin asiento_id sigue sin congelar (incidente FAC Clara Huevo).
-            'congelar_preview_asiento' => $bloqueadoEdicion
+            'congelar_preview_asiento' => ($bloqueadoEdicion && ! $edicionCuentasConPagos)
                 || (
                     (int) ($data?->asiento_id ?? 0) > 0
                     && (string) ($data?->origen_entrada ?? '') === ComprobanteProveedorOrigenEntrada::ANITA_IMPORT

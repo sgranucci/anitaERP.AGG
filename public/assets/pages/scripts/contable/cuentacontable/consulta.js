@@ -692,7 +692,7 @@ if (window.ConsultaModalUx && typeof window.ConsultaModalUx.activar === 'functio
         buscar: function (termino) {
             programarBusquedaCuentaContable(termino);
         },
-        cacheUltimaBusqueda: false,
+        cacheUltimaBusqueda: true,
         liveSearch: false,
         onEnterBuscador: function (e, api) {
             if (api.termino === '' && borrarUltimaLineaAsientoSiCuentaVaciaDesdeModal()) {

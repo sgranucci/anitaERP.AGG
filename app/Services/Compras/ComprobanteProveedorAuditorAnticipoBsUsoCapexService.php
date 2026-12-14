@@ -53,6 +53,7 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
             'mail_error' => null,
         ];
 
+        // a.fecha es DATE: comparar directo (sin DATE()) para usar índices.
         $rows = DB::select('
             SELECT a.id AS asiento_id,
                    a.fecha,
@@ -67,14 +68,13 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
             FROM asiento a
             INNER JOIN asiento_movimiento am ON am.asiento_id = a.id
             INNER JOIN cuentacontable cc ON cc.id = am.cuentacontable_id
-            WHERE DATE(a.fecha) >= ?
-              AND DATE(a.fecha) <= ?
+            WHERE a.fecha >= ?
+              AND a.fecha <= ?
               AND cc.codigo = ?
             GROUP BY a.id
             HAVING ABS(SUM(am.monto)) >= 0.01
             ORDER BY a.fecha, a.id
         ', [$desde, $hasta, $codigo]);
-
         $informe['total'] = count($rows);
 
         foreach ($rows as $row) {

@@ -22,8 +22,17 @@ $(function () {
     var previewTimer = null;
     var previewSeq = 0;
     var previewXhr = null;
+    /** Último payload enviado: evita re-POST idéntico (refrescos inmediato en ráfaga). */
+    var previewPayloadEnviado = null;
     /** Espera tras el último cambio antes de pegarle al server (antes 280 ms; keystrokes saturaban FPM). */
     var PREVIEW_DEBOUNCE_MS = 480;
+    /**
+     * Las acciones «inmediatas» (cuenta, centro de costo, Enter, solapa) se juntan
+     * en esta ventana: una edición dispara varios handlers en el mismo instante.
+     */
+    var PREVIEW_COALESCER_MS = 80;
+    /** Marca del último POST real. Entre dos envíos no baja de PREVIEW_DEBOUNCE_MS. */
+    var previewUltimoEnvioMs = 0;
     /** Fila cuyo centro de costo hay que abrir tras cargar la cuenta. */
     var cpCcAbrir = null;
     var cpCcAutoHecho = {};
@@ -2022,7 +2031,7 @@ $(function () {
         pendienteFocoCuentaAsientoVacia = true;
         escribirDebeGastoHidden(lineas);
         actualizarAvisoSumaDebeGasto();
-        recargarPreviewAsiento();
+        programarPreviewAsiento(PREVIEW_COALESCER_MS);
     }
 
     function quitarCuentaDebeGasto($row) {
@@ -2051,7 +2060,7 @@ $(function () {
         debeGastoPedidoAgregar = lineas.slice();
         debeGastoReintentoPendiente = true;
         escribirDebeGastoHidden(lineas);
-        recargarPreviewAsiento();
+        programarPreviewAsiento(PREVIEW_COALESCER_MS);
     }
 
     /** true tras entrar a solapa Asiento: enfocar 1ª cuenta vacía cuando llegue el preview. */
@@ -3016,9 +3025,7 @@ $(function () {
             debeGastoPedidoAgregar = pendienteAntes.slice();
             escribirDebeGastoHidden(pendienteAntes);
             actualizarAvisoSumaDebeGasto();
-            setTimeout(function () {
-                recargarPreviewAsiento();
-            }, 30);
+            programarPreviewAsiento(PREVIEW_COALESCER_MS);
             return;
         }
         debeGastoReintentoPendiente = false;
@@ -3045,11 +3052,28 @@ $(function () {
             return;
         }
 
+        // Alta vacía / sin montos: no pegarle al backend (evita asiento_preview_error
+        // «No hay conceptos con monto», comprobante_id 0, total 0).
+        if (formularioSinDatosParaAsiento()) {
+            var $targetsVacios = targetsPreviewAsiento();
+            if ($targetsVacios.length) {
+                $targetsVacios.css('opacity', 1).removeData('loading');
+            }
+            actualizarBadgeAsiento(false);
+            return;
+        }
+
         // Consulta de proveedor en curso (código escrito, id todavía vacío): no reemplazar el asiento
         // con un error de cuenta que desaparece cuando vuelve el GET.
         var proveedorIdActual = parseInt($('#proveedor_id').val() || '0', 10) || 0;
         var codigoProveedorActual = String($('#codigoproveedor').val() || '').trim();
         if (proveedorIdActual <= 0 && codigoProveedorActual !== '') {
+            return;
+        }
+
+        var payloadPreview = serializarFormularioPreview();
+        // Mismo payload que el último POST: no repetir (varios refrescarPreviewAsiento(true) en ráfaga).
+        if (previewPayloadEnviado !== null && previewPayloadEnviado === payloadPreview) {
             return;
         }
 
@@ -3064,6 +3088,8 @@ $(function () {
             previewXhr.abort();
         }
 
+        previewPayloadEnviado = payloadPreview;
+        previewUltimoEnvioMs = Date.now();
         previewXhr = $.ajax({
             url: previewUrl,
             type: 'POST',
@@ -3071,7 +3097,7 @@ $(function () {
             headers: {
                 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') || $('input[name="_token"]').val()
             },
-            data: serializarFormularioPreview()
+            data: payloadPreview
         })
             .done(function (res) {
                 if (seq !== previewSeq) {
@@ -3141,6 +3167,8 @@ $(function () {
                 if (status === 'abort') {
                     return;
                 }
+                // Permitir reintento del mismo payload tras error de red/HTTP.
+                previewPayloadEnviado = null;
                 var msg = 'No se pudo actualizar el preview del asiento';
                 if (xhr && xhr.status) {
                     msg += ' (HTTP ' + xhr.status + ')';
@@ -3177,7 +3205,7 @@ $(function () {
         }
     }
 
-    function programarPreviewAsiento() {
+    function programarPreviewAsiento(esperaMs) {
         if (contabilizado) {
             return;
         }
@@ -3188,8 +3216,18 @@ $(function () {
         sincronizarTotalesDesdeConceptos();
         marcarAvisosConceptosLocales();
         renderBannerCoherenciaConceptos(validarCoherenciaConceptosPantalla());
+        var espera = typeof esperaMs === 'number' ? esperaMs : PREVIEW_DEBOUNCE_MS;
+        if (previewUltimoEnvioMs > 0) {
+            var falta = PREVIEW_DEBOUNCE_MS - (Date.now() - previewUltimoEnvioMs);
+            if (falta > espera) {
+                espera = falta;
+            }
+        }
         clearTimeout(previewTimer);
-        previewTimer = setTimeout(recargarPreviewAsiento, PREVIEW_DEBOUNCE_MS);
+        previewTimer = setTimeout(function () {
+            previewTimer = null;
+            recargarPreviewAsiento();
+        }, espera);
     }
 
     /**
@@ -3220,13 +3258,9 @@ $(function () {
     }
 
     window.refrescarPreviewAsiento = function (inmediato) {
-        if (inmediato) {
-            clearTimeout(previewTimer);
-            sincronizarTotalesDesdeConceptos();
-            recargarPreviewAsiento();
-            return;
-        }
-        programarPreviewAsiento();
+        // «Inmediato» junta la cascada de handlers de una misma acción (80 ms)
+        // y, si ya hubo un POST hace menos de 480 ms, espera el resto.
+        programarPreviewAsiento(inmediato ? PREVIEW_COALESCER_MS : PREVIEW_DEBOUNCE_MS);
     };
 
     $('#cp-tabs-comprobante a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
@@ -4038,7 +4072,7 @@ $(function () {
         // (data-contabilizado=1) y el return temprano descartaba la cuenta del neto.
         sincronizarCuentasAsientoAConceptos();
         sincronizarDebeGastoHiddenDesdeTabla();
-        if (contabilizado) {
+        if (contabilizado || String($form.attr('data-edicion-cuentas-con-pagos') || '') === '1') {
             return;
         }
 
