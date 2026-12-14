@@ -36,7 +36,9 @@ fi
 
 env_valor() {
   local key="$1"
-  grep -E "^${key}=" .env | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'"
+  # grep sin match sale 1. Con set -e y pipefail eso cortaba el script
+  # antes del fallback (OPS_DIGEST_EMAIL vacío en El Bierzo).
+  { grep -E "^${key}=" .env || true; } | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'"
 }
 
 set_if_missing() {
