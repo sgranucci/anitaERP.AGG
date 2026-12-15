@@ -85,17 +85,24 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
             </div>
             @endif
         </div>
-        <div class="form-group row tm-cliente-campo gastro-campo-consulta" id="div-cliente">
+        <div class="form-group row tm-cliente-campo gastro-campo-consulta{{ $esAltaCob ? '' : ' cliente-cobranza-bloqueado' }}" id="div-cliente">
             <label for="codigocliente" class="col-lg-2 control-label text-right pr-2">Cliente</label>
             <div class="col-lg-7">
                 <div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
                     <input type="hidden" name="cliente_id" id="cliente_id" class="cliente_id" value="{{ $clienteIdVal }}">
+                    @if ($esAltaCob)
                     <button type="button" title="Consulta clientes (F1)" class="btn-accion-tabla consultacliente flex-shrink-0">
                         <i class="fa fa-search text-primary"></i>
                     </button>
+                    @endif
                     <input type="text" class="form-control codigocliente" id="codigocliente" name="codigocliente"
                         value="{{ $clienteCodigo }}" placeholder="C&oacute;d." autocomplete="off"
+                        @if ($esAltaCob)
                         title="C&oacute;digo de cliente. F1 = consulta, Enter = resolver"
+                        @else
+                        title="El cliente de una cobranza grabada no se puede cambiar"
+                        readonly tabindex="-1"
+                        @endif
                         style="width: 5.5rem; flex-shrink: 0;">
                     <input type="text" class="form-control nombrecliente text-truncate" id="nombrecliente" name="nombrecliente"
                         value="{{ $clienteNombre }}" placeholder="Nombre" readonly
@@ -108,11 +115,18 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                         <i class="fa fa-edit"></i>
                     </a>
                 </div>
+                @if ($esAltaCob)
                 <small class="form-text text-muted">F1 o lupa consulta; Enter resuelve por c&oacute;digo.</small>
+                @else
+                <small class="form-text text-muted">El cliente no se puede cambiar. Si est&aacute; mal, revierta o anule la cobranza y cargue una nueva.</small>
+                @endif
                 <label id="nombretiposuspension" class="col-form-label text-danger mb-0 d-block"></label>
                 <div id="cliente-avisos-banner" class="alert alert-warning py-1 px-2 mt-1 mb-0" role="status" style="display:none;"></div>
             </div>
         </div>
+        @if (! $esAltaCob)
+        <script>window.COBRANZA_CLIENTE_BLOQUEADO = true;</script>
+        @endif
         @if ($esBierzoCobranza)
         <div class="form-group row tm-transporte-campo">
             <label for="codigotransporte" class="col-lg-2 control-label text-right pr-2 requerido">{{ $etiquetaRepartoCob }}</label>

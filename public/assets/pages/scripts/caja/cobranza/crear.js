@@ -227,6 +227,12 @@ var saldoFinalCobranza = 0;
 		setInterval(function() {
 			let valorActual = $('#nombrecliente').val();
 			let clienteIdActual = String($('#cliente_id').val() || '');
+			if (window.COBRANZA_CLIENTE_BLOQUEADO) {
+				if (clienteIdActual !== clienteIdOriginal) {
+					$('#cliente_id').val(clienteIdOriginal);
+				}
+				return;
+			}
 			if (valorActual !== valorOriginal || clienteIdActual !== clienteIdOriginal) {
 
 				if ((valorOriginal == '' && clienteIdOriginal === '') && !(venta_id > 0))
@@ -1155,8 +1161,10 @@ var saldoFinalCobranza = 0;
 			$('.montoaplicadocomprobante').off('change');
 		}
 
-		// Activa eventos de consulta
-		activa_eventos_consultacliente();
+		// Activa eventos de consulta (en edición el cliente queda readonly: F1/lupa no cambian).
+		if (!window.COBRANZA_CLIENTE_BLOQUEADO) {
+			activa_eventos_consultacliente();
+		}
 		activa_eventos_consultabanco();
 
 		$('#tipotransaccion_caja_id').on('change', function (event) {

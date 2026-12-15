@@ -69,11 +69,14 @@ class CobranzaRepository implements CobranzaRepositoryInterface
 
     public function update(array $data, $id)
     {
+		$existente = $this->model->findOrFail($id);
+		// Candado: nunca persistir un cliente distinto al grabado.
+		$data['cliente_id'] = (int) $existente->cliente_id;
 		$data['usuario_id'] = Auth::user()->id;
 		$data['monto'] = $data['totalfinalcobranza'];
 		$data['moneda_id'] = $data['monedafinalcobranza_id'];
 
-		$cobranza = $this->model->findOrFail($id)->update($data);
+		$cobranza = $existente->update($data);
 
 		// Actualiza anita
 		$anita = self::actualizarAnita($data);

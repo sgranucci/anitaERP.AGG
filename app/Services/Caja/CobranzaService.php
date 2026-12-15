@@ -504,6 +504,17 @@ class CobranzaService
 		$this->aplicarRepartoBierzoEnData($data);
 
 		try {
+			$existente = $this->cobranzaRepository->find($id);
+			$clienteGrabado = (int) ($existente->cliente_id ?? 0);
+			$clienteRequest = (int) ($data['cliente_id'] ?? 0);
+			if ($clienteGrabado > 0 && $clienteRequest > 0 && $clienteRequest !== $clienteGrabado) {
+				return ['errores' => 'No se puede cambiar el cliente de una cobranza ya grabada. Revierta o anule y cargue una nueva.'];
+			}
+			// Candado: el cliente de una cobranza grabada no se mueve (CC / Anita quedarían inconsistentes).
+			if ($clienteGrabado > 0) {
+				$data['cliente_id'] = $clienteGrabado;
+			}
+
 			PeriodoContableCierreSupport::assertOperacionPermitida(
 				(int) ($data['empresa_id'] ?? 0),
 				(string) ($data['fecha'] ?? date('Y-m-d')),
