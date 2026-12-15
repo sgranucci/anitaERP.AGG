@@ -333,7 +333,7 @@ class PrecioController extends Controller
                             'precio' => 0,
                             'listaprecio_id' => 0,
                             'moneda_id' => 1,
-                            'incluyeimpuesto' => 1,
+                            'incluyeimpuesto' => \App\Support\Ventas\ListaprecioIncluyeImpuestoSupport::defaultSinLista(),
                         ];
                     }
                 }
@@ -367,7 +367,7 @@ class PrecioController extends Controller
                     $precio_talle = 0;
                     $listaprecio_id = 0;
                     $moneda_id = 1;
-                    $incluyeimpuesto = 1;
+                    $incluyeimpuesto = \App\Support\Ventas\ListaprecioIncluyeImpuestoSupport::defaultSinLista();
                 }
 
                 $array_precio[] = [
@@ -429,7 +429,9 @@ class PrecioController extends Controller
                 ? (int) $listaprecio_id
                 : 0;
             $moneda_id = 1;
-            $incluyeimpuesto = 1;
+            $incluyeimpuesto = \App\Support\Ventas\ListaprecioIncluyeImpuestoSupport::flagParaLista(
+                $listaprecio_id > 0 ? $listaprecio_id : null
+            );
         }
 
         $array_precio[] = [

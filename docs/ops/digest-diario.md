@@ -24,6 +24,16 @@ Cada mañana a las **09:30** se genera el resumen del **día anterior** y se env
 - Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
 - Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail`.
 
+## Slow query log (obligatorio para el bloque Slow queries)
+
+El digest lee `/var/log/mysql/mariadb-slow.log`. En MySQL 8 hay que activarlo una vez:
+
+```bash
+sudo /var/www/html/anitaERP/scripts/ops/habilitar-slow-log-mysql.sh
+```
+
+Eso escribe `zz-anita-slow-log.cnf`, reinicia MySQL (`long_query_time=1`) y deja ACL de lectura a `sergio`.
+
 ## Instalar / actualizar cron
 
 ```bash

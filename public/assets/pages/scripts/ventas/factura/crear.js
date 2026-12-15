@@ -1225,7 +1225,8 @@
 		cantidadmodal_txt = "";
 	}
 
-	function asignaPrecio(Particulo_id, Ptalle_id, Pcombinacion_id)
+	/** Precio por talle/combinación para el modal de medidas (no confundir con window.asignaPrecio). */
+	function asignaPrecioPorTalles(Particulo_id, Ptalle_id, Pcombinacion_id)
 	{
 		var url = carpetaBase+'/stock/asignaprecio/'+Particulo_id+'/'+Ptalle_id;
 		if (Pcombinacion_id) {
@@ -1249,6 +1250,70 @@
         setTimeout(() => {
 			return(precio);
         }, 300);
+	}
+
+	/**
+	 * Al elegir artículo (consulta.js / SKU): trae precio + lista + incluyeimpuesto
+	 * del cliente. En Bierzo lo redefine crear-bierzo-items.js; en Ferli hace falta
+	 * acá — si no, se usaba asignaPrecioPorTalles con firma incorrecta y el flag
+	 * quedaba mal (÷1.21 sobre listas netas, ej. pares sueltos).
+	 */
+	if (!window.FL_FACTURA_LAYOUT_PEDIDO) {
+		window.asignaPrecio = function (ptr, Particulo_id, Ptalle_id) {
+			var esNc = $('#formgeneral').attr('data-factura-proceso') === 'nc';
+			if (esNc && !window.facturaPuedeModificarPrecioNc) {
+				return;
+			}
+			var $tr = $(ptr).closest('tr');
+			if (!$tr.length) {
+				return;
+			}
+			var cliente_id = $('#cliente_id').val();
+			var codigoCliente = ($('#codigocliente').val() || '').toString().trim();
+			var articulo_id = $tr.find('.articulo_id').val() || Particulo_id;
+			if ((!codigoCliente && !cliente_id) || !articulo_id) {
+				return;
+			}
+			if (typeof window.facturaLineaOrigenPedidoOt === 'function' && window.facturaLineaOrigenPedidoOt($tr)) {
+				return;
+			}
+			var claveCliente = codigoCliente || cliente_id;
+			$.get(carpetaBase + '/stock/asignapreciocliente/' + articulo_id + '/' + encodeURIComponent(claveCliente), function (data) {
+				var precio;
+				var listaprecio_id;
+				var incluyeimpuesto;
+				var moneda_id;
+				$.each(data || [], function (_, value) {
+					precio = parseFloat(value.precio);
+					listaprecio_id = value.listaprecio_id;
+					incluyeimpuesto = value.incluyeimpuesto;
+					moneda_id = value.moneda_id;
+				});
+				if (typeof window.listaprecioIdEsValidoLineaVentas === 'function'
+					&& !window.listaprecioIdEsValidoLineaVentas(listaprecio_id)) {
+					var skuPrecio = ($tr.find('.codigoarticulo, .codigoarticulolocal').first().val() || '').trim();
+					if (typeof window.limpiarLineaArticuloSinListaprecio === 'function') {
+						window.limpiarLineaArticuloSinListaprecio($tr, skuPrecio);
+					}
+					return;
+				}
+				var $precio = $tr.find('.precio');
+				if (!isNaN(precio)) {
+					$precio.val(typeof redondearDecimales === 'function' ? redondearDecimales(precio, 2) : precio);
+				}
+				$tr.find('.listaprecio_id').val(listaprecio_id);
+				$tr.find('.incluyeimpuesto').val(incluyeimpuesto);
+				if (moneda_id) {
+					$tr.find('.moneda_id').val(moneda_id);
+				}
+				if (typeof window.facturaSincronizarPrecioConcepto === 'function') {
+					window.facturaSincronizarPrecioConcepto(false);
+				}
+				if (typeof calculaFactura === 'function') {
+					calculaFactura();
+				}
+			});
+		};
 	}
 
     $(function () {
@@ -2059,7 +2124,7 @@
 
 			let jsonTallesId = JSON.stringify(talleid); 
 
-			asignaPrecio(articulo_id, jsonTallesId, combinacion_id);
+			asignaPrecioPorTalles(articulo_id, jsonTallesId, combinacion_id);
 
 			off = 0;
 		    var flError = false;
@@ -2110,6 +2175,12 @@
 			}
 			if (monNum > 0) {
 				$trPrecio.find('.moneda_id').val(monNum);
+			}
+			// Tilde «Precio neto» ON fuerza neto en artículo a mano (no pisa picking).
+			if (typeof window.facturaSincronizarPrecioConcepto === 'function') {
+				window.facturaSincronizarPrecioConcepto(false);
+			} else if (typeof facturaSincronizarPrecioConcepto === 'function') {
+				facturaSincronizarPrecioConcepto(false);
 			}
 	
         	}, 300);
@@ -2522,6 +2593,11 @@
 		activa_eventos(false);
 		if (typeof window.aplicarConceptoVentaCabeceraALineasVacias === 'function') {
 			window.aplicarConceptoVentaCabeceraALineasVacias();
+		}
+		if (typeof window.facturaSincronizarPrecioConcepto === 'function') {
+			window.facturaSincronizarPrecioConcepto(false);
+		} else if (typeof facturaSincronizarPrecioConcepto === 'function') {
+			facturaSincronizarPrecioConcepto(false);
 		}
 		if (typeof window.facturaActualizarColumnasGrilla === 'function') {
 			window.facturaActualizarColumnasGrilla();

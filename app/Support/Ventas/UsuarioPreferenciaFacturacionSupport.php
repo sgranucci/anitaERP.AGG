@@ -62,7 +62,13 @@ final class UsuarioPreferenciaFacturacionSupport
                 $desdeUsuario['puntoventa_id'] = self::idPositivo($usuario->{self::COL_PV} ?? null);
                 $desdeUsuario['puntoventaremito_id'] = self::idPositivo($usuario->{self::COL_PV_REMITO} ?? null);
                 if (self::tieneColumnaPrecioNeto()) {
-                    $precioNeto = (bool) ($usuario->{self::COL_PRECIO_NETO} ?? false);
+                    $rawPrecioNeto = $usuario->{self::COL_PRECIO_NETO};
+                    // null = nunca eligió. Ferli mayorista: default ON (neto).
+                    if ($rawPrecioNeto === null) {
+                        $precioNeto = \App\Support\Configuracion\EntornoEmpresaSupport::esFerli();
+                    } else {
+                        $precioNeto = (bool) $rawPrecioNeto;
+                    }
                 }
                 if (self::tieneColumnaKilosFinales()) {
                     $rawKilos = $usuario->{self::COL_KILOS_FINALES};

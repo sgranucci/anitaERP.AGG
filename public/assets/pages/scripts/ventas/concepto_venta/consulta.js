@@ -874,6 +874,29 @@ function facturaConceptoPrecioEsNeto() {
     return facturaHayTildePrecioConcepto() && $('#factura_concepto_precio_neto').is(':checked');
 }
 
+/** Picking / OT / pedido: el flag viene de la lista del origen; no lo pisa el tilde. */
+function facturaLineaOrigenPedidoOt($tr) {
+    if (!$tr || !$tr.length) {
+        return false;
+    }
+    if (String($tr.find('.picking_pedido_combinacion_id').val() || '') !== '') {
+        return true;
+    }
+    if (String($tr.find('.pedido_combinacion_id').val() || '') !== '') {
+        return true;
+    }
+    if (String($tr.find('.ordentrabajo_id').val() || '') !== '') {
+        return true;
+    }
+    if ($tr.find('.factura-abrir-picking-pedido').hasClass('tiene-picking')) {
+        return true;
+    }
+    if ($tr.attr('data-picking-llenando') === '1' || $tr.attr('data-ot-llenando') === '1') {
+        return true;
+    }
+    return false;
+}
+
 function facturaSincronizarPrecioConcepto(recalcular) {
     if (!facturaHayTildePrecioConcepto()) {
         return;
@@ -883,7 +906,18 @@ function facturaSincronizarPrecioConcepto(recalcular) {
     var incluye = neto ? 'N' : '1';
     $('#itemspedido-table tr.item-factura, #itemspedido-table tr.item-pedido').each(function () {
         var $tr = $(this);
-        if ($.trim($tr.find('.articulo_id').val() || '') !== '') {
+        var conArticulo = $.trim($tr.find('.articulo_id').val() || '') !== '';
+        if (conArticulo && facturaLineaOrigenPedidoOt($tr)) {
+            return;
+        }
+        if (conArticulo) {
+            // Artículo a mano: tilde ON fuerza neto. OFF no pisa un flag ya
+            // resuelto desde la lista (evita ÷1.21 sobre precios mayoristas).
+            if (neto) {
+                $tr.find('.incluyeimpuesto').val('N');
+            } else if ($.trim($tr.find('.incluyeimpuesto').val() || '') === '') {
+                $tr.find('.incluyeimpuesto').val('1');
+            }
             return;
         }
         $tr.find('.incluyeimpuesto').val(incluye);
@@ -897,6 +931,9 @@ window.facturaAlCambiarPrecioNeto = function () {
     facturaSincronizarPrecioConcepto(true);
     facturaRecordarPreferenciasMostrador();
 };
+
+window.facturaSincronizarPrecioConcepto = facturaSincronizarPrecioConcepto;
+window.facturaLineaOrigenPedidoOt = facturaLineaOrigenPedidoOt;
 
 function facturaHayTildeKilosFinales() {
     return $('#factura_kilos_finales_bonificacion').length > 0;

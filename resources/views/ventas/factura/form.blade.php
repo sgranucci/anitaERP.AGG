@@ -638,7 +638,7 @@
 			@endphp
 			<div class="card-tools d-flex align-items-center flex-wrap" style="gap:.75rem;">
 				<input type="hidden" name="concepto_precio_neto" id="factura_concepto_precio_neto_valor" value="{{ $conceptoPrecioNetoMarcado ? '1' : '0' }}">
-				<div class="custom-control custom-checkbox mb-0" title="Tildado: el precio del renglón sin artículo es neto y el IVA se suma. Sin tildar: el precio ya incluye el IVA. Se recuerda para este usuario.">
+				<div class="custom-control custom-checkbox mb-0" title="Tildado: el precio tipeado (concepto o artículo a mano) es neto y el IVA se suma. Sin tildar: el precio ya incluye el IVA. No pisa renglones de picking/OT/pedido. Se recuerda para este usuario.">
 					<input type="checkbox" class="custom-control-input" id="factura_concepto_precio_neto" onchange="if (window.facturaAlCambiarPrecioNeto) { window.facturaAlCambiarPrecioNeto(); }" @checked($conceptoPrecioNetoMarcado)>
 					<label class="custom-control-label font-weight-normal" for="factura_concepto_precio_neto">Precio neto</label>
 				</div>

@@ -142,7 +142,7 @@ class PrecioServiceFerli
             'precio' => 0,
             'listaprecio_id' => 0,
             'moneda_id' => 1,
-            'incluyeimpuesto' => 1,
+            'incluyeimpuesto' => \App\Support\Ventas\ListaprecioIncluyeImpuestoSupport::defaultSinLista(),
         ];
     }
 

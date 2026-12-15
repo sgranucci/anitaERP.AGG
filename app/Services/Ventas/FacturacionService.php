@@ -3345,13 +3345,16 @@ class FacturacionService
 			} elseif ($listaprecioGlobalId) {
 				$listaprecio_id = $listaprecioGlobalId;
 			}
+			$listaprecioDesdeFormulario = \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::listaprecioIdValido($listaprecio_id);
+			$listaResueltaPorFallback = false;
 
-			if ($articulo_id && ! \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::listaprecioIdValido($listaprecio_id)) {
+			if ($articulo_id && ! $listaprecioDesdeFormulario) {
 				$listaprecio_id = \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::resolverFallback(
 					(int) $articulo_id,
 					(int) $cliente_id,
 					$fechaFactura,
 				);
+				$listaResueltaPorFallback = \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::listaprecioIdValido($listaprecio_id);
 			}
 
 			// NC / ND de reversión: el precio e incluyeimpuesto ya vienen del origen.
@@ -3384,22 +3387,55 @@ class FacturacionService
 				$impuesto_id = $this->impuestoService->idIva21PorDefecto();
 			}
 
+			$pickingCombId = 0;
+			$pedidoCombId = 0;
+			$otIdLinea = 0;
+			if (is_array($data['picking_pedido_combinacion_ids'] ?? null)) {
+				$pickingCombId = (int) ($data['picking_pedido_combinacion_ids'][$offItem] ?? 0);
+			}
+			if (is_array($data['pedido_combinacion_ids'] ?? null)) {
+				$pedidoCombId = (int) ($data['pedido_combinacion_ids'][$offItem] ?? 0);
+			}
+			if (is_array($data['ordentrabajo_ids'] ?? null)) {
+				$otIdLinea = (int) ($data['ordentrabajo_ids'][$offItem] ?? 0);
+			}
+			$lineaDesdePedidoOt = $pickingCombId > 0 || $pedidoCombId > 0 || $otIdLinea > 0;
+			$lineaSinArticulo = (int) ($articulo_id ?? 0) <= 0;
+
+			$incluyeDesdeForm = null;
 			if (is_array($incluyeimpuestosInput) && isset($incluyeimpuestosInput[$offItem]) && (string) $incluyeimpuestosInput[$offItem] !== '') {
-				$incluyeImpuesto = $incluyeimpuestosInput[$offItem];
+				$incluyeDesdeForm = $incluyeimpuestosInput[$offItem];
+			}
+			if (! array_key_exists($listaprecio_id, $incluyePorLista)) {
+				$incluyePorLista[$listaprecio_id] = \App\Support\Ventas\ListaprecioIncluyeImpuestoSupport::flagParaLista(
+					(int) $listaprecio_id > 0 ? (int) $listaprecio_id : null
+				);
+			}
+			// Si la lista salió por fallback (el form no traía lista) o no vino flag,
+			// manda la lista: evita ÷1.21 cuando el hidden quedó en 1 por default viejo.
+			// NC/origen y picking/OT conservan el flag del form.
+			if ($incluyeDesdeForm !== null
+				&& ! $listaResueltaPorFallback
+				&& ($esNcMostrador || $omitirResolucionOtMostrador || $lineaDesdePedidoOt
+					|| ! \App\Support\Configuracion\EntornoEmpresaSupport::esFerli())
+			) {
+				$incluyeImpuesto = $incluyeDesdeForm;
 			} else {
-				if (! array_key_exists($listaprecio_id, $incluyePorLista)) {
-					$listaPrecio = Listaprecio::find($listaprecio_id);
-					$incluyePorLista[$listaprecio_id] = $listaPrecio ? $listaPrecio->incluyeimpuesto : '1';
-				}
 				$incluyeImpuesto = $incluyePorLista[$listaprecio_id];
 			}
 
-			// Renglón sin artículo (concepto o texto libre): el tilde dice si el importe tipeado es neto.
-			$lineaSinArticulo = (int) ($articulo_id ?? 0) <= 0;
-			if (! $esNcMostrador && $lineaSinArticulo && array_key_exists('concepto_precio_neto', $data)) {
-				$incluyeImpuesto = filter_var($data['concepto_precio_neto'], FILTER_VALIDATE_BOOLEAN) ? 'N' : '1';
-				if ($incluyeImpuesto === '1') {
-					$detraerPercepcionesConceptoPrecioFinal = true;
+			// Tilde «Precio neto»: concepto/texto libre, o artículo cargado a mano
+			// (no picking / OT / pedido). No pisa el flag del origen.
+			if (! $esNcMostrador && array_key_exists('concepto_precio_neto', $data)) {
+				$precioNetoTilde = filter_var($data['concepto_precio_neto'], FILTER_VALIDATE_BOOLEAN);
+				if ($lineaSinArticulo) {
+					$incluyeImpuesto = $precioNetoTilde ? 'N' : '1';
+					if ($incluyeImpuesto === '1') {
+						$detraerPercepcionesConceptoPrecioFinal = true;
+					}
+				} elseif (! $lineaDesdePedidoOt && $precioNetoTilde) {
+					// Artículo a mano + tilde ON → neto (no pisa picking/OT/pedido).
+					$incluyeImpuesto = 'N';
 				}
 			}
 
