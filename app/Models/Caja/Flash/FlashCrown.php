@@ -247,6 +247,23 @@ class FlashCrown extends Model implements Auditable
             && (int) $this->att === 0;
     }
 
+    /**
+     * Hueco para el job diario de saneamiento Anita (no el F5 de listado).
+     * Solo días no validados con attendance/mesas en cero (slot_r solo no alcanza:
+     * ese fue el bug CIP 11–12/12). No pisa flashes con juego ya cargado de jornada.
+     */
+    public function esHuecoSanearFallbackAnita(): bool
+    {
+        if ($this->estaValidado() || ! $this->necesitaFallbackAnita()) {
+            return false;
+        }
+
+        return (int) $this->att === 0
+            && abs((float) $this->cashdrop) < 0.02
+            && abs((float) $this->soft_mesas) < 0.02
+            && abs((float) $this->win_mesas) < 0.02;
+    }
+
     /** Win de mesas de juego (sin torneos). */
     public function getWinMesasAttribute(): float
     {

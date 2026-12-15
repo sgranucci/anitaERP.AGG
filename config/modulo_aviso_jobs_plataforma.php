@@ -97,5 +97,17 @@ return [
             'horario' => 'Diario · 02:40',
             'grupo' => 'sync',
         ],
+        [
+            'comando' => 'flash-crown:calcular-diario',
+            'etiqueta' => 'Flash Crown cálculo diario',
+            'horario' => 'Diario · 14:30 (Crown)',
+            'grupo' => 'sync',
+        ],
+        [
+            'comando' => 'flash-crown:sanear-fallback-anita',
+            'etiqueta' => 'Flash Crown sanear fallback Anita',
+            'horario' => 'Diario · 16:00 (Crown)',
+            'grupo' => 'sync',
+        ],
     ],
 ];

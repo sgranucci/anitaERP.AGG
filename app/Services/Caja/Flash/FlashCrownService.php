@@ -80,6 +80,153 @@ final class FlashCrownService
     }
 
     /**
+     * Saneamiento: días no validados con esHuecoSanearFallbackAnita() → reintento Anita (incl. CIP).
+     * No usa el throttle de F5: el job diario debe poder recuperar huecos viejos (ej. CIP
+     * calculado sin jornada y congelado por slot_r). No pisa días con mesas/att ya cargados.
+     *
+     * @param  list<int>|null  $salaIds  null = todas las salas del rango
+     * @return array{
+     *   desde: string,
+     *   hasta: string,
+     *   candidatos: int,
+     *   actualizados: int,
+     *   sin_cambio: int,
+     *   errores: list<string>,
+     *   filas: list<array{sala_id: int, codigo: string, fecha: string, flash_id: int, accion: string, detalle: string}>
+     * }
+     */
+    public function sanearFallbackAnitaRango(
+        string $desdeYmd,
+        string $hastaYmd,
+        bool $ejecutar = false,
+        ?array $salaIds = null,
+    ): array {
+        $desde = Carbon::parse($desdeYmd)->toDateString();
+        $hasta = Carbon::parse($hastaYmd)->toDateString();
+        if ($hasta < $desde) {
+            throw new \InvalidArgumentException('--hasta debe ser >= --desde.');
+        }
+
+        $query = FlashCrown::query()
+            ->with('sala:id,codigo,nombre')
+            ->whereDate('fecha', '>=', $desde)
+            ->whereDate('fecha', '<=', $hasta)
+            ->where(function ($q) {
+                $q->where('validado', false)->orWhereNull('validado');
+            })
+            ->orderBy('fecha')
+            ->orderBy('sala_id');
+
+        if ($salaIds !== null) {
+            $query->whereIn('sala_id', array_map('intval', $salaIds));
+        }
+
+        $resumen = [
+            'desde' => $desde,
+            'hasta' => $hasta,
+            'candidatos' => 0,
+            'actualizados' => 0,
+            'sin_cambio' => 0,
+            'errores' => [],
+            'filas' => [],
+        ];
+
+        foreach ($query->get() as $flash) {
+            if (! $flash->esHuecoSanearFallbackAnita()) {
+                continue;
+            }
+
+            $codigo = (string) ($flash->sala->codigo ?? '');
+            if ($codigo === '' || FlashCrownResultadoAnitaSalasSupport::porCodigo($codigo) === null) {
+                continue;
+            }
+
+            $fecha = $flash->fecha instanceof Carbon
+                ? $flash->fecha->toDateString()
+                : Carbon::parse((string) $flash->fecha)->toDateString();
+
+            $resumen['candidatos']++;
+            $antesAtt = (int) $flash->att;
+            $antesDrop = round((float) $flash->cashdrop, 2);
+            $antesWheel = round((float) $flash->wheel_r, 2);
+
+            if (! $ejecutar) {
+                $resumen['filas'][] = [
+                    'sala_id' => (int) $flash->sala_id,
+                    'codigo' => $codigo,
+                    'fecha' => $fecha,
+                    'flash_id' => (int) $flash->id,
+                    'accion' => 'candidato',
+                    'detalle' => sprintf(
+                        'att=%d drop=%.2f wheel=%.2f slot=%.2f',
+                        $antesAtt,
+                        $antesDrop,
+                        $antesWheel,
+                        (float) $flash->slot_r
+                    ),
+                ];
+
+                continue;
+            }
+
+            try {
+                $importado = $this->asegurarDesdeAnita((int) $flash->sala_id, $fecha);
+                $fresh = $importado?->fresh() ?? $flash->fresh();
+                $despuesAtt = (int) ($fresh->att ?? 0);
+                $despuesDrop = round((float) ($fresh->cashdrop ?? 0), 2);
+                $despuesWheel = round((float) ($fresh->wheel_r ?? 0), 2);
+                $cambio = $despuesAtt !== $antesAtt
+                    || abs($despuesDrop - $antesDrop) >= 0.02
+                    || abs($despuesWheel - $antesWheel) >= 0.02
+                    || ($fresh !== null && $fresh->esReplicaAnita() && ! $flash->esReplicaAnita());
+
+                if ($cambio) {
+                    $resumen['actualizados']++;
+                    $accion = 'actualizado';
+                } else {
+                    $resumen['sin_cambio']++;
+                    $accion = 'sin_cambio';
+                }
+
+                $resumen['filas'][] = [
+                    'sala_id' => (int) $flash->sala_id,
+                    'codigo' => $codigo,
+                    'fecha' => $fecha,
+                    'flash_id' => (int) $flash->id,
+                    'accion' => $accion,
+                    'detalle' => sprintf(
+                        'att %d→%d drop %.0f→%.0f wheel %.0f→%.0f',
+                        $antesAtt,
+                        $despuesAtt,
+                        $antesDrop,
+                        $despuesDrop,
+                        $antesWheel,
+                        $despuesWheel
+                    ),
+                ];
+            } catch (Throwable $e) {
+                $msg = $codigo.' '.$fecha.': '.$e->getMessage();
+                $resumen['errores'][] = $msg;
+                $resumen['filas'][] = [
+                    'sala_id' => (int) $flash->sala_id,
+                    'codigo' => $codigo,
+                    'fecha' => $fecha,
+                    'flash_id' => (int) $flash->id,
+                    'accion' => 'error',
+                    'detalle' => $e->getMessage(),
+                ];
+                Log::warning('flash_crown.sanear_fallback_anita.error', [
+                    'sala_id' => (int) $flash->sala_id,
+                    'fecha' => $fecha,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $resumen;
+    }
+
+    /**
      * Listado / consulta: si el flash ya tiene el día, no lo pisa la jornada
      * (abierta o cerrada: mismo criterio). Solo Recalcular / forzar regenera desde tesorería.
      * Sin flash y sin jornada → intenta Anita (resultado + resulol).

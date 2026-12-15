@@ -888,6 +888,15 @@ class Kernel extends ConsoleKernel
             ->when(fn () => EntornoEmpresaSupport::esCrown()
                 && (bool) config('caja.flash_crown_calculo_diario.habilitado', true));
 
+        // Flash Crown: rellena huecos Anita (incl. CIP) en días no validados.
+        $schedule->command('flash-crown:sanear-fallback-anita --ejecutar')
+            ->dailyAt((string) config('caja.flash_crown_sanear_fallback_anita.hora', '16:00'))
+            ->runInBackground()
+            ->withoutOverlapping(60)
+            ->appendOutputTo(storage_path('logs/flash-crown-sanear-fallback-anita-schedule.log'))
+            ->when(fn () => EntornoEmpresaSupport::esCrown()
+                && (bool) config('caja.flash_crown_sanear_fallback_anita.habilitado', true));
+
         // tesoreria_crown.avisos → Programador (solo Crown).
         // $schedule->command('tesoreria-crown:avisos --ejecutar --anita --mail')->dailyAt(...);
 

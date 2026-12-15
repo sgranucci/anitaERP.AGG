@@ -298,6 +298,18 @@ return [
         'habilitado' => filter_var(env('FLASH_CROWN_CALCULO_DIARIO_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
         'hora' => env('FLASH_CROWN_CALCULO_DIARIO_HORA', '14:30'),
     ],
+    /*
+     * Recupera huecos (días no validados con necesitaFallbackAnita), incl. CIP.
+     * Corre después del cálculo diario. Comando: flash-crown:sanear-fallback-anita
+     */
+    'flash_crown_sanear_fallback_anita' => [
+        'habilitado' => filter_var(
+            env('FLASH_CROWN_SANEAR_FALLBACK_ANITA_HABILITADO', true),
+            FILTER_VALIDATE_BOOLEAN
+        ),
+        'hora' => env('FLASH_CROWN_SANEAR_FALLBACK_ANITA_HORA', '16:00'),
+        'dias_atras' => (int) env('FLASH_CROWN_SANEAR_FALLBACK_ANITA_DIAS', 7),
+    ],
     'flash_reporte_crown' => [
         'distribucion_habilitada' => filter_var(
             env('FLASH_REPORTE_CROWN_DISTRIBUCION', false),
