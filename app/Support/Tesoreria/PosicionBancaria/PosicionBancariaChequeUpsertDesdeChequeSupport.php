@@ -50,15 +50,19 @@ final class PosicionBancariaChequeUpsertDesdeChequeSupport
             ->first();
 
         if ($anulado) {
-            if ($existing && $existing->activo) {
-                $existing->activo = false;
-                $existing->en_portfolio_posicion = false;
-                $existing->estado = 'A';
-                $json = is_array($existing->origen_json) ? $existing->origen_json : [];
-                $json['baja_desde_cheque_at'] = now()->toIso8601String();
-                $json['cheque_id'] = $cheque->id;
-                $existing->origen_json = $json;
-                $existing->save();
+            if ($existing) {
+                $yaBaja = ! $existing->activo
+                    && strtoupper(trim((string) ($existing->estado ?? ''))) === 'A';
+                if (! $yaBaja) {
+                    $existing->activo = false;
+                    $existing->en_portfolio_posicion = false;
+                    $existing->estado = 'A';
+                    $json = is_array($existing->origen_json) ? $existing->origen_json : [];
+                    $json['baja_desde_cheque_at'] = now()->toIso8601String();
+                    $json['cheque_id'] = $cheque->id;
+                    $existing->origen_json = $json;
+                    $existing->save();
+                }
             }
 
             return;

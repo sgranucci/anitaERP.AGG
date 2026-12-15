@@ -144,6 +144,39 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeContable($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($canje));
+        $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($canje));
+    }
+
+    public function test_cheque_vigente_post_canje_prioriza_numero_nuevo(): void
+    {
+        $opp = [
+            'tipo_comp' => 'OPP',
+            'descripcion' => 'OPP 370494 ENERGY SAVER S Ch: 82048538',
+            'cheque_vigente' => '82048654',
+        ];
+        $banco = [
+            'voucher_number' => '82048654',
+            'code_description_ib' => 'CH DEP 48 82048654 CHEQUE P/CAMARA',
+        ];
+
+        $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($opp));
+        $this->assertTrue(ConciliacionBancariaReferenciaSupport::coincideCheque($opp, $banco));
+        $this->assertFalse(ConciliacionBancariaReferenciaSupport::chequeNoCoincideConBanco($opp, $banco));
+    }
+
+    public function test_cheques_distintos_sin_canje_no_coinciden_por_importe(): void
+    {
+        $opp = [
+            'tipo_comp' => 'OPP',
+            'descripcion' => 'OPP Ch: 11111111',
+        ];
+        $banco = [
+            'voucher_number' => '22222222',
+            'code_description_ib' => 'CH DEP 48 22222222 CHEQUE P/CAMARA',
+        ];
+
+        $this->assertFalse(ConciliacionBancariaReferenciaSupport::coincideCheque($opp, $banco));
+        $this->assertTrue(ConciliacionBancariaReferenciaSupport::chequeNoCoincideConBanco($opp, $banco));
     }
 
     public function test_canje_extrae_cheque_terceros(): void

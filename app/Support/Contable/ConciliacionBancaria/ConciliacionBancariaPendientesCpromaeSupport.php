@@ -166,10 +166,9 @@ final class ConciliacionBancariaPendientesCpromaeSupport
             $empresaId,
             $ccId,
         );
-        // Semilla Excel/snapshot puede reinyectar un CHP ya canjeado (estado A / reemplazado).
-        if ($excluirAnulados) {
-            $pendientes = $this->quitarPendientesFueraDeCartera($pendientes, $empresaId, $ccId);
-        }
+        // Siempre: la semilla Excel/snapshot reinyecta CHP canjeados; hay que sacarlos
+        // aunque excluirAnulados venga false ($semilla === [] en el caller).
+        $pendientes = $this->quitarPendientesFueraDeCartera($pendientes, $empresaId, $ccId);
         usort($pendientes, static function (array $a, array $b): int {
             return [$a['fecha_emision'] ?? '', $a['numero_cheque']]
                 <=> [$b['fecha_emision'] ?? '', $b['numero_cheque']];
@@ -437,13 +436,16 @@ final class ConciliacionBancariaPendientesCpromaeSupport
             }
         }
 
-        // posicion_bancaria: activo=0 tras canje (baja_desde_cheque).
+        // posicion_bancaria: baja por activo=0 o estado A (a veces activo quedó 1 tras canje).
         if ($cuentacajaId > 0 && Schema::hasTable('posicion_bancaria_cheque')) {
             $bajas = PosicionBancariaCheque::query()
                 ->where('empresa_id', $empresaId)
                 ->where('cuentacaja_id', $cuentacajaId)
                 ->whereIn('numero_cheque', $nros)
-                ->where('activo', false)
+                ->where(function ($q): void {
+                    $q->where('activo', false)
+                        ->orWhereRaw("UPPER(TRIM(COALESCE(estado, ''))) = 'A'");
+                })
                 ->pluck('numero_cheque');
             foreach ($bajas as $nro) {
                 $n = ltrim((string) preg_replace('/\D/', '', (string) $nro), '0');

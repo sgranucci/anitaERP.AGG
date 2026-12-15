@@ -482,12 +482,25 @@
         if (lado === 'b') {
             return digitosRef(mov.voucher_number);
         }
+        // Vigente post-canje (OPP viejo → número del cheque nuevo en extracto).
+        var vig = digitosRef(mov.cheque_vigente);
+        if (vig && !/^0*$/.test(vig)) return vig;
+        var ref = digitosRef(mov.cheque_ref);
+        if (ref && !/^0*$/.test(ref)) return ref;
         var d = String(mov.descripcion || '');
         var m = d.match(/\bCh:\s*(\d{5,12})\b/i);
         if (m) return digitosRef(m[1]);
         // Canje: "ch. propio N° 82048538" / "ch. terceros N° …"
         m = d.match(/\bch\.\s*(?:propio|terceros)\s*N[°ºo]?\s*(\d{5,12})\b/i);
         return m ? digitosRef(m[1]) : '';
+    }
+
+    /** Misma ref o canje (canje_alias: viejo → nuevo). */
+    function refsChequeEquivalentes(a, b) {
+        if (!a || !b || /^0*$/.test(a) || /^0*$/.test(b)) return false;
+        if (a === b) return true;
+        var map = estado.canje_alias || {};
+        return map[a] === b || map[b] === a;
     }
 
     function marcarSugeridosDesdeBase() {
@@ -511,11 +524,17 @@
         } else {
             return;
         }
-        var refBase = refCheque(base, ladoOtra === 'b' ? 'c' : 'b');
+        var ladoBase = ladoOtra === 'b' ? 'c' : 'b';
+        var refBase = refCheque(base, ladoBase);
+        if (/^0*$/.test(refBase)) refBase = '';
         otra.forEach(function (m) {
             if (usados[m.hash]) return;
+            var refM = refCheque(m, ladoOtra);
+            if (/^0*$/.test(refM)) refM = '';
+            // No sugerir otro cheque distinto solo por importe (salvo canje viejo↔nuevo).
+            if (refBase && refM && !refsChequeEquivalentes(refBase, refM)) return;
             var mismoImp = Math.abs(Math.abs(m.importe) - Math.abs(base.importe)) <= tolerancia;
-            var mismaRef = refBase && refCheque(m, ladoOtra) === refBase;
+            var mismaRef = refBase && refM && refsChequeEquivalentes(refBase, refM);
             if (mismoImp || mismaRef) m._sugerido = true;
         });
     }
@@ -534,7 +553,6 @@
     function buscarMejorPar(base, ladoBase, opciones) {
         opciones = opciones || {};
         var excluir = opciones.excluir || {};
-        var estricto = !!opciones.estricto;
         var otra = ladoBase === 'c' ? estado.banco : estado.contables;
         var usados = ladoBase === 'c' ? mapHashesB : mapHashesC;
         var ladoOtra = ladoBase === 'c' ? 'b' : 'c';
@@ -545,14 +563,12 @@
         var mejorPorRef = null;
         otra.forEach(function (m) {
             if (usados[m.hash] || excluir[m.hash]) return;
-            if (estricto) {
-                // Con varios cheques a la vez no se cruzan dos cheques con número distinto aunque el importe coincida.
-                var refM = refCheque(m, ladoOtra);
-                if (/^0*$/.test(refM)) refM = '';
-                if (refBase && refM && refBase !== refM) return;
-            }
+            var refM = refCheque(m, ladoOtra);
+            if (/^0*$/.test(refM)) refM = '';
+            // Nunca cruzar dos cheques con número distinto (salvo canje viejo↔nuevo).
+            if (refBase && refM && !refsChequeEquivalentes(refBase, refM)) return;
             var d = Math.abs(Math.abs(m.importe) - Math.abs(base.importe));
-            if (refBase && refCheque(m, ladoOtra) === refBase) {
+            if (refBase && refM && refsChequeEquivalentes(refBase, refM)) {
                 if (!mejorPorRef || d < Math.abs(Math.abs(mejorPorRef.importe) - Math.abs(base.importe))) {
                     mejorPorRef = m;
                 }
@@ -668,6 +684,12 @@
         }
         if (lado === 'c' && esCanjeContable(mov) && !esAnulacion(mov)) {
             marca += ' <span class="badge badge-info" title="Canje: cruzá las dos patas Debe/Haber sin banco">CANJE</span>';
+        }
+        if (lado === 'c' && mov.cheque_ref && mov.cheque_vigente
+            && digitosRef(mov.cheque_ref) !== digitosRef(mov.cheque_vigente)
+            && !/^0*$/.test(digitosRef(mov.cheque_vigente))) {
+            marca += ' <span class="badge badge-primary" title="Canjeado: en extracto figura el cheque nuevo">'
+                + '→ Ch: ' + digitosRef(mov.cheque_vigente) + '</span>';
         }
         if (lado === 'c' && mapHashesC[mov.hash]) {
             marca += ' <span class="badge badge-dark" title="Ya está en un cruce. Desconcilialo en Conciliados del período para cruzarlo con su anulación.">ya conciliado</span>';

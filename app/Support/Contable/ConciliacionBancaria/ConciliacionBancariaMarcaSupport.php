@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\Schema;
      * Un movimiento de stock (cheque, cobranza u OPP/OPA) tiene identidad CHEQ|TIP|número
      * (ver {@see hashChequeStock}) además del hash del mayor: se marcan las dos, así el stock
      * y la cartera lo ven conciliado y no lo reinyectan como pendiente.
+     * Si hubo canje, también se marca el cheque_vigente (el número que quedó en cartera /
+     * extracto), porque el mayor sigue diciendo "Ch:" del cheque viejo.
      */
 final class ConciliacionBancariaMarcaSupport
 {
@@ -288,6 +290,7 @@ final class ConciliacionBancariaMarcaSupport
     /**
      * Identidad estable (CHEQ|TIP|número) de un movimiento del mayor que el stock también puede listar
      * (cheque, cobranza, OPP/OPA). Null si no aplica, o si es una anulación (la marca la pone el original).
+     * Si hubo canje, preferí {@see hashesIdentidadCheque}: también incluye el cheque_vigente.
      *
      * @param  array<string, mixed>  $contable
      */
@@ -299,6 +302,35 @@ final class ConciliacionBancariaMarcaSupport
         $i = ConciliacionBancariaSinConciliarReporteSupport::identidadContable($contable);
 
         return self::hashIdentidadDesdeTipoNumero($i['tip'], $i['numero']);
+    }
+
+    /**
+     * Identidades CHEQ a marcar/quitar junto con el hash del mayor.
+     * Incluye la del comprobante (Ch: / tip+nro) y, post-canje, el cheque_vigente.
+     *
+     * @param  array<string, mixed>  $contable
+     * @return list<string>
+     */
+    public static function hashesIdentidadCheque(array $contable): array
+    {
+        if (preg_match('/\bANULA\b/i', (string) ($contable['descripcion'] ?? '')) === 1) {
+            return [];
+        }
+
+        $out = [];
+        $principal = self::hashIdentidadCheque($contable);
+        if ($principal !== null) {
+            $out[$principal] = true;
+        }
+
+        // El stock pendiente post-canje es el cheque nuevo; el asiento sigue con "Ch:" del viejo.
+        $vigenteRaw = preg_replace('/\D/', '', (string) ($contable['cheque_vigente'] ?? ''));
+        $vigente = ltrim((string) $vigenteRaw, '0');
+        if ($vigente !== '') {
+            $out[self::hashChequeStock('CHP', $vigente)] = true;
+        }
+
+        return array_keys($out);
     }
 
     /** Identidad de stock a partir de tipo y número ya normalizados (o crudos). */
@@ -433,17 +465,13 @@ final class ConciliacionBancariaMarcaSupport
         return self::borrar(ConciliacionBancariaMarca::query()->where('par_id', $parId));
     }
 
-    /** Se va una línea de grupo: salen sus marcas (la propia y la identidad de cheque que pidió). */
+    /** Se va una línea de grupo: salen sus marcas (la propia y las identidades de cheque que pidió). */
     public static function quitarDeGrupoLinea(int $grupoId, string $hash, array $movimiento = []): int
     {
         if (! self::existeTabla() || $grupoId <= 0) {
             return 0;
         }
-        $hashes = [$hash];
-        $identidad = self::hashIdentidadCheque($movimiento);
-        if ($identidad !== null) {
-            $hashes[] = $identidad;
-        }
+        $hashes = array_values(array_unique(array_merge([$hash], self::hashesIdentidadCheque($movimiento))));
 
         return self::borrar(ConciliacionBancariaMarca::query()->where('grupo_id', $grupoId)->whereIn('hash', $hashes));
     }
@@ -500,16 +528,17 @@ final class ConciliacionBancariaMarcaSupport
         mixed $fechaMov,
         ?Carbon $conciliadoAt = null,
     ): int {
-        $hash = self::hashIdentidadCheque($mov);
-        if ($hash === null) {
-            return 0;
+        $n = 0;
+        $descripcion = (string) ($mov['descripcion'] ?? '');
+        foreach (self::hashesIdentidadCheque($mov) as $hash) {
+            $n += self::insertar($base, $fechaConciliacion, self::LADO_ERP, $hash, [
+                'tipo_comp' => explode('|', $hash)[1] ?? 'CHP',
+                'nro' => explode('|', $hash)[2] ?? '',
+                'descripcion' => $descripcion,
+            ], $fechaMov, $conciliadoAt);
         }
 
-        return self::insertar($base, $fechaConciliacion, self::LADO_ERP, $hash, [
-            'tipo_comp' => explode('|', $hash)[1] ?? 'CHP',
-            'nro' => explode('|', $hash)[2] ?? '',
-            'descripcion' => (string) ($mov['descripcion'] ?? ''),
-        ], $fechaMov, $conciliadoAt);
+        return $n;
     }
 
     /**
@@ -671,7 +700,11 @@ final class ConciliacionBancariaMarcaSupport
             if ($conciliado) {
                 $q->where('activo', true)->update(['activo' => false, 'updated_at' => now()]);
             } else {
-                $q->where('activo', false)->update(['activo' => true, 'updated_at' => now()]);
+                // No reabrir CHP anulado/canjeado (estado A): el desconciliar de una marca
+                // CHEQ no puede revivir un cheque que ya salió de cartera.
+                $q->where('activo', false)
+                    ->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) <> 'A'")
+                    ->update(['activo' => true, 'updated_at' => now()]);
             }
         }
     }

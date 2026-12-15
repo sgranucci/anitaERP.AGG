@@ -83,10 +83,9 @@ final class AjusteCostoTitoRecepcionPrecioService
             ];
         }
 
-        $recepmovPorClave = $this->cargarRecepmov($detalles);
         $out = [];
         foreach ($detalles as $fila) {
-            $conv = $this->convertirAPesos($fila, $recepmovPorClave);
+            $conv = $this->convertirAPesos($fila, []);
             $precioPesos = (float) $conv['precio'];
             $cantidad = (float) $fila['cantidad'];
             $out[] = [
@@ -160,7 +159,6 @@ final class AjusteCostoTitoRecepcionPrecioService
             ];
         }
 
-        $recepmovPorClave = $this->cargarRecepmov(array_values($detalles));
         $out = [];
         foreach ($partes as $parte) {
             $id = (int) ($parte['linea_id'] ?? 0);
@@ -172,7 +170,7 @@ final class AjusteCostoTitoRecepcionPrecioService
             if ($fila === null) {
                 throw new RuntimeException('Línea COM id '.$id.' no válida.');
             }
-            $conv = $this->convertirAPesos($fila, $recepmovPorClave);
+            $conv = $this->convertirAPesos($fila, []);
             $precioPesosAntes = (float) $conv['precio'];
             $cantidad = (float) $fila['cantidad'];
             if ($cantidad <= 0 || $precioPesosAntes <= 0) {
@@ -335,34 +333,8 @@ final class AjusteCostoTitoRecepcionPrecioService
      */
     private function convertirAPesos(array $fila, array $recepmovPorClave): array
     {
-        $sucursal = (int) ($fila['anita_sucursal'] ?? 0);
-        $nro = (int) ($fila['anita_nro'] ?? 0);
-        $sku = trim((string) ($fila['sku'] ?? ''));
-        if ($sucursal > 0 && $nro > 0 && $sku !== '') {
-            $tipo = trim((string) ($fila['anita_tipo'] ?? 'COM')) ?: 'COM';
-            $letra = trim((string) ($fila['anita_letra'] ?? 'X')) ?: 'X';
-            $clave = $tipo.'|'.$letra.'|'.$sucursal.'|'.$nro;
-            if (isset($recepmovPorClave[$clave])) {
-                $lin = RecepcionProveedorAnitaImportSupport::lineaRecepmovPorSku($recepmovPorClave[$clave], $sku);
-                if ($lin !== null) {
-                    $monedaId = RecepcionProveedorAnitaImportSupport::monedaIdDesdeCodigoAnita($lin->recv_cod_mon ?? 1);
-                    $cotizacion = (float) ($lin->recv_cotizacion ?? 1) ?: 1.0;
-                    $precio = ArticuloPrecioUltimaCompraSupport::precioUnitarioMonedaLocal(
-                        (float) ($lin->recv_precio ?? 0),
-                        $monedaId,
-                        $cotizacion
-                    );
-                    if ($precio > 0) {
-                        return [
-                            'precio' => $precio,
-                            'moneda' => $this->abreviaturaMoneda($monedaId),
-                            'cotizacion' => $cotizacion,
-                            'fuente' => ArticuloPrecioPromedioCompraSupport::FUENTE_RECEPMOV,
-                        ];
-                    }
-                }
-            }
-        }
+        // Solo ERP: moneda/cotización ya alineadas. No leer recepmov (evita precio Anita desfasado).
+        unset($recepmovPorClave);
 
         $monedaId = isset($fila['moneda_id']) ? (int) $fila['moneda_id'] : 0;
         $cotizacion = isset($fila['cotizacion']) ? (float) $fila['cotizacion'] : 1.0;

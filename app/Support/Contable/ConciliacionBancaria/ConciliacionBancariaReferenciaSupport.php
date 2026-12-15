@@ -286,32 +286,156 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
+     * Número de cheque del mayor para cruce con banco: Ch: N, canje, o vigente post-canje.
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerChequeContableParaBanco(array $contable): ?string
+    {
+        $vigente = self::normalizarNumero((string) ($contable['cheque_vigente'] ?? ''));
+        if ($vigente !== '' && $vigente !== '0') {
+            return $vigente;
+        }
+
+        return self::extraerChequeParaAnulacion($contable);
+    }
+
+    /**
      * @param  array<string, mixed>  $contable
      * @param  array<string, mixed>  $banco
      */
     public static function coincideCheque(array $contable, array $banco): bool
     {
-        $chC = self::extraerChequeContable($contable);
+        $chC = self::extraerChequeContableParaBanco($contable);
         $chB = self::extraerChequeBanco($banco);
+        if ($chC === null || $chB === null) {
+            return false;
+        }
+        if ($chC === $chB) {
+            return true;
+        }
 
-        return $chC !== null && $chB !== null && $chC === $chB;
+        // Canje: OPP/CAN del cheque viejo vs extracto del cheque nuevo (o al revés).
+        return self::sonEquivalentesPorCanje($chC, $chB);
     }
 
     /**
-     * El mayor trae un cheque (Ch: N) y el banco no tiene ese mismo número.
-     * El cruce automático no puede usar solo el importe: si no, un cheque queda
-     * conciliado contra el débito de otro.
+     * El mayor trae un cheque (Ch: N / canje) y el banco no tiene ese mismo número
+     * ni el del canje. El cruce automático no puede usar solo el importe.
      *
      * @param  array<string, mixed>  $contable
      * @param  array<string, mixed>  $banco
      */
     public static function chequeNoCoincideConBanco(array $contable, array $banco): bool
     {
-        if (self::extraerChequeContable($contable) === null) {
+        if (self::extraerChequeContableParaBanco($contable) === null) {
             return false;
         }
 
         return ! self::coincideCheque($contable, $banco);
+    }
+
+    /**
+     * ¿a y b son el mismo cheque vía canje (cheque_reemplaza_id)?
+     */
+    public static function sonEquivalentesPorCanje(string $a, string $b): bool
+    {
+        $a = self::normalizarNumero($a);
+        $b = self::normalizarNumero($b);
+        if ($a === '' || $a === '0' || $b === '' || $b === '0' || $a === $b) {
+            return $a === $b && $a !== '' && $a !== '0';
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable('cheque')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('cheque', 'cheque_reemplaza_id')) {
+            return false;
+        }
+
+        static $cache = [];
+        $clave = $a < $b ? $a.'|'.$b : $b.'|'.$a;
+        if (array_key_exists($clave, $cache)) {
+            return $cache[$clave];
+        }
+
+        $nuevos = \App\Models\Caja\Cheque::query()
+            ->whereIn('numerocheque', [$a, $b])
+            ->where('origen', 'E')
+            ->whereNotNull('cheque_reemplaza_id')
+            ->where('cheque_reemplaza_id', '>', 0)
+            ->get(['id', 'numerocheque', 'cheque_reemplaza_id']);
+
+        foreach ($nuevos as $nuevo) {
+            $nNew = self::normalizarNumero((string) $nuevo->numerocheque);
+            $old = \App\Models\Caja\Cheque::query()
+                ->where('id', (int) $nuevo->cheque_reemplaza_id)
+                ->value('numerocheque');
+            if ($old === null) {
+                continue;
+            }
+            $nOld = self::normalizarNumero((string) $old);
+            if (($nOld === $a && $nNew === $b) || ($nOld === $b && $nNew === $a)) {
+                return $cache[$clave] = true;
+            }
+        }
+
+        return $cache[$clave] = false;
+    }
+
+    /**
+     * Mapa número reemplazado → número vigente (canje). El vigente se mapea a sí mismo.
+     *
+     * @param  list<string>  $nros
+     * @return array<string, string>
+     */
+    public static function mapaChequeVigentePorCanje(array $nros, int $empresaId = 0, int $cuentacajaId = 0): array
+    {
+        $nros = array_values(array_unique(array_filter(array_map(
+            static fn ($n) => self::normalizarNumero((string) $n),
+            $nros,
+        ), static fn (string $n) => $n !== '' && $n !== '0')));
+
+        if ($nros === []
+            || ! \Illuminate\Support\Facades\Schema::hasTable('cheque')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('cheque', 'cheque_reemplaza_id')) {
+            return [];
+        }
+
+        $q = \App\Models\Caja\Cheque::query()
+            ->where('origen', 'E')
+            ->whereNotNull('cheque_reemplaza_id')
+            ->where('cheque_reemplaza_id', '>', 0)
+            ->where(function ($q): void {
+                $q->whereNull('estado')->orWhere('estado', '<>', 'A');
+            });
+        if ($empresaId > 0) {
+            $q->where('empresa_id', $empresaId);
+        }
+        if ($cuentacajaId > 0) {
+            $q->where('cuentacaja_id', $cuentacajaId);
+        }
+
+        $mapa = [];
+        foreach ($q->get(['numerocheque', 'cheque_reemplaza_id']) as $nuevo) {
+            $nNew = self::normalizarNumero((string) $nuevo->numerocheque);
+            $old = \App\Models\Caja\Cheque::query()
+                ->where('id', (int) $nuevo->cheque_reemplaza_id)
+                ->value('numerocheque');
+            if ($old === null || $nNew === '' || $nNew === '0') {
+                continue;
+            }
+            $nOld = self::normalizarNumero((string) $old);
+            if ($nOld === '' || $nOld === '0') {
+                continue;
+            }
+            // Solo si el caller mencionó alguno de los dos (o nros vacío = no filtrar más).
+            if ($nros !== [] && ! in_array($nOld, $nros, true) && ! in_array($nNew, $nros, true)) {
+                continue;
+            }
+            $mapa[$nOld] = $nNew;
+            $mapa[$nNew] = $nNew;
+        }
+
+        return $mapa;
     }
 
     /**

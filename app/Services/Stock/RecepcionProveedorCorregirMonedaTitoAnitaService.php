@@ -5,6 +5,7 @@ namespace App\Services\Stock;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Recepcion_Proveedor;
 use App\Models\Stock\Recepcion_Proveedor_Articulo;
+use App\Support\Stock\ArticuloPrecioUltimaCompraSupport;
 use App\Support\Stock\RecepcionProveedorAnitaImportSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
 use InvalidArgumentException;
@@ -12,7 +13,8 @@ use InvalidArgumentException;
 /**
  * Alinea moneda/cotización de líneas TITO con Anita recepmov.
  *
- * Solo agosto 2026 en adelante. No toca julio 2026 ni anteriores.
+ * Por defecto solo desde {@see FECHA_PISO}. Con `$incluirHistorico` corrige todo el rango pedido
+ * (necesario para que el promedio TITO pueda vivir solo de ERP sin leer recepmov).
  */
 class RecepcionProveedorCorregirMonedaTitoAnitaService
 {
@@ -26,9 +28,10 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
      *     cabeceras_actualizadas: int,
      *     sin_recepmov: int,
      *     sin_linea_anita: int,
-     *     omitidas_julio: int,
+     *     omitidas_piso: int,
      *     sin_cambio: int,
-     *     errores: int
+     *     errores: int,
+     *     detalle: list<array<string, mixed>>
      * }
      */
     public function ejecutar(
@@ -36,17 +39,21 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
         string $fechaHasta,
         bool $dryRun = false,
         ?callable $onError = null,
+        bool $incluirHistorico = false,
     ): array {
         $fechaDesde = $this->normalizarFecha($fechaDesde);
         $fechaHasta = $this->normalizarFecha($fechaHasta);
-        if ($fechaDesde < self::FECHA_PISO) {
+        if (! $incluirHistorico && $fechaDesde < self::FECHA_PISO) {
             throw new InvalidArgumentException(
-                'No se puede corregir COM anteriores a '.self::FECHA_PISO.' (julio queda intacto).'
+                'No se puede corregir COM anteriores a '.self::FECHA_PISO
+                .' sin --incluir-historico (piso de seguridad).'
             );
         }
         if ($fechaHasta < $fechaDesde) {
             throw new InvalidArgumentException('La fecha hasta no puede ser anterior a la fecha desde.');
         }
+
+        $pisoEfectivo = $incluirHistorico ? $fechaDesde : self::FECHA_PISO;
 
         $stats = [
             'candidatas' => 0,
@@ -55,9 +62,11 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
             'cabeceras_actualizadas' => 0,
             'sin_recepmov' => 0,
             'sin_linea_anita' => 0,
-            'omitidas_julio' => 0,
+            'omitidas_piso' => 0,
+            'omitidas_anita_incoherente' => 0,
             'sin_cambio' => 0,
             'errores' => 0,
+            'detalle' => [],
         ];
 
         $articuloIdsTito = Articulo::query()
@@ -77,7 +86,7 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
             ->where('estado', RecepcionProveedorEstados::CONFIRMADA)
             ->whereDate('fecha', '>=', $fechaDesde)
             ->whereDate('fecha', '<=', $fechaHasta)
-            ->whereDate('fecha', '>=', self::FECHA_PISO)
+            ->whereDate('fecha', '>=', $pisoEfectivo)
             ->whereHas('recepcion_proveedor_articulos', static function ($q) use ($articuloIdsTito) {
                 $q->whereIn('articulo_id', $articuloIdsTito);
             })
@@ -91,11 +100,12 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
             $dryRun,
             $articuloIdsTito,
             $onError,
+            $pisoEfectivo,
             &$stats
         ) {
             foreach ($recepciones as $recepcion) {
                 try {
-                    $this->corregirRecepcion($recepcion, $articuloIdsTito, $dryRun, $stats);
+                    $this->corregirRecepcion($recepcion, $articuloIdsTito, $dryRun, $stats, $pisoEfectivo);
                 } catch (\Throwable $e) {
                     $stats['errores']++;
                     if ($onError !== null) {
@@ -110,17 +120,18 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
 
     /**
      * @param  list<int>  $articuloIdsTito
-     * @param  array<string, int>  $stats
+     * @param  array<string, mixed>  $stats
      */
     private function corregirRecepcion(
         Recepcion_Proveedor $recepcion,
         array $articuloIdsTito,
         bool $dryRun,
         array &$stats,
+        string $pisoEfectivo,
     ): void {
         $fecha = $recepcion->fecha?->format('Y-m-d') ?? '';
-        if ($fecha !== '' && $fecha < self::FECHA_PISO) {
-            $stats['omitidas_julio']++;
+        if ($fecha !== '' && $fecha < $pisoEfectivo) {
+            $stats['omitidas_piso']++;
 
             return;
         }
@@ -174,6 +185,19 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
 
             $monedaId = RecepcionProveedorAnitaImportSupport::monedaIdDesdeCodigoAnita($linAnita->recv_cod_mon ?? 1);
             $cotizacion = (float) ($linAnita->recv_cotizacion ?? 1) ?: 1.0;
+            $precioUnit = (float) ($linea->precio ?? 0);
+            // Tickets TITO: precio monedario típico < 1; si Anita deja $/u < 1, está tan mal como ERP.
+            $pesosAnita = ArticuloPrecioUltimaCompraSupport::precioUnitarioMonedaLocal(
+                $precioUnit,
+                $monedaId > 0 ? $monedaId : null,
+                $cotizacion
+            );
+            if ($precioUnit > 0 && $precioUnit < 1 && $pesosAnita < 1) {
+                $stats['omitidas_anita_incoherente']++;
+
+                continue;
+            }
+
             $monedaCabeceraDestino = $monedaId;
             $cotizacionCabeceraDestino = $cotizacion;
 
@@ -185,13 +209,23 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
                 continue;
             }
 
+            $stats['detalle'][] = [
+                'recepcion_id' => (int) $recepcion->id,
+                'com' => (int) ($recepcion->numerorecepcion ?? 0),
+                'fecha' => $fecha,
+                'linea_id' => (int) $linea->id,
+                'sku' => $sku,
+                'moneda_antes' => $monedaActual,
+                'moneda_despues' => $monedaId,
+                'cotizacion_antes' => $cotizacionActual,
+                'cotizacion_despues' => $cotizacion,
+                'precio' => (float) ($linea->precio ?? 0),
+            ];
+
             if (! $dryRun) {
-                Recepcion_Proveedor_Articulo::query()
-                    ->whereKey($linea->id)
-                    ->update([
-                        'moneda_id' => $monedaId,
-                        'cotizacion' => $cotizacion,
-                    ]);
+                $linea->moneda_id = $monedaId;
+                $linea->cotizacion = $cotizacion;
+                $linea->save();
             }
             $stats['lineas_actualizadas']++;
         }
@@ -207,12 +241,9 @@ class RecepcionProveedorCorregirMonedaTitoAnitaService
         }
 
         if (! $dryRun) {
-            Recepcion_Proveedor::query()
-                ->whereKey($recepcion->id)
-                ->update([
-                    'moneda_id' => $monedaCabeceraDestino,
-                    'cotizacion' => $cotizacionCabeceraDestino,
-                ]);
+            $recepcion->moneda_id = $monedaCabeceraDestino;
+            $recepcion->cotizacion = $cotizacionCabeceraDestino;
+            $recepcion->save();
         }
         $stats['cabeceras_actualizadas']++;
     }

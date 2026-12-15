@@ -104,6 +104,10 @@ class ConciliacionBancariaAplicarComparacionChequesService
                 }
 
                 foreach ($existentes as $row) {
+                    // Canje/anulado: no reabrir cartera desde la comparación Excel.
+                    if (strtoupper(trim((string) ($row->estado ?? ''))) === 'A') {
+                        continue;
+                    }
                     $eraInactivo = ! $row->activo;
                     if ($aplicar) {
                         $row->fill($payload);

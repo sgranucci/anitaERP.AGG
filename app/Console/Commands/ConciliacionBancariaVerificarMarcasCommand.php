@@ -109,10 +109,15 @@ class ConciliacionBancariaVerificarMarcasCommand extends Command
                 foreach ($chunk as $par) {
                     $pares++;
                     $contable = is_array($par->contable_json) ? $par->contable_json : [];
-                    $identidad = ConciliacionBancariaMarcaSupport::hashIdentidadCheque($contable);
+                    $identidades = ConciliacionBancariaMarcaSupport::hashesIdentidadCheque($contable);
                     $falta = ! isset($marcas['C'][(string) $par->hash_contable])
-                        || ! isset($marcas['B'][(string) $par->hash_banco])
-                        || ($identidad !== null && ! isset($marcas['C'][$identidad]));
+                        || ! isset($marcas['B'][(string) $par->hash_banco]);
+                    foreach ($identidades as $identidad) {
+                        if (! isset($marcas['C'][$identidad])) {
+                            $falta = true;
+                            break;
+                        }
+                    }
                     if (! $falta) {
                         continue;
                     }
@@ -130,11 +135,16 @@ class ConciliacionBancariaVerificarMarcasCommand extends Command
             ->chunkById(2000, function ($chunk) use (&$marcas, &$faltan, &$reparadas, $reparar): void {
                 foreach ($chunk as $linea) {
                     $lado = $linea->lado === ConciliacionBancariaGrupoLinea::LADO_BANCO ? 'B' : 'C';
-                    $identidad = $lado === 'C'
-                        ? ConciliacionBancariaMarcaSupport::hashIdentidadCheque(is_array($linea->movimiento_json) ? $linea->movimiento_json : [])
-                        : null;
-                    $falta = ! isset($marcas[$lado][(string) $linea->hash])
-                        || ($identidad !== null && ! isset($marcas['C'][$identidad]));
+                    $identidades = $lado === 'C'
+                        ? ConciliacionBancariaMarcaSupport::hashesIdentidadCheque(is_array($linea->movimiento_json) ? $linea->movimiento_json : [])
+                        : [];
+                    $falta = ! isset($marcas[$lado][(string) $linea->hash]);
+                    foreach ($identidades as $identidad) {
+                        if (! isset($marcas['C'][$identidad])) {
+                            $falta = true;
+                            break;
+                        }
+                    }
                     if (! $falta) {
                         continue;
                     }

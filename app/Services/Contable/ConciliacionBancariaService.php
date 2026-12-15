@@ -493,8 +493,26 @@ class ConciliacionBancariaService
         // "Incluir anteriores" trae pendientes de meses previos de ambos lados: ERP (mayor/cheques) y banco (extracto sin conciliar).
         $t = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, $incluirAnteriores, $fechaDia, $incluirAnteriores);
         $t['contables'] = ConciliacionBancariaAnulacionVinculoSupport::enriquecerContables($t['contables']);
-        $t['contables'] = array_map(fn (array $mov) => $this->filaTableroContable($mov), $t['contables']);
+
+        $nrosCheque = [];
+        foreach ($t['contables'] as $mov) {
+            $n = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
+            if ($n !== null) {
+                $nrosCheque[] = $n;
+            }
+        }
+        $mapaVigente = ConciliacionBancariaReferenciaSupport::mapaChequeVigentePorCanje(
+            $nrosCheque,
+            $empresaId,
+            $cuentacajaId,
+        );
+
+        $t['contables'] = array_map(
+            fn (array $mov) => $this->filaTableroContable($mov, $mapaVigente),
+            $t['contables'],
+        );
         $t['banco'] = array_map(fn (array $mov) => $this->filaTableroBanco($mov), $t['banco']);
+        $t['canje_alias'] = $mapaVigente;
 
         return $t;
     }
@@ -1348,11 +1366,16 @@ class ConciliacionBancariaService
 
     /**
      * @param  array<string, mixed>  $mov
+     * @param  array<string, string>  $mapaVigente  cheque canjeado → número vigente
      * @return array<string, mixed>
      */
-    private function filaTableroContable(array $mov): array
+    private function filaTableroContable(array $mov, array $mapaVigente = []): array
     {
         $importe = ConciliacionBancariaHashSupport::importeFirmadoContable($mov);
+        $chequeRef = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
+        $chequeVigente = $chequeRef !== null
+            ? (string) ($mapaVigente[$chequeRef] ?? $chequeRef)
+            : '';
 
         return [
             'hash' => (string) ($mov['hash'] ?? ''),
@@ -1375,6 +1398,8 @@ class ConciliacionBancariaService
             'ref_par_anulacion' => (string) ($mov['ref_par_anulacion'] ?? ''),
             'es_anulacion_caja' => ! empty($mov['es_anulacion_caja']),
             'es_anulacion_pago' => ! empty($mov['es_anulacion_pago']),
+            'cheque_ref' => $chequeRef ?? '',
+            'cheque_vigente' => $chequeVigente,
         ];
     }
 

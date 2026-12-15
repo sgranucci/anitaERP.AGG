@@ -63,4 +63,46 @@ class ConciliacionBancariaMarcaSupportTest extends TestCase
     {
         $this->assertSame('CHEQ|CHP|123', ConciliacionBancariaMarcaSupport::hashChequeStock(' chp ', '000123'));
     }
+
+    public function test_post_canje_marca_cheque_viejo_y_vigente(): void
+    {
+        $opp = [
+            'tipo_comp' => 'OPP',
+            'nro' => '126113',
+            'descripcion' => 'ENERGY SAVER S Ch: 82048538',
+            'cheque_vigente' => '82048654',
+        ];
+
+        $this->assertSame('CHEQ|CHP|82048538', ConciliacionBancariaMarcaSupport::hashIdentidadCheque($opp));
+        $this->assertSame(
+            ['CHEQ|CHP|82048538', 'CHEQ|CHP|82048654'],
+            ConciliacionBancariaMarcaSupport::hashesIdentidadCheque($opp),
+        );
+    }
+
+    public function test_sin_canje_hashes_identidad_es_solo_el_ch(): void
+    {
+        $opp = [
+            'tipo_comp' => 'OPP',
+            'nro' => '126119',
+            'descripcion' => 'HNOS. PICCO S. Ch: 82048544',
+        ];
+
+        $this->assertSame(
+            ['CHEQ|CHP|82048544'],
+            ConciliacionBancariaMarcaSupport::hashesIdentidadCheque($opp),
+        );
+    }
+
+    public function test_anulacion_no_marca_vigente_ni_ch(): void
+    {
+        $anula = [
+            'tipo_comp' => 'OPP',
+            'nro' => '126120',
+            'descripcion' => 'ANULA OPP 126119 ENERGY SAVER S Ch: 82048538',
+            'cheque_vigente' => '82048654',
+        ];
+
+        $this->assertSame([], ConciliacionBancariaMarcaSupport::hashesIdentidadCheque($anula));
+    }
 }
