@@ -1138,7 +1138,16 @@ class ComprobanteImpresionSesionService
             $empresaId = (int) $programa->empresa_id;
         }
 
-        return ComprobanteImpresionResolverSupport::anexarEnvioAlPack(
+        $pack = ComprobanteImpresionResolverSupport::anexarEnvioAlPack(
+            $pack,
+            $empresaId > 0 ? $empresaId : null,
+            $docs,
+            $soloFormulario,
+            $modo === 'CONSULTA'
+        );
+
+        // Cliente con programa solo-FACTURA (ej. INC SA): remito/pedido sin líneas → sesión vacía.
+        return ComprobanteImpresionResolverSupport::anexarFormulariosFaltantesDesdeDefault(
             $pack,
             $empresaId > 0 ? $empresaId : null,
             $docs,

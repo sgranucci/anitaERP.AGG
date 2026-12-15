@@ -99,7 +99,7 @@
                         <div class="col-lg-4">
                             <select name="estado" id="estado" class="form-control" required>
                                 @foreach ($estado_enum as $value => $label)
-                                    <option value="{{ $value }}" @selected(($filtros['estado'] ?? 'PENDIENTE') === $value)>
+                                    <option value="{{ $value }}" @selected(($filtros['estado'] ?? 'TODO') === $value)>
                                         {{ $label }}
                                     </option>
                                 @endforeach
@@ -125,7 +125,7 @@
                         <p class="mb-0 small">
                             <strong>Reparto:</strong> {{ $reparto_texto ?? '' }}
                             · <strong>Período:</strong> {{ $periodo_texto ?? '' }}
-                            · <strong>Estado:</strong> {{ $estado_enum[$filtros['estado'] ?? 'PENDIENTE'] ?? '' }}
+                            · <strong>Estado:</strong> {{ $estado_enum[$filtros['estado'] ?? 'TODO'] ?? '' }}
                         </p>
                     </div>
 

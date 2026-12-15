@@ -192,6 +192,25 @@ final class PedidoListadoSupport
     }
 
     /**
+     * Remitos del pedido para imprimir/PDF desde el index (Generó remito / facturado con REM).
+     *
+     * @return Collection<int, object>
+     */
+    public static function remitosParaIndex($pedido): Collection
+    {
+        if (! can('listar-remitos', false)) {
+            return collect();
+        }
+
+        $remitos = $pedido->remitos ?? collect();
+        if (! $remitos instanceof Collection) {
+            $remitos = collect($remitos);
+        }
+
+        return $remitos->values();
+    }
+
+    /**
      * Payload para hidratar el preview de facturación desde el index.
      *
      * @return array<string, mixed>

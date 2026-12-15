@@ -6,7 +6,7 @@ use App\ApiAnita;
 use RuntimeException;
 
 /**
- * Una sola lectura bridge de pendmae+pendmov (+ stkmae) para el mail de kilos El Bierzo.
+ * Una sola lectura bridge de pendmae+pendmov (+ stkmae) para el mail y los reportes de kilos El Bierzo.
  * Equivale al recorrido batch de l-pedkilo -b (REPARTO_AGRUP + TOTAL, kilos teóricos).
  * El filtro de repartos acota; el listado se totaliza por artículo (no abre por reparto).
  */
@@ -45,7 +45,7 @@ final class KilosPedidosAnitaBridgeReader
             'tabla' => 'pendmae, pendmov, stkmae',
             // Descripción al final: evita corrimiento si el texto trae '|'.
             'campos' => '
-                penm_tipo, penm_letra, penm_sucursal, penm_nro, penm_estado, penm_fecha_ent, penm_expreso,
+                penm_tipo, penm_letra, penm_sucursal, penm_nro, penm_cliente, penm_estado, penm_fecha_ent, penm_expreso,
                 penv_reparto, penv_articulo, penv_pieza, penv_cantidad, penv_kilos_reales, penv_orden,
                 stkm_agrupacion, stkm_unidad_xenv,
                 stkm_desc

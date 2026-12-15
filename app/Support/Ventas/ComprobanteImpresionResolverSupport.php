@@ -259,6 +259,85 @@ final class ComprobanteImpresionResolverSupport
     }
 
     /**
+     * Programas de cliente/factura a veces no declaran Remito ni Pedido.
+     * Al imprimir remito sin FAC (o pack con pedido hermano) el pack quedaba vacío
+     * y la sesión no imprimía ni descargaba. Completa con las copias del DEFAULT.
+     *
+     * @param  list<array<string, mixed>>  $pack
+     * @param  array<string, array{id: int, codigo: string, fecha: string}>  $documentosDisponibles
+     * @return list<array<string, mixed>>
+     */
+    public static function anexarFormulariosFaltantesDesdeDefault(
+        array $pack,
+        ?int $empresaId,
+        array $documentosDisponibles,
+        ?string $soloFormulario,
+        bool $soloOriginal
+    ): array {
+        $formulariosEnPack = [];
+        foreach ($pack as $linea) {
+            $form = (string) ($linea['formulario'] ?? '');
+            if ($form !== '') {
+                $formulariosEnPack[$form] = true;
+            }
+        }
+
+        $default = self::programaDefaultCanonico($empresaId);
+        if (! $default) {
+            return $pack;
+        }
+
+        foreach ($default->formularios as $form) {
+            $codigoForm = (string) ($form->formulario ?? '');
+            if ($codigoForm === '' || $codigoForm === ComprobanteImpresionFormulario::ENVIO) {
+                continue;
+            }
+            if ($soloFormulario !== null && $codigoForm !== $soloFormulario) {
+                continue;
+            }
+            if (isset($formulariosEnPack[$codigoForm])) {
+                continue;
+            }
+            $documento = $documentosDisponibles[$codigoForm] ?? null;
+            if (! is_array($documento) || (int) ($documento['id'] ?? 0) <= 0) {
+                continue;
+            }
+            if ($form->copias->isEmpty()) {
+                continue;
+            }
+            foreach ($form->copias as $copia) {
+                if ($soloOriginal && ! self::esOriginal($copia)) {
+                    continue;
+                }
+                $pack[] = self::lineaPack($form, $copia, $documento);
+            }
+            $formulariosEnPack[$codigoForm] = true;
+        }
+
+        return $pack;
+    }
+
+    /**
+     * Programa DEFAULT de la empresa (o el genérico de instalación).
+     */
+    public static function programaDefaultCanonico(?int $empresaId): ?ComprobanteImpresionPrograma
+    {
+        return ComprobanteImpresionPrograma::query()
+            ->with('formularios.copias.salida')
+            ->where('codigo', 'DEFAULT')
+            ->get()
+            ->filter(fn (ComprobanteImpresionPrograma $p) => self::programaAplicaAEmpresa($p, $empresaId))
+            ->sortByDesc(fn (ComprobanteImpresionPrograma $p) => $p->empresa_id ? 1 : 0)
+            ->first()
+            ?: ComprobanteImpresionPrograma::query()
+                ->with('formularios.copias.salida')
+                ->where('codigo', 'DEFAULT')
+                ->get()
+                ->sortBy(fn (ComprobanteImpresionPrograma $p) => $p->empresa_id ? 1 : 0)
+                ->first();
+    }
+
+    /**
      * Línea Envío que se presta a los programas que no la tienen.
      * Prioriza el marcado como plan con envíos; si ninguno lo está, el que tenga el comprobante cargado.
      */

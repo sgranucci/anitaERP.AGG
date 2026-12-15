@@ -93,6 +93,9 @@ class PedidoQuery implements PedidoQueryInterface
                 ->with(['ventas' => static function ($ventas): void {
                     $ventas->select('id', 'pedido_id', 'codigo', 'puntoventa_id');
                 }])
+                ->with(['remitos' => static function ($remitos): void {
+                    $remitos->select('id', 'pedido_id', 'codigo', 'numero', 'letra', 'tipocomprobante');
+                }])
         );
 
         return $flPaginando ? $query->paginate(10) : $query->get();
@@ -719,7 +722,7 @@ class PedidoQuery implements PedidoQueryInterface
     {
         return $this->findPorKiloPedido(
             (string) ($filtros['tipolistado'] ?? 'TOTAL'),
-            (string) ($filtros['estado'] ?? 'PENDIENTE'),
+            (string) ($filtros['estado'] ?? \App\Support\Ventas\KiloPedidoListadoFiltros::ESTADO_DEFAULT),
             (string) ($filtros['fecha_desde'] ?? ''),
             (string) ($filtros['fecha_hasta'] ?? ''),
             (string) ($filtros['reparto_desde'] ?? ''),
@@ -773,11 +776,7 @@ class PedidoQuery implements PedidoQueryInterface
                         ->leftjoin('transporte', 'transporte.id', '=', 'pedido.transporte_id')
                         ->whereBetween('pedido.fechaentrega', [$desdefecha, $hastafecha]);
 
-        switch ($estado) {
-            case 'PENDIENTE':
-                $pedido = $pedido->where('pedido.estadopedido', 'Pendiente');
-                break;
-        }
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroEstadoEnQuery($pedido, (string) $estado);
 
         $codigodesdetransporte = trim((string) $codigodesdetransporte);
         $codigohastatransporte = trim((string) $codigohastatransporte);
@@ -835,7 +834,7 @@ class PedidoQuery implements PedidoQueryInterface
     {
         $desdefecha = (string) ($filtros['fecha_desde'] ?? '');
         $hastafecha = (string) ($filtros['fecha_hasta'] ?? '');
-        $estado = (string) ($filtros['estado'] ?? 'PENDIENTE');
+        $estado = (string) ($filtros['estado'] ?? \App\Support\Ventas\KiloPedidoListadoFiltros::ESTADO_DEFAULT);
         $codigodesdetransporte = trim((string) ($filtros['reparto_desde'] ?? ''));
         $codigohastatransporte = trim((string) ($filtros['reparto_hasta'] ?? ''));
 
@@ -858,9 +857,7 @@ class PedidoQuery implements PedidoQueryInterface
             ->leftJoin('transporte', 'transporte.id', '=', 'pedido.transporte_id')
             ->whereBetween('pedido.fechaentrega', [$desdefecha, $hastafecha]);
 
-        if ($estado === 'PENDIENTE') {
-            $pedido = $pedido->where('pedido.estadopedido', 'Pendiente');
-        }
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroEstadoEnQuery($pedido, $estado);
 
         \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroRepartoEnQuery(
             $pedido,
@@ -894,7 +891,7 @@ class PedidoQuery implements PedidoQueryInterface
     {
         $desdefecha = (string) ($filtros['fecha_desde'] ?? '');
         $hastafecha = (string) ($filtros['fecha_hasta'] ?? '');
-        $estado = (string) ($filtros['estado'] ?? 'PENDIENTE');
+        $estado = (string) ($filtros['estado'] ?? \App\Support\Ventas\KiloPedidoListadoFiltros::ESTADO_DEFAULT);
         $codigodesdetransporte = trim((string) ($filtros['reparto_desde'] ?? ''));
         $codigohastatransporte = trim((string) ($filtros['reparto_hasta'] ?? ''));
 
@@ -913,9 +910,7 @@ class PedidoQuery implements PedidoQueryInterface
             ->leftJoin('transporte', 'transporte.id', '=', 'pedido.transporte_id')
             ->whereBetween('pedido.fechaentrega', [$desdefecha, $hastafecha]);
 
-        if ($estado === 'PENDIENTE') {
-            $pedido = $pedido->where('pedido.estadopedido', 'Pendiente');
-        }
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroEstadoEnQuery($pedido, $estado);
 
         \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroRepartoEnQuery(
             $pedido,
@@ -941,7 +936,7 @@ class PedidoQuery implements PedidoQueryInterface
     {
         $desdefecha = (string) ($filtros['fecha_desde'] ?? '');
         $hastafecha = (string) ($filtros['fecha_hasta'] ?? '');
-        $estado = (string) ($filtros['estado'] ?? 'PENDIENTE');
+        $estado = (string) ($filtros['estado'] ?? \App\Support\Ventas\KiloPedidoListadoFiltros::ESTADO_DEFAULT);
         $codigodesdetransporte = trim((string) ($filtros['reparto_desde'] ?? ''));
         $codigohastatransporte = trim((string) ($filtros['reparto_hasta'] ?? ''));
 
@@ -968,9 +963,7 @@ class PedidoQuery implements PedidoQueryInterface
             ->leftJoin('transporte', 'transporte.id', '=', 'pedido.transporte_id')
             ->whereBetween('pedido.fechaentrega', [$desdefecha, $hastafecha]);
 
-        if ($estado === 'PENDIENTE') {
-            $pedido = $pedido->where('pedido.estadopedido', 'Pendiente');
-        }
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroEstadoEnQuery($pedido, $estado);
 
         \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroRepartoEnQuery(
             $pedido,

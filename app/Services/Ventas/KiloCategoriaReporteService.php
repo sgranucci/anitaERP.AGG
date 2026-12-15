@@ -10,6 +10,7 @@ class KiloCategoriaReporteService
 {
     public function __construct(
         private readonly PedidoQueryInterface $pedidoQuery,
+        private readonly KilosPedidosAnitaFallbackService $anitaFallback,
     ) {
     }
 
@@ -21,7 +22,71 @@ class KiloCategoriaReporteService
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
-        return $this->pedidoQuery->findPorKiloCategoriaFiltros($filtros);
+        $datos = $this->pedidoQuery->findPorKiloCategoriaFiltros($filtros);
+
+        return $this->sumarSoloAnita($datos, $this->anitaFallback->lineasSoloAnita($filtros));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private function sumarSoloAnita(Collection $datos, array $lineas): Collection
+    {
+        if ($lineas === []) {
+            return $datos;
+        }
+
+        $porSku = [];
+        foreach ($datos as $indice => $row) {
+            $clave = $this->claveSku((string) ($row->sku ?? ''));
+            if ($clave !== '' && ! isset($porSku[$clave])) {
+                $porSku[$clave] = $indice;
+            }
+        }
+
+        foreach ($lineas as $linea) {
+            $clave = $this->claveSku((string) ($linea['sku'] ?? ''));
+            if ($clave !== '' && isset($porSku[$clave])) {
+                $row = $datos[$porSku[$clave]];
+                $row->total_pieza = (float) ($row->total_pieza ?? 0) + (float) ($linea['total_pieza'] ?? 0);
+                $row->total_kilo = (float) ($row->total_kilo ?? 0) + (float) ($linea['total_kilo'] ?? 0);
+                $row->total_caja = (float) ($row->total_caja ?? 0) + (float) ($linea['total_caja'] ?? 0);
+                if ((int) ($row->categoria_id ?? 0) === 0 && (int) ($linea['categoria_id'] ?? 0) > 0) {
+                    $row->categoria_id = (int) $linea['categoria_id'];
+                    $row->codigocategoria = (string) ($linea['codigocategoria'] ?? '');
+                    $row->nombrecategoria = (string) ($linea['nombrecategoria'] ?? '');
+                }
+
+                continue;
+            }
+
+            $datos->push((object) [
+                'categoria_id' => (int) ($linea['categoria_id'] ?? 0),
+                'codigocategoria' => (string) ($linea['codigocategoria'] ?? ''),
+                'nombrecategoria' => (string) ($linea['nombrecategoria'] ?? ''),
+                'articulo_id' => (int) ($linea['articulo_id'] ?? 0),
+                'sku' => (string) ($linea['sku'] ?? ''),
+                'descripcion' => (string) ($linea['descripcion'] ?? ''),
+                'total_pieza' => (float) ($linea['total_pieza'] ?? 0),
+                'total_kilo' => (float) ($linea['total_kilo'] ?? 0),
+                'total_caja' => (float) ($linea['total_caja'] ?? 0),
+            ]);
+            if ($clave !== '') {
+                $porSku[$clave] = $datos->count() - 1;
+            }
+        }
+
+        return $datos->sortBy([
+            ['codigocategoria', 'asc'],
+            ['sku', 'asc'],
+        ])->values();
+    }
+
+    private function claveSku(string $sku): string
+    {
+        $sku = ltrim(trim($sku), '0');
+
+        return $sku !== '' ? $sku : trim($sku);
     }
 
     /**

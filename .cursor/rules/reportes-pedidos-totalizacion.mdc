@@ -22,7 +22,7 @@ Ver también `reportes-consulta-paginado-export.mdc` y `export-excel-encabezado-
 | Fecha entrega | `fecha_desde`, `fecha_hasta` (obligatorios para consultar) |
 | Rango repartos | `reparto_desde`, `reparto_hasta`; reutilizar `KiloPedidoListadoFiltros::normalizarRangoRepartos` y `aplicarFiltroRepartoEnQuery` |
 | Vendedor usuario (El Bierzo) | Automático: `leeVendedoresAsociados()` + `aplicarFiltroVendedorUsuarioEnQuery` sobre `cliente.vendedor_id` (ver `bierzo-reportes-kilos-pedidos-vendedor.mdc`) |
-| Estado pedido | `PENDIENTE` (default) / `TODO` |
+| Estado pedido | `TODO` (default, como `l-pedkilo.c`: pendientes y cumplidos, sin suspendidos ni anulados) / `PENDIENTE` |
 
 Clase filtros propia: `App\Support\Ventas\{Recurso}ListadoFiltros` con `resolverDesdeRequest()`, `paraQueryString()`, `tieneCriteriosAplicados()`.
 

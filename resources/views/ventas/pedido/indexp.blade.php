@@ -261,6 +261,20 @@ function eliminarPedido(event) {
                                             <i class="fa fa-copy"></i>
                                         </a>
                                     @endforeach
+                                    @foreach (PedidoListadoSupport::remitosParaIndex($pedido) as $remitoPedido)
+                                        <a href="{{ route('listar_remito', array_filter(['id' => $remitoPedido->id, 'pack' => 1, 'retorno' => $retornoImpresionPath])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Imprimir remito {{ $remitoPedido->codigo }}">
+                                            <i class="fa fa-truck text-primary"></i>
+                                        </a>
+                                        <a href="{{ route('listar_remito_pdf', array_filter(['id' => $remitoPedido->id, 'pack' => 1, 'retorno' => $retornoImpresionPath])) }}"
+                                           class="btn-accion-tabla tooltipsC"
+                                           title="Descargar PDF remito {{ $remitoPedido->codigo }}"
+                                           target="_blank"
+                                           rel="noopener">
+                                            <i class="fas fa-file-pdf text-danger"></i>
+                                        </a>
+                                    @endforeach
                                     @if (can('borrar-pedidos', false) && $pedido['estado'] == 'Pendiente'
                                         && ! \App\Support\Ventas\PedidoOrigenSupport::esDeAnitaEnListado($pedido))
                                         <form action="{{ route('eliminar_pedido', ['id' => $pedido['id']]) }}"

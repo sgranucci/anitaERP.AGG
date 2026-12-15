@@ -13,9 +13,12 @@ final class KiloPedidoListadoFiltros
         'TOTAL' => 'Totales de pedidos',
     ];
 
+    /** l-pedkilo.c: el batch y la opción 1 arrancan en Todos (pendientes y cumplidos). */
+    public const ESTADO_DEFAULT = 'TODO';
+
     public const ESTADOS = [
-        'PENDIENTE' => 'Pedidos pendientes de facturar',
-        'TODO' => 'Todos los pedidos',
+        'TODO' => 'Pendientes y cumplidos',
+        'PENDIENTE' => 'Pendientes',
     ];
 
     private const REPARTO_HASTA_ABIERTO = 999999;
@@ -30,9 +33,9 @@ final class KiloPedidoListadoFiltros
             $tipolistado = 'TOTAL';
         }
 
-        $estado = strtoupper(trim((string) $request->input('estado', 'PENDIENTE')));
+        $estado = strtoupper(trim((string) $request->input('estado', self::ESTADO_DEFAULT)));
         if (! array_key_exists($estado, self::ESTADOS)) {
-            $estado = 'PENDIENTE';
+            $estado = self::ESTADO_DEFAULT;
         }
 
         $repartoDesde = trim((string) $request->input('reparto_desde', $request->input('codigodesdetransporte', '')));
@@ -141,6 +144,23 @@ final class KiloPedidoListadoFiltros
     }
 
     /**
+     * l-pedkilo.c: Todos incluye facturados y deja afuera suspendidos y anulados.
+     * Pendientes es la opción 2 (cabecera todavía sin facturar).
+     *
+     * @param  EloquentBuilder|\Illuminate\Database\Query\Builder  $query
+     */
+    public static function aplicarFiltroEstadoEnQuery($query, string $estado): void
+    {
+        if ($estado === 'PENDIENTE') {
+            $query->where('pedido.estadopedido', 'Pendiente');
+
+            return;
+        }
+
+        $query->whereNotIn('pedido.estadopedido', ['Anulado', 'Suspendido']);
+    }
+
+    /**
      * Restringe la consulta al vendedor del usuario y sus asociados (El Bierzo).
      * Sin efecto si $vendedorIds está vacío (admin / sin permiso listar-clientes-vendedor).
      *
@@ -207,7 +227,7 @@ final class KiloPedidoListadoFiltros
             'reparto_desde' => (string) ($filtros['reparto_desde'] ?? ''),
             'reparto_hasta' => self::esRepartoHastaAbierto($hasta) ? '' : $hasta,
             'tipolistado' => (string) ($filtros['tipolistado'] ?? 'TOTAL'),
-            'estado' => (string) ($filtros['estado'] ?? 'PENDIENTE'),
+            'estado' => (string) ($filtros['estado'] ?? self::ESTADO_DEFAULT),
             'consultar' => 1,
         ], fn ($v) => $v !== null && $v !== '');
     }
