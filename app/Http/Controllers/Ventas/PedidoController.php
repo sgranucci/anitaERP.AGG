@@ -455,6 +455,7 @@ class PedidoController extends Controller
 
         $tipolistado_enum = KiloPedidoListadoFiltros::TIPOS_LISTADO;
         $estado_enum = KiloPedidoListadoFiltros::ESTADOS;
+        $tipo_kilo_enum = KiloPedidoListadoFiltros::TIPOS_KILO;
 
         $consultado = false;
         $filas = null;
@@ -487,14 +488,19 @@ class PedidoController extends Controller
             'filtrosQuery' => $filtrosQuery,
             'tipolistado_enum' => $tipolistado_enum,
             'estado_enum' => $estado_enum,
+            'tipo_kilo_enum' => $tipo_kilo_enum,
             'consultado' => $consultado,
             'filas' => $filas,
             'filasVista' => $filasVista,
             'totales' => $totales,
             'reparto_texto' => KiloPedidoListadoFiltros::formatearRepartoTexto($filtros),
             'periodo_texto' => KiloPedidoListadoFiltros::formatearPeriodoTexto($filtros),
+            'articulo_texto' => KiloPedidoListadoFiltros::formatearArticuloTexto($filtros),
+            'tipo_kilo_texto' => KiloPedidoListadoFiltros::formatearTipoKiloTexto($filtros),
             'meta_reparto_desde' => $this->metaRepartoFiltro((string) ($filtros['reparto_desde'] ?? '')),
             'meta_reparto_hasta' => $this->metaRepartoFiltro((string) ($filtros['reparto_hasta'] ?? '')),
+            'descripcion_articulo_desde' => $this->descripcionSkuFiltro((string) ($filtros['articulo_desde'] ?? '')),
+            'descripcion_articulo_hasta' => $this->descripcionSkuFiltro((string) ($filtros['articulo_hasta'] ?? '')),
             'puede_ver_pedido' => can('editar-pedidos', false) || can('listar-pedidos', false),
             'puede_ver_cliente' => can('editar-clientes', false) || can('listar-clientes', false),
             'puede_ver_articulo' => can('editar-articulos', false) || can('listar-articulos', false),
@@ -662,6 +668,16 @@ class PedidoController extends Controller
         $transporte = $this->transporteRepository->findPorCodigo($codigo);
 
         return ['nombre' => $transporte->nombre ?? ''];
+    }
+
+    private function descripcionSkuFiltro(string $sku): string
+    {
+        $sku = KiloPedidoListadoFiltros::normalizarSku($sku);
+        if ($sku === '') {
+            return '';
+        }
+
+        return trim((string) Articulo::query()->where('sku', $sku)->value('descripcion'));
     }
 
     private function descargarPdfListado(string $view, string $nombreBase, string $paper, string $orientation)

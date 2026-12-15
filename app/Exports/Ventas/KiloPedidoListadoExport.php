@@ -63,7 +63,8 @@ class KiloPedidoListadoExport implements FromView, ShouldAutoSize, WithColumnFor
     public function parametros(array $filtros): self
     {
         $this->filtros = $filtros;
-        $this->colUltima = (($filtros['tipolistado'] ?? 'TOTAL') === 'TOTAL') ? 'L' : 'H';
+        // Una sola columna de kilos (teóricos o pesados).
+        $this->colUltima = (($filtros['tipolistado'] ?? 'TOTAL') === 'TOTAL') ? 'K' : 'G';
 
         return $this;
     }
@@ -78,7 +79,9 @@ class KiloPedidoListadoExport implements FromView, ShouldAutoSize, WithColumnFor
         $this->rutasLogosExcel = EmpresaLogoArchivo::rutasLogosCabeceraDesdeColeccion(collect());
         $this->hayFilaLogos = count($this->rutasLogosExcel) > 0;
         $this->subtitulo = 'Reparto: '.KiloPedidoListadoFiltros::formatearRepartoTexto($this->filtros)
-            .' · Período: '.KiloPedidoListadoFiltros::formatearPeriodoTexto($this->filtros);
+            .' · Período: '.KiloPedidoListadoFiltros::formatearPeriodoTexto($this->filtros)
+            .' · Artículos: '.KiloPedidoListadoFiltros::formatearArticuloTexto($this->filtros)
+            .' · Kilos: '.KiloPedidoListadoFiltros::formatearTipoKiloTexto($this->filtros);
         $this->filasMetaEncabezado = $this->contarFilasMetaEncabezado();
         $offsetLogo = $this->hayFilaLogos ? 1 : 0;
         $this->filaInicioMeta = $offsetLogo + 1;
@@ -136,12 +139,12 @@ class KiloPedidoListadoExport implements FromView, ShouldAutoSize, WithColumnFor
         if (($this->filtros['tipolistado'] ?? 'TOTAL') === 'TOTAL') {
             return [
                 'A' => 8, 'B' => 18, 'C' => 10, 'D' => 28, 'E' => 12, 'F' => 12,
-                'G' => 16, 'H' => 14, 'I' => 10, 'J' => 12, 'K' => 12, 'L' => 10,
+                'G' => 16, 'H' => 14, 'I' => 10, 'J' => 14, 'K' => 10,
             ];
         }
 
         return [
-            'A' => 8, 'B' => 18, 'C' => 14, 'D' => 32, 'E' => 10, 'F' => 12, 'G' => 12, 'H' => 10,
+            'A' => 8, 'B' => 18, 'C' => 14, 'D' => 32, 'E' => 10, 'F' => 14, 'G' => 10,
         ];
     }
 

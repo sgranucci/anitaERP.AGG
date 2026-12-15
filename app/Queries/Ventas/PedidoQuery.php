@@ -727,11 +727,14 @@ class PedidoQuery implements PedidoQueryInterface
             (string) ($filtros['fecha_hasta'] ?? ''),
             (string) ($filtros['reparto_desde'] ?? ''),
             (string) ($filtros['reparto_hasta'] ?? ''),
+            (string) ($filtros['articulo_desde'] ?? ''),
+            (string) ($filtros['articulo_hasta'] ?? ''),
         );
     }
 
     public function findPorKiloPedido($tipolistado, $estado, $desdefecha, $hastafecha,
-                                    $codigodesdetransporte, $codigohastatransporte)
+                                    $codigodesdetransporte, $codigohastatransporte,
+                                    $articulodesde = '', $articulohasta = '')
     {
         if ($tipolistado == 'TOTAL') {
             $pedido = $this->model
@@ -790,6 +793,12 @@ class PedidoQuery implements PedidoQueryInterface
         \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroVendedorUsuarioEnQuery(
             $pedido,
             $this->vendedorRepository->leeVendedoresAsociados(),
+        );
+
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroArticuloEnQuery(
+            $pedido,
+            (string) $articulodesde,
+            (string) $articulohasta,
         );
 
         if ($tipolistado == 'TOTAL') {
@@ -974,6 +983,12 @@ class PedidoQuery implements PedidoQueryInterface
         \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroVendedorUsuarioEnQuery(
             $pedido,
             $this->vendedorRepository->leeVendedoresAsociados(),
+        );
+
+        \App\Support\Ventas\KiloPedidoListadoFiltros::aplicarFiltroArticuloEnQuery(
+            $pedido,
+            (string) ($filtros['articulo_desde'] ?? ''),
+            (string) ($filtros['articulo_hasta'] ?? ''),
         );
 
         return $pedido

@@ -5,7 +5,8 @@
 
 @section('scripts')
 <meta name="csrf-token" content="{{ csrf_token() }}">
-<script src="{{ asset('assets/pages/scripts/ventas/repkilopedido/filtro.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/repkilopedido/filtro.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/repkilopedido/filtro.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
 @endsection
 
@@ -94,8 +95,35 @@
                         </div>
                     </div>
 
+                    @include('produccion.partials.campo_consulta_articulo', [
+                        'prefix' => 'kilo_desde',
+                        'label' => 'Desde art&iacute;culo',
+                        'inputName' => 'articulo_desde_id',
+                        'codigoName' => 'articulo_desde',
+                        'articuloId' => '',
+                        'codigo' => $filtros['articulo_desde'] ?? '',
+                        'descripcion' => $descripcion_articulo_desde ?? '',
+                        'col_label' => 'col-lg-2 control-label text-right pr-2',
+                        'col_input' => 'col-lg-9',
+                        'next_focus' => '#articulo_kilo_hasta_id_codigo',
+                        'help' => 'Opcional. Vac&iacute;o = desde el primero. F1 o lupa consultan; Enter resuelve el SKU.',
+                    ])
+                    @include('produccion.partials.campo_consulta_articulo', [
+                        'prefix' => 'kilo_hasta',
+                        'label' => 'Hasta art&iacute;culo',
+                        'inputName' => 'articulo_hasta_id',
+                        'codigoName' => 'articulo_hasta',
+                        'articuloId' => '',
+                        'codigo' => $filtros['articulo_hasta'] ?? '',
+                        'descripcion' => $descripcion_articulo_hasta ?? '',
+                        'col_label' => 'col-lg-2 control-label text-right pr-2',
+                        'col_input' => 'col-lg-9',
+                        'next_focus' => '#tipolistado',
+                        'help' => 'Opcional. Vac&iacute;o = hasta el &uacute;ltimo. F1 o lupa consultan; Enter resuelve el SKU.',
+                    ])
+
                     <div class="form-group row">
-                        <label for="tipolistado" class="col-lg-2 control-label requerido">Tipo de listado</label>
+                        <label for="tipolistado" class="col-lg-2 control-label text-right pr-2 requerido">Tipo de listado</label>
                         <div class="col-lg-4">
                             <select name="tipolistado" id="tipolistado" class="form-control" required>
                                 @foreach ($tipolistado_enum as $value => $label)
@@ -105,11 +133,24 @@
                                 @endforeach
                             </select>
                         </div>
-                        <label for="estado" class="col-lg-2 control-label requerido">Estado</label>
+                        <label for="estado" class="col-lg-2 control-label text-right pr-2 requerido">Estado</label>
                         <div class="col-lg-4">
                             <select name="estado" id="estado" class="form-control" required>
                                 @foreach ($estado_enum as $value => $label)
                                     <option value="{{ $value }}" @selected(($filtros['estado'] ?? 'TODO') === $value)>
+                                        {{ $label }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label for="tipo_kilo" class="col-lg-2 control-label text-right pr-2 requerido">Kilos a mostrar</label>
+                        <div class="col-lg-4">
+                            <select name="tipo_kilo" id="tipo_kilo" class="form-control" required>
+                                @foreach ($tipo_kilo_enum as $value => $label)
+                                    <option value="{{ $value }}" @selected(($filtros['tipo_kilo'] ?? 'TEORICO') === $value)>
                                         {{ $label }}
                                     </option>
                                 @endforeach
@@ -135,8 +176,10 @@
                         <p class="mb-0 small">
                             <strong>Reparto:</strong> {{ $reparto_texto ?? '' }}
                             · <strong>Período:</strong> {{ $periodo_texto ?? '' }}
+                            · <strong>Artículos:</strong> {{ $articulo_texto ?? 'Todos' }}
                             · <strong>Listado:</strong> {{ $tipolistado_enum[$filtros['tipolistado'] ?? 'TOTAL'] ?? '' }}
                             · <strong>Estado:</strong> {{ $estado_enum[$filtros['estado'] ?? 'TODO'] ?? '' }}
+                            · <strong>Kilos:</strong> {{ $tipo_kilo_texto ?? '' }}
                         </p>
                     </div>
 
@@ -148,12 +191,18 @@
                             ])
                         </div>
                         @if (!empty($totales))
+                            @php
+                                $usaPesadoResumen = \App\Support\Ventas\KiloPedidoListadoFiltros::usaKiloPesado($filtros ?? []);
+                                $etiquetaKiloResumen = \App\Support\Ventas\KiloPedidoListadoFiltros::etiquetaColumnaKilo($filtros ?? []);
+                                $valorKiloResumen = $usaPesadoResumen
+                                    ? (float) ($totales['total_pesada'] ?? 0)
+                                    : (float) ($totales['total_kilo'] ?? 0);
+                            @endphp
                             <div class="small mb-1 mb-md-0 text-md-right">
                                 <span class="text-muted">Detalle:</span>
                                 <strong>{{ (int) ($totales['cantidad_detalle'] ?? 0) }}</strong> registros
                                 · Piezas <strong>{{ number_format((float) ($totales['total_pieza'] ?? 0), 2, ',', '.') }}</strong>
-                                · Kilos teóricos <strong>{{ number_format((float) ($totales['total_kilo'] ?? 0), 2, ',', '.') }}</strong>
-                                · Kilos pesados <strong>{{ number_format((float) ($totales['total_pesada'] ?? 0), 2, ',', '.') }}</strong>
+                                · {{ $etiquetaKiloResumen }} <strong>{{ number_format($valorKiloResumen, 2, ',', '.') }}</strong>
                                 · Cajas <strong>{{ number_format((float) ($totales['total_caja'] ?? 0), 2, ',', '.') }}</strong>
                             </div>
                         @endif
@@ -203,4 +252,5 @@
     </div>
 </div>
 @include('includes.ventas.modalconsultatransporte')
+@include('includes.stock.modalconsultaarticulo')
 @endsection

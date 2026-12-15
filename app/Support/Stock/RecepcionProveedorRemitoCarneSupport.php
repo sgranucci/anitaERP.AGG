@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Remito Surmar en recepción: kilos y artículo desde Anita (/usr2/surmar pendmov).
- * ARCA (wsremcarne) aporta estado, tropas/lotes por mercadería y permite marcar ACE (entregado).
+ * Remito Surmar en recepción: renglones desde Anita ventas stkmov (lote = stkv_certificado,
+ * kilos/piezas por etiqueta; fecha_vto desde recepaper del certificado).
+ * ARCA (wsremcarne) aporta estado, tropa fiscal si falta lote, y permite marcar ACE.
  */
 final class RecepcionProveedorRemitoCarneSupport
 {
@@ -154,10 +155,17 @@ final class RecepcionProveedorRemitoCarneSupport
         $esSurmar = self::esProveedorSurmar($proveedorId);
         $lineasAnita = [];
         if ($esSurmar) {
-            $lineasAnita = self::cruzarPendmovSurmarConOc(
-                self::leerPendmovSurmar($parsed['punto'], $parsed['numero']),
-                $ordencompraId
-            );
+            $filasStkmov = self::leerStkmovSurmar($parsed['punto'], $parsed['numero']);
+            if ($filasStkmov !== []) {
+                $lineasAnita = self::cruzarStkmovSurmarConOc($filasStkmov, $ordencompraId);
+                $lineasAnita = self::enriquecerFechaVtoDesdeRecepaper($lineasAnita);
+            } else {
+                // Fallback: pendmov agrega por SKU (sin lote).
+                $lineasAnita = self::cruzarPendmovSurmarConOc(
+                    self::leerPendmovSurmar($parsed['punto'], $parsed['numero']),
+                    $ordencompraId
+                );
+            }
         }
 
         $remitoArca = self::consultarArcaOpcional($proveedorId, $parsed['punto'], $parsed['numero']);
@@ -389,7 +397,36 @@ final class RecepcionProveedorRemitoCarneSupport
     }
 
     /**
-     * Kilos del remito Surmar: pendmov (coincide con el papel). stkmov guarda otra cantidad.
+     * Renglones del remito Surmar con lote (como a-stock COM): ventas.stkmov.
+     * stkv_certificado = «Lote Nro.» de pantalla; stkv_cantidad = kilos netos; stkv_cant_unidad = piezas.
+     *
+     * @return list<object>
+     */
+    private static function leerStkmovSurmar(int $punto, int $numero): array
+    {
+        $path = rtrim((string) config('anita.surmar_path', '/usr2/surmar'), '/') ?: '/usr2/surmar';
+        $api = new ApiAnita();
+        $raw = $api->apiCall([
+            'acc' => 'list',
+            'sistema' => 'ventas',
+            'path_sistema' => $path,
+            'tabla' => 'stkmov',
+            'campos' => 'stkv_articulo,stkv_nro_orden,stkv_cantidad,stkv_cant_unidad,stkv_tropa,stkv_certificado,stkv_tipo,stkv_letra,stkv_sucursal,stkv_nro',
+            'whereArmado' => " WHERE stkv_tipo='REM' AND stkv_letra='R'"
+                .' AND stkv_sucursal='.$punto
+                .' AND stkv_nro='.$numero.' ',
+            'orderBy' => 'stkv_nro_orden',
+        ]);
+        $msg = ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null);
+        if ($msg !== null) {
+            throw new RuntimeException('Surmar Anita stkmov: '.$msg);
+        }
+
+        return ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '');
+    }
+
+    /**
+     * Fallback sin lote: pendmov (puede agregar varios lotes del mismo SKU).
      *
      * @return list<object>
      */
@@ -414,6 +451,176 @@ final class RecepcionProveedorRemitoCarneSupport
         }
 
         return ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '');
+    }
+
+    /**
+     * Un renglón Anita por lote (no agregar por SKU).
+     *
+     * @param  list<object|array<string, mixed>>  $filasStkmov
+     * @return list<array<string, mixed>>
+     */
+    private static function cruzarStkmovSurmarConOc(array $filasStkmov, int $ordencompraId): array
+    {
+        $ocPorSku = self::ocPorSku($ordencompraId);
+        $indiceSku = [];
+        $lineas = [];
+        $ordenFallback = 0;
+        foreach ($filasStkmov as $fila) {
+            $f = is_array($fila) ? $fila : (array) $fila;
+            $skuRaw = trim((string) ($f['stkv_articulo'] ?? ''));
+            $sku = ltrim($skuRaw, '0');
+            if ($sku === '') {
+                continue;
+            }
+            $ordenFallback++;
+            $kilos = round((float) ($f['stkv_cantidad'] ?? 0), 4);
+            $unidades = round((float) ($f['stkv_cant_unidad'] ?? 0), 4);
+            $lote = trim((string) ($f['stkv_certificado'] ?? ''));
+            $tropaAnita = (int) ($f['stkv_tropa'] ?? 0);
+            $candidatas = $ocPorSku[$sku] ?? [];
+            $pos = $indiceSku[$sku] ?? 0;
+            $match = $candidatas !== []
+                ? $candidatas[min($pos, count($candidatas) - 1)]
+                : null;
+            $indiceSku[$sku] = $pos + 1;
+
+            $ordenStk = $f['stkv_nro_orden'] ?? null;
+            $lineas[] = [
+                'orden' => ($ordenStk !== null && $ordenStk !== '')
+                    ? (int) $ordenStk
+                    : $ordenFallback,
+                'cod_tipo_prod' => '',
+                'tropa' => $tropaAnita,
+                'lote_proveedor' => $lote,
+                'fecha_vto' => '',
+                'kilos' => $kilos,
+                'unidades' => $unidades,
+                'cantidad_sugerida' => $kilos > 0.000001 ? $kilos : $unidades,
+                'ordencompra_articulo_id' => $match ? (int) $match->ordencompra_articulo_id : 0,
+                'articulo_id' => $match ? (int) $match->articulo_id : 0,
+                'sku' => $match ? (string) $match->sku : $sku,
+                'descripcion' => $match ? (string) $match->descripcion : '',
+            ];
+        }
+
+        return $lineas;
+    }
+
+    /**
+     * Fecha de vto del lote: recepaper del certificado (misma lógica que muestra a-stock).
+     *
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<array<string, mixed>>
+     */
+    private static function enriquecerFechaVtoDesdeRecepaper(array $lineas): array
+    {
+        $path = rtrim((string) config('anita.surmar_path', '/usr2/surmar'), '/') ?: '/usr2/surmar';
+        $api = new ApiAnita();
+        $cache = [];
+
+        foreach ($lineas as &$lin) {
+            if (trim((string) ($lin['fecha_vto'] ?? '')) !== '') {
+                continue;
+            }
+            $lote = trim((string) ($lin['lote_proveedor'] ?? ''));
+            $skuAnita = ltrim(trim((string) ($lin['sku'] ?? '')), '0');
+            if ($lote === '' || ! preg_match('/^[A-Za-z0-9\\-\\/ ]{1,40}$/', $lote)) {
+                continue;
+            }
+            $cacheKey = $lote.'|'.$skuAnita;
+            if (! array_key_exists($cacheKey, $cache)) {
+                $cache[$cacheKey] = self::buscarFechaVtoRecepaper($api, $path, $lote, $skuAnita, (float) ($lin['kilos'] ?? 0));
+            }
+            if ($cache[$cacheKey] !== null) {
+                $lin['fecha_vto'] = $cache[$cacheKey];
+            }
+        }
+        unset($lin);
+
+        return $lineas;
+    }
+
+    private static function buscarFechaVtoRecepaper(
+        ApiAnita $api,
+        string $path,
+        string $lote,
+        string $skuAnita,
+        float $kilos,
+    ): ?string {
+        $loteSql = str_replace("'", '', $lote);
+        $where = " WHERE recap_certificado='".$loteSql."'";
+        if ($skuAnita !== '') {
+            $skuPad = str_pad($skuAnita, 13, '0', STR_PAD_LEFT);
+            $where .= " AND (recap_articulo='".$skuPad."' OR recap_articulo='".$skuAnita."')";
+        }
+        $raw = $api->apiCall([
+            'acc' => 'list',
+            'sistema' => 'compras',
+            'path_sistema' => $path,
+            'tabla' => 'recepaper',
+            'campos' => 'recap_articulo,recap_peso_neto,recap_fecha_vto,recap_fecha_emi,recap_nro_establ,recap_certificado,recap_desc',
+            'whereArmado' => $where.' ',
+            'orderBy' => 'recap_fecha_emi DESC',
+        ]);
+        $msg = ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null);
+        if ($msg !== null) {
+            return null;
+        }
+        $rows = ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '');
+        if ($rows === []) {
+            return null;
+        }
+        $best = (array) $rows[0];
+        foreach ($rows as $row) {
+            $r = (array) $row;
+            if (abs((float) ($r['recap_peso_neto'] ?? 0) - $kilos) < 0.011) {
+                $best = $r;
+                break;
+            }
+        }
+
+        return self::fechaAnitaAIso((string) ($best['recap_fecha_vto'] ?? ''));
+    }
+
+    private static function fechaAnitaAIso(string $ymd): ?string
+    {
+        $ymd = preg_replace('/\D+/', '', $ymd) ?? '';
+        if (strlen($ymd) !== 8) {
+            return null;
+        }
+        $y = (int) substr($ymd, 0, 4);
+        $m = (int) substr($ymd, 4, 2);
+        $d = (int) substr($ymd, 6, 2);
+        if (! checkdate($m, $d, $y)) {
+            return null;
+        }
+
+        return sprintf('%04d-%02d-%02d', $y, $m, $d);
+    }
+
+    /**
+     * @return array<string, list<object>>
+     */
+    private static function ocPorSku(int $ordencompraId): array
+    {
+        $ocPorSku = [];
+        if ($ordencompraId <= 0) {
+            return $ocPorSku;
+        }
+        $filas = DB::table('ordencompra_articulo as oa')
+            ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
+            ->where('oa.ordencompra_id', $ordencompraId)
+            ->orderBy('oa.id')
+            ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion']);
+        foreach ($filas as $fila) {
+            $sku = ltrim(trim((string) $fila->sku), '0');
+            if ($sku === '') {
+                continue;
+            }
+            $ocPorSku[$sku][] = $fila;
+        }
+
+        return $ocPorSku;
     }
 
     /**
@@ -442,22 +649,7 @@ final class RecepcionProveedorRemitoCarneSupport
             $porSku[$sku]['unidades'] += (float) ($f['penv_pieza'] ?? 0);
         }
 
-        $ocPorSku = [];
-        if ($ordencompraId > 0) {
-            $filas = DB::table('ordencompra_articulo as oa')
-                ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
-                ->where('oa.ordencompra_id', $ordencompraId)
-                ->orderBy('oa.id')
-                ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion']);
-            foreach ($filas as $fila) {
-                $sku = ltrim(trim((string) $fila->sku), '0');
-                if ($sku === '') {
-                    continue;
-                }
-                $ocPorSku[$sku][] = $fila;
-            }
-        }
-
+        $ocPorSku = self::ocPorSku($ordencompraId);
         $usadas = [];
         $lineas = [];
         $orden = 0;
@@ -480,6 +672,7 @@ final class RecepcionProveedorRemitoCarneSupport
                 'cod_tipo_prod' => '',
                 'tropa' => 0,
                 'lote_proveedor' => '',
+                'fecha_vto' => '',
                 'kilos' => $kilos,
                 'unidades' => $unidades,
                 'cantidad_sugerida' => $kilos > 0.000001 ? $kilos : $unidades,

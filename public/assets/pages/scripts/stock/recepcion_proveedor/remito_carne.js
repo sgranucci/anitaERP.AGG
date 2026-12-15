@@ -31,7 +31,7 @@
             return;
         }
         html += '<table class="table table-sm table-bordered mb-0"><thead style="background:#85C1E9;color:#17202A;">';
-        html += '<tr><th>Orden</th><th>Artículo</th><th class="text-right">Kilos</th><th class="text-right">Piezas</th><th>Tropa / lote</th><th>Artículo OC</th></tr></thead><tbody>';
+        html += '<tr><th>Orden</th><th>Artículo</th><th class="text-right">Kilos</th><th class="text-right">Piezas</th><th>Lote Nro.</th><th>Fecha vto</th><th>Artículo OC</th></tr></thead><tbody>';
         lineas.forEach(function (lin) {
             var art = lin.articulo_id
                 ? (esc(lin.sku || '') + ' ' + esc(lin.descripcion || ''))
@@ -40,9 +40,15 @@
             var tropa = parseInt(lin.tropa, 10) || 0;
             var lote = $.trim(lin.lote_proveedor || '');
             var tropaLote = lote !== '' ? lote : (tropa > 0 ? String(tropa) : '—');
+            var fechaVto = $.trim(lin.fecha_vto || '');
+            if (fechaVto && fechaVto.indexOf('-') === 4) {
+                var p = fechaVto.split('-');
+                fechaVto = p[2] + '-' + p[1] + '-' + p[0].slice(2);
+            }
             html += '<tr><td>' + esc(lin.orden) + '</td><td>' + skuRemito + '</td>';
             html += '<td class="text-right">' + esc(lin.kilos) + '</td><td class="text-right">' + esc(lin.unidades) + '</td>';
             html += '<td>' + esc(tropaLote) + '</td>';
+            html += '<td>' + esc(fechaVto || '—') + '</td>';
             html += '<td>' + art + '</td></tr>';
         });
         html += '</tbody></table>';
@@ -96,14 +102,14 @@
             var texto = 'Remito ' + (data.punto_emision || '') + '-' + (data.nro_remito || '')
                 + ', ' + (data.estado_etiqueta || data.estado || 'sin estado') + '.';
             if (data.fuente_lineas === 'surmar_anita_arca') {
-                texto += ' Cantidades desde Surmar (Anita); tropas/lotes desde ARCA.';
+                texto += ' Lotes/kilos desde Surmar (stkmov); tropa ARCA si faltaba lote.';
             } else if (data.fuente_lineas === 'surmar_anita') {
-                texto += ' Cantidades desde Surmar (Anita).';
+                texto += ' Lotes/kilos/fecha vto desde Surmar (Anita stkmov).';
             } else if (data.fuente_lineas === 'arca') {
                 texto += ' Cantidades y tropas desde ARCA.';
             }
             if (parseInt(data.tropas_aplicadas, 10) > 0) {
-                texto += ' Tropas/lotes en ' + data.tropas_aplicadas + ' renglón(es).';
+                texto += ' Lotes en ' + data.tropas_aplicadas + ' renglón(es).';
             }
             if (cruce && cruce.aplicadas > 0) {
                 texto += ' Se cargaron ' + cruce.aplicadas + ' cantidades en la grilla.';

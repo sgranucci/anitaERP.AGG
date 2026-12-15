@@ -76,7 +76,8 @@ interface PedidoQueryInterface
                               $desdematerialavio_id, $hastamaterialavio_id);
 
     public function findPorKiloPedido($tipolistado, $estado, $desdefecha, $hastafecha,
-        $codigodesdetransporte, $codigohastatransporte);
+        $codigodesdetransporte, $codigohastatransporte,
+        $articulodesde = '', $articulohasta = '');
 
     /**
      * @param  array<string, mixed>  $filtros

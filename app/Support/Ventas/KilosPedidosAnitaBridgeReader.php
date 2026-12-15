@@ -76,6 +76,13 @@ final class KilosPedidosAnitaBridgeReader
             if ($sku === '' || strncasecmp($sku, 'texto', 5) === 0) {
                 continue;
             }
+            if (! KiloPedidoListadoFiltros::pasaFiltroArticuloSku(
+                $sku,
+                (string) ($filtros['articulo_desde'] ?? ''),
+                (string) ($filtros['articulo_hasta'] ?? ''),
+            )) {
+                continue;
+            }
             if (! $this->pasaRepartoLinea($cab, $mov, (string) ($filtros['reparto_desde'] ?? ''), (string) ($filtros['reparto_hasta'] ?? ''))) {
                 continue;
             }

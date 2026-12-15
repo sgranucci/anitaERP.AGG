@@ -6,7 +6,9 @@
     $esTotal = ($filtros['tipolistado'] ?? 'TOTAL') === 'TOTAL';
     $tituloReporte = $esTotal ? 'Kilos pedidos totalizado por pedido' : 'Kilos pedidos abierto por ítem';
     $subtitulo = 'Reparto: '.KiloPedidoListadoFiltros::formatearRepartoTexto($filtros)
-        .' · Período: '.KiloPedidoListadoFiltros::formatearPeriodoTexto($filtros);
+        .' · Período: '.KiloPedidoListadoFiltros::formatearPeriodoTexto($filtros)
+        .' · Artículos: '.KiloPedidoListadoFiltros::formatearArticuloTexto($filtros)
+        .' · Kilos: '.KiloPedidoListadoFiltros::formatearTipoKiloTexto($filtros);
 @endphp
 <!DOCTYPE html>
 <html lang="es">

@@ -1,7 +1,18 @@
 @php
+    use App\Support\Ventas\KiloPedidoListadoFiltros;
     $esTotal = ($filtros['tipolistado'] ?? 'TOTAL') === 'TOTAL';
-    $colspan = $esTotal ? 12 : 8;
+    $usaPesado = KiloPedidoListadoFiltros::usaKiloPesado($filtros ?? []);
+    $etiquetaKilo = KiloPedidoListadoFiltros::etiquetaColumnaKilo($filtros ?? []);
+    $colspan = $esTotal ? 11 : 7;
     $formatear = static fn ($v) => number_format((float) $v, 2, ',', '.');
+    $valorKilo = static function (array $fila) use ($usaPesado): float {
+        return $usaPesado
+            ? (float) ($fila['total_pesada'] ?? 0)
+            : (float) ($fila['total_kilo'] ?? 0);
+    };
+    $valorKiloTotales = $usaPesado
+        ? (float) ($totales['total_pesada'] ?? 0)
+        : (float) ($totales['total_kilo'] ?? 0);
 @endphp
 <table>
     @if (! empty($reservarFilaLogoExcel))
@@ -33,8 +44,7 @@
             <tr>
                 <td colspan="{{ $colspan }}" style="font-size: 10pt; color: #444;">
                     Piezas: {{ $formatear($totales['total_pieza'] ?? 0) }}
-                    &middot; Kilos te&oacute;ricos: {{ $formatear($totales['total_kilo'] ?? 0) }}
-                    &middot; Kilos pesados: {{ $formatear($totales['total_pesada'] ?? 0) }}
+                    &middot; {{ $etiquetaKilo }}: {{ $formatear($valorKiloTotales) }}
                     &middot; Cajas: {{ $formatear($totales['total_caja'] ?? 0) }}
                 </td>
             </tr>
@@ -63,8 +73,7 @@
                 <th>Descripción</th>
             @endif
             <th>Piezas</th>
-            <th>Kilos teóricos</th>
-            <th>Kilos pesados</th>
+            <th>{{ $etiquetaKilo }}</th>
             <th>Cajas</th>
         </tr>
     </thead>
@@ -77,16 +86,14 @@
                     <td>{{ $fila['nombretransporte'] ?? '' }}</td>
                     <td colspan="{{ $esTotal ? 6 : 2 }}">Subtotal reparto</td>
                     <td>{{ $formatear($fila['total_pieza'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_kilo'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_pesada'] ?? 0) }}</td>
+                    <td>{{ $formatear($valorKilo($fila)) }}</td>
                     <td>{{ $formatear($fila['total_caja'] ?? 0) }}</td>
                 </tr>
             @elseif ($tipo === 'total_final')
                 <tr style="font-weight: bold; background-color: #d6eaf8;">
                     <td colspan="{{ $esTotal ? 8 : 4 }}">TOTAL FINAL</td>
                     <td>{{ $formatear($fila['total_pieza'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_kilo'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_pesada'] ?? 0) }}</td>
+                    <td>{{ $formatear($valorKilo($fila)) }}</td>
                     <td>{{ $formatear($fila['total_caja'] ?? 0) }}</td>
                 </tr>
             @else
@@ -105,8 +112,7 @@
                         <td>{{ $fila['descripcion'] ?? '' }}</td>
                     @endif
                     <td>{{ $formatear($fila['total_pieza'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_kilo'] ?? 0) }}</td>
-                    <td>{{ $formatear($fila['total_pesada'] ?? 0) }}</td>
+                    <td>{{ $formatear($valorKilo($fila)) }}</td>
                     <td>{{ $formatear($fila['total_caja'] ?? 0) }}</td>
                 </tr>
             @endif

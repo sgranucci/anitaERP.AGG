@@ -3515,10 +3515,50 @@
         });
     });
 
+    /**
+     * Antes de aplicar un remito otra vez: saca clones previos y limpia
+     * cantidad/lote/vto que había dejado la consulta anterior (no acumula).
+     */
+    function resetItemsAntesRemitoCarne() {
+        syncItemsDesdeDom();
+        var vistosOc = {};
+        var limpios = [];
+        itemsActuales.forEach(function (item) {
+            if (item._remito_carne_clon) {
+                return;
+            }
+            if (lineaEsDeOc(item)) {
+                var ocId = parseInt(item.ordencompra_articulo_id, 10) || 0;
+                if (ocId > 0) {
+                    if (vistosOc[ocId]) {
+                        return;
+                    }
+                    vistosOc[ocId] = true;
+                }
+                item.cantidad = null;
+                item.cantidad_stock = null;
+                item.cantidad_rechazada = 0;
+                item.lote_proveedor = '';
+                item.fecha_vto = '';
+                item.peso_bulto = '';
+                item.comentario_diferencia = '';
+                item.fl_cerrar_linea_oc = false;
+                item.accion_linea_oc = '';
+                delete item._remito_carne_aplicado;
+                delete item._remito_carne_clon;
+            }
+            limpios.push(item);
+        });
+        itemsActuales = limpios;
+    }
+
     window.recepcionProveedorAplicarRemitoCarne = function (lineas) {
+        resetItemsAntesRemitoCarne();
+
         var aplicadas = 0;
         var sinArticulo = 0;
         var lotes = 0;
+        var indicesUsados = {};
         (lineas || []).forEach(function (lin) {
             var articuloId = parseInt(lin.articulo_id, 10) || 0;
             var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
@@ -3526,17 +3566,45 @@
                 sinArticulo++;
                 return;
             }
-            var item = null;
-            itemsActuales.forEach(function (candidato) {
-                if (item || !lineaEsDeOc(candidato)) {
+            var itemIdx = -1;
+            var plantillaIdx = -1;
+            itemsActuales.forEach(function (candidato, idx) {
+                if (!lineaEsDeOc(candidato)) {
                     return;
                 }
-                if (ocLineaId && parseInt(candidato.ordencompra_articulo_id, 10) === ocLineaId) {
-                    item = candidato;
-                } else if (!ocLineaId && parseInt(candidato.articulo_id, 10) === articuloId) {
-                    item = candidato;
+                var mismoOc = ocLineaId && parseInt(candidato.ordencompra_articulo_id, 10) === ocLineaId;
+                var mismoArt = !ocLineaId && parseInt(candidato.articulo_id, 10) === articuloId;
+                if (!mismoOc && !mismoArt) {
+                    return;
+                }
+                if (plantillaIdx < 0) {
+                    plantillaIdx = idx;
+                }
+                if (itemIdx < 0 && !indicesUsados[idx]) {
+                    itemIdx = idx;
                 }
             });
+            var item = null;
+            if (itemIdx >= 0) {
+                item = itemsActuales[itemIdx];
+                indicesUsados[itemIdx] = true;
+            } else if (plantillaIdx >= 0) {
+                // Mismo SKU con varios lotes: clona el renglón OC (como Anita).
+                item = $.extend(true, {}, itemsActuales[plantillaIdx]);
+                item.cantidad = null;
+                item.cantidad_stock = null;
+                item.cantidad_rechazada = 0;
+                item.lote_proveedor = '';
+                item.fecha_vto = '';
+                item.peso_bulto = '';
+                item.comentario_diferencia = '';
+                item.fl_cerrar_linea_oc = false;
+                item.accion_linea_oc = '';
+                item._remito_carne_clon = true;
+                delete item._remito_carne_aplicado;
+                itemsActuales.push(item);
+                indicesUsados[itemsActuales.length - 1] = true;
+            }
             if (!item) {
                 sinArticulo++;
                 return;
@@ -3556,6 +3624,11 @@
                 item.lote_proveedor = lote.substring(0, 14);
                 lotes++;
             }
+            var fechaVto = $.trim(lin.fecha_vto || '');
+            if (fechaVto) {
+                item.fecha_vto = fechaVto.substring(0, 10);
+            }
+            item._remito_carne_aplicado = true;
             aplicadas++;
         });
         renderItems(itemsActuales);

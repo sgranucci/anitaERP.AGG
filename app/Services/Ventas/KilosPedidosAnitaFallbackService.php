@@ -74,6 +74,13 @@ class KilosPedidosAnitaFallbackService
             if (! $this->pasaReparto($reparto, $desde, $hasta)) {
                 continue;
             }
+            if (! KiloPedidoListadoFiltros::pasaFiltroArticuloSku(
+                (string) ($row->penv_articulo ?? $sku),
+                (string) ($filtros['articulo_desde'] ?? ''),
+                (string) ($filtros['articulo_hasta'] ?? ''),
+            )) {
+                continue;
+            }
             $candidatas[] = $this->lineaCruda($row, $nro, $sku, $reparto);
         }
 

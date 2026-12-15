@@ -21,6 +21,14 @@ final class KiloPedidoListadoFiltros
         'PENDIENTE' => 'Pendientes',
     ];
 
+    /** Columna de kilos a mostrar (Anita: teórico vs pesado). */
+    public const TIPO_KILO_DEFAULT = 'TEORICO';
+
+    public const TIPOS_KILO = [
+        'TEORICO' => 'Kilos teóricos',
+        'PESADO' => 'Kilos reales (pesados)',
+    ];
+
     private const REPARTO_HASTA_ABIERTO = 999999;
 
     /**
@@ -38,10 +46,19 @@ final class KiloPedidoListadoFiltros
             $estado = self::ESTADO_DEFAULT;
         }
 
+        $tipoKilo = strtoupper(trim((string) $request->input('tipo_kilo', self::TIPO_KILO_DEFAULT)));
+        if (! array_key_exists($tipoKilo, self::TIPOS_KILO)) {
+            $tipoKilo = self::TIPO_KILO_DEFAULT;
+        }
+
         $repartoDesde = trim((string) $request->input('reparto_desde', $request->input('codigodesdetransporte', '')));
         $repartoHasta = trim((string) $request->input('reparto_hasta', $request->input('codigohastatransporte', '')));
 
         [$repartoDesde, $repartoHasta] = self::normalizarRangoRepartos($repartoDesde, $repartoHasta);
+
+        $articuloDesde = self::normalizarSku($request->input('articulo_desde', $request->input('desde_sku', '')));
+        $articuloHasta = self::normalizarSku($request->input('articulo_hasta', $request->input('hasta_sku', '')));
+        [$articuloDesde, $articuloHasta] = self::normalizarRangoArticulos($articuloDesde, $articuloHasta);
 
         $fechaDesde = trim((string) $request->input('fecha_desde', $request->input('desdefecha', date('Y-m-d'))));
         $fechaHasta = trim((string) $request->input('fecha_hasta', $request->input('hastafecha', date('Y-m-d'))));
@@ -51,9 +68,89 @@ final class KiloPedidoListadoFiltros
             'fecha_hasta' => $fechaHasta,
             'reparto_desde' => $repartoDesde,
             'reparto_hasta' => $repartoHasta,
+            'articulo_desde' => $articuloDesde,
+            'articulo_hasta' => $articuloHasta,
             'tipolistado' => $tipolistado,
             'estado' => $estado,
+            'tipo_kilo' => $tipoKilo,
         ];
+    }
+
+    public static function normalizarSku(mixed $valor): string
+    {
+        return strtoupper(trim((string) $valor));
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    public static function normalizarRangoArticulos(string $desde, string $hasta): array
+    {
+        $desde = self::normalizarSku($desde);
+        $hasta = self::normalizarSku($hasta);
+
+        if ($desde !== '' && $hasta !== '' && strcmp($desde, $hasta) > 0) {
+            return [$hasta, $desde];
+        }
+
+        return [$desde, $hasta];
+    }
+
+    /**
+     * Rango opcional de SKU (vacío = sin filtro).
+     *
+     * @param  EloquentBuilder|\Illuminate\Database\Query\Builder  $query
+     */
+    public static function aplicarFiltroArticuloEnQuery($query, string $desde, string $hasta, string $columna = 'articulo.sku'): void
+    {
+        [$desde, $hasta] = self::normalizarRangoArticulos($desde, $hasta);
+
+        if ($desde === '' && $hasta === '') {
+            return;
+        }
+
+        if ($desde !== '') {
+            $query->where($columna, '>=', $desde);
+        }
+        if ($hasta !== '') {
+            $query->where($columna, '<=', $hasta);
+        }
+    }
+
+    /**
+     * Filtro en memoria para líneas Anita (SKU ya normalizado a mayúsculas).
+     */
+    public static function pasaFiltroArticuloSku(string $sku, string $desde, string $hasta): bool
+    {
+        $sku = self::normalizarSku($sku);
+        [$desde, $hasta] = self::normalizarRangoArticulos($desde, $hasta);
+
+        if ($desde === '' && $hasta === '') {
+            return true;
+        }
+        if ($sku === '') {
+            return false;
+        }
+        if ($desde !== '' && strcmp($sku, $desde) < 0) {
+            return false;
+        }
+        if ($hasta !== '' && strcmp($sku, $hasta) > 0) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public static function usaKiloPesado(array $filtros): bool
+    {
+        return strtoupper((string) ($filtros['tipo_kilo'] ?? self::TIPO_KILO_DEFAULT)) === 'PESADO';
+    }
+
+    public static function etiquetaColumnaKilo(array $filtros): string
+    {
+        $tipo = strtoupper((string) ($filtros['tipo_kilo'] ?? self::TIPO_KILO_DEFAULT));
+
+        return self::TIPOS_KILO[$tipo] ?? self::TIPOS_KILO[self::TIPO_KILO_DEFAULT];
     }
 
     /**
@@ -226,8 +323,11 @@ final class KiloPedidoListadoFiltros
             'fecha_hasta' => (string) ($filtros['fecha_hasta'] ?? ''),
             'reparto_desde' => (string) ($filtros['reparto_desde'] ?? ''),
             'reparto_hasta' => self::esRepartoHastaAbierto($hasta) ? '' : $hasta,
+            'articulo_desde' => (string) ($filtros['articulo_desde'] ?? ''),
+            'articulo_hasta' => (string) ($filtros['articulo_hasta'] ?? ''),
             'tipolistado' => (string) ($filtros['tipolistado'] ?? 'TOTAL'),
             'estado' => (string) ($filtros['estado'] ?? self::ESTADO_DEFAULT),
+            'tipo_kilo' => (string) ($filtros['tipo_kilo'] ?? self::TIPO_KILO_DEFAULT),
             'consultar' => 1,
         ], fn ($v) => $v !== null && $v !== '');
     }
@@ -268,5 +368,36 @@ final class KiloPedidoListadoFiltros
         }
 
         return date('d/m/Y', strtotime($desde)).' – '.date('d/m/Y', strtotime($hasta));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function formatearArticuloTexto(array $filtros): string
+    {
+        $desde = self::normalizarSku($filtros['articulo_desde'] ?? '');
+        $hasta = self::normalizarSku($filtros['articulo_hasta'] ?? '');
+
+        if ($desde === '' && $hasta === '') {
+            return 'Todos';
+        }
+
+        if ($desde !== '' && $hasta !== '') {
+            return $desde === $hasta ? $desde : $desde.' al '.$hasta;
+        }
+
+        if ($desde !== '') {
+            return 'Desde '.$desde;
+        }
+
+        return 'Hasta '.$hasta;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function formatearTipoKiloTexto(array $filtros): string
+    {
+        return self::etiquetaColumnaKilo($filtros);
     }
 }

@@ -21,6 +21,8 @@ Ver también `reportes-consulta-paginado-export.mdc` y `export-excel-encabezado-
 |---|---|
 | Fecha entrega | `fecha_desde`, `fecha_hasta` (obligatorios para consultar) |
 | Rango repartos | `reparto_desde`, `reparto_hasta`; reutilizar `KiloPedidoListadoFiltros::normalizarRangoRepartos` y `aplicarFiltroRepartoEnQuery` |
+| Rango artículos (opcional) | `articulo_desde`, `articulo_hasta` (SKU); vacío = todos; `aplicarFiltroArticuloEnQuery` / `pasaFiltroArticuloSku` (Anita) |
+| Kilos a mostrar | `tipo_kilo`: `TEORICO` (default) o `PESADO`; una sola columna en pantalla/PDF/Excel |
 | Vendedor usuario (El Bierzo) | Automático: `leeVendedoresAsociados()` + `aplicarFiltroVendedorUsuarioEnQuery` sobre `cliente.vendedor_id` (ver `bierzo-reportes-kilos-pedidos-vendedor.mdc`) |
 | Estado pedido | `TODO` (default, como `l-pedkilo.c`: pendientes y cumplidos, sin suspendidos ni anulados) / `PENDIENTE` |
 
