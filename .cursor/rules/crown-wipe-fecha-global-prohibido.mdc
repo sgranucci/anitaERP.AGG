@@ -1,0 +1,64 @@
+---
+description: Crown — no wipe por fecha en tablas globales (casino_online / AD) sin OK explícito
+alwaysApply: true
+---
+
+# Crown: wipe por fecha en tablas globales — prohibido sin OK
+
+Incidente **11/dic/2026**: al “limpiar pruebas CIP” antes de reimport Anita se ejecutó
+
+```php
+DB::table('tesoreria_crown_casino_online')
+    ->whereBetween('fecha', ['2026-11-01', '2026-12-10'])
+    ->delete();
+```
+
+`tesoreria_crown_casino_online` es **global por fecha** (sin `sala_id`). El filtro CIP de otras tablas **no aplica**. Se borraron las Apuestas Deportivas cargadas a mano (Elizabeth / `eflores`) de noviembre y 01–09/12. `DB::table()->delete()` **no deja** `audits`. Backup: `storage/app/backups/tesoreria_crown_pruebas_nov_antes_reimport_20261211_110137.json`.
+
+Complementa `base-datos-no-escribir-sin-preguntar.mdc` y `comandos-actualizacion-dry-run-obligatorio.mdc`.
+
+## Tablas “fecha-keyed” globales (no filtrar por sala)
+
+| Tabla | Clave | Dato manual típico |
+|---|---|---|
+| `tesoreria_crown_casino_online` | `fecha` (unique) | Del Río / Betsur (Anita) + **Apuestas Deportivas a mano** |
+| Otras `*_rango` / diarias sin `sala_id` en el wipe | `fecha` | Revisar esquema antes de borrar |
+
+## Prohibido sin OK explícito del operador
+
+```php
+// ❌ Wipe por rango de fechas en tabla global
+DB::table('tesoreria_crown_casino_online')->whereBetween('fecha', [...])->delete();
+TesoreriaCrownCasinoOnline::query()->whereBetween('fecha', [...])->delete();
+
+// ❌ “Limpiar CIP” que incluye tablas sin sala_id en el mismo loop
+foreach ($tablas as $t) {
+    $q = DB::table($t)->whereBetween('fecha', $rango);
+    if (in_array('sala_id', $cols)) $q->where('sala_id', $cip); // casino_online se borra entero
+    $q->delete();
+}
+```
+
+Tampoco: truncate, recreate, o borrar+reimport que pise `ad_*` sin mostrar impacto.
+
+## Obligatorio antes de tocar esas tablas
+
+1. **Listar** filas del rango (fecha, `ad_attendance`, `ad_resultado`, ids).
+2. Decir si la tabla es **global** o por sala.
+3. Si hay `ad_*` ≠ 0 (o cualquier carga manual): **backup JSON** + mostrar N filas con AD.
+4. **Preguntar** alcance (“sí, borrá casino_online 01/11–10/12 sabiendo que se pierde AD”) y **esperar OK**. Silencio ≠ autorización.
+5. Preferir Eloquent `$modelo->delete()` (audits) si el borrado está autorizado; no `DB::table()->delete()` a ciegas.
+6. Reimport Anita de resultado online: el upsert **conserva** AD en UPDATE; en CREATE deja `ad_*=0`. Nunca vaciar la tabla “para que cree de nuevo” sin restaurar AD después.
+
+## Correcto
+
+- Dry-run del import; si la fila del día ya existe → UPDATE (AD intacto).
+- Restaurar AD desde backup/audits con OK del operador, solo campos `ad_*`.
+- Wipe de jornada/mesas **solo** con `sala_id` (y OK), **sin** incluir `tesoreria_crown_casino_online` en el mismo lote.
+
+## Comprobación rápida
+
+```bash
+rg "tesoreria_crown_casino_online" -g '*.php' app backups scripts -n
+# Antes de un delete por fecha: COUNT + ad_resultado != 0 en el rango
+```

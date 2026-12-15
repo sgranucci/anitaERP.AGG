@@ -184,3 +184,44 @@ No se genera asiento. Contaduría acepta el piso nuevo el **12/12/2026**.
 
 **Base vigente del control:** **−757.649.283,46** al **12/12/2026**.  
 El aviso día a día compara contra este snapshot (tolerancia 1,00). La tabla no se reescribe.
+
+---
+
+## 15/12/2026 — Alerta delta −26.793.585,49 (falso positivo)
+
+**Empresa:** 1 — Emprendimientos Crown SA  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50)  
+**Mail:** ALERTA (delta −26.793.585,49) · ficha 0 · sin I/E
+
+| | Valor |
+|---|---:|
+| Delta conjunto 14/12 | **−757.649.283,46** |
+| Delta conjunto 15/12 | **−757.649.283,46** |
+| Variación reportada | **−26.793.585,49** |
+| Ficha (deuda vs ficha) | **0** |
+
+El piso absoluto **no se movió**. Sigue la base aceptada el 12/12. No hace falta aceptar otra base ni reescribir la tabla.
+
+### Por qué alertó
+
+El sensor de variación reconstruye el mayor del día anterior como `mayor_hoy − asientos_nuevos` (`created_at` posterior al snapshot de las 07:50). **No resta los asientos viejos borrados** en esa ventana.
+
+El 14/12 ~15:09–15:13 se borraron y regrabaron asientos de `310101000`:
+
+| Usuario | Comprobantes | Efecto que tenían en mayor |
+|---|---|---:|
+| `jcofre` | OPP 220312, 220409, 220410, 220429 | débitos ~−29,7 M |
+| `eflores` | FNB A-2-6930 (#33716), FDB A-2-69610 (#33719), FDB A-2-6971 (#33720) | créditos ~+2,9 M |
+
+- Al borrar, el mayor “viejo” sube ~**+26,7 M** (salen sobre todo débitos de OPP).
+- Los asientos nuevos de la ventana aportan ~**−3.926.254,30** neto al mayor.
+- Deuda y mayor del snapshot 14→15 suben los dos **+22.867.331,19** → delta absoluto estable.
+- Variación del mail: `−3.926.254,30 − 22.867.331,19 = −26.793.585,49`.
+
+### Lectura
+
+1. **Ficha OK** — no hay proveedores descuadrados.
+2. **Piso OK** — −757.649.283,46 (base 12/12).
+3. **Alerta = falso positivo** del sensor ante delete+recreate de asientos con `created_at` anterior al snapshot.
+
+**Base vigente del control:** sigue **−757.649.283,46** (12/12/2026).
