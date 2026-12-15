@@ -112,9 +112,12 @@
         if (lado === 'c') {
             var b = texto(mov.tipo_comp + ' ' + mov.descripcion + ' ' + mov.nro_asiento_fmt + ' ' + mov.nro);
             // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como AOP.
-            if (/\banula\s+(opp|tra)\b/.test(b) || (/\banula\s+(egr|ing)\b/.test(b) && /trf|transf|transfer/.test(b))) {
+            if (mov.es_anulacion_caja || mov.es_anulacion_pago
+                || /\banula\s+(opp|tra)\b/.test(b)
+                || (/\banula\s+(egr|ing)\b/.test(b) && /trf|transf|transfer/.test(b))) {
                 b += ' aop';
             }
+            if (mov.ref_par_anulacion) b += ' ' + texto(mov.ref_par_anulacion);
             return b;
         }
         return texto(mov.code_description_ib + ' ' + mov.code_description_bank + ' ' + mov.voucher_number);
@@ -251,6 +254,7 @@
     var RE_ANULA = /\banula\s+(opp|tra|egr|ing)\b/i;
 
     function esAnulacion(mov) {
+        if (mov && (mov.es_anulacion_caja || mov.es_anulacion_pago)) return true;
         var d = String(mov.descripcion || '');
         return RE_ANULA.test(d);
     }
@@ -280,8 +284,12 @@
         return m ? 'ie' + m[1] : '';
     }
 
-    /** Referencia común: cheque, TRA, OPP o EGR/ING + su anulación. */
+    /** Referencia común: vínculo caja/pago (CM:/PP:), cheque, TRA, OPP o EGR/ING + su anulación. */
     function refAnulacion(mov) {
+        var refPar = String(mov.ref_par_anulacion || '').trim();
+        if (refPar && (/^CM:\d+$/i.test(refPar) || /^PP:\d+$/i.test(refPar))) {
+            return refPar.toUpperCase();
+        }
         var ch = refCheque(mov, 'c');
         if (ch && !/^0+$/.test(ch)) return ch;
         var anulada = refTransferenciaAnulada(mov);
@@ -657,6 +665,9 @@
             if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
             else if (refEgresoIngresoAnulado(mov)) badgeAnula = 'ANULA EGR';
             marca += ' <span class="badge badge-danger">' + badgeAnula + '</span>';
+        }
+        if (lado === 'c' && esCanjeContable(mov) && !esAnulacion(mov)) {
+            marca += ' <span class="badge badge-info" title="Canje: cruzá las dos patas Debe/Haber sin banco">CANJE</span>';
         }
         if (lado === 'c' && mapHashesC[mov.hash]) {
             marca += ' <span class="badge badge-dark" title="Ya está en un cruce. Desconcilialo en Conciliados del período para cruzarlo con su anulación.">ya conciliado</span>';
@@ -1216,6 +1227,11 @@
         }
         focoLado = lado;
         focoHash = hash;
+        // Contable con vínculo CM:/PP:: tilda la otra pata (original ↔ anulación).
+        if (lado === 'c' && !activoAntes && mapa[hash]) {
+            resaltarParAnulacionVinculo(hash);
+            resaltarParCanje(hash);
+        }
         // Solo al tildar (no al destildar): sugiere y tilda el mejor del otro lado. Enter confirma.
         if (!multi && !activoAntes
             && ((countSel(selC) === 1 && countSel(selB) === 0) || (countSel(selB) === 1 && countSel(selC) === 0))) {
@@ -1224,6 +1240,45 @@
         marcarSugeridosDesdeBase();
         marcarSugeridosParejas();
         pintar();
+    }
+
+    /**
+     * Misma ref_par_anulacion (CM:/PP:): tilda la otra pata pendiente.
+     * Evita cruzar la ANULA con un depósito/OP “rehecho” que solo se parece en el texto.
+     */
+    function resaltarParAnulacionVinculo(hash) {
+        var base = buscar(estado.contables, hash);
+        if (!base) return;
+        var ref = refAnulacion(base);
+        if (!ref || (!/^CM:\d+$/i.test(ref) && !/^PP:\d+$/i.test(ref))) return;
+        (estado.contables || []).forEach(function (m) {
+            if (m.hash === hash || mapHashesC[m.hash]) return;
+            if (refAnulacion(m) !== ref) return;
+            m._sugerido = true;
+            selC[m.hash] = true;
+        });
+    }
+
+    function esCanjeContable(mov) {
+        var tip = String(mov.tipo_comp || '').toUpperCase();
+        if (tip === 'CAN' || tip === 'CANJE') return true;
+        return /\bCanje\s*:/i.test(String(mov.descripcion || ''));
+    }
+
+    /** Canje D+H (mismo ch. propio/terceros): tilda la otra pata que compensa. */
+    function resaltarParCanje(hash) {
+        var base = buscar(estado.contables, hash);
+        if (!base || !esCanjeContable(base)) return;
+        var ref = refCheque(base, 'c');
+        if (!ref || /^0+$/.test(ref)) return;
+        var impBase = Number(base.importe) || 0;
+        (estado.contables || []).forEach(function (m) {
+            if (m.hash === hash || mapHashesC[m.hash]) return;
+            if (!esCanjeContable(m) || refCheque(m, 'c') !== ref) return;
+            if (Math.abs((Number(m.importe) || 0) + impBase) > tolerancia) return;
+            m._sugerido = true;
+            selC[m.hash] = true;
+        });
     }
 
     function marcarSugeridosParejas() {
@@ -1320,6 +1375,80 @@
         });
     }
 
+    /**
+     * Anulaciones con vínculo CM:/PP:: deja solo esos pares (original + anula).
+     * Saca el “rehecho” que suma cero pero no es el vinculado (p. ej. 240165 vs 240163).
+     */
+    function resolverSeleccionAnulacionEstructural(seleccion) {
+        var anulas = seleccion.filter(function (m) {
+            return m && (m.es_anulacion_caja || m.es_anulacion_pago)
+                && String(m.ref_par_anulacion || '').trim();
+        });
+        if (!anulas.length) {
+            return { ok: true, contables: seleccion, aviso: '' };
+        }
+        var porRef = {};
+        var faltantes = [];
+        anulas.forEach(function (anula) {
+            var ref = String(anula.ref_par_anulacion || '').trim().toUpperCase();
+            if (!porRef[ref]) porRef[ref] = { anula: anula, original: null };
+            else porRef[ref].anula = anula;
+            var original = null;
+            (estado.contables || []).forEach(function (m) {
+                if (!m || m.hash === anula.hash) return;
+                if (String(m.ref_par_anulacion || '').trim().toUpperCase() !== ref) return;
+                if (m.es_anulacion_caja || m.es_anulacion_pago) return;
+                original = m;
+            });
+            if (original) {
+                porRef[ref].original = original;
+            } else if (!esAnulacionConOriginalConciliado(anula)) {
+                faltantes.push(
+                    (anula.nro_asiento_fmt || anula.nro || '')
+                    + ' → buscá el movimiento vinculado (mismo canje/anulación de caja), no el comprobante rehecho.'
+                );
+            }
+        });
+        if (faltantes.length) {
+            return {
+                ok: false,
+                contables: seleccion,
+                aviso: 'Falta el original vinculado de la anulación:\n• ' + faltantes.join('\n• ')
+                    + '\n\nEj.: ANULA depósito 09.12 va con el depósito 09.12 (no con el 09.10 rehecho).',
+            };
+        }
+        var out = [];
+        var vistos = {};
+        var sacados = [];
+        Object.keys(porRef).forEach(function (ref) {
+            var par = porRef[ref];
+            if (par.anula && !vistos[par.anula.hash]) {
+                out.push(par.anula);
+                vistos[par.anula.hash] = true;
+            }
+            if (par.original && !vistos[par.original.hash] && !mapHashesC[par.original.hash]) {
+                out.push(par.original);
+                vistos[par.original.hash] = true;
+            }
+        });
+        seleccion.forEach(function (m) {
+            if (vistos[m.hash]) return;
+            // Otros contables sin vínculo estructural: se dejan (canje texto, etc.).
+            if (!(m.es_anulacion_caja || m.es_anulacion_pago) && !String(m.ref_par_anulacion || '').trim()) {
+                out.push(m);
+                return;
+            }
+            sacados.push((m.nro_asiento_fmt || m.nro || '') + ' ' + String(m.descripcion || '').substring(0, 40));
+        });
+        var aviso = '';
+        if (sacados.length) {
+            aviso = 'Se omitieron movimientos que no son el original vinculado:\n• '
+                + sacados.join('\n• ')
+                + '\n\nSe concilian solo anulación + original de caja.';
+        }
+        return { ok: true, contables: out, aviso: aviso };
+    }
+
     function conciliar(forzar) {
         if (periodoCierre && (periodoCierre.estado === 'cerrado' || periodoCierre.estado === 'aprobado')) {
             alert('El período está ' + periodoCierre.estado + '. Reabrilo para conciliar.');
@@ -1327,11 +1456,30 @@
         }
         var c = seleccionados('c');
         var b = seleccionados('b');
-        var anulacionOp = b.length === 0 && c.length >= 2 && Math.abs(sumaSel('c')) <= tolerancia;
+        if (b.length === 0 && c.length >= 1) {
+            var alineado = resolverSeleccionAnulacionEstructural(c);
+            if (!alineado.ok) {
+                alert(alineado.aviso || 'No se pudo armar el par de anulación.');
+                return;
+            }
+            if (alineado.aviso) {
+                if (!confirm(alineado.aviso + '\n\n¿Continuar?')) return;
+            }
+            c = alineado.contables;
+            // Reflejar en tilde lo que realmente se envía.
+            selC = {};
+            c.forEach(function (m) { selC[m.hash] = true; });
+            pintar();
+        }
+        var sumC = c.reduce(function (acc, m) { return acc + (Number(m.importe) || 0); }, 0);
+        var anulacionOp = b.length === 0 && c.length >= 2 && Math.abs(sumC) <= tolerancia;
         var anulacionSola = b.length === 0 && c.length === 1 && esAnulacion(c[0]);
         if (anulacionSola && !esAnulacionConOriginalConciliado(c[0])) {
             // Anulación sola sin original conciliado: no forzar marca una pata; pedir el par.
-            alert('El original de esa anulación no figura conciliado en este mes. Tildalo junto con la anulación para cruzarlos entre sí.');
+            var refHint = String(c[0].ref_par_anulacion || '').trim();
+            alert('El original vinculado de esa anulación sigue pendiente'
+                + (refHint ? ' (' + refHint + ')' : '')
+                + '. Tiene que ser el comprobante anulado (no el rehecho). Tildá la anulación y se marca solo el par correcto.');
             return;
         }
         if (anulacionOp || anulacionSola) {

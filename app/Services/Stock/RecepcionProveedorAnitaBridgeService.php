@@ -842,6 +842,54 @@ class RecepcionProveedorAnitaBridgeService
     }
 
     /**
+     * Actualiza recv_precio de una línea recepmov (clave COM + orden).
+     * Usado por ajuste de costo TITO; no toca cotización ni cantidades.
+     */
+    public function actualizarPrecioRecepmovLinea(
+        Recepcion_Proveedor $recepcion,
+        int $ordenLinea,
+        float $nuevoPrecio,
+        ?string $sku = null,
+    ): void {
+        if (RecepcionProveedorAnitaSalidaSupport::soloCtamov()) {
+            RecepcionProveedorAnitaSalidaSupport::logOmitida('actualizarPrecioRecepmovLinea', (int) $recepcion->id);
+
+            return;
+        }
+
+        $this->fijarEmpresaPath($recepcion);
+        if ((int) $recepcion->numerorecepcion <= 0 || $ordenLinea <= 0) {
+            return;
+        }
+
+        $recepcion->loadMissing('proveedores');
+        $clave = RecepcionProveedorAnitaClaveSupport::resolver($recepcion);
+        if ((int) ($clave['nro'] ?? 0) <= 0) {
+            return;
+        }
+
+        $codigoProveedor = RecepcionProveedorAnitaWhereSupport::codigoProveedorAnita($recepcion);
+        $sistema = (string) config('recepcion_proveedor.anita.sistema_compras');
+        $tabla = (string) config('recepcion_proveedor.anita.tablas.recepcion_linea');
+        $where = RecepcionProveedorAnitaWhereSupport::recepmovProveedorCabecera($codigoProveedor, $clave)
+            .' AND recv_orden = '.(int) $ordenLinea;
+        if ($sku !== null && trim($sku) !== '') {
+            $where .= " AND recv_articulo = '".addslashes(trim($sku))."'";
+        }
+
+        $api = new ApiAnita;
+        $this->anitaEscritura($api, [
+            'acc' => 'update',
+            'sistema' => $sistema,
+            'tabla' => $tabla,
+            'valores' => RecepcionProveedorAnitaEscrituraSupport::updateSet([
+                'recv_precio' => RecepcionProveedorAnitaEscrituraSupport::decimalSql($nuevoPrecio),
+            ]),
+            'whereArmado' => $where,
+        ], 'recepcion recepmov update precio ajuste costo', 'anita_bridge.fallo', true);
+    }
+
+    /**
      * Actualiza únicamente recv_cotizacion de las líneas recepmov de la COM (sin tocar cantidades,
      * precios ni stkmov/pendmovp). Se usa al cambiar la cotización de una recepción confirmada.
      * Exige filas afectadas en el bridge y relee recepmov para confirmar el valor.

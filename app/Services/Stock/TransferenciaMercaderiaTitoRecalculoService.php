@@ -77,9 +77,9 @@ class TransferenciaMercaderiaTitoRecalculoService
     /**
      * @return array<string, mixed>
      */
-    public function preview(int $recepcionId): array
+    public function preview(int $recepcionId, ?string $fechaReferenciaYmd = null): array
     {
-        [$recepcion, $articulos, $rango] = $this->cargarContexto($recepcionId);
+        [$recepcion, $articulos, $rango] = $this->cargarContexto($recepcionId, $fechaReferenciaYmd);
         $preciosNuevos = ArticuloPrecioPromedioCompraSupport::resolverPorArticulos($articulos);
         $lineas = $this->buscarLineas($recepcion, $articulos, $rango);
 
@@ -110,9 +110,9 @@ class TransferenciaMercaderiaTitoRecalculoService
      * @param  list<int>  $lineaIds
      * @return array<string, mixed>
      */
-    public function aplicar(int $recepcionId, array $lineaIds): array
+    public function aplicar(int $recepcionId, array $lineaIds, ?string $fechaReferenciaYmd = null): array
     {
-        [$recepcion, $articulos, $rango] = $this->cargarContexto($recepcionId);
+        [$recepcion, $articulos, $rango] = $this->cargarContexto($recepcionId, $fechaReferenciaYmd);
         $lineaIds = array_values(array_unique(array_filter(array_map('intval', $lineaIds), static fn ($id) => $id > 0)));
         if ($lineaIds === []) {
             throw new \RuntimeException('Seleccione al menos una línea de transferencia.');
@@ -156,6 +156,102 @@ class TransferenciaMercaderiaTitoRecalculoService
                     continue;
                 }
 
+                $linea->precio_costo_origen = $precio;
+                $linea->precio_costo_destino = $precioDestino;
+                $movimientos += $this->sincronizarMovimiento(
+                    (int) ($tm->movimientostock_salida_id ?? 0),
+                    $linea,
+                    'salida'
+                );
+                $movimientos += $this->sincronizarMovimiento(
+                    (int) ($tm->movimientostock_entrada_id ?? 0),
+                    $linea,
+                    'entrada'
+                );
+            }
+
+            foreach ($lineas as $linea) {
+                $tm = $linea->transferencias;
+                if (! $tm instanceof Transferencia_Mercaderia) {
+                    continue;
+                }
+                $tmId = (int) $tm->id;
+                if (isset($tmHechas[$tmId])) {
+                    continue;
+                }
+                $tmHechas[$tmId] = true;
+                if ((int) ($tm->asiento_id ?? 0) <= 0) {
+                    continue;
+                }
+                if (! $this->asientoService->debeGenerarAsiento($tm->tipotransaccion_stock)) {
+                    continue;
+                }
+                $this->actualizarAsientoDesdeLineas($tm->fresh(['articulos', 'tipotransaccion_stock', 'asientos']));
+                $asientos++;
+            }
+        });
+
+        return [
+            'lineas_actualizadas' => $lineasActualizadas,
+            'movimientos_actualizados' => $movimientos,
+            'asientos_actualizados' => $asientos,
+        ];
+    }
+
+    /**
+     * Restaura precios fijos en líneas TRA (anulación de ajuste de costo TITO).
+     *
+     * @param  array<int, float>  $precioPorLineaId  transferencia_mercaderia_articulo.id => precio_costo_origen
+     * @return array{lineas_actualizadas: int, movimientos_actualizados: int, asientos_actualizados: int}
+     */
+    public function restaurarPreciosFijos(array $precioPorLineaId): array
+    {
+        $mapa = [];
+        foreach ($precioPorLineaId as $lineaId => $precio) {
+            $lineaId = (int) $lineaId;
+            $precio = (float) $precio;
+            if ($lineaId > 0 && $precio > 0) {
+                $mapa[$lineaId] = $precio;
+            }
+        }
+        if ($mapa === []) {
+            return [
+                'lineas_actualizadas' => 0,
+                'movimientos_actualizados' => 0,
+                'asientos_actualizados' => 0,
+            ];
+        }
+
+        $lineas = Transferencia_Mercaderia_Articulo::query()
+            ->whereIn('id', array_keys($mapa))
+            ->with(['transferencias.tipotransaccion_stock', 'transferencias.asientos'])
+            ->get();
+
+        $lineasActualizadas = 0;
+        $movimientos = 0;
+        $asientos = 0;
+        $tmHechas = [];
+
+        DB::transaction(function () use ($lineas, $mapa, &$lineasActualizadas, &$movimientos, &$asientos, &$tmHechas) {
+            foreach ($lineas as $linea) {
+                $precio = $mapa[(int) $linea->id] ?? 0.0;
+                if ($precio <= 0) {
+                    continue;
+                }
+                $precioDestino = TransferenciaMercaderiaCostoSupport::resolverCostoDestino($precio, [
+                    'fl_conversion_formula' => (bool) ($linea->fl_conversion_formula ?? false),
+                    'coeficienteconversion' => (float) ($linea->coeficienteconversion ?? 0),
+                ]);
+                $linea->update([
+                    'precio_costo_origen' => $precio,
+                    'precio_costo_destino' => $precioDestino,
+                ]);
+                $lineasActualizadas++;
+
+                $tm = $linea->transferencias;
+                if (! $tm instanceof Transferencia_Mercaderia) {
+                    continue;
+                }
                 $linea->precio_costo_origen = $precio;
                 $linea->precio_costo_destino = $precioDestino;
                 $movimientos += $this->sincronizarMovimiento(
@@ -246,7 +342,7 @@ class TransferenciaMercaderiaTitoRecalculoService
     /**
      * @return array{0: Recepcion_Proveedor, 1: list<Articulo>, 2: array{desde: string, hasta: string}}
      */
-    private function cargarContexto(int $recepcionId): array
+    private function cargarContexto(int $recepcionId, ?string $fechaReferenciaYmd = null): array
     {
         $recepcion = Recepcion_Proveedor::query()->with(['empresas'])->findOrFail($recepcionId);
         $articulos = $this->articulosTito($recepcion);
@@ -254,7 +350,13 @@ class TransferenciaMercaderiaTitoRecalculoService
             throw new \RuntimeException('La recepción no tiene artículos TITO.');
         }
 
-        return [$recepcion, $articulos, TransferenciaMercaderiaTitoRecalculoSupport::rangoMesEnCurso()];
+        $rango = $fechaReferenciaYmd !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaReferenciaYmd)
+            ? TransferenciaMercaderiaTitoRecalculoSupport::rangoMesEnCurso(
+                \Carbon\Carbon::parse($fechaReferenciaYmd)
+            )
+            : TransferenciaMercaderiaTitoRecalculoSupport::rangoMesEnCurso();
+
+        return [$recepcion, $articulos, $rango];
     }
 
     /**

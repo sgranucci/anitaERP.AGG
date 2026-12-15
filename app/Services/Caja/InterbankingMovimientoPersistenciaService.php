@@ -12,8 +12,42 @@ class InterbankingMovimientoPersistenciaService
 {
     /**
      * Identificador estable por fila API para upsert (evita duplicados al re-sincronizar).
+     *
+     * `$ocurrencia` distingue réplicas idénticas del mismo día (mismo importe / voucher 0 /
+     * mismo código IB) que la API de Interbanking no identifica con un id propio.
+     * La ocurrencia 0 conserva el hash histórico para no romper filas ya persistidas.
      */
     public function dedupeHash(
+        int $empresaId,
+        string $accountNumber,
+        string $bankNumber,
+        string $currency,
+        string $movementType,
+        array $m,
+        int $ocurrencia = 0
+    ): string {
+        $payload = $this->dedupePayloadBase(
+            $empresaId,
+            $accountNumber,
+            $bankNumber,
+            $currency,
+            $movementType,
+            $m
+        );
+
+        if ($ocurrencia > 0) {
+            $payload .= '|occ|'.$ocurrencia;
+        }
+
+        return hash('sha256', $payload);
+    }
+
+    /**
+     * Clave de negocio sin índice de réplica (compartida entre páginas del mismo sync).
+     *
+     * @param  array<string, mixed>  $m
+     */
+    public function dedupePayloadBase(
         int $empresaId,
         string $accountNumber,
         string $bankNumber,
@@ -29,7 +63,7 @@ class InterbankingMovimientoPersistenciaService
         $dc = isset($m['debit_credit_type']) ? (string) $m['debit_credit_type'] : '';
         $cbu = isset($m['account_cbu']) ? (string) $m['account_cbu'] : '';
 
-        $payload = implode('|', [
+        return implode('|', [
             $empresaId,
             $accountNumber,
             $bankNumber,
@@ -42,12 +76,11 @@ class InterbankingMovimientoPersistenciaService
             $dc,
             $cbu,
         ]);
-
-        return hash('sha256', $payload);
     }
 
     /**
      * @param  array<int, array<string, mixed>>  $filasApi
+     * @param  array<string, int>|null  $contadorOcurrencias  Contador por payload base; se reusa entre páginas.
      */
     public function persistirLote(
         int $empresaId,
@@ -58,12 +91,14 @@ class InterbankingMovimientoPersistenciaService
         string $movementType,
         array $filasApi,
         ?Carbon $syncedAt = null,
-        bool $omitirValidacionCierre = false
+        bool $omitirValidacionCierre = false,
+        ?array &$contadorOcurrencias = null
     ): int {
         // Flag legado: traer/persistir extracto no contabiliza; el cierre aplica al generar gastos.
         unset($omitirValidacionCierre);
         $syncedAt = $syncedAt ?? now();
         $guardados = 0;
+        $contadorLocal = $contadorOcurrencias ?? [];
 
         foreach ($filasApi as $m) {
             if (! is_array($m)) {
@@ -79,7 +114,25 @@ class InterbankingMovimientoPersistenciaService
                 }
             }
 
-            $hash = $this->dedupeHash($empresaId, $accountNumber, $bankNumber, $currency, $movementType, $m);
+            $base = $this->dedupePayloadBase(
+                $empresaId,
+                $accountNumber,
+                $bankNumber,
+                $currency,
+                $movementType,
+                $m
+            );
+            $ocurrencia = (int) ($contadorLocal[$base] ?? 0);
+            $contadorLocal[$base] = $ocurrencia + 1;
+            $hash = $this->dedupeHash(
+                $empresaId,
+                $accountNumber,
+                $bankNumber,
+                $currency,
+                $movementType,
+                $m,
+                $ocurrencia
+            );
 
             InterbankingMovimiento::updateOrCreate(
                 ['dedupe_hash' => $hash],
@@ -108,6 +161,10 @@ class InterbankingMovimientoPersistenciaService
                 ]
             );
             $guardados++;
+        }
+
+        if ($contadorOcurrencias !== null) {
+            $contadorOcurrencias = $contadorLocal;
         }
 
         return $guardados;
@@ -139,6 +196,8 @@ class InterbankingMovimientoPersistenciaService
         $filasTotales = 0;
         $paginas = 0;
         $syncedAt = now();
+        // Misma clave base en páginas distintas: seguir el índice de réplica (no resetear a 0).
+        $contadorOcurrencias = [];
 
         for ($page = 0; $page < $maxPaginas; $page++) {
             $res = $interbankingService->leeMovimientos($empresaId, $accountNumber, $movementType, [
@@ -174,7 +233,8 @@ class InterbankingMovimientoPersistenciaService
                 $movementType,
                 $filas,
                 $syncedAt,
-                $omitirValidacionCierre
+                $omitirValidacionCierre,
+                $contadorOcurrencias
             );
             $paginas++;
 

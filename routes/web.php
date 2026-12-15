@@ -1416,6 +1416,17 @@ Route::get('contable/listar-bien-uso-revaluo/{formato?}', 'Contable\BienUsoReval
 Route::get('contable/bien-uso-asiento', 'Contable\BienUsoAsientoController@index')->name('bien_uso_asiento');
 Route::post('contable/bien-uso-asiento/confirmar', 'Contable\BienUsoAsientoController@confirmar')->name('confirmar_bien_uso_asiento');
 
+Route::get('contable/ajuste-costo-tito', 'Contable\AjusteCostoTitoController@index')->name('ajuste_costo_tito');
+Route::get('contable/ajuste-costo-tito/crear', 'Contable\AjusteCostoTitoController@crear')->name('crear_ajuste_costo_tito');
+Route::get('contable/ajuste-costo-tito/{id}', 'Contable\AjusteCostoTitoController@ver')->name('ver_ajuste_costo_tito')->whereNumber('id');
+Route::get('contable/ajuste-costo-tito/{id}/editar', 'Contable\AjusteCostoTitoController@editar')->name('editar_ajuste_costo_tito')->whereNumber('id');
+Route::put('contable/ajuste-costo-tito/{id}', 'Contable\AjusteCostoTitoController@actualizar')->name('actualizar_ajuste_costo_tito')->whereNumber('id');
+Route::post('contable/ajuste-costo-tito/preview', 'Contable\AjusteCostoTitoController@preview')->name('preview_ajuste_costo_tito');
+Route::post('contable/ajuste-costo-tito/sugerir-cuentas', 'Contable\AjusteCostoTitoController@sugerirCuentas')->name('sugerir_cuentas_ajuste_costo_tito');
+Route::post('contable/ajuste-costo-tito/aplicar', 'Contable\AjusteCostoTitoController@aplicar')->name('aplicar_ajuste_costo_tito');
+Route::post('contable/ajuste-costo-tito/{id}/anular', 'Contable\AjusteCostoTitoController@anular')->name('anular_ajuste_costo_tito')->whereNumber('id');
+Route::delete('contable/ajuste-costo-tito/{id}', 'Contable\AjusteCostoTitoController@eliminar')->name('eliminar_ajuste_costo_tito')->whereNumber('id');
+
 /*
  * Cuentas contables
  */

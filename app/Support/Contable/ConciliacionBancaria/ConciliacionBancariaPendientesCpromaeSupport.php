@@ -2,6 +2,7 @@
 
 namespace App\Support\Contable\ConciliacionBancaria;
 
+use App\Models\Caja\Cheque;
 use App\Models\Caja\Cuentacaja;
 use App\Models\Tesoreria\PosicionBancariaCheque;
 use Carbon\Carbon;
@@ -165,6 +166,10 @@ final class ConciliacionBancariaPendientesCpromaeSupport
             $empresaId,
             $ccId,
         );
+        // Semilla Excel/snapshot puede reinyectar un CHP ya canjeado (estado A / reemplazado).
+        if ($excluirAnulados) {
+            $pendientes = $this->quitarPendientesFueraDeCartera($pendientes, $empresaId, $ccId);
+        }
         usort($pendientes, static function (array $a, array $b): int {
             return [$a['fecha_emision'] ?? '', $a['numero_cheque']]
                 <=> [$b['fecha_emision'] ?? '', $b['numero_cheque']];
@@ -346,6 +351,109 @@ final class ConciliacionBancariaPendientesCpromaeSupport
     private function estaAnulado(array $cheque): bool
     {
         return strtoupper(trim((string) ($cheque['estado'] ?? ''))) === 'A';
+    }
+
+    /**
+     * Saca de pendientes los CHP que el ERP ya anuló o canjeó (aunque la semilla Excel los traiga).
+     *
+     * @param  list<array<string, mixed>>  $pendientes
+     * @return list<array<string, mixed>>
+     */
+    public function quitarPendientesFueraDeCartera(array $pendientes, int $empresaId, int $cuentacajaId): array
+    {
+        if ($pendientes === [] || ! Schema::hasTable('cheque')) {
+            return $pendientes;
+        }
+
+        $nros = [];
+        foreach ($pendientes as $p) {
+            $n = ltrim((string) preg_replace('/\D/', '', (string) ($p['numero_cheque'] ?? '')), '0');
+            if ($n !== '' && $n !== '0') {
+                $nros[$n] = true;
+            }
+        }
+        if ($nros === []) {
+            return $pendientes;
+        }
+
+        $fuera = $this->numerosFueraDeCarteraErp(array_keys($nros), $empresaId, $cuentacajaId);
+        if ($fuera === []) {
+            return $pendientes;
+        }
+
+        return array_values(array_filter(
+            $pendientes,
+            static function (array $p) use ($fuera): bool {
+                $n = ltrim((string) preg_replace('/\D/', '', (string) ($p['numero_cheque'] ?? '')), '0');
+
+                return $n === '' || $n === '0' || ! isset($fuera[$n]);
+            }
+        ));
+    }
+
+    /**
+     * @param  list<string>  $nros
+     * @return array<string, true>
+     */
+    public function numerosFueraDeCarteraErp(array $nros, int $empresaId, int $cuentacajaId): array
+    {
+        if ($nros === [] || ! Schema::hasTable('cheque')) {
+            return [];
+        }
+
+        $q = Cheque::query()
+            ->whereIn('numerocheque', $nros)
+            ->where('origen', 'E');
+        if ($empresaId > 0 && Schema::hasColumn('cheque', 'empresa_id')) {
+            $q->where('empresa_id', $empresaId);
+        }
+        if ($cuentacajaId > 0 && Schema::hasColumn('cheque', 'cuentacaja_id')) {
+            $q->where('cuentacaja_id', $cuentacajaId);
+        }
+
+        $fuera = [];
+        $ids = [];
+        foreach ($q->get(['id', 'numerocheque', 'estado']) as $ch) {
+            $n = ltrim((string) preg_replace('/\D/', '', (string) $ch->numerocheque), '0');
+            if ($n === '' || $n === '0') {
+                continue;
+            }
+            $ids[(int) $ch->id] = $n;
+            if (strtoupper(trim((string) ($ch->estado ?? ''))) === 'A') {
+                $fuera[$n] = true;
+            }
+        }
+
+        // Canje: otro cheque apunta a este como cheque_reemplaza_id.
+        if ($ids !== [] && Schema::hasColumn('cheque', 'cheque_reemplaza_id')) {
+            $reemplazados = Cheque::query()
+                ->whereIn('cheque_reemplaza_id', array_keys($ids))
+                ->pluck('cheque_reemplaza_id');
+            foreach ($reemplazados as $idReemplazado) {
+                $n = $ids[(int) $idReemplazado] ?? null;
+                if ($n !== null) {
+                    $fuera[$n] = true;
+                }
+            }
+        }
+
+        // posicion_bancaria: activo=0 tras canje (baja_desde_cheque).
+        if ($cuentacajaId > 0 && Schema::hasTable('posicion_bancaria_cheque')) {
+            $bajas = PosicionBancariaCheque::query()
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->whereIn('numero_cheque', $nros)
+                ->where('activo', false)
+                ->pluck('numero_cheque');
+            foreach ($bajas as $nro) {
+                $n = ltrim((string) preg_replace('/\D/', '', (string) $nro), '0');
+                if ($n !== '' && $n !== '0') {
+                    $fuera[$n] = true;
+                }
+            }
+        }
+
+        return $fuera;
     }
 
     private function parseFechaAnita(mixed $valor): ?Carbon

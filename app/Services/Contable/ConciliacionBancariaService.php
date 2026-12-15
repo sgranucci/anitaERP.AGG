@@ -22,6 +22,7 @@ use App\Services\Contable\Ai\SugerirParesConciliacionBancariaSkill;
 use App\Support\Ai\AiAgenteEventoDispatcherSupport;
 use App\Support\Ai\AiAgenteOperativoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaAnomaliaSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaAnulacionVinculoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaClearingDocumentoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCodificacionSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaMarcaSupport;
@@ -491,6 +492,7 @@ class ConciliacionBancariaService
     ): array {
         // "Incluir anteriores" trae pendientes de meses previos de ambos lados: ERP (mayor/cheques) y banco (extracto sin conciliar).
         $t = $this->tableroManualCrudo($empresaId, $cuentacajaId, $mes, $anio, $incluirAnteriores, $fechaDia, $incluirAnteriores);
+        $t['contables'] = ConciliacionBancariaAnulacionVinculoSupport::enriquecerContables($t['contables']);
         $t['contables'] = array_map(fn (array $mov) => $this->filaTableroContable($mov), $t['contables']);
         $t['banco'] = array_map(fn (array $mov) => $this->filaTableroBanco($mov), $t['banco']);
 
@@ -907,6 +909,8 @@ class ConciliacionBancariaService
         if ($contables === []) {
             throw new RuntimeException('Elegí la anulación (y, si sigue pendiente, su movimiento original).');
         }
+        // Relee origen/revertido por caja_movimiento_id / asiento_id aunque el POST traiga poco.
+        $contables = ConciliacionBancariaAnulacionVinculoSupport::enriquecerContables($contables);
 
         $fechaRef = self::fechaDesdeYmdOString($contables[0]['fecha'] ?? $contables[0]['fecha_fmt'] ?? null);
         $this->assertEditableDesdeFechas($empresaId, $cuentacajaId, $fechaRef, null, $usuarioId);
@@ -924,24 +928,27 @@ class ConciliacionBancariaService
             if (isset($hashes['contables'][$hash])) {
                 throw new RuntimeException('Hay un movimiento contable que ya está conciliado.');
             }
-            // "Ch: N", canje, TRA / EGR|ING Trf, OPP/OPA + "ANULA OPP", o EGR/ING + "ANULA EGR|ING".
-            $cheque = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
-            if ($cheque !== null) {
-                $ref = 'CH:'.ltrim($cheque, '0');
-            } else {
-                $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
-                if ($transferencia !== null) {
-                    $ref = 'TRA:'.$transferencia;
+            // Vínculo caja/pago primero; si no hay, "Ch: N" / canje / TRA / OPP / EGR|ING por texto.
+            $ref = ConciliacionBancariaAnulacionVinculoSupport::extraerReferenciaEstructural($mov);
+            if ($ref === null) {
+                $cheque = ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($mov);
+                if ($cheque !== null) {
+                    $ref = 'CH:'.ltrim($cheque, '0');
                 } else {
-                    $ordenPago = ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($mov);
-                    if ($ordenPago !== null) {
-                        $ref = 'OP:'.$ordenPago;
+                    $transferencia = ConciliacionBancariaReferenciaSupport::extraerReferenciaTransferencia($mov);
+                    if ($transferencia !== null) {
+                        $ref = 'TRA:'.$transferencia;
                     } else {
-                        $egresoIngreso = ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($mov);
-                        if ($egresoIngreso === null) {
-                            throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N / canje), de una transferencia (TRA), de una orden de pago (OPP) o de un egreso/ingreso (EGR/ING) con su anulación.');
+                        $ordenPago = ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($mov);
+                        if ($ordenPago !== null) {
+                            $ref = 'OP:'.$ordenPago;
+                        } else {
+                            $egresoIngreso = ConciliacionBancariaReferenciaSupport::extraerReferenciaEgresoIngreso($mov);
+                            if ($egresoIngreso === null) {
+                                throw new RuntimeException('Todos los movimientos tienen que ser de un cheque (Ch: N / canje), de una transferencia (TRA), de una orden de pago (OPP) o de un egreso/ingreso (EGR/ING) con su anulación.');
+                            }
+                            $ref = 'IE:'.$egresoIngreso;
                         }
-                        $ref = 'IE:'.$egresoIngreso;
                     }
                 }
             }
@@ -969,6 +976,7 @@ class ConciliacionBancariaService
                 $mov = $linea['mov'];
                 $hayCanje = $hayCanje || ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($mov);
                 $hayAnula = $hayAnula
+                    || ConciliacionBancariaAnulacionVinculoSupport::esAnulacionEstructural($mov)
                     || ConciliacionBancariaPendienteSupport::esAnulaChequeContable($mov)
                     || ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($mov) !== null
                     || ConciliacionBancariaReferenciaSupport::extraerOrdenPagoAnulada($mov) !== null
@@ -984,7 +992,12 @@ class ConciliacionBancariaService
                 }
                 // Anulación sola: vale cuando el original ya está conciliado en otro cruce.
                 if (! $this->originalDeAnulacionConciliado($empresaId, $cuentacajaId, (string) $referencia)) {
-                    throw new RuntimeException('El original de esa anulación todavía está pendiente: tildalo junto con la anulación para cruzarlos.');
+                    $hint = $this->hintOriginalAnulacionPendiente((string) $referencia, $grupoRef[0]['mov'] ?? []);
+                    throw new RuntimeException(
+                        'El original vinculado de esa anulación todavía está pendiente: tildalo junto con la anulación'
+                        .($hint !== '' ? ' ('.$hint.')' : '')
+                        .'. No uses el comprobante rehecho aunque sume lo mismo.'
+                    );
                 }
             } else {
                 $suma = round($suma, 2);
@@ -1028,13 +1041,70 @@ class ConciliacionBancariaService
     }
 
     /**
+     * Texto de ayuda: asiento / detalle del original pendiente (vínculo CM:/PP:).
+     *
+     * @param  array<string, mixed>  $movAnula
+     */
+    private function hintOriginalAnulacionPendiente(string $referencia, array $movAnula): string
+    {
+        [$tipo, $idRaw] = array_pad(explode(':', $referencia, 2), 2, '');
+        $id = (int) $idRaw;
+        if ($id <= 0) {
+            return '';
+        }
+        if ($tipo === 'CM') {
+            $asiento = \App\Models\Contable\Asiento::query()
+                ->where('caja_movimiento_id', $id)
+                ->orderByDesc('id')
+                ->first(['numeroasiento', 'observacion']);
+            if ($asiento) {
+                return 'asiento '.(int) $asiento->numeroasiento
+                    .' «'.mb_substr(trim((string) $asiento->observacion), 0, 60).'»';
+            }
+        }
+        if ($tipo === 'PP') {
+            return 'pago origen id '.$id;
+        }
+        $nroAnula = trim((string) ($movAnula['nro_asiento_fmt'] ?? $movAnula['nro'] ?? ''));
+
+        return $nroAnula !== '' ? 'ref '.$referencia.' (anulación '.$nroAnula.')' : 'ref '.$referencia;
+    }
+
+    /**
      * ¿El movimiento original de una anulación ya está en un cruce de esta cuenta?
      *
-     * @param  string  $referencia  'CH:{nro cheque}' o 'TRA:{nro transferencia}'
+     * @param  string  $referencia  'CM:{caja_id}', 'PP:{pago_id}', 'CH:{nro}', 'TRA:{nro}', …
      */
     private function originalDeAnulacionConciliado(int $empresaId, int $cuentacajaId, string $referencia): bool
     {
         [$tipo, $nro] = array_pad(explode(':', $referencia, 2), 2, '');
+        if ($tipo === 'CM' || $tipo === 'PP') {
+            $id = (int) $nro;
+            if ($id <= 0) {
+                return false;
+            }
+            $campoRef = "JSON_UNQUOTE(JSON_EXTRACT(%s, '\$.ref_par_anulacion'))";
+            $campoAnula = $tipo === 'CM'
+                ? "JSON_EXTRACT(%s, '\$.es_anulacion_caja')"
+                : "JSON_EXTRACT(%s, '\$.es_anulacion_pago')";
+            $sqlRef = sprintf($campoRef, 'contable_json').' = ? AND COALESCE('.sprintf($campoAnula, 'contable_json').', false) = false';
+            $enPar = ConciliacionBancariaPar::query()
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->whereRaw($sqlRef, [$referencia])
+                ->exists();
+            if ($enPar) {
+                return true;
+            }
+            $sqlGrupo = sprintf($campoRef, 'movimiento_json').' = ? AND COALESCE('.sprintf($campoAnula, 'movimiento_json').', false) = false';
+
+            return ConciliacionBancariaGrupoLinea::query()
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('lado', ConciliacionBancariaGrupoLinea::LADO_CONTABLE)
+                ->whereRaw($sqlGrupo, [$referencia])
+                ->exists();
+        }
+
         $nro = ltrim($nro, '0');
         if ($nro === '') {
             return false;
@@ -1299,6 +1369,12 @@ class ConciliacionBancariaService
             'importe' => $importe,
             'anterior' => ! empty($mov['anterior']),
             'origen' => 'mayor',
+            'asiento_id' => (int) ($mov['asiento_id'] ?? 0),
+            'caja_movimiento_id' => (int) ($mov['caja_movimiento_id'] ?? 0),
+            'pagoproveedor_id' => (int) ($mov['pagoproveedor_id'] ?? 0),
+            'ref_par_anulacion' => (string) ($mov['ref_par_anulacion'] ?? ''),
+            'es_anulacion_caja' => ! empty($mov['es_anulacion_caja']),
+            'es_anulacion_pago' => ! empty($mov['es_anulacion_pago']),
         ];
     }
 
@@ -3154,32 +3230,50 @@ class ConciliacionBancariaService
         if (is_array($desdeExcel)) {
             $semilla = ConciliacionBancariaPendientesCpromaeSupport::semillaDesdeExcelDetalle($desdeExcel['cheques'] ?? []);
             $altas = 0;
+            // Emisiones ERP del mes de corte (p. ej. cheque nuevo de un canje) aunque el Excel no las traiga.
+            $desdeAltas = $fechaCorte->copy()->startOfMonth()->subDay();
         } else {
             $snap = $this->snapshotPrevio($empresaId, $cuentacajaId, (int) $fechaCorte->month, (int) $fechaCorte->year);
             $semilla = $snap['semilla'];
             $altas = 0;
             $periodoSnap = ((int) $snap['anio'] * 100) + (int) $snap['mes'];
             $periodoCorte = ((int) $fechaCorte->year * 100) + (int) $fechaCorte->month;
+            // Antes solo sumaba altas si el snapshot era de un mes anterior: un canje del
+            // mismo mes que el corte nunca entraba (el CHP viejo sí venía en la semilla).
             if ($semilla !== [] && $periodoSnap > 0 && $periodoSnap < $periodoCorte) {
-                $desde = Carbon::create((int) $snap['anio'], (int) $snap['mes'], 1)->endOfMonth();
-                foreach ($this->chequesEmitidosErp($empresaId, $cuentacajaId, $desde, $fechaCorte) as $nro => $seed) {
-                    if (! isset($semilla[$nro])) {
-                        $semilla[$nro] = $seed;
-                        $altas++;
+                $desdeAltas = Carbon::create((int) $snap['anio'], (int) $snap['mes'], 1)->endOfMonth();
+            } else {
+                $desdeAltas = $fechaCorte->copy()->startOfMonth()->subDay();
+            }
+        }
+
+        if (isset($desdeAltas) && $desdeAltas->lt($fechaCorte)) {
+            $emitidos = $this->chequesEmitidosErp($empresaId, $cuentacajaId, $desdeAltas, $fechaCorte);
+            $enCartera = $this->numerosChequeActivosEnCartera(
+                $empresaId,
+                $cuentacajaId,
+                array_keys($emitidos),
+            );
+            foreach ($emitidos as $nro => $seed) {
+                if (! isset($semilla[$nro])) {
+                    // No reabrir CHP ya conciliados: solo altas aún en cartera (p. ej. canje).
+                    if (! isset($enCartera[$nro])) {
                         continue;
                     }
-                    // Completar huecos de semilla previa (p. ej. Excel sin proveedor).
-                    foreach (['detalle', 'nro_op', 'proveedor_codigo', 'fecha_emision', 'fecha_cheque'] as $campo) {
-                        $actual = trim((string) ($semilla[$nro][$campo] ?? ''));
-                        $nuevo = trim((string) ($seed[$campo] ?? ''));
-                        if ($actual === '' && $nuevo !== '') {
-                            $semilla[$nro][$campo] = $seed[$campo];
-                        }
+                    $semilla[$nro] = $seed;
+                    $altas++;
+                    continue;
+                }
+                foreach (['detalle', 'nro_op', 'proveedor_codigo', 'fecha_emision', 'fecha_cheque'] as $campo) {
+                    $actual = trim((string) ($semilla[$nro][$campo] ?? ''));
+                    $nuevo = trim((string) ($seed[$campo] ?? ''));
+                    if ($actual === '' && $nuevo !== '') {
+                        $semilla[$nro][$campo] = $seed[$campo];
                     }
-                    if (abs((float) ($semilla[$nro]['importe'] ?? 0)) < 0.005
-                        && abs((float) ($seed['importe'] ?? 0)) > 0.005) {
-                        $semilla[$nro]['importe'] = $seed['importe'];
-                    }
+                }
+                if (abs((float) ($semilla[$nro]['importe'] ?? 0)) < 0.005
+                    && abs((float) ($seed['importe'] ?? 0)) > 0.005) {
+                    $semilla[$nro]['importe'] = $seed['importe'];
                 }
             }
         }
@@ -3325,6 +3419,65 @@ class ConciliacionBancariaService
             'mes' => (int) $mejor->mes,
             'anio' => (int) $mejor->anio,
         ];
+    }
+
+    /**
+     * Números aún en cartera ERP (posición activa o reemplazo de canje no anulado).
+     *
+     * @param  list<string>  $nros
+     * @return array<string, true>
+     */
+    private function numerosChequeActivosEnCartera(int $empresaId, int $cuentacajaId, array $nros): array
+    {
+        $nros = array_values(array_filter(array_map(
+            static fn ($n) => ltrim((string) preg_replace('/\D/', '', (string) $n), '0'),
+            $nros,
+        ), static fn (string $n) => $n !== '' && $n !== '0'));
+        if ($nros === []) {
+            return [];
+        }
+
+        $activos = [];
+        if (\Illuminate\Support\Facades\Schema::hasTable('posicion_bancaria_cheque')) {
+            $rows = \App\Models\Tesoreria\PosicionBancariaCheque::query()
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->whereIn('numero_cheque', $nros)
+                ->where('activo', true)
+                ->pluck('numero_cheque');
+            foreach ($rows as $nro) {
+                $n = ltrim((string) preg_replace('/\D/', '', (string) $nro), '0');
+                if ($n !== '' && $n !== '0') {
+                    $activos[$n] = true;
+                }
+            }
+        }
+
+        // Canje recién grabado: a veces aún no hay fila en posición; el cheque nuevo trae cheque_reemplaza_id.
+        if (\Illuminate\Support\Facades\Schema::hasColumn('cheque', 'cheque_reemplaza_id')) {
+            $q = Cheque::query()
+                ->whereIn('numerocheque', $nros)
+                ->where('origen', 'E')
+                ->whereNotNull('cheque_reemplaza_id')
+                ->where('cheque_reemplaza_id', '>', 0)
+                ->where(function ($q): void {
+                    $q->whereNull('estado')->orWhere('estado', '<>', 'A');
+                });
+            if ($empresaId > 0) {
+                $q->where('empresa_id', $empresaId);
+            }
+            if ($cuentacajaId > 0) {
+                $q->where('cuentacaja_id', $cuentacajaId);
+            }
+            foreach ($q->pluck('numerocheque') as $nro) {
+                $n = ltrim((string) preg_replace('/\D/', '', (string) $nro), '0');
+                if ($n !== '' && $n !== '0') {
+                    $activos[$n] = true;
+                }
+            }
+        }
+
+        return $activos;
     }
 
     /**
