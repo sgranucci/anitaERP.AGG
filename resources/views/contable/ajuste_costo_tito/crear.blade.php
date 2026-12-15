@@ -33,13 +33,14 @@
                     </a>
                 </div>
             </div>
-            <form method="post" action="{{ route('aplicar_ajuste_costo_tito') }}" id="form-ajuste-costo-tito" data-enter-campos="1">
+            <form method="post" action="{{ route('aplicar_ajuste_costo_tito') }}" id="form-ajuste-costo-tito"
+                  data-enter-campos="1" novalidate>
                 @csrf
                 <div class="card-body">
                     <p class="small text-muted mb-3">
-                        El proceso actualiza el precio de las COM elegidas (ERP + Anita), genera el asiento
-                        y opcionalmente recalcula TRA del <strong>mes de la fecha</strong> (mes abierto).
-                        No reabre TRA de meses cerrados.
+                        1) Completá cabecera → 2) <strong>Previsualizar</strong> → 3) revisá COM/TRA → 4) <strong>Aplicar ajuste</strong>.
+                        Actualiza precios COM (ERP + Anita), genera asiento y opcionalmente TRA del
+                        <strong>mes de la fecha</strong> (mes abierto). No reabre TRA de meses cerrados.
                     </p>
 
                     <div class="form-group row">
@@ -212,9 +213,13 @@
                     </div>
                 </div>
                 <div class="card-footer">
-                    <button type="submit" class="btn btn-success btn-sm" id="btn-aplicar-ajuste-costo-tito" disabled>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-preview-ajuste-costo-tito-footer">
+                        <i class="fa fa-search"></i> Previsualizar
+                    </button>
+                    <button type="submit" class="btn btn-success btn-sm" id="btn-aplicar-ajuste-costo-tito">
                         <i class="fa fa-check"></i> Aplicar ajuste
                     </button>
+                    <span class="small text-muted ml-2" id="act-aplicar-hint">Primero Previsualizar; después Aplicar.</span>
                 </div>
             </form>
         </div>
@@ -223,7 +228,18 @@
 
 @include('includes.stock.modalconsultaarticulo')
 @include('includes.contable.modalconsultacuentacontable')
+@endsection
 
+@section('styles')
+<style>
+    /* SKU TITO tipo 100000-006 no entra en el ancho default del partial */
+    #form-ajuste-costo-tito .tm-articulo-campo .codigoarticulo {
+        width: 9.5rem !important;
+    }
+</style>
+@endsection
+
+@section('scripts')
 <script>
 window.ajusteCostoTitoUrls = {
     preview: @json(route('preview_ajuste_costo_tito')),

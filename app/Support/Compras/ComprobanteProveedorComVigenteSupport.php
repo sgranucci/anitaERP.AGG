@@ -135,12 +135,15 @@ final class ComprobanteProveedorComVigenteSupport
         return ComprobanteProveedorAsientoCuadreSupport::hayDiferenciaAImputar($diferenciaNeto);
     }
 
-    public static function diferenciaDentroTolerancia(float $diferenciaNeto, float $provision): bool
-    {
+    public static function diferenciaDentroTolerancia(
+        float $diferenciaNeto,
+        float $provision,
+        ?float $porcentajeMax = null,
+    ): bool {
         return ComprobanteProveedorAsientoCuadreSupport::diferenciaDentroDePorcentaje(
             $diferenciaNeto,
             $provision,
-            ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT
+            $porcentajeMax ?? ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT
         );
     }
 

@@ -43,6 +43,20 @@ final class ComprobanteProveedorToleranciaImporteSupport
         );
     }
 
+    /**
+     * Tope % del asiento (prorrateo far_diferencia) según sentido: exceso si
+     * factura > COM, defecto si factura < COM. Misma política que el legajo.
+     * Null en ese sentido = sin tope (no cortar la grabación por %).
+     */
+    public static function porcentajeAsientoDesdeOc(object $ordencompra, float $diferenciaNeto): float
+    {
+        $politica = self::politicaDesdeOc($ordencompra);
+        $clave = $diferenciaNeto >= 0 ? 'exceso_pct' : 'defecto_pct';
+        $pct = $politica[$clave] ?? null;
+
+        return $pct === null ? PHP_FLOAT_MAX : (float) $pct;
+    }
+
     public static function porcentajeParaOc(int $empresaId, ?int $centrocostoId): float
     {
         if ($empresaId <= 0) {

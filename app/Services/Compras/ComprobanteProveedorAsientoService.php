@@ -14,6 +14,7 @@ use App\Repositories\Contable\TipoasientoRepositoryInterface;
 use App\Services\Stock\RecepcionProveedorAsientoService;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAsientoCuadreSupport;
+use App\Support\Compras\ComprobanteProveedorToleranciaImporteSupport;
 use App\Support\Compras\ComprobanteProveedorAsientoDescripcionSupport;
 use App\Support\Compras\ComprobanteProveedorCentrocostoSupport;
 use App\Support\Contable\AsientoBalanceSupport;
@@ -997,23 +998,28 @@ class ComprobanteProveedorAsientoService
                 }
             }
 
-            // Hasta 5% sobre la COM disponible: prorrateo a cuentas de artículos (no cortar la grabación).
-            // Si el % supera el tope pero hay NC en el legajo que cubre la parte fuera de banda,
-            // también se prorratea (la NC se contabiliza después y cubre esa imputación de más).
+            // Hasta el % configurado (empresa/CC de la OC) sobre la COM disponible: prorrateo
+            // a cuentas de artículos (no cortar la grabación). Si el % supera el tope pero hay
+            // NC en el legajo que cubre la parte fuera de banda, también se prorratea.
             if (ComprobanteProveedorAsientoCuadreSupport::hayDiferenciaAImputar($diferenciaNeto)) {
                 $cupoNc = 0.0;
                 $ncSinImporte = false;
                 $ocAsiento = $comprobante->ordencompras;
+                $toleranciaPctAsiento = ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT;
                 if ($ocAsiento) {
                     $resumenNc = ComprobanteProveedorCupoNcLegajoSupport::resumenNcDelLegajo($ocAsiento);
                     $cupoNc = (float) $resumenNc['cupo'];
                     $ncSinImporte = (int) $resumenNc['nc_sin_importe'] > 0;
+                    $toleranciaPctAsiento = ComprobanteProveedorToleranciaImporteSupport::porcentajeAsientoDesdeOc(
+                        $ocAsiento,
+                        $diferenciaNeto
+                    );
                 }
                 if (! ComprobanteProveedorCupoNcLegajoSupport::diferenciaAsientoPermitidaConCupoNc(
                     $diferenciaNeto,
                     $totalProvision,
                     $cupoNc,
-                    ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT,
+                    $toleranciaPctAsiento,
                     $ncSinImporte
                 )) {
                     $pct = ComprobanteProveedorAsientoCuadreSupport::porcentajeDiferencia(
@@ -1030,7 +1036,7 @@ class ComprobanteProveedorAsientoService
                         .') y la provisión COM disponible ('.number_format($totalProvision, 2, ',', '.')
                         .')'.$detalleYa
                         .' es del '.number_format($pct, 2, ',', '.')
-                        .'%, mayor al '.number_format(ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT, 0)
+                        .'%, mayor al '.number_format($toleranciaPctAsiento, 2, ',', '.')
                         .'%. El comparable es el gravado'
                         .($comIncluyeIi
                             ? ' más impuesto interno (la COM ya lo provisionó)'

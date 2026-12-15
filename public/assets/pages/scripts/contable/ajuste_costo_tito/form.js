@@ -1,6 +1,8 @@
 (function ($) {
     'use strict';
 
+    var previewListo = false;
+
     function overlayShow(titulo) {
         var el = document.getElementById('ajuste-costo-tito-overlay');
         if (!el) return;
@@ -63,6 +65,43 @@
             return;
         }
         $e.removeClass('d-none').text(msg);
+        try {
+            $e[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (e) { /* ignore */ }
+    }
+
+    function marcarPreviewListo(ok) {
+        previewListo = !!ok;
+        var $hint = $('#act-aplicar-hint');
+        if (ok) {
+            $hint.text('Preview listo: revise COM/TRA y Aplicar.');
+        } else {
+            $hint.text('Primero Previsualizar; después Aplicar.');
+        }
+    }
+
+    function validarCabecera() {
+        var p = payloadBase();
+        if (!p.empresa_id) {
+            return 'Elija la empresa.';
+        }
+        if (!p.articulo_id) {
+            return 'Resuelva el artículo TITO (SKU + Enter, F1 o lupa). El campo no puede quedar solo con texto.';
+        }
+        if (!p.fecha) {
+            return 'Indique la fecha del ajuste.';
+        }
+        var importe = parseFloat(String(p.importe || '').replace(',', '.'));
+        if (!(importe > 0)) {
+            return 'Indique un importe mayor a cero.';
+        }
+        if (!p.cuentacontable_debe_id) {
+            return 'Resuelva la cuenta Debe (código + Enter, F1 o lupa).';
+        }
+        if (!p.cuentacontable_haber_id) {
+            return 'Resuelva la cuenta Haber (código + Enter, F1 o lupa).';
+        }
+        return '';
     }
 
     function renderComs(preview) {
@@ -146,8 +185,21 @@
         $('#act-bloque-asiento').removeClass('d-none');
     }
 
+    function invalidarPreviewPorCambioCabecera() {
+        if (!previewListo) return;
+        marcarPreviewListo(false);
+        showError('');
+        $('#act-preview-hint').text('Cambió la cabecera: vuelva a Previsualizar antes de aplicar.');
+    }
+
     function correrPreview() {
         showError('');
+        var err = validarCabecera();
+        if (err) {
+            marcarPreviewListo(false);
+            showError(err);
+            return;
+        }
         overlayShow('Previsualizando…');
         $.ajax({
             url: (window.ajusteCostoTitoUrls || {}).preview,
@@ -156,19 +208,19 @@
             dataType: 'json'
         }).done(function (resp) {
             if (!resp || !resp.ok) {
+                marcarPreviewListo(false);
                 showError((resp && resp.error) || 'No se pudo previsualizar.');
-                $('#btn-aplicar-ajuste-costo-tito').prop('disabled', true);
                 return;
             }
             renderComs(resp.preview);
             renderTras(resp.preview);
             renderAsiento(resp.preview);
-            $('#btn-aplicar-ajuste-costo-tito').prop('disabled', false);
+            marcarPreviewListo(true);
             $('#act-preview-hint').text('Preview listo. Revise COM / TRA y aplique.');
         }).fail(function (xhr) {
-            var msg = (xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText || 'Error';
+            marcarPreviewListo(false);
+            var msg = (xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText || 'Error al previsualizar';
             showError(msg);
-            $('#btn-aplicar-ajuste-costo-tito').prop('disabled', true);
         }).always(overlayHide);
     }
 
@@ -214,12 +266,21 @@
             window.activa_eventos_consultacuentacontable();
         }
 
-        $('#btn-preview-ajuste-costo-tito').on('click', function () {
+        $('#btn-preview-ajuste-costo-tito, #btn-preview-ajuste-costo-tito-footer').on('click', function () {
             correrPreview();
         });
 
-        $('#articulo_id').on('change', sugerirCuentasSiVacias);
-        $(document).on('articulo:elegido', sugerirCuentasSiVacias);
+        $('#articulo_id').on('change', function () {
+            invalidarPreviewPorCambioCabecera();
+            sugerirCuentasSiVacias();
+        });
+        $(document).on('articulo:elegido', function () {
+            invalidarPreviewPorCambioCabecera();
+            sugerirCuentasSiVacias();
+        });
+
+        $('#importe, #fecha, #sentido, #empresa_id, #cuentacontable_debe_id, #cuentacontable_haber_id')
+            .on('change input', invalidarPreviewPorCambioCabecera);
 
         $('#act-com-todas').on('click', function () {
             $('#act-com-tbody .act-com-check').prop('checked', true);
@@ -239,11 +300,27 @@
             });
         });
 
-        $('#form-ajuste-costo-tito').on('submit', function () {
-            if ($('#btn-aplicar-ajuste-costo-tito').prop('disabled')) {
+        $('#form-ajuste-costo-tito').on('submit', function (ev) {
+            showError('');
+            var err = validarCabecera();
+            if (err) {
+                ev.preventDefault();
+                showError(err);
+                return false;
+            }
+            if (!previewListo) {
+                ev.preventDefault();
+                showError('Primero pulse Previsualizar y revise las COM. Después Aplicar ajuste.');
+                return false;
+            }
+            var comN = $('#act-com-tbody input.act-com-check:checked').length;
+            if (comN < 1) {
+                ev.preventDefault();
+                showError('Marque al menos una COM en el preview.');
                 return false;
             }
             if (!window.confirm('¿Aplicar el ajuste? Se actualizarán COM, asiento y TRA marcadas.')) {
+                ev.preventDefault();
                 return false;
             }
             overlayShow('Aplicando ajuste…');

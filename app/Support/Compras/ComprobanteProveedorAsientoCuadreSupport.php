@@ -16,7 +16,10 @@ final class ComprobanteProveedorAsientoCuadreSupport
     /** Desvío máximo de centavos Debe vs Haber (conceptos vs total) antes de rechazar. */
     public const TOLERANCIA = 0.05;
 
-    /** Diferencia neta factura vs COM absorbible en cuentas de artículos (% sobre provisión). */
+    /**
+     * Default si no hay OC / configuración de tolerancia.
+     * Con OC, el asiento usa ComprobanteProveedorToleranciaImporteSupport::porcentajeAsientoDesdeOc.
+     */
     public const TOLERANCIA_PCT = 5.0;
 
     /** A partir de 1 centavo hay que imputar la diferencia (no tragarla). */

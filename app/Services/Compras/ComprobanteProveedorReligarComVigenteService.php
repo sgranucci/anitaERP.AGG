@@ -12,12 +12,15 @@ use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Repositories\Contable\TipoasientoRepositoryInterface;
 use App\Services\Stock\RecepcionProveedorAsientoService;
 use App\Support\Compras\ComprobanteProveedorAsientoDescripcionSupport;
+use App\Models\Compras\Ordencompra;
+use App\Support\Compras\ComprobanteProveedorAsientoCuadreSupport;
 use App\Support\Compras\ComprobanteProveedorComVigenteSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorImporteComparacionComSupport;
 use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ComprobanteProveedorMonedaMotor;
+use App\Support\Compras\ComprobanteProveedorToleranciaImporteSupport;
 use App\Support\Contable\CuentaAutomaticaClaves;
 use App\Support\Contable\CuentaAutomaticaResolver;
 use App\Support\Database\EloquentAuditDeleteSupport;
@@ -216,14 +219,27 @@ final class ComprobanteProveedorReligarComVigenteService
         $provision = $this->provisionDeComs($cp, $objetivo);
         $diferencia = round($neto - $provision, 2);
 
+        $oc = $cp->ordencompras;
+        if (! $oc && $ocId > 0) {
+            $oc = Ordencompra::query()->with('ordencompra_articulos')->find($ocId);
+        }
+        $toleranciaPct = $oc
+            ? ComprobanteProveedorToleranciaImporteSupport::porcentajeAsientoDesdeOc($oc, $diferencia)
+            : ComprobanteProveedorAsientoCuadreSupport::TOLERANCIA_PCT;
+
         $generaDif = false;
         $motivoSinDif = null;
         if ((string) $cp->estado !== ComprobanteProveedorEstados::CONTABILIZADO) {
             $motivoSinDif = 'La factura no está contabilizada; el Dif. saldrá al contabilizar.';
         } elseif (! ComprobanteProveedorComVigenteSupport::hayDiferenciaAImputar($diferencia)) {
             $motivoSinDif = 'No hay diferencia neta a imputar.';
-        } elseif (! ComprobanteProveedorComVigenteSupport::diferenciaDentroTolerancia($diferencia, $provision)) {
-            $motivoSinDif = 'La diferencia supera la tolerancia del 5%.';
+        } elseif (! ComprobanteProveedorComVigenteSupport::diferenciaDentroTolerancia(
+            $diferencia,
+            $provision,
+            $toleranciaPct
+        )) {
+            $motivoSinDif = 'La diferencia supera la tolerancia del '
+                .number_format($toleranciaPct, 2, ',', '.').'%.';
         } else {
             $generaDif = true;
         }
