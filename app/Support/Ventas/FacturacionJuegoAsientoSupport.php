@@ -48,25 +48,49 @@ final class FacturacionJuegoAsientoSupport
             throw new InvalidArgumentException('Falta cuenta contable de ventas para '.$rubro.'.');
         }
 
-        $cfg->loadMissing('cuentacaja');
-        $cuentaCajaId = (int) ($cfg->cuentacaja?->cuentacontable_id ?? 0);
-        if ($cuentaCajaId <= 0) {
-            throw new InvalidArgumentException(
-                'La cuenta de caja de la sala no tiene cuenta contable vinculada.',
-            );
-        }
-
-        // Mesas: CC propio de mesas. Slots y ruleta El.: CC de la sala (SLOTS).
-        // Nunca reusar el CC de slots para mesas (incidente octubre 2026).
-        if ($rubro === FacturacionJuegoTipoSupport::RUBRO_MESA) {
-            $ccId = (int) ($cfg->centrocosto_mesa_id ?? 0) ?: null;
+        // Online: caja y CC globales del parámetro (no la caja/CC de slots de la sala).
+        // Mesas/slots/ruleta: caja y CC de la sala (mesas con CC propio).
+        if (FacturacionJuegoTipoSupport::esOnline($rubro)) {
+            $param = FacturacionJuegoConfigSupport::parametro();
+            $param->loadMissing('cuentacajaOnline');
+            $cuentaCajaId = (int) ($param->cuentacajaOnline?->cuentacontable_id ?? 0);
+            if ($cuentaCajaId <= 0) {
+                throw new InvalidArgumentException(
+                    'Falta la cuenta de caja online (o no tiene cuenta contable vinculada).',
+                );
+            }
+            $ccId = match ($rubro) {
+                FacturacionJuegoTipoSupport::RUBRO_DEL_RIO => (int) ($param->centrocosto_del_rio_id ?? 0) ?: null,
+                FacturacionJuegoTipoSupport::RUBRO_BETSUR => (int) ($param->centrocosto_betsur_id ?? 0) ?: null,
+                FacturacionJuegoTipoSupport::RUBRO_APUESTAS => (int) ($param->centrocosto_apuestas_id ?? 0) ?: null,
+                default => null,
+            };
             if ($ccId === null) {
                 throw new InvalidArgumentException(
-                    'Falta el centro de costo de mesas en la configuración de la sala.',
+                    'Falta el centro de costo online para '.FacturacionJuegoTipoSupport::nombreCliente($rubro).'.',
                 );
             }
         } else {
-            $ccId = (int) ($cfg->centrocosto_id ?? 0) ?: null;
+            $cfg->loadMissing('cuentacaja');
+            $cuentaCajaId = (int) ($cfg->cuentacaja?->cuentacontable_id ?? 0);
+            if ($cuentaCajaId <= 0) {
+                throw new InvalidArgumentException(
+                    'La cuenta de caja de la sala no tiene cuenta contable vinculada.',
+                );
+            }
+
+            // Mesas: CC propio. Slots y ruleta El.: CC de la sala (SLOTS).
+            // Nunca reusar el CC de slots para mesas (incidente octubre 2026).
+            if ($rubro === FacturacionJuegoTipoSupport::RUBRO_MESA) {
+                $ccId = (int) ($cfg->centrocosto_mesa_id ?? 0) ?: null;
+                if ($ccId === null) {
+                    throw new InvalidArgumentException(
+                        'Falta el centro de costo de mesas en la configuración de la sala.',
+                    );
+                }
+            } else {
+                $ccId = (int) ($cfg->centrocosto_id ?? 0) ?: null;
+            }
         }
 
         $ganancia = FacturacionJuegoTipoSupport::esGanancia($tipo);

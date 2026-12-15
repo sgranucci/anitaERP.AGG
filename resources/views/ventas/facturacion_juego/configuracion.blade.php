@@ -98,10 +98,69 @@
                         'required' => true,
                     ])
 
+                    <h5 class="mt-3 mb-2">Caja y centros de costo online (FOL/COL)</h5>
+                    <p class="text-muted small mb-2">
+                        Contrapartida de caja y CC propios del online (no usan el tesoro ni el CC de slots de la sala).
+                        Las cuentas de resultado Del R&iacute;o / Betsur / Apuestas siguen en la grilla de salas.
+                    </p>
+                    @include('caja.partials.campo_consulta_cuentacaja', [
+                        'prefix' => 'fj_caja_online',
+                        'label' => 'Cuenta de caja online',
+                        'layout' => 'form_row',
+                        'inputName' => 'cuentacaja_online_id',
+                        'inputId' => 'cuentacaja_online_id',
+                        'cuentacajaId' => $cajaOnline->id ?? '',
+                        'codigo' => $cajaOnline->codigo ?? '',
+                        'nombre' => $cajaOnline->nombre ?? '',
+                        'col_label' => 'col-lg-3 control-label text-right pr-2',
+                        'col_input' => 'col-lg-6',
+                        'required' => true,
+                        'ayuda' => 'Debe vincular la cuenta contable de contrapartida online (ej. ON LINE PP REAL MONEY).',
+                    ])
+                    @include('contable.partials.campo_consulta_centrocosto', [
+                        'prefix' => 'fj_cc_del_rio',
+                        'label' => 'CC Del R&iacute;o online',
+                        'layout' => 'form_row',
+                        'inputName' => 'centrocosto_del_rio_id',
+                        'inputId' => 'centrocosto_del_rio_id',
+                        'centrocostoId' => $ccDelRio->id ?? '',
+                        'codigo' => $ccDelRio->codigo ?? '',
+                        'descripcion' => $ccDelRio->nombre ?? '',
+                        'col_label' => 'col-lg-3 control-label text-right pr-2',
+                        'col_input' => 'col-lg-6',
+                        'required' => true,
+                    ])
+                    @include('contable.partials.campo_consulta_centrocosto', [
+                        'prefix' => 'fj_cc_betsur',
+                        'label' => 'CC Betsur',
+                        'layout' => 'form_row',
+                        'inputName' => 'centrocosto_betsur_id',
+                        'inputId' => 'centrocosto_betsur_id',
+                        'centrocostoId' => $ccBetsur->id ?? '',
+                        'codigo' => $ccBetsur->codigo ?? '',
+                        'descripcion' => $ccBetsur->nombre ?? '',
+                        'col_label' => 'col-lg-3 control-label text-right pr-2',
+                        'col_input' => 'col-lg-6',
+                        'required' => true,
+                    ])
+                    @include('contable.partials.campo_consulta_centrocosto', [
+                        'prefix' => 'fj_cc_apuestas',
+                        'label' => 'CC Apuestas deportivas',
+                        'layout' => 'form_row',
+                        'inputName' => 'centrocosto_apuestas_id',
+                        'inputId' => 'centrocosto_apuestas_id',
+                        'centrocostoId' => $ccApuestas->id ?? '',
+                        'codigo' => $ccApuestas->codigo ?? '',
+                        'descripcion' => $ccApuestas->nombre ?? '',
+                        'col_label' => 'col-lg-3 control-label text-right pr-2',
+                        'col_input' => 'col-lg-6',
+                        'required' => true,
+                    ])
+
                     <h5 class="mt-4 mb-2">Salas — PV Anita + c&oacute;digos de cuenta</h5>
                     <p class="text-muted small">
-                        C&oacute;digos de cuenta de caja y contables. Mesas/slots/ruleta por sala.
-                        Online (Del R&iacute;o / Betsur / Apuestas): se usa la primera sala activa con cuenta cargada.
+                        C&oacute;digos de cuenta de caja y contables. Mesas/slots/ruleta por sala (caja y CC de la sala).
+                        Online: PV, caja y CC en la secci&oacute;n de arriba; las cuentas de resultado se toman de la primera sala activa con cuenta cargada.
                     </p>
 
                     <div class="table-responsive">
@@ -225,11 +284,21 @@
     </div>
 </div>
 @include('includes.ventas.modalconsultapuntoventa')
+@include('includes.caja.modalconsultacuentacaja')
+@include('includes.contable.modalconsultacentrocosto')
 <script src="{{ asset('assets/pages/scripts/ventas/puntoventa/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/puntoventa/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/contable/centrocosto/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/centrocosto/consulta.js')) ?: time() }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     if (typeof window.activa_eventos_consultapuntoventa === 'function') {
         window.activa_eventos_consultapuntoventa();
+    }
+    if (typeof window.activa_eventos_consultacuentacaja === 'function') {
+        window.activa_eventos_consultacuentacaja();
+    }
+    if (typeof window.activa_eventos_consultacentrocosto === 'function') {
+        window.activa_eventos_consultacentrocosto();
     }
 });
 </script>

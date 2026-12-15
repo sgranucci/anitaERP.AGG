@@ -275,6 +275,12 @@ class FacturacionJuegoController extends Controller
         $this->asegurar('configurar-facturacion-juego');
 
         $parametro = FacturacionJuegoConfigSupport::parametro();
+        $parametro->loadMissing([
+            'cuentacajaOnline',
+            'centrocostoDelRio',
+            'centrocostoBetsur',
+            'centrocostoApuestas',
+        ]);
         $salasCfg = FacturacionJuegoSala::query()
             ->with([
                 'sala',
@@ -298,6 +304,24 @@ class FacturacionJuegoController extends Controller
         $pvBetsurIdOld = (int) old('puntoventa_betsur_id', 0);
         $pvApuestasIdOld = (int) old('puntoventa_apuestas_id', 0);
 
+        $cajaOnlineIdOld = (int) old('cuentacaja_online_id', $parametro->cuentacaja_online_id ?? 0);
+        $ccDelRioIdOld = (int) old('centrocosto_del_rio_id', $parametro->centrocosto_del_rio_id ?? 0);
+        $ccBetsurIdOld = (int) old('centrocosto_betsur_id', $parametro->centrocosto_betsur_id ?? 0);
+        $ccApuestasIdOld = (int) old('centrocosto_apuestas_id', $parametro->centrocosto_apuestas_id ?? 0);
+
+        $cajaOnline = $cajaOnlineIdOld > 0
+            ? Cuentacaja::query()->find($cajaOnlineIdOld)
+            : $parametro->cuentacajaOnline;
+        $ccDelRio = $ccDelRioIdOld > 0
+            ? Centrocosto::query()->find($ccDelRioIdOld)
+            : $parametro->centrocostoDelRio;
+        $ccBetsur = $ccBetsurIdOld > 0
+            ? Centrocosto::query()->find($ccBetsurIdOld)
+            : $parametro->centrocostoBetsur;
+        $ccApuestas = $ccApuestasIdOld > 0
+            ? Centrocosto::query()->find($ccApuestasIdOld)
+            : $parametro->centrocostoApuestas;
+
         return view('ventas.facturacion_juego.configuracion', [
             'parametro' => $parametro,
             'salasCfg' => $salasCfg,
@@ -310,6 +334,10 @@ class FacturacionJuegoController extends Controller
             'pvApuestas' => $pvApuestasIdOld > 0
                 ? $this->puntoventaParaFormularioPorId($pvApuestasIdOld)
                 : $this->puntoventaParaFormularioPorSucursal($sucApuestas),
+            'cajaOnline' => $cajaOnline,
+            'ccDelRio' => $ccDelRio,
+            'ccBetsur' => $ccBetsur,
+            'ccApuestas' => $ccApuestas,
         ]);
     }
 
@@ -328,6 +356,17 @@ class FacturacionJuegoController extends Controller
                 ->with('mensaje_error', 'Indique los puntos de venta Del Río, Betsur y Apuestas deportivas.');
         }
 
+        $cajaOnlineId = (int) $request->input('cuentacaja_online_id', 0);
+        $ccDelRioId = (int) $request->input('centrocosto_del_rio_id', 0);
+        $ccBetsurId = (int) $request->input('centrocosto_betsur_id', 0);
+        $ccApuestasId = (int) $request->input('centrocosto_apuestas_id', 0);
+        if ($cajaOnlineId <= 0 || $ccDelRioId <= 0 || $ccBetsurId <= 0 || $ccApuestasId <= 0) {
+            return redirect()
+                ->route('facturacion_juego_configuracion')
+                ->withInput()
+                ->with('mensaje_error', 'Indique la cuenta de caja online y los centros de costo Del Río, Betsur y Apuestas.');
+        }
+
         $parametro->fill([
             'tipo_gan_mesa' => strtoupper(trim((string) $request->input('tipo_gan_mesa', 'FME'))),
             'tipo_per_mesa' => strtoupper(trim((string) $request->input('tipo_per_mesa', 'CME'))),
@@ -340,6 +379,10 @@ class FacturacionJuegoController extends Controller
             'sucursal_del_rio' => $sucDelRio,
             'sucursal_betsur' => $sucBetsur,
             'sucursal_apuestas' => $sucApuestas,
+            'cuentacaja_online_id' => $cajaOnlineId,
+            'centrocosto_del_rio_id' => $ccDelRioId,
+            'centrocosto_betsur_id' => $ccBetsurId,
+            'centrocosto_apuestas_id' => $ccApuestasId,
             'letra' => strtoupper(substr(trim((string) $request->input('letra', 'B')), 0, 1)) ?: 'B',
             'tipoasiento_abreviatura' => strtoupper(trim((string) $request->input('tipoasiento_abreviatura', 'VTA'))),
         ]);

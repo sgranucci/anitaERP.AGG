@@ -130,11 +130,27 @@ final class FacturacionJuegoConfigSupport
                 ? 'Punto de venta '.FacturacionJuegoTipoSupport::nombreCliente($rubro)
                 : 'Sucursal / PV Anita';
         }
-        if ((int) ($cfg->cuentacaja_id ?? 0) <= 0) {
-            $faltan[] = 'Cuenta de caja (tesorería)';
-        }
-        if ($rubro === FacturacionJuegoTipoSupport::RUBRO_MESA && (int) ($cfg->centrocosto_mesa_id ?? 0) <= 0) {
-            $faltan[] = 'Centro de costo de mesas';
+        if (FacturacionJuegoTipoSupport::esOnline($rubro)) {
+            $param = self::parametro();
+            if ((int) ($param->cuentacaja_online_id ?? 0) <= 0) {
+                $faltan[] = 'Cuenta de caja online';
+            }
+            $ccOnline = match ($rubro) {
+                FacturacionJuegoTipoSupport::RUBRO_DEL_RIO => (int) ($param->centrocosto_del_rio_id ?? 0),
+                FacturacionJuegoTipoSupport::RUBRO_BETSUR => (int) ($param->centrocosto_betsur_id ?? 0),
+                FacturacionJuegoTipoSupport::RUBRO_APUESTAS => (int) ($param->centrocosto_apuestas_id ?? 0),
+                default => 0,
+            };
+            if ($ccOnline <= 0) {
+                $faltan[] = 'Centro de costo '.FacturacionJuegoTipoSupport::nombreCliente($rubro);
+            }
+        } else {
+            if ((int) ($cfg->cuentacaja_id ?? 0) <= 0) {
+                $faltan[] = 'Cuenta de caja (tesorería)';
+            }
+            if ($rubro === FacturacionJuegoTipoSupport::RUBRO_MESA && (int) ($cfg->centrocosto_mesa_id ?? 0) <= 0) {
+                $faltan[] = 'Centro de costo de mesas';
+            }
         }
         $cuentaId = match ($rubro) {
             FacturacionJuegoTipoSupport::RUBRO_MESA => (int) ($cfg->cuentacontable_mesa_id ?? 0),

@@ -333,6 +333,7 @@ class CentrocostoController extends Controller
             'actualizar-usuarios',
             'listar-usuarios',
             'importar-usuarios',
+            'configurar-facturacion-juego',
         ] as $permiso) {
             if (can($permiso, false)) {
                 return true;
