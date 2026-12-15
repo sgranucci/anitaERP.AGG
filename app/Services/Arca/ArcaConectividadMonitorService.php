@@ -240,9 +240,39 @@ final class ArcaConectividadMonitorService
         $wsEsperado = $webservice === ArcaFailoverStore::WS_MTXCA ? 'wsmtxca' : 'wsfev1';
         $pvWs = (string) ($pv->webservice ?? '');
         if ($pvWs !== '' && $pvWs !== $wsEsperado) {
-            throw new InvalidArgumentException(
-                "ARCA monitor: PV #{$puntoventaId} usa webservice «{$pvWs}», se esperaba «{$wsEsperado}»."
-            );
+            // ARCA_MONITOR_PUNTOVENTA_ID suele ser el PV CAE principal (p. ej. wsmtxca).
+            // Para el otro webservice no reusar ese id: inferir uno compatible o omitir.
+            $puntoventaIdConfig = (int) config('arca.monitor_conectividad.puntoventa_id', 0);
+            if ($puntoventaIdConfig > 0 && $puntoventaId === $puntoventaIdConfig) {
+                $puntoventaId = $this->inferirPuntoventaCae($webservice, $empresaId);
+                if ($puntoventaId <= 0) {
+                    throw new InvalidArgumentException(
+                        "ARCA monitor: sin PV «{$wsEsperado}» activo (config apunta a PV #{$puntoventaIdConfig} «{$pvWs}»)."
+                    );
+                }
+                $pv = Puntoventa::query()->find($puntoventaId);
+                if (! $pv) {
+                    throw new InvalidArgumentException(
+                        'ARCA monitor: punto de venta #'.$puntoventaId.' inexistente tras inferir '.$wsEsperado.'.'
+                    );
+                }
+                $ptoVta = (int) $pv->codigo;
+                if ($ptoVta <= 0) {
+                    throw new InvalidArgumentException(
+                        'ARCA monitor: punto de venta #'.$puntoventaId.' sin código numérico.'
+                    );
+                }
+                $pvWs = (string) ($pv->webservice ?? '');
+                if ($pvWs !== '' && $pvWs !== $wsEsperado) {
+                    throw new InvalidArgumentException(
+                        "ARCA monitor: PV #{$puntoventaId} usa webservice «{$pvWs}», se esperaba «{$wsEsperado}»."
+                    );
+                }
+            } else {
+                throw new InvalidArgumentException(
+                    "ARCA monitor: PV #{$puntoventaId} usa webservice «{$pvWs}», se esperaba «{$wsEsperado}»."
+                );
+            }
         }
 
         if ($cbteTipo <= 0) {

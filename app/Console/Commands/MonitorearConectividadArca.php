@@ -42,8 +42,9 @@ class MonitorearConectividadArca extends Command
             $ws = $r['webservice'];
             if ($r['skipped']) {
                 $line = "{$ws}: OMITIDO — ".($r['skip_reason'] ?? 'sin parámetros');
-                $this->warn($line);
-                Log::warning('arca:monitorear-conectividad — '.$line);
+                $this->line($line);
+                // Omitido por config (sin PV del WS) es esperado; no inflar warning+ del digest.
+                Log::info('arca:monitorear-conectividad — '.$line);
 
                 continue;
             }

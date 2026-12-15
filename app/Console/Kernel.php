@@ -48,17 +48,20 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(30);
 
+        $interbankingActivo = fn () => InterbankingCalendarioSync::tieneCredenciales();
+
         $schedule->command('interbanking:persistir-saldos-diarios')
             ->daily()->at('07:15')
-            ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+            ->when($interbankingActivo);
 
         // Macro y BIND a veces publican después de las 07:15. Si el cierre
         // del día hábil anterior no está completo, se vuelve a bajar.
+
         foreach (['09:30', '11:30', '13:30'] as $horaReintentoSaldos) {
             $schedule->command('interbanking:persistir-saldos-diarios --solo-si-incompleta')
                 ->dailyAt($horaReintentoSaldos)
                 ->withoutOverlapping(25)
-                ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+                ->when($interbankingActivo);
         }
 
         // Macro (y a veces BIND) publican el extracto después de la mañana: sin
@@ -69,7 +72,7 @@ class Kernel extends ConsoleKernel
             ->dailyAt('07:30')
             ->runInBackground()
             ->withoutOverlapping(120)
-            ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+            ->when($interbankingActivo);
 
         $diasReintentoMov = max(1, min(7, (int) config('interbanking.movimientos_sync_dias_reintento', 3)));
         foreach (['09:30', '11:30', '13:30', '15:30', '17:30'] as $horaReintentoMov) {
@@ -78,7 +81,7 @@ class Kernel extends ConsoleKernel
                 ->weekdays()
                 ->runInBackground()
                 ->withoutOverlapping(120)
-                ->when(fn () => ! EntornoEmpresaSupport::esFerli());
+                ->when($interbankingActivo);
         }
 
         $schedule->command('interbanking:persistir-transferencias', ['--dias' => 14])

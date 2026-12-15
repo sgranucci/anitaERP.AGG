@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * clim_zonamult en Anita (EL BIERZO) no coincide con provincia.codigo del ERP.
- * La tabla ventas.zonamult tiene zonm_codjur (jurisdicción AFIP) → zonm_codigo.
+ * ventas.zonamult: jurisdicción AFIP → zonm_codigo.
+ * Bierzo Informix usa zonm_jurisdiccion; otros entornos pueden usar zonm_codjur.
  */
 final class ClienteAnitaZonamultSupport
 {
@@ -245,40 +246,45 @@ final class ClienteAnitaZonamultSupport
         try {
             $api = new ApiAnita;
             $sistema = (string) config('cliente_anita.sistema', 'ventas');
-            // Bierzo Informix: zonamult NO tiene zonm_nombre (error 217). Solo codigo + jurisdicción.
-            $intentos = [
-                [
-                    'acc' => 'list',
-                    'sistema' => $sistema,
-                    'tabla' => 'zonamult',
-                    'campos' => 'zonm_codigo,zonm_codjur',
-                ],
-                [
-                    'acc' => 'list',
-                    'sistema' => $sistema,
-                    'tabla' => 'zonamult',
-                    'campos' => 'zonm_codigo,zonm_codjur',
-                    'whereArmado' => ' WHERE zonm_codigo > 0 ',
-                ],
+            // Bierzo: zonm_jurisdiccion (sin zonm_nombre / sin zonm_codjur). Otros: zonm_codjur.
+            $paresCampos = [
+                'zonm_codigo,zonm_jurisdiccion',
+                'zonm_codigo,zonm_codjur',
             ];
 
             $filas = [];
-            foreach ($intentos as $payload) {
-                $raw = (string) $api->apiCall($payload);
-                $err = ApiAnita::extraerMensajeError($raw);
-                if ($err !== null) {
-                    Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', ['error' => $err]);
-                    continue;
+            $ultimoError = null;
+            foreach ($paresCampos as $campos) {
+                foreach ([null, ' WHERE zonm_codigo > 0 '] as $where) {
+                    $payload = [
+                        'acc' => 'list',
+                        'sistema' => $sistema,
+                        'tabla' => 'zonamult',
+                        'campos' => $campos,
+                    ];
+                    if ($where !== null) {
+                        $payload['whereArmado'] = $where;
+                    }
+                    $raw = (string) $api->apiCall($payload);
+                    $err = ApiAnita::extraerMensajeError($raw);
+                    if ($err !== null) {
+                        $ultimoError = $err;
+                        continue;
+                    }
+                    $filas = ApiAnita::decodificarListaFilas($raw);
+                    if (self::filasTienenJurisdiccionValida($filas)) {
+                        break 2;
+                    }
+                    $filas = [];
                 }
-                $filas = ApiAnita::decodificarListaFilas($raw);
-                if (self::filasTienenJurisdiccionValida($filas)) {
-                    break;
-                }
-                $filas = [];
+            }
+
+            if ($filas === [] && $ultimoError !== null) {
+                Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', ['error' => $ultimoError]);
             }
 
             foreach ($filas as $fila) {
-                $jur = (int) ($fila->zonm_codjur ?? 0);
+                $jur = self::jurisdiccionDesdeFilaZonamult($fila);
                 $codigo = (int) ($fila->zonm_codigo ?? 0);
                 if ($jur >= 900 && $codigo > 0) {
                     $mapa[$jur] = $codigo;
@@ -299,12 +305,22 @@ final class ClienteAnitaZonamultSupport
     private static function filasTienenJurisdiccionValida(array $filas): bool
     {
         foreach ($filas as $fila) {
-            if ((int) ($fila->zonm_codjur ?? 0) >= 900) {
+            if (self::jurisdiccionDesdeFilaZonamult($fila) >= 900) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static function jurisdiccionDesdeFilaZonamult(object $fila): int
+    {
+        $jur = (int) ($fila->zonm_jurisdiccion ?? 0);
+        if ($jur >= 900) {
+            return $jur;
+        }
+
+        return (int) ($fila->zonm_codjur ?? 0);
     }
 
     /**

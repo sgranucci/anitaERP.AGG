@@ -318,7 +318,7 @@ class SalidaController extends Controller
             )
             : $this->seteosalidaRepository->buscaSeteo($usuario_id, $opcion);
 
-        $vendedor = Auth::user()->vendedor_id;
+        $vendedor = Auth::user()?->vendedor_id;
         if ($vendedor && ! $seteosalida) {
             $impresoraDefault = config('pedido.impresora_default');
             if ($impresoraDefault) {

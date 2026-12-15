@@ -23,6 +23,14 @@ class InterbankingPersistirTransferencias extends Command
 
         $resultado = $persistenciaService->sincronizarEmpresasConfiguradas($interbankingService, $dias);
 
+        $sinConfig = isset($resultado['errores'][0])
+            && str_contains((string) $resultado['errores'][0], 'customer_id no configurado');
+        if ($sinConfig) {
+            $this->info('Interbanking: customer_id no configurado en este entorno; nada que sincronizar.');
+
+            return self::SUCCESS;
+        }
+
         foreach ($resultado['errores'] as $empresaId => $mensaje) {
             $empresa = Empresa::query()->find($empresaId);
             $nombre = $empresa->nombre ?? ('empresa '.$empresaId);

@@ -25,6 +25,13 @@ class InterbankingPersistirMovimientosDiarios extends Command
 
         $resultado = $persistenciaService->sincronizarEmpresasConfiguradas($interbankingService, $dias);
 
+        $msgSinConfig = (string) ($resultado['errores']['0'] ?? $resultado['errores'][0] ?? '');
+        if (str_contains($msgSinConfig, 'customer_id no configurado')) {
+            $this->info('Interbanking: customer_id no configurado en este entorno; nada que sincronizar.');
+
+            return self::SUCCESS;
+        }
+
         foreach ($resultado['errores'] as $clave => $mensaje) {
             Log::warning('Interbanking persistir movimientos: '.$clave.' — '.$mensaje);
             $this->warn($clave.': '.$mensaje);

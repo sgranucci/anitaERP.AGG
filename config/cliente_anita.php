@@ -44,8 +44,8 @@ return [
     ],
 
     /*
-     * Fallback clim_zonamult si el bridge no devuelve zonamult (zonm_codjur → zonm_codigo).
-     * Preferencia: lectura live de ventas.zonamult; este mapa solo si Anita no responde.
+     * Fallback clim_zonamult si el bridge no devuelve zonamult (jurisdicción AFIP → zonm_codigo).
+     * Preferencia: lectura live de ventas.zonamult (zonm_jurisdiccion o zonm_codjur); este mapa solo si Anita no responde.
      */
     'zonamult_por_jurisdiccion' => [
         901 => 1,  // CABA
