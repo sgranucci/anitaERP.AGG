@@ -368,4 +368,5 @@
 @include('ventas.ordentrabajo.modalcrearordentrabajo')
 @include('ventas.pedido.modalfacturapedido')
 @include('ventas.pedido.modalpesada')
+@include('ventas.pedido.modal_aviso_diferencia_pesada')
 @include('includes.proceso-overlay-pedido')

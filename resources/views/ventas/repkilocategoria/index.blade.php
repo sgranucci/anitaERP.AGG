@@ -7,9 +7,41 @@
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <script src="{{ asset('assets/pages/scripts/ventas/repkilocategoria/filtro.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
+<script>
+(function () {
+    var overlay = document.getElementById('kilo-categoria-overlay');
+    if (!overlay) return;
+    function mostrar() {
+        overlay.classList.remove('d-none');
+        overlay.style.display = 'flex';
+        overlay.setAttribute('aria-hidden', 'false');
+    }
+    function ocultar() {
+        overlay.classList.add('d-none');
+        overlay.style.display = '';
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+    var form = document.getElementById('form-kilo-categoria');
+    if (form) {
+        form.addEventListener('submit', function () {
+            if (form.checkValidity()) {
+                mostrar();
+            }
+        });
+    }
+    window.addEventListener('pageshow', ocultar);
+})();
+</script>
 @endsection
 
 @section('contenido')
+@include('includes.proceso_overlay_aviso', [
+    'overlayId' => 'kilo-categoria-overlay',
+    'tituloId' => 'kilo-categoria-overlay-titulo',
+    'subtituloId' => 'kilo-categoria-overlay-subtitulo',
+    'titulo' => 'Consultando kilos por categoría…',
+    'subtitulo' => 'Puede demorar si Anita completa pedidos. No cierre la página.',
+])
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')

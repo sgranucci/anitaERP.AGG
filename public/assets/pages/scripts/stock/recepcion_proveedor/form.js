@@ -3518,6 +3518,7 @@
     window.recepcionProveedorAplicarRemitoCarne = function (lineas) {
         var aplicadas = 0;
         var sinArticulo = 0;
+        var lotes = 0;
         (lineas || []).forEach(function (lin) {
             var articuloId = parseInt(lin.articulo_id, 10) || 0;
             var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
@@ -3546,15 +3547,20 @@
             }
             item.cantidad = cantidad;
             item.cantidad_stock = cantidad * coefEfectivo(item);
+            var lote = $.trim(lin.lote_proveedor || '');
             var tropa = parseInt(lin.tropa, 10) || 0;
-            if (tropa > 0) {
-                item.lote_proveedor = String(tropa).substring(0, 14);
+            if (lote === '' && tropa > 0) {
+                lote = String(tropa);
+            }
+            if (lote !== '') {
+                item.lote_proveedor = lote.substring(0, 14);
+                lotes++;
             }
             aplicadas++;
         });
         renderItems(itemsActuales);
 
-        return { aplicadas: aplicadas, sin_articulo: sinArticulo };
+        return { aplicadas: aplicadas, sin_articulo: sinArticulo, lotes: lotes };
     };
 
     function partirReferenciaSurmar(texto) {

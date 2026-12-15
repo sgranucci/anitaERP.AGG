@@ -1478,6 +1478,7 @@
 
         $(".pesada").on('change', function() {
 			TotalPedido();
+			controlarDiferenciaPesadaTrasCarga(this);
 		});
 
         $(".descuentoventa_id").on('change', function() {
@@ -2352,6 +2353,181 @@
 		var raw = (($tr.find('.pesada').val() || '') + '').replace(',', '.');
 		var n = parseFloat(raw);
 		return isNaN(n) ? 0 : n;
+	}
+
+	/** Tolerancia |pesada − kilos línea|: ≥ este valor abre modal de aviso (kg). */
+	var TOLERANCIA_DIFERENCIA_PESADA_KG = 2;
+	var avisoDiferenciaPesadaCtx = null;
+
+	function parseNumeroPesadaPedido(val) {
+		var n = parseFloat(String(val == null ? '' : val).replace(',', '.'));
+		return isNaN(n) ? 0 : n;
+	}
+
+	function datosDiferenciaPesadaFila($tr) {
+		var kilo = parseNumeroPesadaPedido($tr.find('.kilo').val());
+		var pesada = parseNumeroPesadaPedido($tr.find('.pesada').val());
+		var sku = (($tr.find('.codigoarticulo').val() || '') + '').trim();
+		var desc = (($tr.find('.descripcionarticulo').val() || '') + '').trim();
+		var articulo = sku;
+		if (desc) {
+			articulo = sku ? (sku + ' — ' + desc) : desc;
+		}
+		return {
+			kilo: kilo,
+			pesada: pesada,
+			diff: Math.abs(pesada - kilo),
+			articulo: articulo || '—'
+		};
+	}
+
+	function pesadaFilaRequiereAvisoDiferencia($tr) {
+		if (!$tr || !$tr.length) {
+			return false;
+		}
+		var d = datosDiferenciaPesadaFila($tr);
+		if (!(d.pesada > 0) || !(d.kilo > 0)) {
+			return false;
+		}
+		if (d.diff < TOLERANCIA_DIFERENCIA_PESADA_KG) {
+			return false;
+		}
+		var $pesada = $tr.find('.pesada');
+		var validado = $pesada.data('pesadaDiferenciaValidada');
+		if (validado != null && Math.abs(parseNumeroPesadaPedido(validado) - d.pesada) < 0.001) {
+			return false;
+		}
+		return true;
+	}
+
+	function invalidarValidacionDiferenciaPesada($input) {
+		var $pesada = $($input);
+		var validado = $pesada.data('pesadaDiferenciaValidada');
+		if (validado == null) {
+			return;
+		}
+		var actual = parseNumeroPesadaPedido($pesada.val());
+		if (Math.abs(parseNumeroPesadaPedido(validado) - actual) >= 0.001) {
+			$pesada.removeData('pesadaDiferenciaValidada');
+		}
+	}
+
+	function primeraFilaPedidoConAvisoDiferenciaPesada() {
+		var $encontrada = null;
+		$('#tbody-tabla tr.item-pedido').each(function () {
+			var $tr = $(this);
+			if (pesadaFilaRequiereAvisoDiferencia($tr)) {
+				$encontrada = $tr;
+				return false;
+			}
+		});
+		return $encontrada;
+	}
+
+	function pintarModalAvisoDiferenciaPesada(datos) {
+		$('#aviso-diferencia-pesada-articulo').text(datos.articulo);
+		$('#aviso-diferencia-pesada-kilo').text(datos.kilo.toFixed(2) + ' kg');
+		$('#aviso-diferencia-pesada-pesada').text(datos.pesada.toFixed(2) + ' kg');
+		$('#aviso-diferencia-pesada-diff').text(
+			datos.diff.toFixed(2) + ' kg (tolerancia < ' + TOLERANCIA_DIFERENCIA_PESADA_KG + ' kg)'
+		);
+		$('#aviso-diferencia-pesada-texto').text(
+			'La pesada cargada difiere en ' + TOLERANCIA_DIFERENCIA_PESADA_KG
+			+ ' kg o más respecto de los kilos de la línea. Validá el valor o modificá la pesada.'
+		);
+	}
+
+	function cerrarModalAvisoDiferenciaPesada() {
+		$('#modalAvisoDiferenciaPesada').modal('hide');
+	}
+
+	function mostrarModalAvisoDiferenciaPesada($tr, opciones) {
+		opciones = opciones || {};
+		if (!$tr || !$tr.length || !$('#modalAvisoDiferenciaPesada').length) {
+			if (typeof opciones.onValidar === 'function') {
+				opciones.onValidar();
+			}
+			return;
+		}
+		var datos = datosDiferenciaPesadaFila($tr);
+		avisoDiferenciaPesadaCtx = {
+			$tr: $tr,
+			pesada: datos.pesada,
+			onValidar: opciones.onValidar || null,
+			onModificar: opciones.onModificar || null
+		};
+		pintarModalAvisoDiferenciaPesada(datos);
+		$('#modalAvisoDiferenciaPesada').modal('show');
+	}
+
+	function validarAvisoDiferenciaPesadaActual() {
+		var ctx = avisoDiferenciaPesadaCtx;
+		if (!ctx || !ctx.$tr || !ctx.$tr.length) {
+			cerrarModalAvisoDiferenciaPesada();
+			return;
+		}
+		ctx.$tr.find('.pesada').data('pesadaDiferenciaValidada', ctx.pesada);
+		var onValidar = ctx.onValidar;
+		avisoDiferenciaPesadaCtx = null;
+		cerrarModalAvisoDiferenciaPesada();
+		if (typeof onValidar === 'function') {
+			onValidar();
+		}
+	}
+
+	function modificarAvisoDiferenciaPesadaActual() {
+		var ctx = avisoDiferenciaPesadaCtx;
+		var $tr = ctx && ctx.$tr ? ctx.$tr : null;
+		var onModificar = ctx && ctx.onModificar ? ctx.onModificar : null;
+		avisoDiferenciaPesadaCtx = null;
+		cerrarModalAvisoDiferenciaPesada();
+
+		if (typeof onModificar === 'function') {
+			onModificar($tr);
+			return;
+		}
+
+		if ($tr && $tr.length) {
+			var el = $tr.find('.pesada')[0];
+			if (el && esCampoPedidoEnfocable(el)) {
+				setTimeout(function () {
+					focuseCampoPedido(el);
+				}, 300);
+			}
+		}
+	}
+
+	function continuarAceptarPesadasTrasAviso() {
+		var $siguiente = primeraFilaPedidoConAvisoDiferenciaPesada();
+		if ($siguiente && $siguiente.length) {
+			mostrarModalAvisoDiferenciaPesada($siguiente, {
+				onValidar: continuarAceptarPesadasTrasAviso,
+				onModificar: function ($tr) {
+					$('#pesadaModal').modal('hide');
+					if ($tr && $tr.length) {
+						var el = $tr.find('.pesada')[0];
+						if (el && esCampoPedidoEnfocable(el)) {
+							setTimeout(function () {
+								focuseCampoPedido(el);
+							}, 300);
+						}
+					}
+				}
+			});
+			return;
+		}
+		$('#pesadaModal').modal('hide');
+		TotalPedido();
+	}
+
+	function controlarDiferenciaPesadaTrasCarga($input) {
+		var $pesada = $($input);
+		invalidarValidacionDiferenciaPesada($pesada);
+		var $tr = $pesada.closest('tr.item-pedido');
+		if (!pesadaFilaRequiereAvisoDiferencia($tr)) {
+			return;
+		}
+		mostrarModalAvisoDiferenciaPesada($tr);
 	}
 
 	function mensajeEmisionPedidoSinItems() {
@@ -4544,7 +4720,34 @@
 	});
 
 	$('#aceptaPesadaModal').on('click', function () {
+		var $problema = primeraFilaPedidoConAvisoDiferenciaPesada();
+		if ($problema && $problema.length) {
+			mostrarModalAvisoDiferenciaPesada($problema, {
+				onValidar: continuarAceptarPesadasTrasAviso,
+				onModificar: function ($tr) {
+					$('#pesadaModal').modal('hide');
+					if ($tr && $tr.length) {
+						var el = $tr.find('.pesada')[0];
+						if (el && esCampoPedidoEnfocable(el)) {
+							setTimeout(function () {
+								focuseCampoPedido(el);
+							}, 300);
+						}
+					}
+				}
+			});
+			return;
+		}
 		$('#pesadaModal').modal('hide');
+		TotalPedido();
+	});
+
+	$(document).on('click', '#btn-aviso-diferencia-pesada-validar', function () {
+		validarAvisoDiferenciaPesadaActual();
+	});
+
+	$(document).on('click', '#btn-aviso-diferencia-pesada-modificar, #btn-aviso-diferencia-pesada-cerrar', function () {
+		modificarAvisoDiferenciaPesadaActual();
 	});
 
 	$('#pesadaModal').on('hidden.bs.modal', function () {

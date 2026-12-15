@@ -12,7 +12,7 @@ use RuntimeException;
 
 /**
  * Remito Surmar en recepción: kilos y artículo desde Anita (/usr2/surmar pendmov).
- * ARCA (wsremcarne) aporta estado y permite marcar ACE (entregado).
+ * ARCA (wsremcarne) aporta estado, tropas/lotes por mercadería y permite marcar ACE (entregado).
  */
 final class RecepcionProveedorRemitoCarneSupport
 {
@@ -162,14 +162,23 @@ final class RecepcionProveedorRemitoCarneSupport
 
         $remitoArca = self::consultarArcaOpcional($proveedorId, $parsed['punto'], $parsed['numero']);
         $estado = (string) ($remitoArca['estado'] ?? '');
-        $lineas = $lineasAnita !== []
-            ? $lineasAnita
-            : self::cruzarMercaderiaConOc($remitoArca['mercaderias'] ?? [], $ordencompraId);
+        $mercaderiasArca = $remitoArca['mercaderias'] ?? [];
+        $fuenteLineas = 'arca';
+        if ($lineasAnita !== []) {
+            $lineasArca = self::cruzarMercaderiaConOc($mercaderiasArca, $ordencompraId);
+            $lineas = self::enriquecerLineasAnitaConTropasArca($lineasAnita, $lineasArca, $mercaderiasArca);
+            $fuenteLineas = self::contarTropasEnLineas($lineas) > 0
+                ? 'surmar_anita_arca'
+                : 'surmar_anita';
+        } else {
+            $lineas = self::cruzarMercaderiaConOc($mercaderiasArca, $ordencompraId);
+        }
+        $lineas = self::aplicarLoteDesdeTropa($lineas);
 
         if ($lineas === []) {
             $avisoArca = (string) ($remitoArca['aviso'] ?? '');
             $tieneArca = trim((string) ($remitoArca['cod_remito'] ?? '')) !== ''
-                || (($remitoArca['mercaderias'] ?? []) !== []);
+                || ($mercaderiasArca !== []);
             if (! $tieneArca) {
                 throw new RuntimeException(
                     $avisoArca !== ''
@@ -194,13 +203,159 @@ final class RecepcionProveedorRemitoCarneSupport
             'cuit_receptor' => (string) ($remitoArca['cuit_receptor'] ?? ''),
             'categoria_receptor' => (int) ($remitoArca['categoria_receptor'] ?? 0),
             'tipo_receptor' => (string) ($remitoArca['tipo_receptor'] ?? ''),
-            'mercaderias' => $remitoArca['mercaderias'] ?? [],
+            'mercaderias' => $mercaderiasArca,
             'cuit_emisor' => (string) ($remitoArca['cuit_emisor'] ?? ''),
-            'fuente_lineas' => $lineasAnita !== [] ? 'surmar_anita' : 'arca',
+            'fuente_lineas' => $fuenteLineas,
             'lineas' => $lineas,
+            'tropas_aplicadas' => self::contarTropasEnLineas($lineas),
             'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
             'aviso_arca' => (string) ($remitoArca['aviso'] ?? ''),
         ];
+    }
+
+    /**
+     * Completa tropa/lote de Anita con mercadería ARCA (misma OC / artículo / orden).
+     *
+     * @param  list<array<string, mixed>>  $lineasAnita
+     * @param  list<array<string, mixed>>  $lineasArcaCruzadas
+     * @param  list<array<string, mixed>>  $mercaderiasArca
+     * @return list<array<string, mixed>>
+     */
+    public static function enriquecerLineasAnitaConTropasArca(
+        array $lineasAnita,
+        array $lineasArcaCruzadas,
+        array $mercaderiasArca = [],
+    ): array {
+        if ($lineasAnita === []) {
+            return $lineasAnita;
+        }
+
+        $candidatas = $lineasArcaCruzadas !== []
+            ? $lineasArcaCruzadas
+            : array_map(static function (array $m): array {
+                return [
+                    'orden' => (int) ($m['orden'] ?? 0),
+                    'cod_tipo_prod' => (string) ($m['cod_tipo_prod'] ?? ''),
+                    'tropa' => (int) ($m['tropa'] ?? 0),
+                    'kilos' => (float) ($m['kilos'] ?? 0),
+                    'unidades' => (float) ($m['unidades'] ?? 0),
+                    'ordencompra_articulo_id' => 0,
+                    'articulo_id' => 0,
+                    'sku' => '',
+                    'descripcion' => '',
+                ];
+            }, $mercaderiasArca);
+
+        if ($candidatas === []) {
+            return $lineasAnita;
+        }
+
+        $porOcLinea = [];
+        $porArticulo = [];
+        $porOrden = [];
+        $porSku = [];
+        foreach ($candidatas as $idx => $m) {
+            if ((int) ($m['tropa'] ?? 0) <= 0) {
+                continue;
+            }
+            $ocId = (int) ($m['ordencompra_articulo_id'] ?? 0);
+            $artId = (int) ($m['articulo_id'] ?? 0);
+            $orden = (int) ($m['orden'] ?? 0);
+            $sku = ltrim(trim((string) ($m['sku'] ?? '')), '0');
+            if ($ocId > 0) {
+                $porOcLinea[$ocId][] = $idx;
+            }
+            if ($artId > 0) {
+                $porArticulo[$artId][] = $idx;
+            }
+            if ($orden > 0) {
+                $porOrden[$orden][] = $idx;
+            }
+            if ($sku !== '') {
+                $porSku[$sku][] = $idx;
+            }
+        }
+
+        $usadas = [];
+        foreach ($lineasAnita as &$lin) {
+            if ((int) ($lin['tropa'] ?? 0) > 0) {
+                continue;
+            }
+            $idxs = [];
+            $ocId = (int) ($lin['ordencompra_articulo_id'] ?? 0);
+            $artId = (int) ($lin['articulo_id'] ?? 0);
+            $orden = (int) ($lin['orden'] ?? 0);
+            $sku = ltrim(trim((string) ($lin['sku'] ?? '')), '0');
+            foreach ([
+                $ocId > 0 ? ($porOcLinea[$ocId] ?? []) : [],
+                $artId > 0 ? ($porArticulo[$artId] ?? []) : [],
+                $sku !== '' ? ($porSku[$sku] ?? []) : [],
+                $orden > 0 ? ($porOrden[$orden] ?? []) : [],
+            ] as $grupo) {
+                foreach ($grupo as $idx) {
+                    if (! isset($usadas[$idx])) {
+                        $idxs[] = $idx;
+                    }
+                }
+                if ($idxs !== []) {
+                    break;
+                }
+            }
+            if ($idxs === []) {
+                continue;
+            }
+
+            $kilosAnita = (float) ($lin['kilos'] ?? 0);
+            usort($idxs, static function (int $a, int $b) use ($candidatas, $kilosAnita): int {
+                $da = abs((float) ($candidatas[$a]['kilos'] ?? 0) - $kilosAnita);
+                $db = abs((float) ($candidatas[$b]['kilos'] ?? 0) - $kilosAnita);
+
+                return $da <=> $db;
+            });
+            $match = $candidatas[$idxs[0]];
+            $usadas[$idxs[0]] = true;
+            $tropa = (int) ($match['tropa'] ?? 0);
+            $lin['tropa'] = $tropa;
+            if (trim((string) ($lin['cod_tipo_prod'] ?? '')) === '' && trim((string) ($match['cod_tipo_prod'] ?? '')) !== '') {
+                $lin['cod_tipo_prod'] = (string) $match['cod_tipo_prod'];
+            }
+        }
+        unset($lin);
+
+        return $lineasAnita;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<array<string, mixed>>
+     */
+    private static function aplicarLoteDesdeTropa(array $lineas): array
+    {
+        foreach ($lineas as &$lin) {
+            $tropa = (int) ($lin['tropa'] ?? 0);
+            $lote = trim((string) ($lin['lote_proveedor'] ?? ''));
+            if ($lote === '' && $tropa > 0) {
+                $lin['lote_proveedor'] = (string) $tropa;
+            }
+        }
+        unset($lin);
+
+        return $lineas;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private static function contarTropasEnLineas(array $lineas): int
+    {
+        $n = 0;
+        foreach ($lineas as $lin) {
+            if ((int) ($lin['tropa'] ?? 0) > 0 || trim((string) ($lin['lote_proveedor'] ?? '')) !== '') {
+                $n++;
+            }
+        }
+
+        return $n;
     }
 
     /**
@@ -324,6 +479,7 @@ final class RecepcionProveedorRemitoCarneSupport
                 'orden' => $agg['orden'] > 0 ? $agg['orden'] : $orden,
                 'cod_tipo_prod' => '',
                 'tropa' => 0,
+                'lote_proveedor' => '',
                 'kilos' => $kilos,
                 'unidades' => $unidades,
                 'cantidad_sugerida' => $kilos > 0.000001 ? $kilos : $unidades,
@@ -395,10 +551,12 @@ final class RecepcionProveedorRemitoCarneSupport
                 break;
             }
 
+            $tropa = (int) ($m['tropa'] ?? 0);
             $lineas[] = [
                 'orden' => (int) ($m['orden'] ?? 0),
                 'cod_tipo_prod' => (string) ($m['cod_tipo_prod'] ?? ''),
-                'tropa' => (int) ($m['tropa'] ?? 0),
+                'tropa' => $tropa,
+                'lote_proveedor' => $tropa > 0 ? (string) $tropa : '',
                 'kilos' => $kilos,
                 'unidades' => $unidades,
                 'cantidad_sugerida' => $cantidad,

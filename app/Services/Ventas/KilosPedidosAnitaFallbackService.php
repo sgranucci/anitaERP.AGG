@@ -139,6 +139,14 @@ class KilosPedidosAnitaFallbackService
             $transporte = $transportes[$this->claveReparto((string) $linea['reparto_codigo'])] ?? null;
             $sucursal = (int) round($this->numero($linea['sucursal']));
             $letra = strtoupper(substr(trim((string) $linea['letra']), 0, 1)) ?: 'X';
+            $pieza = (float) $linea['pieza'];
+            $caja = (float) $linea['caja'];
+            if ($caja <= 0.00001 && $articulo !== null) {
+                $ux = (float) ($articulo->unidadesxenvase ?? 0);
+                if ($ux > 0.00001) {
+                    $caja = $pieza / $ux;
+                }
+            }
 
             $out[] = [
                 'nro' => (int) $linea['nro'],
@@ -150,9 +158,9 @@ class KilosPedidosAnitaFallbackService
                     ? (string) $categoria->codigo
                     : $this->codigoAgrupacion((string) $linea['agrupacion']),
                 'nombrecategoria' => $categoria !== null ? (string) $categoria->nombre : '',
-                'total_pieza' => (float) $linea['pieza'],
+                'total_pieza' => $pieza,
                 'total_kilo' => (float) $linea['kilo'],
-                'total_caja' => (float) $linea['caja'],
+                'total_caja' => $caja,
                 'total_pesada' => (float) $linea['pesada'],
                 'codigotransporte' => $transporte !== null ? (string) $transporte->codigo : (string) $linea['reparto_codigo'],
                 'nombretransporte' => $transporte !== null ? (string) $transporte->nombre : '',
@@ -269,7 +277,7 @@ class KilosPedidosAnitaFallbackService
         $filas = Articulo::query()
             ->with('categorias:id,codigo,nombre')
             ->whereIn('sku', $skus)
-            ->get(['id', 'sku', 'descripcion', 'categoria_id']);
+            ->get(['id', 'sku', 'descripcion', 'categoria_id', 'unidadesxenvase']);
         foreach ($filas as $articulo) {
             foreach ($this->variantes((string) $articulo->sku) as $variante) {
                 $map[$variante] = $articulo;
