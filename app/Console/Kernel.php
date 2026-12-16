@@ -446,7 +446,7 @@ class Kernel extends ConsoleKernel
 
         // Flag VALUE_NONE: no pasar ['--mail' => true] (Symfony lo trata como valor y falla).
         $schedule->command('contable:verificar-saldos-cuenta-mes --mail')
-            ->dailyAt((string) config('contable.saldos_cuenta_mes.integridad_diaria.hora', '06:10'))
+            ->dailyAt((string) config('contable.saldos_cuenta_mes.integridad_diaria.hora', '09:00'))
             ->runInBackground()
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/contable-saldos-integridad-schedule.log'))

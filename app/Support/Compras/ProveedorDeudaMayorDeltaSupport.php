@@ -105,7 +105,6 @@ final class ProveedorDeudaMayorDeltaSupport
         $hoy = $this->saldos($fecha)[$empresaId] ?? [];
         $fechaAnterior = $this->fechaAnterior($empresaId, $fecha);
         $anterior = $fechaAnterior === null ? [] : $this->filasGuardadas($empresaId, $fechaAnterior);
-        $deudaAnterior = $fechaAnterior === null ? [] : $this->deudasGuardadas($empresaId, $fechaAnterior);
         $snapAnteriorAt = $fechaAnterior === null ? null : $this->momentoSnapshot($empresaId, $fechaAnterior);
         $cuentaAnticipoId = (int) ($this->cuentasAnticipoPorEmpresa()[$empresaId] ?? 0);
 
@@ -115,24 +114,6 @@ final class ProveedorDeudaMayorDeltaSupport
             static fn ($cuentaId): bool => isset($permitidas[(int) $cuentaId])
         ));
         $cuentas = $this->nombresCuenta($ids);
-        $noIeNuevos = $snapAnteriorAt === null
-            ? []
-            : $this->efectoMayorPorCuentaEmpresa(
-                $empresaId,
-                $ids,
-                soloOpaAnticipo: null,
-                soloCajaMovimiento: false,
-                creadoDesde: $snapAnteriorAt,
-            );
-        $ieAlAnterior = $snapAnteriorAt === null
-            ? []
-            : $this->efectoMayorPorCuentaEmpresa(
-                $empresaId,
-                $ids,
-                soloOpaAnticipo: null,
-                soloCajaMovimiento: true,
-                creadoHasta: $snapAnteriorAt,
-            );
         $filasProveedor = [];
         $filasAnticipo = [];
         $aGuardar = [];
@@ -144,17 +125,12 @@ final class ProveedorDeudaMayorDeltaSupport
             $mayor = round((float) ($hoy[$cuentaId]['mayor'] ?? 0), 2);
             $delta = round($mayor - $deuda, 2);
             $tenia = array_key_exists($cuentaId, $anterior);
-            // Mayor del control sin I/E. La base anterior se reconstruye con la misma
-            // fórmula (mayor hoy − no-IE nuevos − deuda guardada) para no saltar el
-            // día en que se dejó de incluir ingresos/egresos en el mayor.
-            $deltaAnterior = null;
-            if ($tenia) {
-                $mayorAlAnterior = round($mayor - (float) ($noIeNuevos[$cuentaId] ?? 0), 2);
-                $deudaAnt = array_key_exists($cuentaId, $deudaAnterior)
-                    ? round((float) $deudaAnterior[$cuentaId], 2)
-                    : round($mayorAlAnterior - (float) $anterior[$cuentaId] + (float) ($ieAlAnterior[$cuentaId] ?? 0), 2);
-                $deltaAnterior = round($mayorAlAnterior - $deudaAnt, 2);
-            }
+            // Variación = delta de hoy − delta guardado del snapshot anterior.
+            // No reconstruir con “asientos creados después del snap”: un
+            // descontabilizar+contabilizar (cambio de nro de factura) borra el
+            // asiento viejo y crea uno nuevo; el neto de mayor/deuda es cero, pero
+            // contar solo el alta disparaba falso positivo (Ferli 16/12, Crown 15/12).
+            $deltaAnterior = $tenia ? round((float) $anterior[$cuentaId], 2) : null;
             $variacion = $deltaAnterior === null ? null : round($delta - $deltaAnterior, 2);
             $movio = $variacion !== null && abs($variacion) >= $tolerancia;
             $esAnticipo = $cuentaAnticipoId > 0 && $cuentaId === $cuentaAnticipoId;
@@ -781,65 +757,6 @@ final class ProveedorDeudaMayorDeltaSupport
      */
     private function sumarMayor(array $cuentaIds, bool $soloOpaAnticipo, ?bool $soloCajaMovimiento = false): array
     {
-        return $this->sumarMayorFiltrado($cuentaIds, $soloOpaAnticipo, $soloCajaMovimiento);
-    }
-
-    /**
-     * Efecto en el mayor (signo del mayor) por cuenta, acotado a una empresa.
-     *
-     * @param  list<int>  $cuentaIds
-     * @return array<int, float> cuentacontable_id => efecto
-     */
-    private function efectoMayorPorCuentaEmpresa(
-        int $empresaId,
-        array $cuentaIds,
-        ?bool $soloOpaAnticipo,
-        ?bool $soloCajaMovimiento,
-        ?string $creadoDesde = null,
-        ?string $creadoHasta = null,
-    ): array {
-        $cuentaIds = array_values(array_filter(array_map('intval', $cuentaIds), static fn (int $id): bool => $id > 0));
-        if ($cuentaIds === [] || $empresaId <= 0) {
-            return [];
-        }
-
-        $anticipoId = (int) ($this->cuentasAnticipoPorEmpresa()[$empresaId] ?? 0);
-        $out = [];
-        foreach ($cuentaIds as $cuentaId) {
-            $esAnticipo = $anticipoId > 0 && $cuentaId === $anticipoId;
-            $filtroOpa = $soloOpaAnticipo;
-            if ($filtroOpa === null) {
-                $filtroOpa = $esAnticipo;
-            }
-            $parcial = $this->sumarMayorFiltrado(
-                [$cuentaId],
-                (bool) $filtroOpa,
-                $soloCajaMovimiento,
-                $empresaId,
-                $creadoDesde,
-                $creadoHasta,
-            );
-            $key = $empresaId.'|'.$cuentaId;
-            if (isset($parcial[$key])) {
-                $out[$cuentaId] = round((float) $parcial[$key], 2);
-            }
-        }
-
-        return $out;
-    }
-
-    /**
-     * @param  list<int>  $cuentaIds
-     * @return array<string, float>
-     */
-    private function sumarMayorFiltrado(
-        array $cuentaIds,
-        bool $soloOpaAnticipo,
-        ?bool $soloCajaMovimiento,
-        ?int $empresaId = null,
-        ?string $creadoDesde = null,
-        ?string $creadoHasta = null,
-    ): array {
         $cuentaIds = array_values(array_filter(array_map('intval', $cuentaIds), static fn (int $id): bool => $id > 0));
         if ($cuentaIds === []) {
             return [];
@@ -853,9 +770,6 @@ final class ProveedorDeudaMayorDeltaSupport
                 $q->whereNull('a.estado_aprobacion')
                     ->orWhere('a.estado_aprobacion', '!=', Asiento::ESTADO_APROBACION_RECHAZADO);
             });
-        if ($empresaId !== null && $empresaId > 0) {
-            $query->where('a.empresa_id', $empresaId);
-        }
         if ($soloOpaAnticipo) {
             $query->whereNull('a.comprobante_proveedor_id')
                 ->whereNull('a.recepcionproveedor_id');
@@ -875,12 +789,6 @@ final class ProveedorDeudaMayorDeltaSupport
                     ->orWhereNotNull('a.pagoproveedor_id')
                     ->orWhereNotNull('cm_ie.pagoproveedor_id');
             });
-        }
-        if ($creadoDesde !== null && $creadoDesde !== '') {
-            $query->where('a.created_at', '>', $creadoDesde);
-        }
-        if ($creadoHasta !== null && $creadoHasta !== '') {
-            $query->where('a.created_at', '<=', $creadoHasta);
         }
         $filas = $query
             ->selectRaw('a.empresa_id, m.cuentacontable_id')
@@ -1049,23 +957,6 @@ final class ProveedorDeudaMayorDeltaSupport
         $out = [];
         foreach ($filas as $fila) {
             $out[(int) $fila->cuentacontable_id] = (float) $fila->delta;
-        }
-
-        return $out;
-    }
-
-    /**
-     * @return array<int, float>
-     */
-    private function deudasGuardadas(int $empresaId, string $fecha): array
-    {
-        $filas = DB::table(self::TABLA)
-            ->where('empresa_id', $empresaId)
-            ->whereDate('fecha', $fecha)
-            ->get(['cuentacontable_id', 'deuda_local']);
-        $out = [];
-        foreach ($filas as $fila) {
-            $out[(int) $fila->cuentacontable_id] = (float) $fila->deuda_local;
         }
 
         return $out;

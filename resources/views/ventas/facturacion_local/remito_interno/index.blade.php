@@ -8,11 +8,16 @@
 <script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/filtro.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}"></script>
+@if (can('cambiar-medio-pago-facturacion-local', false))
+    <script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
+    @include('ventas.facturacion_local.remito_interno.partials.script_cambiar_medio_pago')
+@endif
 @endsection
 
 @php
     use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoFiltros;
+    use App\Support\Ventas\FacturacionLocal\RemitoInternoMedioPagoUiSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
     $limpiarUrl = route('facturacion_local_remitos_internos');
     $tiposRemito = $tiposRemito ?? RemitoInternoTiposSupport::opcionesSelect();
@@ -162,6 +167,14 @@
                                             <i class="fa fa-edit"></i>
                                         </a>
                                     @endif
+                                    @if (RemitoInternoMedioPagoUiSupport::puedeCambiarMedioPago($data))
+                                        <button type="button"
+                                            class="btn-accion-tabla tooltipsC js-ri-cambiar-medio-pago"
+                                            data-remito-id="{{ $data->id }}"
+                                            title="Cambiar medio de pago">
+                                            <i class="fa fa-exchange-alt text-warning"></i>
+                                        </button>
+                                    @endif
                                     @if ($data->estado !== RemitoInternoEstadosSupport::BORRADOR && can('pdf-remito-interno-facturacion-local', false))
                                         <a href="{{ route('pdf_remito_interno', $data->id) }}" class="btn-accion-tabla tooltipsC" title="PDF" target="_blank" rel="noopener">
                                             <i class="fa fa-file-pdf-o text-danger"></i>
@@ -184,4 +197,8 @@
         </div>
     </div>
 </div>
+@if (can('cambiar-medio-pago-facturacion-local', false))
+    @include('ventas.facturacion_local.remito_interno.partials.modal_cambiar_medio_pago')
+    @include('includes.caja.modalconsultacuentacaja')
+@endif
 @endsection

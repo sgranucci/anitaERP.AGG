@@ -26,6 +26,34 @@ final class ChequePropioCpromaeAnitaMapper
         'cpro_tipo_distrib',
         'cpro_nro_e_cheq',
     ];
+
+    /**
+     * Campos UNLOAD para leer cpromae (auditoría / sync). Omite columnas ausentes en Ferli/Crown.
+     */
+    public static function camposLecturaAuditoria(): string
+    {
+        $campos = [
+            'cpro_cuenta',
+            'cpro_nro_cheque',
+            'cpro_fecha_cheque',
+            'cpro_fecha_emision',
+            'cpro_importe',
+            'cpro_nro_op',
+            'cpro_cotizacion',
+            'cpro_para_dep',
+            'cpro_estado',
+        ];
+
+        if (! EntornoEmpresaSupport::esFerli() && ! EntornoEmpresaSupport::esCrown()) {
+            $campos[] = 'cpro_negociable';
+        }
+        if (! EntornoEmpresaSupport::esFerli()) {
+            $campos[] = 'cpro_nro_e_cheq';
+        }
+
+        return implode(',', $campos);
+    }
+
     /**
      * @param  array{
      *   cuenta?:string,

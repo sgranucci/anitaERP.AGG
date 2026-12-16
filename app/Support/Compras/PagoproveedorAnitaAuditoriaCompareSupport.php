@@ -239,6 +239,10 @@ final class PagoproveedorAnitaAuditoriaCompareSupport
             'cpro_negociable' => 'negociable',
         ];
         foreach ($pares as $campo => $etiqueta) {
+            // Ferli/Crown: mapear() omite columnas que no existen en Informix.
+            if (! array_key_exists($campo, $esperado)) {
+                continue;
+            }
             $exp = self::normalizarComparable((string) ($esperado[$campo] ?? ''));
             $got = self::normalizarComparable((string) ($a[$campo] ?? ''));
             if ($exp !== $got) {

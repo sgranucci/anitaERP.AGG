@@ -32,6 +32,8 @@ final class PagoproveedorAplicacionLadoSupport
     /**
      * Filas de «Comprobantes a pagar»: facturas/ND/NC y solo OPA impagas.
      * Residual de OPP/AOP no se reaplica desde otra orden de pago.
+     * OPA revertida/anulada tampoco: si no, el anticipo sigue restando del saldo
+     * (FAS + OPA REVERTIDA = 0) y no se puede volver a pagar la factura.
      */
     public static function esAplicableEnOrdenDePago(Proveedor_Cuentacorriente $cc): bool
     {
@@ -41,12 +43,16 @@ final class PagoproveedorAplicacionLadoSupport
         if ((int) ($cc->pagoproveedor_id ?? 0) <= 0 || (float) $cc->total >= 0) {
             return false;
         }
-        $tipo = strtoupper(substr(trim((string) ($cc->pagoproveedores?->tipocomprobante ?? '')), 0, 3));
+        $pago = $cc->pagoproveedores;
+        $tipo = strtoupper(substr(trim((string) ($pago?->tipocomprobante ?? '')), 0, 3));
         if ($tipo === '') {
             $tipo = PagoproveedorImputacionApSupport::TIPO_OPP;
         }
+        if ($tipo !== PagoproveedorImputacionApSupport::TIPO_OPA) {
+            return false;
+        }
 
-        return $tipo === PagoproveedorImputacionApSupport::TIPO_OPA;
+        return ! PagoproveedorImputacionApSupport::esAnulado($pago?->estado ?? null);
     }
 
     /**

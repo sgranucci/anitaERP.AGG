@@ -17,7 +17,7 @@ return [
         */
         'integridad_diaria' => [
             'habilitada' => env('CONTABLE_SALDOS_INTEGRIDAD_HABILITADA', true),
-            'hora' => env('CONTABLE_SALDOS_INTEGRIDAD_HORA', '06:10'),
+            'hora' => env('CONTABLE_SALDOS_INTEGRIDAD_HORA', '09:00'),
             'email' => env('CONTABLE_SALDOS_INTEGRIDAD_EMAIL', ''),
             'empresas' => env('CONTABLE_SALDOS_INTEGRIDAD_EMPRESAS', '1,2,3'),
             'ventana_meses' => (int) env('CONTABLE_SALDOS_INTEGRIDAD_VENTANA_MESES', 24),

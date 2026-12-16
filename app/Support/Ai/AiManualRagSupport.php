@@ -385,6 +385,7 @@ final class AiManualRagSupport
             'manual-stock' => 'manual_stock',
             'manual-recepcion-movstock' => 'manual_recepcion_movstock',
             'manual-stock-gastronomia' => 'manual_stock_gastronomia',
+            'manual-stock-ferli' => 'manual_stock_ferli',
             'manual-gastronomia' => 'manual_gastronomia',
             'manual-ventas' => 'manual_ventas',
             'manual-facturacion-bierzo' => 'manual_facturacion_bierzo',

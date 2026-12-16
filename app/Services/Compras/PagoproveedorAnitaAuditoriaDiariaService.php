@@ -546,10 +546,7 @@ final class PagoproveedorAnitaAuditoriaDiariaService
         $cpro = $this->listar(
             $sistema,
             'cpromae',
-            'cpro_cuenta,cpro_nro_cheque,cpro_fecha_cheque,cpro_fecha_emision,cpro_importe,'
-            .'cpro_nro_op,cpro_cotizacion,cpro_para_dep,'
-            .(PagoproveedorAnitaCrownClaveSupport::aplica() ? '' : 'cpro_negociable,')
-            .'cpro_estado,cpro_nro_e_cheq',
+            ChequePropioCpromaeAnitaMapper::camposLecturaAuditoria(),
             $whereCpro
         );
         if ($cpro['error'] !== null) {

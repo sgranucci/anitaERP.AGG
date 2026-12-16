@@ -24,6 +24,17 @@ Cada mañana a las **09:30** se genera el resumen del **día anterior** y se env
 - Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
 - Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail`.
 
+## Tráfico Apache (access logs)
+
+Autodetecta access del ERP en `/var/log/apache2/`:
+
+- `*anitaerp*access*.log` / `*anita-erp*access*.log` (Ferli, Bierzo, AGG, …)
+- más candidatos fijos Crown/LAN (`casinosdelrio…`, `anitaerp-lan-access.log`)
+
+Incluye rotados (`.1`, `.gz`). Si el bloque Tráfico sale en 0, revisar nombre del CustomLog del vhost y ACL (`instalar-digest-cron.sh`).
+
+Override manual: `python3 scripts/ops/digest_diario.py --access-log /ruta/al.log`.
+
 ## Slow query log (obligatorio para el bloque Slow queries)
 
 El digest lee `/var/log/mysql/mariadb-slow.log`. En MySQL 8 hay que activarlo una vez:

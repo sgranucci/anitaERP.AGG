@@ -65,6 +65,19 @@ class PagoproveedorAplicacionLadoSupportTest extends TestCase
         ));
     }
 
+    public function test_comprobantes_a_pagar_rechaza_opa_revertida_o_baja(): void
+    {
+        $this->assertFalse(PagoproveedorAplicacionLadoSupport::esAplicableEnOrdenDePago(
+            $this->ccConTipoPago(-800.0, 88, 'OPA', 'REVERTIDA')
+        ));
+        $this->assertFalse(PagoproveedorAplicacionLadoSupport::esAplicableEnOrdenDePago(
+            $this->ccConTipoPago(-800.0, 88, 'OPA', 'BAJA')
+        ));
+        $this->assertTrue(PagoproveedorAplicacionLadoSupport::esAplicableEnOrdenDePago(
+            $this->ccConTipoPago(-800.0, 88, 'OPA', 'CONFIRMADA')
+        ));
+    }
+
     public function test_factura_op_abre_debe_y_cancela_deuda(): void
     {
         $cc = $this->cc(40301509.68, null, 100);
@@ -131,11 +144,16 @@ class PagoproveedorAplicacionLadoSupportTest extends TestCase
         return $cc;
     }
 
-    private function ccConTipoPago(float $total, int $pagoId, string $tipocomprobante): Proveedor_Cuentacorriente
-    {
+    private function ccConTipoPago(
+        float $total,
+        int $pagoId,
+        string $tipocomprobante,
+        string $estado = 'CONFIRMADA',
+    ): Proveedor_Cuentacorriente {
         $cc = $this->cc($total, $pagoId, null);
         $pago = new \App\Models\Compras\Pagoproveedor;
         $pago->tipocomprobante = $tipocomprobante;
+        $pago->estado = $estado;
         $cc->setRelation('pagoproveedores', $pago);
 
         return $cc;

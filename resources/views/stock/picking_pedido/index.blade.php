@@ -34,6 +34,7 @@
                     @endif
                 </h3>
                 <div class="card-tools">
+                    @include('includes.stock.boton-manual-stock-ferli')
                     <a href="{{ route('pedido') }}" class="btn btn-light btn-sm" title="Volver al listado de pedidos">
                         <i class="fa fa-reply-all"></i> Pedidos
                     </a>
@@ -94,8 +95,8 @@
                         </div>
                         <label for="deposito_id" class="{{ $colLabel }}">Dep&oacute;sito</label>
                         <div class="{{ $colInput }}">
-                            <select name="deposito_id" id="deposito_id" class="form-control">
-                                <option value="0">-- Todos --</option>
+                            <select name="deposito_id" id="deposito_id" class="form-control" title="Solo dep&oacute;sitos de f&aacute;brica (sin locales)">
+                                <option value="0">-- Todos (f&aacute;brica) --</option>
                                 @foreach ($deposito_query as $dep)
                                     <option value="{{ $dep->id }}" @if ((int) $deposito_id === (int) $dep->id) selected @endif>
                                         {{ trim(($dep->codigo ?? '').'-'.($dep->nombre ?? ''), '-') }}
@@ -219,12 +220,14 @@
                         <tbody>
                             @forelse ($lineas as $linea)
                                 @php
+                                    // Depósito real (incluye LOCAL si se marcó mal); no limitar al combo de fábrica.
                                     $depTxt = '';
-                                    if ($linea->picking_deposito_id) {
+                                    $dep = $linea->pickingDeposito;
+                                    if (! $dep && $linea->picking_deposito_id) {
                                         $dep = $deposito_query->firstWhere('id', $linea->picking_deposito_id);
-                                        if ($dep) {
-                                            $depTxt = trim(($dep->codigo ?? '').'-'.($dep->nombre ?? ''), '-');
-                                        }
+                                    }
+                                    if ($dep) {
+                                        $depTxt = trim(($dep->codigo ?? '').'-'.($dep->nombre ?? ''), '-');
                                     }
                                     $nroPicking = optional($linea->pickingCabecera)->codigo;
                                     $facturada = ($linea->picking_facturado ?? '') === $estadoPickingFacturado;

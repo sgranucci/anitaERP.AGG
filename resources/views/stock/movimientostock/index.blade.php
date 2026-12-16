@@ -103,6 +103,7 @@ $puedeNuevaTransferencia = ! $modoSurmar && can('crear-transferencia-mercaderia'
                         </a>
                     @endif
                     @include('includes.stock.boton-manual-recepcion-movstock')
+                    @include('includes.stock.boton-manual-stock-ferli')
                     @if ($puedeNuevaTransferencia)
                         <a href="{{ route('transferencia_mercaderia') }}" class="btn btn-light btn-sm mr-1">
                             <i class="fa fa-fw fa-plus-circle"></i> Nueva transferencia

@@ -225,3 +225,7 @@ El 14/12 ~15:09–15:13 se borraron y regrabaron asientos de `310101000`:
 3. **Alerta = falso positivo** del sensor ante delete+recreate de asientos con `created_at` anterior al snapshot.
 
 **Base vigente del control:** sigue **−757.649.283,46** (12/12/2026).
+
+### Corrección (código, 16/12/2026)
+
+Mismo bug que Ferli 16/12. `ProveedorDeudaMayorDeltaSupport` dejó de reconstruir con altas posteriores al snap; la variación es **delta hoy − delta del snapshot anterior**. Las recontabilizaciones (baja física + alta) ya no disparan alerta si el neto de mayor/deuda no cambia.

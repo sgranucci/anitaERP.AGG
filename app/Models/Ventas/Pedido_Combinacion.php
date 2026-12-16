@@ -7,6 +7,7 @@ use App\Models\Configuracion\Moneda;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Categoria;
 use App\Models\Stock\Combinacion;
+use App\Models\Stock\Depmae;
 use App\Models\Stock\Linea;
 use App\Models\Stock\Listaprecio;
 use App\Models\Stock\Modulo;
@@ -110,6 +111,11 @@ class Pedido_Combinacion extends Model implements Auditable
     public function pickingCabecera()
     {
         return $this->belongsTo(Pedido_Picking::class, 'picking_id');
+    }
+
+    public function pickingDeposito()
+    {
+        return $this->belongsTo(Depmae::class, 'picking_deposito_id');
     }
 
     public function pickingVenta()

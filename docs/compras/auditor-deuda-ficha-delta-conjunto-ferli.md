@@ -13,6 +13,40 @@ Si imputan una cuenta controlada (p. ej. `211100002 PROVEEDORES DEL EXTERIOR`) s
 
 ---
 
+## Alerta 16/12/2026 — falso positivo: recontabilizar (baja física + alta)
+
+Mail: **ALERTA (delta 368.672,56)**. Ficha deuda vs ficha: **cuadrada** (0). Sin I/E.
+
+| | 15/12/2026 | 16/12/2026 | Variación real |
+|---|---:|---:|---:|
+| Delta proveedores | 301.304.983,72 | 301.304.983,72 | 0,00 |
+| Delta anticipos | 1.983.668,97 | 1.983.668,97 | 0,00 |
+| **Delta conjunto** | **303.288.652,69** | **303.288.652,69** | **0,00** |
+
+El piso absoluto **no se movió**. La variación del mail era un falso positivo del sensor.
+
+### Origen (15/12, usuaria Romina)
+
+Corrección de número de factura: descontabilizar (borra **físicamente** asiento + CC) y volver a contabilizar (asiento + CC nuevos, mismo importe).
+
+| Proveedor | Corrección | Importe |
+|---|---|---:|
+| SUELAS INTEGRALES S.A. | A-3-25491 → A-3-25493 (cp 32283) | 326.166,46 |
+| SAN LHO SRL (PINHO) | A-3-23776 → A-3-23778 (cp 32521) | 42.506,10 |
+| **Total = alerta** | | **368.672,56** |
+
+### Causa en código
+
+El sensor reconstruía el mayor anterior como `mayor_hoy − asientos_creados_después_del_snap`. Al ser la baja **física**, el asiento viejo ya no existe para restarlo: solo contaba el alta → salto falso. Mismo patrón que Crown 15/12.
+
+### Corrección (código, 16/12/2026)
+
+`ProveedorDeudaMayorDeltaSupport`: la variación pasa a ser **delta de hoy − delta guardado del snapshot anterior** (igual que el auditor de clientes). Un create+delete con el mismo importe ya no mueve el conjunto.
+
+**Base vigente:** sigue **303.288.652,69** (03/12/2026).
+
+---
+
 ## Alerta 07/12/2026 — falso positivo: deuda del delta en 0 (código proveedor vacío)
 
 Mail: **ALERTA (delta 65.993.581,24)**. Ficha deuda vs ficha: **cuadrada** (0). Sin I/E.

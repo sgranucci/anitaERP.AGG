@@ -20,6 +20,9 @@ window.RI_CFG = {
 <script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/remito_interno/form.js')) ?: time() }}"></script>
+@if ($puede_cambiar_medio_pago ?? false)
+    @include('ventas.facturacion_local.remito_interno.partials.script_cambiar_medio_pago')
+@endif
 @endsection
 
 @php
@@ -39,6 +42,14 @@ window.RI_CFG = {
                     <small class="ml-2 text-white-50">{{ RemitoInternoEstadosSupport::etiqueta($data->estado) }}</small>
                 </h3>
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end">
+                    @if ($puede_cambiar_medio_pago ?? false)
+                        <button type="button"
+                                class="btn btn-outline-warning btn-sm mr-1 js-ri-cambiar-medio-pago"
+                                data-remito-id="{{ $data->id }}"
+                                title="Cambiar cuenta de caja del cobro (sin modificar montos)">
+                            <i class="fa fa-exchange-alt"></i> Cambiar medio de pago
+                        </button>
+                    @endif
                     @if ($data->estado !== RemitoInternoEstadosSupport::BORRADOR && can('pdf-remito-interno-facturacion-local', false))
                         <a href="{{ route('pdf_remito_interno', $data->id) }}" class="btn btn-outline-light btn-sm mr-1" target="_blank" rel="noopener">
                             <i class="fa fa-file-pdf-o"></i> PDF
@@ -106,4 +117,7 @@ window.RI_CFG = {
         </div>
     </div>
 </div>
+@if ($puede_cambiar_medio_pago ?? false)
+    @include('ventas.facturacion_local.remito_interno.partials.modal_cambiar_medio_pago')
+@endif
 @endsection

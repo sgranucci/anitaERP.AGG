@@ -336,6 +336,52 @@ final class PagoproveedorAplicacionCuentacorrienteSupport
             ]);
         }
 
+        // OPA anticipo (sin aplicaciones a factura): el AOP debe consumir ese crédito.
+        // Si no, la OPA sigue con saldo pendiente y en «Comprobantes a pagar» anula la deuda.
+        if ($aplicaciones->isEmpty()) {
+            $etiquetaOrig = $original->etiquetaComprobante();
+            foreach ($ccOriginales as $ccOrig) {
+                $ccAopId = $mapaCc[(int) $ccOrig->id] ?? 0;
+                if ($ccAopId <= 0) {
+                    continue;
+                }
+                $monto = round(abs((float) $ccOrig->total), 4);
+                if ($monto < 0.0001) {
+                    continue;
+                }
+                // Crédito OPA (total < 0): aplicación positiva. AOP (total > 0): negativa.
+                $signoCredito = (float) $ccOrig->total < 0 ? 1.0 : -1.0;
+                Proveedor_Cuentacorriente_Aplicacion::query()->create([
+                    'fecha' => $fecha,
+                    'proveedor_cuentacorriente_id' => (int) $ccOrig->id,
+                    'total' => $signoCredito * $monto,
+                    'moneda_id' => $ccOrig->moneda_id,
+                    'cotizacion' => $ccOrig->cotizacion,
+                    'cotizacion_liquidacion' => null,
+                    'diferencia_cambio' => 0,
+                    'comprobante_proveedor_aplicado_id' => null,
+                    'comprobanteaplicado' => $etiquetaAop,
+                    'empresa_id' => $ccOrig->empresa_id,
+                    'proveedor_cuentacorriente_aplicado_id' => $ccAopId,
+                    'pagoproveedor_id' => (int) $reverso->id,
+                ]);
+                Proveedor_Cuentacorriente_Aplicacion::query()->create([
+                    'fecha' => $fecha,
+                    'proveedor_cuentacorriente_id' => $ccAopId,
+                    'total' => -1 * $signoCredito * $monto,
+                    'moneda_id' => $ccOrig->moneda_id,
+                    'cotizacion' => $ccOrig->cotizacion,
+                    'cotizacion_liquidacion' => null,
+                    'diferencia_cambio' => 0,
+                    'comprobante_proveedor_aplicado_id' => null,
+                    'comprobanteaplicado' => $etiquetaOrig,
+                    'empresa_id' => $ccOrig->empresa_id,
+                    'proveedor_cuentacorriente_aplicado_id' => (int) $ccOrig->id,
+                    'pagoproveedor_id' => (int) $reverso->id,
+                ]);
+            }
+        }
+
         $comprobantes = Pagoproveedor_Comprobante::query()
             ->where('pagoproveedor_id', (int) $original->id)
             ->orderBy('id')

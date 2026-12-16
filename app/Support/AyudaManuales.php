@@ -258,6 +258,13 @@ class AyudaManuales
 
         if (EntornoEmpresaSupport::esFerli()) {
             $manuales[] = [
+                'modulo' => 'Stock Ferli — Módulos, OT, entradas y picking',
+                'bajada' => 'Módulo cerrado vs Abierto, cantidad de módulos, ENT/CONOT, Stock por OT, picking y cómo leer diferencias físico vs sistema.',
+                'url' => route('manual_stock_ferli'),
+                'icono' => 'fa-boxes',
+                'disponible' => true,
+            ];
+            $manuales[] = [
                 'modulo' => 'Facturación Local — Cambios y devoluciones de e-commerce',
                 'bajada' => 'Legajo de cambio de tienda: confirmar, factura solo del par que se lleva, recepción, nota de crédito solo de lo devuelto y diferencia a compensar.',
                 'url' => route('manual_cambio_devolucion_marketplace'),

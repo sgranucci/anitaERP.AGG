@@ -10,6 +10,7 @@ use App\Models\Stock\Color;
 use App\Models\Stock\Talle;
 use App\Models\Ventas\LocalVenta;
 use App\Models\Ventas\RemitoInterno;
+use App\Services\Ventas\FacturacionLocal\RemitoInternoMedioPagoService;
 use App\Services\Ventas\FacturacionLocal\RemitoInternoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\FacturacionLocal\ArticuloCanalSupport;
@@ -18,6 +19,7 @@ use App\Support\Ventas\FacturacionLocal\FacturacionLocalUsoCuentacajaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalVarianteArticuloSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoFiltros;
+use App\Support\Ventas\FacturacionLocal\RemitoInternoMedioPagoUiSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -32,6 +34,7 @@ class RemitoInternoController extends Controller
 {
     public function __construct(
         private readonly RemitoInternoService $service,
+        private readonly RemitoInternoMedioPagoService $medioPagoService,
     ) {
     }
 
@@ -163,7 +166,66 @@ class RemitoInternoController extends Controller
         $editable = RemitoInternoEstadosSupport::esEditable($data->estado)
             && can('actualizar-remito-interno-facturacion-local', false);
 
-        return view('ventas.facturacion_local.remito_interno.editar', $this->formData($data, $editable));
+        $payload = $this->formData($data, $editable);
+        $payload['puede_cambiar_medio_pago'] = RemitoInternoMedioPagoUiSupport::puedeCambiarMedioPago($data);
+
+        return view('ventas.facturacion_local.remito_interno.editar', $payload);
+    }
+
+    public function apiMediosPagoCambio(int $id)
+    {
+        $this->assertFerli();
+        can('cambiar-medio-pago-facturacion-local');
+
+        $resultado = $this->medioPagoService->datosParaCambio($id);
+        if (! ($resultado['ok'] ?? false)) {
+            return response()->json($resultado, 422);
+        }
+
+        return response()->json($resultado);
+    }
+
+    public function apiCuentacajaPorCodigo(int $id, string $codigo)
+    {
+        $this->assertFerli();
+        can('cambiar-medio-pago-facturacion-local');
+
+        $resultado = $this->medioPagoService->cuentaPorCodigo($id, $codigo);
+        if ((int) ($resultado['id'] ?? 0) <= 0) {
+            return response()->json($resultado, 422);
+        }
+
+        return response()->json($resultado);
+    }
+
+    public function actualizarMediosPago(Request $request, int $id)
+    {
+        $this->assertFerli();
+        can('cambiar-medio-pago-facturacion-local');
+
+        $request->validate([
+            'cambios' => 'required|array|min:1',
+            'cambios.*.caja_movimiento_cuentacaja_id' => 'required|integer|min:1',
+            'cambios.*.cuentacaja_id' => 'required|integer|min:1',
+            'cambios.*.monto' => 'nullable|numeric',
+        ]);
+
+        $resultado = $this->medioPagoService->aplicarCambio(
+            $id,
+            array_values($request->input('cambios', [])),
+        );
+
+        if (! ($resultado['ok'] ?? false)) {
+            return response()->json($resultado, 422);
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json($resultado);
+        }
+
+        return redirect()
+            ->route('editar_remito_interno', $id)
+            ->with('mensaje', $resultado['mensaje'] ?? 'Medio de pago actualizado.');
     }
 
     public function actualizar(ValidacionRemitoInterno $request, $id)

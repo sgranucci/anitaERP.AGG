@@ -13,7 +13,9 @@ use App\Repositories\Ventas\TipotransaccionRepositoryInterface;
 use App\Repositories\Ventas\TransporteRepositoryInterface;
 use App\Services\Ventas\FacturacionServiceFerli;
 use App\Services\Ventas\PedidoServiceFerli;
+use App\Support\Stock\DepmaeDisponibleVentaSupport;
 use App\Support\Stock\MovimientoStockFerliSupport;
+use App\Support\Stock\ReporteStockOtDepositoAmbitoSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
 use Illuminate\Http\Request;
 
@@ -35,6 +37,9 @@ class PickingPedidoFerliController extends Controller
 
         $clienteId = (int) $request->input('cliente_id', 0);
         $depositoId = (int) $request->input('deposito_id', 0);
+        if ($depositoId > 0 && ! PedidoPickingFerliSupport::depositoPermitidoParaPicking($depositoId)) {
+            $depositoId = 0;
+        }
         $loteDesde = trim((string) $request->input('lote_desde', ''));
         $loteHasta = trim((string) $request->input('lote_hasta', ''));
         $pickingId = (int) $request->input('picking_id', 0);
@@ -70,7 +75,13 @@ class PickingPedidoFerliController extends Controller
         }
 
         $cliente_query = $this->clienteQuery->allQueryCargaPedido(['id', 'nombre', 'codigo']);
-        $deposito_query = Depmae::query()->paraUsuarioAutorizado()->orderBy('nombre')->get();
+        $depositoQuery = Depmae::query()->paraUsuarioAutorizado()->orderBy('nombre');
+        ReporteStockOtDepositoAmbitoSupport::aplicarSobreMaestro(
+            $depositoQuery,
+            ReporteStockOtDepositoAmbitoSupport::FABRICA
+        );
+        DepmaeDisponibleVentaSupport::aplicarSoloVendibles($depositoQuery);
+        $deposito_query = $depositoQuery->get();
         $puntoventa_query = $this->puntoventaRepository->all('A');
         $tipotransaccion_query = $this->tipotransaccionRepository->all(['V'], ['A']);
         $formapago_query = $this->formapagoRepository->all();
@@ -128,6 +139,9 @@ class PickingPedidoFerliController extends Controller
 
         $clienteId = (int) $request->input('cliente_id', 0);
         $depositoId = (int) $request->input('deposito_id', 0);
+        if ($depositoId > 0 && ! PedidoPickingFerliSupport::depositoPermitidoParaPicking($depositoId)) {
+            $depositoId = 0;
+        }
         $loteDesde = trim((string) $request->input('lote_desde', ''));
         $loteHasta = trim((string) $request->input('lote_hasta', ''));
         $resuelto = PedidoPickingFerliSupport::resolverPickingConsulta(

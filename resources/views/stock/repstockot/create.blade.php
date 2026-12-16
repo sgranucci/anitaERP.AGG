@@ -62,6 +62,7 @@
             <div class="card-header">
                 <h3 class="card-title">Stock por OT</h3>
                 <div class="card-tools">
+                    @include('includes.stock.boton-manual-stock-ferli')
                     <a href="{{ route('rep_stockot', ['olvidar_preferencias' => 1]) }}" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros y olvidar la selecci&oacute;n recordada">
                         <i class="fa fa-eraser"></i> Limpiar
                     </a>

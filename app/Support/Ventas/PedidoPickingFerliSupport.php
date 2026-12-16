@@ -40,7 +40,8 @@ use RuntimeException;
 
 /**
  * Marca de picking en línea de pedido cliente (Ferli).
- * Origen de mercadería: OT stock / fab local (código en picking_lote_codigo) o lote importación.
+ * Origen de mercadería: OT stock / fábrica (código en picking_lote_codigo) o lote importación.
+ * Solo depósitos de fábrica: no se toma stock de locales ni de copias Anita «(local …)».
  */
 final class PedidoPickingFerliSupport
 {
@@ -760,9 +761,9 @@ final class PedidoPickingFerliSupport
             }
         }
 
-        if (! DepmaeDisponibleVentaSupport::esVendible((int) $depositoId)) {
+        if ($errorDeposito = self::errorSiDepositoNoPermitidoParaPicking((int) $depositoId)) {
             return [
-                'error' => 'El depósito elegido no está disponible para venta (ej. donación).',
+                'error' => $errorDeposito,
                 'saldo' => 0.0,
                 'deposito_id' => (int) $depositoId,
             ];
@@ -1066,11 +1067,15 @@ final class PedidoPickingFerliSupport
 
         $otId = (int) (Ordentrabajo::query()->where('codigo', $loteCodigo)->value('id') ?? 0);
         $porDeposito = self::bucketsSaldoLotePorDeposito($articuloId, $combinacionId, $loteCodigo, $otId, 0);
-        $noVendibles = array_fill_keys(DepmaeDisponibleVentaSupport::idsNoVendibles(), true);
+        $excluidos = array_fill_keys(self::idsDepositosExcluidosDePicking(), true);
 
         $out = [];
         foreach ($porDeposito as $depId => $info) {
-            if (isset($noVendibles[(int) $depId])) {
+            $depId = (int) $depId;
+            if (isset($excluidos[$depId])) {
+                continue;
+            }
+            if (self::nombreDepositoEsCopiaAnitaLocal((string) ($info['nombre'] ?? ''))) {
                 continue;
             }
             $elegido = self::elegirBucketConsumoDesdeSaldos($info['buckets'], $loteCodigo, $otId);
@@ -1259,6 +1264,78 @@ final class PedidoPickingFerliSupport
         }
 
         return trim(($dep->codigo ?? '').' — '.($dep->nombre ?? ''), ' —') ?: '#'.$depositoId;
+    }
+
+    /**
+     * Depósitos que el picking no puede consumir: no vendibles + canal/tienda Local.
+     *
+     * @return list<int>
+     */
+    private static function idsDepositosExcluidosDePicking(): array
+    {
+        return array_values(array_unique(array_merge(
+            DepmaeDisponibleVentaSupport::idsNoVendibles(),
+            MovimientoStockFerliSupport::idsDepositosDeLocalVenta()
+        )));
+    }
+
+    private static function nombreDepositoEsCopiaAnitaLocal(string $nombre): bool
+    {
+        return $nombre !== '' && stripos($nombre, '(local ') !== false;
+    }
+
+    /**
+     * Solo fábrica (y vendible): sin locales ni copias Anita «(local …)».
+     */
+    public static function depositoPermitidoParaPicking(int $depositoId): bool
+    {
+        if ($depositoId <= 0) {
+            return false;
+        }
+        if (! DepmaeDisponibleVentaSupport::esVendible($depositoId)) {
+            return false;
+        }
+        if (MovimientoStockFerliSupport::depositoEsDeLocalVenta($depositoId)) {
+            return false;
+        }
+        $nombre = (string) (Depmae::query()->whereKey($depositoId)->value('nombre') ?? '');
+
+        return ! self::nombreDepositoEsCopiaAnitaLocal($nombre);
+    }
+
+    public static function errorSiDepositoNoPermitidoParaPicking(int $depositoId): ?string
+    {
+        if (self::depositoPermitidoParaPicking($depositoId)) {
+            return null;
+        }
+        if ($depositoId > 0 && ! DepmaeDisponibleVentaSupport::esVendible($depositoId)) {
+            return 'El depósito elegido no está disponible para venta (ej. donación).';
+        }
+
+        return 'El picking solo puede tomar stock de depósitos de fábrica, no de locales.';
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $filas
+     * @return list<array<string, mixed>>
+     */
+    private static function filtrarFilasLoteSoloFabrica(array $filas): array
+    {
+        $excluidos = array_fill_keys(self::idsDepositosExcluidosDePicking(), true);
+        $out = [];
+        foreach ($filas as $fila) {
+            $depId = (int) ($fila['deposito_id'] ?? 0);
+            if ($depId > 0 && isset($excluidos[$depId])) {
+                continue;
+            }
+            $nombreDep = (string) ($fila['deposito_nombre'] ?? $fila['deposito'] ?? '');
+            if (self::nombreDepositoEsCopiaAnitaLocal($nombreDep)) {
+                continue;
+            }
+            $out[] = $fila;
+        }
+
+        return $out;
     }
 
     /**
@@ -3086,6 +3163,7 @@ final class PedidoPickingFerliSupport
                 'pedido_combinacion_talles.talles',
                 'lotes',
                 'pickingCabecera',
+                'pickingDeposito',
                 'pickingVenta.tipotransacciones',
                 'pickingVenta.puntoventas',
             ])
@@ -3495,6 +3573,7 @@ final class PedidoPickingFerliSupport
             $moduloId && $moduloId > 0 ? $moduloId : null,
             $texto
         );
+        $filas = self::filtrarFilasLoteSoloFabrica($filas);
 
         $articulo = Articulo::query()->find($articuloId, ['id', 'sku', 'descripcion']);
         $combinacion = Combinacion::query()->find($combinacionId, ['id', 'codigo', 'nombre']);

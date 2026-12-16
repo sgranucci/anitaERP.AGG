@@ -31,7 +31,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "storage" / "logs" / "ops"
 
 SLOW_LOG = Path("/var/log/mysql/mariadb-slow.log")
-APACHE_ACCESS_CANDIDATES = [
+APACHE_LOG_DIR = Path("/var/log/apache2")
+# Candidatos fijos (Crown / LAN) + descubrimiento por glob anitaerp*access*.log (Ferli, Bierzo, etc.).
+APACHE_ACCESS_KNOWN = [
     Path("/var/log/apache2/server1ng.local.casinosdelrio.com.ar-access.log"),
     Path("/var/log/apache2/anitaerp-lan-access.log"),
 ]
@@ -82,7 +84,7 @@ def parse_args() -> argparse.Namespace:
         action="append",
         type=Path,
         default=None,
-        help="Access log Apache (repetible). Default: vhosts Crown conocidos",
+        help="Access log Apache (repetible). Default: autodetect anitaerp* + Crown/LAN",
     )
     p.add_argument("--top", type=int, default=25, help="Top N items (default 25, poco disco)")
     p.add_argument(
@@ -113,6 +115,43 @@ def path_readable(path: Path) -> bool:
         return path.exists() and path.is_file()
     except PermissionError:
         return False
+
+
+def discover_apache_access_logs() -> list[Path]:
+    """
+    Access logs del ERP en este host.
+
+    - Siempre incluye candidatos Crown/LAN (si faltan, digest_access los marca).
+    - Descubre `*anitaerp*access*.log` / `*anita-erp*access*.log` (Ferli, Bierzo, AGG…).
+    - Solo bases `.log` (sin `.1` / `.gz`): rotated_variants suma los rotados.
+    """
+    found: dict[str, Path] = {}
+    for p in APACHE_ACCESS_KNOWN:
+        found[str(p.resolve()) if p.exists() else str(p)] = p
+
+    try:
+        if not APACHE_LOG_DIR.is_dir():
+            return list(found.values())
+        for p in APACHE_LOG_DIR.iterdir():
+            if not p.is_file():
+                continue
+            name_l = p.name.lower()
+            if "error" in name_l or "access" not in name_l:
+                continue
+            # Solo el archivo vivo (…access.log), no rotados …log.1 / …log.gz
+            if not name_l.endswith(".log"):
+                continue
+            if "anitaerp" not in name_l and "anita-erp" not in name_l:
+                continue
+            try:
+                key = str(p.resolve())
+            except OSError:
+                key = str(p)
+            found[key] = p
+    except PermissionError:
+        pass
+
+    return list(found.values())
 
 
 def rotated_variants(base: Path) -> list[Path]:
@@ -516,7 +555,7 @@ def main() -> int:
     except OSError:
         pass
 
-    access_logs = args.access_log or APACHE_ACCESS_CANDIDATES
+    access_logs = args.access_log or discover_apache_access_logs()
     traffic_txt, traffic_meta = digest_access(access_logs, target, args.top)
     slow_txt, slow_meta = digest_slow(args.slow_log, target, args.top)
     laravel_txt, laravel_meta = digest_laravel(target, args.top)

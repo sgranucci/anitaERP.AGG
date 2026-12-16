@@ -51,6 +51,8 @@ class RemitoInternoService
                 'empresa:id,nombre',
                 'lineas' => static fn ($q) => $q->orderBy('orden'),
                 'lineas.articulo:id,sku,descripcion',
+                'movimientoStock:id,created_at',
+                'cajaMovimiento:id,caja_movimiento_revertido_por_id',
             ])
             // Cada tipo (RIN/REX) y local tiene su propia serie de número: ordenar solo
             // por numero esconde los REX (1..N) detrás de los RIN de Lugano (6000+).

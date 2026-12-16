@@ -928,6 +928,9 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::post('ventas/facturacion-local/remitos-internos/{id}/confirmar', 'Ventas\FacturacionLocal\RemitoInternoController@confirmar')->name('confirmar_remito_interno');
     Route::post('ventas/facturacion-local/remitos-internos/{id}/anular', 'Ventas\FacturacionLocal\RemitoInternoController@anular')->name('anular_remito_interno');
     Route::get('ventas/facturacion-local/remitos-internos/{id}/pdf', 'Ventas\FacturacionLocal\RemitoInternoController@pdf')->name('pdf_remito_interno');
+    Route::get('ventas/facturacion-local/remitos-internos/{id}/medios-pago', 'Ventas\FacturacionLocal\RemitoInternoController@apiMediosPagoCambio')->name('remito_interno_medios_pago');
+    Route::get('ventas/facturacion-local/remitos-internos/{id}/cuentacaja-por-codigo/{codigo}', 'Ventas\FacturacionLocal\RemitoInternoController@apiCuentacajaPorCodigo')->name('remito_interno_cuentacaja_por_codigo');
+    Route::put('ventas/facturacion-local/remitos-internos/{id}/medios-pago', 'Ventas\FacturacionLocal\RemitoInternoController@actualizarMediosPago')->name('remito_interno_actualizar_medios_pago');
 
     // Remitos internos estilo POS (opción nueva / prueba — no reemplaza la actual)
     Route::get('ventas/facturacion-local/remitos-internos-nuevo', 'Ventas\FacturacionLocal\RemitoInternoPosController@index')->name('facturacion_local_remito_interno_pos');
@@ -5334,6 +5337,15 @@ Route::get('ayuda/manual-cambios-devolucion/descargar-pdf', 'Ventas\FacturacionL
 Route::get('ayuda/manual-cambios-devolucion/descargar-word', 'Ventas\FacturacionLocal\ManualCambioDevolucionController@descargarWord')
     ->middleware('auth')
     ->name('manual_cambio_devolucion_marketplace_word');
+Route::get('ayuda/manual-stock-ferli', 'Stock\ManualStockFerliController@index')
+    ->middleware('auth')
+    ->name('manual_stock_ferli');
+Route::get('ayuda/manual-stock-ferli/descargar-pdf', 'Stock\ManualStockFerliController@descargarPdf')
+    ->middleware('auth')
+    ->name('manual_stock_ferli_pdf');
+Route::get('ayuda/manual-stock-ferli/descargar-word', 'Stock\ManualStockFerliController@descargarWord')
+    ->middleware('auth')
+    ->name('manual_stock_ferli_word');
 
 /*
  * Guías paso a paso (HTML interactivo; archivos en docs/guias/)
