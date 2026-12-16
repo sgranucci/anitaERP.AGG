@@ -2105,6 +2105,8 @@ Route::get('stock/informes-de-stock/control-inventario-items', 'Stock\ControlInv
 Route::get('stock/listar-reporte-control-inventario-items/{formato?}', 'Stock\ControlInventarioItemsReporteController@exportar')->name('listar_reporte_control_inventario_items');
 Route::get('stock/informes-de-stock/diferencias-costo', 'Stock\DiferenciasCostoReporteController@index')->name('reporte_diferencias_costo');
 Route::get('stock/listar-reporte-diferencias-costo/{formato?}', 'Stock\DiferenciasCostoReporteController@exportar')->name('listar_reporte_diferencias_costo');
+Route::get('stock/informes-de-stock/incidencia-mercaderia-mercado', 'Stock\IncidenciaMercaderiaMercadoReporteController@index')->name('reporte_incidencia_mercaderia_mercado');
+Route::get('stock/listar-reporte-incidencia-mercaderia-mercado/{formato?}', 'Stock\IncidenciaMercaderiaMercadoReporteController@exportar')->name('listar_reporte_incidencia_mercaderia_mercado');
 
 if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::get('stock/picking-pedido', 'Stock\PickingPedidoFerliController@index')->name('picking_pedido');

@@ -112,7 +112,7 @@
                 texto += ' Lotes en ' + data.tropas_aplicadas + ' renglón(es).';
             }
             if (cruce && cruce.aplicadas > 0) {
-                texto += ' Se cargaron ' + cruce.aplicadas + ' cantidades en la grilla.';
+                texto += ' Se cargaron ' + cruce.aplicadas + ' cantidades en la grilla (vista solo remito; usá «Ver toda la OC» si hace falta).';
             }
             if (cruce && cruce.lotes > 0) {
                 texto += ' Lotes aplicados: ' + cruce.lotes + '.';

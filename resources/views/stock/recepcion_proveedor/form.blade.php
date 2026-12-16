@@ -445,7 +445,8 @@
                     </button>
                 </div>
                 <small class="text-muted d-block mt-1">
-                    Trae artículo y kilos desde Surmar (Anita) y los carga en la grilla.
+                    Trae artículo y kilos desde Surmar (Anita) y los carga en la grilla;
+                    la grilla pasa a mostrar solo el remito (podés ver el resto de la OC con el botón de Ítems).
                     Marcar entregado informa a ARCA la aceptación total.
                 </small>
                 <div id="rp-remito-carne-aviso" class="small mt-2"></div>
@@ -571,17 +572,31 @@
 @endif
 
 <hr class="my-3">
+<style>
+    /* Remito Surmar: ocultar renglones OC no traídos por el remito (siguen en el form). */
+    #tbody-items-recepcion.rp-vista-solo-remito tr[data-rp-ocultable-oc="1"] {
+        display: none !important;
+    }
+</style>
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
     <div class="d-flex align-items-center flex-wrap">
         <h5 class="mb-0 mr-3">Ítems</h5>
         @if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo() && ! $soloLectura && ! ($modoDevolucion ?? false))
-        <div class="custom-control custom-checkbox mb-0">
+        <div class="custom-control custom-checkbox mb-0 mr-3">
             <input type="checkbox" class="custom-control-input" id="rp_precargar_cantidades_oc">
             <label class="custom-control-label" for="rp_precargar_cantidades_oc"
                    title="Tildado: completa Cant. recibida con el pendiente de la orden (como en el resto de empresas). Destildado: deja en blanco para cargar a mano (comportamiento El Bierzo).">
                 Precargar cantidades pendientes de la OC
             </label>
         </div>
+        <button type="button"
+                class="btn btn-sm btn-outline-primary d-none mb-0"
+                id="rp-toggle-vista-remito-surmar"
+                disabled
+                title="Alterna entre los ítems del remito Surmar y toda la orden de compra.">
+            <i class="fa fa-list mr-1"></i>Ver toda la OC
+        </button>
+        <small id="rp-vista-remito-surmar-hint" class="text-muted d-none ml-2"></small>
         @endif
     </div>
     @if(!$soloLectura && !($modoDevolucion ?? false) && $puedeAgregarArticuloExtra)

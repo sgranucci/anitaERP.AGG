@@ -11,6 +11,8 @@
     var ultimoNumeroOcCargado = null;
     var centrocostoOcActivo = null;
     var COLSPAN_TABLA_ITEMS = 12;
+    /** Tras traer remito Surmar: grilla solo con líneas del remito (resto OC oculto, sigue en el form). */
+    var vistaSoloRemitoSurmar = false;
 
     function esModoDevolucion() {
         return !!window.recepcionProveedorModoDevolucion;
@@ -554,10 +556,82 @@
         return html;
     }
 
+    function lineaOcultableRestoOc(item) {
+        return lineaEsDeOc(item) && !item._remito_carne_aplicado;
+    }
+
+    function attrOcultableRestoOc(item) {
+        return lineaOcultableRestoOc(item) ? ' data-rp-ocultable-oc="1"' : '';
+    }
+
+    function contarLineasRemitoSurmar() {
+        var n = 0;
+        (itemsActuales || []).forEach(function (item) {
+            if (item && item._remito_carne_aplicado) {
+                n++;
+            }
+        });
+        return n;
+    }
+
+    function actualizarUiVistaRemitoSurmar() {
+        var $btn = $('#rp-toggle-vista-remito-surmar');
+        var $hint = $('#rp-vista-remito-surmar-hint');
+        var remito = contarLineasRemitoSurmar();
+        var total = (itemsActuales || []).length;
+        if (!$btn.length) {
+            return;
+        }
+        if (remito <= 0) {
+            vistaSoloRemitoSurmar = false;
+            $btn.addClass('d-none').prop('disabled', true);
+            $hint.addClass('d-none').text('');
+            $('#tbody-items-recepcion').removeClass('rp-vista-solo-remito');
+            return;
+        }
+        $btn.removeClass('d-none').prop('disabled', false);
+        if (vistaSoloRemitoSurmar) {
+            $btn.removeClass('btn-outline-secondary').addClass('btn-outline-primary');
+            $btn.html('<i class="fa fa-list mr-1"></i>Ver toda la OC (' + total + ')');
+            $hint.removeClass('d-none').text(
+                'Mostrando ' + remito + ' ítem(s) del remito Surmar. El resto de la OC sigue en el comprobante (pendiente).'
+            );
+        } else {
+            $btn.removeClass('btn-outline-primary').addClass('btn-outline-secondary');
+            $btn.html('<i class="fa fa-filter mr-1"></i>Solo remito Surmar (' + remito + ')');
+            $hint.removeClass('d-none').text('Vista: toda la OC (' + total + ' ítems).');
+        }
+    }
+
+    function aplicarVistaRemitoSurmar() {
+        var $tbody = $('#tbody-items-recepcion');
+        if (vistaSoloRemitoSurmar && contarLineasRemitoSurmar() > 0) {
+            $tbody.addClass('rp-vista-solo-remito');
+        } else {
+            vistaSoloRemitoSurmar = false;
+            $tbody.removeClass('rp-vista-solo-remito');
+        }
+        actualizarUiVistaRemitoSurmar();
+    }
+
+    function activarVistaSoloRemitoSurmar() {
+        if (contarLineasRemitoSurmar() <= 0) {
+            vistaSoloRemitoSurmar = false;
+        } else {
+            vistaSoloRemitoSurmar = true;
+        }
+        aplicarVistaRemitoSurmar();
+    }
+
+    function desactivarVistaRemitoSurmar() {
+        vistaSoloRemitoSurmar = false;
+        aplicarVistaRemitoSurmar();
+    }
+
     function htmlFilaComentarioPrecio(item, idx, mostrar) {
         var comentario = escHtml(item.comentario_precio || '');
         var style = mostrar ? '' : ' style="display:none;"';
-        var html = '<tr class="item-recepcion-comentario-precio" data-idx="' + idx + '"' + style + '>';
+        var html = '<tr class="item-recepcion-comentario-precio" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + style + '>';
         html += '<td colspan="' + colspanTablaItems() + '" class="bg-transparent">';
         html += '<div class="d-flex align-items-center flex-wrap pl-4">';
         html += '<small class="text-warning mr-2 mb-1 font-weight-bold"><i class="fa fa-exclamation-triangle"></i> Diferencia de precio — comentario obligatorio:</small>';
@@ -573,7 +647,7 @@
     function htmlFilaMotivoRechazo(item, idx, mostrar) {
         var motivo = escHtml(item.motivorechazo || '');
         var style = mostrar ? '' : ' style="display:none;"';
-        var html = '<tr class="item-recepcion-motivo-rechazo" data-idx="' + idx + '"' + style + '>';
+        var html = '<tr class="item-recepcion-motivo-rechazo" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + style + '>';
         html += '<td colspan="' + colspanTablaItems() + '" class="bg-transparent">';
         html += '<div class="d-flex align-items-center flex-wrap pl-4">';
         html += '<small class="text-muted mr-2 mb-1">Motivo rechazo (obligatorio si C.rech. &gt; 0):</small>';
@@ -1105,7 +1179,7 @@
         var esParcial = lineaEsRecepcionParcialConSaldo(item);
         var cerrarSaldo = !!(item && item.fl_cerrar_linea_oc);
         var saldoPend = esParcial ? cantidadSaldoPendienteOc(item) : 0;
-        var html = '<tr class="item-recepcion-comentario-diferencia" data-idx="' + idx + '"' + style + '>';
+        var html = '<tr class="item-recepcion-comentario-diferencia" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + style + '>';
         html += '<td colspan="' + colspanTablaItems() + '" class="bg-transparent">';
         html += '<div class="d-flex align-items-center flex-wrap pl-4">';
         if (esParcial) {
@@ -2376,7 +2450,7 @@
             var soloLecturaCantidad = soloLectura && !esModoDevolucion();
             var soloLecturaOtros = soloLectura || esModoDevolucion();
             var maxDevolucion = parseFloat(item.cantidad_recepcionada_origen || 0) || 0;
-            var html = '<tr class="item-recepcion-linea' + extraClass + ' ' + rowClass + '" data-idx="' + idx + '">';
+            var html = '<tr class="item-recepcion-linea' + extraClass + ' ' + rowClass + '" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + '>';
             html += '<td class="align-middle">' + (idx + 1) + htmlCamposOcultosLinea(item, idx, depId, tipo) + '</td>';
             html += '<td class="align-middle">' + htmlCeldaArticulo(item, idx) + '</td>';
             html += '<td class="align-middle"><input type="text" class="descripcionarticulo form-control form-control-sm" value="' + escHtml(item.descripcion || '') + '" readonly title="' + escHtml(item.descripcion || '') + '">';
@@ -2436,6 +2510,7 @@
         actualizarLinksArticuloGrilla();
         actualizarTotalRecepcion();
         actualizarCampoImpuestoInterno();
+        aplicarVistaRemitoSurmar();
     }
 
     function itemManejaColorTalle(item) {
@@ -2533,6 +2608,7 @@
                 sincronizarImportacionDesdeOc(data);
                 actualizarAvisoDescuentoOc(data.descuento_ordencompra);
                 aplicarPoliticaCantidadPrecarga(data.lineas || []);
+                desactivarVistaRemitoSurmar();
                 renderItems(data.lineas);
                 refrescarCotizacionesDia(null, true);
                 actualizarBotonConsultarOc();
@@ -2862,6 +2938,14 @@
             if ($('#consultadepositoModal').hasClass('show') && typeof buscar_datos_deposito === 'function') {
                 buscar_datos_deposito($('#consultadeposito').val());
             }
+        });
+
+        $(document).on('click', '#rp-toggle-vista-remito-surmar', function () {
+            if (contarLineasRemitoSurmar() <= 0) {
+                return;
+            }
+            vistaSoloRemitoSurmar = !vistaSoloRemitoSurmar;
+            aplicarVistaRemitoSurmar();
         });
 
         window.recepcionProveedorEmpresaDesdeOc = !!(window.recepcionProveedorOrdencompraIdInicial && window.recepcionProveedorEmpresaIdInicial);
@@ -3631,6 +3715,9 @@
             item._remito_carne_aplicado = true;
             aplicadas++;
         });
+        if (aplicadas > 0) {
+            vistaSoloRemitoSurmar = true;
+        }
         renderItems(itemsActuales);
 
         return { aplicadas: aplicadas, sin_articulo: sinArticulo, lotes: lotes };
