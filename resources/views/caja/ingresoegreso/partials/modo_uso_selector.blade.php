@@ -3,6 +3,7 @@
 @php
     $muestraCobranzaTarjeta = ! empty($muestraCobranzaTarjeta);
     $muestraMultichequeIe = ! empty($muestraMultichequeIe);
+    $muestraOperacionVariaIe = ! empty($muestraOperacionVariaIe);
     $modoIeInicial = old('ie_modo_uso', 'general');
     if ($modoIeInicial === 'liquidacion_tarjeta' && ! $muestraCobranzaTarjeta) {
         $modoIeInicial = 'general';
@@ -10,7 +11,13 @@
     if ($modoIeInicial === 'multicheque' && ! $muestraMultichequeIe) {
         $modoIeInicial = 'general';
     }
-    $cantidadModosIe = 3 + ($muestraCobranzaTarjeta ? 1 : 0) + ($muestraMultichequeIe ? 1 : 0);
+    if ($modoIeInicial === 'operacion_varia' && ! $muestraOperacionVariaIe) {
+        $modoIeInicial = 'general';
+    }
+    $cantidadModosIe = 3
+        + ($muestraCobranzaTarjeta ? 1 : 0)
+        + ($muestraMultichequeIe ? 1 : 0)
+        + ($muestraOperacionVariaIe ? 1 : 0);
     $colModoIe = $cantidadModosIe >= 5 ? 'col-lg-2' : ($cantidadModosIe === 4 ? 'col-lg-3' : 'col-lg-4');
 @endphp
 
@@ -114,6 +121,25 @@
                     <li>Tipo IMC — cheques recibidos</li>
                     <li>Haber automático cuenta Multicheque</li>
                     <li>Debe Valores a depositar</li>
+                </ul>
+            </button>
+        </div>
+        @endif
+        @if ($muestraOperacionVariaIe)
+        <div class="{{ $colModoIe }} mb-2">
+            <button type="button" class="cp-flujo-card ie-modo-card" data-modo="operacion_varia" tabindex="0">
+                <div class="cp-flujo-card__header">
+                    <span class="cp-flujo-card__radio" aria-hidden="true"></span>
+                    <div>
+                        <strong>Operación varia</strong>
+                        <div class="cp-flujo-card__subtitle">Solo asiento, sin caja</div>
+                    </div>
+                    <span class="badge badge-info cp-flujo-card__tag">OPV</span>
+                </div>
+                <ul class="cp-flujo-card__bullets text-left mb-0">
+                    <li>Tipo OPV — sin cuentas de caja</li>
+                    <li>Armá Debe/Haber en el asiento</li>
+                    <li>Sin comprobantes ni tesmov Anita</li>
                 </ul>
             </button>
         </div>

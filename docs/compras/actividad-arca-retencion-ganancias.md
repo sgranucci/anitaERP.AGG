@@ -6,7 +6,7 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 
 | Tema | Decisión |
 |---|---|
-| Monotributo | Sale del ABM (`condicioniva`) y se **cruza** contra impuestos del padrón ARCA (observaciones en control de ganancias). Condición esperada: **Monotributo C Proveedores**. |
+| Monotributo | En el **pago**: si ARCA tiene monotributo activo y el ABM no tipifica mono → **no retener** y avisar a Impuestos (mail). ABM mono sigue sin retención. Control de ganancias cruza ABM vs padrón (observaciones). Condición esperada: **Monotributo C Proveedores**. |
 | Universo del control | **Todos** los proveedores (cualquier condición IVA) e incluye **Suspendidos**. |
 | Estado Regularizado | Igual que Ventas: Activo = OK; problemas ARCA → Alta Pendiente / Suspendido; **Regularizado** = Impuestos habilita a operar pese a ARCA. No pasar el universo “OK” a Regularizado. |
 | Comisionistas Rematadores | Se mapea como pide Guillermo (código 103). La forma de cálculo `M` (manual) del maestro queda para revisar en fase 4 con Impuestos. |
@@ -25,7 +25,7 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 | Alta pendiente en pago | **Bloqueo duro** (no pagar). |
 | Flag mapeo actividad ARCA | Parámetro de sistema `retencion_ganancias_mapeo_actividad_arca` (Configuración general → Compras). **Default apagado** en cada instalación. |
 | Motor en el pago | Flag **apagado**: régimen del ABM (como hoy). Flag **encendido**: consulta ARCA → tabla de mapeo → código; si ARCA falla → fallback ABM. ABM **No retiene** prevalece sobre el mapeo. |
-| Tipificaciones | **Globales** (todas las instalaciones): Factura A con leyenda, monotributo → sin retención, ABM No retiene. No dependen del flag. |
+| Tipificaciones | **Globales** (todas las instalaciones): Factura A con leyenda, monotributo ABM → sin retención, ABM No retiene, **ARCA monoactivo + ABM no mono → sin retención + mail Impuestos**. No dependen del flag. |
 | Mapeo de actividades | **Por cliente/instalación** (Ferli, Crown, AGG…): cada uno importa su Excel y prende el flag cuando esté listo. |
 | Factura A con leyenda | Flag ABM `retencion_factura_a_leyenda` → código `12`. Vale con el mapeo apagado. |
 | Artículo → actividad | Guillermo tipifica artículos después; **mientras**, régimen = actividad ARCA (si flag on) / ABM / tipificación. |
@@ -45,10 +45,11 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 1. Tipificado Factura A con leyenda → régimen `12` (global).
 2. Monotributo ABM → sin retención código 0 (global).
 3. ABM **No retiene ganancias** → ABM (prevalece sobre mapeo ARCA; proveedores de servicios del listado Impuestos).
-4. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
-5. Flag **encendido** → consultar ARCA → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
-6. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
-7. Mapeo ARCA a un régimen de cálculo manual (`M`/`B`, p. ej. 103 Comisionistas, 99 Profesiones liberales) → **fallback ABM**: la OP no tiene dónde informar el importe manual y quedaba sin retención.
+4. Consulta ARCA (tipificación global): si monotributo activo y el ABM **no** es mono → **sin retención** (`origen=arca_monotributo`) y mail a Impuestos (`compras.proveedor_retencion_ganancias_arca_mono`, destinatario inicial `gsurace`). Máx. 1 aviso/proveedor/día.
+5. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
+6. Flag **encendido** → mapeo actividad ARCA (reusa la constancia) → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
+7. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
+8. Mapeo ARCA a un régimen de cálculo manual (`M`/`B`, p. ej. 103 Comisionistas, 99 Profesiones liberales) → **fallback ABM**: la OP no tiene dónde informar el importe manual y quedaba sin retención.
 
 ### Acumulado mensual (RG 830)
 

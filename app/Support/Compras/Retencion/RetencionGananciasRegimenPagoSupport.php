@@ -9,6 +9,7 @@ use App\Models\Compras\Retencionganancia;
 use App\Services\Arca\ConstanciaInscripcionService;
 use App\Support\Compras\ProveedorActividadRetencionGananciasSupport;
 use App\Support\Compras\ProveedorControlGananciasValidacionSupport;
+use App\Support\Compras\ProveedorRetencionGananciasArcaMonoAvisoSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -21,8 +22,10 @@ use Throwable;
  * 1) Tipificación Factura A con leyenda (global, sin flag).
  * 2) Monotributo ABM → sin retención (global).
  * 3) ABM "No retiene ganancias" → ABM (prevalece sobre mapeo ARCA; listado servicios).
- * 4) Flag apagado → ABM del proveedor (histórico).
- * 5) Flag encendido → consulta ARCA → tabla actividad_arca_retencion_ganancia;
+ * 4) Tipificación global: consulta ARCA; si monotributo activo y ABM no es mono →
+ *    sin retención + aviso a Impuestos (mail).
+ * 5) Flag apagado → ABM del proveedor (histórico).
+ * 6) Flag encendido → mapeo actividad ARCA (reusa la constancia ya consultada);
  *    si ARCA falla o no hay mapeo → fallback ABM.
  */
 final class RetencionGananciasRegimenPagoSupport
@@ -62,14 +65,33 @@ final class RetencionGananciasRegimenPagoSupport
             return self::desdeAbm($proveedor, 'abm_no_retiene');
         }
 
+        $padron = self::intentarPadron($proveedor);
+        if ($padron !== null
+            && empty($padron['error'])
+            && ProveedorControlGananciasValidacionSupport::padronTieneMonotributoActivo($padron)
+        ) {
+            ProveedorRetencionGananciasArcaMonoAvisoSupport::avisarSiCorresponde($proveedor, $padron);
+            $out = self::desdePropuesta(
+                ProveedorActividadRetencionGananciasSupport::proponerSinRetencion(),
+                'arca_monotributo'
+            );
+            $out['mensaje'] = 'ARCA figura como monotributista; no se retiene. Impuestos avisado para corregir ABM.';
+            $actividad = is_array($padron['actividadPrincipal'] ?? null) ? $padron['actividadPrincipal'] : null;
+            $idActividad = isset($actividad['idActividad']) ? (int) $actividad['idActividad'] : null;
+            $out['actividad_id'] = $idActividad > 0 ? $idActividad : null;
+
+            return $out;
+        }
+
         if (! ParametroSistemaSupport::retencionGananciasMapeoActividadArcaHabilitado()) {
             return self::desdeAbm($proveedor, 'abm');
         }
 
-        return self::desdeArcaConFallbackAbm($proveedor);
+        return self::desdeArcaConFallbackAbm($proveedor, $padron);
     }
 
     /**
+     * @param  array<string, mixed>|null  $padronYaConsultado
      * @return array{
      *     retencionganancia_id: int|null,
      *     codigo: string|null,
@@ -82,7 +104,7 @@ final class RetencionGananciasRegimenPagoSupport
      *     actividad_id: int|null
      * }
      */
-    private static function desdeArcaConFallbackAbm(Proveedor $proveedor): array
+    private static function desdeArcaConFallbackAbm(Proveedor $proveedor, ?array $padronYaConsultado = null): array
     {
         $cuit = preg_replace('/\D+/', '', (string) ($proveedor->nroinscripcion ?? '')) ?? '';
         if (strlen($cuit) !== 11) {
@@ -92,16 +114,27 @@ final class RetencionGananciasRegimenPagoSupport
             return $abm;
         }
 
-        try {
-            $padron = self::consultarPadron($cuit);
-        } catch (Throwable $e) {
-            Log::warning('retencion.ganancias.arca_pago_fallo', [
-                'proveedor_id' => $proveedor->id,
-                'cuit' => $cuit,
-                'error' => $e->getMessage(),
-            ]);
+        if ($padronYaConsultado !== null) {
+            $padron = $padronYaConsultado;
+        } else {
+            try {
+                $padron = self::consultarPadron($cuit);
+            } catch (Throwable $e) {
+                Log::warning('retencion.ganancias.arca_pago_fallo', [
+                    'proveedor_id' => $proveedor->id,
+                    'cuit' => $cuit,
+                    'error' => $e->getMessage(),
+                ]);
+                $abm = self::desdeAbm($proveedor, 'fallback_abm');
+                $abm['mensaje'] = 'ARCA no disponible: '.$e->getMessage().' Se usa el ABM.';
+
+                return $abm;
+            }
+        }
+
+        if ($padron === null) {
             $abm = self::desdeAbm($proveedor, 'fallback_abm');
-            $abm['mensaje'] = 'ARCA no disponible: '.$e->getMessage().' Se usa el ABM.';
+            $abm['mensaje'] = 'ARCA no disponible. Se usa el ABM.';
 
             return $abm;
         }
@@ -159,6 +192,31 @@ final class RetencionGananciasRegimenPagoSupport
         $abm['actividad_id'] = $idActividad > 0 ? $idActividad : null;
 
         return $abm;
+    }
+
+    /**
+     * Consulta ARCA para tipificar mono / reusar en mapeo. No lanza: null si falla.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function intentarPadron(Proveedor $proveedor): ?array
+    {
+        $cuit = preg_replace('/\D+/', '', (string) ($proveedor->nroinscripcion ?? '')) ?? '';
+        if (strlen($cuit) !== 11) {
+            return null;
+        }
+
+        try {
+            return self::consultarPadron($cuit);
+        } catch (Throwable $e) {
+            Log::warning('retencion.ganancias.arca_mono_consulta_fallo', [
+                'proveedor_id' => $proveedor->id,
+                'cuit' => $cuit,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     private static function formaCalculoRegimen(mixed $retenciongananciaId): string

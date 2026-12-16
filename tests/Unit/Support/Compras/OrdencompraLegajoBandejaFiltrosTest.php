@@ -100,6 +100,19 @@ class OrdencompraLegajoBandejaFiltrosTest extends TestCase
         $this->assertSame(OrdencompraLegajoBandejaFiltros::ATAJO_LISTO_CARGAR, $q['atajo']);
     }
 
+    public function test_atajo_devueltos_fuerza_vista_pendientes(): void
+    {
+        $filtros = OrdencompraLegajoBandejaFiltros::resolverDesdeRequest(
+            Request::create('/compras/legajos', 'GET', [
+                'vista' => OrdencompraLegajoBandejaFiltros::VISTA_CXP,
+                'atajo' => OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS,
+            ])
+        );
+
+        $this->assertSame(OrdencompraLegajoBandejaFiltros::VISTA_PENDIENTES, $filtros['vista']);
+        $this->assertSame(OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS, $filtros['atajo']);
+    }
+
     public function test_contexto_incluye_atajo_y_nros(): void
     {
         $this->assertFalse(

@@ -141,6 +141,7 @@ class IngresoEgresoService
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
 			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, null);
+			IngresoEgresoOperacionVariaSupport::assertPuedeGrabarNuevo($data, null);
 			IngresoEgresoMultichequeSupport::prepararYAssert($data);
 			IngresoEgresoCuadreCajaAsientoSupport::prepararYAssertCuadre($data);
 			$this->mergeCajaTrasPrepararMulticheque($request, $data);
@@ -355,6 +356,7 @@ class IngresoEgresoService
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
 			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, (int) $id);
+			IngresoEgresoOperacionVariaSupport::assertPuedeGrabarNuevo($data, (int) $id);
 			IngresoEgresoMultichequeSupport::prepararYAssert($data);
 			IngresoEgresoCuadreCajaAsientoSupport::prepararYAssertCuadre($data);
 			$this->mergeCajaTrasPrepararMulticheque($request, $data);

@@ -50,6 +50,9 @@ final class OrdencompraLegajoBandejaFiltros
 
     public const ATAJO_CON_PAGO = 'con_pago';
 
+    /** Legajos en COMPRAS marcados como devueltos (diferencia, rechazo, etc.). */
+    public const ATAJO_DEVUELTOS = 'devueltos';
+
     public const MODO_TODOS = OrdencompraListadoFiltros::MODO_TODOS;
 
     public const MODO_CAMPO = OrdencompraListadoFiltros::MODO_CAMPO;
@@ -90,6 +93,7 @@ final class OrdencompraLegajoBandejaFiltros
         self::ATAJO_LISTO_CARGAR,
         self::ATAJO_FC_CARGADA,
         self::ATAJO_CON_PAGO,
+        self::ATAJO_DEVUELTOS,
     ];
 
     /**
@@ -168,6 +172,10 @@ final class OrdencompraLegajoBandejaFiltros
         // Pendiente de entrega: el legajo puede estar en CxP o Pagos; mirar el circuito activo.
         if ($atajo === self::ATAJO_PENDIENTE_ENTREGA && $vista === self::VISTA_PENDIENTES) {
             $vista = self::VISTA_ESTADOS;
+        }
+        // Devueltos viven en COMPRAS (Pendientes); forzar esa vista.
+        if ($atajo === self::ATAJO_DEVUELTOS) {
+            $vista = self::VISTA_PENDIENTES;
         }
 
         $listado = OrdencompraListadoFiltros::resolverDesdeRequest($request, null, $empresaDefault);

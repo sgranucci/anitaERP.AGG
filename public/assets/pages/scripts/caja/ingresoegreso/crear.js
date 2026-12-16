@@ -2265,6 +2265,7 @@ var brutoSpIe = 0;
 			if (modo === 'canje_cheques') return 'Escenario: Canje / reemplazo de cheques';
 			if (modo === 'liquidacion_tarjeta') return 'Escenario: Cobranza de tarjeta';
 			if (modo === 'multicheque') return 'Escenario: Ingreso Multicheque';
+			if (modo === 'operacion_varia') return 'Escenario: Operación varia';
 			return 'Escenario: Operación general';
 		}
 
@@ -2288,9 +2289,12 @@ var brutoSpIe = 0;
 					ok = abr === ABREV_CANJE_CHEQUE_IE || op === 'J';
 				} else if (modo === 'multicheque') {
 					ok = abr === ABREV_MULTICHEQUE_IE;
+				} else if (modo === 'operacion_varia') {
+					ok = abr === ABREV_OPV_IE || op === 'V';
 				} else {
 					ok = op !== 'T' && abr !== 'TRA' && op !== 'J' && abr !== ABREV_CANJE_CHEQUE_IE
-						&& abr !== ABREV_MULTICHEQUE_IE;
+						&& abr !== ABREV_MULTICHEQUE_IE
+						&& abr !== ABREV_OPV_IE && op !== 'V';
 				}
 				if (ok) {
 					$select.append($opt);
@@ -2324,6 +2328,22 @@ var brutoSpIe = 0;
 					var $firstImc = $select.find('option[value!=""]').first();
 					if ($firstImc.length) {
 						$select.val($firstImc.attr('value'));
+					}
+				}
+			} else if (modo === 'operacion_varia') {
+				var $opv = $select.find('option').filter(function () {
+					var a = String($(this).attr('data-abreviatura') || '').toUpperCase();
+					var o = String($(this).attr('data-operacion') || '').toUpperCase();
+					return a === ABREV_OPV_IE || o === 'V';
+				}).first();
+				if ($opv.length) {
+					$select.val($opv.attr('value'));
+				} else if ($select.find('option[value="' + valorActual + '"]').length) {
+					$select.val(valorActual);
+				} else {
+					var $firstOpv = $select.find('option[value!=""]').first();
+					if ($firstOpv.length) {
+						$select.val($firstOpv.attr('value'));
 					}
 				}
 			} else if (modo === 'liquidacion_tarjeta') {
@@ -2403,6 +2423,11 @@ var brutoSpIe = 0;
 						&& typeof agregaRenglonChequeRecibido === 'function') {
 						agregaRenglonChequeRecibido({ preventDefault: function () {} });
 					}
+				}, 50);
+			}
+			if (modo === 'operacion_varia') {
+				setTimeout(function () {
+					$('#botonform5').trigger('click');
 				}, 50);
 			}
 		}

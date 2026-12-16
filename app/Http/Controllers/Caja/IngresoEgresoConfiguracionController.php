@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Caja;
 use App\Http\Controllers\Controller;
 use App\Support\Caja\IngresoEgresoConfiguracionSupport;
 use App\Support\Caja\IngresoEgresoMultichequeSupport;
+use App\Support\Caja\IngresoEgresoOperacionVariaSupport;
 use Illuminate\Http\Request;
 use RuntimeException;
 
@@ -19,12 +20,14 @@ class IngresoEgresoConfiguracionController extends Controller
         $muestraMulticheque = IngresoEgresoMultichequeSupport::valorFormularioMuestra();
         $multichequeCuentacajaId = IngresoEgresoMultichequeSupport::cuentacajaId();
         $multichequeCuenta = IngresoEgresoMultichequeSupport::cuentacaja();
+        $muestraOperacionVaria = IngresoEgresoOperacionVariaSupport::valorFormularioMuestra();
 
         return view('caja.ingresoegreso.configuracion', compact(
             'muestraCobranzaTarjeta',
             'muestraMulticheque',
             'multichequeCuentacajaId',
-            'multichequeCuenta'
+            'multichequeCuenta',
+            'muestraOperacionVaria'
         ));
     }
 
@@ -37,6 +40,7 @@ class IngresoEgresoConfiguracionController extends Controller
             'muestra_cobranza_tarjeta' => 'required|in:0,1',
             'muestra_multicheque' => 'required|in:0,1',
             'multicheque_cuentacaja_id' => 'nullable|integer|min:0',
+            'muestra_operacion_varia' => 'required|in:0,1',
         ]);
 
         try {
@@ -59,6 +63,10 @@ class IngresoEgresoConfiguracionController extends Controller
             if ($cuentaId > 0) {
                 IngresoEgresoMultichequeSupport::guardarCuentacajaId($cuentaId);
             }
+
+            IngresoEgresoOperacionVariaSupport::guardarMuestra(
+                ($data['muestra_operacion_varia'] ?? '0') === '1'
+            );
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('editar_configuracion_ingresoegreso')

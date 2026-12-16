@@ -415,7 +415,7 @@ final class ProveedorControlGananciasValidacionSupport
     /**
      * @param  array<string, mixed>  $padronData
      */
-    private static function padronTieneMonotributoActivo(array $padronData): bool
+    public static function padronTieneMonotributoActivo(array $padronData): bool
     {
         $monoImpId = (int) config('arca.padron_validacion_proveedor.impuesto_monotributo_id', 20);
         foreach (is_array($padronData['impuestos'] ?? null) ? $padronData['impuestos'] : [] as $imp) {

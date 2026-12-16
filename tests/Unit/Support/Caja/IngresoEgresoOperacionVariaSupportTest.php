@@ -71,4 +71,9 @@ class IngresoEgresoOperacionVariaSupportTest extends TestCase
 
         $this->assertTrue(true);
     }
+
+    public function test_clave_muestra_es_parametro_sistema(): void
+    {
+        $this->assertSame('ie_muestra_operacion_varia', IngresoEgresoOperacionVariaSupport::CLAVE_MUESTRA);
+    }
 }

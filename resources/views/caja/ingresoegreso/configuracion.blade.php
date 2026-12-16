@@ -97,6 +97,24 @@ document.addEventListener('DOMContentLoaded', function () {
                         'ayuda' => 'Clearing de cobranzas Multicheque y contrapartida Haber del I/E IMC. Default sugerido: código 341.',
                     ])
                     </div>
+
+                    @php
+                        $valorOpv = old('muestra_operacion_varia', $muestraOperacionVaria ?? '0');
+                        $valorOpv = (string) $valorOpv === '1' ? '1' : '0';
+                    @endphp
+                    <div class="form-group row">
+                        <label for="muestra_operacion_varia" class="col-lg-4 control-label text-right pr-2">Operación varia</label>
+                        <div class="col-lg-4">
+                            <select class="form-control" name="muestra_operacion_varia" id="muestra_operacion_varia" required>
+                                <option value="1" @selected($valorOpv === '1')>Visible</option>
+                                <option value="0" @selected($valorOpv === '0')>Oculta</option>
+                            </select>
+                            <small class="form-text text-muted">
+                                Visible: al cargar un ingreso o egreso aparece la opción Operación varia (OPV), solo asiento contable sin cuentas de caja.
+                                Oculta: esa opción no se ofrece. Un movimiento que ya es OPV se puede seguir editando.
+                            </small>
+                        </div>
+                    </div>
                 </div>
                 <div class="card-footer">
                     <div class="row">

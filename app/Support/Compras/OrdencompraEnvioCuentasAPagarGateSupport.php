@@ -30,6 +30,11 @@ final class OrdencompraEnvioCuentasAPagarGateSupport
         return $sectorId > 0 && $sectorId === self::sectorIdPorNombre(self::SECTOR_CUENTAS_A_PAGAR);
     }
 
+    public static function esSectorCompras(int $sectorId): bool
+    {
+        return $sectorId > 0 && $sectorId === self::sectorIdPorNombre(self::SECTOR_COMPRAS);
+    }
+
     public static function sectorIdPorNombre(string $nombre): int
     {
         $clave = strtoupper(trim($nombre));

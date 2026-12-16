@@ -240,6 +240,7 @@ return [
             'titulo' => '13. Operación varia (OPV)',
             'parrafos' => [
                 'Solo genera el asiento contable. No mueve cuentas de caja ni tesorería Anita, y no admite comprobantes. Arme Debe/Haber en la solapa del asiento.',
+                'La card del escenario se prende en Configuración de ingresos y egresos (Visible/Oculta), igual que Multicheque o cobranza de tarjeta.',
             ],
             'items' => [
                 'Sin líneas de caja con monto.',
@@ -308,6 +309,7 @@ return [
                     ['Cobranza de tarjeta', 'Visible/Oculta del escenario DTC.'],
                     ['Ingreso Multicheque', 'Visible/Oculta del escenario IMC.'],
                     ['Cuenta Multicheque', 'Clearing (consulta por código). Obligatoria si Multicheque está Visible.'],
+                    ['Operación varia', 'Visible/Oculta del escenario OPV (solo asiento, sin caja).'],
                 ],
             ],
             'items' => [

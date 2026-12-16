@@ -6,6 +6,7 @@ use App\Mail\Compras\OrdencompraDevueltaAComprasMail;
 use App\Models\Compras\Ordencompra;
 use App\Models\Compras\Ordencompra_Historia;
 use App\Support\Compras\OrdencompraEnvioCuentasAPagarGateSupport;
+use App\Support\Compras\OrdencompraLegajoDevueltoSupport;
 use App\Support\Seguridad\UsuarioOperativoSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -43,9 +44,18 @@ class OrdencompraDevolverAComprasNotificacionService
         $usuarioId = $usuarioHistoriaId && $usuarioHistoriaId > 0
             ? $usuarioHistoriaId
             : (int) (Auth::id() ?: ($oc->creousuario_id ?: 1));
-        if ($sectorActual !== $sectorComprasId) {
-            DB::transaction(function () use ($oc, $sectorComprasId, $motivo, $detalle, $usuarioId) {
-                $oc->update(['sector_legajocompra_id' => $sectorComprasId]);
+        $notaDevuelto = OrdencompraLegajoDevueltoSupport::marcarNota(
+            $motivo,
+            $detalle,
+            $oc->nota_legajo ?? null
+        );
+        DB::transaction(function () use ($oc, $sectorComprasId, $sectorActual, $motivo, $detalle, $usuarioId, $notaDevuelto) {
+            $payload = ['nota_legajo' => $notaDevuelto];
+            if ($sectorActual !== $sectorComprasId) {
+                $payload['sector_legajocompra_id'] = $sectorComprasId;
+            }
+            $oc->update($payload);
+            if ($sectorActual !== $sectorComprasId) {
                 Ordencompra_Historia::create([
                     'ordencompra_id' => $oc->id,
                     'sector_legajocompra_id' => $sectorComprasId,
@@ -54,8 +64,8 @@ class OrdencompraDevolverAComprasNotificacionService
                     'leyenda' => mb_substr($detalle !== '' ? $detalle : $motivo, 0, 2000),
                     'creousuario_id' => $usuarioId,
                 ]);
-            });
-        }
+            }
+        });
 
         $usuariosCompras = UsuarioOperativoSupport::listadoParaSelector(
             empresaId: ((int) $oc->empresa_id) > 0 ? (int) $oc->empresa_id : null,

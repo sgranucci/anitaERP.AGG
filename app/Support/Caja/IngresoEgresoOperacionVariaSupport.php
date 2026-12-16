@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Support\Caja;
 
 use App\Models\Caja\Tipotransaccion_Caja;
+use App\Models\Configuracion\Parametro_Sistema;
+use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use InvalidArgumentException;
@@ -13,6 +15,8 @@ use InvalidArgumentException;
  * OPV — Operación varia: solo asiento contable, sin cuentas de caja, sin comprobantes IVA ni tesmov Anita.
  *
  * Equivalente a a-tesmov.c OPV: genera el asiento sin mover tesorería.
+ * Se habilita por flag de configuración (`ie_muestra_operacion_varia`),
+ * mismo criterio que Multicheque / cobranza de tarjeta.
  */
 final class IngresoEgresoOperacionVariaSupport
 {
@@ -21,6 +25,79 @@ final class IngresoEgresoOperacionVariaSupport
     public const OPERACION = 'V';
 
     public const NOMBRE = 'Operación varia';
+
+    public const CLAVE_MUESTRA = 'ie_muestra_operacion_varia';
+
+    /**
+     * Alta nueva: muestra el escenario OPV en I/E.
+     * Un movimiento OPV ya grabado se puede seguir editando con la opción oculta.
+     */
+    public static function muestraOperacionVaria(): bool
+    {
+        return ParametroSistemaSupport::boolean(self::CLAVE_MUESTRA, false);
+    }
+
+    public static function valorFormularioMuestra(): string
+    {
+        return self::muestraOperacionVaria() ? '1' : '0';
+    }
+
+    public static function guardarMuestra(bool $muestra): void
+    {
+        Parametro_Sistema::query()->updateOrCreate(
+            ['clave' => self::CLAVE_MUESTRA],
+            [
+                'grupo' => 'Caja / Ingresos y egresos',
+                'etiqueta' => 'Operación varia',
+                'ayuda' => 'Si está activa, al cargar un ingreso o egreso aparece la opción Operación varia (OPV): solo asiento contable, sin cuentas de caja.',
+                'tipo' => 'boolean',
+                'valor' => $muestra ? '1' : '0',
+                'orden' => 20,
+            ]
+        );
+
+        ParametroSistemaSupport::olvidarCache();
+    }
+
+    /**
+     * Con la opción apagada no se puede armar un OPV nuevo.
+     * Un movimiento que ya es OPV se puede seguir guardando.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function assertPuedeGrabarNuevo(array $data, ?int $cajaMovimientoId = null): void
+    {
+        if (! self::esOpvDesdeData($data)) {
+            return;
+        }
+
+        if (self::muestraOperacionVaria()) {
+            return;
+        }
+
+        if ($cajaMovimientoId !== null && $cajaMovimientoId > 0 && self::movimientoEsOpv($cajaMovimientoId)) {
+            return;
+        }
+
+        throw new InvalidArgumentException(
+            'Operación varia (OPV) no está habilitada. Se activa en Configuración, Caja, Configuración de ingresos y egresos.'
+        );
+    }
+
+    public static function movimientoEsOpv(int $cajaMovimientoId): bool
+    {
+        if ($cajaMovimientoId <= 0) {
+            return false;
+        }
+
+        $tipoId = (int) (\App\Models\Caja\Caja_Movimiento::query()
+            ->whereKey($cajaMovimientoId)
+            ->value('tipotransaccion_caja_id') ?? 0);
+
+        return self::esOpvPorId($tipoId);
+    }
 
     public static function esOpv(?Tipotransaccion_Caja $tipo): bool
     {

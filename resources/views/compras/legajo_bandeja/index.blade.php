@@ -798,6 +798,7 @@ Bandeja de legajos
         OrdencompraLegajoBandejaFiltros::ATAJO_LISTO_CARGAR => 'Listo para cargar',
         OrdencompraLegajoBandejaFiltros::ATAJO_FC_CARGADA => 'FC cargada',
         OrdencompraLegajoBandejaFiltros::ATAJO_CON_PAGO => 'Con orden de pago',
+        OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS => 'Devueltos',
     ];
 @endphp
 
@@ -1229,6 +1230,7 @@ Bandeja de legajos
                     El legajo es la OC (sector, historia, factura y COM).
                     Compras envía; Cuentas a pagar carga la factura y envía a Pagos; Pagos ve solo lo que está en Pagos y archiva.
                     <strong>Listo para cargar</strong> abre Cuentas a pagar con facturas pendientes.
+                    <strong>Devueltos</strong> muestra legajos que volvieron a Compras (diferencia de importe, rechazo, etc.) pendientes de corrección.
                 </p>
                 @if (! empty($alcanceSector))
                     <p class="text-muted small mb-0">{{ $alcanceSector }}</p>

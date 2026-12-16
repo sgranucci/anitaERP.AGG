@@ -20,6 +20,12 @@
     @case('numero')
         <td class="{{ $cls }}" title="{{ $row['numero'] }}">
             <a href="{{ $row['url_oc'] }}" target="_blank" rel="noopener">{{ $row['numero'] }}</a>
+            @if (! empty($row['devuelto_compras']))
+                <span class="badge badge-danger"
+                      title="{{ ! empty($row['devuelto_motivo']) ? ('Devuelto a COMPRAS: '.$row['devuelto_motivo']) : 'Devuelto a COMPRAS — pendiente de corrección' }}">
+                    <i class="fa fa-undo"></i> Devuelto
+                </span>
+            @endif
             @if (! empty($row['es_anticipada']))
                 <span class="badge badge-warning" title="Legajo anticipado (factura antes de recepción)">
                     <i class="fa fa-clock-o"></i> Anticipado
@@ -57,7 +63,10 @@
         @break
     @case('dias')
         <td class="{{ $cls }}">
-            @if ((int) $row['dias'] >= (int) ($dias_recordatorio ?? 3))
+            @if (! empty($row['devuelto_compras']))
+                <span class="badge badge-danger"
+                      title="{{ trim(($row['fecha_ubicacion'] ?? '').(! empty($row['devuelto_motivo']) ? ' — '.$row['devuelto_motivo'] : '')) }}">{{ $row['dias'] }}</span>
+            @elseif ((int) $row['dias'] >= (int) ($dias_recordatorio ?? 3))
                 <span class="badge badge-warning" title="{{ $row['fecha_ubicacion'] }}">{{ $row['dias'] }}</span>
             @else
                 <span title="{{ $row['fecha_ubicacion'] }}">{{ $row['dias'] }}</span>

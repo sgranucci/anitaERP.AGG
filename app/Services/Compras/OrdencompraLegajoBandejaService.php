@@ -18,6 +18,7 @@ use App\Support\Compras\OrdencompraEnvioCuentasAPagarGateSupport;
 use App\Support\Compras\OrdencompraLegajoAnitaScanFacturaSupport;
 use App\Support\Compras\OrdencompraLegajoBandejaFiltros;
 use App\Support\Compras\OrdencompraLegajoBandejaListadoColumnas;
+use App\Support\Compras\OrdencompraLegajoDevueltoSupport;
 use App\Support\Compras\OrdencompraLegajoDocumentoTipoSupport;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
@@ -301,6 +302,11 @@ class OrdencompraLegajoBandejaService
                 }
             }
             $notaLegajo = trim((string) ($oc->nota_legajo ?? ''));
+            $enCompras = OrdencompraEnvioCuentasAPagarGateSupport::esSectorCompras((int) ($oc->sector_legajocompra_id ?? 0));
+            $devueltoPendiente = OrdencompraLegajoDevueltoSupport::esDevueltoPendiente($notaLegajo, $hist, $enCompras);
+            $devueltoMotivo = $devueltoPendiente
+                ? OrdencompraLegajoDevueltoSupport::motivoVisible($notaLegajo, $hist)
+                : '';
             $facturasLegajo = $this->resumenFacturasLegajo($cps, $facs);
             $etiquetasFactura = array_map(
                 static fn (array $f) => (string) ($f['numero'] ?? ''),
@@ -388,6 +394,8 @@ class OrdencompraLegajoBandejaService
                 ),
                 'es_anticipada' => (bool) ($politicaCom['es_anticipada'] ?? false),
                 'es_gastronomia' => $esGastro,
+                'devuelto_compras' => $devueltoPendiente,
+                'devuelto_motivo' => $devueltoMotivo,
                 'nota_legajo' => $notaLegajo,
                 'tiene_nota' => $notaLegajo !== '',
                 'facturas_legajo' => $grillaFacturas['visibles'],
@@ -1065,7 +1073,51 @@ class OrdencompraLegajoBandejaService
             $query->where(function ($q) {
                 $this->whereExistePago($q, false);
             });
+
+            return;
         }
+        if ($atajo === OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS) {
+            $this->aplicarAtajoDevueltos($query);
+        }
+    }
+
+    /**
+     * Cola de corrección: sector COMPRAS + nota "Devuelto:" o última historia de devolución.
+     *
+     * @param  Builder<\App\Models\Compras\Ordencompra>  $query
+     */
+    private function aplicarAtajoDevueltos(Builder $query): void
+    {
+        $sectorComprasId = OrdencompraEnvioCuentasAPagarGateSupport::sectorIdPorNombre(
+            OrdencompraEnvioCuentasAPagarGateSupport::SECTOR_COMPRAS
+        );
+        if ($sectorComprasId <= 0) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+        $prefijo = OrdencompraLegajoDevueltoSupport::PREFIJO_NOTA;
+        $query->where('ordencompra.sector_legajocompra_id', $sectorComprasId)
+            ->where(function ($w) use ($prefijo) {
+                $w->where('ordencompra.nota_legajo', 'like', $prefijo.'%')
+                    ->orWhereExists(function ($e) {
+                        $e->selectRaw('1')
+                            ->from('ordencompra_historia as oh')
+                            ->whereColumn('oh.ordencompra_id', 'ordencompra.id')
+                            ->whereRaw('oh.id = (
+                                select max(oh2.id) from ordencompra_historia as oh2
+                                where oh2.ordencompra_id = ordencompra.id
+                            )')
+                            ->where(function ($obs) {
+                                $obs->where('oh.observacion', 'like', '%Diferencia de importe%')
+                                    ->orWhere('oh.observacion', 'like', '%Rechazo Gastronom%')
+                                    ->orWhere('oh.observacion', 'like', '%devuelto a COMPRAS%')
+                                    ->orWhere('oh.observacion', 'like', 'Devuelto:%')
+                                    ->orWhere('oh.leyenda', 'like', '%Diferencia de importe%')
+                                    ->orWhere('oh.leyenda', 'like', '%devuelto a COMPRAS%');
+                            });
+                    });
+            });
     }
 
     /**
@@ -1419,7 +1471,7 @@ class OrdencompraLegajoBandejaService
 
     /**
      * @param  list<int>  $ids
-     * @return array<int, array{fecha: Carbon|null}>
+     * @return array<int, array{fecha: Carbon|null, observacion: string, leyenda: string, sector_legajocompra_id: int}>
      */
     private function ultimaHistoriaPorOc(array $ids): array
     {
@@ -1430,7 +1482,7 @@ class OrdencompraLegajoBandejaService
             ->whereIn('ordencompra_id', $ids)
             ->orderByDesc('fecha')
             ->orderByDesc('id')
-            ->get(['ordencompra_id', 'fecha']);
+            ->get(['ordencompra_id', 'fecha', 'observacion', 'leyenda', 'sector_legajocompra_id']);
         $out = [];
         foreach ($rows as $row) {
             $ocId = (int) $row->ordencompra_id;
@@ -1439,6 +1491,9 @@ class OrdencompraLegajoBandejaService
             }
             $out[$ocId] = [
                 'fecha' => $row->fecha ? Carbon::parse($row->fecha) : null,
+                'observacion' => trim((string) ($row->observacion ?? '')),
+                'leyenda' => trim((string) ($row->leyenda ?? '')),
+                'sector_legajocompra_id' => (int) ($row->sector_legajocompra_id ?? 0),
             ];
         }
 

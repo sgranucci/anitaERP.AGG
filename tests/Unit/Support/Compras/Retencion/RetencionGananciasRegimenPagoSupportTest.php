@@ -23,9 +23,24 @@ class RetencionGananciasRegimenPagoSupportTest extends TestCase
         config([
             'compras_control_ganancias.mapeo_actividad_arca_habilitado' => false,
             'compras_control_ganancias.retencion_factura_a_leyenda_codigo' => '12',
+            'compras_control_ganancias.cache_arca_segundos' => 60,
             'arca.padron_validacion_proveedor.condicioniva_responsable_inscripto_id' => 1,
             'arca.padron_validacion_proveedor.condicioniva_monotributo_id' => 4,
+            'arca.padron_validacion_proveedor.impuesto_monotributo_id' => 20,
         ]);
+        // Evita SOAP real en tests que llegan a la tipificación ARCA.
+        Cache::put('compras_control_ganancias_arca_30712345678', [
+            'impuestos' => [
+                [
+                    'idImpuesto' => 30,
+                    'descripcionImpuesto' => 'IVA',
+                    'estadoImpuesto' => 'AC',
+                    'fuente' => 'regimen_general',
+                ],
+            ],
+            'datosMonotributo' => null,
+            'actividadPrincipal' => null,
+        ], 60);
     }
 
     public function test_flag_apagado_usa_abm(): void
@@ -103,10 +118,55 @@ class RetencionGananciasRegimenPagoSupportTest extends TestCase
         $this->assertSame('12', $res['codigo']);
     }
 
+    public function test_arca_monotributo_anula_abm_ri_aunque_flag_apagado(): void
+    {
+        $this->forzarFlag(false);
+        $sinCodigo = Retencionganancia::query()->where('codigo', '0')->first(['id', 'codigo', 'nombre']);
+        if ($sinCodigo === null) {
+            $this->markTestSkipped('Falta maestro código 0');
+        }
+
+        ProveedorActividadRetencionGananciasSupport::resetCatalogoCache();
+        $prov = $this->proveedorRiConCodigo('78', 'Servicios', 10);
+        $this->seedPadronCacheMono($prov);
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('arca_monotributo', $res['origen']);
+        $this->assertFalse($res['retiene']);
+        $this->assertSame('0', $res['codigo']);
+        $this->assertSame((int) $sinCodigo->id, (int) $res['retencionganancia_id']);
+    }
+
     private function forzarFlag(bool $on): void
     {
         Cache::put('parametro_sistema.mapa', [
             ParametroSistemaSupport::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA => $on ? '1' : '0',
+        ], 60);
+    }
+
+    private function seedPadronCacheMono(Proveedor $prov): void
+    {
+        $cuit = preg_replace('/\D+/', '', (string) $prov->nroinscripcion) ?? '';
+        Cache::put('compras_control_ganancias_arca_'.$cuit, [
+            'impuestos' => [
+                [
+                    'idImpuesto' => 20,
+                    'descripcionImpuesto' => 'MONOTRIBUTO',
+                    'estadoImpuesto' => 'AC',
+                    'fuente' => 'monotributo',
+                ],
+            ],
+            'datosMonotributo' => [
+                'categoriaMonotributo' => [
+                    'idCategoria' => 8,
+                    'descripcionCategoria' => 'A LOCACIONES DE SERVICIOS',
+                ],
+            ],
+            'actividadPrincipal' => [
+                'idActividad' => 869090,
+                'descripcionActividad' => 'SERVICIOS RELACIONADOS CON LA SALUD HUMANA N.C.P.',
+            ],
         ], 60);
     }
 

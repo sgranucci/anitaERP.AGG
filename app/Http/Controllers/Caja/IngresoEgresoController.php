@@ -1022,6 +1022,9 @@ class IngresoEgresoController extends Controller
             || IngresoEgresoLiquidacionTarjetaSupport::hay($comprobantes_ivacompra_inicial);
         $metaMultichequeIe = IngresoEgresoMultichequeSupport::metaUi();
         $muestraMultichequeIe = (bool) ($metaMultichequeIe['muestra'] ?? false);
+        $muestraOperacionVariaIe = IngresoEgresoOperacionVariaSupport::muestraOperacionVaria()
+            || ((int) ($cajaMovimientoId ?? 0) > 0
+                && IngresoEgresoOperacionVariaSupport::movimientoEsOpv((int) $cajaMovimientoId));
 
         return compact(
             'tipotransaccion_compra_query',
@@ -1034,6 +1037,7 @@ class IngresoEgresoController extends Controller
             'muestraCobranzaTarjeta',
             'metaMultichequeIe',
             'muestraMultichequeIe',
+            'muestraOperacionVariaIe',
         );
     }
 

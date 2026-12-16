@@ -38,6 +38,7 @@ use App\Support\Compras\OrdencompraContratoRutaFacturaSupport;
 use App\Support\Compras\OrdencompraDescuentoSupport;
 use App\Support\Compras\OrdencompraEnvioCuentasAPagarGateSupport;
 use App\Support\Compras\OrdencompraEstados;
+use App\Support\Compras\OrdencompraLegajoDevueltoSupport;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Compras\OrdencompraLegajoNcImputacionSupport;
 use App\Support\Compras\OrdencompraTotalesResumen;
@@ -875,7 +876,29 @@ class OrdencompraGestionService
 
         DB::beginTransaction();
         try {
-            $this->ordencompraRepository->update(['sector_legajocompra_id' => $sectorLegajocompraId], $id);
+            $payload = ['sector_legajocompra_id' => $sectorLegajocompraId];
+            // Al reenviar a CxP, sacar la marca "Devuelto:" para que salga del atajo.
+            if (OrdencompraEnvioCuentasAPagarGateSupport::esSectorCuentasAPagar($sectorLegajocompraId)
+                && OrdencompraLegajoDevueltoSupport::esNotaDevuelto($ocPrev->nota_legajo ?? null)
+            ) {
+                $payload['nota_legajo'] = OrdencompraLegajoDevueltoSupport::quitarMarca($ocPrev->nota_legajo ?? null);
+            }
+            // Devolución a COMPRAS desde CxP/Pagos: dejar nota sticky visible en bandeja.
+            if (OrdencompraEnvioCuentasAPagarGateSupport::esSectorCompras($sectorLegajocompraId)
+                && (
+                    OrdencompraEnvioCuentasAPagarGateSupport::esSectorCuentasAPagar($sectorAnteriorId)
+                    || OrdencompraLegajoGastronomiaSupport::esSectorPagos($sectorAnteriorId)
+                )
+            ) {
+                $payload['nota_legajo'] = OrdencompraLegajoDevueltoSupport::marcarNota(
+                    trim((string) ($observacion ?? '')) !== ''
+                        ? (string) $observacion
+                        : 'Devuelto a COMPRAS',
+                    trim((string) ($leyenda ?? '')),
+                    $ocPrev->nota_legajo ?? null
+                );
+            }
+            $this->ordencompraRepository->update($payload, $id);
             Ordencompra_Historia::create([
                 'ordencompra_id' => $id,
                 'sector_legajocompra_id' => $sectorLegajocompraId,
