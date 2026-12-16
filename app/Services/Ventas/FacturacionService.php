@@ -3027,10 +3027,14 @@ class FacturacionService
 		}
 		$conceptoVentaCabeceraId = (int) ($data['concepto_venta_id'] ?? 0);
 		$esPosMostrador = $this->esEmisionPos($data);
-		$esNcMostrador = ! $esPosMostrador
-			&& (int) ($data['venta_id'] ?? 0) > 0
+		// NCP/NCL de descuento en cobranza manda omitir_movimiento_stock (no devuelve
+		// mercadería) y eso prende esEmisionPos. Sigue siendo NC de mostrador: el
+		// importe del descuento es precio final y Ferli no debe pisarlo con la lista.
+		$esNcpCobranza = ! empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP]);
+		$esNcMostrador = (int) ($data['venta_id'] ?? 0) > 0
 			&& $tipotransaccionCalculo
-			&& $tipotransaccionCalculo->esNotaCredito();
+			&& $tipotransaccionCalculo->esNotaCredito()
+			&& (! $esPosMostrador || $esNcpCobranza);
 		// ND que revierte NC: mismos renglones/OT de la NC; no rearmar como factura nueva.
 		$omitirResolucionOtMostrador = $esNcMostrador
 			|| (

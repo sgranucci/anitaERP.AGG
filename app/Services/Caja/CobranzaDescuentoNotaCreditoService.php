@@ -154,8 +154,11 @@ final class CobranzaDescuentoNotaCreditoService
             'incluyeimpuestos' => ['1'],
             NotaCreditoPercepcionIibbSupport::FLAG_NCP => true,
             // NCP/NCL de descuento no devuelve mercadería. En Ferli el tipo tiene operación de stock Entrada.
+            // respetar_precios_enviados: el renglón es el importe del descuento (precio final),
+            // no una línea de la factura origen.
             'opciones_emision' => [
                 'omitir_movimiento_stock' => true,
+                'respetar_precios_enviados' => true,
             ],
         ];
 
@@ -383,7 +386,15 @@ final class CobranzaDescuentoNotaCreditoService
 
         foreach ($emitidos as $nc) {
             $ccOrigenId = (int) $nc['cliente_cuentacorriente_origen_id'];
+            // Lo aplicado en CC es el total real de la NCP, no el importe pedido al emitir.
             $importe = round(abs((float) $nc['importe_calculado']), 2);
+            $ventaNcId = (int) ($nc['venta_nc_id'] ?? 0);
+            if ($ventaNcId > 0) {
+                $totalNc = Venta::query()->whereKey($ventaNcId)->value('total');
+                if ($totalNc !== null) {
+                    $importe = round(abs((float) $totalNc), 2);
+                }
+            }
             $indice = array_search($ccOrigenId, $ccIds, true);
             if ($indice === false) {
                 throw new InvalidArgumentException(
