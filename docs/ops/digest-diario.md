@@ -64,7 +64,20 @@ php artisan ops:enviar-digest-diario --hoy --mail
 ## Prompt Cursor (opcional, si querés profundizar)
 
 ```
-Leé storage/logs/ops/latest/.
-Priorizá slow-queries nuevas/peores y HTTP 500.
+Leé storage/logs/ops/latest/ (resumen + slow-queries + traffic-top + laravel-errores).
+Priorizá slow-queries nuevas/peores, HTTP 500/504 y errores (no solo el top del mail).
 Hallazgos cortos; sin escribir BD.
+Audits: nunca LIKE '%Modelo%'; usar App\Support\Database\AuditsConsultaSupport (FQCN).
 ```
+
+## Notas de diagnóstico (Crown / 2026-12)
+
+### `insert into venta` lento (Lock_time ≈ 0)
+
+En samples del slow log el tiempo no es espera de fila (`Lock_time` ~2–3 ms) sino commit durable:
+`innodb_flush_log_at_trx_commit=1` + `sync_binlog=1` bajo pico POS. No bajar flush sin OK del operador.
+`update comprobante_proveedor.anita_sync_at` por PK con Query_time alto y Lock_time bajo = misma familia (I/O / fsync), no índice faltante.
+
+### `audits` con `LIKE '%CasinoOnline%'`
+
+Escanea ~1.4M filas. Usar `AuditsConsultaSupport::recientes(TesoreriaCrownCasinoOnline::class, …)` / `porIds`.

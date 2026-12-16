@@ -246,7 +246,9 @@ final class ClienteAnitaZonamultSupport
         try {
             $api = new ApiAnita;
             $sistema = (string) config('cliente_anita.sistema', 'ventas');
-            // Bierzo: zonm_jurisdiccion (sin zonm_nombre / sin zonm_codjur). Otros: zonm_codjur.
+            // Bierzo/Crown: zonm_jurisdiccion (sin zonm_codjur). Otros: zonm_codjur.
+            // No probar el 2.º par si el 1.º listó OK (aunque sin jurisdicción AFIP usable):
+            // eso disparaba UNLOAD 217 Column (zonm_codjur) not found + reintentos bridge.
             $paresCampos = [
                 'zonm_codigo,zonm_jurisdiccion',
                 'zonm_codigo,zonm_codjur',
@@ -254,7 +256,10 @@ final class ClienteAnitaZonamultSupport
 
             $filas = [];
             $ultimoError = null;
+            $algunParListoOk = false;
             foreach ($paresCampos as $campos) {
+                $parListoOk = false;
+                $parColumnaFaltante = false;
                 foreach ([null, ' WHERE zonm_codigo > 0 '] as $where) {
                     $payload = [
                         'acc' => 'list',
@@ -269,17 +274,28 @@ final class ClienteAnitaZonamultSupport
                     $err = ApiAnita::extraerMensajeError($raw);
                     if ($err !== null) {
                         $ultimoError = $err;
+                        if (self::esErrorColumnaInexistente($err)) {
+                            $parColumnaFaltante = true;
+                        }
                         continue;
                     }
+                    $parListoOk = true;
+                    $algunParListoOk = true;
                     $filas = ApiAnita::decodificarListaFilas($raw);
                     if (self::filasTienenJurisdiccionValida($filas)) {
                         break 2;
                     }
                     $filas = [];
                 }
+                if ($parListoOk) {
+                    break;
+                }
+                if (! $parColumnaFaltante) {
+                    break;
+                }
             }
 
-            if ($filas === [] && $ultimoError !== null) {
+            if ($filas === [] && $ultimoError !== null && ! $algunParListoOk) {
                 Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', ['error' => $ultimoError]);
             }
 
@@ -297,6 +313,11 @@ final class ClienteAnitaZonamultSupport
         }
 
         return $mapa;
+    }
+
+    private static function esErrorColumnaInexistente(string $error): bool
+    {
+        return (bool) preg_match('/Column\s*\([^)]+\)\s*not found/i', $error);
     }
 
     /**

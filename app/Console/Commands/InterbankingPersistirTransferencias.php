@@ -39,6 +39,14 @@ class InterbankingPersistirTransferencias extends Command
         }
 
         if ($resultado['empresas_procesadas'] === 0 && $resultado['errores'] !== []) {
+            // Caídas / WAF / 500 vacío de Interbanking no deben marcar el schedule como ERROR de app
+            // (digest ops: Scheduled command … failed). Se deja el warning de arriba.
+            if (self::erroresSonSoloApiExterna($resultado['errores'])) {
+                $this->warn('Sincronización incompleta por respuesta de Interbanking (API externa).');
+
+                return self::SUCCESS;
+            }
+
             $this->error('No se pudo sincronizar ninguna empresa.');
 
             return self::FAILURE;
@@ -50,5 +58,31 @@ class InterbankingPersistirTransferencias extends Command
         );
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<int|string, string>  $errores
+     */
+    private static function erroresSonSoloApiExterna(array $errores): bool
+    {
+        if ($errores === []) {
+            return false;
+        }
+
+        foreach ($errores as $mensaje) {
+            $m = mb_strtolower((string) $mensaje);
+            $esExterna = str_contains($m, 'http ')
+                || str_contains($m, 'sin detalle')
+                || str_contains($m, 'error interno')
+                || str_contains($m, 'security checks')
+                || str_contains($m, 'contáctese con el administrador')
+                || str_contains($m, 'contactese con el administrador')
+                || str_contains($m, 'no se pudo conectar con interbanking');
+            if (! $esExterna) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

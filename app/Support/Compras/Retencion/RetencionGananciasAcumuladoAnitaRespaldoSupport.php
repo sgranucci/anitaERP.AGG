@@ -157,22 +157,29 @@ final class RetencionGananciasAcumuladoAnitaRespaldoSupport
         int $hasta,
         ?int $empresaAnita,
     ): array {
+        $incluyeEmpresa = AnitaRetencionEsquemaSupport::movimientosTienenColumnaEmpresa();
         $provPad = self::escSql($proveedorCodigo6);
         $provAlt = self::escSql(ltrim($proveedorCodigo6, '0') ?: '0');
         $where = ' WHERE retv_fecha BETWEEN '.$desde.' AND '.$hasta
             .' AND retv_retencion <> 0'
             .' AND (retv_tipo="OPP" OR retv_tipo LIKE "OPP%" OR retv_tipo="AOP" OR retv_tipo LIKE "AOP%")'
             .' AND (retv_proveedor='.$provPad.' OR retv_proveedor='.$provAlt.')';
-        if ($empresaAnita !== null && $empresaAnita > 0) {
+        if ($incluyeEmpresa && $empresaAnita !== null && $empresaAnita > 0) {
             $where .= ' AND retv_empresa='.(int) $empresaAnita;
+        }
+
+        // Crown/Ferli/Bierzo: retmov no tiene retv_empresa (AnitaRetencionEsquemaSupport).
+        $campos = 'retv_proveedor,retv_tipo,retv_letra,retv_sucursal,retv_nro,retv_fecha,'
+            .'retv_codigo_ret,retv_gravado,retv_pago_actual,retv_retencion,retv_nro_retencion,retv_cuit_prov';
+        if ($incluyeEmpresa) {
+            $campos .= ',retv_empresa';
         }
 
         $raw = (string) $this->api->apiCall([
             'acc' => 'list',
             'sistema' => (string) config('pagoproveedor.anita_sistema_retenciones', 'compras'),
             'tabla' => 'retmov',
-            'campos' => 'retv_proveedor,retv_tipo,retv_letra,retv_sucursal,retv_nro,retv_fecha,'
-                .'retv_codigo_ret,retv_gravado,retv_pago_actual,retv_retencion,retv_nro_retencion,retv_empresa,retv_cuit_prov',
+            'campos' => $campos,
             'whereArmado' => $where,
             'orderBy' => 'retv_fecha, retv_letra, retv_sucursal, retv_nro',
         ]);
@@ -184,8 +191,15 @@ final class RetencionGananciasAcumuladoAnitaRespaldoSupport
         }
 
         $out = [];
+        $empresaFallback = (! $incluyeEmpresa && $empresaAnita !== null && $empresaAnita > 0)
+            ? $empresaAnita
+            : null;
         foreach (ApiAnita::decodificarListaFilas($raw) as $f) {
-            $out[] = (array) $f;
+            $fila = (array) $f;
+            if ($empresaFallback !== null) {
+                $fila['retv_empresa'] = $empresaFallback;
+            }
+            $out[] = $fila;
         }
 
         return $out;
