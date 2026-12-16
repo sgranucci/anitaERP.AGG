@@ -123,9 +123,23 @@ final class IngresoEgresoImputacionDiariaSupport
     }
 
     /**
-     * Tesmov CHP de los cheques propios imputados al comprobante (auxpag axp_tipo_ap = CHP).
+     * Tipo de tesmov del cheque propio según el comprobante Anita.
+     * Alta (OPP/OPA/…): CHP. Compensatorio AOP: ACP (auxpag sigue con axp_tipo_ap = CHP).
+     */
+    public static function tipoTesmovChequePropioParaComprobante(string $tipoComprobante): string
+    {
+        $tipo = self::tipoDesdeAbreviatura($tipoComprobante);
+
+        return $tipo === 'AOP'
+            ? IngresoEgresoAnitaTesmovSupport::TIPO_TESMOV_ANULA_CHEQUE
+            : 'CHP';
+    }
+
+    /**
+     * Tesmov CHP/ACP de los cheques propios imputados al comprobante (auxpag axp_tipo_ap = CHP).
      * Un OPP solo-cheque no graba tesmov con el nro del OPP: el importe queda en tesmov CHP
-     * de la cuenta del cheque. Se cruza por número y por la imputación de la cuenta.
+     * de la cuenta del cheque. En AOP el reverso va en ACP (mismo nro de cheque).
+     * Se cruza por número y por la imputación de la cuenta.
      *
      * @param  list<object|array<string, mixed>>  $auxpag
      * @param  list<object|array<string, mixed>>  $tesmovChp

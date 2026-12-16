@@ -75,6 +75,24 @@ class IngresoEgresoCanjeChequeSupportTest extends TestCase
         $this->assertStringContainsString('Banco Macro', $texto);
     }
 
+    public function test_detalle_incluye_cheque_vigente_en_reemplazo(): void
+    {
+        $texto = IngresoEgresoCanjeChequeSupport::detalleDeterministico([
+            [
+                'numerocheque' => '82048538',
+                'numerocheque_reemplazo' => '82048654',
+                'banco' => 'BANCO MACRO S.A.',
+                'origen' => 'E',
+                'monto' => 1168315.50,
+                'anombrede' => 'ENERGY SAVER S.A',
+            ],
+        ]);
+
+        $this->assertStringContainsString('82048538', $texto);
+        $this->assertStringContainsString('reemplazado por Ch N° 82048654', $texto);
+        $this->assertStringNotContainsString('reemplazado por transferencia', $texto);
+    }
+
     public function test_transferencia_exige_cuenta_e_importe_y_no_numero(): void
     {
         IngresoEgresoCanjeChequeSupport::assertFilasReemplazo([

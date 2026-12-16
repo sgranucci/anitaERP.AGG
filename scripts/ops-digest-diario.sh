@@ -36,11 +36,19 @@ for arg in "$@"; do
   esac
 done
 
-# Retención desde .env si está (poco disco).
+# Retención / paths desde .env si están (poco disco).
 if [[ -f "$ROOT/.env" ]]; then
   RET=$(grep -E '^OPS_DIGEST_RETENER_DIAS=' "$ROOT/.env" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
   if [[ -n "${RET:-}" ]]; then
     export OPS_DIGEST_RETENER_DIAS="$RET"
+  fi
+  SLOW=$(grep -E '^OPS_DIGEST_SLOW_LOG=' "$ROOT/.env" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+  if [[ -n "${SLOW:-}" ]]; then
+    export OPS_DIGEST_SLOW_LOG="$SLOW"
+  fi
+  ACC=$(grep -E '^OPS_DIGEST_ACCESS_LOG=' "$ROOT/.env" | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+  if [[ -n "${ACC:-}" ]]; then
+    export OPS_DIGEST_ACCESS_LOG="$ACC"
   fi
 fi
 

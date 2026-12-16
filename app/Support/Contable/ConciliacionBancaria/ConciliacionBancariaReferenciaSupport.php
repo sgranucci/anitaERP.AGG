@@ -21,9 +21,9 @@ final class ConciliacionBancariaReferenciaSupport
     }
 
     /**
-     * Cheque citado en un canje de Ingreso/Egreso:
+     * Cheque anulado citado en un canje de Ingreso/Egreso:
      * "Canje: ch. propio N° 82048538 …" / "ch. terceros N° …".
-     * No usa el formato "Ch: N" del mayor de OPP.
+     * No usa el formato "Ch: N" del mayor de OPP ni el vigente ("reemplazado por Ch N°").
      *
      * @param  array<string, mixed>  $contable
      */
@@ -34,6 +34,25 @@ final class ConciliacionBancariaReferenciaSupport
             return null;
         }
         if (preg_match('/\bch\.\s*(?:propio|terceros)\s*N[°ºo]?\s*(\d{5,12})\b/iu', $desc, $m)) {
+            return self::normalizarNumero($m[1]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Cheque vigente en texto de canje: "… reemplazado por Ch N° 82048654".
+     * Null si el canje fue por transferencia o el texto no lo trae.
+     *
+     * @param  array<string, mixed>  $contable
+     */
+    public static function extraerChequeCanjeVigenteContable(array $contable): ?string
+    {
+        $desc = (string) ($contable['descripcion'] ?? '');
+        if ($desc === '' || ! self::esCanjeChequeContable($contable)) {
+            return null;
+        }
+        if (preg_match('/\breemplazado\s+por\s+Ch\s*N[°ºo]?\s*(\d{5,12})\b/iu', $desc, $m)) {
             return self::normalizarNumero($m[1]);
         }
 
@@ -295,6 +314,11 @@ final class ConciliacionBancariaReferenciaSupport
         $vigente = self::normalizarNumero((string) ($contable['cheque_vigente'] ?? ''));
         if ($vigente !== '' && $vigente !== '0') {
             return $vigente;
+        }
+
+        $vigenteTexto = self::extraerChequeCanjeVigenteContable($contable);
+        if ($vigenteTexto !== null) {
+            return $vigenteTexto;
         }
 
         return self::extraerChequeParaAnulacion($contable);

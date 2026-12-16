@@ -434,12 +434,14 @@ class TransferenciaMercaderiaTitoRecalculoService
             throw new \RuntimeException('Importe del asiento TRA '.$tm->codigo.' inválido.');
         }
 
-        // Eloquent (no DB::table): dispara Asiento_MovimientoObserver → cuentacontable_saldo_mes.
-        // Incidente 10/dic/2026: update crudo dejó SyS con montos viejos y mayor con los nuevos.
+        // Eloquent completo (no DB::table ni select parcial): Asiento_MovimientoObserver
+        // necesita cuenta/CC/moneda/cotización en getOriginal() para revertir el monto viejo
+        // en cuentacontable_saldo_mes. get(['id','monto']) dejó el snapshot intacto
+        // (BIYEMAS 202612, TR-00002817, desvío bruto 9.340,20 — 15/dic/2026).
         $movs = Asiento_Movimiento::query()
             ->where('asiento_id', (int) $tm->asiento_id)
             ->orderBy('id')
-            ->get(['id', 'monto']);
+            ->get();
         if ($movs->count() !== 2) {
             throw new \RuntimeException('El asiento de '.$tm->codigo.' no tiene exactamente 2 líneas.');
         }

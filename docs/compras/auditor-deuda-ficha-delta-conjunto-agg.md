@@ -103,6 +103,51 @@ Asiento **179469** / caja **182679** (30/11, creado 01/12 16:03): “Opa por pag
 
 ---
 
+## 16/12/2026 — Alerta delta +252.357,60 (falso positivo, Biyemas)
+
+**Empresa:** 1 — BIYEMAS S.A.  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50)  
+**Mail:** ALERTA (delta 252.357,60) · ficha 0 · sin I/E
+
+| | Valor |
+|---|---:|
+| Delta conjunto 15/12 | **563.839.531,52** |
+| Delta conjunto 16/12 | **563.839.531,52** |
+| Variación reportada | **+252.357,60** |
+| Ficha (deuda vs ficha) | **0** |
+
+El piso absoluto **no se movió**. Sigue la base aceptada el **02/12** (proveedores 125.535.222,31 + anticipos 438.304.309,21). No hace falta aceptar otra base ni reescribir la tabla. Kandiko y Rebisco: OK / estable.
+
+### Por qué alertó
+
+El sensor de variación reconstruye el mayor del día anterior como `mayor_hoy − asientos_nuevos` (`created_at` posterior al snapshot de las 07:50). **No resta los asientos viejos borrados** en esa ventana.
+
+El 15/12 ~14:53–15:18 `frodriguez` borró y regrabó la **FGA A-3-2632** (hielo) sobre **211010001**:
+
+| | Comprobante | Asiento | Efecto en mayor |
+|---|---|---|---:|
+| Vieja (borrada) | cp **35259** | **175297** / nro **369396** (fecha 05/11) | +252.357,60 |
+| Nueva | cp **36715** · prov. 3603 Gran Pescadería Vittorioso Hnos | **182102** / nro **372604** | +252.357,60 |
+
+- Al borrar sale el crédito viejo → el mayor “real” del día anterior queda 252.357,60 más alto que el reconstruido.
+- El asiento nuevo entra en `asientos_nuevos` → el sensor resta de más.
+- Deuda y mayor del snapshot 15→16 bajan los dos **−119.728.381,33** en 211010001 (y lo mismo en otras cuentas con sus movimientos) → delta absoluto estable.
+- Variación del mail: exactamente **+252.357,60** (efecto del FGA recreado).
+
+### Misma cifra, otra operación (no mueve el conjunto)
+
+El 15/12 14:49 se anuló la **OPP 125982** (prov. 630 M. Vittorioso e Hijos, 252.357,60) con AOP **30202** / asiento **182032** (revierte pp **29057** / asiento **176282** del 11/11). Deuda y mayor se movieron juntos → no cambia el delta. Coincide el importe con el FGA; no es la causa del falso positivo.
+
+### Lectura
+
+1. **Ficha OK** — no hay proveedores descuadrados.
+2. **Piso OK** — 563.839.531,52 (base Biyemas 02/12).
+3. **Alerta = falso positivo** del sensor ante delete+recreate de asiento con `created_at` anterior al snapshot (mismo patrón que Crown 15/12).
+
+**Base vigente Biyemas:** sigue **563.839.531,52** (02/12/2026).
+
+---
+
 ## Base aceptada 02/12/2026 — Kandiko (reclasif. anticipos → FC a recibir)
 
 Corte **02/12/2026** · **aceptada como base verdadera** para Kandiko.  

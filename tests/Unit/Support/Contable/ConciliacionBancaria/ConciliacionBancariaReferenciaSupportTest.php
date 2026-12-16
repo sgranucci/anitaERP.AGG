@@ -143,8 +143,22 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertTrue(ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($canje));
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeContable($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($canje));
+    }
+
+    public function test_canje_con_vigente_en_texto_prioriza_nuevo_para_banco(): void
+    {
+        $canje = [
+            'tipo_comp' => 'CAN',
+            'nro' => '371509',
+            'descripcion' => 'Canje: ch. propio N° 82048538 BANCO MACRO S.A. $1.168.315,50 a ENERGY SAVER S.A reemplazado por Ch N° 82048654',
+        ];
+
+        $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
+        $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($canje));
+        $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($canje));
     }
 
     public function test_cheque_vigente_post_canje_prioriza_numero_nuevo(): void

@@ -1019,6 +1019,9 @@ function precargarDetalleCanjeChequesConIa() {
         cheques.push({
             id: id,
             numerocheque: nro,
+            numerocheque_reemplazo: esReemplazoPorTransferencia($tr)
+                ? ''
+                : String($tr.find('.numerocheque_reemplazo').val() || '').trim(),
             origen: $tr.find('.origen_anulado').val() || $tr.find('.origen_reemplazo').val() || 'R',
             medio: esReemplazoPorTransferencia($tr) ? 'T' : '',
             monto: $tr.find('.montocheque_reemplazo').val() || '',

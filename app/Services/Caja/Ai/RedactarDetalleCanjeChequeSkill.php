@@ -43,16 +43,24 @@ final class RedactarDetalleCanjeChequeSkill implements AiSkillInterface
             if (! is_array($ch)) {
                 continue;
             }
+            $nroNuevo = trim((string) (
+                $ch['numerocheque_reemplazo']
+                ?? $ch['numerocheque_nuevo']
+                ?? $ch['cheque_vigente']
+                ?? ''
+            ));
             $lineas[] = sprintf(
-                '%d) origen=%s nro=%s banco=%s monto=%s a_nombre=%s fechapago=%s cuenta=%s',
+                '%d) origen=%s nro_anulado=%s nro_reemplazo=%s banco=%s monto=%s a_nombre=%s fechapago=%s cuenta=%s medio=%s',
                 $i + 1,
                 strtoupper(trim((string) ($ch['origen'] ?? ''))) === 'E' ? 'emitido' : 'recibido',
                 trim((string) ($ch['numerocheque'] ?? '')),
+                $nroNuevo,
                 trim((string) ($ch['banco'] ?? '')),
                 trim((string) ($ch['monto'] ?? '')),
                 trim((string) ($ch['anombrede'] ?? '')),
                 trim((string) ($ch['fechapago'] ?? '')),
                 trim((string) ($ch['cuentacaja_nombre'] ?? $ch['cuentacaja_codigo'] ?? '')),
+                strtoupper(trim((string) ($ch['medio'] ?? ''))),
             );
         }
 
@@ -66,7 +74,9 @@ Con los datos de cheques a canjear/reemplazar, redactá UNA sola frase corta en 
 Reglas:
 - No inventes números, bancos, montos ni beneficiarios que no estén en el listado.
 - Empezá con "Canje" o "Canje de cheque(s)".
-- Incluí nro. de cheque y, si hay, banco y monto.
+- Incluí el nro. anulado y, si hay nro_reemplazo, también ese (ej. "reemplazado por Ch N° …").
+- Si medio=T, decí "reemplazado por transferencia" (no inventes número de cheque).
+- Si hay, banco y monto.
 - Máximo 220 caracteres.
 - Devolvé JSON estricto: {"detalle":"..."}
 SYS;

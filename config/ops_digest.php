@@ -22,4 +22,11 @@ return [
 
     /** Hora del cron de generación+mail (documentación; el cron.d es la fuente). */
     'hora_mail' => env('OPS_DIGEST_HORA_MAIL', '09:30'),
+
+    /**
+     * Overrides opcionales leídos por scripts/ops-digest-diario.sh → digest_diario.py.
+     * Vacío = auto (AGG access.log + slow en datadir o /var/log/mysql).
+     */
+    'slow_log' => env('OPS_DIGEST_SLOW_LOG', ''),
+    'access_log' => env('OPS_DIGEST_ACCESS_LOG', ''),
 ];

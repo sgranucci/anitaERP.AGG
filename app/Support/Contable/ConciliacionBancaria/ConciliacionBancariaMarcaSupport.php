@@ -323,9 +323,14 @@ final class ConciliacionBancariaMarcaSupport
             $out[$principal] = true;
         }
 
-        // El stock pendiente post-canje es el cheque nuevo; el asiento sigue con "Ch:" del viejo.
+        // El stock pendiente post-canje es el cheque nuevo; el asiento puede traer "Ch:" del viejo
+        // o "reemplazado por Ch N°" del vigente en el texto del canje.
         $vigenteRaw = preg_replace('/\D/', '', (string) ($contable['cheque_vigente'] ?? ''));
         $vigente = ltrim((string) $vigenteRaw, '0');
+        if ($vigente === '') {
+            $desdeTexto = ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($contable);
+            $vigente = $desdeTexto !== null ? ltrim($desdeTexto, '0') : '';
+        }
         if ($vigente !== '') {
             $out[self::hashChequeStock('CHP', $vigente)] = true;
         }

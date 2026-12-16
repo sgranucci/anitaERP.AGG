@@ -37,13 +37,23 @@ Override manual: `python3 scripts/ops/digest_diario.py --access-log /ruta/al.log
 
 ## Slow query log (obligatorio para el bloque Slow queries)
 
-El digest lee `/var/log/mysql/mariadb-slow.log`. En MySQL 8 hay que activarlo una vez:
+El digest prueba, en orden:
+
+1. `OPS_DIGEST_SLOW_LOG` (si está en `.env`)
+2. `/var/log/mysql/mariadb-slow.log` (drop-in del script de habilitación)
+3. `/var/lib/mysql/anitanextgen-slow.log` (default MySQL 8 en AGG si ya estaba activo)
+
+Si el slow log ya está `ON` en el datadir, **no hace falta reiniciar MySQL**: el cron (root) lo lee solo. Para ACL a `sergio` o path fijo bajo `/var/log/mysql`:
 
 ```bash
 sudo /var/www/html/anitaERP/scripts/ops/habilitar-slow-log-mysql.sh
 ```
 
 Eso escribe `zz-anita-slow-log.cnf`, reinicia MySQL (`long_query_time=1`) y deja ACL de lectura a `sergio`.
+
+## Access log Apache
+
+Candidatos: `access.log` y `anitaERP-prod-ssl-ip-access.log` (AGG), vhosts Crown, más descubrimiento de `*access.log` en `/var/log/apache2`. Override: `OPS_DIGEST_ACCESS_LOG` (paths separados por coma).
 
 ## Instalar / actualizar cron
 

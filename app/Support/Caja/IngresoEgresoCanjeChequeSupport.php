@@ -180,6 +180,16 @@ final class IngresoEgresoCanjeChequeSupport
                 if ($cuenta !== '') {
                     $frag .= ' '.$cuenta;
                 }
+            } else {
+                $nroNuevo = trim((string) (
+                    $ch['numerocheque_reemplazo']
+                    ?? $ch['numerocheque_nuevo']
+                    ?? $ch['cheque_vigente']
+                    ?? ''
+                ));
+                if ($nroNuevo !== '' && $nroNuevo !== $nro) {
+                    $frag .= ' reemplazado por Ch N° '.$nroNuevo;
+                }
             }
             $partes[] = $frag;
         }

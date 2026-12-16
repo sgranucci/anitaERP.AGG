@@ -236,7 +236,8 @@ final class IngresoEgresoImputacionDiariaAnitaReader
     }
 
     /**
-     * Suma el tesmov CHP de los cheques propios imputados al comprobante.
+     * Suma el tesmov del cheque propio imputado al comprobante (auxpag CHP).
+     * Alta → tesmov CHP; AOP → tesmov ACP (mismo axp_nro de cheque; no reusar el CHP original).
      * Un OPP solo-cheque no tiene tesmov con su propio número.
      *
      * @param  array<string, array{ars: float, lineas: int, encontrado: bool}>  $out
@@ -244,6 +245,8 @@ final class IngresoEgresoImputacionDiariaAnitaReader
      */
     private function sumarTesmovChp(array &$out, int $empresa, string $tipo, array $nros): void
     {
+        $tipoTesCheque = IngresoEgresoImputacionDiariaSupport::tipoTesmovChequePropioParaComprobante($tipo);
+
         foreach (array_chunk($nros, 40) as $lote) {
             $aux = $this->listar(
                 IngresoEgresoAnitaTesmovSupport::sistema(),
@@ -275,7 +278,8 @@ final class IngresoEgresoImputacionDiariaAnitaReader
                     IngresoEgresoAnitaTesmovSupport::sistema(),
                     'tesmov',
                     $this->camposTesmov('tesv_tipo,tesv_nro,tesv_cuenta'),
-                    " WHERE tesv_tipo = 'CHP' AND tesv_nro IN (".implode(',', $loteCh).')'
+                    ' WHERE tesv_tipo = '.$this->esc($tipoTesCheque)
+                        .' AND tesv_nro IN ('.implode(',', $loteCh).')'
                         .CobranzaAnitaCheBanEsquemaSupport::andFiltroEmpresaTesmov($empresa)
                 ));
             }

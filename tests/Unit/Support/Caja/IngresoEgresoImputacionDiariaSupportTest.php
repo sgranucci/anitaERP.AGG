@@ -385,4 +385,24 @@ class IngresoEgresoImputacionDiariaSupportTest extends TestCase
         $this->assertSame(70399670, (int) $filas[0]->tesv_nro);
         $this->assertSame(150000000.0, (float) $filas[0]->tesv_importe);
     }
+
+    public function test_aop_usa_tesmov_acp_no_chp_del_original(): void
+    {
+        $this->assertSame('CHP', IngresoEgresoImputacionDiariaSupport::tipoTesmovChequePropioParaComprobante('OPP'));
+        $this->assertSame('CHP', IngresoEgresoImputacionDiariaSupport::tipoTesmovChequePropioParaComprobante('OPA'));
+        $this->assertSame('ACP', IngresoEgresoImputacionDiariaSupport::tipoTesmovChequePropioParaComprobante('AOP'));
+
+        $auxpag = [
+            (object) ['axp_tipo_ap' => 'CHP', 'axp_nro' => 82048726, 'axp_banco' => '00000127'],
+        ];
+        $tesmovAcp = [
+            (object) ['tesv_tipo' => 'ACP', 'tesv_nro' => 82048726, 'tesv_cuenta' => '00000127', 'tesv_importe' => 1271153.4],
+            (object) ['tesv_tipo' => 'CHP', 'tesv_nro' => 82048726, 'tesv_cuenta' => '00000127', 'tesv_importe' => 1271153.4],
+        ];
+
+        $filas = IngresoEgresoImputacionDiariaSupport::filasTesmovChpDeComprobante($auxpag, $tesmovAcp);
+        $this->assertCount(1, $filas);
+        $this->assertSame(82048726, (int) $filas[0]->tesv_nro);
+        $this->assertSame(1271153.4, (float) $filas[0]->tesv_importe);
+    }
 }

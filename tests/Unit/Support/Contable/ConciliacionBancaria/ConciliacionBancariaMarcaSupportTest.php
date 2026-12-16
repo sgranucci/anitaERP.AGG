@@ -80,6 +80,18 @@ class ConciliacionBancariaMarcaSupportTest extends TestCase
         );
     }
 
+    public function test_canje_con_vigente_en_texto_marca_ambos(): void
+    {
+        $canje = [
+            'tipo_comp' => 'CAN',
+            'nro' => '4101',
+            'descripcion' => 'Canje: ch. propio N° 82048538 BANCO MACRO S.A. $1.168.315,50 a ENERGY SAVER S.A reemplazado por Ch N° 82048654',
+        ];
+
+        $hashes = ConciliacionBancariaMarcaSupport::hashesIdentidadCheque($canje);
+        $this->assertContains('CHEQ|CHP|82048654', $hashes);
+    }
+
     public function test_sin_canje_hashes_identidad_es_solo_el_ch(): void
     {
         $opp = [

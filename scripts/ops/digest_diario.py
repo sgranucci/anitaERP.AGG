@@ -30,10 +30,18 @@ from typing import Iterable, Iterator, Optional, TextIO
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "storage" / "logs" / "ops"
 
-SLOW_LOG = Path("/var/log/mysql/mariadb-slow.log")
+# Paths fijos preferidos + descubrimiento. Cron corre como root (lee /var/log y /var/lib/mysql).
+SLOW_LOG_CANDIDATES = [
+    Path("/var/log/mysql/mariadb-slow.log"),  # drop-in scripts/ops/habilitar-slow-log-mysql.sh
+    Path("/var/lib/mysql/anitanextgen-slow.log"),  # default MySQL 8 en AGG (datadir)
+]
+SLOW_LOG = SLOW_LOG_CANDIDATES[0]
+
 APACHE_LOG_DIR = Path("/var/log/apache2")
-# Candidatos fijos (Crown / LAN) + descubrimiento por glob anitaerp*access*.log (Ferli, Bierzo, etc.).
+# AGG + Crown/LAN fijos; discover_apache_access_logs suma anitaerp*access*.log (Ferli, Bierzo…).
 APACHE_ACCESS_KNOWN = [
+    Path("/var/log/apache2/access.log"),
+    Path("/var/log/apache2/anitaERP-prod-ssl-ip-access.log"),
     Path("/var/log/apache2/server1ng.local.casinosdelrio.com.ar-access.log"),
     Path("/var/log/apache2/anitaerp-lan-access.log"),
 ]
@@ -76,15 +84,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--slow-log",
         type=Path,
-        default=SLOW_LOG,
-        help="Ruta del slow query log",
+        default=None,
+        help="Ruta del slow query log (default: primer candidato legible)",
     )
     p.add_argument(
         "--access-log",
         action="append",
         type=Path,
         default=None,
-        help="Access log Apache (repetible). Default: autodetect anitaerp* + Crown/LAN",
+        help="Access log Apache (repetible). Default: AGG + Crown/LAN + autodetect anitaerp*",
     )
     p.add_argument("--top", type=int, default=25, help="Top N items (default 25, poco disco)")
     p.add_argument(
@@ -117,12 +125,37 @@ def path_readable(path: Path) -> bool:
         return False
 
 
+def path_openable(path: Path) -> bool:
+    """Existe y se puede abrir (root en cron; sergio si hay ACL)."""
+    if not path_readable(path):
+        return False
+    try:
+        with open(path, "rb"):
+            return True
+    except (PermissionError, OSError):
+        return False
+
+
+def resolve_slow_log(explicit: Optional[Path] = None) -> Path:
+    """Elige slow log: --slow-log / OPS_DIGEST_SLOW_LOG / primer candidato openable."""
+    if explicit is not None:
+        return explicit
+    env = (os.environ.get("OPS_DIGEST_SLOW_LOG") or "").strip()
+    if env:
+        return Path(env)
+    for cand in SLOW_LOG_CANDIDATES:
+        if path_openable(cand):
+            return cand
+    return SLOW_LOG_CANDIDATES[0]
+
+
 def discover_apache_access_logs() -> list[Path]:
     """
     Access logs del ERP en este host.
 
-    - Siempre incluye candidatos Crown/LAN (si faltan, digest_access los marca).
-    - Descubre `*anitaerp*access*.log` / `*anita-erp*access*.log` (Ferli, Bierzo, AGG…).
+    - Candidatos AGG + Crown/LAN (si faltan, digest_access los marca).
+    - Descubre `*anitaerp*access*.log` / `*anita-erp*access*.log` (Ferli, Bierzo…).
+    - OPS_DIGEST_ACCESS_LOG (CSV) se antepone.
     - Solo bases `.log` (sin `.1` / `.gz`): rotated_variants suma los rotados.
     """
     found: dict[str, Path] = {}
@@ -130,26 +163,40 @@ def discover_apache_access_logs() -> list[Path]:
         found[str(p.resolve()) if p.exists() else str(p)] = p
 
     try:
-        if not APACHE_LOG_DIR.is_dir():
-            return list(found.values())
-        for p in APACHE_LOG_DIR.iterdir():
-            if not p.is_file():
-                continue
-            name_l = p.name.lower()
-            if "error" in name_l or "access" not in name_l:
-                continue
-            # Solo el archivo vivo (…access.log), no rotados …log.1 / …log.gz
-            if not name_l.endswith(".log"):
-                continue
-            if "anitaerp" not in name_l and "anita-erp" not in name_l:
-                continue
-            try:
-                key = str(p.resolve())
-            except OSError:
-                key = str(p)
-            found[key] = p
+        if APACHE_LOG_DIR.is_dir():
+            for p in APACHE_LOG_DIR.iterdir():
+                if not p.is_file():
+                    continue
+                name_l = p.name.lower()
+                if "error" in name_l or "access" not in name_l:
+                    continue
+                # Solo el archivo vivo (…access.log), no rotados …log.1 / …log.gz
+                if not name_l.endswith(".log"):
+                    continue
+                if "anitaerp" not in name_l and "anita-erp" not in name_l:
+                    continue
+                try:
+                    key = str(p.resolve())
+                except OSError:
+                    key = str(p)
+                found[key] = p
     except PermissionError:
         pass
+
+    env = (os.environ.get("OPS_DIGEST_ACCESS_LOG") or "").strip()
+    if env:
+        for part in reversed(env.split(",")):
+            part = part.strip()
+            if not part:
+                continue
+            p = Path(part)
+            try:
+                key = str(p.resolve()) if p.exists() else str(p)
+            except OSError:
+                key = str(p)
+            found.pop(key, None)
+            # Anteponer: reconstruir dict con env primero
+            found = {key: p, **found}
 
     return list(found.values())
 
@@ -556,8 +603,9 @@ def main() -> int:
         pass
 
     access_logs = args.access_log or discover_apache_access_logs()
+    slow_log = resolve_slow_log(args.slow_log)
     traffic_txt, traffic_meta = digest_access(access_logs, target, args.top)
-    slow_txt, slow_meta = digest_slow(args.slow_log, target, args.top)
+    slow_txt, slow_meta = digest_slow(slow_log, target, args.top)
     laravel_txt, laravel_meta = digest_laravel(target, args.top)
 
     # Textos acotados: top corto + sin samples enormes → poco disco.
@@ -577,6 +625,7 @@ def main() -> int:
         f"({traffic_meta.get('peak_minute', '—')})",
         "",
         "== Slow queries (>1s) ==",
+        f"  Log: {slow_log}",
         f"  Total: {slow_meta.get('count', 0)}",
     ]
     for i, row in enumerate(slow_meta.get("top", [])[:5], 1):

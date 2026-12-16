@@ -60,6 +60,7 @@ final class IngresoEgresoImputacionDiariaService
                 'pagoproveedores.asientos.asiento_movimientos',
                 'pagoproveedores.pagoproveedor_retenciones',
                 'movimientoOrigen.tipotransaccioncajas:id,abreviatura',
+                'movimientoOrigen.cheques.cuentacajas:id,codigo,nombre',
             ])
             ->whereIn('empresa_id', $empresaIds)
             ->whereDate('fecha', '>=', $desde)
@@ -161,6 +162,7 @@ final class IngresoEgresoImputacionDiariaService
                 'OPP/OPA de I/E no exigen caja = asiento (el asiento incluye AP/retenciones).',
                 'En OPP/OPA el tesmov se compara contra caja + cheques + retenciones del pago (valor absoluto): las retenciones también se graban en tesmov del comprobante.',
                 'Compensatorios OPP/OPA se cruzan en Anita como AOP del nro original (no del nro ERP del reverso).',
+                'En AOP el cheque propio se toma del tesmov ACP (no del CHP original) y del lado ERP se suman los cheques del movimiento anulado.',
             ],
         ];
 
@@ -294,16 +296,34 @@ final class IngresoEgresoImputacionDiariaService
                     $chequesArs += $montoCh;
                 }
             }
+
+            $refAnita = IngresoEgresoAnitaTesmovSupport::referenciaAnitaParaControl($mov);
+            $tipoAnita = (string) ($refAnita['tipo'] ?? $tipo);
+            $nroAnita = (int) ($refAnita['numero'] ?? $nro);
+
+            // AOP: los cheques quedan en el movimiento original; Anita los revierte en ACP.
+            if ($tipoAnita === 'AOP') {
+                foreach ($mov->movimientoOrigen?->cheques ?? [] as $cheque) {
+                    $origen = strtoupper((string) ($cheque->origen ?? ''));
+                    if ($origen !== 'E' && $origen !== 'R') {
+                        continue;
+                    }
+                    $monedaCheque = (int) ($cheque->moneda_id ?: 1);
+                    $chequesArs += abs(Ie::aPesos(
+                        (float) ($cheque->monto ?? 0),
+                        $monedaCheque,
+                        $cheque->cotizacion ?? 1,
+                        $mov->fecha ?? null,
+                        $cotizacionesMov[$monedaCheque] ?? null,
+                    ));
+                }
+            }
             $chequesArs = round($chequesArs, 2);
 
             $balance = $tieneAsiento
                 ? Ie::balanceAsientoEnPesos($asiento->asiento_movimientos ?? [], $asiento->fecha ?? $mov->fecha ?? null)
                 : ['total_debe' => 0.0, 'total_haber' => 0.0, 'lineas_con_importe' => 0, 'balanceado' => true];
             $asientoArs = round(max((float) $balance['total_debe'], (float) $balance['total_haber']), 2);
-
-            $refAnita = IngresoEgresoAnitaTesmovSupport::referenciaAnitaParaControl($mov);
-            $tipoAnita = (string) ($refAnita['tipo'] ?? $tipo);
-            $nroAnita = (int) ($refAnita['numero'] ?? $nro);
             $keyComp = IngresoEgresoImputacionDiariaAnitaReader::claveComprobante(
                 $empresaAnita,
                 $tipoAnita,
