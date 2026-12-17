@@ -74,13 +74,20 @@
     padding:0.25rem 0.7rem; font-size:0.85rem; font-weight:600; cursor:pointer;
     display:inline-flex; align-items:center; gap:0.35rem;
 }
+#ri-modal-var .ri-talle-chip:hover { border-color:#80bdff; background:#f6fbff; }
 #ri-modal-var .ri-talle-chip .ri-talle-stock {
     font-size:0.72rem; font-weight:700; color:#1e8449;
     background:#e8f8f0; border-radius:999px; padding:0.05rem 0.4rem;
 }
-#ri-modal-var .ri-talle-chip.sin-stock { opacity:.45; }
-#ri-modal-var .ri-talle-chip.sin-stock .ri-talle-stock { color:#7f8c8d; background:#eef1f5; }
-#ri-modal-var .ri-talle-chip.seleccionada { background:#007bff; border-color:#0069d9; color:#fff; }
+/* Sin stock pero elegible (checkbox “Solo con stock” desmarcado): se ve y se puede tocar */
+#ri-modal-var .ri-talle-chip.sin-stock {
+    opacity:1; border-style:dashed; border-color:#b0bec5; color:#455a64;
+}
+#ri-modal-var .ri-talle-chip.sin-stock .ri-talle-stock {
+    color:#6d4c41; background:#fbe9e7;
+}
+#ri-modal-var .ri-talle-chip.sin-stock:hover { border-color:#ef6c00; background:#fff8e1; }
+#ri-modal-var .ri-talle-chip.seleccionada { background:#007bff; border-color:#0069d9; border-style:solid; color:#fff; }
 #ri-modal-var .ri-talle-chip.seleccionada .ri-talle-stock { background:rgba(255,255,255,.25); color:#fff; }
 </style>
 @endsection
@@ -336,7 +343,8 @@ window.FACTURACION_LOCAL = {
                     <label class="d-block mb-1">Combinación</label>
                     <div class="ri-comb-toolbar" id="ri-comb-toolbar">
                         <span id="ri-stock-deposito-lbl"></span>
-                        <label class="mb-0 ml-auto" style="font-weight:500;cursor:pointer;">
+                        <label class="mb-0 ml-auto" style="font-weight:500;cursor:pointer;"
+                               title="Marcado: solo combinaciones y talles con saldo. Desmarcado: también se pueden elegir sin stock.">
                             <input type="checkbox" id="ri-comb-solo-stock" checked> Solo con stock
                         </label>
                     </div>

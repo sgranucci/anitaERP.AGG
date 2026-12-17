@@ -772,6 +772,10 @@
         return x.toFixed(dec == null ? 2 : dec);
     }
 
+    function soloConStockActivo() {
+        return !!($('ri-comb-solo-stock') && $('ri-comb-solo-stock').checked);
+    }
+
     function renderCombinacionGrilla() {
         var wrap = $('ri-comb-grilla');
         if (!wrap) return;
@@ -784,7 +788,7 @@
             if (sb !== sa) return sb - sa;
             return String(a.codigo || '').localeCompare(String(b.codigo || ''));
         });
-        var soloStock = !!($('ri-comb-solo-stock') && $('ri-comb-solo-stock').checked);
+        var soloStock = soloConStockActivo();
         if (soloStock) {
             lista = lista.filter(function (c) { return stockDeCombinacion(c).total > 0; });
         }
@@ -792,6 +796,7 @@
             wrap.innerHTML = '<div class="text-muted small">'
                 + (soloStock ? 'Ninguna combinación con stock en el depósito. Desmarcá “Solo con stock”.' : 'Sin combinaciones activas')
                 + '</div>';
+            renderTalleChips();
             return;
         }
         var selId = String(($('ri-var-comb-id') && $('ri-var-comb-id').value) || '');
@@ -819,12 +824,14 @@
                     el.classList.toggle('seleccionada', el.dataset.id === String(c.id));
                 });
                 renderTalleChips();
-                var chipConStock = document.querySelector('#ri-talle-chips .ri-talle-chip:not(.sin-stock)');
-                if (chipConStock) chipConStock.focus();
+                var chipFoco = document.querySelector('#ri-talle-chips .ri-talle-chip:not(.sin-stock)')
+                    || document.querySelector('#ri-talle-chips .ri-talle-chip');
+                if (chipFoco) chipFoco.focus();
                 else focoCantidadVariante();
             });
             wrap.appendChild(btn);
         });
+        renderTalleChips();
     }
 
     function renderTalleChips() {
@@ -837,6 +844,7 @@
         var modoComb = pendingArticulo && pendingArticulo.modo !== 'color_talle' && pendingArticulo.modo !== 'sin_variante';
         var combId = String(($('ri-var-comb-id') && $('ri-var-comb-id').value) || '');
         var tallesMapa = null;
+        var soloStock = soloConStockActivo();
 
         if (modoComb) {
             if (!combId) {
@@ -877,6 +885,29 @@
             return String(a.t.nombre || '').localeCompare(String(b.t.nombre || ''));
         });
 
+        if (soloStock) {
+            ordenados = ordenados.filter(function (row) { return row.stock > 0; });
+        }
+
+        if (selId) {
+            var selSigueVisible = ordenados.some(function (row) {
+                return String(row.t.id) === selId;
+            });
+            if (!selSigueVisible) {
+                limpiarCampoVariante('talle');
+                selId = '';
+            }
+        }
+
+        if (!ordenados.length) {
+            wrap.innerHTML = '<div class="text-muted small">'
+                + (soloStock
+                    ? 'Ningún talle con stock. Desmarcá “Solo con stock” para facturar sin saldo.'
+                    : 'Sin talles en la curva')
+                + '</div>';
+            return;
+        }
+
         ordenados.forEach(function (row) {
             var t = row.t;
             var stock = row.stock;
@@ -885,6 +916,9 @@
             btn.className = 'ri-talle-chip'
                 + (String(t.id) === selId ? ' seleccionada' : '')
                 + (stock <= 0 ? ' sin-stock' : '');
+            btn.title = stock <= 0
+                ? 'Sin stock en depósito — se puede agregar igual'
+                : ('Stock: ' + formatNum(stock, 0));
             btn.innerHTML = '<span>' + escapeHtml(t.nombre || t.codigo || String(t.id)) + '</span>'
                 + '<span class="ri-talle-stock">' + formatNum(stock, 0) + '</span>';
             btn.addEventListener('click', function () {
@@ -1393,7 +1427,9 @@
         if ($('ri-emitir')) $('ri-emitir').addEventListener('click', emitir);
         if ($('ri-comb-solo-stock')) {
             $('ri-comb-solo-stock').addEventListener('change', function () {
-                if (pendingVariantes) renderCombinacionGrilla();
+                if (pendingVariantes) {
+                    renderCombinacionGrilla();
+                }
             });
         }
 
