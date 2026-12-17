@@ -22,6 +22,22 @@ class IngresoEgresoLiquidacionTarjetaSupportTest extends TestCase
         $this->assertSame(93689.27, IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCaja(1435700.00, 93689.27));
     }
 
+    public function test_importe_no_en_caja_desde_payload_liquidacion(): void
+    {
+        // EGR 78211 Ferli: cupones 32.000, gastos DTC 87.231,28 → caja 55.231,28.
+        $noEnCaja = IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCajaDesdeComprobantes([
+            [
+                'tipo_tesoreria' => 'LIQUIDACION_TARJETA',
+                'leyenda' => 'LT:267:32000.00',
+                'bruto_cupones' => 32000,
+                'total' => 87231.28,
+            ],
+        ]);
+        $this->assertSame(32000.0, $noEnCaja);
+        $this->assertTrue(IngresoEgresoLiquidacionTarjetaSupport::cierra(32000.0, 87231.28, 55231.28));
+        $this->assertSame(0.0, IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCajaDesdeComprobantes([]));
+    }
+
     public function test_la_leyenda_guarda_la_tarjeta_y_el_bruto(): void
     {
         $leyenda = IngresoEgresoLiquidacionTarjetaSupport::leyenda(267, 1435700, 'VISA');

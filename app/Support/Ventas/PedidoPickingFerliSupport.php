@@ -21,6 +21,7 @@ use App\Services\Stock\Articulo_MovimientoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Stock\ArticuloCombinacionFotoSupport;
 use App\Support\Stock\CurvaModuloPresentacionSupport;
+use App\Support\Stock\DepmaeCanalSupport;
 use App\Support\Stock\DepmaeDisponibleVentaSupport;
 use App\Support\Stock\MovimientoStockFerliSupport;
 use App\Support\Stock\OtBucketSaldoSupport;
@@ -1285,7 +1286,7 @@ final class PedidoPickingFerliSupport
     }
 
     /**
-     * Solo fábrica (y vendible): sin locales ni copias Anita «(local …)».
+     * Solo fábrica (y vendible): sin canal LOCAL ni copias Anita «(local …)».
      */
     public static function depositoPermitidoParaPicking(int $depositoId): bool
     {
@@ -1295,7 +1296,9 @@ final class PedidoPickingFerliSupport
         if (! DepmaeDisponibleVentaSupport::esVendible($depositoId)) {
             return false;
         }
-        if (MovimientoStockFerliSupport::depositoEsDeLocalVenta($depositoId)) {
+        // Canal LOCAL del maestro (tiendas + Junín local, etc.): nunca picking.
+        if (DepmaeCanalSupport::esLocal($depositoId)
+            || MovimientoStockFerliSupport::depositoEsDeLocalVenta($depositoId)) {
             return false;
         }
         $nombre = (string) (Depmae::query()->whereKey($depositoId)->value('nombre') ?? '');
@@ -1310,6 +1313,9 @@ final class PedidoPickingFerliSupport
         }
         if ($depositoId > 0 && ! DepmaeDisponibleVentaSupport::esVendible($depositoId)) {
             return 'El depósito elegido no está disponible para venta (ej. donación).';
+        }
+        if (DepmaeCanalSupport::esLocal($depositoId)) {
+            return 'El picking no puede tomar stock de depósitos canal Local.';
         }
 
         return 'El picking solo puede tomar stock de depósitos de fábrica, no de locales.';
@@ -1704,7 +1710,104 @@ final class PedidoPickingFerliSupport
     }
 
     /**
-     * Al facturar: si ya se consumió al preparar, solo vincula venta_id; si no (líneas viejas), consume ahora.
+     * Pares que todavía faltan egresar respecto de la cantidad actual de la línea.
+     * Cubre el caso: se preparó 1 módulo, después subieron a 3 y facturan sin re-picking.
+     */
+    public static function paresFaltantesConsumoPicking(Pedido_Combinacion $linea): float
+    {
+        $pcId = (int) $linea->id;
+        if ($pcId <= 0) {
+            return 0.0;
+        }
+
+        $linea->loadMissing(['pedido_combinacion_talles']);
+        $pide = (float) ($linea->cantidad ?? 0);
+        if ($pide <= 0.0001) {
+            $pide = (float) $linea->pedido_combinacion_talles->sum('cantidad');
+        }
+        if ($pide <= 0.0001) {
+            return 0.0;
+        }
+
+        $yaConsumido = abs(min(0.0, self::netoConsumoStockPickingLinea($pcId)));
+        $faltante = round($pide - $yaConsumido, 6);
+
+        return $faltante > 0.0001 ? $faltante : 0.0;
+    }
+
+    /**
+     * No deja cambiar cantidad/numeración si la línea ya atrapó stock en picking.
+     * Hay que quitar el picking (devuelve el stock) y volver a preparar.
+     *
+     * @param  array<int, array{talle_id?:int|string, cantidad?:float|int|string}|float|int>  $nuevaCantidadPorTalleId
+     */
+    public static function errorSiCambiaCantidadConPickingPreparada(
+        Pedido_Combinacion $linea,
+        float $nuevaCantidadPares,
+        array $nuevaCantidadPorTalleId = []
+    ): ?string {
+        if (! self::habilitado()) {
+            return null;
+        }
+        if (($linea->picking ?? self::NO_MARCADO) !== self::MARCADO) {
+            return null;
+        }
+        if (($linea->picking_facturado ?? self::NO_MARCADO) === self::FACTURADO) {
+            return 'La línea ya está facturada por picking; no se puede cambiar la cantidad ni la numeración.';
+        }
+
+        $linea->loadMissing(['pedido_combinacion_talles']);
+        $viejaCantidad = (float) ($linea->cantidad ?? 0);
+        if ($viejaCantidad <= 0.0001) {
+            $viejaCantidad = (float) $linea->pedido_combinacion_talles->sum('cantidad');
+        }
+
+        $cambioTotal = abs($viejaCantidad - $nuevaCantidadPares) > 0.0001;
+        $cambioCurva = false;
+        if ($nuevaCantidadPorTalleId !== []) {
+            $viejos = [];
+            foreach ($linea->pedido_combinacion_talles as $pct) {
+                $tid = (int) ($pct->talle_id ?? 0);
+                if ($tid <= 0) {
+                    continue;
+                }
+                $viejos[$tid] = round((float) ($pct->cantidad ?? 0), 6);
+            }
+            $nuevos = [];
+            foreach ($nuevaCantidadPorTalleId as $key => $valor) {
+                if (is_array($valor)) {
+                    $tid = (int) ($valor['talle_id'] ?? $key);
+                    $cant = (float) ($valor['cantidad'] ?? 0);
+                } else {
+                    $tid = (int) $key;
+                    $cant = (float) $valor;
+                }
+                if ($tid <= 0 || $cant <= 0.0001) {
+                    continue;
+                }
+                $nuevos[$tid] = round(($nuevos[$tid] ?? 0) + $cant, 6);
+            }
+            $ids = array_unique(array_merge(array_keys($viejos), array_keys($nuevos)));
+            foreach ($ids as $tid) {
+                if (abs(($viejos[$tid] ?? 0.0) - ($nuevos[$tid] ?? 0.0)) > 0.0001) {
+                    $cambioCurva = true;
+                    break;
+                }
+            }
+        }
+
+        if (! $cambioTotal && ! $cambioCurva) {
+            return null;
+        }
+
+        return 'La línea ya está preparada en picking ('.self::textoPares($viejaCantidad)
+            .' pares reservados). No se pueden sumar ni cambiar pares: quitá el picking,'
+            .' ajustá la cantidad y volvé a prepararla.';
+    }
+
+    /**
+     * Al facturar: vincula venta_id a consumos previos y completa lo que falte
+     * si después del picking aumentaron la cantidad de la línea.
      */
     public static function asegurarConsumoStockPickingAlFacturar(
         Pedido_Combinacion $linea,
@@ -1724,11 +1827,15 @@ final class PedidoPickingFerliSupport
                     $q->whereNull('venta_id')->orWhere('venta_id', 0);
                 })
                 ->update(['venta_id' => $ventaId, 'updated_at' => now()]);
+        }
 
+        $faltante = self::paresFaltantesConsumoPicking($linea);
+        if ($faltante <= 0.0001) {
             return;
         }
 
-        self::grabarConsumoStock($linea, $fecha, $ventaId);
+        $linea->loadMissing(['articulos', 'combinaciones', 'pedido_combinacion_talles.talles']);
+        self::grabarConsumoStock($linea, $fecha, $ventaId, null, null, null, $faltante);
     }
 
     public static function marcarFacturado(int $pedidoCombinacionId, int $ventaId): void
@@ -2997,7 +3104,8 @@ final class PedidoPickingFerliSupport
 
     /**
      * Consume de stock (tipo 4) al preparar picking — atrapa el lote/OT.
-     * Al facturar, {@see asegurarConsumoStockPickingAlFacturar} evita doble egreso.
+     * Al facturar, {@see asegurarConsumoStockPickingAlFacturar} vincula venta_id y
+     * completa pares si la línea creció después del picking (`$cantidadConsumo`).
      * Patrón PedidoServiceFerli::generaMovimientoStock.
      */
     public static function grabarConsumoStock(
@@ -3025,6 +3133,13 @@ final class PedidoPickingFerliSupport
         $depositoId = (int) ($depositoId ?? $linea->picking_deposito_id ?? 0);
         if ($depositoId <= 0) {
             $depositoId = 1;
+        }
+
+        // Defensa en profundidad: marcar() ya corta locales; acá no puede egresar
+        // canal LOCAL aunque otro camino (factura/top-up) traiga picking_deposito_id viejo.
+        $errorDeposito = self::errorSiDepositoNoPermitidoParaPicking($depositoId);
+        if ($errorDeposito !== null) {
+            throw new RuntimeException($errorDeposito);
         }
 
         // Bucket del modal (picking_ordentrabajo_id) o, si tipeó a mano, heurística.

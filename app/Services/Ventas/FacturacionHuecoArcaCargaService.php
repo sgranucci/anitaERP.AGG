@@ -14,7 +14,9 @@ use App\Models\Ventas\Puntoventa;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
 use App\Services\Arca\ArcaWsfeFacturaElectronicaService;
+use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
 use App\Support\Ventas\FacturanteAsientoMedioSupport;
+use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use App\Support\Ventas\TipotransaccionCodigoAfipSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -619,12 +621,23 @@ final class FacturacionHuecoArcaCargaService
             'omitir_stkmov_anita' => true,
             'omitir_numera_anita_fin' => true,
             'fechajornada' => $fecha,
+            'origen_hueco_arca' => true,
         ];
         // Contado de local/marketplace: Debe en el medio (L-MERCADOLIBRE, etc.), no en deudores,
         // y sin abrir cuenta corriente del consumidor final.
         if ($mediosAsiento !== []) {
             $opcionesEmision['asiento_medios_pago'] = $mediosAsiento;
             $opcionesEmision['omitir_cuenta_corriente'] = true;
+        }
+        // Ferli exige motivo en NC de mostrador; la recuperación no tiene uno del operador.
+        if ($tipo->esNotaCredito() && NotaCreditoMotivoFabricaSupport::habilitado()) {
+            $motivo = MotivoDevolucionSupport::defaultParaRecuperacionArca(soloFabrica: true);
+            if ($motivo === null) {
+                throw new \RuntimeException(
+                    'No hay un motivo de devolución activo de fábrica para recuperar la NC de ARCA.'
+                );
+            }
+            $opcionesEmision['motivo_devolucion_id'] = (int) $motivo->id;
         }
 
         $payload = [

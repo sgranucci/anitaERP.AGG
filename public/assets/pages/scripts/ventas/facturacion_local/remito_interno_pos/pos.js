@@ -382,18 +382,8 @@
         });
     }
 
-    function seleccionarMedioRapido(cuenta) {
-        if (!esRex()) return;
-        var tbody = $('tbody-ri-cuenta-table');
-        if (!tbody) return;
-        var tr = Array.prototype.find.call(tbody.querySelectorAll('tr'), function (row) {
-            return !(row.querySelector('.cuentacaja_id').value || '').trim();
-        });
-        if (!tr) {
-            tr = agregarRenglonCobranza(0, false);
-        }
+    function enfocarFilaCobranza(tr) {
         if (!tr) return;
-        asignarCuentaEnFila(tr, cuenta);
         var cupon = tr.querySelector('.numerocupon');
         if (cupon && !cupon.classList.contains('d-none')) {
             cupon.focus();
@@ -401,6 +391,55 @@
         }
         var monto = tr.querySelector('.monto');
         if (monto) monto.focus();
+    }
+
+    /**
+     * Medio rápido:
+     * - Si ya está esa cuenta → solo enfoca (no duplica).
+     * - Fila vacía → la usa.
+     * - Una sola fila automática (efectivo default sin editar) → la reemplaza (cambio de medio).
+     * - Si ya hay monto manual o más de un renglón → agrega otro con el resto (mitad y mitad).
+     */
+    function seleccionarMedioRapido(cuenta) {
+        if (!esRex() || !cuenta) return;
+        var tbody = $('tbody-ri-cuenta-table');
+        if (!tbody) return;
+
+        var filas = tbody.querySelectorAll('tr');
+        var misma = Array.prototype.find.call(filas, function (row) {
+            return String((row.querySelector('.cuentacaja_id') || {}).value || '') === String(cuenta.id);
+        });
+        if (misma) {
+            enfocarFilaCobranza(misma);
+            return;
+        }
+
+        var tr = Array.prototype.find.call(filas, function (row) {
+            return !(row.querySelector('.cuentacaja_id').value || '').trim();
+        });
+
+        if (!tr && filas.length === 1) {
+            var unica = filas[0];
+            var montoUnica = unica.querySelector('.monto');
+            if (montoUnica && montoUnica.dataset.auto === '1') {
+                tr = unica;
+                montoUnica.value = '';
+                delete montoUnica.dataset.auto;
+                var cuponUnica = unica.querySelector('.numerocupon');
+                if (cuponUnica) {
+                    cuponUnica.value = '';
+                    cuponUnica.classList.add('d-none');
+                    cuponUnica.required = false;
+                }
+            }
+        }
+
+        if (!tr) {
+            tr = agregarRenglonCobranza(0, false);
+        }
+        if (!tr) return;
+        asignarCuentaEnFila(tr, cuenta);
+        enfocarFilaCobranza(tr);
     }
 
     function mediosPago() {
@@ -1178,6 +1217,9 @@
         cart = [];
         limpiarCobranza();
         renderCart();
+        if (esRex()) {
+            asegurarMedioEfectivoDefault();
+        }
         if ($('ri-destinatario')) $('ri-destinatario').value = '';
         if ($('ri-leyenda')) $('ri-leyenda').value = '';
         if ($('ri-observacion')) $('ri-observacion').value = '';

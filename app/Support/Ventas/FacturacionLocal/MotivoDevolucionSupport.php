@@ -101,6 +101,32 @@ final class MotivoDevolucionSupport
     }
 
     /**
+     * Motivo para recuperación automática (hueco ARCA): activo, de fábrica si aplica,
+     * preferencia sin vuelta a stock (el proceso ya omite movimiento).
+     */
+    public static function defaultParaRecuperacionArca(bool $soloFabrica = false): ?MotivoDevolucion
+    {
+        if (! Schema::hasTable('motivo_devolucion')) {
+            return null;
+        }
+
+        $base = MotivoDevolucion::query()
+            ->where('activo', true)
+            ->orderBy('orden')
+            ->orderBy('id');
+        if ($soloFabrica && Schema::hasColumn('motivo_devolucion', 'aplica_fabrica')) {
+            $base->where('aplica_fabrica', true);
+        }
+
+        $sinStock = (clone $base)->where('vuelve_stock', false)->first();
+        if ($sinStock !== null) {
+            return $sinStock;
+        }
+
+        return $base->first();
+    }
+
+    /**
      * Depósito de reingreso: el del motivo si está configurado; si no, el del formulario (STOCK).
      */
     public static function depositoReingreso(?MotivoDevolucion $motivo, int $depositoFormulario): int

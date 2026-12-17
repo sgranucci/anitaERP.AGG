@@ -269,6 +269,7 @@ def digest_access(
     by_status: Counter[str] = Counter()
     by_ip: Counter[str] = Counter()
     by_minute: Counter[str] = Counter()
+    by_500: Counter[str] = Counter()
     total = 0
     unreadable: list[str] = []
     files_used: list[str] = []
@@ -290,7 +291,7 @@ def digest_access(
                         m = RE_ACCESS.match(line)
                         if not m:
                             continue
-                        ip, ts, _method, uri, status = m.groups()
+                        ip, ts, method, uri, status = m.groups()
                         d = access_line_date(ts)
                         if d != target:
                             continue
@@ -299,6 +300,8 @@ def digest_access(
                         by_path[pth] += 1
                         by_status[status] += 1
                         by_ip[ip] += 1
+                        if status == "500":
+                            by_500[f"{method} {pth}"] += 1
                         # minuto para pico RPS aproximado
                         # ts: 14/Dec/2026:09:15:01 -0300
                         try:
@@ -315,6 +318,7 @@ def digest_access(
     if by_minute:
         peak_minute, peak_count = by_minute.most_common(1)[0]
         # RPS approx = count/60
+    top_500 = by_500.most_common(min(15, top_n))
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Total requests: {total}",
@@ -325,6 +329,11 @@ def digest_access(
     ]
     for st, n in by_status.most_common():
         lines.append(f"  {st}: {n}")
+    if top_500:
+        lines.append("")
+        lines.append(f"HTTP 500 — top {len(top_500)} (método + path sin query):")
+        for key, n in top_500:
+            lines.append(f"  {n:7d}  {key}")
     lines.append("")
     lines.append(f"Top {top_n} URLs (sin query string):")
     for pth, n in by_path.most_common(top_n):
@@ -350,6 +359,7 @@ def digest_access(
         "peak_minute": peak_minute,
         "peak_count": peak_count,
         "top_paths": by_path.most_common(10),
+        "top_500": top_500,
     }
     return "\n".join(lines) + "\n", meta
 
@@ -623,11 +633,17 @@ def main() -> int:
         f"  HTTP 500: {traffic_meta.get('status_500', 0)}",
         f"  Pico: {traffic_meta.get('peak_count', 0)} req/min "
         f"({traffic_meta.get('peak_minute', '—')})",
-        "",
-        "== Slow queries (>1s) ==",
-        f"  Log: {slow_log}",
-        f"  Total: {slow_meta.get('count', 0)}",
     ]
+    for key, n in traffic_meta.get("top_500", [])[:8]:
+        resumen.append(f"    {n:4d}  {key}")
+    resumen.extend(
+        [
+            "",
+            "== Slow queries (>1s) ==",
+            f"  Log: {slow_log}",
+            f"  Total: {slow_meta.get('count', 0)}",
+        ]
+    )
     for i, row in enumerate(slow_meta.get("top", [])[:5], 1):
         resumen.append(
             f"  #{i} count={row['count']} sum={row['sum']}s max={row['max']}s"

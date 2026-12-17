@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala cron 09:30 + ACL de lectura + prueba (digest hoy, sin mail salvo --con-mail).
+# Instala cron 10:00 + ACL de lectura + prueba (digest hoy, sin mail salvo --con-mail).
 # Requiere root:
 #   sudo ./scripts/ops/instalar-digest-cron.sh
 #   sudo ./scripts/ops/instalar-digest-cron.sh --con-mail
@@ -17,7 +17,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-echo "== Cron 09:30 (ayer + mail) =="
+echo "== Cron 10:00 (ayer + mail) =="
 cp "$ROOT/deploy/cron/anitaERP-ops-digest" /etc/cron.d/anitaERP-ops-digest
 chmod 644 /etc/cron.d/anitaERP-ops-digest
 echo "  /etc/cron.d/anitaERP-ops-digest"
@@ -44,5 +44,5 @@ else
 fi
 
 echo
-echo "Listo. Cron: 09:30 diario. Destino mail: OPS_DIGEST_EMAIL en .env"
+echo "Listo. Cron: 10:00 diario. Destino mail: OPS_DIGEST_EMAIL en .env"
 echo "Doc: $ROOT/docs/ops/digest-diario.md"

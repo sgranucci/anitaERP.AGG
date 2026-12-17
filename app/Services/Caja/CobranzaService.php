@@ -226,9 +226,10 @@ class CobranzaService
 
 						Self::agrega($data, $cobranza, $request);
 						$this->persistirDescuentosCobranza($cobranza->id, $data);
+						$avisosCae = $this->completarCaesDescuentosTrasCommit($data);
 						$avisoPolitica = $this->aplicarPoliticaTrasCobranzaConfirmada($data);
 
-						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica);
+						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica, $avisosCae);
 					} else {
 						DB::beginTransaction();
 						try {
@@ -276,9 +277,10 @@ class CobranzaService
 							return ['errores' => $e->getMessage()];
 						}
 
+						$avisosCae = $this->completarCaesDescuentosTrasCommit($data);
 						$avisoPolitica = $this->aplicarPoliticaTrasCobranzaConfirmada($data);
 
-						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica);
+						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica, $avisosCae);
 					}
 				},
 			);
@@ -556,6 +558,10 @@ class CobranzaService
 			}
 
 			$ok = ['mensaje' => 'ok'];
+			$avisosCae = $this->completarCaesDescuentosTrasCommit($data);
+			if ($avisosCae !== []) {
+				$ok['avisos_cae'] = $avisosCae;
+			}
 			$avisoPolitica = $this->aplicarPoliticaTrasCobranzaConfirmada($data);
 			if ($avisoPolitica) {
 				$ok['aviso_politica'] = $avisoPolitica;
@@ -758,6 +764,25 @@ class CobranzaService
 		$descuentoService = app(CobranzaDescuentoNotaCreditoService::class);
 		$emitidos = $data['_cobranza_descuentos_emitidos'] ?? [];
 		$descuentoService->persistirDescuentos($cobranzaId, $descuentos, $emitidos);
+	}
+
+	/**
+	 * CAE de NCP/NCL de descuento: solo después de confirmar la cobranza.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return list<string>
+	 */
+	private function completarCaesDescuentosTrasCommit(array $data): array
+	{
+		$emitidos = $data['_cobranza_descuentos_emitidos'] ?? [];
+		if (! is_array($emitidos) || $emitidos === []) {
+			return [];
+		}
+
+		/** @var CobranzaDescuentoNotaCreditoService $descuentoService */
+		$descuentoService = app(CobranzaDescuentoNotaCreditoService::class);
+
+		return $descuentoService->completarCaesTrasCommit($emitidos);
 	}
 
 	public function generaAsientoContable(array $data)
@@ -1918,7 +1943,10 @@ class CobranzaService
 	 *
 	 * @return array{mensaje: string, cobranza_id: int, url_comprobante_pdf: string, redirect_url?: string, aviso_politica?: string}
 	 */
-	private function respuestaExitoGrabacionCobranza($cobranza, $request, ?string $avisoPolitica = null): array
+	/**
+	 * @param  list<string>  $avisosCae
+	 */
+	private function respuestaExitoGrabacionCobranza($cobranza, $request, ?string $avisoPolitica = null, array $avisosCae = []): array
 	{
 		$id = (int) ($cobranza->id ?? 0);
 		$respuesta = [
@@ -1928,6 +1956,9 @@ class CobranzaService
 		];
 		if ($avisoPolitica) {
 			$respuesta['aviso_politica'] = $avisoPolitica;
+		}
+		if ($avisosCae !== []) {
+			$respuesta['avisos_cae'] = $avisosCae;
 		}
 
 		$origenUi = (string) ($request->input('origen') ?? '');

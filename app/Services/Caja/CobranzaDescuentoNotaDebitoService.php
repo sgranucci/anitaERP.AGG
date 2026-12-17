@@ -166,18 +166,7 @@ final class CobranzaDescuentoNotaDebitoService
             : ('id '.$ncp->id);
 
         $ccNc = $this->ccFiscal((int) $ncp->id, 'credito');
-        $ndp = null;
-        $hijas = Venta::query()
-            ->with('tipotransacciones')
-            ->where('venta_origen_id', (int) $ncp->id)
-            ->orderByDesc('id')
-            ->get();
-        foreach ($hijas as $hija) {
-            if ($hija->tipotransacciones && $hija->tipotransacciones->esNotaDebito()) {
-                $ndp = $hija;
-                break;
-            }
-        }
+        $ndp = $this->notaDebitoDeReversion($ncp, $codigoNd);
         if ($ccNc === null || $ndp === null) {
             return [
                 'codigo' => $codigoNd,
@@ -319,6 +308,7 @@ final class CobranzaDescuentoNotaDebitoService
             'listasprecios_id' => $listasprecios,
             'opciones_emision' => [
                 'omitir_movimiento_stock' => true,
+                NotaDebitoReversionNotaCreditoSupport::FLAG => 1,
             ],
         ];
 
@@ -416,6 +406,65 @@ final class CobranzaDescuentoNotaDebitoService
         }
 
         return [];
+    }
+
+    private function notaDebitoDeReversion(Venta $ncp, string $codigoNd): ?Venta
+    {
+        $hijas = Venta::query()
+            ->with('tipotransacciones')
+            ->where('venta_origen_id', (int) $ncp->id)
+            ->orderByDesc('id')
+            ->get();
+        foreach ($hijas as $hija) {
+            if ($hija->tipotransacciones && $hija->tipotransacciones->esNotaDebito()) {
+                return $hija;
+            }
+        }
+
+        $codigo = trim($codigoNd);
+        if ($codigo !== '') {
+            $porCodigo = Venta::query()
+                ->with('tipotransacciones')
+                ->where('codigo', $codigo)
+                ->orderByDesc('id')
+                ->first();
+            if ($porCodigo
+                && $porCodigo->tipotransacciones
+                && $porCodigo->tipotransacciones->esNotaDebito()) {
+                if ((int) ($porCodigo->venta_origen_id ?? 0) <= 0) {
+                    $porCodigo->venta_origen_id = (int) $ncp->id;
+                    $porCodigo->save();
+                }
+
+                return $porCodigo;
+            }
+        }
+
+        $ccNc = $this->ccFiscal((int) $ncp->id, 'credito');
+        if ($ccNc === null) {
+            return null;
+        }
+        $ventaNdId = (int) Cliente_Cuentacorriente_Aplicacion::query()
+            ->where('cliente_cuentacorriente_id', (int) $ccNc->id)
+            ->whereNotNull('ventaaplicado_id')
+            ->orderByDesc('id')
+            ->value('ventaaplicado_id');
+        if ($ventaNdId <= 0) {
+            return null;
+        }
+        $porApp = Venta::query()->with('tipotransacciones')->find($ventaNdId);
+        if ($porApp
+            && $porApp->tipotransacciones
+            && $porApp->tipotransacciones->esNotaDebito()) {
+            if ((int) ($porApp->venta_origen_id ?? 0) <= 0) {
+                $porApp->venta_origen_id = (int) $ncp->id;
+                $porApp->save();
+            }
+
+            return $porApp;
+        }
+
+        return null;
     }
 
     private function ccFiscal(int $ventaId, string $lado): ?Cliente_Cuentacorriente

@@ -53,6 +53,8 @@
 	var dmo=[];
 	var totPares;
 	var cantidad;
+	/** Si la fila ya tiene picking, no se pueden sumar/cambiar pares sin quitarlo. */
+	var medidasPickingLock = { activo: false, facturado: false, pares: 0, modulo: 1 };
 	var precio;
 	var flAnulacionItem = false;
 	var itemAnulacion;
@@ -582,14 +584,23 @@
         $(".cantidad").on('click keydown', function() {
 			cantidad = $(this);
 
-			articulo_id = $(this).parents("tr").find(".articulo").val();
-			descripcion_articulo = $(this).parents("tr").find(".articulo option:selected").text();
-			modulo_id = $(this).parents("tr").find(".modulo").val();
-			combinacion_id = $(this).parents("tr").find(".combinacion").val();
-			nombre_combinacion = $(this).parents("tr").find(".combinacion option:selected").text();
+			var $trCantidad = $(this).parents("tr");
+			articulo_id = $trCantidad.find(".articulo").val();
+			descripcion_articulo = $trCantidad.find(".articulo option:selected").text();
+			modulo_id = $trCantidad.find(".modulo").val();
+			combinacion_id = $trCantidad.find(".combinacion").val();
+			nombre_combinacion = $trCantidad.find(".combinacion option:selected").text();
+
+			var pickingLock = filaTienePickingAtrapado($trCantidad);
+			medidasPickingLock = {
+				activo: !!pickingLock.activo,
+				facturado: !!pickingLock.facturado,
+				pares: parseFloat($(this).val()) || 0,
+				modulo: modulo_actual > 0 ? modulo_actual : 1
+			};
 
 			// Lee tabla de medidas
-			var val_medida = $(this).parents("tr").find(".medidas").val();
+			var val_medida = $trCantidad.find(".medidas").val();
 
 			medidas=[];
 			cantidades=[];
@@ -627,6 +638,13 @@
 				modal.find('#medidasModal').append(talles_txt+medidas_txt+precios_txt+tallesid_txt);
 			sumaPares(modalActivo, 'cantidadesportalles');
 			muestraTotalPares();
+			aplicarLockMedidasPickingEnModal(!!medidasPickingLock.activo);
+			if (medidasPickingLock.activo) {
+				pickingAviso(
+					mensajeNoCambiarParesConPicking(medidasPickingLock.pares, medidasPickingLock.facturado),
+					'error'
+				);
+			}
 		});
 
 		// Autofocus en modal de medidas
@@ -644,11 +662,26 @@
 			else
 				$("#cantmodulo").val(_cant);
 
+			if (medidasPickingLock.activo && medidasPickingLock.modulo > 0) {
+				$("#cantmodulo").val(medidasPickingLock.modulo);
+				modulo_actual = medidasPickingLock.modulo;
+			}
+			aplicarLockMedidasPickingEnModal(!!medidasPickingLock.activo);
+
         	$("#cantmodulo").off('change');
 
 			$("#cantmodulo").on('change', function () {
 				var cantmodulo = parseFloat($("#cantmodulo").val());
 				if (!cantmodulo || cantmodulo <= 0) {
+					return;
+				}
+
+				if (medidasPickingLock.activo && cantmodulo > medidasPickingLock.modulo + 0.0001) {
+					pickingAviso(
+						mensajeNoCambiarParesConPicking(medidasPickingLock.pares, medidasPickingLock.facturado),
+						'error'
+					);
+					$("#cantmodulo").val(medidasPickingLock.modulo);
 					return;
 				}
 
@@ -678,6 +711,15 @@
 
 		// Acepta modal de medidas
 		$('#aceptaModal').on('click', function () {
+			sumaPares(modalActivo, 'cantidadesportalles');
+			if (medidasPickingLock.activo && Math.abs(totPares - medidasPickingLock.pares) > 0.0001) {
+				pickingAviso(
+					mensajeNoCambiarParesConPicking(medidasPickingLock.pares, medidasPickingLock.facturado),
+					'error'
+				);
+				return;
+			}
+
 		  	let jsonObject = new Array();
 
 			med = [];
@@ -755,6 +797,8 @@
 			medidas2_txt = "";
 			precios2_txt = "";
 			tallesid2_txt = "";
+			medidasPickingLock = { activo: false, facturado: false, pares: 0, modulo: 1 };
+			aplicarLockMedidasPickingEnModal(false);
 		});
 
 		// Llena variable desc_combinacion
@@ -1956,6 +2000,41 @@
 		}
 		if (tipo === 'error') {
 			alert(msg);
+		}
+	}
+
+	function mensajeNoCambiarParesConPicking(paresReservados, facturado) {
+		var paresTxt = (Math.round(paresReservados) === paresReservados)
+			? String(Math.round(paresReservados))
+			: String(paresReservados);
+		if (facturado) {
+			return 'La línea ya está facturada por picking (' + paresTxt
+				+ ' pares). No se pueden sumar ni cambiar pares.';
+		}
+		return 'La línea ya está preparada en picking (' + paresTxt
+			+ ' pares reservados). No se pueden sumar pares: quitá el picking,'
+			+ ' cambiá la cantidad y volvé a prepararla.';
+	}
+
+	function filaTienePickingAtrapado($tr) {
+		var $box = $tr.find('.picking-box');
+		if (!$box.length) {
+			return { activo: false, facturado: false };
+		}
+		var facturado = $box.attr('data-picking-facturado') === 'S';
+		var marcado = $box.attr('data-picking-marcado') === 'S';
+		return { activo: marcado || facturado, facturado: facturado };
+	}
+
+	function aplicarLockMedidasPickingEnModal(activo) {
+		var $cantModulo = $('#cantmodulo');
+		var $cants = $('#medidasModal .cantidadesportalles');
+		if (activo) {
+			$cantModulo.prop('readonly', true).attr('title', 'Quitá el picking para cambiar módulos');
+			$cants.prop('readonly', true).attr('title', 'Quitá el picking para cambiar pares');
+		} else {
+			$cantModulo.prop('readonly', false).removeAttr('title');
+			$cants.prop('readonly', false).removeAttr('title');
 		}
 	}
 

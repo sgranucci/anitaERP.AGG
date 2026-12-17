@@ -485,11 +485,12 @@ class Kernel extends ConsoleKernel
 
         // Los errores de talles se miran solo desde ayer; el histórico ya está relevado.
         // Formato tabla (legible) para reenviar el log a usuarios de negocio.
-        $schedule->command('stock:control-ferli-ot', [
-            '--desde' => Carbon::yesterday()->toDateString(),
-            '--locales-por-articulo' => true,
-            '--formato' => 'tabla',
-        ])
+        // --locales-por-articulo es flag VALUE_NONE: no pasar => true (Symfony lo toma como =1).
+        $schedule->command(
+            'stock:control-ferli-ot --locales-por-articulo --desde='
+            .Carbon::yesterday()->toDateString()
+            .' --formato=tabla'
+        )
             ->dailyAt('06:30')
             ->runInBackground()
             ->withoutOverlapping(60)

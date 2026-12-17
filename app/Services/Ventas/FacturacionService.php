@@ -8473,13 +8473,18 @@ class FacturacionService
 		}
 		$reversionNd = is_array($opcionesEmision)
 			&& ! empty($opcionesEmision[NotaDebitoReversionNotaCreditoSupport::FLAG]);
+		// ND de reversión de NC (descuento cobranza) manda omitir_movimiento_stock:
+		// eso hace esEmisionPos=true, pero igual hay que guardar venta_origen_id.
+		if ($reversionNd
+			&& $tipotransaccion
+			&& $tipotransaccion->esNotaDebito()
+			&& $ventaAplicadaId > 0) {
+			return $ventaAplicadaId;
+		}
 		if ($tipotransaccion
 			&& $ventaAplicadaId > 0
 			&& ! $this->esEmisionPos([], $opcionesEmision)
-			&& (
-				$tipotransaccion->esNotaCredito()
-				|| ($reversionNd && $tipotransaccion->esNotaDebito())
-			)) {
+			&& $tipotransaccion->esNotaCredito()) {
 			return $ventaAplicadaId;
 		}
 

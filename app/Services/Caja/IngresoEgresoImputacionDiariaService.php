@@ -9,6 +9,7 @@ use App\Models\Contable\Asiento;
 use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\IngresoEgresoImputacionDiariaAnitaReader;
 use App\Support\Caja\IngresoEgresoImputacionDiariaSupport as Ie;
+use App\Support\Caja\IngresoEgresoLiquidacionTarjetaSupport;
 use App\Support\Configuracion\CotizacionVigenteSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoCierreSupport;
@@ -59,6 +60,7 @@ final class IngresoEgresoImputacionDiariaService
                 'asientos.asiento_movimientos',
                 'pagoproveedores.asientos.asiento_movimientos',
                 'pagoproveedores.pagoproveedor_retenciones',
+                'comprobante_proveedores:id,caja_movimiento_id,tipo_tesoreria,leyenda,total',
                 'movimientoOrigen.tipotransaccioncajas:id,abreviatura',
                 'movimientoOrigen.cheques.cuentacajas:id,codigo,nombre',
             ])
@@ -158,6 +160,7 @@ final class IngresoEgresoImputacionDiariaService
                 'No incluye las OP de proveedores con facturas/anticipo (esas van al control AP).',
                 'Caja + cheques ERP se cruza con tesmov Anita. El cheque propio se toma del tesmov CHP que auxpag imputa al comprobante (un OPP solo-cheque no tiene tesmov con el nro del OPP). El asiento ERP se cruza con ctamov.',
                 'En ING/EGR/TRA además se exige que caja+cheques cuadre con el total del asiento.',
+                'Liquidación de tarjeta (DTC): caja = |cupones − gastos|; el asiento es mayor (incluye Haber de cupones). El control suma esa parte no-caja, igual que el cuadre al grabar.',
                 'Dólares y otras monedas se comparan en pesos con la cotización de cada línea (caja, asiento, tesmov y ctamov).',
                 'OPP/OPA de I/E no exigen caja = asiento (el asiento incluye AP/retenciones).',
                 'En OPP/OPA el tesmov se compara contra caja + cheques + retenciones del pago (valor absoluto): las retenciones también se graban en tesmov del comprobante.',
@@ -355,9 +358,16 @@ final class IngresoEgresoImputacionDiariaService
                 ?? ['total_debe' => 0.0, 'total_haber' => 0.0, 'lineas_con_importe' => 0, 'balanceado' => true, 'encontrado' => false];
             $tieneCtamov = ! empty($cta['encontrado']);
 
+            // Liquidación tarjeta (DTC): el asiento incluye cupones (Haber L-VISA, etc.)
+            // que no pasan por caja; el cuadre al grabar ya suma esa parte. El control
+            // diario tiene que hacer lo mismo o marca falso "Caja ≠ asiento".
+            $asientoNoEnCaja = IngresoEgresoLiquidacionTarjetaSupport::importeAsientoNoEnCajaDesdeComprobantes(
+                $mov->comprobante_proveedores ?? []
+            );
+
             $tesoreriaVsAsiento = Ie::esTransferencia($tipo)
-                ? round(max($cajaDebe, $cajaHaber) + $chequesArs, 2)
-                : round($cajaArs + $chequesArs, 2);
+                ? round(max($cajaDebe, $cajaHaber) + $chequesArs + $asientoNoEnCaja, 2)
+                : round($cajaArs + $chequesArs + $asientoNoEnCaja, 2);
 
             $eval = Ie::evaluar(
                 $cajaArs,

@@ -184,6 +184,39 @@ final class IngresoEgresoLiquidacionTarjetaSupport
         return round(min($bruto, $gastos), 2);
     }
 
+    /**
+     * Misma parte no-caja, desde comprobantes ya grabados (control diario I/E)
+     * o payloads del form. Sin liquidación de tarjeta → 0.
+     *
+     * @param  iterable<mixed>  $comprobantes
+     */
+    public static function importeAsientoNoEnCajaDesdeComprobantes(iterable $comprobantes): float
+    {
+        $bruto = 0.0;
+        $gastos = 0.0;
+        foreach ($comprobantes as $cp) {
+            if ($cp instanceof Comprobante_Proveedor) {
+                $marca = self::parsearLeyenda((string) $cp->leyenda);
+                $es = (string) $cp->tipo_tesoreria === ComprobanteProveedorTipoTesoreria::LIQUIDACION_TARJETA
+                    || ($marca['cuentacaja_tarjeta_id'] > 0 && $marca['bruto_cupones'] > 0);
+                if (! $es) {
+                    continue;
+                }
+                $bruto += round((float) $marca['bruto_cupones'], 2);
+                $gastos += round((float) ($cp->total ?? 0), 2);
+
+                continue;
+            }
+            if (! is_array($cp) || ! self::es($cp)) {
+                continue;
+            }
+            $bruto += self::bruto($cp);
+            $gastos += NumeroDecimalLocalSupport::aFloat($cp['total'] ?? 0);
+        }
+
+        return self::importeAsientoNoEnCaja($bruto, $gastos);
+    }
+
     public static function leyenda(int $cuentacajaId, float $bruto, string $texto = ''): string
     {
         $base = 'LT:'.$cuentacajaId.':'.number_format($bruto, 2, '.', '');

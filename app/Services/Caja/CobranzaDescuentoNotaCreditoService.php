@@ -13,7 +13,9 @@ use App\Support\Caja\CobranzaDescuentoConfigSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
 use Exception;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Throwable;
 
 final class CobranzaDescuentoNotaCreditoService
 {
@@ -156,9 +158,12 @@ final class CobranzaDescuentoNotaCreditoService
             // NCP/NCL de descuento no devuelve mercadería. En Ferli el tipo tiene operación de stock Entrada.
             // respetar_precios_enviados: el renglón es el importe del descuento (precio final),
             // no una línea de la factura origen.
+            // CAE fuera de la TX de cobranza: ARCA no hace rollback. Se completa
+            // en CobranzaService tras el commit (ver completarCaesDescuentosTrasCommit).
             'opciones_emision' => [
                 'omitir_movimiento_stock' => true,
                 'respetar_precios_enviados' => true,
+                'omitir_solicitud_arca_cae' => true,
             ],
         ];
 
@@ -184,7 +189,7 @@ final class CobranzaDescuentoNotaCreditoService
         $resultado = $this->facturacionService->generaComprobanteGeneral($payload);
 
         if (! empty($resultado['error'])) {
-            throw new Exception(is_string($resultado['error']) ? $resultado['error'] : 'Error al emitir nota de crédito en ARCA.');
+            throw new Exception(is_string($resultado['error']) ? $resultado['error'] : 'Error al emitir nota de crédito por descuento.');
         }
 
         $ventaNcId = (int) ($resultado['venta_id'] ?? 0);
@@ -197,6 +202,15 @@ final class CobranzaDescuentoNotaCreditoService
         $ccNc = $ccNcRows->first();
         if (! $ccNc) {
             throw new Exception('La nota de crédito no generó movimiento en cuenta corriente.');
+        }
+
+        $caePendiente = is_array($resultado['cae_pendiente'] ?? null)
+            ? $resultado['cae_pendiente']
+            : null;
+        if ($caePendiente === null) {
+            throw new Exception(
+                'La nota de crédito '.$ventaNcId.' no dejó CAE pendiente para solicitar tras confirmar la cobranza.'
+            );
         }
 
         if ($usarNcl) {
@@ -216,7 +230,44 @@ final class CobranzaDescuentoNotaCreditoService
             'valor' => $valor,
             'leyenda' => $leyendaManual !== '' ? $leyendaManual : null,
             'abreviatura_nc' => $usarNcl ? 'NCL' : 'NCP',
+            'cae_pendiente' => $caePendiente,
         ];
+    }
+
+    /**
+     * Solicita CAE en ARCA de las NCP/NCL emitidas en la cobranza, ya confirmada.
+     *
+     * @param  list<array<string, mixed>>  $emitidos
+     * @return list<string> avisos (vacío si todo OK)
+     */
+    public function completarCaesTrasCommit(array $emitidos): array
+    {
+        $avisos = [];
+        foreach ($emitidos as $emitido) {
+            if (! is_array($emitido)) {
+                continue;
+            }
+            $caePendiente = $emitido['cae_pendiente'] ?? null;
+            if (! is_array($caePendiente)) {
+                continue;
+            }
+            $codigoNc = trim((string) ($emitido['codigo_nc'] ?? ''));
+            $etiqueta = $codigoNc !== '' ? $codigoNc : ('id '.(int) ($emitido['venta_nc_id'] ?? 0));
+            try {
+                $this->facturacionService->completarSolicitudCaePendiente($caePendiente);
+            } catch (Throwable $e) {
+                Log::critical('cobranza.descuento.ncp.cae_post_commit', [
+                    'venta_nc_id' => (int) ($emitido['venta_nc_id'] ?? 0),
+                    'codigo_nc' => $codigoNc,
+                    'error' => $e->getMessage(),
+                ]);
+                $avisos[] = 'La cobranza quedó grabada pero el CAE de '.$etiqueta
+                    .' falló: '.$e->getMessage()
+                    .'. No reintente la cobranza: complete el CAE de esa nota de crédito.';
+            }
+        }
+
+        return $avisos;
     }
 
     /**

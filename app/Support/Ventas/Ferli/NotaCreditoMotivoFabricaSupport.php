@@ -67,6 +67,10 @@ final class NotaCreditoMotivoFabricaSupport
         }
 
         $motivoId = (int) ($data['motivo_devolucion_id'] ?? $opcionesEmision['motivo_devolucion_id'] ?? 0);
+        if ($motivoId <= 0 && ! empty($opcionesEmision['origen_hueco_arca'])) {
+            $default = MotivoDevolucionSupport::defaultParaRecuperacionArca(soloFabrica: true);
+            $motivoId = $default !== null ? (int) $default->id : 0;
+        }
         try {
             $motivo = MotivoDevolucionSupport::exigirFabrica($motivoId);
         } catch (InvalidArgumentException $e) {

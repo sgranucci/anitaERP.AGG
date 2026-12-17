@@ -1,6 +1,6 @@
 # Digest diario de ops (consultas lentas + tráfico)
 
-Cada mañana a las **09:30** se genera el resumen del **día anterior** y se envía por mail. Ocupa poco disco (retención **7 días**).
+Cada mañana a las **10:00** se genera el resumen del **día anterior** y se envía por mail. Ocupa poco disco (retención **7 días**).
 
 ## Salida
 
@@ -19,10 +19,11 @@ Cada mañana a las **09:30** se genera el resumen del **día anterior** y se env
 - `OPS_DIGEST_RETENER_DIAS=7` borra carpetas más viejas.
 - `cron.log` se recorta si crece (>200 KB).
 
-## Mail 09:30
+## Mail 10:00
 
 - Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
-- Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail`.
+- Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail` (hora en `deploy/cron/anitaERP-ops-digest` y `OPS_DIGEST_HORA_MAIL`).
+- El resumen lista las URLs de **HTTP 500** (método + path) cuando hay.
 
 ## Tráfico Apache (access logs)
 

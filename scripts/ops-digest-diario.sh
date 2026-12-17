@@ -12,7 +12,7 @@
 #   sudo ./scripts/ops-digest-diario.sh --mail          # genera ayer + mail
 #   sudo ./scripts/ops-digest-diario.sh --hoy --mail
 #
-# Cron 09:30: deploy/cron/anitaERP-ops-digest
+# Cron 10:00: deploy/cron/anitaERP-ops-digest
 
 set -euo pipefail
 
@@ -23,9 +23,19 @@ OUT_BASE="$ROOT/storage/logs/ops"
 mkdir -p "$OUT_BASE"
 chmod 775 "$OUT_BASE" 2>/dev/null || true
 
-if [[ "$(id -u)" -eq 0 ]]; then
-  chown -R sergio:erpadmin "$OUT_BASE" 2>/dev/null || chown -R sergio:sergio "$OUT_BASE" 2>/dev/null || true
-fi
+# chown inicial: el día YYYY-MM-DD lo crea Python como root; se vuelve a
+# aplicar ownership DESPUÉS del digest (si no, latest queda ilegible para sergio).
+fix_ops_ownership() {
+  if [[ "$(id -u)" -ne 0 ]]; then
+    return 0
+  fi
+  chown -R sergio:erpadmin "$OUT_BASE" 2>/dev/null \
+    || chown -R sergio:sergio "$OUT_BASE" 2>/dev/null \
+    || true
+  chmod -R ug+rwX "$OUT_BASE" 2>/dev/null || true
+}
+
+fix_ops_ownership
 
 WANT_MAIL=0
 PY_ARGS=()
@@ -54,6 +64,7 @@ fi
 
 export PYTHONUNBUFFERED=1
 /usr/bin/python3 "$ROOT/scripts/ops/digest_diario.py" "${PY_ARGS[@]}"
+fix_ops_ownership
 
 if [[ "$WANT_MAIL" -eq 1 ]]; then
   MAIL_ARGS=(ops:enviar-digest-diario --mail)

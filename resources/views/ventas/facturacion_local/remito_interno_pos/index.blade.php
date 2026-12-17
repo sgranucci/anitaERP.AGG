@@ -280,7 +280,7 @@ window.FACTURACION_LOCAL = {
                     <div id="ri-medios-rapidos" role="group" aria-label="Medios de pago rápidos"></div>
                 </div>
                 <small class="text-muted d-block mt-1">
-                    Efectivo = fondo fijo del local (se completa solo si no elegís otro medio). Transferencias y LISTO disponibles.
+                    Efectivo = fondo fijo del local (se completa solo). Elegí otro medio para reemplazarlo. Para mitad y mitad: bajá el monto a mano y tocá el segundo medio, o usá + Renglón.
                 </small>
             </div>
 

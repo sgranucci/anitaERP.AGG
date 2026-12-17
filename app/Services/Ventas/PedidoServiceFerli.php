@@ -1237,6 +1237,24 @@ class PedidoServiceFerli
 							}
 						}
 
+						if ($funcion == 'update' && (int) ($ids[$i_comb] ?? 0) > 0) {
+							$lineaPicking = Pedido_Combinacion::query()->find((int) $ids[$i_comb]);
+							if ($lineaPicking) {
+								$nuevaCantPares = 0.0;
+								foreach ($medidasSync as $filaMedida) {
+									$nuevaCantPares += (float) ($filaMedida['cantidad'] ?? 0);
+								}
+								$errorPicking = PedidoPickingFerliSupport::errorSiCambiaCantidadConPickingPreparada(
+									$lineaPicking,
+									$nuevaCantPares,
+									$medidasSync
+								);
+								if ($errorPicking !== null) {
+									throw new Exception($errorPicking);
+								}
+							}
+						}
+
 						$contextoOt = null;
 						if ($funcion == 'update' && ($ot_ids[$i_comb] ?? 0) > 0 && is_object($ordentrabajo)) {
 							if (! isset($ot_stock_ids[$i_comb])) {
@@ -1337,6 +1355,24 @@ class PedidoServiceFerli
 			$clienteReasignado = $this->clienteReasignadoDelRenglon($pedidoCombinacionId);
 			if ($clienteReasignado > 0) {
 				$clienteLineaId = $clienteReasignado;
+			}
+
+			if ($funcion == 'update' && $pedidoCombinacionId > 0) {
+				$lineaPicking = Pedido_Combinacion::query()->find($pedidoCombinacionId);
+				if ($lineaPicking) {
+					$nuevaCantPares = 0.0;
+					foreach ($medidasSync as $filaMedida) {
+						$nuevaCantPares += (float) ($filaMedida['cantidad'] ?? 0);
+					}
+					$errorPicking = PedidoPickingFerliSupport::errorSiCambiaCantidadConPickingPreparada(
+						$lineaPicking,
+						$nuevaCantPares,
+						$medidasSync
+					);
+					if ($errorPicking !== null) {
+						throw new Exception($errorPicking);
+					}
+				}
 			}
 
 			$contextoOt = null;
