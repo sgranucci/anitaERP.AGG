@@ -194,10 +194,16 @@ class ComprobanteProveedorControlesLegajoService
                     $resultado['avisos'][] = $hintMoneda;
                 }
 
+                // Tope / % vs total OC (neto+IVA): no sumar percepciones de la factura.
+                $importeTopeOc = (float) ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConTotalOc(
+                    $total,
+                    $conceptos,
+                )['importe'];
+
                 $analisisAnticipo = ComprobanteProveedorAnticipoPctSupport::analizar(
                     $ordencompra,
                     $modoCarga,
-                    $total,
+                    $importeTopeOc,
                     $excluirComprobanteId,
                     $monedaId,
                     $cotizacionFactura,
@@ -216,7 +222,7 @@ class ComprobanteProveedorControlesLegajoService
 
                 $tope = ComprobanteProveedorAnticipoPctSupport::controlarTopeTotalOc(
                     $ordencompra,
-                    $total,
+                    $importeTopeOc,
                     $excluirComprobanteId,
                     $monedaId,
                     $cotizacionFactura,
@@ -341,9 +347,14 @@ class ComprobanteProveedorControlesLegajoService
         }
 
         if ($ocAnticipada) {
+            // Misma base que el total OC (neto+IVA): no el neto COM ni el total con percepciones.
+            $importeTopeOc = (float) ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConTotalOc(
+                $total,
+                $conceptos,
+            )['importe'];
             $topeOc = ComprobanteProveedorAnticipoPctSupport::controlarTopeTotalOc(
                 $ordencompra,
-                $importeFactura,
+                $importeTopeOc,
                 $excluirComprobanteId,
                 $monedaId,
                 $cotizacionFactura,

@@ -26,6 +26,40 @@ final class ComprobanteProveedorImporteComparacionComSupport
     private const TOLERANCIA_EXENTO_EN_TOTAL = 1.0;
 
     /**
+     * Importe a comparar con el total contractual de la OC (neto + IVA).
+     *
+     * La OC no incluye percepciones (IIBB, IVA perc., SIRCREB, etc.). Si se usa el
+     * `total` de la factura, cualquier percepción > tolerancia 1% dispara falso
+     * “supera el total de la OC” en anticipadas (Ferrimaq / OC 225149).
+     *
+     * @param  iterable<object{monto?: mixed, concepto_ivacompras?: object|null}>  $conceptos
+     * @return array{importe: float, percepciones: float, tipo: string, etiqueta: string}
+     */
+    public static function importeParaCompararConTotalOc(float $total, iterable $conceptos): array
+    {
+        $percepciones = 0.0;
+        foreach ($conceptos as $linea) {
+            if ($linea === null) {
+                continue;
+            }
+            $concepto = $linea->concepto_ivacompras ?? null;
+            $tipo = (string) ($concepto?->tipoconcepto ?? '');
+            if (! ComprobanteProveedorConceptoIvaTipos::esPercepcion($tipo)) {
+                continue;
+            }
+            $percepciones += (float) ($linea->monto ?? 0);
+        }
+        $percepciones = round($percepciones, 2);
+
+        return [
+            'importe' => round(max(0.0, $total - $percepciones), 2),
+            'percepciones' => $percepciones,
+            'tipo' => 'total_sin_percepciones',
+            'etiqueta' => 'neto + IVA (sin percepciones)',
+        ];
+    }
+
+    /**
      * @param  iterable<object{concepto_ivacompra_id: int, monto: mixed, concepto_ivacompras?: object|null}>  $conceptos
      *
      * @return array{importe: float, tipo: string, etiqueta: string}

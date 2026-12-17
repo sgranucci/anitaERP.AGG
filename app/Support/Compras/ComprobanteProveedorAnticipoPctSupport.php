@@ -25,7 +25,8 @@ use RuntimeException;
  *
  * Base del esperado: {@see OrdencompraTotalesResumen::desdeModelo} campo `total`
  * (neto + IVA, o precio total si el proveedor no discrimina IVA).
- * La factura se compara por su `total` (importe bruto del comprobante),
+ * La factura se compara por neto + IVA **sin percepciones**
+ * ({@see ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConTotalOc}),
  * convertido a la moneda de la OC ({@see importeEnMonedaOc}) para no mezclar $ y USD.
  */
 final class ComprobanteProveedorAnticipoPctSupport
@@ -498,6 +499,7 @@ final class ComprobanteProveedorAnticipoPctSupport
                 self::cotizacionReferenciaOc($ordencompra),
                 $fechaFactura,
                 true,
+                true, // comparableTopeOc: neto+IVA sin percepciones
             )['importe']);
         } catch (RuntimeException $e) {
             $errores[] = $e->getMessage();
@@ -634,6 +636,7 @@ final class ComprobanteProveedorAnticipoPctSupport
                 $fechaFactura,
                 true,
                 true,
+                true, // comparableTopeOc: neto+IVA sin percepciones
             );
             $actualEnOc = self::importeEnMonedaOc(
                 $ordencompra,

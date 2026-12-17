@@ -301,6 +301,36 @@ class ComprobanteProveedorImporteComparacionComSupportTest extends TestCase
         );
     }
 
+    /**
+     * OC 225149 Ferrimaq: neto+IVA = total OC; la percepción IIBB no debe entrar al tope.
+     */
+    public function test_comparable_tope_oc_excluye_percepcion_iibb(): void
+    {
+        $neto = 274101.46;
+        $iva = 57561.31;
+        $iibb = 16446.09;
+        $total = round($neto + $iva + $iibb, 2);
+
+        $meta = ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConTotalOc(
+            $total,
+            [
+                $this->linea('G', $neto, '50'),
+                $this->linea('I', $iva, '503'),
+                $this->linea('B', $iibb, '25'),
+            ],
+        );
+
+        $this->assertSame(331662.77, $meta['importe']);
+        $this->assertSame(16446.09, $meta['percepciones']);
+        $this->assertSame('total_sin_percepciones', $meta['tipo']);
+
+        $tol = 1.0;
+        $totalOc = 331662.77;
+        $tope = round($totalOc * (1 + $tol / 100.0), 2);
+        $this->assertTrue($meta['importe'] <= $tope + 0.05);
+        $this->assertFalse($total <= $tope + 0.05, 'Con percepciones el total bruto sí supera el tope.');
+    }
+
     public function test_asiento_contra_com_usa_flag_de_ii_en_la_provision(): void
     {
         $src = (string) file_get_contents(

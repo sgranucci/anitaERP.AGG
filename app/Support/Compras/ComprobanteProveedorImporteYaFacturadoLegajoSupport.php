@@ -44,6 +44,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $fechaDestino = null,
         bool $convertirADestino = false,
         bool $conversionEstricta = false,
+        bool $comparableTopeOc = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($ordencompraId <= 0) {
@@ -64,6 +65,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             $fechaDestino,
             $convertirADestino,
             $conversionEstricta,
+            $comparableTopeOc,
         );
     }
 
@@ -183,6 +185,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $cotizacionDestino = 1.0,
         mixed $fechaDestino = null,
         bool $conversionEstricta = false,
+        bool $comparableTopeOc = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($ordencompraId <= 0) {
@@ -214,6 +217,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             $fechaDestino,
             true,
             $conversionEstricta,
+            $comparableTopeOc,
         );
     }
 
@@ -447,6 +451,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $fechaDestino = null,
         bool $convertirADestino = false,
         bool $conversionEstricta = false,
+        bool $comparableTopeOc = false,
     ): array {
         $vacio = ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
         if ($rows->isEmpty()) {
@@ -463,6 +468,7 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
                 $fechaDestino,
                 $convertirADestino,
                 $conversionEstricta,
+                $comparableTopeOc,
             );
             $signo = (string) ($cp->tipotransaccion_compras->signo ?? 'S');
             $esNc = ComprobanteProveedorImputacionApSupport::esNotaCredito($signo);
@@ -494,29 +500,41 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
         mixed $fechaDestino,
         bool $convertirADestino,
         bool $conversionEstricta = false,
+        bool $comparableTopeOc = false,
     ): float {
         $signo = (string) ($cp->tipotransaccion_compras->signo ?? 'S');
         $esNc = ComprobanteProveedorImputacionApSupport::esNotaCredito($signo);
-        $condicionIva = isset($cp->proveedores)
-            ? (int) ($cp->proveedores->condicioniva_id ?? 0)
-            : null;
-        if ($condicionIva !== null && $condicionIva <= 0) {
-            $condicionIva = null;
-        }
+        $total = (float) ($cp->total ?? 0);
+        $conceptos = $cp->comprobante_proveedor_conceptos ?? [];
 
-        $incluirIi = ComprobanteProveedorImporteComparacionComSupport::provisionIncluyeImpuestoInterno(
-            ($cp->comprobante_proveedor_recepciones ?? collect())->map(
-                static fn ($vinculo) => $vinculo->recepcion_proveedores ?? null
-            )
-        );
-        $meta = ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConRecepcion(
-            (string) ($cp->letra ?? ''),
-            $condicionIva,
-            (float) ($cp->total ?? 0),
-            (float) ($cp->subtotal ?? 0),
-            $cp->comprobante_proveedor_conceptos ?? [],
-            $incluirIi,
-        );
+        if ($comparableTopeOc) {
+            // Tope / % anticipo vs total OC (neto+IVA): no sumar percepciones.
+            $meta = ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConTotalOc(
+                $total,
+                $conceptos,
+            );
+        } else {
+            $condicionIva = isset($cp->proveedores)
+                ? (int) ($cp->proveedores->condicioniva_id ?? 0)
+                : null;
+            if ($condicionIva !== null && $condicionIva <= 0) {
+                $condicionIva = null;
+            }
+
+            $incluirIi = ComprobanteProveedorImporteComparacionComSupport::provisionIncluyeImpuestoInterno(
+                ($cp->comprobante_proveedor_recepciones ?? collect())->map(
+                    static fn ($vinculo) => $vinculo->recepcion_proveedores ?? null
+                )
+            );
+            $meta = ComprobanteProveedorImporteComparacionComSupport::importeParaCompararConRecepcion(
+                (string) ($cp->letra ?? ''),
+                $condicionIva,
+                $total,
+                (float) ($cp->subtotal ?? 0),
+                $conceptos,
+                $incluirIi,
+            );
+        }
         $monto = round((float) $meta['importe'], 2);
         if ($esNc) {
             $monto = -abs($monto);
