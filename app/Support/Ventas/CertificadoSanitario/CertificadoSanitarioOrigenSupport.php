@@ -103,12 +103,28 @@ final class CertificadoSanitarioOrigenSupport
      * @param  \Illuminate\Support\Collection<int, PedidoCertificadoLinea>  $lineas
      * @return \Illuminate\Support\Collection<int, PedidoCertificadoLinea>
      */
-    public static function enriquecerLineas($lineas)
+    public static function enriquecerLineas($lineas, ?\Carbon\Carbon $fechaCert = null)
     {
-        return $lineas->map(function (PedidoCertificadoLinea $l) {
+        $fecha = $fechaCert ?? now();
+
+        return $lineas->map(function (PedidoCertificadoLinea $l) use ($fecha) {
             if (! self::esProductoTercero($l->prefijoSenasa)) {
                 return $l;
             }
+
+            // Manda el amparo del lote del día (lot_certsan), no el histórico certart.
+            $tropa = CertificadoSanitarioLoteAnitaSupport::resolverTropa(
+                $l->sku,
+                $fecha,
+                $l->vencimientoEnDias,
+                $l->articuloId
+            );
+            if (trim((string) ($tropa['cert_origen'] ?? '')) !== '') {
+                return $l->conCertificadoOrigen(
+                    self::normalizar((string) $tropa['cert_origen'], $l->prefijoSenasa)
+                );
+            }
+
             if (trim($l->certificadoOrigen) !== '') {
                 return $l;
             }

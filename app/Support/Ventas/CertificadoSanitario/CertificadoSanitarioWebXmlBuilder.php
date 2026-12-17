@@ -103,9 +103,11 @@ final class CertificadoSanitarioWebXmlBuilder
 
                 continue;
             }
-            $origen = trim((string) ($grupo['certificadoOrigen'] ?? $base->certificadoOrigen ?? ''));
-            if ($origen === '' && trim($tropa['cert_origen']) !== '') {
-                $origen = trim($tropa['cert_origen']);
+            // Como Anita busca_lote: manda lot_certsan del día (tropa). El cert_tercero
+            // histórico / guardado en la línea solo si ese día no hay amparo en lotes.
+            $origen = trim((string) ($tropa['cert_origen'] ?? ''));
+            if ($origen === '') {
+                $origen = trim((string) ($grupo['certificadoOrigen'] ?? $base->certificadoOrigen ?? ''));
             }
             if ($origen === '' && CertificadoSanitarioOrigenSupport::esProductoTercero($base->prefijoSenasa)) {
                 $origen = CertificadoSanitarioOrigenSupport::resolverParaSku($base->sku, $base->prefijoSenasa);

@@ -392,23 +392,47 @@ class CertificadoSanitarioService
     }
 
     /**
-     * Completa cert_tercero vacío en productos de tercero (prefijo ≠ establecimiento propio).
+     * Completa / alinea cert_tercero en productos de tercero.
+     * Prioridad: lot_certsan del día del certificado (como Anita busca_lote); si no hay, histórico.
      *
      * @return bool true si actualizó alguna línea
      */
     private function completarCertTerceroFaltantes(CertificadoSanitario $cert): bool
     {
         $actualizo = false;
+        $fecha = $cert->fecha instanceof \Carbon\Carbon
+            ? $cert->fecha
+            : \Carbon\Carbon::parse((string) $cert->fecha);
+
         foreach ($cert->articulos as $item) {
-            if (trim((string) ($item->cert_tercero ?? '')) !== '') {
-                continue;
-            }
             $prefijo = trim((string) ($item->articulo?->codigosenasas?->prefijo ?? ''));
             if (! CertificadoSanitarioOrigenSupport::esProductoTercero($prefijo)) {
                 continue;
             }
-            $origen = CertificadoSanitarioOrigenSupport::resolverParaSku((string) $item->sku, $prefijo);
+
+            $origen = '';
+            $tropa = CertificadoSanitarioLoteAnitaSupport::resolverTropa(
+                (string) $item->sku,
+                $fecha,
+                (int) ($item->articulo?->vencimientoendia ?? 0),
+                (int) ($item->articulo_id ?? 0) ?: null,
+            );
+            if (trim((string) ($tropa['cert_origen'] ?? '')) !== '') {
+                $origen = CertificadoSanitarioOrigenSupport::normalizar(
+                    (string) $tropa['cert_origen'],
+                    $prefijo
+                );
+            }
             if ($origen === '') {
+                if (trim((string) ($item->cert_tercero ?? '')) !== '') {
+                    continue;
+                }
+                $origen = CertificadoSanitarioOrigenSupport::resolverParaSku((string) $item->sku, $prefijo);
+            }
+            if ($origen === '') {
+                continue;
+            }
+            if (trim((string) ($item->cert_tercero ?? '')) === $origen) {
                 continue;
             }
             $item->cert_tercero = $origen;
