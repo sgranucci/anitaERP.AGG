@@ -84,6 +84,7 @@ use App\Support\Ventas\RemitoFormularioLeyendaSupport;
 use App\Support\Ventas\ReceptorEventualContactoSupport;
 use App\Support\Ventas\RemitoValorAseguradoSupport;
 use App\Support\Ventas\ClienteDespachoSupport;
+use App\Support\Ventas\ClienteArticuloSuspendidoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\ClienteEntregaPedidoSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
@@ -591,6 +592,15 @@ class FacturacionService
 
 				if (!$articulo)
 					return ['error' => 'Artículo inexistente'];
+
+				if ($mensajeSuspension = ClienteArticuloSuspendidoSupport::mensajeSiSuspendido(
+					(int) $cliente_id,
+					(int) $articulo->id,
+					(string) ($articulo->sku ?? ''),
+					(string) ($articulo->descripcion ?? '')
+				)) {
+					return ['error' => $mensajeSuspension];
+				}
 
 				$numeroItem = (int) ($pedido_articulo->numeroitem ?? ($offItem + 1));
 				$errorListaprecio = \App\Support\Ventas\ArticuloListaprecioLineaVentasSupport::validarPedidoArticuloPersistido(
@@ -3055,6 +3065,21 @@ class FacturacionService
 			$articulos = [$articulos];
 		}
 		$codigosArticulo = $data['codigoarticulos'] ?? [];
+		$omiteArticuloSuspendido = $esPosMostrador
+			|| $esNcMostrador
+			|| ($tipotransaccionCalculo && $tipotransaccionCalculo->esNotaCredito())
+			|| NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data)
+			|| ComprobanteAjustePercepcionSupport::payloadEsAjuste($data);
+		if (! $omiteArticuloSuspendido) {
+			$errorSuspendido = ClienteArticuloSuspendidoSupport::validarLineas(
+				(int) ($data['cliente_id'] ?? 0),
+				$articulos,
+				is_array($codigosArticulo) ? $codigosArticulo : []
+			);
+			if ($errorSuspendido !== null) {
+				return $errorSuspendido;
+			}
+		}
 		$descripciones = $data['descripcionarticulos'] ?? [];
 		if (! is_array($descripciones)) {
 			$descripciones = [$descripciones];
@@ -13127,6 +13152,25 @@ class FacturacionService
 		$remito_articulo_ids = $data['remito_articulo_ids'] ?? [];
 		if ($remito_articulo_ids === []) {
 			$remito_articulo_ids = $remitoArticuloRepo->findPorRemitoId($remito->id)->pluck('id')->all();
+		}
+
+		$articulosRemitoAFacturar = [];
+		foreach ($remito_articulo_ids as $remitoArticuloIdSuspension) {
+			$lineaSuspension = $remitoArticuloRepo->find($remitoArticuloIdSuspension);
+			if (! $lineaSuspension || (int) $lineaSuspension->remito_id !== (int) $remito->id) {
+				continue;
+			}
+			if (! $this->aceptarLineasRemitoYaFacturadas
+				&& ! \App\Support\Ventas\RemitoEstadosSupport::lineaPendienteDeFacturar($lineaSuspension)) {
+				continue;
+			}
+			$articulosRemitoAFacturar[] = (int) $lineaSuspension->articulo_id;
+		}
+		if ($errorSuspendido = ClienteArticuloSuspendidoSupport::validarLineas(
+			(int) $cliente_id,
+			$articulosRemitoAFacturar
+		)) {
+			return $errorSuspendido;
 		}
 
 		$dataFactura = [];

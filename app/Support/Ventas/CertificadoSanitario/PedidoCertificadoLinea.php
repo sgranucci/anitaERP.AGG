@@ -40,6 +40,11 @@ final class PedidoCertificadoLinea
         public readonly string $provinciaNombre,
         /** Amparo SENASA de terceros (certart.certa_cert_terc / se:certificadoDeOrigen). */
         public readonly string $certificadoOrigen = '',
+        /**
+         * Código de línea de artículo (Anita stkm_linea). Línea 3 = Importado pero Nacional
+         * → tag certificadoDeOrigenImportado en el XML.
+         */
+        public readonly string $lineaCodigo = '',
     ) {
     }
 
@@ -77,6 +82,7 @@ final class PedidoCertificadoLinea
             localidadNombre: $this->localidadNombre,
             provinciaNombre: $this->provinciaNombre,
             certificadoOrigen: trim($certificadoOrigen),
+            lineaCodigo: $this->lineaCodigo,
         );
     }
 
@@ -114,6 +120,7 @@ final class PedidoCertificadoLinea
             localidadNombre: $localidadNombre,
             provinciaNombre: $provinciaNombre,
             certificadoOrigen: $this->certificadoOrigen,
+            lineaCodigo: $this->lineaCodigo,
         );
     }
 

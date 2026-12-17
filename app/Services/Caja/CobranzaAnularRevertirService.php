@@ -385,17 +385,25 @@ class CobranzaAnularRevertirService
             $tesoreriaBorrada = true;
         }
 
+        $tipoAnita = $borrarCabecera !== null
+            ? CobranzaService::tipoPagoAnitaDesdeTipoCajaId((int) $borrarCabecera->tipotransaccion_caja_id)
+            : 'COB';
+        // COA: también intentar COB (legado: anticipos grabados mal como COB).
+        $tiposAnitaBorrar = $tipoAnita === 'COA' ? ['COA', 'COB'] : [$tipoAnita];
+
         if (! $tesoreriaBorrada && $numeroTransaccion !== '') {
             $empresaAnita = SicoreEmpresaAnitaSupport::codigoEmpresaAnita($empresaId);
             if ($empresaAnita <= 0) {
                 $empresaAnita = $empresaId;
             }
-            IngresoEgresoAnitaTesmovSupport::eliminarTesoreriaPorClave(
-                'COB',
-                (int) $numeroTransaccion,
-                $empresaAnita,
-                'cobranza anular '.$cobranzaId
-            );
+            foreach ($tiposAnitaBorrar as $tipoPagoAnita) {
+                IngresoEgresoAnitaTesmovSupport::eliminarTesoreriaPorClave(
+                    $tipoPagoAnita,
+                    (int) $numeroTransaccion,
+                    $empresaAnita,
+                    'cobranza anular '.$cobranzaId
+                );
+            }
         }
 
         try {
@@ -407,13 +415,16 @@ class CobranzaAnularRevertirService
             ]);
         }
 
-        try {
-            $this->cobranzaService->borraAnita('COB', 'X', 0, $numeroTransaccion, $empresaId);
-        } catch (Throwable $e) {
-            Log::warning('cobranza.anular.borra_anita_pago', [
-                'cobranza_id' => $cobranzaId,
-                'error' => $e->getMessage(),
-            ]);
+        foreach ($tiposAnitaBorrar as $tipoPagoAnita) {
+            try {
+                $this->cobranzaService->borraAnita($tipoPagoAnita, 'X', 0, $numeroTransaccion, $empresaId);
+            } catch (Throwable $e) {
+                Log::warning('cobranza.anular.borra_anita_pago', [
+                    'cobranza_id' => $cobranzaId,
+                    'pag_tipo' => $tipoPagoAnita,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         $chequesAnula = ChequeOperacionActivaSupport::anularPorCobranza(
@@ -814,9 +825,21 @@ class CobranzaAnularRevertirService
             }
         }
 
+        $payloadAnita = [
+            'cliente_id' => (int) $local['cliente_id'],
+            'fecha' => $fecha,
+            'detalle' => (string) $local['detalle'],
+            'empresa_id' => (int) $local['empresa_id'],
+            'tipotransaccion_caja_id' => (int) ($reverso->tipotransaccion_caja_id ?? 0),
+            'cuentacaja_ids' => $cuentacajaIds,
+            'moneda_ids' => $monedaIds,
+            'montos' => $montos,
+            'cotizaciones' => $cotizaciones,
+            'observaciones' => $observaciones,
+        ];
         $anita = $this->cobranzaService->grabaAnita(
             $fecha,
-            'COB',
+            $this->cobranzaService->tipoPagoAnitaDesdeData($payloadAnita),
             'X',
             0,
             (string) $reverso->numerotransaccion,
@@ -824,17 +847,7 @@ class CobranzaAnularRevertirService
             (float) $local['cotizacion'],
             (string) $local['detalle'],
             (int) $local['empresa_id'],
-            [
-                'cliente_id' => (int) $local['cliente_id'],
-                'fecha' => $fecha,
-                'detalle' => (string) $local['detalle'],
-                'empresa_id' => (int) $local['empresa_id'],
-                'cuentacaja_ids' => $cuentacajaIds,
-                'moneda_ids' => $monedaIds,
-                'montos' => $montos,
-                'cotizaciones' => $cotizaciones,
-                'observaciones' => $observaciones,
-            ],
+            $payloadAnita,
         );
         if (is_array($anita) && isset($anita['error'])) {
             throw new RuntimeException((string) ($anita['mensaje'] ?? 'Error al grabar la reversión en Anita.'));

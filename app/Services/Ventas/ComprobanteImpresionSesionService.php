@@ -286,7 +286,15 @@ class ComprobanteImpresionSesionService
             $venta->clientes,
             $soloFormulario
         );
-        $pack = $this->packDesdeContexto($contexto, $docs, $modo, $soloFormulario);
+        // Al facturar: solo lo del programa (INC/CINAMIG = factura + NAS). Remito/pedido
+        // se completan desde DEFAULT solo si la sesión pide un formulario concreto.
+        $pack = $this->packDesdeContexto(
+            $contexto,
+            $docs,
+            $modo,
+            $soloFormulario,
+            $soloFormulario !== null
+        );
 
         return $this->payload($contexto, $pack, 'FACTURA', (int) $venta->id, $modo, $soloFormulario, $docs);
     }
@@ -307,7 +315,7 @@ class ComprobanteImpresionSesionService
             $pedido->clientes,
             $formulario
         );
-        $pack = $this->packDesdeContexto($contexto, $docs, $modo, $formulario);
+        $pack = $this->packDesdeContexto($contexto, $docs, $modo, $formulario, true);
 
         return $this->payload($contexto, $pack, 'PEDIDO', (int) $pedido->id, $modo, $formulario, $docs);
     }
@@ -328,7 +336,7 @@ class ComprobanteImpresionSesionService
             $remito->clientes,
             $formulario
         );
-        $pack = $this->packDesdeContexto($contexto, $docs, $modo, $formulario);
+        $pack = $this->packDesdeContexto($contexto, $docs, $modo, $formulario, true);
 
         return $this->payload($contexto, $pack, 'REMITO', (int) $remito->id, $modo, $formulario, $docs);
     }
@@ -1119,8 +1127,13 @@ class ComprobanteImpresionSesionService
      * @param  array<string, array{id: int, codigo: string, fecha: string}>  $docs
      * @return list<array<string, mixed>>
      */
-    private function packDesdeContexto(array $contexto, array $docs, string $modo, ?string $soloFormulario): array
-    {
+    private function packDesdeContexto(
+        array $contexto,
+        array $docs,
+        string $modo,
+        ?string $soloFormulario,
+        bool $completarDesdeDefault = false
+    ): array {
         $programa = $contexto['programa'] ?? null;
         if (! $programa) {
             return [];
@@ -1146,13 +1159,15 @@ class ComprobanteImpresionSesionService
             $modo === 'CONSULTA'
         );
 
-        // Cliente con programa solo-FACTURA (ej. INC SA): remito/pedido sin líneas → sesión vacía.
+        // Remito/pedido: completar formularios ausentes del programa con DEFAULT.
+        // Facturar: no (programa solo-FACTURA de INC/CINAMIG no debe sumar remito/pedido).
         return ComprobanteImpresionResolverSupport::anexarFormulariosFaltantesDesdeDefault(
             $pack,
             $empresaId > 0 ? $empresaId : null,
             $docs,
             $soloFormulario,
-            $modo === 'CONSULTA'
+            $modo === 'CONSULTA',
+            $completarDesdeDefault
         );
     }
 
@@ -1407,7 +1422,14 @@ class ComprobanteImpresionSesionService
 
         if ($pdfPath && is_file($pdfPath)) {
             if ($salida) {
-                $despacho = ComprobanteImpresionDespachoSupport::despachar($pdfPath, $salida, $destino);
+                $metaNas = ! empty($destino) ? [
+                    'cuit' => $linea['documento_cuit'] ?? null,
+                    'codigo' => $linea['documento_codigo'] ?? null,
+                    'fecha' => $linea['documento_fecha'] ?? null,
+                    'nombre' => $linea['documento_nombre'] ?? null,
+                    'formulario' => $formulario,
+                ] : null;
+                $despacho = ComprobanteImpresionDespachoSupport::despachar($pdfPath, $salida, $destino, $metaNas);
                 $ok = $despacho['ok'];
                 $mensaje = $despacho['mensaje'];
                 $medio = $despacho['medio'];

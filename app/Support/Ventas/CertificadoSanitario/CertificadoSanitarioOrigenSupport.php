@@ -7,14 +7,20 @@ use App\Models\Ventas\CertificadoSanitarioArticulo;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Certificado de origen SENASA (amparo de terceros).
+ * Certificado de origen SENASA (amparo de terceros / importado).
  *
- * Port de certsan.fc + carga_certart.fc: si el producto pertenece a otro
- * establecimiento (prefijo ≠ SENASA_ESTABLECIMIENTO), el XML debe llevar
- * <se:certificadoDeOrigen> (ej. 3353-A-09459). En Anita vive en certart.certa_cert_terc.
+ * Port de certsan.fc + carga_certart.fc:
+ * - Producto de otro establecimiento → <se:certificadoDeOrigen> (ej. 3353-A-09459)
+ *   desde certart.certa_cert_terc / lotes.lot_certsan.
+ * - Línea Anita stkm_linea 000003 (“Importado pero Nacional”) →
+ *   <se:certificadoDeOrigenImportado> (número de cert. de importación).
+ * - Prefijo = establecimiento propio (1154) → no emite origen.
  */
 final class CertificadoSanitarioOrigenSupport
 {
+    /** Anita stkm_linea "000003" / ERP linea.codigo 3. */
+    public const LINEA_ORIGEN_IMPORTADO = '3';
+
     /** @var array<string, string> sku normalizado => amparo */
     private static array $cacheSku = [];
 
@@ -31,6 +37,39 @@ final class CertificadoSanitarioOrigenSupport
         }
 
         return $prefijo !== self::establecimientoPropio();
+    }
+
+    /**
+     * certsan.fc: strncmp(stkm_linea, "000003", 6) → tag Importado.
+     */
+    public static function esLineaOrigenImportado(?string $lineaCodigo): bool
+    {
+        $codigo = ltrim(trim((string) $lineaCodigo), '0');
+
+        return $codigo === self::LINEA_ORIGEN_IMPORTADO;
+    }
+
+    /**
+     * Nombre del tag XML según línea de artículo (certsan.fc).
+     */
+    public static function tagOrigenXml(?string $lineaCodigo): string
+    {
+        return self::esLineaOrigenImportado($lineaCodigo)
+            ? 'certificadoDeOrigenImportado'
+            : 'certificadoDeOrigen';
+    }
+
+    /**
+     * Anita: si el valor empieza con '0', emite desde el segundo carácter.
+     */
+    public static function valorOrigenParaXml(string $origen): string
+    {
+        $origen = trim($origen);
+        if ($origen !== '' && isset($origen[0]) && $origen[0] === '0') {
+            return substr($origen, 1);
+        }
+
+        return $origen;
     }
 
     /**

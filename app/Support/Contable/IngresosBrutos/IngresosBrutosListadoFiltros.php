@@ -28,12 +28,24 @@ final class IngresosBrutosListadoFiltros
     /** Retenciones compras — aplicativo Rentas Río Negro (p-ingbruto Crown). */
     public const TIPO_RETENCIONES_RIO_NEGRO = 'retenciones_rio_negro';
 
+    /** Percepciones Salta — SIRCAR diseño N° 1 (jurisdicción 917). */
+    public const TIPO_PERCEPCIONES_SALTA = 'percepciones_salta';
+
+    /** Retenciones Salta — SIRCAR diseño N° 1 (jurisdicción 917). */
+    public const TIPO_RETENCIONES_SALTA = 'retenciones_salta';
+
+    /** Ítems de pago a cuenta (actasalta.txt). */
+    public const TIPO_ACTA_SALTA = 'acta_salta';
+
     /** @var array<string, string> */
     public const TIPOS = [
         self::TIPO_RETENCIONES => 'Retenciones ARBA',
         self::TIPO_PERCEPCIONES => 'Percepciones ARBA',
         self::TIPO_CABA => 'CABA (AGIP) — Retenciones y percepciones',
         self::TIPO_RETENCIONES_RIO_NEGRO => 'Retenciones Río Negro (Rentas)',
+        self::TIPO_PERCEPCIONES_SALTA => 'Percepciones Salta (SIRCAR)',
+        self::TIPO_RETENCIONES_SALTA => 'Retenciones Salta (SIRCAR)',
+        self::TIPO_ACTA_SALTA => 'Salta — pago a cuenta (ítems)',
     ];
 
     /** Preferencias / bookmarks viejos → tipo unificado. */
@@ -181,6 +193,31 @@ final class IngresosBrutosListadoFiltros
         return $tipo === self::TIPO_RETENCIONES_RIO_NEGRO;
     }
 
+    public static function esPresentacionSaltaPercepciones(string $tipo): bool
+    {
+        return $tipo === self::TIPO_PERCEPCIONES_SALTA;
+    }
+
+    public static function esPresentacionSaltaRetenciones(string $tipo): bool
+    {
+        return $tipo === self::TIPO_RETENCIONES_SALTA;
+    }
+
+    public static function esPresentacionSaltaSircar(string $tipo): bool
+    {
+        return self::esPresentacionSaltaPercepciones($tipo) || self::esPresentacionSaltaRetenciones($tipo);
+    }
+
+    public static function esActaSalta(string $tipo): bool
+    {
+        return $tipo === self::TIPO_ACTA_SALTA;
+    }
+
+    public static function esPresentacionSalta(string $tipo): bool
+    {
+        return self::esPresentacionSaltaSircar($tipo) || self::esActaSalta($tipo);
+    }
+
     public static function esRetencion(string $tipo): bool
     {
         $tipo = self::normalizarTipo($tipo);
@@ -188,6 +225,7 @@ final class IngresosBrutosListadoFiltros
         return in_array($tipo, [
             self::TIPO_RETENCIONES,
             self::TIPO_RETENCIONES_RIO_NEGRO,
+            self::TIPO_RETENCIONES_SALTA,
         ], true);
     }
 
@@ -215,8 +253,8 @@ final class IngresosBrutosListadoFiltros
 
     /**
      * Fija la provincia del fisco según el tipo:
-     * CABA 901, Río Negro 916, resto Buenos Aires 902.
-     * AGIP y Rentas RN son DDJJ mensuales.
+     * CABA 901, Río Negro 916, Salta 917, resto Buenos Aires 902.
+     * AGIP, Rentas RN y Salta son DDJJ mensuales.
      *
      * @param  array<string, mixed>  $filtros
      * @return array<string, mixed>
@@ -231,6 +269,7 @@ final class IngresosBrutosListadoFiltros
         $jurisdiccion = match (true) {
             self::esPresentacionAgip($tipo) => 901,
             self::esPresentacionRioNegro($tipo) => IngresosBrutosAgenteOpcionesSupport::JURISDICCION_RIO_NEGRO,
+            self::esPresentacionSalta($tipo) => IngresosBrutosAgenteOpcionesSupport::JURISDICCION_SALTA,
             default => 902,
         };
         $provincia = IngresosBrutosAgenteOpcionesSupport::datosProvincia($jurisdiccion);
@@ -238,7 +277,7 @@ final class IngresosBrutosListadoFiltros
             $filtros['provincia_id'] = $provincia['id'];
         }
 
-        if (self::esPresentacionAgip($tipo) || self::esPresentacionRioNegro($tipo)) {
+        if (self::esPresentacionAgip($tipo) || self::esPresentacionRioNegro($tipo) || self::esPresentacionSalta($tipo)) {
             $filtros['liquidacion'] = 3;
             $periodo = (string) ($filtros['periodo'] ?? self::periodoDefault());
             [$desde, $hasta] = self::rangoDesdeLiquidacion($periodo, 3);

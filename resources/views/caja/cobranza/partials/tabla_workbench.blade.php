@@ -8,12 +8,17 @@
         @include('includes.listado.workbench_columnas_dnd', [...]) y partials.workbench_modales.
 --}}
 @php
+    use App\Support\Caja\CobranzaListadoFiltros;
+    use App\Support\Caja\CobranzaListadoSupport;
     use App\Support\Listado\ListadoGrillaConfigSupport as LwGrilla;
 
     $columnasVisibles = $columnasVisibles ?? [];
     $catalogoColumnas = $catalogoColumnas ?? [];
     $etiquetasColumnas = $etiquetasColumnas ?? [];
     $grillaLayout = $grillaLayout ?? [];
+    $totalesPorReparto = $totalesPorReparto ?? collect();
+    $totalesRango = $totalesRango ?? null;
+    $muestraSubtotalesReparto = CobranzaListadoFiltros::esOrdenReparto($filtros ?? []);
 
     $layoutPorKey = [];
     foreach ($grillaLayout as $filaLayout) {
@@ -101,6 +106,14 @@
                             </div>
                         </td>
                     </tr>
+                    @if ($muestraSubtotalesReparto && CobranzaListadoSupport::esCierreReparto($data, $totalesPorReparto))
+                        @include('caja.cobranza.partials.fila_subtotal_reparto', [
+                            'metaReparto' => CobranzaListadoSupport::metaReparto($data, $totalesPorReparto),
+                            'conAcciones' => true,
+                            'columnasVisibles' => $columnasVisibles,
+                            'catalogoColumnas' => $catalogoColumnas,
+                        ])
+                    @endif
                 @empty
                     <tr>
                         <td colspan="{{ count($columnasVisibles) + 1 }}" class="text-center text-muted py-4">
@@ -109,6 +122,16 @@
                     </tr>
                 @endforelse
             </tbody>
+            @if (($cobranza ?? collect())->count() > 0 && $muestraSubtotalesReparto && $totalesRango)
+                <tfoot>
+                    @include('caja.cobranza.partials.fila_total_rango', [
+                        'totalesRango' => $totalesRango,
+                        'conAcciones' => true,
+                        'columnasVisibles' => $columnasVisibles,
+                        'catalogoColumnas' => $catalogoColumnas,
+                    ])
+                </tfoot>
+            @endif
         </table>
     </div>
 </div>

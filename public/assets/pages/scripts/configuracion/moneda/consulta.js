@@ -53,10 +53,12 @@ function aplicarMonedaElegida(id, codigo, nombre) {
     var $link = ptrMoneda_id.closest('.tm-moneda-campo').find('.btn-link-editar-moneda');
     if ($link.length) {
         if (id) {
-            $link.removeClass('d-none').attr(
-                'href',
-                carpetaBase + '/configuracion/moneda/' + id + '/editar?origen=modal_consulta&vista=consulta'
-            );
+            var hrefMoneda = carpetaBase + '/configuracion/moneda/' + id + '/editar?origen=modal_consulta&vista=consulta';
+            var pathMoneda = window.location.pathname || '';
+            if (pathMoneda.indexOf('/configuracion/moneda') === -1 && pathMoneda.indexOf('/stock/listaprecio') === -1) {
+                hrefMoneda += '&retorno=' + encodeURIComponent(pathMoneda + (window.location.search || ''));
+            }
+            $link.removeClass('d-none').attr('href', hrefMoneda);
         } else {
             $link.addClass('d-none').attr('href', '#');
         }
@@ -184,6 +186,13 @@ function manejarTeclaCodigoMoneda(e) {
     e.stopImmediatePropagation();
     apuntarMonedaDesde(target);
     leerMonedaPorCodigo(target.value, target, null, { avisar: false });
+    var sig = target.getAttribute('data-siguiente');
+    if (sig) {
+        var siguiente = document.querySelector(sig);
+        if (siguiente) {
+            siguiente.focus();
+        }
+    }
 }
 
 var capturaTeclaCodigoMonedaActiva = false;

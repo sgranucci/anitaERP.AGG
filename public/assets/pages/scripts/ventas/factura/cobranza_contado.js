@@ -5,6 +5,7 @@
     var totalObjetivo = 0;
     var pendienteEmitir = false;
     var conservarPayloadAlCerrar = false;
+    var emisionConfirmada = false;
     var TOL = 0.02;
 
     function carpeta() {
@@ -330,42 +331,41 @@
 
         conservarPayloadAlCerrar = true;
         pendienteEmitir = false;
+        emisionConfirmada = true;
         $('#fm-modal-cobrar').modal('hide');
         if (typeof window.enviarComprobanteFacturaMostradorAjax === 'function') {
             window.enviarComprobanteFacturaMostradorAjax();
         }
     }
 
-    function formTieneMediosYa() {
-        var raw = $('#formgeneral').find('input[name="medios_pago"].js-fm-cobranza-payload').val();
-        if (!raw) {
-            return false;
-        }
-        try {
-            var arr = JSON.parse(raw);
-            return Array.isArray(arr) && arr.length > 0;
-        } catch (e) {
-            return false;
-        }
-    }
-
     /**
      * Hook desde crear.js. false = se abre el modal y se corta la emisión.
+     * El botón «Continuar a cobranza» siempre abre el modal. Solo «Facturar y cobrar»
+     * marca emisionConfirmada y deja pasar el POST.
      */
     function antesDeEmitir() {
-        if (formTieneMediosYa()) {
-            return true;
-        }
         if (!debeAbrirModal()) {
             return true;
         }
-        // Config puede estar stale; si abre_cobranza y habilitada, abrir modal.
         pendienteEmitir = true;
+        $('#formgeneral').find('.js-fm-cobranza-payload').remove();
         if (!abrirModal()) {
             pendienteEmitir = false;
-            return true;
+            return false;
         }
         return false;
+    }
+
+    function consumirEmisionConfirmada() {
+        if (!emisionConfirmada) {
+            return false;
+        }
+        emisionConfirmada = false;
+        return true;
+    }
+
+    function anularEmisionConfirmada() {
+        emisionConfirmada = false;
     }
 
     function apilarModalConsultaSobreCobranza(selector) {
@@ -501,6 +501,8 @@
         abrirModal: abrirModal,
         antesDeEmitir: antesDeEmitir,
         actualizarBotonEmitir: actualizarBotonEmitir,
+        consumirEmisionConfirmada: consumirEmisionConfirmada,
+        anularEmisionConfirmada: anularEmisionConfirmada,
     };
 
     $(function () {

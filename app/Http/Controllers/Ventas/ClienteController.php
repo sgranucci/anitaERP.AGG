@@ -1504,6 +1504,15 @@ class ClienteController extends Controller
     // Editar cuenta corriente
     public function consultarDeuda($cliente_id, $empresa_id, $venta_id = null)
     {
+        // Cobranza: trae FAC/COA/NC todavía abiertas en Anita (climov) que no están en el ERP.
+        if ($venta_id === null && (int) $cliente_id > 0) {
+            \App\Support\Caja\CobranzaDeudaAnitaSyncSupport::sincronizarCliente(
+                (int) $cliente_id,
+                (int) $empresa_id,
+                auth()->id() ? (int) auth()->id() : null,
+            );
+        }
+
         $cuentacorriente = $this->cliente_cuentacorrienteRepository->consultarDeuda($cliente_id, $empresa_id, $venta_id);
 
         return $cuentacorriente;

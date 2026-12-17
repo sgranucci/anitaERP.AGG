@@ -729,10 +729,11 @@ Route::delete('stock/categoria/{id}', 'Stock\CategoriaController@eliminar')->nam
  */
 
 Route::get('stock/listaprecio', 'Stock\ListaprecioController@index')->name('listaprecio');
+Route::get('stock/listar-listaprecio/{formato?}/{busqueda?}', 'Stock\ListaprecioController@listar')->name('lista_listaprecio');
 Route::get('stock/listaprecio/crear', 'Stock\ListaprecioController@crear')->name('crear_listaprecio');
 Route::post('stock/listaprecio', 'Stock\ListaprecioController@guardar')->name('guardar_listaprecio');
-Route::get('stock/listaprecio/{id}/editar', 'Stock\ListaprecioController@editar')->name('editar_listaprecio');
-Route::put('stock/listaprecio/{id}', 'Stock\ListaprecioController@actualizar')->name('actualizar_listaprecio');
+Route::get('stock/listaprecio/{id}/editar', 'Stock\ListaprecioController@editar')->name('editar_listaprecio')->middleware('modo.consulta');
+Route::put('stock/listaprecio/{id}', 'Stock\ListaprecioController@actualizar')->name('actualizar_listaprecio')->middleware('modo.consulta');
 Route::delete('stock/listaprecio/{id}', 'Stock\ListaprecioController@eliminar')->name('eliminar_listaprecio');
 Route::post('stock/listaprecio/consultalistaprecio', 'Stock\ListaprecioController@consultaListaprecio')->name('consulta_listaprecio');
 Route::get('stock/leerlistaprecio/{codigo}', 'Stock\ListaprecioController@leeUnListaprecioPorCodigo')->name('leer_listaprecio');
@@ -2349,6 +2350,8 @@ Route::post('direccion/consulta-inteligente/explorar/{entidad}/snapshot', 'Direc
 
 Route::get('ventas/iva-ventas', 'Ventas\IvaVentasReporteController@index')->name('iva_ventas');
 Route::get('ventas/listar-iva-ventas/{formato}', 'Ventas\IvaVentasReporteController@exportar')->name('listar_iva_ventas');
+Route::get('ventas/comprobantes-nas', 'Ventas\ComprobantesNasBusquedaController@index')->name('comprobantes_nas');
+Route::get('ventas/comprobantes-nas/pdf', 'Ventas\ComprobantesNasBusquedaController@verPdf')->name('comprobantes_nas_pdf');
 Route::get('ventas/cliente-cuentacorriente-reporte', 'Ventas\ClienteCuentacorrienteReporteController@index')->name('cliente_cuentacorriente_reporte');
 Route::get('ventas/listar-cliente-cuentacorriente-reporte/{formato}', 'Ventas\ClienteCuentacorrienteReporteController@exportar')->name('listar_cliente_cuentacorriente_reporte');
 Route::get('ventas/ventas-por-concepto', 'Ventas\VentasPorConceptoReporteController@index')->name('ventas_por_concepto');
@@ -4474,6 +4477,7 @@ Route::delete('caja/cobranza/workbench/vista/{id}', 'Caja\CobranzaController@eli
 Route::post('caja/cobranza/workbench/columnas', 'Caja\CobranzaController@guardarColumnasListado')->name('guardar_columnas_listado_cobranza');
 Route::post('caja/cobranza/workbench/etiquetas', 'Caja\CobranzaController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_cobranza');
 Route::get('caja/cobranza/crear/{venta_id?}/{caja?}', 'Caja\CobranzaController@crear')->name('crear_cobranza');
+Route::post('caja/cobranza/api/importar-deuda-anita', 'Caja\CobranzaController@apiImportarDeudaAnita')->name('api_importar_deuda_anita_cobranza');
 Route::post('caja/cobranza', 'Caja\CobranzaController@guardar')->name('guardar_cobranza');
 Route::get('caja/cobranza/{id}/{origen?}/editar', 'Caja\CobranzaController@editar')->name('editar_cobranza');
 Route::put('caja/actualizarcobranza/{id}', 'Caja\CobranzaController@actualizar')->name('actualizar_cobranza');

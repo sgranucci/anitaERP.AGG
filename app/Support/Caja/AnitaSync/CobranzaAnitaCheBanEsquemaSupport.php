@@ -304,7 +304,7 @@ final class CobranzaAnitaCheBanEsquemaSupport
     }
 
     /**
-     * auxpag de medio de cobro (ATE) o cheque (CHT) / aplicación a factura.
+     * auxpag de medio de cobro (clave tctes por cuenta, p.ej. BNA/ED1) o cheque (CHT) / aplicación a factura.
      *
      * @param  array<string, mixed>  $ctx
      * @return array{campos:string,valores:string}

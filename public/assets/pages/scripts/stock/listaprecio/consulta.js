@@ -16,6 +16,23 @@ function csrfTokenListaprecio() {
         || '';
 }
 
+function retornoLlamadorListaprecio() {
+    var path = window.location.pathname || '';
+    if (path.indexOf('/stock/listaprecio') !== -1) {
+        return '';
+    }
+    return encodeURIComponent(path + (window.location.search || ''));
+}
+
+function urlEditarListaprecioConsulta(id) {
+    var url = carpetaBase + '/stock/listaprecio/' + id + '/editar?origen=modal_consulta&vista=consulta';
+    var retorno = retornoLlamadorListaprecio();
+    if (retorno) {
+        url += '&retorno=' + retorno;
+    }
+    return url;
+}
+
 function actualizarLinkEditarListaprecio($ctx, listaprecioId) {
     if (!$ctx || !$ctx.length) {
         return;
@@ -26,7 +43,7 @@ function actualizarLinkEditarListaprecio($ctx, listaprecioId) {
     }
     var id = parseInt(listaprecioId, 10) || 0;
     if (id > 0) {
-        $link.attr('href', carpetaBase + '/stock/listaprecio/' + id + '/editar?origen=modal_consulta&vista=consulta').removeClass('d-none');
+        $link.attr('href', urlEditarListaprecioConsulta(id)).removeClass('d-none');
     } else {
         $link.attr('href', '#').addClass('d-none');
     }

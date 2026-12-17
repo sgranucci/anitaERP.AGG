@@ -30,10 +30,21 @@ final class ComprobanteImpresionDespachoSupport
     }
 
     /**
+     * @param  array{
+     *   cuit?: string|null,
+     *   codigo?: string|null,
+     *   fecha?: string|null,
+     *   nombre?: string|null,
+     *   formulario?: string|null
+     * }|null  $metaNas  Metadatos solo para copia ARCHIVO (no altera el PDF de papel).
      * @return array{ok: bool, mensaje: string, medio: string}
      */
-    public static function despachar(string $rutaPdf, ?Salida $salida, ?string $destinoNas = null): array
-    {
+    public static function despachar(
+        string $rutaPdf,
+        ?Salida $salida,
+        ?string $destinoNas = null,
+        ?array $metaNas = null,
+    ): array {
         if (! is_file($rutaPdf)) {
             return ['ok' => false, 'mensaje' => 'PDF inexistente: '.$rutaPdf, 'medio' => 'IMPRESORA'];
         }
@@ -68,9 +79,31 @@ final class ComprobanteImpresionDespachoSupport
             ];
         }
 
+        $rutaParaComando = $rutaPdf;
+        $temporalNas = null;
+        if ($esArchivo) {
+            try {
+                $temporalNas = ComprobanteImpresionNasPdfMetadataSupport::prepararCopiaConMetadatos(
+                    $rutaPdf,
+                    $metaNas ?? self::metaDesdeDestinoNas($destinoNas)
+                );
+                $rutaParaComando = $temporalNas;
+            } catch (\Throwable $e) {
+                report($e);
+
+                return [
+                    'ok' => false,
+                    'mensaje' => 'No se pudieron aplicar metadatos al PDF NAS: '.$e->getMessage(),
+                    'medio' => $medio,
+                ];
+            }
+        }
+
         try {
-            $comando = sprintf($comandoPlantilla, $rutaPdf);
+            $comando = sprintf($comandoPlantilla, $rutaParaComando);
         } catch (\ArgumentCountError|\ValueError $e) {
+            self::borrarTemporal($temporalNas);
+
             return [
                 'ok' => false,
                 'mensaje' => 'Comando de salida incompatible con PDF: '.$e->getMessage(),
@@ -88,6 +121,8 @@ final class ComprobanteImpresionDespachoSupport
         $process->setTimeout(60);
         $process->run();
 
+        self::borrarTemporal($temporalNas);
+
         if ($process->isSuccessful()) {
             return ['ok' => true, 'mensaje' => $esArchivo ? 'Archivado en NAS' : 'Enviado a '.$salida->nombre, 'medio' => $medio];
         }
@@ -102,5 +137,33 @@ final class ComprobanteImpresionDespachoSupport
             'mensaje' => $detalle !== '' ? $detalle : 'Falló el comando de '.$salida->nombre,
             'medio' => $medio,
         ];
+    }
+
+    /**
+     * @return array{cuit: ?string, codigo: ?string, fecha: ?string, nombre: ?string}
+     */
+    private static function metaDesdeDestinoNas(?string $destinoNas): array
+    {
+        if ($destinoNas === null || $destinoNas === '') {
+            return ['cuit' => null, 'codigo' => null, 'fecha' => null, 'nombre' => null];
+        }
+        $parseado = ComprobanteImpresionNasPathSupport::parsearNombreArchivo(basename($destinoNas));
+        if ($parseado === null) {
+            return ['cuit' => null, 'codigo' => null, 'fecha' => null, 'nombre' => null];
+        }
+
+        return [
+            'cuit' => $parseado['cuit'],
+            'codigo' => $parseado['codigo'],
+            'fecha' => $parseado['fecha'],
+            'nombre' => $parseado['nombre'],
+        ];
+    }
+
+    private static function borrarTemporal(?string $ruta): void
+    {
+        if ($ruta !== null && $ruta !== '' && is_file($ruta)) {
+            @unlink($ruta);
+        }
     }
 }

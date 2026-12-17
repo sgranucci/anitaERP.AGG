@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Support\Caja;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Listado\ListadoCortesSupport;
 use App\Support\Listado\ListadoOrdenamientoSupport;
 use App\Support\Listado\ListadoQbeSupport;
+use App\Support\Ventas\VentasListadoEtiquetasSupport;
 
 final class CobranzaListadoColumnas
 {
@@ -51,6 +53,7 @@ final class CobranzaListadoColumnas
             'source' => 'cobranza.numerotransaccion',
             'attr' => 'numerotransaccion',
             'group' => self::GRUPO_COBRANZA,
+            'ancho' => 110,
         ],
         'fecha' => [
             'label' => 'Fecha',
@@ -72,6 +75,17 @@ final class CobranzaListadoColumnas
             'attr' => 'nombrecliente',
             'group' => self::GRUPO_COBRANZA,
             'ancho' => 150,
+        ],
+        'reparto' => [
+            'label' => 'Reparto',
+            'default' => true,
+            'export' => true,
+            'filterable' => true,
+            'type' => 'texto',
+            'source' => 'transporte.codigo',
+            'attr' => 'codigoreparto',
+            'group' => self::GRUPO_COBRANZA,
+            'ancho' => 80,
         ],
         'detalle' => [
             'label' => 'Detalle',
@@ -114,10 +128,11 @@ final class CobranzaListadoColumnas
             'source' => '',
             'attr' => 'monto',
             'group' => self::GRUPO_COBRANZA,
-            'ancho' => 100,
+            'ancho' => 130,
+            'alinea' => 'derecha',
         ],
         'prom_dias' => [
-            'label' => 'Prom. días',
+            'label' => 'P.días',
             'default' => true,
             'export' => true,
             'filterable' => false,
@@ -125,7 +140,8 @@ final class CobranzaListadoColumnas
             'source' => '',
             'attr' => 'promedio_pago_dias',
             'group' => self::GRUPO_COBRANZA,
-            'ancho' => 80,
+            'ancho' => 48,
+            'alinea' => 'derecha',
         ],
         'movimientos' => [
             'label' => 'Movimientos',
@@ -145,7 +161,16 @@ final class CobranzaListadoColumnas
      */
     public static function catalogoActivo(): array
     {
-        return self::COLUMNAS;
+        $cols = self::COLUMNAS;
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            unset($cols['reparto']);
+
+            return $cols;
+        }
+
+        $cols['reparto']['label'] = VentasListadoEtiquetasSupport::etiquetaTransporte();
+
+        return $cols;
     }
 
     /**
@@ -227,6 +252,37 @@ final class CobranzaListadoColumnas
     }
 
     /**
+     * Columnas donde cabe el texto de subtotal / total de rango (como facturación).
+     */
+    public static function esColumnaEtiquetaResumen(string $key): bool
+    {
+        return in_array($key, ['id', 'empresa', 'numero', 'fecha', 'cliente', 'reparto', 'detalle', 'estado'], true);
+    }
+
+    /**
+     * Celda de fila de subtotal / total (importe en monto; vacío en el resto salvo etiqueta).
+     */
+    public static function valorCeldaResumen(string $key, $totales, ?string $etiquetaTexto = null, bool $mostrarEtiqueta = false): string
+    {
+        if ($mostrarEtiqueta && self::esColumnaEtiquetaResumen($key)) {
+            return (string) ($etiquetaTexto ?? '');
+        }
+
+        if ($key === 'monto') {
+            $monto = 0.0;
+            if (is_object($totales)) {
+                $monto = (float) ($totales->monto ?? 0);
+            } elseif (is_array($totales)) {
+                $monto = (float) ($totales['monto'] ?? 0);
+            }
+
+            return number_format($monto, 2, ',', '.');
+        }
+
+        return '';
+    }
+
+    /**
      * Líneas de texto del resumen de movimientos (cuentas de caja, retenciones y totales de cheques por moneda).
      *
      * @return list<string>
@@ -273,6 +329,15 @@ final class CobranzaListadoColumnas
 
     public static function valorCelda(object $data, string $key): string
     {
+        if ($key === 'numero') {
+            $numero = trim((string) ($data->numerotransaccion ?? ''));
+            $abrev = strtoupper(trim((string) ($data->abreviaturatipotransaccion_caja ?? '')));
+            if ($abrev === '') {
+                return $numero;
+            }
+
+            return $abrev.($numero !== '' ? ' '.$numero : '');
+        }
         if ($key === 'moneda') {
             $abrev = $data->abreviatura_moneda ?? null;
             if ($abrev === null || $abrev === '') {
@@ -291,6 +356,18 @@ final class CobranzaListadoColumnas
         }
         if ($key === 'movimientos') {
             return implode(' | ', self::lineasMovimientos($data));
+        }
+        if ($key === 'reparto') {
+            $codigo = trim((string) ($data->codigoreparto ?? ''));
+            $nombre = trim((string) ($data->nombrereparto ?? ''));
+            if ($codigo === '' && $nombre === '') {
+                return '';
+            }
+            if ($codigo !== '' && $nombre !== '') {
+                return $codigo.' — '.$nombre;
+            }
+
+            return $codigo !== '' ? $codigo : $nombre;
         }
 
         $meta = self::catalogoActivo()[$key] ?? null;

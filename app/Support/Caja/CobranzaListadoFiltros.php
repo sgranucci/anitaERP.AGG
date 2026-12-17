@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Support\Caja;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoOrdenamientoSupport;
 use App\Support\Listado\ListadoQbeSupport;
+use App\Support\Ventas\KiloPedidoListadoFiltros;
+use App\Support\Ventas\VentasListadoEtiquetasSupport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -17,6 +20,12 @@ use Illuminate\Http\Request;
  */
 final class CobranzaListadoFiltros
 {
+    /** Orden operativo Bierzo: agrupa por código de reparto (mayor a menor) y luego ID. */
+    public const ORDEN_REPARTO = 'reparto';
+
+    /** Orden por ID de cobranza de mayor a menor. */
+    public const ORDEN_ID = 'id';
+
     /**
      * Claves = Cobranza_Estado::$enumEstado[*]['nombre'] (valor guardado en cobranza.estado).
      *
@@ -72,6 +81,13 @@ final class CobranzaListadoFiltros
             static fn (string $op, string $campo): string => self::normalizarOperadorQbe($op, $campo)
         );
 
+        $filtroReparto = '';
+        $orden = self::ORDEN_ID;
+        if (self::muestraFiltroReparto()) {
+            $filtroReparto = trim((string) $request->input('filtro_reparto', ''));
+            $orden = self::normalizarOrden($request->input('filtro_orden', $request->input('orden')));
+        }
+
         return [
             'busqueda' => trim((string) $request->input('busqueda', '')),
             'fecha_desde' => trim((string) $request->input('fecha_desde', '')),
@@ -80,10 +96,51 @@ final class CobranzaListadoFiltros
             'empresa_id' => $empresaId,
             'empresa_scope' => $empresaScope,
             'estado' => self::normalizarEstado((string) $request->input('estado', '')),
+            'filtro_reparto' => $filtroReparto,
+            'orden' => $orden,
             'qbe' => $qbe,
             'sort' => ListadoOrdenamientoSupport::normalizar($request->input('sort', []), self::camposOrdenables()),
             'agrupar' => ListadoAgrupacionSupport::normalizar($request->input('group', []), self::camposOrdenables()),
         ];
+    }
+
+    public static function muestraFiltroReparto(): bool
+    {
+        return EntornoEmpresaSupport::esElBierzo();
+    }
+
+    public static function normalizarOrden(mixed $orden): string
+    {
+        if (! self::muestraFiltroReparto()) {
+            return self::ORDEN_ID;
+        }
+
+        return trim((string) $orden) === self::ORDEN_REPARTO
+            ? self::ORDEN_REPARTO
+            : self::ORDEN_ID;
+    }
+
+    public static function esOrdenReparto(array $filtros): bool
+    {
+        return self::muestraFiltroReparto()
+            && self::normalizarOrden($filtros['orden'] ?? null) === self::ORDEN_REPARTO;
+    }
+
+    public static function esOrdenId(array $filtros): bool
+    {
+        return ! self::esOrdenReparto($filtros);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    public static function conOrden(array $filtros, string $orden): array
+    {
+        $siguiente = $filtros;
+        $siguiente['orden'] = self::normalizarOrden($orden);
+
+        return $siguiente;
     }
 
     /**
@@ -167,6 +224,15 @@ final class CobranzaListadoFiltros
         if ($estado !== '') {
             $params['estado'] = $estado;
         }
+        if (self::muestraFiltroReparto()) {
+            $filtroReparto = trim((string) ($filtros['filtro_reparto'] ?? ''));
+            if ($filtroReparto !== '') {
+                $params['filtro_reparto'] = $filtroReparto;
+            }
+            if (self::esOrdenReparto($filtros)) {
+                $params['filtro_orden'] = self::ORDEN_REPARTO;
+            }
+        }
         if (! empty($filtros['wb'])) {
             $params['wb'] = 1;
         }
@@ -203,6 +269,56 @@ final class CobranzaListadoFiltros
         if ($estado !== '') {
             $query->where('cobranza.estado', $estado);
         }
+    }
+
+    /**
+     * Filtro de reparto (solo El Bierzo). Requiere join a transporte.
+     *
+     * @param  Builder<\App\Models\Caja\Cobranza>  $query
+     */
+    public static function aplicarFiltroReparto(Builder $query, array $filtros): void
+    {
+        if (! self::muestraFiltroReparto()) {
+            return;
+        }
+
+        $filtroReparto = trim((string) ($filtros['filtro_reparto'] ?? ''));
+        if ($filtroReparto === '') {
+            return;
+        }
+
+        [$desde, $hasta] = KiloPedidoListadoFiltros::normalizarRangoRepartos($filtroReparto, '');
+        KiloPedidoListadoFiltros::aplicarFiltroRepartoEnQuery($query, $desde, $hasta);
+    }
+
+    public static function formatearRepartoTexto(array $filtros): string
+    {
+        if (! self::muestraFiltroReparto()) {
+            return '';
+        }
+
+        $reparto = trim((string) ($filtros['filtro_reparto'] ?? ''));
+        if ($reparto === '') {
+            return '';
+        }
+
+        [$desde, $hasta] = KiloPedidoListadoFiltros::normalizarRangoRepartos($reparto, '');
+        $etiqueta = VentasListadoEtiquetasSupport::etiquetaTransporte();
+        $plural = VentasListadoEtiquetasSupport::etiquetaTransportePlural();
+
+        if ($desde === '' && $hasta === '') {
+            return '';
+        }
+
+        if (KiloPedidoListadoFiltros::esListaRepartos($desde)) {
+            return $plural.' '.implode(', ', KiloPedidoListadoFiltros::parseListaRepartos($desde));
+        }
+
+        if ($hasta !== '' && ! KiloPedidoListadoFiltros::esRepartoHastaAbierto($hasta)) {
+            return $etiqueta.' '.$desde.' al '.$hasta;
+        }
+
+        return $etiqueta.' '.$desde;
     }
 
     /**

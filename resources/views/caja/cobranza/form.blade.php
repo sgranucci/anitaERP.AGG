@@ -114,9 +114,16 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                        @if (! $clienteIdVal) style="display:none;" @endif>
                         <i class="fa fa-edit"></i>
                     </a>
+                    <button type="button"
+                            id="cob-btn-importar-deuda-anita"
+                            class="btn-accion-tabla tooltipsC flex-shrink-0"
+                            title="Traer FAC / COA / NC abiertas de Anita a la grilla"
+                            @if (! $clienteIdVal) style="display:none;" @endif>
+                        <i class="fa fa-cloud-download-alt text-primary"></i>
+                    </button>
                 </div>
                 @if ($esAltaCob)
-                <small class="form-text text-muted">F1 o lupa consulta; Enter resuelve por c&oacute;digo.</small>
+                <small class="form-text text-muted">F1 o lupa consulta; Enter resuelve por c&oacute;digo. Nube = traer deuda Anita.</small>
                 @else
                 <small class="form-text text-muted">El cliente no se puede cambiar. Si est&aacute; mal, revierta o anule la cobranza y cargue una nueva.</small>
                 @endif
@@ -170,6 +177,7 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
         <p class="text-muted small mb-2">
             Tild&aacute; <strong>Ap</strong> o carg&aacute; el monto aplicado. Las herramientas de cada factura quedan en una sola fila.
             Destildar limpia el aplicado. <strong>Aplicar por monto</strong> reparte secuencialmente desde el primer comprobante.
+            Al elegir el cliente se incluyen FAC, COA y NC todavía abiertas en Anita que aún no están en el ERP.
         </p>
         <div class="form-group row align-items-center mb-2 cob-aplicar-monto-toolbar">
             <label for="cob-monto-aplicar-secuencial" class="col-lg-2 col-form-label text-right pr-2 mb-0">Aplicar por monto</label>
@@ -181,10 +189,15 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                     </div>
                 </div>
             </div>
-            <div class="col-lg-3">
+            <div class="col-lg-5 d-flex flex-wrap align-items-center" style="gap:.35rem;">
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="cob-btn-limpiar-aplicaciones" title="Quita todos los montos aplicados">Limpiar aplicados</button>
+                <button type="button" class="btn btn-outline-info btn-sm" id="cob-btn-importar-deuda-anita-toolbar"
+                        title="Consulta Anita e importa FAC / COA / NC todavía abiertas a esta grilla">
+                    <i class="fa fa-cloud-download-alt"></i> Traer deuda Anita
+                </button>
             </div>
         </div>
+        <div id="cob-aviso-importar-deuda-anita" class="alert py-2 mb-2 d-none" role="alert" style="display:none;"></div>
         <div class="row no-gutters mb-2 cob-resumen-deuda-cards">
             <div class="col-6 col-md-3 pr-1 mb-1">
                 <div class="border rounded px-2 py-1 h-100" style="background:#d6eaf8;">

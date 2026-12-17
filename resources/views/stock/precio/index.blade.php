@@ -15,6 +15,8 @@
 <script src="{{ asset('assets/pages/scripts/stock/precio/actualizar-categoria.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/precio/actualizar-categoria.js')) ?: time() }}" type="text/javascript"></script>
 @endif
 <script src="{{ asset('assets/pages/scripts/stock/precio/emitir-lista.js') }}" type="text/javascript"></script>
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}"></script>
 <style>
     .precio-index-toolbar {
         flex-wrap: wrap;
@@ -206,12 +208,17 @@
                     <strong>Emitir</strong> abre la lista vigente (marca, categor&iacute;a, lista) y la baja en Excel, PDF o CSV.
                 </div>
             </div>
-            <div class="card-body table-responsive p-0 border-top-0 pt-0">
+            <div class="card-body p-0 border-top-0 pt-0">
                 @include('includes.exportar-tabla-queryparams', [
                     'ruta' => 'listar_precio',
                     'queryparams' => $filtrosQuery ?? [],
                 ])
-                <table class="table table-striped table-bordered table-hover" id="tabla-paginada">
+                <div class="tabla-ancha-grilla" data-tabla-ancha>
+                    <div class="tabla-ancha-scroll-top" hidden>
+                        <div class="tabla-ancha-scroll-top-inner"></div>
+                    </div>
+                    <div class="tabla-ancha-wrap">
+                <table class="table table-sm table-bordered table-hover mb-0 tabla-ancha" id="tabla-paginada">
                     <thead style="background-color: #85C1E9; color: #17202A;">
                         <tr>
                             <th class="width20">ID</th>
@@ -223,7 +230,7 @@
                             <th>Moneda</th>
                             <th class="text-right">Precio</th>
                             <th class="text-right">Prec. ant.</th>
-                            <th class="col-acciones-precio" data-orderable="false"></th>
+                            <th class="col-acciones-precio" data-orderable="false">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -261,6 +268,8 @@
                         @endforelse
                     </tbody>
                 </table>
+                    </div>
+                </div>
             </div>
             @if(method_exists($datas, 'links'))
             <div class="card-footer">

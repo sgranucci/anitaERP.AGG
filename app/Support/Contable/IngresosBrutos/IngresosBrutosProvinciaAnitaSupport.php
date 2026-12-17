@@ -74,6 +74,11 @@ final class IngresosBrutosProvinciaAnitaSupport
             $codigos[3] = 3;
             $codigos[916] = 916;
         }
+        // p-ingbruto.c: Salta es ven_zonamult 22 y jurisdicción AFIP 917.
+        if (self::esSalta($provincia)) {
+            $codigos[22] = 22;
+            $codigos[917] = 917;
+        }
 
         return array_values($codigos);
     }
@@ -123,5 +128,19 @@ final class IngresosBrutosProvinciaAnitaSupport
         return in_array((int) ($provincia->jurisdiccion ?? 0), [916], true)
             || in_array((int) ($provincia->codigoexterno ?? 0), [3], true)
             || in_array((int) ($provincia->codigo ?? 0), [3], true);
+    }
+
+    public static function esSalta(?Provincia $provincia): bool
+    {
+        if ($provincia === null) {
+            return false;
+        }
+        $nombre = mb_strtolower(trim((string) $provincia->nombre));
+        if ($nombre === 'salta') {
+            return true;
+        }
+
+        return in_array((int) ($provincia->jurisdiccion ?? 0), [917], true)
+            || in_array((int) ($provincia->codigo ?? 0), [917], true);
     }
 }

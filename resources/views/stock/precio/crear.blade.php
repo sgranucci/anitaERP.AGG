@@ -6,8 +6,9 @@
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/crear.js")}}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/stock/listaprecio/consulta.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/stock/precio/form.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/listaprecio/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/listaprecio/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/configuracion/moneda/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/configuracion/moneda/consulta.js')) ?: time() }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/precio/form.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/precio/form.js')) ?: time() }}" type="text/javascript"></script>
 @endsection
 
 @section('contenido')
@@ -30,7 +31,7 @@
                     @endif
                 </div>
             </div>
-            <form action="{{route('guardar_precio')}}" id="form-general" class="form-horizontal form--label-right" method="POST" autocomplete="off">
+            <form action="{{route('guardar_precio')}}" id="form-general" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-enter-campos="1">
                 @csrf
                 @if (!empty($retornoArticuloPrecios))
                     <input type="hidden" name="retorno_articulo_id" value="{{ $retornoArticuloPrecios['articulo_id'] }}">
@@ -57,4 +58,5 @@
 </div>
 @include('includes.stock.modalconsultaarticulo')
 @include('includes.stock.modalconsultalistaprecio')
+@include('includes.configuracion.modalconsultamoneda')
 @endsection

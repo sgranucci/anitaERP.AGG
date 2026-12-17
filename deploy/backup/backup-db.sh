@@ -76,14 +76,19 @@ else
     log_warn "snapshot binlog no generado"
 fi
 
-# Copia binlogs cerrados si sudo NOPASSWD está configurado
-BINLOG_COPY_ERR="$(mktemp)"
-if sudo -n "${SCRIPT_DIR}/backup-binlog-copy-root.sh" >"${BINLOG_COPY_ERR}" 2>&1; then
-    log "Binlog files: $(tr '\n' ' ' <"${BINLOG_COPY_ERR}" | sed 's/[[:space:]]*$//')"
+# Copia binlogs cerrados si sudo NOPASSWD está configurado.
+# El Bierzo no tiene sudo sin password: los binlogs los manda backup-binlog-ship-client.sh.
+if [[ "${SKIP_BINLOG_ROOT_COPY:-0}" == "1" ]]; then
+    log "Binlog files: los copia backup-binlog-ship-client.sh (sin sudo)"
 else
-    log_warn "binlog files no copiados (sudoers → deploy/backup/sudoers.anitaERP-backup-binlog.example): $(head -c 200 "${BINLOG_COPY_ERR}" | tr '\n' ' ')"
+    BINLOG_COPY_ERR="$(mktemp)"
+    if sudo -n "${SCRIPT_DIR}/backup-binlog-copy-root.sh" >"${BINLOG_COPY_ERR}" 2>&1; then
+        log "Binlog files: $(tr '\n' ' ' <"${BINLOG_COPY_ERR}" | sed 's/[[:space:]]*$//')"
+    else
+        log_warn "binlog files no copiados (sudoers → deploy/backup/sudoers.anitaERP-backup-binlog.example): $(head -c 200 "${BINLOG_COPY_ERR}" | tr '\n' ' ')"
+    fi
+    rm -f "${BINLOG_COPY_ERR}"
 fi
-rm -f "${BINLOG_COPY_ERR}"
 
 # Retención dumps.
 # -H: BACKUP_DIR puede ser un symlink (en .210 apunta a /scan/anitaERP_Backup) y find NO
@@ -103,6 +108,54 @@ done < <(find -H "${BACKUP_DIR}" -maxdepth 1 -name "${DB_NAME}_*.sql.gz" -mtime 
 log "Retención dumps: ${DELETED} eliminado(s) (> ${RETENTION_DAYS} días)"
 if [[ "${FAILED_RM}" -ne 0 ]]; then
     log_warn "retención: ${FAILED_RM} dump(s) no se pudieron borrar (revisar permisos en ${BACKUP_DIR})"
+fi
+
+# Copia al NAS (u otro mount ya presente). El dump local queda aunque esta copia falle.
+if [[ -n "${NAS_COPY_DIR:-}" ]]; then
+    if [[ -n "${NAS_MOUNT_SOURCE:-}" ]]; then
+        NAS_POINT="${NAS_MOUNT_POINT:-/NAS}"
+        NAS_MOUNTED="$(findmnt -n -o SOURCE --target "${NAS_POINT}" 2>/dev/null || true)"
+        if [[ "${NAS_MOUNTED}" != "${NAS_MOUNT_SOURCE}" ]]; then
+            log_error "NAS no está montado desde ${NAS_MOUNT_SOURCE} (ahora: ${NAS_MOUNTED:-nada}). Dump local conservado en ${OUTPUT}"
+        fi
+    fi
+    if [[ "${FAILED}" -eq 0 ]]; then
+        mkdir -p "${NAS_COPY_DIR}/binlog"
+        NAS_DEST="${NAS_COPY_DIR}/$(basename "${OUTPUT}")"
+        # El NFS de El Bierzo no deja chgrp (el archivo queda de nobody). Sin --no-owner
+        # rsync copia los bytes y igual sale con código 23.
+        if command -v rsync >/dev/null 2>&1; then
+            rsync -a --no-owner --no-group "${OUTPUT}" "${NAS_DEST}" || log_error "copia NAS del dump falló (rsync)"
+        else
+            cp -f "${OUTPUT}" "${NAS_DEST}" || log_error "copia NAS del dump falló (cp)"
+        fi
+        if [[ "${FAILED}" -eq 0 ]]; then
+            SRC_BYTES="$(stat -c '%s' "${OUTPUT}")"
+            DEST_BYTES="$(stat -c '%s' "${NAS_DEST}" 2>/dev/null || echo 0)"
+            if [[ "${SRC_BYTES}" != "${DEST_BYTES}" ]]; then
+                log_error "copia NAS con tamaño distinto (${DEST_BYTES} != ${SRC_BYTES})"
+                rm -f "${NAS_DEST}"
+            elif ! gzip -t "${NAS_DEST}"; then
+                log_error "copia NAS no pasa gzip -t"
+                rm -f "${NAS_DEST}"
+            else
+                log "Copia NAS OK ($(du -h "${NAS_DEST}" | awk '{print $1}')) -> ${NAS_DEST}"
+            fi
+        fi
+        SNAP_NAS="$(find -H "${BINLOG_DIR}" -maxdepth 1 -name 'binlog_snapshot_*.txt' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | awk '{print $2}')"
+        if [[ -n "${SNAP_NAS}" ]]; then
+            cp -f "${SNAP_NAS}" "${NAS_COPY_DIR}/binlog/" || log_warn "no se pudo copiar el snapshot de binlog al NAS"
+        fi
+        NAS_DELETED=0
+        while IFS= read -r -d '' old; do
+            if rm "${old}" 2>/dev/null; then
+                NAS_DELETED=$((NAS_DELETED + 1))
+            else
+                log_warn "no se pudo borrar en NAS: ${old}"
+            fi
+        done < <(find -H "${NAS_COPY_DIR}" -maxdepth 1 -name "${DB_NAME}_*.sql.gz" -mtime +"${RETENTION_DAYS}" -print0 2>/dev/null || true)
+        log "Retención NAS: ${NAS_DELETED} dump(s) eliminado(s) (> ${RETENTION_DAYS} días)"
+    fi
 fi
 
 # Sync remoto (solo si REMOTE_SYNC_ENABLED=1 y REMOTE_HOST definido — típ. AGG .210)

@@ -53,11 +53,18 @@
         return tipo === 'retenciones_rio_negro';
     }
 
+    function esSalta(tipo) {
+        return tipo === 'percepciones_salta'
+            || tipo === 'retenciones_salta'
+            || tipo === 'acta_salta';
+    }
+
     function aplicarFisco() {
         var tipo = String($('#tipo').val() || '');
         var caba = esCaba(tipo);
         var rioNegro = esRioNegro(tipo);
-        var mensual = caba || rioNegro;
+        var salta = esSalta(tipo);
+        var mensual = caba || rioNegro || salta;
         $('#liquidacion option').each(function () {
             var valor = parseInt(this.value, 10);
             this.disabled = mensual && (valor === 1 || valor === 2);
@@ -67,7 +74,7 @@
         }
 
         var fiscos = window.iibbProvinciasFisco || {};
-        var fisco = caba ? fiscos.caba : (rioNegro ? fiscos.rio_negro : fiscos.arba);
+        var fisco = caba ? fiscos.caba : (rioNegro ? fiscos.rio_negro : (salta ? fiscos.salta : fiscos.arba));
         if (fisco && fisco.id) {
             $('#provincia_id').val(fisco.id);
             $('#codigoprovincia').val(fisco.codigo || '');

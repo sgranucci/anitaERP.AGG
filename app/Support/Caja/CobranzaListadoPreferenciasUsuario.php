@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Cache;
 
 final class CobranzaListadoPreferenciasUsuario
 {
-    /** v2: anchos estándar ≤ presupuesto (fit sin scroll H). */
-    private const CACHE_GRILLA = 'caja-cobranza-listado-grilla-estandar-v2';
+    /** v3: Monto más ancha; P.días angosta (subtotales por reparto sin ellipsis). */
+    private const CACHE_GRILLA = 'caja-cobranza-listado-grilla-estandar-v3';
 
     /**
      * @param  list<array{key: string, titulo: string, visible: bool, ancho: int, alinea: string, orden: int}>  $layout

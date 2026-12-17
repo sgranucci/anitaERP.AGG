@@ -242,7 +242,8 @@ final class ListadoGrillaConfigSupport
             'numerodocumento', 'codigopostal', 'telefono' => 96,
             'fecha' => 70,
             'op' => 88,
-            'monto' => 100,
+            'monto' => 130,
+            'prom_dias' => 48,
             'sku' => 88,
             'descripcion' => 170,
             'unidadmedida' => 72,
@@ -293,9 +294,10 @@ final class ListadoGrillaConfigSupport
     public static function anchoMinimoLegible(string $key, array $meta = [], ?string $titulo = null): int
     {
         $base = match ($key) {
-            'id', 'codigo', 'tipoalta', 'semaforo', 'fuera_pago', 'mail', 'numeroparte', 'ubicacionparte', 'dias' => self::ANCHO_MIN_LEGIBLE,
+            'id', 'codigo', 'tipoalta', 'semaforo', 'fuera_pago', 'mail', 'numeroparte', 'ubicacionparte', 'dias', 'prom_dias' => self::ANCHO_MIN_LEGIBLE,
             'estado', 'apoc', 'fecha', 'unidadmedida', 'nofactura', 'saldo' => 72,
-            'op', 'monto', 'sku', 'tipoarticulo', 'usoarticulo' => 84,
+            'op', 'sku', 'tipoarticulo', 'usoarticulo' => 84,
+            'monto' => 110,
             'numero' => 120,
             'centrocosto', 'sector', 'paquete', 'facturas' => 88,
             'cbu' => 100,
@@ -303,6 +305,11 @@ final class ListadoGrillaConfigSupport
             'nombre', 'fantasia', 'domicilio', 'email', 'emailoc', 'leyenda', 'proveedor', 'detalle', 'cuentas', 'descripcion', 'categoria', 'tipo', 'concepto', 'movimientos' => 96,
             default => (($meta['type'] ?? '') === 'entero' ? 52 : 64),
         };
+
+        // Prom. días: el título es largo; no inflar el mínimo (el importe necesita el espacio).
+        if ($key === 'prom_dias') {
+            return max(self::ANCHO_MIN_LEGIBLE, min(56, $base));
+        }
 
         $label = trim($titulo ?? (string) ($meta['label'] ?? $key));
         if ($label === '') {

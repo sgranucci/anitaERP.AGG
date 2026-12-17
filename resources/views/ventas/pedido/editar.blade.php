@@ -225,7 +225,7 @@
                     @endif
                 </div>
             </div>
-            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-pedido-origen-anita="{{ !empty($pedidoOrigenAnita) ? '1' : '0' }}" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
+            <form action="{{ route('actualizar_pedido', ['id' => $pedido->id] + ($filtrosQuery ?? [])) }}" id="formgeneral" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-articulo-solo-facturable="1" data-restringe-articulo-cliente="1" data-pedido-origen-anita="{{ !empty($pedidoOrigenAnita) ? '1' : '0' }}" data-mensaje-grabacion="Grabando pedido…" onsubmit="return (typeof validarRepartoAntesGuardar !== 'function' || validarRepartoAntesGuardar()) && (typeof validarLugarEntregaAntesGuardar !== 'function' || validarLugarEntregaAntesGuardar());">
                 @csrf @method("put")
                 @if (!empty($soloConsulta))
                     <input type="hidden" name="origen" value="modal_consulta">

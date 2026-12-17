@@ -38,7 +38,12 @@
 			<tr>
 				<td>{{ $data->id }}</td>
 				<td>{{ $data->nombreempresa }}</td>
-				<td>{{ $data->numerotransaccion }}</td>
+				@php
+					$abrevTipo = strtoupper(trim((string) ($data->abreviaturatipotransaccion_caja ?? '')));
+					$numeroRecibo = trim((string) ($data->numerotransaccion ?? ''));
+					$numeroTxt = trim($abrevTipo.($numeroRecibo !== '' ? ' '.$numeroRecibo : ''));
+				@endphp
+				<td>{{ $numeroTxt !== '' ? $numeroTxt : $numeroRecibo }}</td>
 				<td>{{ $data->fecha ? date('d/m/Y', strtotime($data->fecha)) : '' }}</td>
 				<td>{{ $data->nombrecliente }}</td>
 				<td>{{ $data->detalle ?? '' }}</td>

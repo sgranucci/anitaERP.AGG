@@ -23,6 +23,18 @@
 # MIN_BACKUP_BYTES=50000000
 # LOG_FILE="/var/www/html/anitaERP/backups/backup-db.log"
 #
+# --- El Bierzo (bie-svrv-sis2): dump local + copia al NFS /NAS ---
+# El datadir de MySQL es de root; los binlogs se leen por protocolo (backup-binlog-ship-client.sh).
+# NAS_COPY_DIR="/NAS/backup/anitaERP"
+# NAS_MOUNT_POINT="/NAS"
+# NAS_MOUNT_SOURCE="192.168.59.115:/Anita"
+# SCAN_BINLOG_DIR="/NAS/backup/anitaERP/binlog"
+# SKIP_BINLOG_ROOT_COPY=1
+# MIN_BACKUP_BYTES=50000000
+# RETENTION_DAYS=14
+# BINLOG_RETENTION_DAYS=7
+# LOG_FILE="/var/www/html/anitaERP/backups/backup-db.log"
+#
 # --- INTERFORMING (server9 u otro) ---
 # REMOTE_SYNC_ENABLED=0
 # MIN_BACKUP_BYTES=500000

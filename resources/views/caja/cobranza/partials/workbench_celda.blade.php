@@ -1,5 +1,6 @@
 @php
     use App\Support\Caja\CobranzaListadoColumnas;
+    use App\Support\Caja\CobranzaListadoSupport;
     use App\Support\Listado\ListadoGrillaConfigSupport;
 
     $cfg = $cfg ?? null;
@@ -20,6 +21,23 @@
             @else
                 <span class="lw-celda-texto">{{ $data->id }}</span>
             @endif
+        </td>
+        @break
+    @case('numero')
+        @php
+            $abrevTipo = CobranzaListadoSupport::abreviaturaTipo($data);
+            $nombreTipo = CobranzaListadoSupport::nombreTipo($data);
+            $numeroRecibo = trim((string) ($data->numerotransaccion ?? ''));
+            $badgeClass = CobranzaListadoSupport::esAnticipo($data) ? 'badge-warning' : 'badge-info';
+            $titleNum = trim($nombreTipo.($numeroRecibo !== '' ? ' N° '.$numeroRecibo : ''));
+        @endphp
+        {{-- Badge + número en un solo nodo de texto (evita display:block de .lw-celda-texto). --}}
+        <td class="{{ $cls }} cob-celda-numero" data-col-key="numero"
+            style="white-space:nowrap !important;word-break:normal !important;overflow:visible !important;"
+            @if ($titleNum !== '') title="{{ $titleNum }}" @endif>
+            @if ($abrevTipo !== '')
+                <span class="badge {{ $badgeClass }}" style="display:inline !important;vertical-align:middle;margin-right:0.25rem;">{{ $abrevTipo }}</span>
+            @endif{{ $numeroRecibo }}
         </td>
         @break
     @case('fecha')

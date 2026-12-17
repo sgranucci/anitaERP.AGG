@@ -6,6 +6,8 @@
     $mostrarConciliacion = ! empty($conciliacion['habilitada']) && ! empty($conciliacion['items']);
     $mostrarControlPeriodo = ! empty($conciliacion['control_periodo']);
     $mostrarTipoAgip = ! empty($registros) && array_key_exists('es_retencion', $registros[0] ?? []);
+    $esActaSalta = ! empty($esActaSalta)
+        || (isset($registros[0]) && array_key_exists('unidad', $registros[0]));
     $fmtMontoExcel = \App\Support\Export\ExcelFormatoNumero::formateadorMonto(
         \App\Support\Export\ExcelFormatoNumero::preferenciaGlobal()
     );
@@ -114,34 +116,57 @@
 @endif
 
 @php
-    $colsDetalle = $mostrarTipoAgip ? 8 : 7;
-    $colsAntesImportes = $mostrarTipoAgip ? 6 : 5;
+    if (! empty($esActaSalta)) {
+        $colsDetalle = 6;
+        $colsAntesImportes = 4;
+    } else {
+        $colsDetalle = $mostrarTipoAgip ? 8 : 7;
+        $colsAntesImportes = $mostrarTipoAgip ? 6 : 5;
+    }
 @endphp
 @if ($esExcel)
     <tr>
-        @if ($mostrarTipoAgip)
-            <td><strong>Tipo</strong></td>
+        @if (! empty($esActaSalta))
+            <td><strong>Descripción</strong></td>
+            <td><strong>Cantidad</strong></td>
+            <td><strong>Unidad</strong></td>
+            <td><strong>Precio</strong></td>
+            <td><strong>Comprobante</strong></td>
+            <td><strong>Fecha</strong></td>
+        @else
+            @if ($mostrarTipoAgip)
+                <td><strong>Tipo</strong></td>
+            @endif
+            <td><strong>Cert.</strong></td>
+            <td><strong>Documento</strong></td>
+            <td><strong>Razón</strong></td>
+            <td><strong>Fecha</strong></td>
+            <td><strong>Alícuota</strong></td>
+            <td><strong>Base</strong></td>
+            <td><strong>Importe</strong></td>
         @endif
-        <td><strong>Cert.</strong></td>
-        <td><strong>Documento</strong></td>
-        <td><strong>Razón</strong></td>
-        <td><strong>Fecha</strong></td>
-        <td><strong>Alícuota</strong></td>
-        <td><strong>Base</strong></td>
-        <td><strong>Importe</strong></td>
     </tr>
     @forelse ($registros as $reg)
         <tr>
-            @if ($mostrarTipoAgip)
-                <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+            @if (! empty($esActaSalta))
+                <td>{{ $reg['descripcion'] ?? '' }}</td>
+                <td style="text-align:right;">{{ $fmtMontoExcel($reg['cantidad'] ?? 0) }}</td>
+                <td>{{ $reg['unidad'] ?? '' }}</td>
+                <td style="text-align:right;">{{ $fmtMontoExcel($reg['precio'] ?? 0) }}</td>
+                <td>{{ $reg['referencia'] ?? '' }}</td>
+                <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+            @else
+                @if ($mostrarTipoAgip)
+                    <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                @endif
+                <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
+                <td>{{ $reg['nro_documento'] ?? '' }}</td>
+                <td>{{ $reg['razon_social'] ?? '' }}</td>
+                <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+                <td style="text-align:right;">{{ $fmtMontoExcel($reg['alicuota'] ?? 0) }}</td>
+                <td style="text-align:right;">{{ $fmtMontoExcel($reg['base_calculo'] ?? 0) }}</td>
+                <td style="text-align:right;">{{ $fmtMontoExcel($reg['importe'] ?? 0) }}</td>
             @endif
-            <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
-            <td>{{ $reg['nro_documento'] ?? '' }}</td>
-            <td>{{ $reg['razon_social'] ?? '' }}</td>
-            <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
-            <td style="text-align:right;">{{ $fmtMontoExcel($reg['alicuota'] ?? 0) }}</td>
-            <td style="text-align:right;">{{ $fmtMontoExcel($reg['base_calculo'] ?? 0) }}</td>
-            <td style="text-align:right;">{{ $fmtMontoExcel($reg['importe'] ?? 0) }}</td>
         </tr>
     @empty
         <tr>
@@ -150,40 +175,67 @@
     @endforelse
     @if (($totales['registros'] ?? 0) > 0)
         <tr>
-            <td colspan="{{ $colsAntesImportes }}"><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
-            <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['base_calculo'] ?? 0) }}</strong></td>
-            <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['importe'] ?? 0) }}</strong></td>
+            @if (! empty($esActaSalta))
+                <td><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
+                <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['base_calculo'] ?? 0) }}</strong></td>
+                <td></td>
+                <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['importe'] ?? 0) }}</strong></td>
+                <td></td>
+                <td></td>
+            @else
+                <td colspan="{{ $colsAntesImportes }}"><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
+                <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['base_calculo'] ?? 0) }}</strong></td>
+                <td style="text-align:right;"><strong>{{ $fmtMontoExcel($totales['importe'] ?? 0) }}</strong></td>
+            @endif
         </tr>
     @endif
 @else
     <table class="data tabla-detalle">
         <thead>
             <tr>
-                @if ($mostrarTipoAgip)
-                    <th>Tipo</th>
+                @if (! empty($esActaSalta))
+                    <th>Descripción</th>
+                    <th class="num">Cantidad</th>
+                    <th>Unidad</th>
+                    <th class="num">Precio</th>
+                    <th>Comprobante</th>
+                    <th>Fecha</th>
+                @else
+                    @if ($mostrarTipoAgip)
+                        <th>Tipo</th>
+                    @endif
+                    <th>Cert.</th>
+                    <th>Documento</th>
+                    <th>Razón</th>
+                    <th>Fecha</th>
+                    <th class="num">Alícuota</th>
+                    <th class="num">Base</th>
+                    <th class="num">Importe</th>
                 @endif
-                <th>Cert.</th>
-                <th>Documento</th>
-                <th>Razón</th>
-                <th>Fecha</th>
-                <th class="num">Alícuota</th>
-                <th class="num">Base</th>
-                <th class="num">Importe</th>
             </tr>
         </thead>
         <tbody>
             @forelse ($registros as $reg)
                 <tr>
-                    @if ($mostrarTipoAgip)
-                        <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                    @if (! empty($esActaSalta))
+                        <td>{{ $reg['descripcion'] ?? '' }}</td>
+                        <td class="num">{{ number_format((float) ($reg['cantidad'] ?? 0), 2, ',', '.') }}</td>
+                        <td>{{ $reg['unidad'] ?? '' }}</td>
+                        <td class="num">{{ number_format((float) ($reg['precio'] ?? 0), 2, ',', '.') }}</td>
+                        <td>{{ $reg['referencia'] ?? '' }}</td>
+                        <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+                    @else
+                        @if ($mostrarTipoAgip)
+                            <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                        @endif
+                        <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
+                        <td>{{ $reg['nro_documento'] ?? '' }}</td>
+                        <td>{{ $reg['razon_social'] ?? '' }}</td>
+                        <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+                        <td class="num">{{ number_format((float) ($reg['alicuota'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($reg['base_calculo'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($reg['importe'] ?? 0), 2, ',', '.') }}</td>
                     @endif
-                    <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
-                    <td>{{ $reg['nro_documento'] ?? '' }}</td>
-                    <td>{{ $reg['razon_social'] ?? '' }}</td>
-                    <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
-                    <td class="num">{{ number_format((float) ($reg['alicuota'] ?? 0), 2, ',', '.') }}</td>
-                    <td class="num">{{ number_format((float) ($reg['base_calculo'] ?? 0), 2, ',', '.') }}</td>
-                    <td class="num">{{ number_format((float) ($reg['importe'] ?? 0), 2, ',', '.') }}</td>
                 </tr>
             @empty
                 <tr>
@@ -194,9 +246,18 @@
         @if (($totales['registros'] ?? 0) > 0)
             <tfoot>
                 <tr>
-                    <td colspan="{{ $colsAntesImportes }}"><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
-                    <td class="num"><strong>{{ number_format((float) ($totales['base_calculo'] ?? 0), 2, ',', '.') }}</strong></td>
-                    <td class="num"><strong>{{ number_format((float) ($totales['importe'] ?? 0), 2, ',', '.') }}</strong></td>
+                    @if (! empty($esActaSalta))
+                        <td><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
+                        <td class="num"><strong>{{ number_format((float) ($totales['base_calculo'] ?? 0), 2, ',', '.') }}</strong></td>
+                        <td></td>
+                        <td class="num"><strong>{{ number_format((float) ($totales['importe'] ?? 0), 2, ',', '.') }}</strong></td>
+                        <td></td>
+                        <td></td>
+                    @else
+                        <td colspan="{{ $colsAntesImportes }}"><strong>Totales ({{ $totales['registros'] }} reg.)</strong></td>
+                        <td class="num"><strong>{{ number_format((float) ($totales['base_calculo'] ?? 0), 2, ',', '.') }}</strong></td>
+                        <td class="num"><strong>{{ number_format((float) ($totales['importe'] ?? 0), 2, ',', '.') }}</strong></td>
+                    @endif
                 </tr>
             </tfoot>
         @endif

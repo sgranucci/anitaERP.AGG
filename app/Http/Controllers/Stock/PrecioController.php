@@ -474,8 +474,6 @@ class PrecioController extends Controller
     public function crear(Request $request)
     {
         can('crear-precios');
-        $listaprecio_query = Listaprecio::all();
-        $moneda_query = Moneda::all();
 
         $esEdicion = false;
         $retornoArticuloPrecios = $this->resolverRetornoArticuloPrecios($request);
@@ -505,8 +503,6 @@ class PrecioController extends Controller
         }
 
         return view('stock.precio.crear', compact(
-            'listaprecio_query',
-            'moneda_query',
             'esEdicion',
             'retornoArticuloPrecios',
             'precio'
@@ -548,13 +544,11 @@ class PrecioController extends Controller
         can('editar-precios');
 
         $precio = Precio::where('id', $id)->with('articulos:id,descripcion,detalle,sku')->with('listaprecios')->with('monedas')->with('usuarios')->first();
-        $listaprecio_query = Listaprecio::all();
-        $moneda_query = Moneda::all();
 
         $esEdicion = true;
         $retornoArticuloPrecios = $this->resolverRetornoArticuloPrecios($request);
 
-        return view('stock.precio.editar', compact('precio', 'listaprecio_query', 'moneda_query', 'esEdicion', 'retornoArticuloPrecios'));
+        return view('stock.precio.editar', compact('precio', 'esEdicion', 'retornoArticuloPrecios'));
     }
 
     /**

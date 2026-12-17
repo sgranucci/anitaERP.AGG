@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Models\Configuracion\Moneda;
 use App\Support\Compras\PrecargaProveedor\FacturaPdfIa\FacturaPdfIaMonedaDestinoSupport;
+use App\Support\Navegacion\RetornoLlamadorSupport;
 use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\ValidacionMoneda;
 
@@ -67,11 +68,22 @@ class MonedaController extends Controller
      * @param  int  $id
      * @return \Illuminate\Http\Response
      */
-    public function editar($id)
+    public function editar(Request $request, $id)
     {
-        can('editar-monedas');
+        $soloConsulta = $request->query('origen') === 'modal_consulta' || $request->query('vista') === 'consulta';
+        if ($soloConsulta) {
+            if (! $this->puedeConsultarMoneda() && ! can('editar-monedas', false)) {
+                abort(403);
+            }
+        } else {
+            can('editar-monedas');
+        }
+
         $data = Moneda::findOrFail($id);
-        return view('configuracion.moneda.editar', compact('data'));
+        $urlRetorno = RetornoLlamadorSupport::desdeRequest($request);
+        $puedeActualizar = can('actualizar-monedas', false);
+
+        return view('configuracion.moneda.editar', compact('data', 'soloConsulta', 'urlRetorno', 'puedeActualizar'));
     }
 
     /**
@@ -89,6 +101,22 @@ class MonedaController extends Controller
 		// Actualiza anita
 		$Moneda = new Moneda();
         $Moneda->actualizarAnita($request, $id);
+
+        if ($request->input('origen') === 'modal_consulta' || $request->input('vista') === 'consulta') {
+            $params = [
+                'id' => $id,
+                'origen' => 'modal_consulta',
+                'vista' => 'consulta',
+            ];
+            $retorno = RetornoLlamadorSupport::desdeRequest($request);
+            if ($retorno !== '') {
+                $params['retorno'] = $retorno;
+            }
+
+            return redirect()
+                ->route('editar_moneda', $params)
+                ->with('mensaje', 'Moneda actualizada con exito');
+        }
 
         return redirect('configuracion/moneda')->with('mensaje', 'Moneda actualizada con exito');
     }
@@ -146,11 +174,16 @@ class MonedaController extends Controller
                 $output['data'] .= '<td class="text-nowrap">';
                 $output['data'] .= '<a class="btn btn-warning btn-sm eligeconsultamoneda">Elegir</a>';
                 if ($puedeAbrirAbm) {
-                    $urlConsulta = route('editar_moneda', [
+                    $paramsUrl = [
                         'id' => $row->id,
                         'origen' => 'modal_consulta',
                         'vista' => 'consulta',
-                    ]);
+                    ];
+                    $retorno = RetornoLlamadorSupport::desdeReferer($request);
+                    if ($retorno !== '') {
+                        $paramsUrl['retorno'] = $retorno;
+                    }
+                    $urlConsulta = route('editar_moneda', $paramsUrl);
                     $output['data'] .= ' <a class="btn btn-info btn-sm" href="'.e($urlConsulta).'" target="_blank" rel="noopener">Consultar</a>';
                 }
                 $output['data'] .= '</td>';
@@ -192,6 +225,10 @@ class MonedaController extends Controller
             || can('editar-comprobante-proveedor', false)
             || can('actualizar-comprobante-proveedor', false)
             || can('listar-comprobante-proveedor', false)
-            || can('cargar-portal-proveedores', false);
+            || can('cargar-portal-proveedores', false)
+            || can('listar-precios', false)
+            || can('crear-precios', false)
+            || can('editar-precios', false)
+            || can('actualizar-precios', false);
     }
 }

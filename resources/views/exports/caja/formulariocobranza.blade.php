@@ -37,7 +37,9 @@
     <td class="marco-centro">
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
+    use App\Support\Configuracion\EntornoEmpresaSupport;
     use App\Support\Sueldos\NumeroALetrasEs;
+    use App\Support\Ventas\VentasListadoEtiquetasSupport;
 
     $logo = EmpresaLogoArchivo::dataUriDesdeNombre($cobranza->empresas->nombre ?? ($datosEmpresa['nombre'] ?? null));
     $tipoAbr = $cobranza->tipotransaccioncajas->abreviatura
@@ -48,6 +50,18 @@
     $usuarioLogin = optional($cobranza->usuarios)->usuario
         ?: optional($cobranza->usuarios)->nombre
         ?: '';
+    $esBierzo = EntornoEmpresaSupport::esElBierzo();
+    $etiquetaReparto = VentasListadoEtiquetasSupport::etiquetaTransporte();
+    $repartoCodigo = trim((string) (optional($cobranza->transportes)->codigo ?? ''));
+    $repartoNombre = trim((string) (optional($cobranza->transportes)->nombre ?? ''));
+    $repartoTexto = '';
+    if ($repartoCodigo !== '' && $repartoNombre !== '') {
+        $repartoTexto = $repartoCodigo.' — '.$repartoNombre;
+    } elseif ($repartoCodigo !== '') {
+        $repartoTexto = $repartoCodigo;
+    } elseif ($repartoNombre !== '') {
+        $repartoTexto = $repartoNombre;
+    }
 
     $totalAbs = abs((float) ($totalCobranza['monto'] ?? $cobranza->monto ?? 0));
     $monedaAbrTotal = (string) ($totalCobranza['abreviatura'] ?? optional($cobranza->monedas)->abreviatura ?? '');
@@ -73,7 +87,9 @@
     }
 
     $asiento = $cobranza->asientos;
-    $lineasAsiento = $asiento && $asiento->asiento_movimientos ? $asiento->asiento_movimientos : collect();
+    $lineasAsiento = (! $esBierzo && $asiento && $asiento->asiento_movimientos)
+        ? $asiento->asiento_movimientos
+        : collect();
 @endphp
 
 <table class="meta" style="margin-bottom:10px;">
@@ -109,6 +125,11 @@
         <td><strong>Cliente:</strong> {{ $datosCliente['nombre'] ?? '' }}</td>
         <td><strong>Tipo:</strong> {{ $tipoNombre }}</td>
     </tr>
+    @if ($esBierzo && $repartoTexto !== '')
+        <tr>
+            <td colspan="2"><strong>{{ $etiquetaReparto }}:</strong> {{ $repartoTexto }}</td>
+        </tr>
+    @endif
     <tr>
         <td colspan="2">
             <strong>Datos del cliente:</strong>
@@ -289,7 +310,7 @@
 @endif
 
 @if ($lineasAsiento->count() > 0)
-    <h3>Asiento contable{{ $asiento && $asiento->numeroasiento ? ' N&ordm; '.$asiento->numeroasiento : '' }}</h3>
+    <h3>Asiento contable{{ $asiento && $asiento->numeroasiento ? ' Nº '.$asiento->numeroasiento : '' }}</h3>
     <table>
         <thead>
             <tr>

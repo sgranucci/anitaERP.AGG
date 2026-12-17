@@ -494,6 +494,31 @@ function consultaArticuloRequiereSoloFacturable($ctx) {
     return false;
 }
 
+function consultaArticuloClienteRestriccionId($ctx) {
+    var $form = ($ctx && $ctx.length) ? $ctx.closest('form[data-restringe-articulo-cliente="1"]') : $();
+    if (!$form.length) {
+        return parseInt($('#consultaarticuloModal').data('articuloClienteRestriccionId'), 10) || 0;
+    }
+    if (($form.attr('data-factura-proceso') || '') === 'nc') {
+        return 0;
+    }
+    return parseInt($form.find('#cliente_id').first().val(), 10) || 0;
+}
+
+function rechazarArticuloSuspendidoCliente($trArt) {
+    if (String($trArt.attr('data-articulo-suspendido') || '') !== '1') {
+        return false;
+    }
+    var mensaje = $trArt.attr('data-mensaje-suspension') || 'Ese artículo está suspendido para este cliente.';
+    $('#consultaarticuloModal').one('hidden.bs.modal.articuloSuspendido', function () {
+        window.setTimeout(function () {
+            alert(mensaje);
+        }, 0);
+    });
+    $('#consultaarticuloModal').modal('hide');
+    return true;
+}
+
 function inputConsultaArticuloModal() {
     var modal = document.getElementById('consultaarticuloModal');
     if (!modal) {
@@ -574,6 +599,10 @@ function buscar_datos_articulo(consulta) {
     }
     if ($('#consultaarticuloModal').data('articuloExcluirSkuCompraAgg')) {
         postData.excluir_sku_compra_agg = 1;
+    }
+    var clienteRestriccionBusqueda = parseInt($('#consultaarticuloModal').data('articuloClienteRestriccionId'), 10) || 0;
+    if (clienteRestriccionBusqueda > 0) {
+        postData.cliente_id = clienteRestriccionBusqueda;
     }
     if (consultaArticuloFiltrarDepositosUsuario()) {
         postData.filtrar_depositos_usuario = 1;
@@ -834,6 +863,13 @@ function activa_eventos_consultaarticulo()
             $('#consultaarticuloModal').removeData('articuloExcluirSkuCompraAgg');
         }
 
+        var clienteRestriccion = consultaArticuloClienteRestriccionId($(this));
+        if (clienteRestriccion > 0) {
+            $('#consultaarticuloModal').data('articuloClienteRestriccionId', clienteRestriccion);
+        } else {
+            $('#consultaarticuloModal').removeData('articuloClienteRestriccionId');
+        }
+
         var $ctxInsumo = $(this).closest('[data-articulo-solo-insumo-gastronomia="1"]');
         if ($ctxInsumo.length) {
             $('#consultaarticuloModal').data('articuloSoloInsumoGastronomia', 1);
@@ -912,6 +948,7 @@ function activa_eventos_consultaarticulo()
         $('#consultaarticuloModal').removeData('articuloSoloInsumoGastronomia');
         $('#consultaarticuloModal').removeData('articuloExcluirInsumoVenta');
         $('#consultaarticuloModal').removeData('articuloExcluirSkuCompraAgg');
+        $('#consultaarticuloModal').removeData('articuloClienteRestriccionId');
     });
 
     $('#consultaarticuloModal').off('shown.bs.modal.consultaArt').on('shown.bs.modal.consultaArt', function () {
@@ -957,6 +994,9 @@ function activa_eventos_consultaarticulo()
 
     $(document).on('click', '.eligeconsultaarticulo', function () {
         var $trArt = $(this).parents('tr');
+        if (rechazarArticuloSuspendidoCliente($trArt)) {
+            return;
+        }
         var textoCelda = window.textoCeldaConsulta || function ($el) {
             return $el && $el.length ? String($el.text() || '').trim() : '';
         };
@@ -1118,16 +1158,20 @@ function activa_eventos_consultaarticulo()
         if ($tr.closest('#tabla-articulos-ordencompra').length) {
             extrasSku.push('excluir_sku_compra_agg=1');
         }
+        var clienteRestriccionLinea = consultaArticuloClienteRestriccionId($tr);
+        if (clienteRestriccionLinea > 0) {
+            extrasSku.push('cliente_id=' + encodeURIComponent(String(clienteRestriccionLinea)));
+        }
         let url_res = urlLeerArticuloPorSku(sku, extrasSku.join('&'));
 
         $.get(url_res, function (data) {
             if (!data || !data.id) {
-                if ($tr.closest('#tabla-articulos-requisicion, #tabla-articulos-ordencompra').length && data && data.excluido) {
+                if (data && data.excluido) {
                     $tr.find('.articulo_id').val('');
                     $tr.find('.descripcionarticulo').val('');
                     $tr.find('.codigoarticulo, .codigoarticulolocal').val('');
                     alert(data.mensaje || 'Ese artículo no se puede cargar.');
-                    $tr.find('.codigoarticulo').first().trigger('change').trigger('focus');
+                    $tr.find('.codigoarticulo').first().focus();
                     return;
                 }
                 avisarArticuloSkuNoEncontrado($tr, $(ptrrenglon), consultaArticuloRequiereSoloFacturable($tr)

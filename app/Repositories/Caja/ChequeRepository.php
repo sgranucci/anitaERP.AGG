@@ -449,110 +449,254 @@ class ChequeRepository implements ChequeRepositoryInterface
 
 	public function guardarChequeCobranza($data, $funcion, $id = null)
 	{
-		if ($funcion == 'update')
-		{
-			// Trae todos los id
-        	$cheque = $this->model->where('cobranza_id', $id)->get()->pluck('id')->toArray();
+		$cheque = null;
+
+		if ($funcion == 'update') {
+			$cheque = $this->model->where('cobranza_id', $id)->get()->pluck('id')->toArray();
 			$q_cheque = count($cheque);
 		}
 
-		// Graba cuentas contables
-		if (isset($data['cheque_ids']))
-		{
-            $cheque_ids = $data['cheque_ids'];
-			$fechapagos = $data['fechapagos'];
-			$banco_ids = $data['banco_ids'];
-			$numerocheques = $data['numerocheques'];
-			$negociables = $data['negociables'] ?? [];
-			$cotizacioncheques = $data['cotizacioncheques'];
-			$sucursalpagos = $data['sucursalpagos'];
-            $cuentalibradoras = $data['cuentalibradoras'];
-            $monedacheque_ids = $data['monedacheque_ids'];
-			$montocheques = $data['montocheques'];
-
-			if ($funcion == 'update')
-			{
-				$_id = $cheque;
-
-				// Borra los que sobran
-				if ($q_cheque > count($cheque_ids))
-				{
-					for ($d = count($cheque_ids); $d < $q_cheque; $d++)
-						$this->model->find($_id[$d])->delete();
-				}
-
-				// Actualiza los que ya existian
-				for ($i = 0; $i < $q_cheque && $i < count($cheque_ids); $i++)
-				{
-					if ($i < count($cheque_ids))
-					{
-						$negociable = ChequePropioInstrumentoSupport::negociable(
-							(string) ($negociables[$i] ?? ''),
-							'N'
-						);
-						$numero = (string) ($numerocheques[$i] ?? '');
-						$cheque = $this->model->findOrFail($_id[$i])->update([
-									"cobranza_id" => $id,
-                                    'origen' => 'R',
-                                    'fechaemision' => $data['fecha'],
-                                    'fechapago' => $fechapagos[$i],
-                                    'empresa_id' => $data['empresa_id'],
-                                    'caja_id' => $data['caja_id'],
-                                    'numerocheque' => $numero,
-                                    'negociable' => $negociable,
-                                    'nro_echeq' => ChequePropioInstrumentoSupport::nroEcheq($negociable, $numero) ?: null,
-                                    'moneda_id' => $monedacheque_ids[$i],
-                                    'monto' => $montocheques[$i],
-                                    'cotizacion' => $cotizacioncheques[$i],
-                                    'cliente_id' => $data['cliente_id'],
-                                    'sucursalpago' => $sucursalpagos[$i],
-                                    'banco_id' => $banco_ids[$i],
-                                    'cuentalibradora' => $cuentalibradoras[$i]
-									]);
-					}
-				}
-				if ($q_cheque > count($cheque_ids))
-					$i = $d; 
+		if (! isset($data['cheque_ids'])) {
+			if ($funcion === 'update' && $id) {
+				$cheque = EloquentAuditDeleteSupport::each(
+					$this->model->newQuery()->where('cobranza_id', $id)
+				);
 			}
-			else
-				$i = 0;
-			for ($i_movimiento = $i; $i_movimiento < count($cheque_ids); $i_movimiento++)
-			{
-				if ($monedacheque_ids[$i_movimiento] != '') 
-                {
-					$negociable = ChequePropioInstrumentoSupport::negociable(
-						(string) ($negociables[$i_movimiento] ?? ''),
-						'N'
-					);
-					$numero = (string) ($numerocheques[$i_movimiento] ?? '');
-                    $cheque = $this->model->create([
-                                "cobranza_id" => $id,
-                                'origen' => 'R',
-                                'fechaemision' => $data['fecha'],
-                                'fechapago' => $fechapagos[$i_movimiento],
-                                'empresa_id' => $data['empresa_id'],
-                                'caja_id' => $data['caja_id'],
-                                'numerocheque' => $numero,
-                                'negociable' => $negociable,
-                                'nro_echeq' => ChequePropioInstrumentoSupport::nroEcheq($negociable, $numero) ?: null,
-                                'moneda_id' => $monedacheque_ids[$i_movimiento],
-                                'monto' => $montocheques[$i_movimiento],
-                                'cotizacion' => $cotizacioncheques[$i_movimiento],
-                                'cliente_id' => $data['cliente_id'],
-                                'sucursalpago' => $sucursalpagos[$i_movimiento],
-                                'banco_id' => $banco_ids[$i_movimiento],
-                                'cuentalibradora' => $cuentalibradoras[$i_movimiento]
-                                ]);
-				}
-			}
+
+			return $cheque;
 		}
-		else
-		{
-			$cheque = EloquentAuditDeleteSupport::each(
-				$this->model->newQuery()->where('cobranza_id', $id)
+
+		$cheque_ids = $data['cheque_ids'];
+		$fechapagos = $data['fechapagos'] ?? [];
+		$banco_ids = $data['banco_ids'] ?? [];
+		$numerocheques = $data['numerocheques'] ?? [];
+		$negociables = $data['negociables'] ?? [];
+		$cotizacioncheques = $data['cotizacioncheques'] ?? [];
+		$sucursalpagos = $data['sucursalpagos'] ?? [];
+		$cuentalibradoras = $data['cuentalibradoras'] ?? [];
+		$monedacheque_ids = $data['monedacheque_ids'] ?? [];
+		$montocheques = $data['montocheques'] ?? [];
+
+		$filasConDatos = [];
+		foreach ($cheque_ids as $idx => $_chequeId) {
+			$i = (int) $idx;
+			if (! $this->filaChequeCobranzaConDatos(
+				(string) ($banco_ids[$i] ?? ''),
+				(string) ($numerocheques[$i] ?? ''),
+				$montocheques[$i] ?? 0
+			)) {
+				continue;
+			}
+			$this->assertFilaChequeCobranzaCompleta($i + 1, [
+				'fechapago' => (string) ($fechapagos[$i] ?? ''),
+				'banco_id' => (string) ($banco_ids[$i] ?? ''),
+				'numerocheque' => (string) ($numerocheques[$i] ?? ''),
+				'moneda_id' => (string) ($monedacheque_ids[$i] ?? ''),
+				'monto' => $montocheques[$i] ?? 0,
+			]);
+			$filasConDatos[] = $i;
+		}
+
+		if ($funcion == 'update') {
+			$_id = $cheque;
+			$q_filas = count($filasConDatos);
+
+			if ($q_cheque > $q_filas) {
+				for ($d = $q_filas; $d < $q_cheque; $d++) {
+					$this->model->find($_id[$d])?->delete();
+				}
+			}
+
+			$i = 0;
+			for ($pos = 0; $pos < $q_cheque && $pos < $q_filas; $pos++) {
+				$iForm = $filasConDatos[$pos];
+				$negociable = ChequePropioInstrumentoSupport::negociable(
+					(string) ($negociables[$iForm] ?? ''),
+					'N'
+				);
+				$numero = (string) ($numerocheques[$iForm] ?? '');
+				$cheque = $this->model->findOrFail($_id[$pos])->update([
+					'cobranza_id' => $id,
+					'origen' => 'R',
+					'fechaemision' => $data['fecha'],
+					'fechapago' => $fechapagos[$iForm],
+					'empresa_id' => $data['empresa_id'],
+					'caja_id' => $data['caja_id'] ?? null,
+					'numerocheque' => $numero,
+					'negociable' => $negociable,
+					'nro_echeq' => ChequePropioInstrumentoSupport::nroEcheq($negociable, $numero) ?: null,
+					'moneda_id' => $monedacheque_ids[$iForm],
+					'monto' => $montocheques[$iForm],
+					'cotizacion' => $cotizacioncheques[$iForm] ?? 1,
+					'cliente_id' => $data['cliente_id'],
+					'sucursalpago' => $sucursalpagos[$iForm] ?? '',
+					'banco_id' => $banco_ids[$iForm] !== '' ? $banco_ids[$iForm] : null,
+					'cuentalibradora' => $cuentalibradoras[$iForm] ?? '',
+					'caracter' => 'R',
+					'estado' => ' ',
+				]);
+				$i = $pos + 1;
+			}
+		} else {
+			$i = 0;
+		}
+
+		for ($pos = $i; $pos < count($filasConDatos); $pos++) {
+			$iForm = $filasConDatos[$pos];
+			$negociable = ChequePropioInstrumentoSupport::negociable(
+				(string) ($negociables[$iForm] ?? ''),
+				'N'
+			);
+			$numero = (string) ($numerocheques[$iForm] ?? '');
+			$cheque = $this->model->create([
+				'cobranza_id' => $id,
+				'origen' => 'R',
+				'fechaemision' => $data['fecha'],
+				'fechapago' => $fechapagos[$iForm],
+				'empresa_id' => $data['empresa_id'],
+				'caja_id' => $data['caja_id'] ?? null,
+				'numerocheque' => $numero,
+				'negociable' => $negociable,
+				'nro_echeq' => ChequePropioInstrumentoSupport::nroEcheq($negociable, $numero) ?: null,
+				'moneda_id' => $monedacheque_ids[$iForm],
+				'monto' => $montocheques[$iForm],
+				'cotizacion' => ($cotizacioncheques[$iForm] ?? '') !== '' ? $cotizacioncheques[$iForm] : 1,
+				'cliente_id' => $data['cliente_id'],
+				'sucursalpago' => $sucursalpagos[$iForm] ?? '',
+				'banco_id' => ($banco_ids[$iForm] ?? '') !== '' ? $banco_ids[$iForm] : null,
+				'cuentalibradora' => $cuentalibradoras[$iForm] ?? '',
+				'caracter' => 'R',
+				'estado' => ' ',
+			]);
+		}
+
+		if ($id) {
+			$this->reservarNrosInternosAnitaCobranza((int) $id);
+		}
+
+		return $cheque;
+	}
+
+	/**
+	 * Una fila CHT “en blanco” (sin banco, sin número y sin monto) se omite.
+	 * Si trae algún dato, tiene que estar completa.
+	 *
+	 * @param  array{fechapago:string,banco_id:string,numerocheque:string,moneda_id:string,monto:mixed}  $fila
+	 */
+	private function assertFilaChequeCobranzaCompleta(int $nroLinea, array $fila): void
+	{
+		$faltantes = [];
+		if (trim($fila['fechapago']) === '') {
+			$faltantes[] = 'fecha de pago';
+		}
+		if (trim($fila['banco_id']) === '' || (int) $fila['banco_id'] <= 0) {
+			$faltantes[] = 'banco';
+		}
+		if (trim($fila['numerocheque']) === '') {
+			$faltantes[] = 'número de cheque';
+		}
+		if (trim($fila['moneda_id']) === '' || (int) $fila['moneda_id'] <= 0) {
+			$faltantes[] = 'moneda';
+		}
+		if (abs((float) $fila['monto']) < 0.000001) {
+			$faltantes[] = 'monto';
+		}
+		if ($faltantes === []) {
+			return;
+		}
+
+		throw new Exception(
+			'Cheque de tercero incompleto en la línea '.$nroLinea
+			.'. Completá: '.implode(', ', $faltantes)
+			.'. Si no usás esa línea, dejala vacía (sin banco, número ni monto).'
+		);
+	}
+
+	private function filaChequeCobranzaConDatos(string $bancoId, string $numero, mixed $monto): bool
+	{
+		return trim($bancoId) !== ''
+			|| trim($numero) !== ''
+			|| abs((float) $monto) >= 0.000001;
+	}
+
+	/**
+	 * Reserva cter_nro_interno en el ERP antes de Anita (sync o cola),
+	 * para poder mostrarlos al operador y anotarlos en el papel.
+	 */
+	public function reservarNrosInternosAnitaCobranza(int $cobranzaId): void
+	{
+		if ($cobranzaId <= 0) {
+			return;
+		}
+
+		$pendientes = $this->model->newQuery()
+			->where('cobranza_id', $cobranzaId)
+			->where('origen', 'R')
+			->where(function ($q) {
+				$q->whereNull('nro_interno_anita')->orWhere('nro_interno_anita', 0);
+			})
+			->where('monto', '>', 0)
+			->orderBy('id')
+			->get();
+
+		if ($pendientes->isEmpty()) {
+			return;
+		}
+
+		$base = \App\Support\Caja\ChequeTerceroCtermaeInsertAnitaSupport::siguienteNroInterno();
+		if ($base === null || $base <= 0) {
+			throw new Exception(
+				'No se pudo obtener el próximo número interno de cheque Anita (ctermae). Revisá el bridge che_ban.'
 			);
 		}
-		return $cheque;
+
+		$sec = (int) $base;
+		foreach ($pendientes as $fila) {
+			$fila->update(['nro_interno_anita' => $sec]);
+			$sec++;
+		}
+	}
+
+	/**
+	 * @return list<array{id:int,numerocheque:string,nro_interno:int,banco:string,monto:float,fechapago:string}>
+	 */
+	public function listarChequesInternosCobranza(int $cobranzaId): array
+	{
+		if ($cobranzaId <= 0) {
+			return [];
+		}
+
+		$filas = $this->model->newQuery()
+			->with('bancos:id,codigo,nombre')
+			->where('cobranza_id', $cobranzaId)
+			->where('origen', 'R')
+			->where('monto', '>', 0)
+			->whereNotNull('nro_interno_anita')
+			->where('nro_interno_anita', '>', 0)
+			->orderBy('nro_interno_anita')
+			->get();
+
+		$out = [];
+		foreach ($filas as $fila) {
+			$banco = trim((string) ($fila->bancos->codigo ?? ''));
+			$nombreBanco = trim((string) ($fila->bancos->nombre ?? ''));
+			if ($banco !== '' && $nombreBanco !== '') {
+				$banco .= ' — '.$nombreBanco;
+			} elseif ($nombreBanco !== '') {
+				$banco = $nombreBanco;
+			}
+
+			$out[] = [
+				'id' => (int) $fila->id,
+				'numerocheque' => (string) ($fila->numerocheque ?? ''),
+				'nro_interno' => (int) $fila->nro_interno_anita,
+				'banco' => $banco,
+				'monto' => (float) $fila->monto,
+				'fechapago' => (string) ($fila->fechapago ?? ''),
+			];
+		}
+
+		return $out;
 	}
 
     /**

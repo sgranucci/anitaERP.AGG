@@ -2,7 +2,10 @@
 
 return [
     'nas_raiz' => env('IMPRESION_NAS_RAIZ', '/NAS'),
+    'nas_comprobantes' => env('IMPRESION_NAS_COMPROBANTES', '/NAS/ComprobantesPDF'),
     'nas_facturas' => env('IMPRESION_NAS_FACTURAS', '/NAS/ComprobantesPDF/Facturas'),
+    'nas_notas_debito' => env('IMPRESION_NAS_NOTAS_DEBITO', '/NAS/ComprobantesPDF/Notas_De_Debito'),
+    'nas_notas_credito' => env('IMPRESION_NAS_NOTAS_CREDITO', '/NAS/ComprobantesPDF/Notas_De_Credito'),
     'nas_remitos' => env('IMPRESION_NAS_REMITOS', '/NAS/ComprobantesPDF/Remitos'),
     'nas_pedidos' => env('IMPRESION_NAS_PEDIDOS', '/NAS/ComprobantesPDF/Pedidos'),
     'cron_hora' => env('IMPRESION_REINTENTO_HORA', '06:20'),

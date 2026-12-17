@@ -1,6 +1,6 @@
 @extends("theme.$theme.layout")
 @section('titulo')
-    Ingresos Brutos — ARBA / AGIP / Río Negro
+    Ingresos Brutos — ARBA / AGIP / Río Negro / Salta
 @endsection
 
 @section('contenido')
@@ -9,7 +9,7 @@
         @include('includes.mensaje')
         <div class="card card-info">
             <div class="card-header">
-                <h3 class="card-title">Ingresos Brutos (ARBA / AGIP / Río Negro)</h3>
+                <h3 class="card-title">Ingresos Brutos (ARBA / AGIP / Río Negro / Salta)</h3>
                 <div class="card-tools">
                     @if (can('listar-ingresos-brutos-config', false))
                         <a href="{{ route('ingresos_brutos_config') }}" class="btn btn-outline-secondary btn-sm" title="Configuración IIBB">
@@ -29,18 +29,20 @@
             <form method="get" action="{{ route('ingresos_brutos') }}" id="form-ingresos-brutos" class="mb-0">
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
-                        Retenciones y percepciones de IIBB para ARBA (Buenos Aires, 902), AGIP (CABA, 901)
-                        o Rentas Río Negro (916, retenciones de compras).
+                        Retenciones y percepciones de IIBB para ARBA (Buenos Aires, 902), AGIP (CABA, 901),
+                        Rentas Río Negro (916, retenciones de compras) o Salta (917).
+                        Salta percibe por SIRCAR (diseño 1) y, aparte, el archivo de ítems de pago a cuenta
+                        (<code>actasalta.txt</code>: descripción, kilos, kilogramo y precio unitario con descuento de renglón; sin flete).
                         Cada fisco aparece solo si la empresa tiene tildado Percibe o Retiene en
                         Configuración general → Agentes IIBB.
                         CABA (e-ARCIBA): un archivo con retenciones y percepciones; las notas de crédito van en otro.
-                        AGIP y Rentas RN son declaración mensual.
+                        AGIP, Rentas RN y Salta son declaración mensual.
                         Los datos salen de Anita (<code>retibrmov</code> / <code>retibmov</code> Bierzo / <code>venibr</code>) y, si no hay, del ERP.
                         Las percepciones de IIBB de gastos bancarios (ICO/IDO) no entran en esta liquidación.
                     </p>
                     @if (! empty($sin_agente))
                         <div class="alert alert-warning">
-                            Esta empresa no está nominada como agente de retención ni de percepción en Buenos Aires (902), CABA (901) ni Río Negro (916).
+                            Esta empresa no está nominada como agente de retención ni de percepción en Buenos Aires (902), CABA (901), Río Negro (916) ni Salta (917).
                             Los tildes se cargan en Configuración general → Agentes IIBB por empresa.
                         </div>
                     @endif
@@ -208,6 +210,10 @@
                                 AGIP
                             @elseif (! empty($es_rio_negro))
                                 Rentas Río Negro
+                            @elseif (! empty($es_acta_salta))
+                                actasalta.txt
+                            @elseif (! empty($es_salta_sircar))
+                                SIRCAR Salta
                             @else
                                 ARBA
                             @endif
@@ -271,37 +277,56 @@
                     <table class="table table-sm table-striped mb-0" id="tabla-paginada">
                         @php
                             $mostrarTipoAgip = ! empty($es_agip);
-                            $colspanDetalle = $mostrarTipoAgip ? 9 : 8;
+                            $esActa = ! empty($es_acta_salta);
+                            $colspanDetalle = $esActa ? 6 : ($mostrarTipoAgip ? 9 : 8);
                         @endphp
                         <thead style="background-color:#85C1E9;color:#17202A;">
                             <tr>
-                                @if ($mostrarTipoAgip)
-                                    <th>Tipo</th>
+                                @if ($esActa)
+                                    <th>Descripción</th>
+                                    <th class="text-right">Cantidad</th>
+                                    <th>Unidad</th>
+                                    <th class="text-right">Precio</th>
+                                    <th>Comprobante</th>
+                                    <th>Fecha</th>
+                                @else
+                                    @if ($mostrarTipoAgip)
+                                        <th>Tipo</th>
+                                    @endif
+                                    <th>Cert/Nro</th>
+                                    <th>Documento</th>
+                                    <th>Razón</th>
+                                    <th>Fecha</th>
+                                    <th class="text-right">Alícuota</th>
+                                    <th class="text-right">Base</th>
+                                    <th class="text-right">Importe</th>
+                                    <th>Referencia</th>
                                 @endif
-                                <th>Cert/Nro</th>
-                                <th>Documento</th>
-                                <th>Razón</th>
-                                <th>Fecha</th>
-                                <th class="text-right">Alícuota</th>
-                                <th class="text-right">Base</th>
-                                <th class="text-right">Importe</th>
-                                <th>Referencia</th>
                             </tr>
                         </thead>
                         <tbody>
                             @forelse ($resultado['registros'] ?? [] as $reg)
                                 <tr>
-                                    @if ($mostrarTipoAgip)
-                                        <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                                    @if ($esActa)
+                                        <td>{{ $reg['descripcion'] ?? '' }}</td>
+                                        <td class="text-right">{{ number_format((float) ($reg['cantidad'] ?? 0), 2, ',', '.') }}</td>
+                                        <td>{{ $reg['unidad'] ?? '' }}</td>
+                                        <td class="text-right">{{ number_format((float) ($reg['precio'] ?? 0), 2, ',', '.') }}</td>
+                                        <td class="small text-muted">{{ $reg['referencia'] ?? '' }}</td>
+                                        <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+                                    @else
+                                        @if ($mostrarTipoAgip)
+                                            <td>{{ ! empty($reg['es_retencion']) ? 'Retención' : 'Percepción' }}</td>
+                                        @endif
+                                        <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
+                                        <td>{{ $reg['nro_documento'] ?? '' }}</td>
+                                        <td>{{ $reg['razon_social'] ?? '' }}</td>
+                                        <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
+                                        <td class="text-right">{{ number_format((float) ($reg['alicuota'] ?? 0), 2, ',', '.') }}</td>
+                                        <td class="text-right">{{ number_format((float) ($reg['base_calculo'] ?? 0), 2, ',', '.') }}</td>
+                                        <td class="text-right{{ ((float) ($reg['importe'] ?? 0) < 0) ? ' text-danger' : '' }}">{{ number_format((float) ($reg['importe'] ?? 0), 2, ',', '.') }}</td>
+                                        <td class="small text-muted">{{ $reg['referencia'] ?? '' }}</td>
                                     @endif
-                                    <td>{{ $reg['nro_cert'] ?? $reg['nro_comp'] ?? '' }}</td>
-                                    <td>{{ $reg['nro_documento'] ?? '' }}</td>
-                                    <td>{{ $reg['razon_social'] ?? '' }}</td>
-                                    <td>{{ $reg['fecha_retencion'] ?? '' }}</td>
-                                    <td class="text-right">{{ number_format((float) ($reg['alicuota'] ?? 0), 2, ',', '.') }}</td>
-                                    <td class="text-right">{{ number_format((float) ($reg['base_calculo'] ?? 0), 2, ',', '.') }}</td>
-                                    <td class="text-right{{ ((float) ($reg['importe'] ?? 0) < 0) ? ' text-danger' : '' }}">{{ number_format((float) ($reg['importe'] ?? 0), 2, ',', '.') }}</td>
-                                    <td class="small text-muted">{{ $reg['referencia'] ?? '' }}</td>
                                 </tr>
                             @empty
                                 <tr>
@@ -312,10 +337,18 @@
                         @if (($resultado['totales']['registros'] ?? 0) > 0)
                             <tfoot>
                                 <tr class="font-weight-bold">
-                                    <td colspan="{{ $mostrarTipoAgip ? 6 : 5 }}">Totales</td>
-                                    <td class="text-right">{{ number_format((float) ($resultado['totales']['base_calculo'] ?? 0), 2, ',', '.') }}</td>
-                                    <td class="text-right">{{ number_format((float) ($resultado['totales']['importe'] ?? 0), 2, ',', '.') }}</td>
-                                    <td></td>
+                                    @if ($esActa)
+                                        <td>Totales</td>
+                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['base_calculo'] ?? 0), 2, ',', '.') }}</td>
+                                        <td></td>
+                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['importe'] ?? 0), 2, ',', '.') }}</td>
+                                        <td colspan="2"></td>
+                                    @else
+                                        <td colspan="{{ $mostrarTipoAgip ? 6 : 5 }}">Totales</td>
+                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['base_calculo'] ?? 0), 2, ',', '.') }}</td>
+                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['importe'] ?? 0), 2, ',', '.') }}</td>
+                                        <td></td>
+                                    @endif
                                 </tr>
                             </tfoot>
                         @endif

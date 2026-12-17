@@ -4,35 +4,100 @@ namespace App\Http\Controllers\Stock;
 
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
+use App\Exports\Stock\ListaprecioListadoExport;
 use App\Models\Stock\Listaprecio;
 use App\Models\Stock\Tiponumeracion;
-use Illuminate\Support\Facades\Storage;
-use App\Models\Seguridad\Usuario;
-use App\Models\Stock\Tipoarticulo;
 use App\Http\Requests\ValidacionListaprecio;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Listado\ListadoFiltrosMemoriaSupport;
+use App\Support\Listado\QueryRetornoListado;
+use App\Support\Navegacion\RetornoLlamadorSupport;
+use App\Support\Reportes\DompdfListadoSupport;
+use App\Support\Stock\ListaprecioListadoFiltros;
 use Auth;
 
 class ListaprecioController extends Controller
 {
+    private const SESION_FILTROS = 'filtros_listaprecio';
+
     /**
      * Display a listing of the resource.
      *
      * @return \Illuminate\Http\Response
      */
-    public function index()
+    public function index(Request $request)
     {
         can('listar-listaprecio');
-        $datas = Listaprecio::with('usuario:id,nombre')->with('tiposnumeracion')->get();
-        
-		if ($datas->isEmpty())
-		{
-			$Listaprecio = new Listaprecio();
-        	$Listaprecio->sincronizarConAnita();
-	
-        	$datas = Listaprecio::with('usuario:id,nombre')->get();
-		}
 
-        return view('stock.listaprecio.index', compact('datas'));
+        if (ListadoFiltrosMemoriaSupport::solicitudLimpia($request)) {
+            ListadoFiltrosMemoriaSupport::olvidar(self::SESION_FILTROS);
+
+            return redirect()->route('listaprecio');
+        }
+
+        if (! ListadoFiltrosMemoriaSupport::requestTraeFiltros($request)) {
+            $guardados = ListadoFiltrosMemoriaSupport::restaurar(self::SESION_FILTROS);
+            if ($guardados !== []) {
+                return redirect()->route('listaprecio', $guardados);
+            }
+        }
+
+        if (! Listaprecio::query()->exists()) {
+            (new Listaprecio())->sincronizarConAnita();
+        }
+
+        $filtros = ListaprecioListadoFiltros::resolverDesdeRequest($request);
+        $query = Listaprecio::query()->with(['tiposnumeracion:id,nombre']);
+        ListaprecioListadoFiltros::aplicar($query, $filtros);
+        $datas = $query->orderBy('nombre')->orderBy('codigo')->paginate(10);
+        $filtrosQuery = ListaprecioListadoFiltros::paraQueryString($filtros);
+        $memoria = $filtrosQuery;
+        $page = (int) $request->query('page', 0);
+        if ($page > 1) {
+            $memoria['page'] = $page;
+        }
+        ListadoFiltrosMemoriaSupport::persistir(self::SESION_FILTROS, $memoria);
+
+        $esFerli = EntornoEmpresaSupport::esFerli();
+
+        return view('stock.listaprecio.index', compact('datas', 'filtros', 'filtrosQuery', 'esFerli'));
+    }
+
+    public function listar(Request $request, $formato = null, $busqueda = null)
+    {
+        can('listar-listaprecio');
+
+        ini_set('memory_limit', '-1');
+        ini_set('max_execution_time', '0');
+
+        $filtros = ListaprecioListadoFiltros::resolverDesdeRequest($request, $busqueda);
+        $esFerli = EntornoEmpresaSupport::esFerli();
+
+        switch ($formato) {
+            case 'PDF':
+                $query = Listaprecio::query()->with(['tiposnumeracion:id,nombre']);
+                ListaprecioListadoFiltros::aplicar($query, $filtros);
+                $datas = $query->orderBy('nombre')->orderBy('codigo')->get();
+                $html = view('stock.listaprecio.listado', compact('datas', 'esFerli'))->render();
+                $ruta = storage_path('pdf/listados/listado_listaprecio.pdf');
+                DompdfListadoSupport::guardarLegalLandscape($html, $ruta, [
+                    'titulo_corto' => 'Listas de precio',
+                ]);
+
+                return response()->download($ruta);
+
+            case 'EXCEL':
+                return (new ListaprecioListadoExport)
+                    ->parametros($filtros)
+                    ->download('listaprecio.xlsx');
+
+            case 'CSV':
+                return (new ListaprecioListadoExport)
+                    ->parametros($filtros)
+                    ->download('listaprecio.csv', \Maatwebsite\Excel\Excel::CSV);
+        }
+
+        return redirect()->route('listaprecio', ListaprecioListadoFiltros::paraQueryString($filtros));
     }
 
     /**
@@ -40,12 +105,14 @@ class ListaprecioController extends Controller
      *
      * @return \Illuminate\Http\Response
      */
-    public function crear()
+    public function crear(Request $request)
     {
         can('crear-listaprecio');
         $tiponumeracion_query = Tiponumeracion::all();
+        $filtrosQuery = QueryRetornoListado::desdeRequest($request, ListaprecioListadoFiltros::class);
+        $data = new Listaprecio();
 
-        return view('stock.listaprecio.crear', compact('tiponumeracion_query'));
+        return view('stock.listaprecio.crear', compact('tiponumeracion_query', 'filtrosQuery', 'data'));
     }
 
     /**
@@ -71,7 +138,9 @@ class ListaprecioController extends Controller
 		$Listaprecio = new Listaprecio();
         $Listaprecio->guardarAnita($request, $listaprecio->id);
 
-        return redirect('stock/listaprecio')->with('mensaje', 'Lista de precio creada con exito');
+        return redirect()
+            ->route('listaprecio', QueryRetornoListado::desdeRequest($request, ListaprecioListadoFiltros::class))
+            ->with('mensaje', 'Lista de precio creada con exito');
     }
 
 
@@ -81,14 +150,33 @@ class ListaprecioController extends Controller
      * @param  int  $id
      * @return \Illuminate\Http\Response
      */
-    public function editar($id)
+    public function editar(Request $request, $id)
     {
-        can('editar-listaprecio');
+        $soloConsulta = QueryRetornoListado::esModalConsulta($request) || $request->query('vista') === 'consulta';
+        if ($soloConsulta) {
+            if (! $this->puedeConsultarListaprecio() && ! can('editar-listaprecio', false)) {
+                abort(403);
+            }
+        } else {
+            can('editar-listaprecio');
+        }
 
         $data = Listaprecio::findOrFail($id);
         $tiponumeracion_query = Tiponumeracion::all();
+        $puedeActualizar = can('actualizar-listaprecio', false);
+        $urlRetorno = RetornoLlamadorSupport::desdeRequest($request);
+        $filtrosQuery = $soloConsulta
+            ? []
+            : QueryRetornoListado::desdeRequest($request, ListaprecioListadoFiltros::class);
 
-        return view('stock.listaprecio.editar', compact('data', 'tiponumeracion_query'));
+        return view('stock.listaprecio.editar', compact(
+            'data',
+            'tiponumeracion_query',
+            'soloConsulta',
+            'puedeActualizar',
+            'urlRetorno',
+            'filtrosQuery'
+        ));
     }
 
     /**
@@ -119,7 +207,25 @@ class ListaprecioController extends Controller
 		$Listaprecio = new Listaprecio();
         $Listaprecio->actualizarAnita($request, $id);
 
-        return redirect('stock/listaprecio')->with('mensaje', 'Lista de precio actualizada con exito');
+        if (QueryRetornoListado::esModalConsulta($request) || $request->input('vista') === 'consulta') {
+            $params = [
+                'id' => $id,
+                'origen' => 'modal_consulta',
+                'vista' => 'consulta',
+            ];
+            $retorno = RetornoLlamadorSupport::desdeRequest($request);
+            if ($retorno !== '') {
+                $params['retorno'] = $retorno;
+            }
+
+            return redirect()
+                ->route('editar_listaprecio', $params)
+                ->with('mensaje', 'Lista de precio actualizada con exito');
+        }
+
+        return redirect()
+            ->route('listaprecio', QueryRetornoListado::desdeRequest($request, ListaprecioListadoFiltros::class))
+            ->with('mensaje', 'Lista de precio actualizada con exito');
     }
 
     /**
@@ -183,11 +289,16 @@ class ListaprecioController extends Controller
                 $output['data'] .= '<td class="text-nowrap">';
                 $output['data'] .= '<a class="btn btn-warning btn-sm eligeconsultalistaprecio">Elegir</a>';
                 if ($puedeAbrirAbm) {
-                    $url = route('editar_listaprecio', [
+                    $paramsUrl = [
                         'id' => $row->id,
                         'origen' => 'modal_consulta',
                         'vista' => 'consulta',
-                    ]);
+                    ];
+                    $retorno = RetornoLlamadorSupport::desdeReferer($request);
+                    if ($retorno !== '') {
+                        $paramsUrl['retorno'] = $retorno;
+                    }
+                    $url = route('editar_listaprecio', $paramsUrl);
                     $output['data'] .= ' <a class="btn btn-info btn-sm" href="'.e($url).'" target="_blank" rel="noopener">Consultar</a>';
                 }
                 $output['data'] .= '</td></tr>';

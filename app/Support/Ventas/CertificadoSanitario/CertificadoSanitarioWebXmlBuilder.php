@@ -97,16 +97,22 @@ final class CertificadoSanitarioWebXmlBuilder
             $xml[] = "\t\t<se:codEnvasePrimarioSENASA>".(int) ($base->envasesenasaId ?? 0).'</se:codEnvasePrimarioSENASA>';
             $xml[] = "\t\t<se:codEnvaseSecundarioSENASA>".$this->escXml((string) config('senasa.cod_envase_secundario')).'</se:codEnvaseSecundarioSENASA>';
             $xml[] = "\t\t<se:marca>".$this->escXml($base->marca).'</se:marca>';
-            $origen = trim((string) ($grupo['certificadoOrigen'] ?? $base->certificadoOrigen ?? ''));
-            if ($origen === '' && trim($tropa['cert_origen']) !== '') {
-                $origen = trim($tropa['cert_origen']);
+            // certsan.fc: prefijo propio (1154) no lleva certificado de origen.
+            $origen = '';
+            if (CertificadoSanitarioOrigenSupport::esProductoTercero($base->prefijoSenasa)) {
+                $origen = trim((string) ($grupo['certificadoOrigen'] ?? $base->certificadoOrigen ?? ''));
+                if ($origen === '' && trim($tropa['cert_origen']) !== '') {
+                    $origen = trim($tropa['cert_origen']);
+                }
+                if ($origen === '' && ! CertificadoSanitarioOrigenSupport::esLineaOrigenImportado($base->lineaCodigo)) {
+                    $origen = CertificadoSanitarioOrigenSupport::resolverParaSku($base->sku, $base->prefijoSenasa);
+                }
+                $origen = CertificadoSanitarioOrigenSupport::normalizar($origen, $base->prefijoSenasa);
+                $origen = CertificadoSanitarioOrigenSupport::valorOrigenParaXml($origen);
             }
-            if ($origen === '' && CertificadoSanitarioOrigenSupport::esProductoTercero($base->prefijoSenasa)) {
-                $origen = CertificadoSanitarioOrigenSupport::resolverParaSku($base->sku, $base->prefijoSenasa);
-            }
-            $origen = CertificadoSanitarioOrigenSupport::normalizar($origen, $base->prefijoSenasa);
             if ($origen !== '') {
-                $xml[] = "\t\t<se:certificadoDeOrigen>".$this->escXml($origen).'</se:certificadoDeOrigen>';
+                $tag = CertificadoSanitarioOrigenSupport::tagOrigenXml($base->lineaCodigo);
+                $xml[] = "\t\t<se:".$tag.'>'.$this->escXml($origen).'</se:'.$tag.'>';
             }
             $xml[] = "\t</se:detalle>";
         }

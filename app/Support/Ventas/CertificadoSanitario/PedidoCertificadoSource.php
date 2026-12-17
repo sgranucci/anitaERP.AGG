@@ -269,6 +269,7 @@ final class PedidoCertificadoSource
                     clienteTelefono: trim((string) ($cliente->telefono ?? '')),
                     localidadNombre: trim((string) ($loc->nombre ?? '')),
                     provinciaNombre: trim((string) ($prov->nombre ?? '')),
+                    lineaCodigo: trim((string) ($art->lineas->codigo ?? '')),
                 ));
             }
         }
@@ -459,6 +460,7 @@ final class PedidoCertificadoSource
                     clienteTelefono: trim((string) ($cliente->telefono ?? '')),
                     localidadNombre: trim((string) ($loc->nombre ?? '')),
                     provinciaNombre: trim((string) ($prov->nombre ?? '')),
+                    lineaCodigo: trim((string) ($art->lineas->codigo ?? '')),
                 ));
             }
         }

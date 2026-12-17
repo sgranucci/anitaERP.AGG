@@ -10,6 +10,10 @@ $(function () {
         activa_eventos_consultalistaprecio();
     }
 
+    if (typeof activa_eventos_consultamoneda === 'function') {
+        activa_eventos_consultamoneda();
+    }
+
     var $campoArticulo = $('.tm-articulo-campo');
     var articuloId = parseInt($campoArticulo.find('.articulo_id').val(), 10) || 0;
     if (articuloId > 0 && typeof actualizarLinkEditarArticulo === 'function') {

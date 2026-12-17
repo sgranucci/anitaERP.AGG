@@ -1333,8 +1333,10 @@ final class IngresoEgresoAnitaTesmovSupport
      * Tipo de aplicación auxpag (axp_tipo_ap) desde che_ban.tctes por cuenta de caja.
      * Preferir tctes_numero = '000' (medios sin chequera / caja); si no hay, el primero.
      * Fallback ATE solo si Anita no responde o no hay fila.
+     *
+     * Público: cobranza (COB/COA) reusa la misma resolución que ingresos/egresos.
      */
-    private static function tipoAplicacionPorCuentaCaja(string $codigoCuenta): string
+    public static function tipoAplicacionPorCuentaCaja(string $codigoCuenta): string
     {
         $imputacion = self::imputacionTctesDesdeCodigo($codigoCuenta);
         if (isset(self::$cacheTipoApPorCuenta[$imputacion])) {

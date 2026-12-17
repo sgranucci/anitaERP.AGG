@@ -10,6 +10,7 @@ use App\Support\Caja\CobranzaMontosAjusteSupport;
 use App\Support\Caja\CotizacionTesoreriaConsultaSupport;
 use App\Support\Ventas\FacturacionMostradorCobranzaConfigSupport;
 use App\Support\Ventas\ReceptorEventualContactoSupport;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
@@ -37,21 +38,21 @@ final class FacturacionMostradorCobranzaService
         $empresaId = $this->resolverEmpresaId($payloadBase);
         $condicionventaId = (int) ($payloadBase['condicionventa_id'] ?? 0);
         $mediosRaw = $payloadBase['medios_pago'] ?? null;
-        $tieneMedios = is_array($mediosRaw) && $mediosRaw !== [];
 
         $abreModal = FacturacionMostradorCobranzaConfigSupport::debeAbrirModalCobranza($empresaId, $condicionventaId);
         if (! $abreModal) {
             return $this->facturacionService->generaComprobanteGeneral($payloadBase);
         }
 
-        if (! $tieneMedios) {
+        // El mostrador manda medios_pago como JSON en un hidden. normalizarMedios lo decodifica.
+        $medios = $this->normalizarMedios($mediosRaw);
+        $cheques = $this->extraerCheques($payloadBase);
+
+        if ($medios === [] && ! $this->chequesTienenMonto($cheques)) {
             throw new InvalidArgumentException(
                 'Esta condición de venta requiere cargar la cobranza antes de generar la factura.'
             );
         }
-
-        $medios = $this->normalizarMedios($mediosRaw);
-        $cheques = $this->extraerCheques($payloadBase);
         $clienteEventual = $this->esClienteEventual($payloadBase);
         $generaCc = FacturacionMostradorCobranzaConfigSupport::contadoGeneraCcClimov($empresaId)
             && ! $clienteEventual;
@@ -101,6 +102,12 @@ final class FacturacionMostradorCobranzaService
         try {
             $this->registrarCobranza($venta, $empresaId, $medios, $cheques, $generaCc);
         } catch (\Throwable $e) {
+            Log::warning('facturacion.mostrador.cobranza_fallo', [
+                'venta_id' => (int) $venta->id,
+                'factura' => $resultado['factura'] ?? null,
+                'mensaje' => $e->getMessage(),
+                'exception' => $e,
+            ]);
             $resultado['aviso_cobranza'] = 'Factura '.$resultado['factura'].' generada, pero falló la cobranza: '.$e->getMessage();
             $resultado['error_cobranza'] = $e->getMessage();
         }
@@ -279,6 +286,20 @@ final class FacturacionMostradorCobranzaService
         ]);
         app(\App\Repositories\Caja\ChequeRepositoryInterface::class)
             ->guardarChequeCobranza($data, 'create', $cobranzaId);
+    }
+
+    /**
+     * @param  array<string, list<mixed>>  $cheques
+     */
+    private function chequesTienenMonto(array $cheques): bool
+    {
+        foreach ($cheques['montocheques'] ?? [] as $monto) {
+            if ((float) $monto > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

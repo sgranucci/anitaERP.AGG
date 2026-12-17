@@ -124,6 +124,7 @@ class AsientoRepository implements AsientoRepositoryInterface
 			$data['estado_aprobacion'] = Asiento::ESTADO_APROBACION_CONFIRMADO;
 		}
 
+		$data = $this->completarClaveComprobanteSiFalta($data);
 		$data = $this->proyectarMetadatosDocumentoAnita($data);
 
 		$asiento = $this->model->create($data);
@@ -192,6 +193,104 @@ class AsientoRepository implements AsientoRepositoryInterface
     }
 
     /**
+     * Si el payload no trae tipo/letra/sucursal/nro, los completa desde la venta o la COM.
+     * Sin esto la cobranza mostrador (y otros asientos con venta_id) graban ctamov con clave
+     * en blanco y el mayor / auditoría diaria los marcan a reparar.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function completarClaveComprobanteSiFalta(array $data): array
+    {
+        if (trim((string) ($data['tipo'] ?? '')) !== '' && (int) ($data['nro'] ?? 0) > 0) {
+            return $data;
+        }
+
+        if (! empty($data['recepcionproveedor_id'])) {
+            $recepcion = Recepcion_Proveedor::query()->find((int) $data['recepcionproveedor_id']);
+            if ($recepcion) {
+                $clave = RecepcionProveedorAnitaClaveSupport::resolver($recepcion);
+                $data['tipo'] = $clave['tipo'];
+                $data['letra'] = $clave['letra'];
+                $data['sucursal'] = $clave['sucursal'];
+                $data['nro'] = $clave['nro'];
+                if (! isset($data['sistema_ctav']) || $data['sistema_ctav'] === '') {
+                    $data['sistema_ctav'] = 'C';
+                }
+
+                return $data;
+            }
+        }
+
+        $ventaId = (int) ($data['venta_id'] ?? 0);
+        if ($ventaId <= 0) {
+            return $data;
+        }
+
+        $venta = Venta::query()
+            ->with([
+                'puntoventas:id,codigo',
+                'condicionivas:id,letra',
+                'tipotransacciones:id,codigo',
+            ])
+            ->find($ventaId);
+        if ($venta === null) {
+            return $data;
+        }
+
+        $clave = $this->claveComprobanteDesdeVenta($venta);
+        if ($clave === null) {
+            return $data;
+        }
+
+        $data['tipo'] = $clave['tipo'];
+        $data['letra'] = $clave['letra'];
+        $data['sucursal'] = $clave['sucursal'];
+        $data['nro'] = $clave['nro'];
+
+        return $data;
+    }
+
+    /**
+     * @return array{tipo:string,letra:string,sucursal:int,nro:int}|null
+     */
+    private function claveComprobanteDesdeVenta(Venta $venta): ?array
+    {
+        $codigo = trim((string) ($venta->codigo ?? ''));
+        if (preg_match('/^(\S+)\s+([A-Za-z])-(\d+)-(\d+)$/', $codigo, $m)) {
+            $nro = (int) $m[4];
+            if ($nro <= 0) {
+                return null;
+            }
+
+            return [
+                'tipo' => strtoupper($m[1]),
+                'letra' => strtoupper($m[2]),
+                'sucursal' => (int) $m[3],
+                'nro' => $nro,
+            ];
+        }
+
+        $tipo = strtoupper(substr($codigo !== '' ? $codigo : (string) ($venta->tipotransacciones->codigo ?? 'FAC'), 0, 3));
+        $letra = strtoupper(trim((string) ($venta->condicionivas->letra ?? '')));
+        if ($letra === '') {
+            $letra = 'B';
+        }
+        $sucursal = (int) ($venta->puntoventas->codigo ?? 0);
+        $nro = (int) ($venta->numerocomprobante ?? 0);
+        if ($tipo === '' || $nro <= 0) {
+            return null;
+        }
+
+        return [
+            'tipo' => $tipo,
+            'letra' => $letra,
+            'sucursal' => $sucursal,
+            'nro' => $nro,
+        ];
+    }
+
+    /**
      * La clave fiscal (tipo, letra, sucursal, nro) viaja al sync de Anita pero no se
      * guardaba en asiento.anita_*. Sin eso el mayor muestra «CP #id» en vez de la factura.
      *
@@ -249,8 +348,16 @@ class AsientoRepository implements AsientoRepositoryInterface
 			// Corregir un asiento ya grabado depende del cierre de Contable,
 			// no del subsistema que lo originó (compras, ventas, stock, etc.).
 			$this->assertPeriodoContablePermitido($dataParaValidar, true);
+			// Si el update no trae clave ni venta_id, conservar los del asiento (cobranza/FAC).
+			if (empty($data['venta_id']) && ! empty($asientoExistente->venta_id)) {
+				$data['venta_id'] = (int) $asientoExistente->venta_id;
+			}
+			if (empty($data['recepcionproveedor_id']) && ! empty($asientoExistente->recepcionproveedor_id)) {
+				$data['recepcionproveedor_id'] = (int) $asientoExistente->recepcionproveedor_id;
+			}
 		}
 
+		$data = $this->completarClaveComprobanteSiFalta($data);
 		$data = $this->proyectarMetadatosDocumentoAnita($data);
 
 		$asiento = $this->model->findOrFail($id)->update($data);
@@ -840,28 +947,16 @@ class AsientoRepository implements AsientoRepositoryInterface
 
 		$numeroOrdenCompra = (int) ($request['ctav_o_compra'] ?? 0);
 
-		// Si el payload trae tipo (sync COM) usarlo; si falta pero el asiento es de recepción,
-		// resolver clave COM para no reescribir ctamov con numeración en blanco.
-		if (isset($request['tipo']) && trim((string) $request['tipo']) !== '') {
+		// Tipo/letra/sucursal/nro: del payload, o de venta/COM si faltan (cobranza mostrador, sync COM).
+		$request = $this->completarClaveComprobanteSiFalta($request);
+		if (isset($request['sistema_ctav']) && $request['sistema_ctav'] !== '') {
+			$sistema = $request['sistema_ctav'];
+		}
+		if (trim((string) ($request['tipo'] ?? '')) !== '') {
 			$tipo = $request['tipo'];
-			$letra = $request['letra'];
-			$sucursal = $request['sucursal'];
-			$nro = $request['nro'];
-		} elseif (! empty($request['recepcionproveedor_id'])) {
-			$recepcion = Recepcion_Proveedor::query()->find((int) $request['recepcionproveedor_id']);
-			if ($recepcion) {
-				$clave = RecepcionProveedorAnitaClaveSupport::resolver($recepcion);
-				$tipo = $clave['tipo'];
-				$letra = $clave['letra'];
-				$sucursal = $clave['sucursal'];
-				$nro = $clave['nro'];
-				if (! isset($request['sistema_ctav']) || $request['sistema_ctav'] === '') {
-					$sistema = 'C';
-				}
-			} else {
-				$tipo = $letra = ' ';
-				$sucursal = $nro = 0;
-			}
+			$letra = $request['letra'] ?? ' ';
+			$sucursal = (int) ($request['sucursal'] ?? 0);
+			$nro = (int) ($request['nro'] ?? 0);
 		} else {
 			$tipo = $letra = ' ';
 			$sucursal = $nro = 0;

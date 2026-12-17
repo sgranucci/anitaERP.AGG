@@ -35,6 +35,7 @@ use App\Support\Caja\CobranzaNumeracionTransaccion;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
 use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
 use App\Support\Caja\IngresoEgresoAnitaNumeracionSupport;
+use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\ChequePropioInstrumentoSupport;
 use App\Support\Caja\AnitaSync\CobranzaAnitaCheBanEsquemaSupport;
 use App\Models\Ventas\Transporte;
@@ -71,6 +72,9 @@ use DB;
 use Exception;
 use PDF;
 use App\ApiAnita;
+use App\Jobs\Caja\ReplicarAnitaCobranzaJob;
+use App\Jobs\Caja\ReplicarAnitaCobranzaMostradorJob;
+use App\Support\Ventas\PedidoFacturaAnitaDeferSupport;
 
 class CobranzaService 
 {
@@ -231,6 +235,8 @@ class CobranzaService
 
 						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica, $avisosCae);
 					} else {
+						$diferirAnita = false;
+						$payloadAnita = null;
 						DB::beginTransaction();
 						try {
 							$this->procesarDescuentosAntesDeGrabar($data);
@@ -249,24 +255,33 @@ class CobranzaService
 							if ($cobranza) {
 								$data['cobranza_id'] = $cobranza->id;
 							}
-							$anita = self::grabaAnita(
-								$data['fecha'],
-								'COB',
-								'X',
-								0,
-								$data['numerotransaccion'],
-								$data['totalfinalcobranza'],
-								$data['cotizacion_cobranza'],
-								$data['detalle'],
-								$data['empresa_id'],
-								$data,
-							);
 
-							if (isset($anita['error'])) {
-								throw new Exception('Error en grabacion anita. '.$anita['mensaje']);
+							$diferirAnita = $this->debeDiferirAnitaCobranza();
+							$payloadAnita = $diferirAnita ? $this->payloadAnitaMostradorEncolable($data) : null;
+							if ($diferirAnita && $payloadAnita === null) {
+								$diferirAnita = false;
 							}
 
-							if ($data['ordenventa_id'] > 0) {
+							if (! $diferirAnita) {
+								$anita = self::grabaAnita(
+									$data['fecha'],
+									$this->tipoPagoAnitaDesdeData($data),
+									'X',
+									0,
+									$data['numerotransaccion'],
+									$data['totalfinalcobranza'],
+									$data['cotizacion_cobranza'],
+									$data['detalle'],
+									$data['empresa_id'],
+									$data,
+								);
+
+								if (isset($anita['error'])) {
+									throw new Exception('Error en grabacion anita. '.$anita['mensaje']);
+								}
+							}
+
+							if (($data['ordenventa_id'] ?? 0) > 0) {
 								$this->ordenventaService->marcaOrdenVentaCobrada($data['ordenventa_id']);
 							}
 
@@ -278,6 +293,11 @@ class CobranzaService
 						}
 
 						$avisosCae = $this->completarCaesDescuentosTrasCommit($data);
+
+						if ($diferirAnita && is_array($payloadAnita)) {
+							$this->encolarAnitaCobranza((int) $cobranza->id, $payloadAnita);
+						}
+
 						$avisoPolitica = $this->aplicarPoliticaTrasCobranzaConfirmada($data);
 
 						return $this->respuestaExitoGrabacionCobranza($cobranza, $request, $avisoPolitica, $avisosCae);
@@ -499,6 +519,26 @@ class CobranzaService
 			->value('id') ?? 0);
 	}
 
+	/**
+	 * Tipo de recibo en Anita (pag_tipo / aplv_tipo_cob).
+	 * COA = cobro anticipado; COB = cobranza; COC si el tipo de caja lo declara.
+	 */
+	public function tipoPagoAnitaDesdeData(array $data): string
+	{
+		return self::tipoPagoAnitaDesdeTipoCajaId((int) ($data['tipotransaccion_caja_id'] ?? 0));
+	}
+
+	public static function tipoPagoAnitaDesdeTipoCajaId(int $tipotransaccionCajaId): string
+	{
+		$abrev = strtoupper(trim(IngresoEgresoAnitaNumeracionSupport::abreviaturaTipo($tipotransaccionCajaId)));
+
+		return match ($abrev) {
+			'COA' => 'COA',
+			'COC' => 'COC',
+			default => 'COB',
+		};
+	}
+
     public function actualizaCobranza($request, $id, $origen = null)
     {
         session(['empresa_id' => $request->empresa_id]);
@@ -646,7 +686,7 @@ class CobranzaService
 				if ($tipoasiento)
 					$data['tipoasiento_id'] = $tipoasiento->id;
 
-				$data['tipo'] = 'COB';
+				$data['tipo'] = $this->tipoPagoAnitaDesdeData($data);
 				$data['letra'] = 'X';
 				$data['sucursal'] = 0;
 				$data['nro'] = $data['numerotransaccion'];
@@ -669,7 +709,7 @@ class CobranzaService
 				else
 					throw new Exception('Error en grabacion, no existe tipo de asiento de tesoreria');
 
-				$data['tipo'] = 'COB';
+				$data['tipo'] = $this->tipoPagoAnitaDesdeData($data);
 				$data['letra'] = 'X';
 				$data['sucursal'] = 0;
 				$data['nro'] = $data['numerotransaccion'];
@@ -1171,11 +1211,13 @@ class CobranzaService
 				}
 
 				$cuentacaja = $this->cuentacajaRepository->find($cuentacaja_ids[$i]);
-				$codigoCuenta = $cuentacaja ? $cuentacaja->codigo : '';
+				$codigoCuenta = $cuentacaja ? (string) $cuentacaja->codigo : '';
+				// axp_tipo_ap = clave tctes de la cuenta (BNA/ED1/ERE/…); no ATE fijo.
+				$tipoApCuenta = IngresoEgresoAnitaTesmovSupport::tipoAplicacionPorCuentaCaja($codigoCuenta);
 
 				$auxCtx = array_merge($ctxBase, [
 					'nro' => '0',
-					'tipoAp' => 'ATE',
+					'tipoAp' => $tipoApCuenta,
 					'monto' => $montos[$i],
 					'monedaId' => $moneda_ids[$i],
 					'banco' => $codigoCuenta,
@@ -1356,11 +1398,7 @@ class CobranzaService
 			$monedacheque_ids = $data['monedacheque_ids'];
 			$montocheques = $data['montocheques'];
 
-			$numeroInternoBase = self::traeUltimoChequeDeTercero();
-			if ($numeroInternoBase === 'error' || $numeroInternoBase === null || $numeroInternoBase === '') {
-				throw new Exception('No se pudo obtener el próximo número interno de cheque Anita (ctermae).');
-			}
-			$numeroInternoSecuencia = (int) $numeroInternoBase;
+			$numeroInternoSecuencia = null;
 
 			for ($i = 0; $i < count($cheque_ids); $i++)
 			{
@@ -1369,8 +1407,43 @@ class CobranzaService
 					continue;
 				}
 
-				$numeroInterno = $numeroInternoSecuencia;
-				$numeroInternoSecuencia++;
+				$chequeErp = null;
+				$cobranzaIdCheque = (int) ($data['cobranza_id'] ?? 0);
+				if ($cobranzaIdCheque > 0) {
+					$chequeErp = \App\Models\Caja\Cheque::query()
+						->where('cobranza_id', $cobranzaIdCheque)
+						->where('origen', 'R')
+						->where('numerocheque', (string) ($numerocheques[$i] ?? ''))
+						->orderByDesc('id')
+						->first();
+				}
+				if ($chequeErp === null) {
+					$chequeErp = \App\Models\Caja\Cheque::query()
+						->where('origen', 'R')
+						->where(function ($q) {
+							$q->whereNull('nro_interno_anita')->orWhere('nro_interno_anita', 0);
+						})
+						->where('cliente_id', $data['cliente_id'] ?? null)
+						->where('numerocheque', (string) ($numerocheques[$i] ?? ''))
+						->orderByDesc('id')
+						->first();
+				}
+
+				$numeroInterno = (int) ($chequeErp->nro_interno_anita ?? 0);
+				if ($numeroInterno <= 0) {
+					if ($numeroInternoSecuencia === null) {
+						$numeroInternoBase = self::traeUltimoChequeDeTercero();
+						if ($numeroInternoBase === 'error' || $numeroInternoBase === null || $numeroInternoBase === '') {
+							throw new Exception('No se pudo obtener el próximo número interno de cheque Anita (ctermae).');
+						}
+						$numeroInternoSecuencia = (int) $numeroInternoBase;
+					}
+					$numeroInterno = $numeroInternoSecuencia;
+					$numeroInternoSecuencia++;
+					if ($chequeErp) {
+						$this->chequeRepository->vincularNroInternoAnita((int) $chequeErp->id, (int) $numeroInterno);
+					}
+				}
 
 				$fechaCheque = $fechapagos[$i] ?? ($data['fechapago'] ?? $fecha);
 				$camaraFecha = ((string) $fechaCheque > (string) $fecha) ? '2' : '1';
@@ -1414,17 +1487,6 @@ class CobranzaService
 					'campos' => $cterPayload['campos'],
 					'valores' => $cterPayload['valores'],
 				], 'ctermae insert cobranza');
-
-				$chequeErp = \App\Models\Caja\Cheque::query()
-					->where('origen', 'R')
-					->whereNull('nro_interno_anita')
-					->where('cliente_id', $data['cliente_id'] ?? null)
-					->where('numerocheque', (string) ($numerocheques[$i] ?? ''))
-					->orderByDesc('id')
-					->first();
-				if ($chequeErp) {
-					$this->chequeRepository->vincularNroInternoAnita((int) $chequeErp->id, (int) $numeroInterno);
-				}
 
 				$auxCtx = array_merge($ctxBase, [
 					'nro' => $numeroInterno,
@@ -1795,6 +1857,7 @@ class CobranzaService
 			'clientes',
 			'empresas',
 			'tipotransaccioncajas',
+			'transportes',
 			'asientos.asiento_movimientos.cuentacontables',
 			'caja_movimientos.caja_movimiento_cuentacajas.cuentacajas',
 			'caja_movimientos.caja_movimiento_cuentacajas.monedas',
@@ -1941,7 +2004,7 @@ class CobranzaService
 	/**
 	 * Respuesta AJAX post-alta: abre PDF del recibo (mismo patrón que IE / OP).
 	 *
-	 * @return array{mensaje: string, cobranza_id: int, url_comprobante_pdf: string, redirect_url?: string, aviso_politica?: string}
+	 * @return array{mensaje: string, cobranza_id: int, url_comprobante_pdf: string, redirect_url?: string, aviso_politica?: string, cheques_nros_internos?: list<array<string,mixed>>}
 	 */
 	/**
 	 * @param  list<string>  $avisosCae
@@ -1961,6 +2024,11 @@ class CobranzaService
 			$respuesta['avisos_cae'] = $avisosCae;
 		}
 
+		$chequesInternos = $this->chequeRepository->listarChequesInternosCobranza($id);
+		if ($chequesInternos !== []) {
+			$respuesta['cheques_nros_internos'] = $chequesInternos;
+		}
+
 		$origenUi = (string) ($request->input('origen') ?? '');
 		if ($origenUi === 'movimientocaja') {
 			$respuesta['redirect_url'] = url('caja/movimientocaja');
@@ -1971,6 +2039,71 @@ class CobranzaService
 		}
 
 		return $respuesta;
+	}
+
+	private function debeDiferirAnitaCobranza(): bool
+	{
+		if (config('queue.default') === 'sync') {
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Anita de la cobranza ABM, ya con el ERP confirmado.
+	 *
+	 * @param  array<string, mixed>  $data
+	 */
+	public function replicarAnitaCobranzaYaGrabada(array $data): void
+	{
+		$numero = trim((string) ($data['numerotransaccion'] ?? ''));
+		$tipoAnita = $this->tipoPagoAnitaDesdeData($data);
+		if ($numero !== '' && $this->pagoYaEnAnita($numero, $tipoAnita)) {
+			Log::info('cobranza.anita.ya_en_anita', [
+				'cobranza_id' => (int) ($data['cobranza_id'] ?? 0),
+				'numerotransaccion' => $numero,
+				'pag_tipo' => $tipoAnita,
+			]);
+
+			return;
+		}
+
+		$anita = $this->grabaAnita(
+			(string) ($data['fecha'] ?? ''),
+			$tipoAnita,
+			'X',
+			0,
+			$numero,
+			$data['totalfinalcobranza'] ?? 0,
+			$data['cotizacion_cobranza'] ?? 1,
+			(string) ($data['detalle'] ?? ''),
+			$data['empresa_id'] ?? 0,
+			$data,
+		);
+		if (isset($anita['error'])) {
+			throw new \RuntimeException('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
+		}
+	}
+
+	/**
+	 * @param  array<string, mixed>  $payload
+	 */
+	private function encolarAnitaCobranza(int $cobranzaId, array $payload): void
+	{
+		try {
+			ReplicarAnitaCobranzaJob::dispatch($cobranzaId, $payload)->afterCommit();
+			Log::info('cobranza.anita.cola.despachado', [
+				'cobranza_id' => $cobranzaId,
+				'cola' => config('facturacion.ANITA_PEDIDO_COLA', 'default'),
+			]);
+		} catch (\Throwable $e) {
+			Log::warning('cobranza.anita.cola.despacho_fallo', [
+				'cobranza_id' => $cobranzaId,
+				'msg' => $e->getMessage(),
+			]);
+			$this->replicarAnitaCobranzaYaGrabada($payload);
+		}
 	}
 
 	private function aplicarPoliticaTrasCobranzaConfirmada(array $data): ?string
@@ -2299,20 +2432,28 @@ class CobranzaService
 			self::agrega($data, $cobranza, $request);
 
 			$data['cobranza_id'] = $cobranza->id;
-			$anita = self::grabaAnita(
-				$data['fecha'],
-				'COB',
-				'X',
-				0,
-				$data['numerotransaccion'],
-				$data['totalfinalcobranza'],
-				$data['cotizacion_cobranza'],
-				$data['detalle'],
-				$data['empresa_id'],
-				$data,
-			);
-			if (isset($anita['error'])) {
-				throw new Exception('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
+			$diferirAnita = PedidoFacturaAnitaDeferSupport::enColaHabilitado();
+			$payloadAnita = $diferirAnita ? $this->payloadAnitaMostradorEncolable($data) : null;
+			if ($diferirAnita && $payloadAnita === null) {
+				$diferirAnita = false;
+			}
+
+			if (! $diferirAnita) {
+				$anita = self::grabaAnita(
+					$data['fecha'],
+					$this->tipoPagoAnitaDesdeData($data),
+					'X',
+					0,
+					$data['numerotransaccion'],
+					$data['totalfinalcobranza'],
+					$data['cotizacion_cobranza'],
+					$data['detalle'],
+					$data['empresa_id'],
+					$data,
+				);
+				if (isset($anita['error'])) {
+					throw new Exception('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
+				}
 			}
 
 			$cajaMovimientoId = (int) (Caja_Movimiento::query()
@@ -2322,6 +2463,10 @@ class CobranzaService
 
 			if (! $transaccionExterna) {
 				DB::commit();
+			}
+
+			if ($diferirAnita && is_array($payloadAnita)) {
+				$this->encolarAnitaMostrador((int) $cobranza->id, (int) $venta->id, $payloadAnita);
 			}
 
 			return [
@@ -2334,6 +2479,112 @@ class CobranzaService
 			}
 			throw $e;
 		}
+	}
+
+	/**
+	 * Anita de la cobranza de mostrador, ya con el ERP confirmado.
+	 * Si el pago existe, no lo vuelve a insertar.
+	 *
+	 * @param  array<string, mixed>  $data
+	 */
+	public function replicarAnitaMostradorYaGrabada(array $data): void
+	{
+		$numero = trim((string) ($data['numerotransaccion'] ?? ''));
+		$tipoAnita = $this->tipoPagoAnitaDesdeData($data);
+		if ($numero !== '' && $this->pagoYaEnAnita($numero, $tipoAnita)) {
+			Log::info('cobranza.mostrador.anita.ya_en_anita', [
+				'cobranza_id' => (int) ($data['cobranza_id'] ?? 0),
+				'numerotransaccion' => $numero,
+				'pag_tipo' => $tipoAnita,
+			]);
+
+			return;
+		}
+
+		$anita = $this->grabaAnita(
+			(string) ($data['fecha'] ?? ''),
+			$tipoAnita,
+			'X',
+			0,
+			$numero,
+			$data['totalfinalcobranza'] ?? 0,
+			$data['cotizacion_cobranza'] ?? 1,
+			(string) ($data['detalle'] ?? ''),
+			$data['empresa_id'] ?? 0,
+			$data,
+		);
+		if (isset($anita['error'])) {
+			throw new \RuntimeException('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
+		}
+	}
+
+	/**
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>|null
+	 */
+	private function payloadAnitaMostradorEncolable(array $data): ?array
+	{
+		$json = json_encode($data);
+		if ($json === false) {
+			Log::warning('cobranza.mostrador.anita.payload_no_encolable', [
+				'cobranza_id' => (int) ($data['cobranza_id'] ?? 0),
+			]);
+
+			return null;
+		}
+
+		$plano = json_decode($json, true);
+
+		return is_array($plano) ? $plano : null;
+	}
+
+	/**
+	 * @param  array<string, mixed>  $payload
+	 */
+	private function encolarAnitaMostrador(int $cobranzaId, int $ventaId, array $payload): void
+	{
+		try {
+			ReplicarAnitaCobranzaMostradorJob::dispatch($cobranzaId, $ventaId, $payload)->afterCommit();
+			Log::info('cobranza.mostrador.anita.cola.despachado', [
+				'cobranza_id' => $cobranzaId,
+				'venta_id' => $ventaId,
+				'cola' => config('facturacion.ANITA_PEDIDO_COLA', 'default'),
+			]);
+		} catch (\Throwable $e) {
+			Log::warning('cobranza.mostrador.anita.cola.despacho_fallo', [
+				'cobranza_id' => $cobranzaId,
+				'venta_id' => $ventaId,
+				'msg' => $e->getMessage(),
+			]);
+			$this->replicarAnitaMostradorYaGrabada($payload);
+		}
+	}
+
+	private function pagoCobMostradorYaEnAnita(string $numeroRecibo): bool
+	{
+		return $this->pagoYaEnAnita($numeroRecibo, 'COB');
+	}
+
+	private function pagoYaEnAnita(string $numeroRecibo, string $tipoPago = 'COB'): bool
+	{
+		$numero = str_replace("'", '', $numeroRecibo);
+		$tipo = str_replace("'", '', strtoupper(trim($tipoPago)));
+		if ($tipo === '') {
+			$tipo = 'COB';
+		}
+		$raw = (new ApiAnita())->apiCall([
+			'acc' => 'list',
+			'sistema' => 'che_ban',
+			'tabla' => 'pago',
+			'campos' => 'pag_tipo,pag_letra,pag_sucursal,pag_rec',
+			'whereArmado' => " WHERE pag_tipo = '".$tipo."' AND pag_letra = 'X' AND pag_sucursal = '0' AND pag_rec = '".$numero."' ",
+		]);
+		$err = ApiAnita::extraerMensajeError($raw);
+		if ($err !== null) {
+			throw new \RuntimeException('No se pudo verificar el recibo en Anita: '.$err);
+		}
+
+		return ApiAnita::decodificarListaFilas($raw) !== [];
 	}
 
 	/**

@@ -11,7 +11,9 @@ use App\Repositories\Contable\Iibb_Presentacion_ConfigRepositoryInterface;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFuenteDatosSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoAgipSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoArbaSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoActaSaltaSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoRioNegroSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosFormatoSircarSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros;
 use Illuminate\Support\Facades\Cache;
 
@@ -22,6 +24,7 @@ final class IngresosBrutosReporteService
         private readonly IngresosBrutosRetencionesDatosService $retencionesDatosService,
         private readonly IngresosBrutosPercepcionesDatosService $percepcionesDatosService,
         private readonly IngresosBrutosConciliacionContableService $conciliacionService,
+        private readonly IngresosBrutosActaSaltaDatosService $actaSaltaDatosService,
     ) {
     }
 
@@ -40,11 +43,49 @@ final class IngresosBrutosReporteService
         );
         $filtros['tipo'] = $tipo;
 
+        if (IngresosBrutosListadoFiltros::esActaSalta($tipo)) {
+            return $this->generarActaSalta($filtros);
+        }
+
         if (IngresosBrutosListadoFiltros::esPresentacionAgip($tipo)) {
             return $this->generarAgip($filtros);
         }
 
         return $this->generarSimple($filtros);
+    }
+
+    /**
+     * Ítems de pago a cuenta (actasalta.txt). No usa cuentas contables.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    private function generarActaSalta(array $filtros): array
+    {
+        $empresaId = (int) ($filtros['empresa_id'] ?? 0);
+        $fechaDesde = (string) ($filtros['fecha_desde'] ?? '');
+        $fechaHasta = (string) ($filtros['fecha_hasta'] ?? '');
+        $registros = $this->actaSaltaDatosService->generar($empresaId, $fechaDesde, $fechaHasta);
+        $kilos = round(array_sum(array_map(static fn (array $r) => (float) ($r['cantidad'] ?? 0), $registros)), 2);
+        $valuacion = round(array_sum(array_map(static fn (array $r) => (float) ($r['importe'] ?? 0), $registros)), 2);
+
+        return [
+            'registros' => $registros,
+            'totales' => [
+                'registros' => count($registros),
+                'importe' => $valuacion,
+                'base_calculo' => $kilos,
+            ],
+            'config' => null,
+            'conciliacion' => ['habilitada' => false, 'items' => []],
+            'archivo_arba' => IngresosBrutosFormatoActaSaltaSupport::generarArchivo($registros),
+            'archivo_nc' => '',
+            'nombre_archivo' => IngresosBrutosFormatoActaSaltaSupport::nombreArchivo(),
+            'nombre_archivo_nc' => '',
+            'mensaje_config' => null,
+            'advertencia_datos' => null,
+            'es_acta_salta' => true,
+        ];
     }
 
     /**
@@ -185,6 +226,21 @@ final class IngresosBrutosReporteService
 
         $tipoConfig = IngresosBrutosListadoFiltros::tipoConfig($tipo);
         $config = $this->configRepository->findActivoPorProvinciaTipo($provinciaId, $tipoConfig);
+        $sinConfigSalta = false;
+        if ($config === null && IngresosBrutosListadoFiltros::esPresentacionSaltaSircar($tipo)) {
+            $provinciaBorrador = Provincia::query()->find($provinciaId);
+            if ($provinciaBorrador === null) {
+                return $this->resultadoVacio('Provincia no encontrada.');
+            }
+            $config = new Iibb_Presentacion_Config([
+                'provincia_id' => (int) $provinciaBorrador->id,
+                'tipo' => $tipoConfig,
+                'nombre' => 'Salta (SIRCAR)',
+                'activo' => true,
+            ]);
+            $config->setRelation('provincia', $provinciaBorrador);
+            $sinConfigSalta = true;
+        }
         if ($config === null) {
             return $this->resultadoVacio(
                 'No hay configuración activa para la provincia y tipo seleccionados. Cargue Configuración IIBB.'
@@ -221,9 +277,19 @@ final class IngresosBrutosReporteService
             $advertenciaDatos = $this->retencionesDatosService->ultimaAdvertencia();
         }
 
+        if (IngresosBrutosListadoFiltros::esPresentacionSaltaPercepciones($tipo)) {
+            $registros = IngresosBrutosFormatoSircarSupport::aplicarBaseSujeto($registros);
+        }
+        if ($sinConfigSalta) {
+            $avisoCfg = 'No hay configuración de cuentas de Salta: el archivo SIRCAR se arma igual y no se concilia contra el mayor.';
+            $advertenciaDatos = $advertenciaDatos === null ? $avisoCfg : $advertenciaDatos.' '.$avisoCfg;
+        }
+
         $this->ordenarPorFecha($registros);
         $totales = $this->totalesDe($registros);
-        $conciliacion = $this->conciliacionService->conciliar($filtros, $registros, $config);
+        $conciliacion = $sinConfigSalta
+            ? ['habilitada' => false, 'items' => []]
+            : $this->conciliacionService->conciliar($filtros, $registros, $config);
 
         if (
             $advertenciaDatos === null
@@ -252,6 +318,12 @@ final class IngresosBrutosReporteService
             if ($avisoRn !== null) {
                 $advertenciaDatos = trim((string) $advertenciaDatos.' '.$avisoRn);
             }
+        } elseif (IngresosBrutosListadoFiltros::esPresentacionSaltaSircar($tipo)) {
+            $nombre = IngresosBrutosFormatoSircarSupport::nombreArchivo(
+                $periodo,
+                IngresosBrutosListadoFiltros::esPresentacionSaltaRetenciones($tipo),
+            );
+            $nombreNc = '';
         } else {
             $actividad = (int) ($config->codigo_actividad_arba
                 ?? ($tipoConfig === IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES
@@ -286,6 +358,18 @@ final class IngresosBrutosReporteService
         if (IngresosBrutosListadoFiltros::esPresentacionRioNegro($tipo)) {
             return [
                 'principal' => IngresosBrutosFormatoRioNegroSupport::generarArchivo($registros),
+                'notas_credito' => '',
+                'cantidad_nc' => 0,
+            ];
+        }
+
+        if (IngresosBrutosListadoFiltros::esPresentacionSaltaSircar($tipo)) {
+            $archivo = IngresosBrutosListadoFiltros::esPresentacionSaltaRetenciones($tipo)
+                ? IngresosBrutosFormatoSircarSupport::generarRetenciones($registros)
+                : IngresosBrutosFormatoSircarSupport::generarPercepciones($registros);
+
+            return [
+                'principal' => $archivo,
                 'notas_credito' => '',
                 'cantidad_nc' => 0,
             ];

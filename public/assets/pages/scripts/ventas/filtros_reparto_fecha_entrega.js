@@ -199,6 +199,23 @@
                 actualizarNombreDesdeValor();
             });
 
+        // Enter aplica el filtro (submit del form del listado).
+        $(document)
+            .off('keydown' + NS, '#filtro_reparto')
+            .on('keydown' + NS, '#filtro_reparto', function (e) {
+                if (!esEnter(e) || modalAbierto()) {
+                    return;
+                }
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                actualizarNombreDesdeValor();
+                var $form = $(this).closest('form');
+                if ($form.length) {
+                    $form.trigger('submit');
+                }
+                return false;
+            });
+
         $('#consultatransporteModal')
             .off('shown.bs.modal' + NS)
             .on('shown.bs.modal' + NS, function () {

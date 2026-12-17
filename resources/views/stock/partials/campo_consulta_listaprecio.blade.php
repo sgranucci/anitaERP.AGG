@@ -16,8 +16,17 @@
     $colInput = $col_input ?? 'col-lg-8';
     $siguiente = $siguiente ?? '';
     $puedeAbrirAbm = can('editar-listaprecio', false) || can('listar-listaprecio', false);
+    $paramsEditarLista = [
+        'id' => (int) $listaprecioId,
+        'origen' => 'modal_consulta',
+        'vista' => 'consulta',
+    ];
+    $retornoLista = \App\Support\Navegacion\RetornoLlamadorSupport::sanitizar(request()->getRequestUri());
+    if ($retornoLista !== '') {
+        $paramsEditarLista['retorno'] = $retornoLista;
+    }
     $editUrl = ((int) $listaprecioId > 0 && $puedeAbrirAbm)
-        ? route('editar_listaprecio', ['id' => (int) $listaprecioId, 'origen' => 'modal_consulta', 'vista' => 'consulta'])
+        ? route('editar_listaprecio', $paramsEditarLista)
         : '#';
 @endphp
 

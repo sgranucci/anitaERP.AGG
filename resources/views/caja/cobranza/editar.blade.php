@@ -109,4 +109,5 @@ window.chequeRechazoNdUrls = {
         </div>
     </div>
 </div>
+@include('caja.cobranza.partials.modal_nros_internos_cheque')
 @endsection

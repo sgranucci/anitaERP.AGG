@@ -387,6 +387,7 @@ class FacturacionController extends Controller
 					isset($data['aviso_caea']) ? (string) $data['aviso_caea'] : null,
 					$this->redirectPostFacturaMostrador($data),
 					$mensaje,
+					isset($data['aviso_cobranza']) ? (string) $data['aviso_cobranza'] : null,
 				);
 			}
 
@@ -1046,6 +1047,7 @@ class FacturacionController extends Controller
         ?string $avisoCaea = null,
         ?string $redirect = null,
         ?string $mensajeFlash = null,
+        ?string $avisoCobranza = null,
     ) {
         if ($this->requestQuiereJsonOverlay($request)) {
             if ($ok) {
@@ -1053,6 +1055,7 @@ class FacturacionController extends Controller
                     'factura' => $factura,
                     'venta_id' => $ventaId,
                     'aviso_caea' => $avisoCaea,
+                    'aviso_cobranza' => $avisoCobranza,
                     'redirect' => $redirect,
                     'impresion_url' => (is_string($redirect) && str_contains($redirect, 'impresion-sesion'))
                         ? $redirect

@@ -350,6 +350,7 @@
 		var errores = [];
 		var redirect = '';
 		var impresionUrl = '';
+		var avisoCobranza = '';
 		var i;
 		for (i = 0; i < items.length; i++) {
 			var item = items[i];
@@ -362,6 +363,12 @@
 			}
 			if (item.impresion_url) {
 				impresionUrl = String(item.impresion_url).trim();
+			}
+			if (item.aviso_cobranza) {
+				var avisoItem = String(item.aviso_cobranza).trim();
+				if (avisoItem) {
+					avisoCobranza = avisoCobranza ? (avisoCobranza + ' ' + avisoItem) : avisoItem;
+				}
 			}
 			var errorItem = item.error ? String(item.error).trim() : '';
 			var factura = extraerFacturaRespuestaMostrador(item);
@@ -382,20 +389,24 @@
 		var esNc = esProcesoNotaDeCreditoFactura();
 		var tituloOk = esNc ? 'Nota de crédito generada' : 'Comprobante generado';
 		var tituloError = esNc ? 'Error al generar la nota de crédito' : 'Error al generar el comprobante';
+		var cobranzaIncompleta = exito && avisoCobranza !== '';
 
 		return {
 			exito: exito,
-			tipo: exito ? 'ok' : 'error',
-			titulo: exito ? tituloOk : tituloError,
-			subtitulo: exito
-				? (esNc
-					? 'La nota de crédito quedó registrada correctamente.'
-					: 'El comprobante quedó registrado correctamente.')
-				: (errores.length === 1 ? errores[0] : 'Revise los detalles a continuación.'),
+			tipo: cobranzaIncompleta ? 'parcial' : (exito ? 'ok' : 'error'),
+			titulo: cobranzaIncompleta ? 'Factura generada, cobranza no registrada' : (exito ? tituloOk : tituloError),
+			subtitulo: cobranzaIncompleta
+				? avisoCobranza
+				: (exito
+					? (esNc
+						? 'La nota de crédito quedó registrada correctamente.'
+						: 'El comprobante quedó registrado correctamente.')
+					: (errores.length === 1 ? errores[0] : 'Revise los detalles a continuación.')),
 			facturas: comprobantes,
 			errores: exito ? [] : errores,
 			redirect: redirect,
 			impresionUrl: impresionUrl,
+			avisoCobranza: avisoCobranza,
 		};
 	}
 
@@ -436,7 +447,7 @@
 	}
 
 	function mostrarResultadoFacturaMostrador(resumen) {
-		if (resumen.exito && resumen.impresionUrl) {
+		if (resumen.exito && resumen.impresionUrl && !resumen.avisoCobranza) {
 			if (window.FacturaProcesoOverlay && typeof window.FacturaProcesoOverlay.mostrarResultado === 'function') {
 				window.FacturaProcesoOverlay.mostrarResultado({
 					tipo: 'ok',
@@ -452,11 +463,19 @@
 		}
 		if (!window.FacturaProcesoOverlay || typeof window.FacturaProcesoOverlay.mostrarResultado !== 'function') {
 			if (resumen.exito) {
+				if (resumen.avisoCobranza) {
+					alert(resumen.avisoCobranza);
+				}
 				window.location.href = resumen.redirect || (document.getElementById('formgeneral') || {}).getAttribute('data-factura-redirect') || window.location.href;
 				return;
 			}
 			alert(resumen.subtitulo || 'No se pudo generar el comprobante.');
 			return;
+		}
+
+		if (resumen.avisoCobranza) {
+			$('#btn-guardar-factura-mostrador').prop('disabled', true);
+			$('#formgeneral').find('.js-fm-cobranza-payload').remove();
 		}
 
 		window.FacturaProcesoOverlay.mostrarResultado({
@@ -465,9 +484,13 @@
 			subtitulo: resumen.subtitulo,
 			facturas: resumen.facturas,
 			errores: resumen.errores,
-			boton: resumen.exito ? 'Continuar' : 'Cerrar',
+			boton: resumen.avisoCobranza ? 'Imprimir factura' : (resumen.exito ? 'Continuar' : 'Cerrar'),
 			onCerrar: function () {
 				if (!resumen.exito) {
+					return;
+				}
+				if (resumen.impresionUrl) {
+					window.location.href = urlImpresionConRetornoFactura(resumen.impresionUrl);
 					return;
 				}
 				var destino = resumen.redirect
@@ -489,15 +512,23 @@
 		return 'Debe elegir un punto de venta.';
 	}
 
+	function anularEmisionConfirmadaCobranza() {
+		if (window.FacturaCobranzaContado && typeof window.FacturaCobranzaContado.anularEmisionConfirmada === 'function') {
+			window.FacturaCobranzaContado.anularEmisionConfirmada();
+		}
+	}
+
 	function enviarComprobanteFacturaMostradorAjax() {
 		var form = document.getElementById('formgeneral');
 		if (!form) {
+			anularEmisionConfirmadaCobranza();
 			return;
 		}
 
 		var puntoventaId = $('#puntoventa_id').val();
 		if (!puntoventaId) {
 			var msgPv = mensajeFaltaPuntoVentaFactura();
+			anularEmisionConfirmadaCobranza();
 			mostrarResultadoFacturaMostrador({
 				exito: false,
 				tipo: 'error',
@@ -512,6 +543,7 @@
 
 		if (typeof window.validarFceNcMostradorAntesSubmit === 'function'
 			&& window.validarFceNcMostradorAntesSubmit() === false) {
+			anularEmisionConfirmadaCobranza();
 			if (window.FacturaProcesoOverlay) {
 				window.FacturaProcesoOverlay.detener();
 			}
@@ -520,6 +552,7 @@
 
 		if (typeof window.ncDevolucionValidarSubmit === 'function'
 			&& window.ncDevolucionValidarSubmit() === false) {
+			anularEmisionConfirmadaCobranza();
 			if (window.FacturaProcesoOverlay) {
 				window.FacturaProcesoOverlay.detener();
 			}
@@ -528,14 +561,20 @@
 
 		if (typeof window.ncSinFacturaValidarSubmit === 'function'
 			&& window.ncSinFacturaValidarSubmit() === false) {
+			anularEmisionConfirmadaCobranza();
 			if (window.FacturaProcesoOverlay) {
 				window.FacturaProcesoOverlay.detener();
 			}
 			return;
 		}
 
-		// Cobranza al contado: modal de medios antes de emitir (si aplica).
-		if (typeof window.FacturaCobranzaContado !== 'undefined'
+		// Cobranza al contado: «Continuar a cobranza» abre el modal.
+		// El POST sale solo si el usuario confirmó «Facturar y cobrar».
+		var cobranzaConfirmada = typeof window.FacturaCobranzaContado !== 'undefined'
+			&& typeof window.FacturaCobranzaContado.consumirEmisionConfirmada === 'function'
+			&& window.FacturaCobranzaContado.consumirEmisionConfirmada();
+		if (!cobranzaConfirmada
+			&& typeof window.FacturaCobranzaContado !== 'undefined'
 			&& typeof window.FacturaCobranzaContado.antesDeEmitir === 'function'
 			&& window.FacturaCobranzaContado.antesDeEmitir() === false) {
 			return;

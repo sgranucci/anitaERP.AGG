@@ -214,11 +214,24 @@ var saldoFinalCobranza = 0;
 			sumaCobranza();
 		}, 300);
 
-		var cliente_id = $('#cliente_id').val();
-		if (cliente_id > 0)
-			$(".editarcliente").show();
-		else
-			$(".editarcliente").hide();
+		function actualizarBotonesClienteCobranza() {
+			var clienteId = parseInt(String($('#cliente_id').val() || '0'), 10) || 0;
+			var $edit = $('.editarcliente');
+			var $importar = $('#cob-btn-importar-deuda-anita');
+			var $toolbar = $('#cob-btn-importar-deuda-anita-toolbar');
+			if (clienteId > 0) {
+				var urlEditar = route('editar_cliente', ':id').replace(':id', clienteId);
+				$edit.attr('href', urlEditar).show();
+				$importar.show();
+				$toolbar.prop('disabled', false);
+			} else {
+				$edit.hide();
+				$importar.hide();
+				$toolbar.prop('disabled', true);
+			}
+		}
+
+		actualizarBotonesClienteCobranza();
 		aplicarBotonesNotaCreditoCobranza();
 
 		let valorOriginal = $('#nombrecliente').val();
@@ -246,25 +259,21 @@ var saldoFinalCobranza = 0;
 				valorOriginal = valorActual;
 				clienteIdOriginal = clienteIdActual;
 
-				let urlEditarCliente = route('editar_cliente', ':id');
-				let cliente_id = $('#cliente_id').val();
-
-				let url = urlEditarCliente;
-            	url = url.replace(':id', cliente_id);
-
-				$(".editarcliente").attr("href", url);
-
-				if (cliente_id > 0)
-					$(".editarcliente").show();
-				else
-					$(".editarcliente").hide();
+				actualizarBotonesClienteCobranza();
 
 				if (window.NC_EXIGE_APROBACION_CLIENTE === true) {
 					window.NC_CLIENTE_AUTORIZA = false;
 				}
-				refrescarAutorizacionNotaCreditoCliente(cliente_id);
+				refrescarAutorizacionNotaCreditoCliente($('#cliente_id').val());
 			}
 		}, 500);
+
+		$(document)
+			.off('click.cobDeudaAnita', '#cob-btn-importar-deuda-anita, #cob-btn-importar-deuda-anita-toolbar')
+			.on('click.cobDeudaAnita', '#cob-btn-importar-deuda-anita, #cob-btn-importar-deuda-anita-toolbar', function (e) {
+				e.preventDefault();
+				importarDeudaAnitaYRefrescar();
+			});
 
 		$('#empresa_id').focus();
 
@@ -985,8 +994,8 @@ var saldoFinalCobranza = 0;
 				}
 			}
 
-			// Cheques recibidos
-			if (target.closest('#cobranza-cheque-table') && $t.is('.codigobanco, .fechapago, .numerocheque, .sucursalpago, .cuentalibradora, .montocheque, .cotizacioncheque, .monedacheque_id')) {
+			// Cheques recibidos (incluye tipo Fís/eCh)
+			if (target.closest('#cobranza-cheque-table') && $t.is('.codigobanco, .fechapago, .numerocheque, .negociable, .sucursalpago, .cuentalibradora, .montocheque, .cotizacioncheque, .monedacheque_id')) {
 				e.preventDefault();
 				e.stopPropagation();
 				if (typeof e.stopImmediatePropagation === 'function') {
@@ -1004,6 +1013,10 @@ var saldoFinalCobranza = 0;
 					return;
 				}
 				if ($t.hasClass('numerocheque')) {
+					enfocarCampoCob($trCh.find('.negociable')[0]);
+					return;
+				}
+				if ($t.hasClass('negociable')) {
 					enfocarCampoCob($trCh.find('.sucursalpago')[0]);
 					return;
 				}
@@ -1589,6 +1602,80 @@ var saldoFinalCobranza = 0;
 		});
 	}
 
+	function mostrarAvisoDeudaAnita(tipo, texto) {
+		var $box = $('#cob-aviso-importar-deuda-anita');
+		if (!$box.length) {
+			return;
+		}
+		$box
+			.removeClass('alert-success alert-warning alert-danger alert-info d-none')
+			.addClass(tipo === 'ok' ? 'alert-success' : (tipo === 'warn' ? 'alert-warning' : 'alert-danger'))
+			.text(texto)
+			.show();
+	}
+
+	function setBotonesDeudaAnitaOcupado(ocupado) {
+		var $icon = $('#cob-btn-importar-deuda-anita');
+		var $toolbar = $('#cob-btn-importar-deuda-anita-toolbar');
+		$icon.prop('disabled', !!ocupado);
+		$toolbar.prop('disabled', !!ocupado);
+		if (ocupado) {
+			$icon.find('i').removeClass('fa-cloud-download-alt').addClass('fa-spinner fa-spin');
+			$toolbar.html('<i class="fa fa-spinner fa-spin"></i> Traendo deuda…');
+		} else {
+			$icon.find('i').removeClass('fa-spinner fa-spin').addClass('fa-cloud-download-alt');
+			$toolbar.html('<i class="fa fa-cloud-download-alt"></i> Traer deuda Anita');
+			var clienteId = parseInt(String($('#cliente_id').val() || '0'), 10) || 0;
+			$toolbar.prop('disabled', clienteId <= 0);
+		}
+	}
+
+	function importarDeudaAnitaYRefrescar() {
+		var clienteId = parseInt(String($('#cliente_id').val() || '0'), 10) || 0;
+		var empresaId = parseInt(String($('#empresa_id').val() || '0'), 10) || 0;
+		if (clienteId <= 0) {
+			mostrarAvisoDeudaAnita('warn', 'Seleccione un cliente antes de traer la deuda de Anita.');
+			return;
+		}
+		if ($('#cob-btn-importar-deuda-anita').prop('disabled') && $('#cob-btn-importar-deuda-anita-toolbar').prop('disabled')) {
+			return;
+		}
+
+		setBotonesDeudaAnitaOcupado(true);
+		mostrarAvisoDeudaAnita('ok', 'Consultando Anita e importando FAC / COA / NC abiertas…');
+
+		var token = $('meta[name="csrf-token"]').attr('content') || $('input[name="_token"]').val() || '';
+		$.ajax({
+			url: carpetaBase + '/caja/cobranza/api/importar-deuda-anita',
+			method: 'POST',
+			dataType: 'json',
+			headers: { 'X-CSRF-TOKEN': token },
+			data: {
+				_token: token,
+				cliente_id: clienteId,
+				empresa_id: empresaId
+			}
+		})
+			.done(function (res) {
+				if (!res || !res.ok) {
+					mostrarAvisoDeudaAnita('err', (res && res.error) ? res.error : 'No se pudo importar la deuda.');
+					return;
+				}
+				mostrarAvisoDeudaAnita('ok', (res.mensaje || 'Deuda Anita importada.') + ' Actualizando grilla…');
+				leeCuentaCorriente();
+			})
+			.fail(function (xhr) {
+				var msg = 'Error al importar deuda Anita.';
+				if (xhr && xhr.responseJSON) {
+					msg = xhr.responseJSON.error || xhr.responseJSON.message || msg;
+				}
+				mostrarAvisoDeudaAnita('err', msg);
+			})
+			.always(function () {
+				setBotonesDeudaAnitaOcupado(false);
+			});
+	}
+
 	function leeCuentaCorriente()
 	{
 		let cliente_id = $("#cliente_id").val();
@@ -1608,6 +1695,7 @@ var saldoFinalCobranza = 0;
 			var url = carpetaBase+'/ventas/cliente/consultadeuda/'+cliente_id+'/'+empresa_id;
 
 		// Vaciar solo tras respuesta OK: si falla el GET no se pierde lo ya cargado/aplicado.
+		// El backend puede demorar un poco: sincroniza FAC/COA/NC abiertas en Anita.
 		$.get(url, function(data){
 			$('#tbody-comprobante-table').empty();
 			$('#tbody-nc-pendiente-table').empty();
@@ -2430,6 +2518,79 @@ var saldoFinalCobranza = 0;
 		}
 	}
 
+	function deshabilitarFilasChequeVaciasCob($form)
+	{
+		$form.find('#tbody-cobranza-cheque-table tr.item-cobranza-cheque').each(function () {
+			var $tr = $(this);
+			var vacia = !filaChequeCobranzaConDatos($tr);
+			$tr.find('input, select').prop('disabled', vacia);
+		});
+	}
+
+	function rehabilitarFilasChequeCob($form)
+	{
+		$form.find('#tbody-cobranza-cheque-table tr.item-cobranza-cheque').find('input, select').prop('disabled', false);
+	}
+
+	function fmtMontoChequeCob(valor)
+	{
+		var n = Number(valor);
+		if (!Number.isFinite(n)) {
+			return '';
+		}
+		return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
+
+	function mostrarModalNrosInternosChequeCob(cheques, avisoPolitica, onCerrar)
+	{
+		var $modal = $('#modal-cobranza-nros-internos-cheque');
+		var $tbody = $('#modal-cobranza-nros-internos-cheque-body');
+		if (!$modal.length || !$tbody.length) {
+			var texto = 'Se grabó con éxito.\n\nNúmeros internos Anita para anotar en los cheques físicos:\n';
+			cheques.forEach(function (ch) {
+				texto += '\n• Interno ' + (ch.nro_interno || '') + ' — cheque ' + (ch.numerocheque || '')
+					+ (ch.banco ? ' (' + ch.banco + ')' : '')
+					+ ' — $ ' + fmtMontoChequeCob(ch.monto);
+			});
+			if (avisoPolitica) {
+				texto += '\n\n' + avisoPolitica;
+			}
+			alert(texto);
+			if (typeof onCerrar === 'function') {
+				onCerrar();
+			}
+			return;
+		}
+
+		$tbody.empty();
+		cheques.forEach(function (ch) {
+			$tbody.append(
+				'<tr>'
+				+ '<td class="text-center font-weight-bold">' + (ch.nro_interno || '') + '</td>'
+				+ '<td>' + (ch.numerocheque || '') + '</td>'
+				+ '<td>' + (ch.banco || '') + '</td>'
+				+ '<td class="text-right">' + fmtMontoChequeCob(ch.monto) + '</td>'
+				+ '<td>' + (ch.fechapago || '') + '</td>'
+				+ '</tr>'
+			);
+		});
+
+		var $aviso = $('#modal-cobranza-nros-internos-aviso');
+		if (avisoPolitica) {
+			$aviso.text(avisoPolitica).removeClass('d-none');
+		} else {
+			$aviso.addClass('d-none').text('');
+		}
+
+		$modal.off('hidden.bs.modal.cobNros').one('hidden.bs.modal.cobNros', function () {
+			if (typeof onCerrar === 'function') {
+				onCerrar();
+			}
+		});
+		$modal.modal({ backdrop: 'static', keyboard: false });
+		$modal.modal('show');
+	}
+
 	$("#form-general").submit(function (e) {
 		e.preventDefault();
 		if ($(this).data('cob-ajax-enviado')) {
@@ -2444,13 +2605,16 @@ var saldoFinalCobranza = 0;
 		let token = $("meta[name='csrf-token']").attr("content");
 		let id = $("#id").val();
 		var url;
+		var $form = $(this);
 
 		$.ajaxSetup({
 			beforeSend: BeforeSend,
 			complete: CompleteFunc,
 		});
 
-		var parametros=new FormData($(this)[0])
+		deshabilitarFilasChequeVaciasCob($form);
+		var parametros=new FormData($form[0]);
+		rehabilitarFilasChequeCob($form);
 
 		parametros.append('_token', token);
 
@@ -2472,32 +2636,41 @@ var saldoFinalCobranza = 0;
 			success: function (data) {
 				if (data.mensaje == 'ok') {
 					liberarBannerGrabacionCob({mantenerBloqueoEnvio: true});
-					alert("Se grabó transacción de caja con éxito" + (data.aviso_politica ? "\n\n" + data.aviso_politica : ""));
 
-					if (data.url_comprobante_pdf) {
-						window.open(data.url_comprobante_pdf, '_blank', 'noopener');
-					}
-
-					let listarUri = data.redirect_url;
-					if (!listarUri) {
-						let origen = $('#origen').val();
-						listarUri = carpetaBase+"/caja/cobranza";
-
-						switch(origen)
-						{
-							case 'movimientocaja':
-								listarUri = carpetaBase+"/caja/movimientocaja";
-								break;
-							case 'cobranza':
-								listarUri = carpetaBase+"/caja/cobranza";
-								break;
-							case 'ordenventa':
-								listarUri = $('#referer').val() || listarUri;
-								break;
+					function continuarTrasGrabarCob() {
+						if (data.url_comprobante_pdf) {
+							window.open(data.url_comprobante_pdf, '_blank', 'noopener');
 						}
+
+						let listarUri = data.redirect_url;
+						if (!listarUri) {
+							let origen = $('#origen').val();
+							listarUri = carpetaBase+"/caja/cobranza";
+
+							switch(origen)
+							{
+								case 'movimientocaja':
+									listarUri = carpetaBase+"/caja/movimientocaja";
+									break;
+								case 'cobranza':
+									listarUri = carpetaBase+"/caja/cobranza";
+									break;
+								case 'ordenventa':
+									listarUri = $('#referer').val() || listarUri;
+									break;
+							}
+						}
+
+						window.location.href = listarUri;
 					}
 
-					window.location.href = listarUri;
+					var chequesNros = data.cheques_nros_internos || [];
+					if (chequesNros.length) {
+						mostrarModalNrosInternosChequeCob(chequesNros, data.aviso_politica || '', continuarTrasGrabarCob);
+					} else {
+						alert("Se grabó transacción de caja con éxito" + (data.aviso_politica ? "\n\n" + data.aviso_politica : ""));
+						continuarTrasGrabarCob();
+					}
 					return;
 				}
 

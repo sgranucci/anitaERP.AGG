@@ -3,8 +3,8 @@
     Cobranzas
 @endsection
 
-@if ($wbActivo ?? false)
 @section("styles")
+@if ($wbActivo ?? false)
 <link rel="stylesheet" href="{{ asset('assets/css/listado-workbench.css') }}?v={{ filemtime(public_path('assets/css/listado-workbench.css')) }}">
 <link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <style>
@@ -52,13 +52,75 @@
         white-space: nowrap;
         max-width: 100%;
     }
+    #tabla-paginada tr.cobranza-subtotal-reparto,
+    #tabla-paginada tr.cobranza-subtotal-reparto td,
+    #tabla-paginada tr.cobranza-total-rango,
+    #tabla-paginada tr.cobranza-total-rango td {
+        background-color: inherit;
+    }
+    #tabla-paginada tr.cobranza-subtotal-reparto,
+    #tabla-paginada tr.cobranza-subtotal-reparto td {
+        background-color: #F9E79F !important;
+        font-weight: bold;
+        color: #17202A;
+    }
+    #tabla-paginada tr.cobranza-total-rango,
+    #tabla-paginada tr.cobranza-total-rango td {
+        background-color: #D5F5E3 !important;
+        font-weight: bold;
+        color: #17202A;
+    }
+    /* Número: COB/COA + nro siempre en una línea. */
+    #tabla-paginada td.cob-celda-numero,
+    #tabla-paginada td[data-col-key="numero"] {
+        white-space: nowrap !important;
+        word-break: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        max-width: none !important;
+        vertical-align: middle !important;
+    }
+    #tabla-paginada td.cob-celda-numero .badge,
+    #tabla-paginada td[data-col-key="numero"] .badge {
+        display: inline !important;
+        vertical-align: middle;
+        white-space: nowrap !important;
+    }
+    /* Monto: sin puntos suspensivos (totales y filas). */
+    .lw-workbench .cobranza-grilla-ancha #tabla-paginada th[data-col-key="monto"],
+    .lw-workbench .cobranza-grilla-ancha #tabla-paginada td[data-col-key="monto"] {
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+        max-width: none !important;
+        text-align: right;
+    }
+    .lw-workbench .cobranza-grilla-ancha #tabla-paginada td[data-col-key="monto"] .lw-celda-texto {
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+    }
+    /* P.días: angosta (el título largo no debe comerse el Monto). */
+    .lw-workbench .cobranza-grilla-ancha #tabla-paginada th[data-col-key="prom_dias"],
+    .lw-workbench .cobranza-grilla-ancha #tabla-paginada td[data-col-key="prom_dias"] {
+        width: 3.25rem !important;
+        min-width: 3.25rem !important;
+        max-width: 3.75rem !important;
+        text-align: right;
+        padding-left: 0.15rem;
+        padding-right: 0.25rem;
+    }
 </style>
-@endsection
 @endif
+@endsection
 
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/caja/cobranza/index.js') }}?v={{ filemtime(public_path('assets/pages/scripts/caja/cobranza/index.js')) }}" type="text/javascript"></script>
+@if (\App\Support\Caja\CobranzaListadoFiltros::muestraFiltroReparto())
+{{-- Solo el filtro de listado: no cargar transporte/consulta.js (bloquea Enter en #filtro_reparto). --}}
+<script src="{{ asset('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/filtros_reparto_fecha_entrega.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 @if ($wbActivo ?? false)
 @php
     $qbeGruposJs = public_path('assets/pages/scripts/listado/workbench-qbe-grupos.js');
@@ -218,7 +280,7 @@
                     <div class="lw-toolbar-right">
                         <input type="search" id="lw-search-rapida" class="form-control form-control-sm lw-search-rapida"
                                value="{{ $filtros['busqueda'] ?? '' }}"
-                               placeholder="Cliente, número, detalle…"
+                               placeholder="Cliente, número, detalle, reparto…"
                                autocomplete="off">
                         <button type="button" id="btn-lw-buscar-rapida" class="btn btn-sm btn-primary">
                             <i class="fa fa-search"></i>
@@ -273,4 +335,7 @@
     'filtrosDnd' => $filtros ?? [],
 ])
 @include('caja.cobranza.partials.workbench_modales')
+@if (\App\Support\Caja\CobranzaListadoFiltros::muestraFiltroReparto())
+    @include('includes.ventas.modalconsultatransporte')
+@endif
 @endsection

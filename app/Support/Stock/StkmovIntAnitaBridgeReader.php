@@ -14,7 +14,13 @@ final class StkmovIntAnitaBridgeReader
         .'stkv_agrupacion,stkv_cantidad,stkv_cant_unidad,stkv_precio,stkv_expreso,'
         .'stkv_descuento,stkv_dto_gral';
 
-    /** Tipos de comprobante de venta (tcomp_tipo_comp) que el C manda a la columna Bonif. si el precio es 0. */
+    /**
+     * Tipos de comprobante (tcomp_tipo_comp) cuya cantidad a precio 0 va a Bonif.
+     * Además, en renglones con precio, Bonif. suma los kilos del % de línea
+     * (cantidad × stkv_descuento / 100), igual que l-stkmovint Completo /
+     * StkmovIntAgrupacionReporteSupport. Sin el % de línea el Grupo 4 queda en 0
+     * (vende con descuento, no con regalo a precio 0).
+     */
     private const TIPOS_COMP_BONIFICACION = ['01', '02', '03'];
 
     public function __construct(
@@ -98,15 +104,22 @@ final class StkmovIntAnitaBridgeReader
             $deltaUn = $signo < 0 ? ($cantUn > 0 ? $cantUn : $cant) : -($cantUn > 0 ? $cantUn : $cant);
 
             $precio = (float) ($f['stkv_precio'] ?? 0);
+            $descuentoLinea = (float) ($f['stkv_descuento'] ?? 0);
             $precioNeto = $precio
-                * (1 - ((float) ($f['stkv_descuento'] ?? 0) / 100))
+                * (1 - ($descuentoLinea / 100))
                 * (1 - ((float) ($f['stkv_dto_gral'] ?? 0) / 100));
             $esUn = isset($articulosEnUnidades[$sku]);
             $baseImporte = $esUn ? $cantUn : $cant;
             $deltaTotal = ($signo < 0 ? $baseImporte : -$baseImporte) * $precioNeto;
-            $esBonif = abs($precio) < 0.0000001
+            $esBonifPrecioCero = abs($precio) < 0.0000001
                 && in_array((string) ($meta['tipo_comp'] ?? ''), self::TIPOS_COMP_BONIFICACION, true);
-            $deltaBonif = $esBonif ? $deltaSaldo : 0.0;
+            if ($esBonifPrecioCero) {
+                $deltaBonif = $deltaSaldo;
+            } else {
+                // Kilos bonificados del % de línea (mismo sentido que deltaSaldo).
+                $cantDto = $cant * ($descuentoLinea / 100);
+                $deltaBonif = $signo < 0 ? $cantDto : -$cantDto;
+            }
 
             if (! isset($acum[$sku])) {
                 $acum[$sku] = [

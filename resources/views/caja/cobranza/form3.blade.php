@@ -5,7 +5,7 @@
     <div class="card-body">
         <div class="border rounded p-2 mb-3" style="background:#f8f9fa;color:#1b2631;">
             <strong>Cheques recibidos</strong>
-            <div class="small text-muted mb-0 mt-1">F1 o lupa en el banco; Enter resuelve el c&oacute;digo y avanza al n&uacute;mero. En el n&uacute;mero, F&iacute;s / eCh marca f&iacute;sico o e-cheq.</div>
+            <div class="small text-muted mb-0 mt-1">F1 o lupa en el banco; Enter resuelve el c&oacute;digo y avanza. Tras el n&uacute;mero, Enter pasa por F&iacute;s / eCh y sigue a sucursal. Al grabar se muestran los n&uacute;meros internos para anotar en el papel.</div>
         </div>
         <table class="table table-sm table-bordered table-hover" id="cobranza-cheque-table">
             <thead style="background:#85C1E9;color:#17202A;">

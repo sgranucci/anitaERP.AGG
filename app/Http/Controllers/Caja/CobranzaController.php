@@ -18,6 +18,7 @@ use App\Services\Caja\CobranzaAnularRevertirService;
 use App\Services\Caja\CobranzaService;
 use App\Queries\Caja\CobranzaQueryInterface;
 use App\Exports\Caja\CobranzaExport;
+use App\Support\Caja\CobranzaDeudaAnitaSyncSupport;
 use App\Support\Caja\CobranzaListadoColumnas;
 use App\Support\Caja\CobranzaListadoFiltros;
 use App\Support\Caja\CobranzaListadoPreferenciasUsuario;
@@ -196,6 +197,27 @@ class CobranzaController extends Controller
             $filtros['origen'],
             $extra,
         );
+        $qbeVisual = is_array($visual['qbe'] ?? null) ? $visual['qbe'] : null;
+        $totalesPorReparto = CobranzaListadoFiltros::esOrdenReparto($extra)
+            ? $this->cobranzaQuery->totalesIndexPorReparto(
+                $filtros['busqueda'],
+                $filtros['fecha_desde'],
+                $filtros['fecha_hasta'],
+                $qbeVisual,
+                $filtros['origen'],
+                $extra
+            )
+            : collect();
+        $totalesRango = CobranzaListadoFiltros::esOrdenReparto($extra)
+            ? $this->cobranzaQuery->totalesIndexRango(
+                $filtros['busqueda'],
+                $filtros['fecha_desde'],
+                $filtros['fecha_hasta'],
+                $qbeVisual,
+                $filtros['origen'],
+                $extra
+            )
+            : null;
         $this->recordarFiltrosListado($request, $filtrosQuery);
         $etiquetas = [];
         foreach (CobranzaListadoVisual::campos() as $key => $meta) {
@@ -217,6 +239,8 @@ class CobranzaController extends Controller
             'empresa_scope' => $filtros['empresa_scope'],
             'empresa_id' => $filtros['empresa_id'],
             'estado' => $filtros['estado'],
+            'filtro_reparto' => $filtros['filtro_reparto'] ?? '',
+            'orden' => $filtros['orden'] ?? CobranzaListadoFiltros::ORDEN_ID,
             'qbe' => $wbFiltros['qbe'],
             'sort' => $wbFiltros['sort'],
             'agrupar' => $wbFiltros['agrupar'],
@@ -233,6 +257,8 @@ class CobranzaController extends Controller
 
         return view('caja.cobranza.index', [
             'cobranza' => $cobranza,
+            'totalesPorReparto' => $totalesPorReparto,
+            'totalesRango' => $totalesRango,
             'busqueda' => $filtros['busqueda'],
             'fechaDesde' => $filtros['fecha_desde'],
             'fechaHasta' => $filtros['fecha_hasta'],
@@ -354,6 +380,8 @@ class CobranzaController extends Controller
             'empresa_id' => $filtros['empresa_id'],
             'empresa_scope' => $filtros['empresa_scope'],
             'estado' => $filtros['estado'],
+            'filtro_reparto' => $filtros['filtro_reparto'] ?? '',
+            'orden' => $filtros['orden'] ?? CobranzaListadoFiltros::ORDEN_ID,
             'sort' => $sort,
         ];
     }
@@ -601,6 +629,12 @@ class CobranzaController extends Controller
         // Por defecto TODAS las empresas (no cambia lo que se veía antes de los chips).
         [$empresaId, $empresaScope] = CobranzaListadoFiltros::resolverEmpresaExterna($request, null);
         $estado = CobranzaListadoFiltros::normalizarEstado((string) $request->input('estado', ''));
+        $filtroReparto = CobranzaListadoFiltros::muestraFiltroReparto()
+            ? trim((string) $request->input('filtro_reparto', ''))
+            : '';
+        $orden = CobranzaListadoFiltros::muestraFiltroReparto()
+            ? CobranzaListadoFiltros::normalizarOrden($request->input('filtro_orden', $request->input('orden')))
+            : CobranzaListadoFiltros::ORDEN_ID;
         $vistaId = $request->filled('vista_id') ? (int) $request->input('vista_id') : null;
         if ($vistaId !== null && $vistaId <= 0) {
             $vistaId = null;
@@ -621,7 +655,11 @@ class CobranzaController extends Controller
                 'empresa_scope' => $empresaScope,
             ]));
         }
-        $query = array_merge($query, CobranzaListadoFiltros::paraQueryString(['estado' => $estado]));
+        $query = array_merge($query, CobranzaListadoFiltros::paraQueryString([
+            'estado' => $estado,
+            'filtro_reparto' => $filtroReparto,
+            'orden' => $orden,
+        ]));
         if ($wb) {
             $query['wb'] = 1;
         }
@@ -637,6 +675,8 @@ class CobranzaController extends Controller
             'empresa_id' => $empresaId,
             'empresa_scope' => $empresaScope,
             'estado' => $estado,
+            'filtro_reparto' => $filtroReparto,
+            'orden' => $orden,
             'wb' => $wb,
             'vista_id' => $vistaId,
             'query' => $query,
@@ -657,6 +697,9 @@ class CobranzaController extends Controller
             'empresa_id',
             'empresa_todas',
             'estado',
+            'filtro_reparto',
+            'filtro_orden',
+            'orden',
             'wb',
             'vista_id',
             'columnas',
@@ -737,6 +780,20 @@ class CobranzaController extends Controller
         $estado = CobranzaListadoFiltros::normalizarEstado(is_scalar($guardados['estado'] ?? null) ? (string) $guardados['estado'] : '');
         if ($estado !== '') {
             $limpio['estado'] = $estado;
+        }
+        if (CobranzaListadoFiltros::muestraFiltroReparto()) {
+            if (isset($guardados['filtro_reparto']) && is_scalar($guardados['filtro_reparto'])) {
+                $reparto = trim((string) $guardados['filtro_reparto']);
+                if ($reparto !== '') {
+                    $limpio['filtro_reparto'] = $reparto;
+                }
+            }
+            $ordenGuardado = CobranzaListadoFiltros::normalizarOrden(
+                $guardados['filtro_orden'] ?? $guardados['orden'] ?? null
+            );
+            if ($ordenGuardado === CobranzaListadoFiltros::ORDEN_REPARTO) {
+                $limpio['filtro_orden'] = CobranzaListadoFiltros::ORDEN_REPARTO;
+            }
         }
         if (! empty($guardados['wb'])) {
             $limpio['wb'] = 1;
@@ -1055,6 +1112,70 @@ class CobranzaController extends Controller
     public function generaAsientoContable(Request $request)
     {
         return $this->cobranzaService->generaAsientoContable($request->all());
+    }
+
+    /**
+     * Trae FAC / COA / NC abiertas en Anita (climov) a cliente_cuentacorriente del ERP.
+     * Botón de la pantalla de cobranza; fuerza sync (ignora cache de 5 min).
+     */
+    public function apiImportarDeudaAnita(Request $request)
+    {
+        if (! can('crear-cobranza', false) && ! can('editar-cobranza', false)) {
+            return response()->json(['ok' => false, 'error' => 'Sin permiso'], 403);
+        }
+
+        $clienteId = (int) $request->input('cliente_id', 0);
+        $empresaId = (int) $request->input('empresa_id', 0);
+        if ($clienteId <= 0) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Seleccione un cliente antes de traer la deuda de Anita.',
+            ], 422);
+        }
+
+        $resultado = CobranzaDeudaAnitaSyncSupport::sincronizarCliente(
+            $clienteId,
+            $empresaId,
+            auth()->id() ? (int) auth()->id() : null,
+            true,
+        );
+
+        if (! ($resultado['ok'] ?? false)) {
+            return response()->json([
+                'ok' => false,
+                'error' => $resultado['mensaje'] ?? 'No se pudo consultar Anita.',
+            ], 502);
+        }
+
+        $stats = is_array($resultado['stats'] ?? null) ? $resultado['stats'] : [];
+        $creadas = (int) ($stats['cc_creadas'] ?? 0);
+        $colapsados = (int) ($stats['saldos_colapsados'] ?? 0);
+        $ventas = (int) ($stats['ventas_creadas'] ?? 0);
+        $climov = (int) ($stats['anita_climov'] ?? 0);
+
+        $partes = [];
+        if ($creadas > 0) {
+            $partes[] = $creadas === 1 ? '1 comprobante nuevo' : $creadas.' comprobantes nuevos';
+        }
+        if ($colapsados > 0) {
+            $partes[] = $colapsados === 1 ? '1 saldo actualizado' : $colapsados.' saldos actualizados';
+        }
+        if ($ventas > 0) {
+            $partes[] = $ventas === 1 ? '1 venta creada' : $ventas.' ventas creadas';
+        }
+        if ($partes === []) {
+            $mensaje = $climov > 0
+                ? 'Anita respondió ('.$climov.' en climov); no había deuda nueva para importar.'
+                : 'No se encontraron FAC/COA/NC abiertas en Anita para este cliente.';
+        } else {
+            $mensaje = 'Deuda Anita importada: '.implode(', ', $partes).'.';
+        }
+
+        return response()->json([
+            'ok' => true,
+            'mensaje' => $mensaje,
+            'stats' => $stats,
+        ]);
     }
 
     public function leerHistoriaCobranza($cobranza_id)

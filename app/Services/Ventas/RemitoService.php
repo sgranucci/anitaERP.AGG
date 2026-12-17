@@ -21,6 +21,7 @@ use App\Models\Ventas\Venta;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\ClienteEntregaPedidoSupport;
+use App\Support\Ventas\ClienteArticuloSuspendidoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\ComprobanteImpresionResolverSupport;
 use App\Support\Ventas\ComprobanteImpresionSesionUrlSupport;
@@ -218,6 +219,15 @@ class RemitoService
         );
         if ($errorListaprecio !== null) {
             return $errorListaprecio;
+        }
+
+        $errorSuspendido = ClienteArticuloSuspendidoSupport::validarLineas(
+            (int) $data['cliente_id'],
+            $data['articulo_ids'] ?? null,
+            $data['codigoarticulos'] ?? null,
+        );
+        if ($errorSuspendido !== null) {
+            return $errorSuspendido;
         }
 
         $lineasExistentesPrecio = [];

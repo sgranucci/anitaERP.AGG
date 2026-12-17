@@ -74,6 +74,8 @@ if [[ -z "${BINLOG_BASE}" ]]; then
     exit 1
 fi
 BINLOG_SRC="$(dirname "${BINLOG_BASE}")"
+# MySQL 8 usa binlog.000001; MariaDB en otros hosts usa mysql-bin.000001.
+BINLOG_PREFIX="$(basename "${BINLOG_BASE}")"
 
 mapfile -t ALL_LOGS < <(mysql_q -e "SHOW BINARY LOGS" | awk '{print $1}')
 if [[ ${#ALL_LOGS[@]} -eq 0 ]]; then
@@ -145,22 +147,25 @@ if [[ -n "${SCAN_BINLOG_DIR}" ]]; then
         fi
     done
     ship_local "${BINLOG_SRC}/${ACTIVE}" "${SCAN_BINLOG_DIR}/${ACTIVE}" >/dev/null
-    [[ -f "${BINLOG_SRC}/mysql-bin.index" ]] && cp -f "${BINLOG_SRC}/mysql-bin.index" "${SCAN_BINLOG_DIR}/mysql-bin.index"
+    [[ -f "${BINLOG_SRC}/${BINLOG_PREFIX}.index" ]] && cp -f "${BINLOG_SRC}/${BINLOG_PREFIX}.index" "${SCAN_BINLOG_DIR}/${BINLOG_PREFIX}.index"
     {
         echo "# Posición ya presente en este directorio. Servidor $(hostname) $(date -Iseconds)"
         mysql --protocol=socket -e "SHOW MASTER STATUS\G"
     } > "${SCAN_BINLOG_DIR}/binlog_position.txt"
-    chown root:sergio "${SCAN_BINLOG_DIR}" "${SCAN_BINLOG_DIR}"/mysql-bin.* "${SCAN_BINLOG_DIR}/binlog_position.txt" 2>/dev/null || true
+    chown root:sergio "${SCAN_BINLOG_DIR}" "${SCAN_BINLOG_DIR}/${BINLOG_PREFIX}".[0-9]* "${SCAN_BINLOG_DIR}/binlog_position.txt" 2>/dev/null || true
     chmod 750 "${SCAN_BINLOG_DIR}" 2>/dev/null || true
-    chmod 640 "${SCAN_BINLOG_DIR}"/mysql-bin.* "${SCAN_BINLOG_DIR}/binlog_position.txt" 2>/dev/null || true
+    chmod 640 "${SCAN_BINLOG_DIR}/${BINLOG_PREFIX}".[0-9]* "${SCAN_BINLOG_DIR}/binlog_position.txt" 2>/dev/null || true
     deleted=0
     while IFS= read -r -d '' old; do
         base="$(basename "${old}")"
         [[ "${base}" == "${ACTIVE}" || "${base}" == "${ACTIVE}.idx" ]] && continue
         rm -f "${old}" && deleted=$((deleted + 1))
-    done < <(find "${SCAN_BINLOG_DIR}" -maxdepth 1 -type f -name 'mysql-bin.*' -mtime +"${BINLOG_RETENTION_DAYS}" -print0 2>/dev/null || true)
+    done < <(find "${SCAN_BINLOG_DIR}" -maxdepth 1 -type f -name "${BINLOG_PREFIX}.[0-9]*" -mtime +"${BINLOG_RETENTION_DAYS}" -print0 2>/dev/null || true)
     if [[ "${COPIADOS}" -gt 0 || "${deleted}" -gt 0 ]]; then
         log "Fin scan activos=${#ALL_LOGS[@]} actualizados=${COPIADOS} purgados=${deleted} destino ${SCAN_BINLOG_DIR}"
+    fi
+    if [[ "${NAS_SYNC_ENABLED}" != "1" && "${GATEWAY_SYNC_ENABLED}" != "1" ]]; then
+        exit 0
     fi
 fi
 
@@ -208,7 +213,7 @@ if [[ "${NAS_SYNC_ENABLED}" == "1" ]]; then
         echo "# Posición ya presente en este directorio. Servidor $(hostname) $(date -Iseconds)"
         mysql --protocol=socket -e "SHOW MASTER STATUS\G"
     } | nas_ssh "cat > '${NAS_DIR}/binlog_position.txt'"
-    deleted="$(nas_ssh "find '${NAS_DIR}' -maxdepth 1 -type f -name 'mysql-bin.*' -mtime +${BINLOG_RETENTION_DAYS} ! -name '${ACTIVE}' ! -name '${ACTIVE}.idx' -print -delete 2>/dev/null | wc -l" | tr -cd '0-9')"
+    deleted="$(nas_ssh "find '${NAS_DIR}' -maxdepth 1 -type f -name '${BINLOG_PREFIX}.[0-9]*' -mtime +${BINLOG_RETENTION_DAYS} ! -name '${ACTIVE}' ! -name '${ACTIVE}.idx' -print -delete 2>/dev/null | wc -l" | tr -cd '0-9')"
     if [[ "${COPIADOS}" -gt 0 || "${deleted:-0}" -gt 0 ]]; then
         log "Fin activos=${#ALL_LOGS[@]} actualizados=${COPIADOS} purgados=${deleted:-0} (>${BINLOG_RETENTION_DAYS}d) destino ${NAS_SSH_HOST}:${NAS_DIR}"
     fi
@@ -284,7 +289,7 @@ done
 
 # Segunda pasada del activo: lo que se escribió mientras copiábamos.
 ship_file "${BINLOG_SRC}/${ACTIVE}" "${DEST}/${ACTIVE}"
-[[ -f "${BINLOG_SRC}/mysql-bin.index" ]] && cp -f "${BINLOG_SRC}/mysql-bin.index" "${DEST}/mysql-bin.index"
+[[ -f "${BINLOG_SRC}/${BINLOG_PREFIX}.index" ]] && cp -f "${BINLOG_SRC}/${BINLOG_PREFIX}.index" "${DEST}/${BINLOG_PREFIX}.index"
 
 {
     echo "# Posición ya presente en este directorio. Servidor $(hostname) $(date -Iseconds)"
@@ -297,7 +302,7 @@ while IFS= read -r -d '' old; do
     base="$(basename "${old}")"
     [[ "${base}" == "${ACTIVE}" || "${base}" == "${ACTIVE}.idx" ]] && continue
     rm -f "${old}" && deleted=$((deleted + 1))
-done < <(find "${DEST}" -maxdepth 1 -type f \( -name 'mysql-bin.[0-9]*' -o -name 'mysql-bin.[0-9]*.idx' \) -mtime +"${BINLOG_RETENTION_DAYS}" -print0 2>/dev/null || true)
+done < <(find "${DEST}" -maxdepth 1 -type f -name "${BINLOG_PREFIX}.[0-9]*" -mtime +"${BINLOG_RETENTION_DAYS}" -print0 2>/dev/null || true)
 
 if [[ "${COPIADOS}" -gt 0 || "${deleted}" -gt 0 ]]; then
     log "Fin activos=${#ALL_LOGS[@]} actualizados=${COPIADOS} purgados=${deleted} (>${BINLOG_RETENTION_DAYS}d) destino ${expected}/${GATEWAY_DIR}"

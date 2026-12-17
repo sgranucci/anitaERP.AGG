@@ -659,6 +659,7 @@ final class IngresosBrutosPercepcionesDatosService
             IngresosBrutosProvinciaAnitaSupport::esCaba($provincia) ? 'CABA' : null,
             IngresosBrutosProvinciaAnitaSupport::esCaba($provincia) ? 'Capital Federal' : null,
             IngresosBrutosProvinciaAnitaSupport::esCaba($provincia) ? 'AGIP' : null,
+            IngresosBrutosProvinciaAnitaSupport::esSalta($provincia) ? 'Salta' : null,
         ]));
 
         $ventas = Venta::query()
@@ -680,6 +681,15 @@ final class IngresosBrutosPercepcionesDatosService
                 if (! $this->esPercepcionProvincia($concepto, $fragmentos)) {
                     continue;
                 }
+                // El fallback «IIBB» del matcher no alcanza para Salta: si no,
+                // entrarían CABA y Buenos Aires. Hace falta la provincia del renglón
+                // o la palabra Salta en el concepto.
+                if (IngresosBrutosProvinciaAnitaSupport::esSalta($provincia)) {
+                    $provImp = (int) ($imp->provincia_id ?? 0);
+                    if ($provImp !== (int) $provincia->id && stripos($concepto, 'Salta') === false) {
+                        continue;
+                    }
+                }
                 $importe = round((float) $imp->importe * $signo * $coef, 2);
                 if (abs($importe) < 0.001) {
                     continue;
@@ -699,6 +709,7 @@ final class IngresosBrutosPercepcionesDatosService
                 $letra = $letraReal !== '' ? $letraReal : 'A';
                 $base = round(abs((float) ($venta->total ?? 0)) * $coef, 2);
                 $iva = round(abs($this->ivaDesdeVentaImpuestos($venta)) * $coef, 2);
+                $baseSujeto = round(abs((float) ($imp->baseimponible ?? 0)) * $signo * $coef, 2);
 
                 $out[] = [
                     'origen' => 'venta_impuesto',
@@ -712,6 +723,7 @@ final class IngresosBrutosPercepcionesDatosService
                     'letra' => $letra,
                     'tipo_documento' => $tipoDoc,
                     'base_calculo' => $base,
+                    'base_sujeto' => $baseSujeto,
                     'importe_iva' => $iva,
                     'importe_comprobante' => $letra === 'B' ? $base : ($base + $iva),
                     'importe' => $importe,

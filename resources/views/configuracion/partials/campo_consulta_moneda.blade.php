@@ -14,9 +14,19 @@
     $mostrarEditar = $mostrar_editar ?? true;
     $colLabel = $col_label ?? 'col-lg-4 col-form-label control-label text-right pr-2';
     $colInput = $col_input ?? 'col-lg-8';
+    $siguiente = $siguiente ?? '';
     $puedeAbrirAbm = can('editar-monedas', false) || can('listar-monedas', false);
+    $paramsEditarMoneda = [
+        'id' => $monedaId,
+        'origen' => 'modal_consulta',
+        'vista' => 'consulta',
+    ];
+    $retornoMoneda = \App\Support\Navegacion\RetornoLlamadorSupport::sanitizar(request()->getRequestUri());
+    if ($retornoMoneda !== '') {
+        $paramsEditarMoneda['retorno'] = $retornoMoneda;
+    }
     $editUrl = ($monedaId > 0 && $puedeAbrirAbm)
-        ? route('editar_moneda', ['id' => $monedaId, 'origen' => 'modal_consulta', 'vista' => 'consulta'])
+        ? route('editar_moneda', $paramsEditarMoneda)
         : '#';
 @endphp
 
@@ -47,7 +57,8 @@
                 <input type="text" class="form-control codigomoneda"
                     id="{{ $inputId }}_codigo" value="{{ $codigo }}"
                     placeholder="C&oacute;d." title="C&oacute;digo; Enter valida; F1 consulta" autocomplete="off"
-                    style="width: 5.5rem; flex-shrink: 0;">
+                    style="width: 5.5rem; flex-shrink: 0;"
+                    @if ($siguiente !== '') data-siguiente="{{ $siguiente }}" @endif>
                 <input type="text" class="form-control nombreMoneda text-truncate"
                     id="{{ $inputId }}_descripcion" value="{{ $nombre }}"
                     placeholder="Descripci&oacute;n" readonly

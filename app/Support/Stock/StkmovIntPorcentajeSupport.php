@@ -10,6 +10,7 @@ namespace App\Support\Stock;
  * % Bonific. = kg bonificados del grupo / kg bonificados del día
  * % Bonif.ABS = kg bonificados del grupo / kilos del grupo
  *
+ * Kg bonificados = precio 0 (tipos 01/02/03) + kilos del % de línea (stkv_descuento).
  * Los tres primeros se redondean a entero (como p_using del C); el absoluto, a 1 decimal.
  * El total de los tres primeros es la suma de los porcentajes sin redondear, recién después redondeada.
  */

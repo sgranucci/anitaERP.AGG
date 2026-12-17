@@ -19,6 +19,7 @@ use App\Support\Configuracion\SeteoSalidaProgramaSupport;
 use App\Support\Ventas\ClienteEntregaPedidoSupport;
 use App\Support\Ventas\ComprobanteImpresionDespachoSupport;
 use App\Support\Ventas\PedidoBierzoAnitaNumeracionSupport;
+use App\Support\Ventas\ClienteArticuloSuspendidoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\ClienteProvinciaIibbSupport;
 use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
@@ -746,6 +747,15 @@ class PedidoService
 		);
 		if ($errorListaprecio !== null) {
 			return $errorListaprecio;
+		}
+
+		$errorSuspendido = ClienteArticuloSuspendidoSupport::validarLineas(
+			(int) $data['cliente_id'],
+			$data['articulo_ids'] ?? null,
+			$data['codigoarticulos'] ?? null,
+		);
+		if ($errorSuspendido !== null) {
+			return $errorSuspendido;
 		}
 
 		$entregasCliente = $this->cliente_entregaRepository->leeClienteEntrega($data['cliente_id']);

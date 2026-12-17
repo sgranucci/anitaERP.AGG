@@ -260,8 +260,11 @@ final class ComprobanteImpresionResolverSupport
 
     /**
      * Programas de cliente/factura a veces no declaran Remito ni Pedido.
-     * Al imprimir remito sin FAC (o pack con pedido hermano) el pack quedaba vacío
+     * Al imprimir remito/pedido (o pack remito sin FAC) el pack quedaba vacío
      * y la sesión no imprimía ni descargaba. Completa con las copias del DEFAULT.
+     *
+     * No usar al facturar con programa solo-FACTURA (ej. INC SA / CINAMIG): ahí el
+     * programa manda y no hay que anexar remito/pedido del DEFAULT.
      *
      * @param  list<array<string, mixed>>  $pack
      * @param  array<string, array{id: int, codigo: string, fecha: string}>  $documentosDisponibles
@@ -272,8 +275,13 @@ final class ComprobanteImpresionResolverSupport
         ?int $empresaId,
         array $documentosDisponibles,
         ?string $soloFormulario,
-        bool $soloOriginal
+        bool $soloOriginal,
+        bool $completarDesdeDefault = true
     ): array {
+        if (! $completarDesdeDefault) {
+            return $pack;
+        }
+
         $formulariosEnPack = [];
         foreach ($pack as $linea) {
             $form = (string) ($linea['formulario'] ?? '');
@@ -406,6 +414,8 @@ final class ComprobanteImpresionResolverSupport
             'documento_id' => $documento['id'],
             'documento_codigo' => $documento['codigo'],
             'documento_fecha' => $documento['fecha'],
+            'documento_cuit' => $documento['cuit'] ?? null,
+            'documento_nombre' => $documento['nombre'] ?? null,
             'venta_id_directa' => (int) ($documento['venta_id_directa'] ?? 0) ?: null,
         ];
     }

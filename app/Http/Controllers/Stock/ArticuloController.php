@@ -25,6 +25,7 @@ use App\Models\Stock\Tipoproducto;
 use App\Models\Stock\Unidadmedida;
 use App\Models\Stock\Usoarticulo;
 use App\Models\Ventas\Canal;
+use App\Support\Ventas\ClienteArticuloSuspendidoSupport;
 use App\Repositories\Compras\CondicionentregaRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Repositories\Configuracion\OficinacompraRepositoryInterface;
@@ -1821,9 +1822,21 @@ class ArticuloController extends Controller
         $output['mostrar_precio_lista'] = $listaPrecio['mostrar'];
         $puedeConsultarArticulo = ArticuloConsultaDesdeModal::puedeConsultar();
         $puedeVerKardex = MovimientosArticuloDepositoSupport::puedeConsultar();
+        $suspendidosCliente = array_fill_keys(
+            ClienteArticuloSuspendidoSupport::idsSuspendidos((int) $request->input('cliente_id', 0)),
+            true
+        );
         if (count($query) > 0) {
             foreach ($query as $row) {
-                $output['data'] .= '<tr>';
+                $suspendido = isset($suspendidosCliente[(int) $row['articulo_id']]);
+                $mensajeSuspension = $suspendido
+                    ? ClienteArticuloSuspendidoSupport::mensaje((string) $row['sku'], (string) $row['descripcion'])
+                    : '';
+                $output['data'] .= '<tr'
+                    .($suspendido
+                        ? ' data-articulo-suspendido="1" data-mensaje-suspension="'.e($mensajeSuspension).'"'
+                        : '')
+                    .'>';
                 $ocultos = '';
                 for ($i = 0; $i < $cont; $i++) {
                     if ($muestraColumnas[$i]) {
@@ -1840,6 +1853,7 @@ class ArticuloController extends Controller
                 }
                 $output['data'] .= '<td>'
                     .$ocultos
+                    .($suspendido ? '<span class="badge badge-danger mr-1">Suspendido</span>' : '')
                     .'<a class="btn btn-warning btn-sm eligeconsultaarticulo">Elegir</a>';
                 if ($puedeConsultarArticulo) {
                     $urlConsulta = ArticuloConsultaDesdeModal::urlEditar((int) $row['articulo_id']);
@@ -2058,6 +2072,22 @@ class ArticuloController extends Controller
         if ($articulo && filter_var($request->query('solo_facturable'), FILTER_VALIDATE_BOOLEAN)
             && (string) $articulo->nofactura === '1') {
             return response()->json(null);
+        }
+
+        if ($articulo) {
+            $mensajeSuspension = ClienteArticuloSuspendidoSupport::mensajeSiSuspendido(
+                (int) $request->input('cliente_id', 0),
+                (int) $articulo->id,
+                (string) ($articulo->sku ?? ''),
+                (string) ($articulo->descripcion ?? '')
+            );
+            if ($mensajeSuspension !== null) {
+                return response()->json([
+                    'id' => null,
+                    'excluido' => true,
+                    'mensaje' => $mensajeSuspension,
+                ], 200, [], JSON_UNESCAPED_UNICODE);
+            }
         }
 
         if ($articulo && filter_var($request->input('filtrar_depositos_usuario'), FILTER_VALIDATE_BOOLEAN)) {

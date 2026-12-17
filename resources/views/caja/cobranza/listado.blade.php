@@ -44,10 +44,10 @@
             <tr class="columnas">
                 <th style="width: 5%;">ID</th>
                 <th style="width: 12%;">Empresa</th>
-                <th style="width: 8%;">N&uacute;mero</th>
+                <th style="width: 10%;">N&uacute;mero</th>
                 <th style="width: 8%;">Fecha</th>
                 <th style="width: 18%;">Cliente</th>
-                <th style="width: 18%;">Detalle</th>
+                <th style="width: 16%;">Detalle</th>
                 <th style="width: 8%;">Estado</th>
                 <th style="width: 6%;">Moneda</th>
                 <th style="width: 9%;" class="text-right">Monto</th>
@@ -56,10 +56,15 @@
         </thead>
         <tbody>
             @foreach ($cobranza as $data)
+                @php
+                    $abrevTipo = strtoupper(trim((string) ($data->abreviaturatipotransaccion_caja ?? '')));
+                    $numeroRecibo = trim((string) ($data->numerotransaccion ?? ''));
+                    $numeroTxt = trim($abrevTipo.($numeroRecibo !== '' ? ' '.$numeroRecibo : ''));
+                @endphp
                 <tr>
                     <td>{{ $data->id }}</td>
                     <td>{{ $data->nombreempresa }}</td>
-                    <td>{{ $data->numerotransaccion }}</td>
+                    <td>{{ $numeroTxt !== '' ? $numeroTxt : $numeroRecibo }}</td>
                     <td>{{ $data->fecha ? date('d/m/Y', strtotime($data->fecha)) : '' }}</td>
                     <td>{{ $data->nombrecliente }}</td>
                     <td>{{ $data->detalle ?? '' }}</td>

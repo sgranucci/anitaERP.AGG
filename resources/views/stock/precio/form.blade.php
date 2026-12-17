@@ -62,10 +62,25 @@
         }
     }
 
-    $puedeAbrirAbmLista = can('editar-listaprecio', false) || can('listar-listaprecio', false);
-    $urlConsultaLista = ((int) $listaIdValor > 0 && $puedeAbrirAbmLista)
-        ? route('editar_listaprecio', ['id' => (int) $listaIdValor, 'origen' => 'modal_consulta', 'vista' => 'consulta'])
-        : '#';
+    $monedaIdFallback = $precio->moneda_id ?? null;
+    if (! $monedaIdFallback && $precio->monedas) {
+        $monedaIdFallback = $precio->monedas->id;
+    }
+    $monedaIdValor = (int) old('moneda_id', $monedaIdFallback ?? 0);
+    $monedaCodigo = '';
+    $monedaNombre = '';
+    if ($monedaIdValor > 0) {
+        $monedaModelo = ($precio->monedas && (int) $precio->monedas->id === $monedaIdValor)
+            ? $precio->monedas
+            : \App\Models\Configuracion\Moneda::query()->select('id', 'codigo', 'abreviatura', 'nombre')->find($monedaIdValor);
+        if ($monedaModelo) {
+            $monedaCodigo = trim((string) ($monedaModelo->codigo ?? ''));
+            if ($monedaCodigo === '') {
+                $monedaCodigo = trim((string) ($monedaModelo->abreviatura ?? ''));
+            }
+            $monedaNombre = trim((string) ($monedaModelo->nombre ?? ''));
+        }
+    }
 @endphp
 <div class="form-group row tm-articulo-campo">
     <label for="codigoarticulo" class="col-lg-3 control-label text-right pr-2 requerido">Art&iacute;culo</label>
@@ -108,31 +123,19 @@
         @endif
     </div>
 </div>
-<div class="form-group row tm-listaprecio-campo">
-    <label for="codigolistaprecio" class="col-lg-3 control-label text-right pr-2 requerido">Lista de precios</label>
-    <div class="col-lg-8">
-        <div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
-            <input type="hidden" name="listaprecio_id" id="listaprecio_id" class="listaprecio_id"
-                value="{{ $listaIdValor }}" required>
-            <button type="button" title="Consulta listas de precios (F1)" class="btn-accion-tabla consultalistaprecio tooltipsC flex-shrink-0">
-                <i class="fa fa-search text-primary"></i>
-            </button>
-            @if ($puedeAbrirAbmLista)
-                <a href="{{ $urlConsultaLista }}" target="_blank" rel="noopener"
-                    class="btn-accion-tabla btn-link-editar-listaprecio tooltipsC flex-shrink-0 {{ (int) $listaIdValor > 0 ? '' : 'd-none' }}"
-                    title="Consultar lista de precios en ABM">
-                    <i class="fa fa-edit"></i>
-                </a>
-            @endif
-            <input type="text" class="form-control codigolistaprecio flex-shrink-0" id="codigolistaprecio"
-                value="{{ $listaCodigo }}" placeholder="C&oacute;d." autocomplete="off" style="width: 5.5rem;"
-                title="C&oacute;digo de lista (Enter / F1)">
-            <input type="text" class="form-control nombrelistaprecio" id="nombrelistaprecio"
-                value="{{ $listaNombre }}" placeholder="Descripci&oacute;n" readonly
-                style="min-width: 0; flex: 1 1 auto;">
-        </div>
-    </div>
-</div>
+@include('stock.partials.campo_consulta_listaprecio', [
+    'prefix' => 'precio',
+    'label' => 'Lista de precios',
+    'listaprecioId' => $listaIdValor,
+    'codigo' => $listaCodigo,
+    'nombre' => $listaNombre,
+    'inputName' => 'listaprecio_id',
+    'inputId' => 'listaprecio_id',
+    'required' => true,
+    'siguiente' => '#fechavigencia',
+    'col_label' => 'col-lg-3 control-label text-right pr-2',
+    'col_input' => 'col-lg-8',
+])
 <div class="form-group row">
     <label for="fechavigencia" class="col-lg-3 control-label text-right pr-2 requerido">Fecha de vigencia</label>
     <div class="col-lg-8">
@@ -143,20 +146,19 @@
         @endif
     </div>
 </div>
-<div class="form-group row">
-    <label for="moneda_id" class="col-lg-3 control-label text-right pr-2 requerido">Moneda</label>
-    <div class="col-lg-8">
-        <select name="moneda_id" id="moneda_id" class="form-control" required>
-            <option value="">-- Elija moneda --</option>
-            @foreach ($moneda_query as $moneda)
-                <option value="{{ $moneda->id }}"
-                    @if (old('moneda_id', $precio->monedas->id ?? '') == $moneda->id) selected @endif
-                    >{{ $moneda->nombre }}
-                </option>
-            @endforeach
-        </select>
-    </div>
-</div>
+@include('configuracion.partials.campo_consulta_moneda', [
+    'prefix' => 'precio',
+    'label' => 'Moneda',
+    'monedaId' => $monedaIdValor,
+    'codigo' => $monedaCodigo,
+    'nombre' => $monedaNombre,
+    'inputName' => 'moneda_id',
+    'inputId' => 'moneda_id',
+    'required' => true,
+    'siguiente' => '#precio',
+    'col_label' => 'col-lg-3 control-label text-right pr-2',
+    'col_input' => 'col-lg-8',
+])
 <div class="form-group row">
     <label for="precio" class="col-lg-3 control-label text-right pr-2 requerido">Precio</label>
     <div class="col-lg-8">

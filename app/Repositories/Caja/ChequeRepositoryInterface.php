@@ -51,6 +51,13 @@ interface ChequeRepositoryInterface extends RepositoryInterface
     public function findPorNroInternoAnita(int $nroInterno): ?\App\Models\Caja\Cheque;
     public function vincularNroInternoAnita(int $chequeId, int $nroInterno): void;
 
+    public function reservarNrosInternosAnitaCobranza(int $cobranzaId): void;
+
+    /**
+     * @return list<array{id:int,numerocheque:string,nro_interno:int,banco:string,monto:float,fechapago:string}>
+     */
+    public function listarChequesInternosCobranza(int $cobranzaId): array;
+
     /**
      * @param  array<string, mixed>  $data
      */

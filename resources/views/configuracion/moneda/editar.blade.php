@@ -8,31 +8,62 @@
 @endsection
 
 @section('contenido')
+@php
+    use App\Support\Navegacion\RetornoLlamadorSupport;
+    $soloConsulta = ! empty($soloConsulta);
+    $puedeActualizar = ! empty($puedeActualizar);
+    $urlRetorno = $urlRetorno ?? '';
+    $tituloCard = ($soloConsulta && ! $puedeActualizar) ? 'Consultar moneda' : 'Editar moneda';
+    $etiquetaRetorno = $urlRetorno !== '' ? RetornoLlamadorSupport::etiqueta($urlRetorno) : '';
+@endphp
 <div class="row">
     <div class="col-lg-12">
         @include('includes.form-error')
         @include('includes.mensaje')
-        <div class="card card-danger">
-            <div class="card-header">
-                <h3 class="card-title">Editar Moneda</h3>
-                <div class="card-tools">
-                    <a href="{{route('moneda')}}" class="btn btn-outline-info btn-sm">
-                        <i class="fa fa-fw fa-reply-all"></i> Volver al listado
-                    </a>
+        <div class="card card-primary">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
+                <h3 class="card-title mb-0">{{ $tituloCard }}</h3>
+                <div class="card-tools ml-auto">
+                    @if ($soloConsulta)
+                        @if ($urlRetorno !== '')
+                            <a href="{{ $urlRetorno }}" class="btn btn-outline-light btn-sm" data-modo-consulta-omitir="1">
+                                <i class="fa fa-reply-all"></i> {{ $etiquetaRetorno }}
+                            </a>
+                        @endif
+                        <button type="button" class="btn btn-outline-light btn-sm ml-1" onclick="window.close();">
+                            <i class="fa fa-times"></i> Cerrar solapa
+                        </button>
+                    @else
+                        <a href="{{ route('moneda') }}" class="btn btn-outline-light btn-sm">
+                            <i class="fa fa-reply-all"></i> Volver al listado
+                        </a>
+                    @endif
                 </div>
             </div>
-            <form action="{{route('actualizar_moneda', ['id' => $data->id])}}" id="form-general" class="form-horizontal form--label-right" method="POST" autocomplete="off">
+            <form action="{{ route('actualizar_moneda', ['id' => $data->id]) }}" id="form-general" class="form-horizontal form--label-right" method="POST" autocomplete="off" data-enter-campos="1" @if($soloConsulta && ! $puedeActualizar) onsubmit="return false;" @endif>
                 @csrf @method("put")
-                <div class="card-body">
+                @if ($soloConsulta)
+                    <input type="hidden" name="origen" value="modal_consulta">
+                    <input type="hidden" name="vista" value="consulta">
+                    @if ($urlRetorno !== '')
+                        <input type="hidden" name="retorno" value="{{ $urlRetorno }}">
+                    @endif
+                @endif
+                <div class="card-body @if($soloConsulta && ! $puedeActualizar) pe-none @endif">
                     @include('configuracion.moneda.form')
                 </div>
                 <div class="card-footer">
-                    <div class="row">
-                        <div class="col-lg-3"></div>
-                        <div class="col-lg-6">
-                            @include('includes.boton-form-editar')
-                        </div>
-                    </div>
+                    @if (! $soloConsulta || $puedeActualizar)
+                        @include('includes.boton-form-editar')
+                    @endif
+                    @if ($soloConsulta)
+                        @if ($urlRetorno !== '')
+                            <a href="{{ $urlRetorno }}" class="btn btn-outline-secondary btn-sm ml-2" data-modo-consulta-omitir="1">
+                                <i class="fa fa-reply-all"></i> {{ $etiquetaRetorno }}
+                            </a>
+                        @endif
+                        <button type="button" class="btn btn-secondary btn-sm ml-2" onclick="window.close();">Cerrar solapa</button>
+                    @endif
                 </div>
             </form>
         </div>

@@ -11,9 +11,10 @@ use App\Support\Configuracion\EmpresaJurisdiccionIibbSupport;
  * Opciones del reporte de Ingresos Brutos según los tildes de
  * Configuración general → Agentes IIBB por empresa.
  *
- * CABA (901), Buenos Aires (902) y Río Negro (916) solo aparecen si la empresa
- * está nominada como agente de percepción o de retención en esa jurisdicción.
- * Río Negro: solo retenciones compras (Rentas RN / p-ingbruto Crown).
+ * CABA (901), Buenos Aires (902), Río Negro (916) y Salta (917) solo aparecen
+ * si la empresa está nominada como agente de percepción o de retención en esa
+ * jurisdicción. Río Negro: solo retenciones compras (Rentas RN / p-ingbruto Crown).
+ * Salta: SIRCAR diseño 1 y, si percibe, el archivo de ítems de pago a cuenta.
  */
 final class IngresosBrutosAgenteOpcionesSupport
 {
@@ -22,6 +23,8 @@ final class IngresosBrutosAgenteOpcionesSupport
     public const JURISDICCION_BUENOS_AIRES = 902;
 
     public const JURISDICCION_RIO_NEGRO = 916;
+
+    public const JURISDICCION_SALTA = 917;
 
     /**
      * @return array<string, string>
@@ -51,6 +54,13 @@ final class IngresosBrutosAgenteOpcionesSupport
         }
         if (in_array(self::JURISDICCION_RIO_NEGRO, $retiene, true)) {
             $out[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_RIO_NEGRO] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_RIO_NEGRO];
+        }
+        if (in_array(self::JURISDICCION_SALTA, $percibe, true)) {
+            $out[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES_SALTA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_PERCEPCIONES_SALTA];
+            $out[IngresosBrutosListadoFiltros::TIPO_ACTA_SALTA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_ACTA_SALTA];
+        }
+        if (in_array(self::JURISDICCION_SALTA, $retiene, true)) {
+            $out[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_SALTA] = IngresosBrutosListadoFiltros::TIPOS[IngresosBrutosListadoFiltros::TIPO_RETENCIONES_SALTA];
         }
 
         if ($out === [] && self::sinNominacion()) {
