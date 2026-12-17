@@ -32,10 +32,15 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
         bool $enviarMail = true,
         bool $dryRun = false,
         array $ccEmails = [],
+        string $perfil = StkmovIntAgrupacionSemanalMailSupport::PERFIL_JUEVES,
     ): array {
+        $perfil = StkmovIntAgrupacionSemanalMailSupport::normalizarPerfil($perfil);
+        $meta = StkmovIntAgrupacionSemanalMailSupport::metaPerfil($perfil);
+
         $base = [
             'omitido' => false,
             'motivo' => null,
+            'perfil' => $perfil,
             'emision' => null,
             'fecha_desde' => null,
             'fecha_hasta' => null,
@@ -48,6 +53,7 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
             'mail_error' => null,
             'excel_generado' => false,
             'filas' => 0,
+            'titulo' => $meta['titulo'],
             'dry_run' => $dryRun,
         ];
 
@@ -65,7 +71,7 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
             ]);
         }
 
-        $rango = StkmovIntAgrupacionSemanalMailSupport::rangoDesdeEmision($emision);
+        $rango = StkmovIntAgrupacionSemanalMailSupport::rangoDesdeEmision($emision, $perfil);
         $desde = $fechaDesde !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaDesde)
             ? $fechaDesde
             : $rango['fecha_desde'];
@@ -79,8 +85,8 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
             'dto_cobro' => StkmovIntAgrupacionReporteFiltros::DTO_COBRO_DEFAULT,
         ];
         $dto = StkmovIntAgrupacionReporteFiltros::dtoCobro($filtros['dto_cobro']);
-        $titulo = StkmovIntAgrupacionSemanalMailSupport::TITULO_REPORTE;
-        $subtitulo = StkmovIntAgrupacionSemanalMailSupport::subtituloPeriodo($desde, $hasta, $dto);
+        $titulo = $meta['titulo'];
+        $subtitulo = StkmovIntAgrupacionSemanalMailSupport::subtituloPeriodo($desde, $hasta, $dto, $perfil);
 
         $resultado = StkmovIntAgrupacionReporteSupport::consultar($filtros);
         $filas = $resultado['filas'] ?? [];
@@ -92,16 +98,18 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
         $base['totales'] = $totales;
         $base['aviso'] = (string) ($resultado['aviso'] ?? '');
         $base['filas'] = count($filas);
+        $base['subtitulo'] = $subtitulo;
 
         $excelBinario = $this->generarExcel($filas, $titulo, $subtitulo, $totales);
         $base['excel_generado'] = $excelBinario !== '';
         $nombreExcel = sprintf(
-            'informe_semanal_kilos_vendidos_agrupacion_%s_%s.xlsx',
+            '%s_%s_%s.xlsx',
+            $meta['prefijo_archivo'],
             str_replace('-', '', $desde),
             str_replace('-', '', $hasta)
         );
 
-        $destinos = $this->destinos();
+        $destinos = $this->destinos($meta['codigo_aviso']);
         $base['destinos'] = $destinos;
         $cc = $this->normalizarEmails($ccEmails);
         $base['cc'] = $cc;
@@ -113,8 +121,7 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
         if ($destinos === []) {
             return array_merge($base, [
                 'omitido' => true,
-                'motivo' => 'Sin destinatarios en Modulo Aviso (stock.'
-                    .StkmovIntAgrupacionSemanalMailSupport::CODIGO_AVISO.') ni fallback.',
+                'motivo' => 'Sin destinatarios en Modulo Aviso (stock.'.$meta['codigo_aviso'].') ni fallback.',
             ]);
         }
 
@@ -137,12 +144,15 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
                 excelContenido: $excelBinario,
                 nombreExcel: $nombreExcel,
                 subtitulo: $subtitulo,
+                perfil: $perfil,
+                titulo: $titulo,
             ));
             $base['mail_enviado'] = true;
             $base['mail_destino'] = implode(', ', $destinos)
                 .($cc !== [] ? ' (cc: '.implode(', ', $cc).')' : '');
         } catch (\Throwable $e) {
             Log::error('stock:distribuir-stkmov-int-agrupacion-semanal-mail falló', [
+                'perfil' => $perfil,
                 'desde' => $desde,
                 'hasta' => $hasta,
                 'error' => $e->getMessage(),
@@ -174,11 +184,11 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
     /**
      * @return list<string>
      */
-    private function destinos(): array
+    private function destinos(string $codigoAviso): array
     {
         $tipo = ModuloAvisoTipo::query()
             ->where('modulo', StkmovIntAgrupacionSemanalMailSupport::MODULO)
-            ->where('codigo', StkmovIntAgrupacionSemanalMailSupport::CODIGO_AVISO)
+            ->where('codigo', $codigoAviso)
             ->where('activo', true)
             ->first();
 

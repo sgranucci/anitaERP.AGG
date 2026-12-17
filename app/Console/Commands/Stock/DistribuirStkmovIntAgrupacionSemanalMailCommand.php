@@ -3,22 +3,28 @@
 namespace App\Console\Commands\Stock;
 
 use App\Services\Stock\StkmovIntAgrupacionSemanalMailDistribucionService;
+use App\Support\Stock\StkmovIntAgrupacionSemanalMailSupport;
 use Illuminate\Console\Command;
 
 class DistribuirStkmovIntAgrupacionSemanalMailCommand extends Command
 {
     protected $signature = 'stock:distribuir-stkmov-int-agrupacion-semanal-mail
-                            {--emision= : Jueves de emisión Y-m-d (default: jueves corriente o anterior)}
-                            {--desde= : Fecha desde Y-m-d (override del rango semanal)}
-                            {--hasta= : Fecha hasta Y-m-d (override del rango semanal)}
+                            {--perfil=jueves : Perfil: jueves (cerrada) | viernes (semana en curso)}
+                            {--emision= : Día de emisión Y-m-d (jueves o viernes según perfil)}
+                            {--desde= : Fecha desde Y-m-d (override del rango)}
+                            {--hasta= : Fecha hasta Y-m-d (override del rango)}
                             {--cc=* : Emails en copia (opcional)}
                             {--dry-run : Genera Excel y lista destinatarios, sin enviar}
                             {--sin-mail : Alias de dry-run}';
 
-    protected $description = 'El Bierzo: Excel semanal kilos vendidos x agrupación (l-stkmovint) — jueves 05:00';
+    protected $description = 'El Bierzo: Excel kilos vendidos x agrupación (l-stkmovint) — jueves 05:00 / viernes 13:00';
 
     public function handle(StkmovIntAgrupacionSemanalMailDistribucionService $service): int
     {
+        $perfil = StkmovIntAgrupacionSemanalMailSupport::normalizarPerfil(
+            (string) ($this->option('perfil') ?? '')
+        );
+        $meta = StkmovIntAgrupacionSemanalMailSupport::metaPerfil($perfil);
         $emision = trim((string) ($this->option('emision') ?? ''));
         $desde = trim((string) ($this->option('desde') ?? ''));
         $hasta = trim((string) ($this->option('hasta') ?? ''));
@@ -29,7 +35,8 @@ class DistribuirStkmovIntAgrupacionSemanalMailCommand extends Command
         )));
 
         $this->line(sprintf(
-            'Stkmov int agrupación semanal%s%s',
+            'Stkmov int agrupación semanal | perfil=%s%s%s',
+            $perfil,
             $dryRun ? ' | MODO SIMULACIÓN (sin mail)' : '',
             $cc !== [] ? ' | cc='.implode(',', $cc) : '',
         ));
@@ -42,6 +49,7 @@ class DistribuirStkmovIntAgrupacionSemanalMailCommand extends Command
                 ! $dryRun,
                 $dryRun,
                 $cc,
+                $perfil,
             );
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
@@ -59,7 +67,9 @@ class DistribuirStkmovIntAgrupacionSemanalMailCommand extends Command
         $this->table(
             ['Concepto', 'Valor'],
             [
-                ['Emisión (jueves)', (string) ($informe['emision'] ?? '')],
+                ['Perfil', $perfil],
+                ['Título', (string) ($informe['titulo'] ?? $meta['titulo'])],
+                [$meta['etiqueta_emision'], (string) ($informe['emision'] ?? '')],
                 ['Desde', (string) ($informe['fecha_desde'] ?? '')],
                 ['Hasta', (string) ($informe['fecha_hasta'] ?? '')],
                 ['Filas', (string) ($informe['filas'] ?? 0)],

@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Informe semanal — Kilos vendidos totales por agrupación</title>
+    <title>{{ $titulo }}</title>
 </head>
 <body style="font-family: Arial, sans-serif; color:#222; font-size:14px;">
 <h2 style="margin:0 0 8px 0;">
-    INFORME SEMANAL — Kilos vendidos totales por agrupación
+    {{ $titulo }}
 </h2>
 <p style="margin:0 0 4px 0; color:#444;">
     Anita <strong>l-stkmovint</strong> · formato totales x agrupación · Villafranca + Bierzo
@@ -15,10 +15,10 @@
 <p style="margin:0 0 12px 0;">
     Período:
     <strong>{{ \Carbon\Carbon::parse($fechaDesde)->format('d/m/Y') }}</strong>
-    (jueves)
+    ({{ $etiquetaDesde }})
     al
     <strong>{{ \Carbon\Carbon::parse($fechaHasta)->format('d/m/Y') }}</strong>
-    (miércoles)
+    ({{ $etiquetaHasta }})
     · agrupaciones G1–G6
 </p>
 
@@ -38,7 +38,12 @@
 </p>
 
 <p style="margin-top:20px; font-size:12px; color:#666;">
-    Generado {{ now()->format('d/m/Y H:i') }} · {{ config('app.empresa') }} · envío semanal jueves 05:00
+    Generado {{ now()->format('d/m/Y H:i') }} · {{ config('app.empresa') }}
+    @if (($perfil ?? '') === 'viernes')
+        · envío viernes 13:00 (semana en curso)
+    @else
+        · envío jueves 05:00 (semana cerrada)
+    @endif
 </p>
 </body>
 </html>

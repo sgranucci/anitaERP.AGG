@@ -2,6 +2,7 @@
 
 namespace App\Mail\Stock;
 
+use App\Support\Stock\StkmovIntAgrupacionSemanalMailSupport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
@@ -20,21 +21,30 @@ class StkmovIntAgrupacionSemanalMail extends Mailable
         public string $excelContenido,
         public string $nombreExcel,
         public string $subtitulo = '',
+        public string $perfil = StkmovIntAgrupacionSemanalMailSupport::PERFIL_JUEVES,
+        public string $titulo = '',
     ) {
     }
 
     public function build(): self
     {
+        $meta = StkmovIntAgrupacionSemanalMailSupport::metaPerfil($this->perfil);
+        $titulo = $this->titulo !== '' ? $this->titulo : $meta['titulo'];
         $desdeTxt = date('d/m/Y', strtotime($this->fechaDesde)) ?: $this->fechaDesde;
         $hastaTxt = date('d/m/Y', strtotime($this->fechaHasta)) ?: $this->fechaHasta;
-        $asunto = sprintf(
-            'INFORME SEMANAL — Kilos vendidos totales por agrupación (%s al %s)',
-            $desdeTxt,
-            $hastaTxt
-        );
+        $asunto = sprintf('%s (%s al %s)', $meta['asunto_corto'], $desdeTxt, $hastaTxt);
 
         $mail = $this->subject($asunto)
-            ->view('mails.stock.stkmov_int_agrupacion_semanal');
+            ->view('mails.stock.stkmov_int_agrupacion_semanal', [
+                'fechaDesde' => $this->fechaDesde,
+                'fechaHasta' => $this->fechaHasta,
+                'totales' => $this->totales,
+                'subtitulo' => $this->subtitulo,
+                'perfil' => $meta['perfil'],
+                'titulo' => $titulo,
+                'etiquetaDesde' => $meta['etiqueta_desde'],
+                'etiquetaHasta' => $meta['etiqueta_hasta'],
+            ]);
 
         if ($this->excelContenido !== '') {
             $mail->attachData(
