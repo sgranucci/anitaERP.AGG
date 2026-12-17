@@ -12,7 +12,6 @@
     $queryConsulta = ['origen' => 'modal_consulta', 'vista' => 'consulta'];
     $columnas = $resultado['columnas'] ?? \App\Support\Ventas\IvaVentas\IvaVentasColumnasSupport::COLUMNAS;
     $colSpan = 7 + count($columnas) + ($clasificarHost ? 1 : 0);
-    $seccionAnterior = null;
     $hostAnterior = null;
     $jurisdiccionAnterior = null;
     $sucursalTipoAnterior = null;
@@ -48,7 +47,6 @@
 <tbody>
     @forelse ($filas as $fila)
         @php
-            $seccion = $fila['seccion'] ?? '';
             $host = (string) ($fila['host'] ?? '');
             $jurClave = (string) ((int) ($fila['provincia_id'] ?? 0));
             $jurLabel = (string) ($fila['provincia_label'] ?? 'Sin jurisdicción');
@@ -63,7 +61,6 @@
             </tr>
             @php
                 $jurisdiccionAnterior = $jurClave;
-                $seccionAnterior = null;
                 $hostAnterior = null;
                 $sucursalTipoAnterior = null;
             @endphp
@@ -77,15 +74,8 @@
             </tr>
             @php
                 $sucursalTipoAnterior = $sucursalTipoClave;
-                $seccionAnterior = $seccion;
                 $hostAnterior = $host;
             @endphp
-        @endif
-        @if ($mostrarSecciones && ! $cortarSucursalTipo && $seccion !== $seccionAnterior)
-            <tr class="font-weight-bold" style="background-color: #d6eaf8;">
-                <td colspan="{{ $colSpan }}">{{ $fila['seccion_label'] ?? $seccion }}</td>
-            </tr>
-            @php $seccionAnterior = $seccion; $hostAnterior = null; @endphp
         @endif
         @if ($mostrarSecciones && ! $cortarSucursalTipo && $clasificarHost && $host !== $hostAnterior)
             <tr class="font-weight-bold" style="background-color: #e9ecef;">

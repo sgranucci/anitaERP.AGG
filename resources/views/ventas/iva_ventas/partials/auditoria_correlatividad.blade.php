@@ -41,8 +41,7 @@
                                 type="button" data-toggle="collapse" data-target="#collapse-corr-{{ $idx }}"
                                 aria-expanded="false" aria-controls="collapse-corr-{{ $idx }}">
                                 <span>
-                                    <strong>{{ $grupo['seccion_label'] ?? '' }}</strong>
-                                    · PV
+                                    PV
                                     @if ($puedeVerPuntoventa && (int) ($grupo['puntoventa_id'] ?? 0) > 0)
                                         <a href="{{ route('editar_puntoventa', array_merge(['id' => $grupo['puntoventa_id']], $queryConsulta)) }}"
                                            target="_blank" rel="noopener" class="text-primary">

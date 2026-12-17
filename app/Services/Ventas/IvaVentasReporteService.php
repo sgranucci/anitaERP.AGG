@@ -97,7 +97,6 @@ final class IvaVentasReporteService
             }
 
             $columnas = IvaVentasDesgloseSupport::columnasDesdeVenta($venta, $coef);
-            $seccion = $this->seccionVenta($venta);
             $host = $this->hostVenta($venta);
             $unidadNegocio = IvaVentasUnidadNegocioSupport::clasificar($venta, $vendingPvIds);
             $pv = $venta->puntoventas;
@@ -117,8 +116,9 @@ final class IvaVentasReporteService
 
             $fila = [
                 'tipo_fila' => 'detalle',
-                'seccion' => $seccion,
-                'seccion_label' => $seccion === 'administracion' ? 'Facturas de administración' : 'Operación',
+                // Compat: se dejó de partir Operación / Administración (confundía totales por PV).
+                'seccion' => '',
+                'seccion_label' => '',
                 'host' => $host,
                 'unidad_negocio' => $unidadNegocio,
                 'unidad_negocio_label' => IvaVentasUnidadNegocioSupport::label($unidadNegocio),
@@ -148,11 +148,10 @@ final class IvaVentasReporteService
 
             $filas[] = $fila;
 
-            $clavePv = $seccion.'|'.$pvId;
-            if (! isset($totalesPorPv[$clavePv])) {
-                $totalesPorPv[$clavePv] = [
-                    'seccion' => $seccion,
-                    'seccion_label' => $fila['seccion_label'],
+            if (! isset($totalesPorPv[$pvId])) {
+                $totalesPorPv[$pvId] = [
+                    'seccion' => '',
+                    'seccion_label' => '',
                     'puntoventa_id' => $pvId,
                     'puntoventa_codigo' => $pvCodigo,
                     'puntoventa_nombre' => $pvNombre,
@@ -161,8 +160,8 @@ final class IvaVentasReporteService
                     'columnas' => IvaVentasColumnasSupport::montosVacios(),
                 ];
             }
-            $totalesPorPv[$clavePv]['cantidad']++;
-            IvaVentasColumnasSupport::acumular($totalesPorPv[$clavePv]['columnas'], $columnas);
+            $totalesPorPv[$pvId]['cantidad']++;
+            IvaVentasColumnasSupport::acumular($totalesPorPv[$pvId]['columnas'], $columnas);
             IvaVentasColumnasSupport::acumular($totalesGeneral, $columnas);
         }
 
@@ -339,22 +338,6 @@ final class IvaVentasReporteService
         $cotiz = (float) ($venta->cotizacion ?? 0);
 
         return $cotiz > 0.01 ? $cotiz : 1.0;
-    }
-
-    private function seccionVenta(Venta $venta): string
-    {
-        $modo = strtoupper(trim((string) ($venta->puntoventas->modofacturacion ?? '')));
-        if ($modo === 'M') {
-            return 'administracion';
-        }
-
-        $venta->loadMissing(['gastronomiaEmision', 'estacionamientoEmision']);
-
-        if ($venta->gastronomiaEmision !== null || $venta->estacionamientoEmision !== null) {
-            return 'operacion';
-        }
-
-        return 'administracion';
     }
 
     private function hostVenta(Venta $venta): string
@@ -600,13 +583,12 @@ final class IvaVentasReporteService
                 if ($ta !== $tb) {
                     return strcmp($ta, $tb);
                 }
-            }
-
-            $secOrder = ['operacion' => 0, 'administracion' => 1];
-            $sa = $secOrder[$a['seccion'] ?? ''] ?? 9;
-            $sb = $secOrder[$b['seccion'] ?? ''] ?? 9;
-            if (! $cortarSucursalTipo && $sa !== $sb) {
-                return $sa <=> $sb;
+            } elseif (! $clasificarHost) {
+                $pa = (string) ($a['puntoventa_codigo'] ?? '');
+                $pb = (string) ($b['puntoventa_codigo'] ?? '');
+                if ($pa !== $pb) {
+                    return strcmp($pa, $pb);
+                }
             }
 
             if ($clasificarHost && ! $cortarSucursalTipo) {
@@ -641,14 +623,7 @@ final class IvaVentasReporteService
      */
     private function ordenarTotalesPv(array $totales): array
     {
-        usort($totales, function (array $a, array $b): int {
-            $secOrder = ['operacion' => 0, 'administracion' => 1];
-            $sa = $secOrder[$a['seccion'] ?? ''] ?? 9;
-            $sb = $secOrder[$b['seccion'] ?? ''] ?? 9;
-            if ($sa !== $sb) {
-                return $sa <=> $sb;
-            }
-
+        usort($totales, static function (array $a, array $b): int {
             return strcmp((string) ($a['puntoventa_codigo'] ?? ''), (string) ($b['puntoventa_codigo'] ?? ''));
         });
 
@@ -683,7 +658,6 @@ final class IvaVentasReporteService
 
             $clave = implode('|', [
                 $cortarJurisdiccion ? (string) ((int) ($fila['provincia_id'] ?? 0)) : '',
-                (string) ($fila['seccion'] ?? ''),
                 (int) ($fila['puntoventa_id'] ?? 0),
                 (string) ($fila['fecha_orden'] ?? ''),
                 (int) ($fila['tipotransaccion_id'] ?? 0),

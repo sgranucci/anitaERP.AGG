@@ -26,7 +26,8 @@ use Illuminate\Support\Facades\Schema;
  * - Omite Anita que ya matchea cualquier CC existente (anti-dup).
  * - Pagos (OPP/OPA/…): si Anita trae 1 línea y el ERP la partió en N, se considera
  *   cubierta cuando la suma por nro de OP coincide (no se vuelve a insertar).
- * - APA/NCI Anita no se copian a la ficha ERP.
+ * - APA/NCI Anita: por defecto no se copian (el ERP usa aplicaciones CC).
+ *   Con $incluirAplicaciones=true se espejan en ficha sin FK (no entran a deuda).
  * - Si tras ejecutar la deuda cambió → rollback.
  */
 final class ProveedorCuentacorrienteFichaAnitaCopiaService
@@ -49,6 +50,7 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
         ?string $desdeIso = null,
         ?string $hastaIso = null,
         bool $soloTra = false,
+        bool $incluirAplicaciones = false,
     ): array {
         $ficha = ProveedorCuentacorrienteFichaAnitaCsvSupport::parsear($csvPath);
         $desde = $desdeIso ?: ($ficha['desde'] ?? '2026-01-01');
@@ -77,13 +79,19 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
             'omitidos_sin_deuda' => 0,
             'omitidos_fuera_rango' => 0,
             'omitidos_aplicacion_anita' => 0,
+            'aplicaciones_a_crear' => 0,
             'cc_deuda_abierta_protegidas' => count($idsDeudaAbierta),
             'tra_a_crear' => 0,
             'omitidos_tra_con_historial' => 0,
             'importe_neto_plan' => 0.0,
             'por_tipo' => [],
-            'modo' => $soloTra ? 'solo_tra_deuda_intacta' : 'solo_altas_sin_fk_deuda_intacta',
+            'modo' => $soloTra
+                ? 'solo_tra_deuda_intacta'
+                : ($incluirAplicaciones
+                    ? 'ficha_completa_con_apa_nci_deuda_intacta'
+                    : 'solo_altas_sin_fk_deuda_intacta'),
             'solo_tra' => $soloTra,
+            'incluir_aplicaciones' => $incluirAplicaciones,
         ];
         $plan = [];
 
@@ -209,7 +217,8 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
                     if (! empty($mov['es_tra'])) {
                         continue;
                     }
-                    if (! empty($mov['es_aplicacion'])) {
+                    $esAplicacion = ! empty($mov['es_aplicacion']);
+                    if ($esAplicacion && ! $incluirAplicaciones) {
                         $stats['omitidos_aplicacion_anita'] = ($stats['omitidos_aplicacion_anita'] ?? 0) + 1;
 
                         continue;
@@ -241,7 +250,11 @@ final class ProveedorCuentacorrienteFichaAnitaCopiaService
                         'tipo' => $tipo,
                         'nro_comp' => $nroComp,
                         'clave' => $tipo.'|'.$this->nroKey($nroComp).'|'.$fecha.'|'.$total,
+                        'es_aplicacion' => $esAplicacion,
                     ];
+                    if ($esAplicacion) {
+                        $stats['aplicaciones_a_crear'] = ($stats['aplicaciones_a_crear'] ?? 0) + 1;
+                    }
                 }
             }
 

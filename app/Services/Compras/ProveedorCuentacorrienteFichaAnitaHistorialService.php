@@ -19,13 +19,12 @@ use Illuminate\Support\Facades\Schema;
  *
  * Estrategia (no altera deuda abierta: solo CC sin CP/pago):
  * 1) Offset apertura = TRA Anita − saldo ERP antes del desde.
- * 2) Espejo (−total) de cada CC ERP del rango (neutraliza ficha ya cargada).
- * 3) Alta de líneas Anita del rango (excepto TRA, APA y NCI).
- *    APA/NCI = aplicación Anita (APA cancela OPA, NCI la factura). El ERP no las
- *    genera; solo aplicaciones CC. Importarlas descuadra ficha vs deuda.
+ * 2) Espejo (−total) de cada CC ERP del rango que no sea de un lote historial
+ *    previo (neutraliza nativos y copias «Anita ficha:*»).
+ * 3) Alta de líneas Anita del rango (excepto TRA: ya cubierto por offset).
+ *    Con $incluirAplicaciones=true también APA/NCI (espejo 1:1 de la ficha Anita).
  *
- * Resultado por corte: ficha ERP alineada a deuda (sin APA/NCI). Reversible por lote.
- * No escribe Anita.
+ * Reversible por lote. No escribe Anita.
  */
 final class ProveedorCuentacorrienteFichaAnitaHistorialService
 {
@@ -41,6 +40,7 @@ final class ProveedorCuentacorrienteFichaAnitaHistorialService
         ?array $soloCodigos = null,
         ?string $desdeIso = null,
         ?string $hastaIso = null,
+        bool $incluirAplicaciones = false,
     ): array {
         $ficha = ProveedorCuentacorrienteFichaAnitaCsvSupport::parsear($csvPath);
         $desde = $desdeIso ?: ($ficha['desde'] ?? '2026-01-01');
@@ -62,11 +62,13 @@ final class ProveedorCuentacorrienteFichaAnitaHistorialService
             'offset_apertura' => 0,
             'espejos_erp' => 0,
             'movs_a_crear' => 0,
+            'aplicaciones_a_crear' => 0,
             'omitidos_sin_proveedor_erp' => 0,
             'omitidos_sin_deuda' => 0,
             'omitidos_fuera_rango' => 0,
             'omitidos_aplicacion' => 0,
             'importe_neto_plan' => 0.0,
+            'incluir_aplicaciones' => $incluirAplicaciones,
         ];
 
         foreach ($ficha['proveedores'] as $provCsv) {
@@ -172,7 +174,8 @@ final class ProveedorCuentacorrienteFichaAnitaHistorialService
                     continue;
                 }
                 $tipoMov = strtoupper((string) ($mov['tipo'] ?? ''));
-                if (! empty($mov['es_aplicacion']) || in_array($tipoMov, ['APA', 'NCI'], true)) {
+                $esAplicacion = ! empty($mov['es_aplicacion']) || in_array($tipoMov, ['APA', 'NCI'], true);
+                if ($esAplicacion && ! $incluirAplicaciones) {
                     $stats['omitidos_aplicacion']++;
 
                     continue;
@@ -183,7 +186,7 @@ final class ProveedorCuentacorrienteFichaAnitaHistorialService
                 }
                 $total = ($mov['sentido'] ?? '') === 'haber' ? $importe : -$importe;
                 $items[] = [
-                    'kind' => ! empty($mov['es_pago']) ? 'pago' : 'comp',
+                    'kind' => $esAplicacion ? 'aplicacion_anita' : (! empty($mov['es_pago']) ? 'pago' : 'comp'),
                     'fecha' => $fecha,
                     'total' => $total,
                     'tipo' => (string) $mov['tipo'],
@@ -191,6 +194,9 @@ final class ProveedorCuentacorrienteFichaAnitaHistorialService
                     'clave' => strtoupper((string) $mov['tipo']).'|'.(string) $mov['nro_comp'].'|'.$fecha.'|'.$total,
                 ];
                 $stats['movs_a_crear']++;
+                if ($esAplicacion) {
+                    $stats['aplicaciones_a_crear'] = ($stats['aplicaciones_a_crear'] ?? 0) + 1;
+                }
                 $stats['importe_neto_plan'] += $total; // CSV Anita = pesos hist.
             }
 

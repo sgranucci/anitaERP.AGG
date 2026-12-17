@@ -142,8 +142,7 @@
                                 type="button" data-toggle="collapse" data-target="#collapse-conc-pv-{{ $idx }}"
                                 aria-expanded="false" aria-controls="collapse-conc-pv-{{ $idx }}">
                                 <span>
-                                    <strong>{{ $fila['seccion_label'] ?? '' }}</strong>
-                                    · PV
+                                    PV
                                     @if ($puedeVerPuntoventa && (int) ($fila['puntoventa_id'] ?? 0) > 0)
                                         <a href="{{ route('editar_puntoventa', array_merge(['id' => $fila['puntoventa_id']], $queryConsulta)) }}"
                                            target="_blank" rel="noopener" class="text-primary">

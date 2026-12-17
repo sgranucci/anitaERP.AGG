@@ -229,7 +229,6 @@
         <table class="data" style="margin-bottom: 10px;">
             <thead>
                 <tr>
-                    <th>Sección</th>
                     <th>PV</th>
                     <th>Nombre</th>
                     <th class="text-right">Cant.</th>
@@ -241,7 +240,6 @@
             <tbody>
                 @foreach ($resultado['totales_por_puntoventa'] as $tot)
                     <tr>
-                        <td>{{ $tot['seccion_label'] ?? '' }}</td>
                         <td>{{ $tot['puntoventa_codigo'] ?? '' }}</td>
                         <td>{{ $tot['puntoventa_nombre'] ?? '' }}</td>
                         <td class="text-right">{{ (int) ($tot['cantidad'] ?? 0) }}</td>

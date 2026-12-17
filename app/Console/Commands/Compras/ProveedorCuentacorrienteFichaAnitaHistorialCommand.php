@@ -16,6 +16,7 @@ class ProveedorCuentacorrienteFichaAnitaHistorialCommand extends Command
                             {--hasta=2026-12-31 : Fecha hasta}
                             {--usuario-id=1 : usuario_id auditoría}
                             {--tipico : Solo proveedores tipico (cuentas 310101000/310120000), excl. Tierras/Galeno/Casino}
+                            {--incluir-aplicaciones : Incluye APA/NCI Anita (espejo 1:1 de la ficha)}
                             {--control-cortes : Solo control de saldos por fin de mes (no importa)}
                             {--revertir= : ID de lote a revertir}
                             {--dry-run : Analiza (default si no hay --ejecutar)}
@@ -70,13 +71,15 @@ class ProveedorCuentacorrienteFichaAnitaHistorialCommand extends Command
             $this->line('Filtro tipico: '.count($solo).' proveedores');
         }
 
+        $incluirAplicaciones = (bool) $this->option('incluir-aplicaciones');
         $this->line('CSV: '.$csv);
         $this->line(sprintf(
-            'Empresa %d | %s → %s | %s',
+            'Empresa %d | %s → %s | %s | %s',
             $empresaId,
             $desde,
             $hasta,
-            $dryRun ? 'DRY-RUN' : 'EJECUTAR'
+            $dryRun ? 'DRY-RUN' : 'EJECUTAR',
+            $incluirAplicaciones ? 'CON APA/NCI' : 'sin APA/NCI'
         ));
 
         $deudaAntes = $service->snapshotDeudaAbierta($empresaId);
@@ -86,7 +89,7 @@ class ProveedorCuentacorrienteFichaAnitaHistorialCommand extends Command
             $deudaAntes['n_abiertas']
         ));
 
-        $plan = $service->planificar($csv, $empresaId, $solo, $desde, $hasta);
+        $plan = $service->planificar($csv, $empresaId, $solo, $desde, $hasta, $incluirAplicaciones);
         $st = $plan['stats'];
         $this->table(['Métrica', 'Cantidad'], [
             ['Proveedores CSV', $st['proveedores_csv']],
@@ -95,11 +98,14 @@ class ProveedorCuentacorrienteFichaAnitaHistorialCommand extends Command
             ['Offset apertura (TRA−ERP prev)', $st['offset_apertura'] ?? 0],
             ['Espejos CC ERP del rango', $st['espejos_erp'] ?? 0],
             ['Movs Anita a crear', $st['movs_a_crear']],
+            ['  de los cuales APA/NCI', $st['aplicaciones_a_crear'] ?? 0],
+            ['Omitidos APA/NCI', $st['omitidos_aplicacion'] ?? 0],
             ['Sin proveedor ERP', $st['omitidos_sin_proveedor_erp']],
             ['Sin deuda (000000)', $st['omitidos_sin_deuda']],
             ['Fuera de rango', $st['omitidos_fuera_rango']],
             ['Importe neto plan', number_format((float) $st['importe_neto_plan'], 2, ',', '.')],
         ]);
+        $this->comment('TRA (offset) + espejo nativos/copias del rango + alta Anita. Sin FK → deuda intacta.');
 
         $cortes = [];
         for ($m = 1; $m <= 12; $m++) {
