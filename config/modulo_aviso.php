@@ -47,6 +47,7 @@ return [
         'ventas.control_nc_descuento' => 'ventas:distribuir-control-nc-descuento-mail',
         'ventas.impresion_nas' => 'ventas:verificar-impresion-nas',
         'stock.stkmov_int_diario' => 'stock:distribuir-stkmov-int-mail',
+        'stock.stkmov_int_agrupacion_semanal' => 'stock:distribuir-stkmov-int-agrupacion-semanal-mail',
         'stock.control_ferli_ot' => 'stock:avisar-control-ferli-ot',
     ],
 
@@ -75,6 +76,7 @@ return [
         'ventas.control_nc_descuento' => 'elbierzo',
         'ventas.impresion_nas' => 'elbierzo',
         'stock.stkmov_int_diario' => 'elbierzo',
+        'stock.stkmov_int_agrupacion_semanal' => 'elbierzo',
         'stock.control_ferli_ot' => 'ferli',
     ],
 
@@ -94,6 +96,7 @@ return [
         'ventas.control_nc_descuento' => [],
         'ventas.impresion_nas' => [],
         'stock.stkmov_int_diario' => [],
+        'stock.stkmov_int_agrupacion_semanal' => [],
     ],
 
     'programados_habilitado' => env('MODULO_AVISO_PROGRAMADOS', true),
@@ -136,6 +139,7 @@ return [
         'ventas.control_nc_descuento' => 'comando_artisan',
         'ventas.impresion_nas' => 'comando_artisan',
         'stock.stkmov_int_diario' => 'comando_artisan',
+        'stock.stkmov_int_agrupacion_semanal' => 'comando_artisan',
         'stock.control_ferli_ot' => 'comando_artisan',
     ],
 
@@ -245,6 +249,7 @@ return [
         'ventas.control_nc_descuento' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'ventas.impresion_nas' => App\Services\Configuracion\Handlers\VentasImpresionNasAvisoHandler::class,
         'stock.stkmov_int_diario' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
+        'stock.stkmov_int_agrupacion_semanal' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.control_ferli_ot' => App\Services\Configuracion\Handlers\StockControlFerliOtAvisoHandler::class,
     ],
 

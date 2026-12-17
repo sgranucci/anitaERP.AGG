@@ -93,5 +93,12 @@
             </a>
         </li>
         @endif
+        @if (\App\Support\Stock\ArticuloDatoImportacionSupport::uiActiva())
+        <li class="nav-item" id="li-botonform13">
+            <a class="nav-link {{ $tabsArticuloActiva === 'importacion' ? 'active' : '' }}" href="#" id="botonform13" role="tab">
+                <i class="fa fa-globe"></i> Datos de importación
+            </a>
+        </li>
+        @endif
     </ul>
 </div>

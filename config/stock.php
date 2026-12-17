@@ -247,4 +247,9 @@ return [
         'habilitado' => filter_var(env('STOCK_STKMOV_INT_MAIL_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    // Semanal x agrupación: stock:distribuir-stkmov-int-agrupacion-semanal-mail (jueves 05:00)
+    'stkmov_int_agrupacion_semanal_mail' => [
+        'habilitado' => filter_var(env('STOCK_STKMOV_INT_AGRUPACION_SEMANAL_MAIL_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

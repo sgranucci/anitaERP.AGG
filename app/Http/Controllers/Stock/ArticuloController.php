@@ -56,6 +56,7 @@ use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\QueryRetornoListado;
 use App\Support\Stock\ArticuloAnitaAbmSupport;
 use App\Support\Stock\ArticuloConsultaDesdeModal;
+use App\Support\Stock\ArticuloDatoImportacionSupport;
 use App\Support\Compras\ArticuloSkuCompraAggSupport;
 use App\Support\Compras\RequisicionArticuloCatalogoSupport;
 use App\Support\Compras\ArticuloCentrocostoCuentaSupport;
@@ -1283,6 +1284,8 @@ class ArticuloController extends Controller
 
                 \App\Support\Stock\ArticuloWaitrySupport::aplicarDesdeRequest($request, (int) $articulo->id);
 
+                ArticuloDatoImportacionSupport::sincronizarDesdeRequest($request, (int) $articulo->id);
+
                 if ($circuitoAlta) {
                     app(\App\Services\Stock\ArticuloArbolIntegracionService::class)
                         ->iniciarCircuito((int) $articulo->id, 'insert');
@@ -1354,6 +1357,9 @@ class ArticuloController extends Controller
         $producto = $this->articuloRepository->find($id);
         if ($producto) {
             $producto->loadMissing('codigosenasas');
+            if (ArticuloDatoImportacionSupport::uiActiva()) {
+                $producto->loadMissing('datoImportacion');
+            }
             if (ArticuloEstadoCanalSupport::uiFerliActiva()) {
                 $producto->loadMissing('canales:id,codigo,nombre');
             }
@@ -1495,6 +1501,8 @@ class ArticuloController extends Controller
             ArticuloCatalogoLogisticaSupport::sincronizarDesdeRequest($request, (int) $id);
 
             \App\Support\Stock\ArticuloWaitrySupport::aplicarDesdeRequest($request, (int) $id);
+
+            ArticuloDatoImportacionSupport::sincronizarDesdeRequest($request, (int) $id);
 
             $despuesArbol = [
                 'cuentas_fp' => $arbolSvc->fingerprintCuentas((int) $id),

@@ -185,6 +185,9 @@ window.abrirRecalcularTraFormula = @json(session('abrir_recalcular_tra_formula')
                 @include('stock.articulo.form10_marketplace')
                 @include('stock.articulo.form11_catalogo_logistica')
                 @include('stock.articulo.form12_aprobacion')
+                @if (\App\Support\Stock\ArticuloDatoImportacionSupport::uiActiva())
+                    @include('stock.articulo.form13_dato_importacion')
+                @endif
                 </div>
                 </div>
                 <div class="card-footer">

@@ -6,6 +6,7 @@ namespace App\Exports\Ventas;
 
 use App\Services\Ventas\FacturacionCobranzasReporteService;
 use App\Support\Configuracion\EmpresaLogoArchivo;
+use App\Support\Ventas\FacturacionCobranzasReporteCacheSupport;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -76,7 +77,11 @@ class FacturacionCobranzasListadoExport implements FromView, WithColumnFormattin
 
     public function view(): View
     {
-        $resultado = $this->reporteService->generar($this->filtros);
+        $resultado = FacturacionCobranzasReporteCacheSupport::recuperar($this->filtros);
+        if ($resultado === null) {
+            $resultado = $this->reporteService->generar($this->filtros);
+            FacturacionCobranzasReporteCacheSupport::guardar($this->filtros, $resultado);
+        }
         $filas = $resultado['filas'];
         $this->totales = $resultado['totales'];
         $this->totalLineas = (int) ($this->totales['cantidad_detalle'] ?? 0);

@@ -13,6 +13,7 @@ use App\Services\Ventas\FacturacionCobranzasReporteService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use App\Support\Ventas\FacturacionCobranzasListadoFiltros;
+use App\Support\Ventas\FacturacionCobranzasReporteCacheSupport;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Excel;
 
@@ -65,7 +66,7 @@ class FacturacionCobranzasReporteController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->reporteService->generar($filtros);
+            $resultado = $this->resultadoCacheado($filtros, $request->boolean('refrescar_cache'));
             $totales = $resultado['totales'];
             $errores = $resultado['errores'] ?? [];
             $avisos = $resultado['avisos'] ?? [];
@@ -138,7 +139,7 @@ class FacturacionCobranzasReporteController extends Controller
 
         switch (strtoupper($formato)) {
             case 'PDF':
-                $resultado = $this->reporteService->generar($filtros);
+                $resultado = $this->resultadoCacheado($filtros, false);
                 $view = \View::make('ventas.facturacion_cobranzas.listado', [
                     'filas' => $resultado['filas'],
                     'totales' => $resultado['totales'],
@@ -168,6 +169,30 @@ class FacturacionCobranzasReporteController extends Controller
             'facturacion_cobranzas',
             array_merge(FacturacionCobranzasListadoFiltros::paraQueryString($filtros), ['consultar' => 1]),
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return array{
+     *   filas: list<array<string, mixed>>,
+     *   totales: array<string, float|int>,
+     *   errores: list<string>,
+     *   avisos: list<string>
+     * }
+     */
+    private function resultadoCacheado(array $filtros, bool $forzar): array
+    {
+        if (! $forzar) {
+            $cached = FacturacionCobranzasReporteCacheSupport::recuperar($filtros);
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $resultado = $this->reporteService->generar($filtros);
+        FacturacionCobranzasReporteCacheSupport::guardar($filtros, $resultado);
+
+        return $resultado;
     }
 
     /**

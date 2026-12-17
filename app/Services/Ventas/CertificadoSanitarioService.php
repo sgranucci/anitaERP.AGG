@@ -367,7 +367,6 @@ class CertificadoSanitarioService
 
         $xmlFalta = ! $this->xmlLegible($cert->xml_frio) && ! $this->xmlLegible($cert->xml_sin_frio);
         $xmlSinTagOrigen = $this->xmlTerceroSinTagOrigen($cert, $lineas);
-        $xmlSinOrigenImportado = $this->xmlFaltaTagOrigenImportado($cert, $lineas);
         $xmlMaestroViejo = $this->xmlDesactualizadoRespectoMaestro($cert, $lineas);
         $xmlCantidadCajas = $this->xmlCantidadNoEsPiezas($cert, $lineas);
         $xmlDestinoViejo = $this->xmlLugarDestinoDesactualizado($cert);
@@ -378,7 +377,6 @@ class CertificadoSanitarioService
             && ! $destinoAlineado
             && ! $xmlFalta
             && ! $xmlSinTagOrigen
-            && ! $xmlSinOrigenImportado
             && ! $xmlMaestroViejo
             && ! $xmlCantidadCajas
             && ! $xmlDestinoViejo
@@ -440,63 +438,7 @@ class CertificadoSanitarioService
                 continue;
             }
             $contenido = (string) Storage::disk('local')->get($path);
-            if ($contenido === '') {
-                continue;
-            }
-            // Falta cualquier tag de origen (amparo o importado).
-            if (! str_contains($contenido, 'certificadoDeOrigen')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Línea Anita 000003 con lot_certsan / cert origen, pero el XML no tiene
-     * certificadoDeOrigenImportado (XMLs viejos o solo con certificadoDeOrigen).
-     *
-     * @param  Collection<int, PedidoCertificadoLinea>  $lineas
-     */
-    private function xmlFaltaTagOrigenImportado(CertificadoSanitario $cert, Collection $lineas): bool
-    {
-        $fecha = $cert->fecha instanceof Carbon
-            ? $cert->fecha
-            : Carbon::parse($cert->fecha);
-
-        $necesita = false;
-        foreach ($lineas as $l) {
-            if (! CertificadoSanitarioOrigenSupport::esLineaOrigenImportado($l->lineaCodigo)) {
-                continue;
-            }
-            if (! CertificadoSanitarioOrigenSupport::esProductoTercero($l->prefijoSenasa)) {
-                continue;
-            }
-            $origen = trim($l->certificadoOrigen);
-            if ($origen === '') {
-                $tropa = CertificadoSanitarioLoteAnitaSupport::resolverTropa(
-                    $l->sku,
-                    $fecha,
-                    (int) $l->vencimientoEnDias,
-                    $l->articuloId
-                );
-                $origen = trim((string) ($tropa['cert_origen'] ?? ''));
-            }
-            if ($origen !== '') {
-                $necesita = true;
-                break;
-            }
-        }
-        if (! $necesita) {
-            return false;
-        }
-
-        foreach ([$cert->xml_frio, $cert->xml_sin_frio] as $path) {
-            if (! $this->xmlLegible($path)) {
-                continue;
-            }
-            $contenido = (string) Storage::disk('local')->get($path);
-            if ($contenido !== '' && ! str_contains($contenido, 'certificadoDeOrigenImportado')) {
+            if ($contenido !== '' && ! str_contains($contenido, 'certificadoDeOrigen')) {
                 return true;
             }
         }
@@ -656,7 +598,6 @@ class CertificadoSanitarioService
                 localidadNombre: trim((string) ($dest?->localidad ?? $loc?->nombre ?? '')),
                 provinciaNombre: trim((string) ($dest?->provincia ?? $prov?->nombre ?? '')),
                 certificadoOrigen: trim((string) ($item->cert_tercero ?? '')),
-                lineaCodigo: trim((string) ($art->lineas->codigo ?? '')),
             ));
         }
 

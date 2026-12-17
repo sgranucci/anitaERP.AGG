@@ -2,7 +2,7 @@ function mostrarSolapaArticulo(numero) {
     window.mostrarSolapaArticulo = mostrarSolapaArticulo;
     var secciones = (typeof SECCIONES_SOLAPA_FORM !== 'undefined')
         ? SECCIONES_SOLAPA_FORM
-        : '.form1,.form2,.form3,.form4,.form5,.form6,.form7,.form8,.form9,.form10,.form11,.form12';
+        : '.form1,.form2,.form3,.form4,.form5,.form6,.form7,.form8,.form9,.form10,.form11,.form12,.form13';
     $(secciones).hide();
     $('.form' + numero).show();
     var $tabs = $('#tabs-articulo');
@@ -109,9 +109,41 @@ function mostrarSolapaArticulo(numero) {
             mostrarSolapaArticulo(12);
         });
 
+        $(document).on('click', '#botonform13', function (e) {
+            e.preventDefault();
+            mostrarSolapaArticulo(13);
+        });
+
+        function articuloLineaEsImportacion() {
+            var ids = window.articuloLineasImportacionIds || [];
+            var lineaId = parseInt($('#linea_id').val() || '0', 10) || 0;
+            return ids.indexOf(lineaId) !== -1;
+        }
+
+        function actualizarVisibilidadDatoImportacion() {
+            var $li = $('#li-botonform13');
+            if (!$li.length) {
+                return;
+            }
+            if (articuloLineaEsImportacion()) {
+                $li.show();
+            } else {
+                $li.hide();
+                if ($('#botonform13').hasClass('active')) {
+                    mostrarSolapaArticulo(1);
+                }
+            }
+        }
+
+        $(document).on('change', '#linea_id', actualizarVisibilidadDatoImportacion);
+        actualizarVisibilidadDatoImportacion();
+
         // Desde el listado: enlace .../editar#aprobacion abre directo la solapa de aprobación.
         if (window.location.hash === '#aprobacion' && $('#botonform12').length) {
             $('#botonform12').trigger('click');
+        }
+        if (window.location.hash === '#importacion' && $('#botonform13').length && articuloLineaEsImportacion()) {
+            $('#botonform13').trigger('click');
         }
 
         if ($('#botonform1').length) {

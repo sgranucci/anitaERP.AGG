@@ -107,7 +107,7 @@ class StkmovIntAgrupacionReporteExport implements FromView, WithEvents, WithTitl
                 $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(16)->setName('Arial')->getColor()->setRGB('17202A');
                 $sheet->getStyle('A3:A4')->getFont()->setBold(true)->setSize(10)->setName('Arial')->getColor()->setRGB('444444');
                 $sheet->getRowDimension(2)->setRowHeight(28);
-                $sheet->getRowDimension(4)->setRowHeight(32);
+                $sheet->getRowDimension(4)->setRowHeight(48);
                 $sheet->getStyle('A4')->getAlignment()->setWrapText(true);
 
                 $sheet->getStyle('A'.$cab.':'.$ultima.$cab)->applyFromArray([

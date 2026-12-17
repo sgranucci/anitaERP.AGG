@@ -4,6 +4,7 @@ namespace App\Support\Ventas\CertificadoSanitario;
 
 use App\ApiAnita;
 use App\Models\Stock\Articulo;
+use App\Support\Stock\ArticuloDatoImportacionSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -11,9 +12,10 @@ use Illuminate\Support\Facades\Log;
  * Lote / tropa del XML SENASA como certsan.fc + busca_lote (p-certsan.c).
  *
  * 1) Tabla Anita ventas.lotes (artículo + fecha del certificado).
- * 2) Si no hay → lote por semana Anita (domingos desde 1/1) + año: %03d%02d.
- * 3) Fechas de elaboración/vto desde lotesmov (tipo AP, mismo artículo/lote).
- * 4) Fallback fechas: emisión = día−2; vto = emisión + vencimientoEnDias (o 45).
+ * 2) Si no hay → mismo código SENASA (otro SKU hermano con lote ese día).
+ * 3) Si no hay → lote por semana Anita (domingos desde 1/1) + año: %03d%02d.
+ * 4) Fechas de elaboración/vto desde lotesmov (tipo AP, mismo artículo/lote).
+ * 5) Fallback fechas: emisión = día−2; vto = emisión + vencimientoEnDias (o 45).
  */
 final class CertificadoSanitarioLoteAnitaSupport
 {
@@ -23,7 +25,7 @@ final class CertificadoSanitarioLoteAnitaSupport
     /** @var array<string, array{lote: string, fecha_elaboracion: string, fecha_vencimiento: string, cert_origen: string}> */
     private static array $cacheResolucion = [];
 
-    /** @var array<string, array{sku_prod: string, iniciales: string}> */
+    /** @var array<string, array{sku_prod: string, iniciales: string, codigosenasa_id: int, linea_codigo: string, articulo_id: int}> */
     private static array $cacheMetaArticulo = [];
 
     /**
@@ -42,7 +44,7 @@ final class CertificadoSanitarioLoteAnitaSupport
     }
 
     /**
-     * @return array{lote: string, fecha_elaboracion: string, fecha_vencimiento: string, cert_origen: string}
+     * @return array{lote: string, fecha_elaboracion: string, fecha_vencimiento: string, cert_origen: string, origen_importado: bool}
      */
     public static function resolverTropa(
         string $sku,
@@ -63,7 +65,19 @@ final class CertificadoSanitarioLoteAnitaSupport
         $lote = '';
         $certOrigen = '';
         $vtoDesdeLotes = 0;
+        $skuParaFechas = $skuBusqueda;
+        $iniciales = $meta['iniciales'];
+
         $filaLote = self::buscaLote($skuBusqueda, $fechaYmd);
+        if ($filaLote === null) {
+            $alt = self::buscaLoteMismoSenasa($meta['codigosenasa_id'], $skuBusqueda, $fechaYmd);
+            if ($alt !== null) {
+                $filaLote = $alt['fila'];
+                $skuParaFechas = $alt['sku_anita'];
+                $iniciales = $alt['iniciales'] !== '' ? $alt['iniciales'] : $iniciales;
+            }
+        }
+
         if ($filaLote !== null) {
             $lote = trim((string) ($filaLote->lot_lote ?? ''));
             $cert = trim((string) ($filaLote->lot_certsan ?? ''));
@@ -77,8 +91,8 @@ final class CertificadoSanitarioLoteAnitaSupport
             $lote = self::lotePorSemana($fechaYmd);
         }
 
-        $loteBusq = self::loteParaBusquedaMovimientos($lote, $meta['iniciales']);
-        $fechas = self::fechasDesdeLotesmov($skuBusqueda, $loteBusq, $fechaYmd);
+        $loteBusq = self::loteParaBusquedaMovimientos($lote, $iniciales);
+        $fechas = self::fechasDesdeLotesmov($skuParaFechas, $loteBusq, $fechaYmd);
         if ($fechas === null) {
             $fechas = self::fechasFallback($fechaYmd, $vencimientoEnDias, $vtoDesdeLotes);
         } else {
@@ -93,7 +107,27 @@ final class CertificadoSanitarioLoteAnitaSupport
             'fecha_elaboracion' => $fechas['elaboracion'],
             'fecha_vencimiento' => $fechas['vencimiento'],
             'cert_origen' => $certOrigen,
+            'origen_importado' => false,
         ];
+
+        if ($meta['linea_codigo'] === '3' && $meta['articulo_id'] > 0) {
+            $imp = ArticuloDatoImportacionSupport::paraCertificadoSanitario($meta['articulo_id']);
+            if ($imp !== null) {
+                if ($imp['lote'] !== '') {
+                    $result['lote'] = $imp['lote'];
+                }
+                if ($imp['fecha_elab'] > 0) {
+                    $result['fecha_elaboracion'] = self::ymdAIso($imp['fecha_elab']);
+                }
+                if ($imp['fecha_vto'] > 0) {
+                    $result['fecha_vencimiento'] = self::ymdAIso($imp['fecha_vto']);
+                }
+                if ($imp['certificado'] !== '') {
+                    $result['cert_origen'] = $imp['certificado'];
+                    $result['origen_importado'] = true;
+                }
+            }
+        }
         self::$cacheResolucion[$cacheKey] = $result;
 
         return $result;
@@ -164,7 +198,7 @@ final class CertificadoSanitarioLoteAnitaSupport
     }
 
     /**
-     * @return array{sku_prod: string, iniciales: string}
+     * @return array{sku_prod: string, iniciales: string, codigosenasa_id: int, linea_codigo: string, articulo_id: int}
      */
     private static function metaArticulo(string $sku, ?int $articuloId): array
     {
@@ -175,9 +209,16 @@ final class CertificadoSanitarioLoteAnitaSupport
             return self::$cacheMetaArticulo[$clave];
         }
 
-        $meta = ['sku_prod' => '', 'iniciales' => ''];
+        $meta = [
+            'sku_prod' => '',
+            'iniciales' => '',
+            'codigosenasa_id' => 0,
+            'linea_codigo' => '',
+            'articulo_id' => 0,
+        ];
         try {
-            $q = Articulo::query()->select(['id', 'sku', 'skualternativo', 'inicialproduccion']);
+            $q = Articulo::query()->select(['id', 'sku', 'skualternativo', 'inicialproduccion', 'codigosenasa_id', 'linea_id'])
+                ->with('lineas:id,codigo');
             if ($articuloId !== null && $articuloId > 0) {
                 $q->whereKey($articuloId);
             } else {
@@ -191,6 +232,7 @@ final class CertificadoSanitarioLoteAnitaSupport
             }
             $art = $q->first();
             if ($art) {
+                $meta['articulo_id'] = (int) $art->id;
                 $prod = trim((string) ($art->skualternativo ?? ''));
                 if ($prod !== '' && $prod !== '0') {
                     $meta['sku_prod'] = $prod;
@@ -199,6 +241,8 @@ final class CertificadoSanitarioLoteAnitaSupport
                 if ($ini !== '' && $ini !== '0') {
                     $meta['iniciales'] = $ini;
                 }
+                $meta['codigosenasa_id'] = (int) ($art->codigosenasa_id ?? 0);
+                $meta['linea_codigo'] = ltrim(trim((string) ($art->lineas->codigo ?? '')), '0');
             }
         } catch (\Throwable $e) {
             Log::warning('certificado_sanitario.lote_meta_articulo', [
@@ -227,6 +271,100 @@ final class CertificadoSanitarioLoteAnitaSupport
         }
 
         return $ultima;
+    }
+
+    /**
+     * Si el SKU del pedido no tiene lote Anita ese día, usa el de otro artículo
+     * con el mismo codigosenasa_id (ej. jamón 37 → 661 con lote 9022181).
+     *
+     * @return array{fila: object, sku_anita: string, iniciales: string}|null
+     */
+    private static function buscaLoteMismoSenasa(int $codigosenasaId, string $skuAnitaYaBuscado, int $fechaYmd): ?array
+    {
+        if ($codigosenasaId <= 0) {
+            return null;
+        }
+
+        try {
+            $hermanos = Articulo::query()
+                ->select(['id', 'sku', 'skualternativo', 'inicialproduccion'])
+                ->where('codigosenasa_id', $codigosenasaId)
+                ->where(function ($q) {
+                    $q->whereNull('estado')->orWhere('estado', 'ACTIVO');
+                })
+                ->get();
+        } catch (\Throwable $e) {
+            Log::warning('certificado_sanitario.lote_mismo_senasa', [
+                'codigosenasa_id' => $codigosenasaId,
+                'mensaje' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        if ($hermanos->isEmpty()) {
+            return null;
+        }
+
+        /** @var array<string, object> $lotesPorSku */
+        $lotesPorSku = [];
+        foreach (self::lotesDelDia($fechaYmd) as $fila) {
+            $art = CertificadoSanitarioOrigenSupport::skuAnita((string) ($fila->lot_articulo ?? ''));
+            $lote = trim((string) ($fila->lot_lote ?? ''));
+            if ($lote === '') {
+                continue;
+            }
+            $lotesPorSku[$art] = $fila;
+        }
+        if ($lotesPorSku === []) {
+            return null;
+        }
+
+        $candidato = null;
+        foreach ($hermanos as $hermano) {
+            $skusTry = [CertificadoSanitarioOrigenSupport::skuAnita((string) $hermano->sku)];
+            $alt = trim((string) ($hermano->skualternativo ?? ''));
+            if ($alt !== '' && $alt !== '0') {
+                $skusTry[] = CertificadoSanitarioOrigenSupport::skuAnita($alt);
+            }
+            $ini = trim((string) ($hermano->inicialproduccion ?? ''));
+            if ($ini === '0') {
+                $ini = '';
+            }
+
+            foreach (array_unique($skusTry) as $skuTry) {
+                if ($skuTry === '' || $skuTry === $skuAnitaYaBuscado) {
+                    continue;
+                }
+                if (! isset($lotesPorSku[$skuTry])) {
+                    continue;
+                }
+                $fila = $lotesPorSku[$skuTry];
+                $cert = trim((string) ($fila->lot_certsan ?? ''));
+                $tieneCert = $cert !== '' && $cert !== '0';
+                if (
+                    $candidato === null
+                    || ($tieneCert && ! $candidato['tiene_cert'])
+                ) {
+                    $candidato = [
+                        'fila' => $fila,
+                        'sku_anita' => $skuTry,
+                        'iniciales' => $ini,
+                        'tiene_cert' => $tieneCert,
+                    ];
+                }
+            }
+        }
+
+        if ($candidato === null) {
+            return null;
+        }
+
+        return [
+            'fila' => $candidato['fila'],
+            'sku_anita' => $candidato['sku_anita'],
+            'iniciales' => $candidato['iniciales'],
+        ];
     }
 
     /**

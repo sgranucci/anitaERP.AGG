@@ -85,6 +85,9 @@ window.consultaFormulaArticuloConfig = {
                     @endif
                     @include('stock.articulo.form10_marketplace')
                     @include('stock.articulo.form11_catalogo_logistica')
+                    @if (\App\Support\Stock\ArticuloDatoImportacionSupport::uiActiva())
+                        @include('stock.articulo.form13_dato_importacion')
+                    @endif
                 </div>
                 <div class="card-footer">
                 	<div class="row">

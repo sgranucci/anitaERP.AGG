@@ -292,6 +292,11 @@ class Articulo extends Model implements Auditable
         return $this->belongsTo(Codigosenasa::class, 'codigosenasa_id');
     }
 
+    public function datoImportacion()
+    {
+        return $this->hasOne(ArticuloDatoImportacion::class, 'articulo_id');
+    }
+
     public function salaproducciones()
     {
         return $this->belongsTo(Salaproduccion::class, 'salaproduccion_id');
