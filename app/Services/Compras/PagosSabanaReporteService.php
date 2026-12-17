@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Informe de pagos tipo sábana: OPP/OPA de pagoproveedor + IE (SP y otros conceptos).
- * Fuente ERP por defecto; opcionalmente Anita (pago/auxpag) vía flag temporal.
+ * Fuente principal: ERP. Anita (pago/auxpag) solo como fallback de OPs que aún no estén en ERP.
  */
 class PagosSabanaReporteService
 {
@@ -56,27 +56,89 @@ class PagosSabanaReporteService
      */
     public function generar(array $filtros): array
     {
-        if (self::usarAnita($filtros)) {
-            return PagosSabanaReporteTextoSupport::aplicar(
-                $this->generarDesdeAnita($filtros),
-                $filtros
-            );
+        $erp = $this->generarDesdeErp($filtros);
+        $filasErp = [];
+        foreach ($erp['filas'] as $fila) {
+            if (($fila['tipo_fila'] ?? '') === 'header_empresa') {
+                continue;
+            }
+            $filasErp[] = $fila;
         }
 
-        $resultado = $this->generarDesdeErp($filtros);
-        $resultado['fuente'] = 'erp';
-        $resultado['anita_errores'] = [];
+        $errores = [];
+        $fuente = 'erp';
+        $filas = $filasErp;
+
+        if (self::usarAnita($filtros)) {
+            $filasAnitaSolo = $this->filasAnitaSoloAusentesEnErp($filtros, $filasErp, $errores);
+            if ($filasAnitaSolo !== []) {
+                $filas = array_merge($filasErp, $filasAnitaSolo);
+                $fuente = 'erp+anita';
+            }
+        }
+
+        $columnas = PagosSabanaColumnasSupport::resolverVisibles($filas);
+        $totales = $this->calcularTotales($filas, $columnas);
+        $resultado = $this->aplicarSeccionesSiCorresponde($filtros, $filas, $columnas, $totales, [
+            'fuente' => $fuente,
+            'anita_errores' => $errores,
+        ]);
 
         return PagosSabanaReporteTextoSupport::aplicar($resultado, $filtros);
     }
 
     /**
+     * Fallback: OPs presentes en Anita (pago/auxpag) que aún no existen en ERP.
+     *
      * @param  array<string, mixed>  $filtros
-     * @return array<string, mixed>
+     * @param  list<array<string, mixed>>  $filasErp
+     * @param  list<string>  $errores
+     * @return list<array<string, mixed>>
      */
-    private function generarDesdeAnita(array $filtros): array
+    private function filasAnitaSoloAusentesEnErp(array $filtros, array $filasErp, array &$errores): array
     {
-        $errores = [];
+        $clavesErp = [];
+        foreach ($filasErp as $fila) {
+            $empAnita = SicoreEmpresaAnitaSupport::codigoEmpresaAnita((int) ($fila['empresa_id'] ?? 0));
+            if ($empAnita <= 0) {
+                continue;
+            }
+            $clave = PagosSabanaAnitaArmadoSupport::clavePago(
+                $empAnita,
+                (string) ($fila['tip'] ?? ''),
+                (int) ($fila['numero_op'] ?? 0),
+            );
+            $clavesErp[$clave] = true;
+        }
+
+        $filasAnita = $this->armarFilasDesdeAnita($filtros, $errores);
+        $soloAnita = [];
+        foreach ($filasAnita as $fila) {
+            $clave = (string) ($fila['anita_clave'] ?? '');
+            if ($clave === '' || isset($clavesErp[$clave])) {
+                continue;
+            }
+            $soloAnita[] = $fila;
+        }
+
+        if ($soloAnita === []) {
+            return [];
+        }
+
+        $soloAnita = $this->enriquecerFilasAnitaDesdeComprobantes($soloAnita);
+        $soloAnita = $this->enriquecerFilasAnitaDesdeAplicped($soloAnita, $errores);
+        $soloAnita = $this->marcarAnuladasPorAopAnita($soloAnita, $errores);
+
+        return $soloAnita;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @param  list<string>  $errores
+     * @return list<array<string, mixed>>
+     */
+    private function armarFilasDesdeAnita(array $filtros, array &$errores): array
+    {
         $desdeYmd = (int) str_replace('-', '', (string) ($filtros['fecha_desde'] ?? ''));
         $hastaYmd = (int) str_replace('-', '', (string) ($filtros['fecha_hasta'] ?? ''));
 
@@ -101,14 +163,9 @@ class PagosSabanaReporteService
         }
 
         if ($empresasAnita === [] || $desdeYmd <= 0 || $hastaYmd <= 0) {
-            return [
-                'filas' => [],
-                'columnas' => PagosSabanaColumnasSupport::resolverVisibles([]),
-                'totales' => $this->totalesVacios(),
-                'secciones' => [],
-                'fuente' => 'anita',
-                'anita_errores' => ['Sin empresas o fechas válidas para Anita.'],
-            ];
+            $errores[] = 'Sin empresas o fechas válidas para Anita.';
+
+            return [];
         }
 
         $pagos = $this->anitaReader->listarPagos($empresasAnita, $desdeYmd, $hastaYmd, $errores);
@@ -132,25 +189,13 @@ class PagosSabanaReporteService
         }
         $proveedoresPorCodigo = $this->mapaProveedoresErp(array_keys($codigosProv));
 
-        $filasDetalle = PagosSabanaAnitaArmadoSupport::armarFilas(
+        return PagosSabanaAnitaArmadoSupport::armarFilas(
             $pagos,
             $auxpags,
             $tesmae,
             $empresasPorAnita,
             $proveedoresPorCodigo,
         );
-        $filasDetalle = $this->enriquecerFilasAnitaConErp($filasDetalle, $filtros);
-        $filasDetalle = $this->enriquecerFilasAnitaDesdeComprobantes($filasDetalle);
-        $filasDetalle = $this->enriquecerFilasAnitaDesdeAplicped($filasDetalle, $errores);
-        $filasDetalle = $this->marcarAnuladasPorAopAnita($filasDetalle, $errores);
-
-        $columnas = PagosSabanaColumnasSupport::resolverVisibles($filasDetalle);
-        $totales = $this->calcularTotales($filasDetalle, $columnas);
-
-        return $this->aplicarSeccionesSiCorresponde($filtros, $filasDetalle, $columnas, $totales, [
-            'fuente' => 'anita',
-            'anita_errores' => $errores,
-        ]);
     }
 
     /**
@@ -313,80 +358,6 @@ class PagosSabanaReporteService
         }
 
         return $out;
-    }
-
-    /**
-     * Completa CC / OC / links ERP cuando la OP ya existe en anitaERP.
-     *
-     * @param  list<array<string, mixed>>  $filas
-     * @param  array<string, mixed>  $filtros
-     * @return list<array<string, mixed>>
-     */
-    private function enriquecerFilasAnitaConErp(array $filas, array $filtros): array
-    {
-        if ($filas === []) {
-            return $filas;
-        }
-
-        $erp = $this->generarDesdeErp($filtros);
-        $porClave = [];
-        foreach ($erp['filas'] as $filaErp) {
-            if (($filaErp['tipo_fila'] ?? '') === 'header_empresa') {
-                continue;
-            }
-            $empAnita = SicoreEmpresaAnitaSupport::codigoEmpresaAnita((int) ($filaErp['empresa_id'] ?? 0));
-            $clave = PagosSabanaAnitaArmadoSupport::clavePago(
-                $empAnita,
-                (string) ($filaErp['tip'] ?? ''),
-                (int) ($filaErp['numero_op'] ?? 0),
-            );
-            // Primera cuota conserva comprobantes/CC/OC; las siguientes van en cero.
-            if (! isset($porClave[$clave])) {
-                $porClave[$clave] = $filaErp;
-            }
-        }
-
-        foreach ($filas as &$fila) {
-            $clave = (string) ($fila['anita_clave'] ?? '');
-            $erpFila = $porClave[$clave] ?? null;
-            if ($erpFila === null) {
-                continue;
-            }
-            $fila['pagoproveedor_id'] = $erpFila['pagoproveedor_id'] ?? null;
-            $fila['caja_movimiento_id'] = $erpFila['caja_movimiento_id'] ?? null;
-            $fila['solicitudpago_id'] = $erpFila['solicitudpago_id'] ?? null;
-            $fila['pk_id'] = $erpFila['pk_id'] ?? 0;
-            $fila['origen'] = $erpFila['origen'] ?? $fila['origen'];
-            if (($fila['centros_costo'] ?? '') === '' && ($erpFila['centros_costo'] ?? '') !== '') {
-                $fila['centros_costo'] = $erpFila['centros_costo'];
-            }
-            if (($fila['ordenes_compra'] ?? '') === '' && ($erpFila['ordenes_compra'] ?? '') !== '') {
-                $fila['ordenes_compra'] = $erpFila['ordenes_compra'];
-                $fila['ordenes_compra_links'] = $erpFila['ordenes_compra_links'] ?? [];
-            }
-            if (($fila['comprobantes'] ?? '') === '' && ($erpFila['comprobantes'] ?? '') !== '') {
-                $fila['comprobantes'] = $erpFila['comprobantes'];
-                $fila['comprobantes_links'] = $erpFila['comprobantes_links'] ?? [];
-            } elseif (! empty($erpFila['comprobantes_links'])) {
-                $fila['comprobantes_links'] = $erpFila['comprobantes_links'];
-            }
-            if (empty($fila['proveedor_id']) && ! empty($erpFila['proveedor_id'])) {
-                $fila['proveedor_id'] = $erpFila['proveedor_id'];
-            }
-            if (! empty($erpFila['anulado'])) {
-                $fila = $this->aplicarMarcaAnulada($fila);
-            }
-            // No pisar fechas/cuotas ya armadas por Anita (una fila por cheque diferido).
-            if (trim((string) ($fila['fecha_cheque'] ?? '')) === '') {
-                $fechaErp = trim((string) ($erpFila['fecha_cheque'] ?? ''));
-                if ($fechaErp !== '') {
-                    $fila['fecha_cheque'] = $fechaErp;
-                }
-            }
-        }
-        unset($fila);
-
-        return $filas;
     }
 
     /**

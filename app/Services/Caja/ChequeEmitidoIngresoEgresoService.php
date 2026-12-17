@@ -360,6 +360,7 @@ class ChequeEmitidoIngresoEgresoService
             'haberasientos' => [],
             'cotizacionasientos' => [],
             'observacionasientos' => [],
+            'cheque_ids' => [],
             'carga_cuentacontable_manuales' => [],
             'comprobante_refs' => [],
         ];
@@ -372,6 +373,7 @@ class ChequeEmitidoIngresoEgresoService
             $campos['haberasientos'][] = NumeroDecimalLocalSupport::aFloat($linea['haber'] ?? 0);
             $campos['cotizacionasientos'][] = NumeroDecimalLocalSupport::aFloat($linea['cotizacion'] ?? 1, 1.0);
             $campos['observacionasientos'][] = (string) ($linea['observacion'] ?? '');
+            $campos['cheque_ids'][] = (int) ($linea['cheque_id'] ?? 0) > 0 ? (int) $linea['cheque_id'] : null;
             $campos['carga_cuentacontable_manuales'][] = (string) ($linea['carga_cuentacontable_manual'] ?? 'N');
             $campos['comprobante_refs'][] = '';
         }

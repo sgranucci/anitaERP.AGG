@@ -195,6 +195,7 @@ final class PagoproveedorAsientoArmadoSupport
                 $cotizacionPago
             );
             $nroCh = (string) ($cheque->numerocheques ?? $cheque->numerocheque ?? '');
+            $chequeId = (int) ($cheque->ids ?? $cheque->id ?? $cheque->cheque_ids ?? 0);
             self::agregaCuenta(
                 $asiento,
                 $cuentaId,
@@ -203,7 +204,9 @@ final class PagoproveedorAsientoArmadoSupport
                 'H',
                 $montoLin,
                 $cuentacontableRepository,
-                self::conceptoChequePropio($proveedorNombre, $nroCh)
+                self::conceptoChequePropio($proveedorNombre, $nroCh),
+                0,
+                $chequeId > 0 ? $chequeId : null,
             );
         }
 
@@ -770,6 +773,7 @@ final class PagoproveedorAsientoArmadoSupport
         CuentacontableRepositoryInterface $cuentacontableRepository,
         string $observacion = '',
         int $centrocostoId = 0,
+        ?int $chequeId = null,
     ): void {
         $monto = round($monto, 2);
         if ($monto <= 0.0) {
@@ -778,6 +782,7 @@ final class PagoproveedorAsientoArmadoSupport
 
         $debe = $d_h === 'D' ? $monto : '';
         $haber = $d_h === 'H' ? $monto : '';
+        $chequeId = $chequeId !== null && $chequeId > 0 ? $chequeId : null;
 
         $cuenta = $cuentacontableRepository->find($cuentacontableId);
         if ($cuenta === null) {
@@ -790,18 +795,24 @@ final class PagoproveedorAsientoArmadoSupport
         }
 
         $idx = null;
-        foreach ($asiento as $i => $linea) {
-            $mismoLado = $d_h === 'H'
-                ? ($linea['haber'] !== '' && $linea['haber'] !== null)
-                : ($linea['debe'] !== '' && $linea['debe'] !== null);
-            if ((int) $linea['cuentacontable_id'] === $cuentacontableId
-                && (int) $linea['moneda_id'] === $monedaId
-                && (float) $linea['cotizacion'] === (float) $cotizacion
-                && (int) ($linea['centrocosto_id'] ?? 0) === $ccGrabar
-                && (string) ($linea['observacion'] ?? '') === $observacion
-                && $mismoLado) {
-                $idx = $i;
-                break;
+        // Con identidad de cheque no se acumula: una línea por cheque en la pata banco.
+        if ($chequeId === null) {
+            foreach ($asiento as $i => $linea) {
+                $mismoLado = $d_h === 'H'
+                    ? ($linea['haber'] !== '' && $linea['haber'] !== null)
+                    : ($linea['debe'] !== '' && $linea['debe'] !== null);
+                if ((int) ($linea['cheque_id'] ?? 0) > 0) {
+                    continue;
+                }
+                if ((int) $linea['cuentacontable_id'] === $cuentacontableId
+                    && (int) $linea['moneda_id'] === $monedaId
+                    && (float) $linea['cotizacion'] === (float) $cotizacion
+                    && (int) ($linea['centrocosto_id'] ?? 0) === $ccGrabar
+                    && (string) ($linea['observacion'] ?? '') === $observacion
+                    && $mismoLado) {
+                    $idx = $i;
+                    break;
+                }
             }
         }
 
@@ -816,6 +827,7 @@ final class PagoproveedorAsientoArmadoSupport
                 'debe' => $debe,
                 'haber' => $haber,
                 'observacion' => $observacion,
+                'cheque_id' => $chequeId,
                 'carga_cuentacontable_manual' => 'N',
             ];
 

@@ -782,21 +782,62 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $salida[] = $f;
         }
 
-        // OPP/OPA con "Ch: N": el cheque ya está listado (o conciliado) → se omite el OPP.
+        // OPP/OPA con cheque (Ch: / cheque_id): el cheque ya está listado (o conciliado) → se omite el OPP.
+        // Queda una sola fila CHP (Anita); el nro de OP va a N.Orig. cuando hace falta.
         $porConvertir = [];
         $resto = [];
+        $metaChpDesdeOpp = [];
         foreach ($salida as $f) {
-            $ref = (string) ($f['cheque_ref'] ?? '');
             $tip = strtoupper((string) ($f['tip'] ?? ''));
+            $ref = (string) ($f['cheque_ref'] ?? '');
+            if ($ref === '' && (int) ($f['cheque_id'] ?? 0) > 0 && Schema::hasTable('cheque')) {
+                $nroDb = Cheque::query()->whereKey((int) $f['cheque_id'])->value('numerocheque');
+                if ($nroDb !== null && trim((string) $nroDb) !== '') {
+                    $ref = ltrim((string) preg_replace('/\D/', '', (string) $nroDb), '0');
+                    $f['cheque_ref'] = $ref;
+                }
+            }
             if ($ref === '' || ! in_array($tip, ['OPP', 'OPA'], true) || ($f['fuente'] ?? '') !== 'contable') {
                 $resto[] = $f;
                 continue;
             }
+            // N.Orig. = número de OP (anita_nro) cuando el Numero pasa a ser el del cheque.
+            $nOp = ltrim((string) preg_replace('/\D/', '', (string) ($f['n_orig'] ?? '')), '0');
+            if ($nOp === '') {
+                $nOp = ltrim((string) preg_replace('/\D/', '', (string) ($f['numero'] ?? '')), '0');
+                // Si numero ya es el cheque, no lo uses como OP.
+                if ($nOp === $ref) {
+                    $nOp = '';
+                }
+            }
+            $metaChpDesdeOpp[$ref] = [
+                'n_orig' => ($nOp !== '' && $nOp !== $ref) ? $nOp : '',
+                'asiento_id' => (int) ($f['asiento_id'] ?? 0),
+            ];
             if (isset($conciliados[$ref]) || isset($chpListados[$ref])) {
                 continue;
             }
             $porConvertir[$ref][] = $f;
             $resto[] = $f;
+        }
+
+        // Completa N.Orig. / asiento_id en el CHP de stock cuando se omitió el OPP.
+        if ($metaChpDesdeOpp !== []) {
+            foreach ($resto as &$filaResto) {
+                $tipR = strtoupper((string) ($filaResto['tip'] ?? ''));
+                $nroR = ltrim((string) ($filaResto['numero'] ?? ''), '0');
+                if (! $esTipCheque($tipR) || $nroR === '' || ! isset($metaChpDesdeOpp[$nroR])) {
+                    continue;
+                }
+                $meta = $metaChpDesdeOpp[$nroR];
+                if (trim((string) ($filaResto['n_orig'] ?? '')) === '' && $meta['n_orig'] !== '') {
+                    $filaResto['n_orig'] = $meta['n_orig'];
+                }
+                if ((int) ($filaResto['asiento_id'] ?? 0) <= 0 && $meta['asiento_id'] > 0) {
+                    $filaResto['asiento_id'] = $meta['asiento_id'];
+                }
+            }
+            unset($filaResto);
         }
 
         if ($porConvertir === [] || ! Schema::hasTable('cheque')) {
@@ -1087,7 +1128,24 @@ final class ConciliacionBancariaSinConciliarReporteSupport
         }
 
         $nroCheque = ConciliacionBancariaReferenciaSupport::extraerChequeContable($mov);
+        $chequeId = (int) ($mov['cheque_id'] ?? 0);
+        // Campo estructurado: si el mayor trae cheque_id y el texto aún no tiene Ch:, resolvemos el nro.
+        if ($nroCheque === null && $chequeId > 0 && Schema::hasTable('cheque')) {
+            $nroDb = Cheque::query()->whereKey($chequeId)->value('numerocheque');
+            if ($nroDb !== null && trim((string) $nroDb) !== '') {
+                $nroCheque = ltrim((string) preg_replace('/\D/', '', (string) $nroDb), '0') ?: null;
+            }
+        }
         $nroOp = ConciliacionBancariaReferenciaSupport::extraerOrdenPagoContable($mov);
+        $nroOperacion = ltrim((string) preg_replace('/\D/', '', (string) ($mov['nro'] ?? '')), '0');
+        // Si el Numero pasa a ser el del cheque, N.Orig. conserva el nro de OP (anita_nro).
+        if ($nroCheque !== null) {
+            $refCh = ltrim($nroCheque, '0');
+            if (($nroOp === null || $nroOp === '' || ltrim($nroOp, '0') === $refCh)
+                && $nroOperacion !== '' && $nroOperacion !== $refCh) {
+                $nroOp = $nroOperacion;
+            }
+        }
         $numero = $nroCheque !== null ? $nroCheque : (string) ($mov['nro'] ?? '');
         if ($numero === '' || $numero === '0') {
             $comp = preg_replace('/\D/', '', (string) ($mov['comprobante'] ?? '')) ?? '';
@@ -1122,6 +1180,8 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $detalle = trim('TRA '.ltrim((string) preg_replace('/\D/', '', (string) $numero), '0').' '.$detalle);
         }
 
+        $chequeRef = $nroCheque !== null ? ltrim($nroCheque, '0') : '';
+
         return [
             'lado' => 'contable',
             'tip' => $tip,
@@ -1138,12 +1198,12 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             'n_con' => (string) (($mov['concepto_id'] ?? '') ?: ''),
             'detalle_concepto' => (string) ($mov['concepto_nombre'] ?? ''),
             'asiento_id' => (int) ($mov['asiento_id'] ?? 0),
-            'cheque_id' => null,
+            'cheque_id' => $chequeId > 0 ? $chequeId : null,
             'pagoproveedor_id' => (int) ($mov['pagoproveedor_id'] ?? 0) ?: null,
             'concepto_id' => (int) ($mov['concepto_id'] ?? 0) ?: null,
             'hash' => (string) ($mov['hash'] ?? ''),
             'fuente' => 'contable',
-            'cheque_ref' => $nroCheque !== null ? ltrim($nroCheque, '0') : '',
+            'cheque_ref' => $chequeRef,
             'empresa_id' => (int) ($mov['empresa_id'] ?? 0),
         ];
     }

@@ -18,10 +18,26 @@ final class ConciliacionBancariaHashSupport
             (string) ($movimiento['nro'] ?? ''),
             number_format((float) ($movimiento['debe'] ?? 0), 2, '.', ''),
             number_format((float) ($movimiento['haber'] ?? 0), 2, '.', ''),
-            mb_substr(trim((string) ($movimiento['descripcion'] ?? '')), 0, 120),
+            mb_substr(self::descripcionEstableParaHash($movimiento), 0, 120),
         ]);
 
         return hash('sha256', $payload);
+    }
+
+    /**
+     * El mayor a veces agrega después " Ch: N" (cheque vigente del canje) a una sola pata.
+     * Eso no puede cambiar el hash: si no, la marca vieja deja de matchear y el CAN
+     * vuelve a “sin conciliar” solo del lado Debe.
+     *
+     * @param  array<string, mixed>  $movimiento
+     */
+    public static function descripcionEstableParaHash(array $movimiento): string
+    {
+        $desc = trim((string) ($movimiento['descripcion'] ?? ''));
+        // Sufijo de vínculo al cheque vigente (enriquecido post-conciliación).
+        $desc = preg_replace('/\s+Ch:\s*\d+\s*$/u', '', $desc) ?? $desc;
+
+        return trim($desc);
     }
 
     public static function hashBanco(int $cuentacajaId, string $dedupeHash): string

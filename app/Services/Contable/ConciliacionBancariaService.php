@@ -25,6 +25,7 @@ use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaAnomaliaSuppor
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaAnulacionVinculoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaClearingDocumentoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCodificacionSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCorridaLockSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaMarcaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCruceChequesIbSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaExcelReferenciaSupport;
@@ -63,6 +64,48 @@ class ConciliacionBancariaService
      * @return array<string, mixed>
      */
     public function ejecutar(
+        int $empresaId,
+        int $cuentacajaId,
+        int $mes,
+        int $anio,
+        ?int $usuarioId = null,
+        bool $persistirPares = true,
+        array $opciones = [],
+    ): array {
+        if ($opciones['omitir_corrida_lock'] ?? false) {
+            return $this->ejecutarSinCorridaLock(
+                $empresaId,
+                $cuentacajaId,
+                $mes,
+                $anio,
+                $usuarioId,
+                $persistirPares,
+                $opciones,
+            );
+        }
+
+        return ConciliacionBancariaCorridaLockSupport::ejecutar(
+            $empresaId,
+            $cuentacajaId,
+            $mes,
+            $anio,
+            fn () => $this->ejecutarSinCorridaLock(
+                $empresaId,
+                $cuentacajaId,
+                $mes,
+                $anio,
+                $usuarioId,
+                $persistirPares,
+                $opciones,
+            ),
+        );
+    }
+
+    /**
+     * @param  array{pendientes_excel?: string, persistir_pendientes?: bool, omitir_lock?: bool, omitir_corrida_lock?: bool, fecha_hasta?: string}  $opciones
+     * @return array<string, mixed>
+     */
+    private function ejecutarSinCorridaLock(
         int $empresaId,
         int $cuentacajaId,
         int $mes,
@@ -1398,6 +1441,7 @@ class ConciliacionBancariaService
             'ref_par_anulacion' => (string) ($mov['ref_par_anulacion'] ?? ''),
             'es_anulacion_caja' => ! empty($mov['es_anulacion_caja']),
             'es_anulacion_pago' => ! empty($mov['es_anulacion_pago']),
+            'cheque_id' => (int) ($mov['cheque_id'] ?? 0),
             'cheque_ref' => $chequeRef ?? '',
             'cheque_vigente' => $chequeVigente,
         ];

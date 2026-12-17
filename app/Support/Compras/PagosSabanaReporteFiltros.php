@@ -30,10 +30,8 @@ final class PagosSabanaReporteFiltros
             'consolidar_empresas' => $request->boolean('consolidar_empresas', true),
             'fecha_desde' => self::fechaOpcional($request->input('fecha_desde')) ?? $defaults['fecha_desde'],
             'fecha_hasta' => self::fechaOpcional($request->input('fecha_hasta')) ?? $defaults['fecha_hasta'],
-            'incluir_anita' => $request->boolean(
-                'incluir_anita',
-                (bool) config('compras.pagos_sabana_anita_habilitada', false)
-            ),
+            // Default off: la sábana sale del ERP; Anita es complemento opcional.
+            'incluir_anita' => $request->boolean('incluir_anita', false),
             'consultar' => $request->boolean('consultar'),
         ], ReporteResultadoTextoSupport::resolverParams(
             $request,
@@ -69,7 +67,7 @@ final class PagosSabanaReporteFiltros
             'consolidar_empresas' => true,
             'fecha_desde' => $hoy,
             'fecha_hasta' => $hoy,
-            'incluir_anita' => (bool) config('compras.pagos_sabana_anita_habilitada', false),
+            'incluir_anita' => false,
             'consultar' => false,
         ];
     }

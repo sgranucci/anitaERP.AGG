@@ -2,6 +2,7 @@
 
 namespace App\Models\Contable;
 
+use App\Models\Caja\Cheque;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Comprobante_Proveedor_Concepto;
 use App\Models\Compras\Concepto_Ivacompra;
@@ -19,6 +20,7 @@ class Asiento_Movimiento extends Model implements Auditable
         'cotizacion', 'observacion', 'comprobante_proveedor_id',
         'comprobante_proveedor_concepto_id', 'concepto_ivacompra_id',
         'anita_tipo', 'anita_letra', 'anita_sucursal', 'anita_nro', 'nro_ordencompra',
+        'cheque_id',
     ];
 
     protected $table = 'asiento_movimiento';
@@ -56,6 +58,11 @@ class Asiento_Movimiento extends Model implements Auditable
     public function concepto_ivacompras()
     {
         return $this->belongsTo(Concepto_Ivacompra::class, 'concepto_ivacompra_id');
+    }
+
+    public function cheques()
+    {
+        return $this->belongsTo(Cheque::class, 'cheque_id');
     }
 
     /**

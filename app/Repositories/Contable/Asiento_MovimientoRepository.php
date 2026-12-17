@@ -154,6 +154,13 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 		return $centrocostoId;
 	}
 
+	private function normalizarChequeId(mixed $chequeId): ?int
+	{
+		$id = (int) ($chequeId ?? 0);
+
+		return $id > 0 ? $id : null;
+	}
+
 	private function guardarAsiento_Movimiento($data, $funcion, $id = null)
 	{
 		if (is_array($data) && array_key_exists('cuentacontable_ids', $data) && $this->exigeBalance((int) $id)) {
@@ -187,6 +194,8 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 			$haberes = $data['haberes'] ?? [];
 			$cotizaciones = $data['cotizaciones'] ?? [];
 			$observaciones = $data['observaciones'] ?? [];
+			$chequeIds = $data['cheque_ids'] ?? [];
+			$persisteCheque = Schema::hasColumn('asiento_movimiento', 'cheque_id');
 
 			if ($funcion == 'update')
 			{
@@ -228,7 +237,7 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 							]
 							: [];
 
-						$asiento_movimiento = $this->model->findOrFail($_id[$i])->update(array_merge([
+						$payloadUpdate = [
 									"asiento_id" => $id,
 									"cuentacontable_id" => $cuentacontable_ids[$i],
 									"centrocosto_id" => $this->normalizarCentrocostoId($ccId),
@@ -236,7 +245,15 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 									"monto" => $monto,
 									"cotizacion" => NumeroDecimalLocalSupport::aFloat($cotizaciones[$i] ?? 0),
 									"observacion" => $observaciones[$i] ?? ''
-									], $this->documentoLineaDesdeRequest($data, $i), $vinculoFactura));
+						];
+						if ($persisteCheque) {
+							$payloadUpdate['cheque_id'] = $this->normalizarChequeId($chequeIds[$i] ?? null);
+						}
+						$asiento_movimiento = $this->model->findOrFail($_id[$i])->update(array_merge(
+									$payloadUpdate,
+									$this->documentoLineaDesdeRequest($data, $i),
+									$vinculoFactura
+						));
 						$this->filasPorIndice[$i] = (int) $_id[$i];
 					}
 				}
@@ -271,7 +288,7 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 
 					$ccId = $centrocosto_ids[$i_movimiento] ?? $centrocosto_ids_previo[$i_movimiento] ?? 0;
 
-					$asiento_movimiento = $this->model->create(array_merge([
+					$payloadCreate = [
 									"asiento_id" => $id,
 									"cuentacontable_id" => $cuentacontable_ids[$i_movimiento],
 									"centrocosto_id" => $this->normalizarCentrocostoId($ccId),
@@ -279,7 +296,14 @@ class Asiento_MovimientoRepository implements Asiento_MovimientoRepositoryInterf
 									"monto" => $monto,
 									"cotizacion" => NumeroDecimalLocalSupport::aFloat($cotizaciones[$i_movimiento] ?? 0),
 									"observacion" => $observaciones[$i_movimiento] ?? ''
-									], $this->documentoLineaDesdeRequest($data, $i_movimiento)));
+					];
+					if ($persisteCheque) {
+						$payloadCreate['cheque_id'] = $this->normalizarChequeId($chequeIds[$i_movimiento] ?? null);
+					}
+					$asiento_movimiento = $this->model->create(array_merge(
+									$payloadCreate,
+									$this->documentoLineaDesdeRequest($data, $i_movimiento)
+					));
 					$this->filasPorIndice[$i_movimiento] = (int) $asiento_movimiento->id;
 				}
 			}

@@ -266,7 +266,9 @@ class ChequeRepository implements ChequeRepositoryInterface
     }
 
     /**
-     * Actualiza la fecha de pago/cheque en Anita (ctermae CHT / cpromae CHP).
+     * Actualiza la fecha de pago/cheque en Anita:
+     * cpromae/ctermae + auxpag.axp_fecha_co (+ tesmov.tesv_fecha_dev en CHP).
+     * La sábana Anita y otros listados leen axp_fecha_co; sin este sync queda la fecha original.
      */
     private function actualizarFechaChequeAnita(Cheque $cheque): void
     {
@@ -279,6 +281,7 @@ class ChequeRepository implements ChequeRepositoryInterface
 
         try {
             $api = new ApiAnita();
+            $filtroOp = $this->whereAuxpagOpSiHay($cheque);
 
             if ($origen === 'R') {
                 $nroInterno = (int) ($cheque->nro_interno_anita ?? 0);
@@ -294,6 +297,22 @@ class ChequeRepository implements ChequeRepositoryInterface
                     'whereArmado' => ' WHERE cter_nro_interno = '.$nroInterno.' ',
                 ]);
 
+                $nrosAxp = array_values(array_unique(array_filter([
+                    (string) $nroInterno,
+                    trim((string) ($cheque->numerocheque ?? '')),
+                ], static fn (string $n) => $n !== '' && $n !== '0')));
+
+                foreach ($nrosAxp as $nroAxp) {
+                    $api->apiCallEscritura([
+                        'acc' => 'update',
+                        'tabla' => 'auxpag',
+                        'sistema' => 'che_ban',
+                        'valores' => "axp_fecha_co = '".$fechaYmd."'",
+                        'whereArmado' => " WHERE axp_tipo_ap IN ('CHT','CTC','CTA')"
+                            ." AND axp_nro = '".addslashes($nroAxp)."'".$filtroOp,
+                    ]);
+                }
+
                 return;
             }
 
@@ -304,13 +323,36 @@ class ChequeRepository implements ChequeRepositoryInterface
                     return;
                 }
 
+                $cuentaPad = str_pad($cuenta, 8, '0', STR_PAD_LEFT);
+                $nroEsc = addslashes($nroCheque);
+
                 $api->apiCallEscritura([
                     'acc' => 'update',
                     'tabla' => 'cpromae',
                     'sistema' => 'che_ban',
                     'valores' => "cpro_fecha_cheque = '".$fechaYmd."'",
-                    'whereArmado' => " WHERE cpro_cuenta = '".str_pad($cuenta, 8, '0', STR_PAD_LEFT)
-                        ."' AND cpro_nro_cheque = '".addslashes($nroCheque)."'",
+                    'whereArmado' => " WHERE cpro_cuenta = '".$cuentaPad
+                        ."' AND cpro_nro_cheque = '".$nroEsc."'",
+                ]);
+
+                $api->apiCallEscritura([
+                    'acc' => 'update',
+                    'tabla' => 'auxpag',
+                    'sistema' => 'che_ban',
+                    'valores' => "axp_fecha_co = '".$fechaYmd."'",
+                    'whereArmado' => " WHERE axp_tipo_ap IN ('CHP','CPC','CPA')"
+                        ." AND axp_nro = '".$nroEsc."'"
+                        ." AND axp_banco = '".$cuentaPad."'".$filtroOp,
+                ]);
+
+                $api->apiCallEscritura([
+                    'acc' => 'update',
+                    'tabla' => 'tesmov',
+                    'sistema' => 'che_ban',
+                    'valores' => "tesv_fecha_dev = '".$fechaYmd."'",
+                    'whereArmado' => " WHERE tesv_tipo = 'CHP'"
+                        ." AND tesv_nro = '".$nroEsc."'"
+                        ." AND tesv_cuenta = '".$cuentaPad."'",
                 ]);
             }
         } catch (\Throwable $e) {
@@ -322,6 +364,22 @@ class ChequeRepository implements ChequeRepositoryInterface
             ]);
             report($e);
         }
+    }
+
+    /**
+     * Restringe el update de auxpag a la OP del cheque cuando hay vínculo ERP.
+     */
+    private function whereAuxpagOpSiHay(Cheque $cheque): string
+    {
+        $cheque->loadMissing(['pagoproveedores', 'caja_movimientos']);
+
+        $nroOp = (int) (
+            $cheque->pagoproveedores?->numerotransaccion
+            ?? $cheque->caja_movimientos?->numerotransaccion
+            ?? 0
+        );
+
+        return $nroOp > 0 ? ' AND axp_rec = '.$nroOp : '';
     }
 
     public function delete($id)

@@ -83,8 +83,8 @@
                                            id="incluir_anita" value="1"
                                            {{ ! empty($filtros['incluir_anita']) ? 'checked' : '' }}>
                                     <label class="custom-control-label" for="incluir_anita">
-                                        Incluir pagos Anita (bridge: 1 lectura <code>pago</code> + 1 <code>auxpag</code>)
-                                        <span class="text-muted">— temporal hasta completar el circuito en ERP</span>
+                                        Completar con pagos solo en Anita (fallback)
+                                        <span class="text-muted">— la sábana sale del ERP; Anita solo agrega OPs que aún no estén acá</span>
                                     </label>
                                 </div>
                             </div>
@@ -131,8 +131,8 @@
                                 Anulados: {{ (int) $totales['anulados'] }} (no suman)
                             </span>
                         @endif
-                        @if (($resultado['fuente'] ?? '') === 'anita')
-                            <span class="badge badge-warning mr-1" title="Fuente Anita che_ban">Fuente: Anita</span>
+                        @if (($resultado['fuente'] ?? '') === 'erp+anita')
+                            <span class="badge badge-warning mr-1" title="ERP + OPs solo en Anita">Fuente: ERP + Anita (fallback)</span>
                         @else
                             <span class="badge badge-light border mr-1">Fuente: ERP</span>
                         @endif

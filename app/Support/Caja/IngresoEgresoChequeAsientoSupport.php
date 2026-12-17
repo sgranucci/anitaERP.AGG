@@ -4,6 +4,7 @@ namespace App\Support\Caja;
 
 use App\Repositories\Caja\CuentacajaRepositoryInterface;
 use App\Repositories\Contable\CuentacontableRepositoryInterface;
+use App\Support\Contable\AsientoMovimientoChequeVinculoSupport;
 
 /**
  * Arma líneas contables de cheques para ingreso/egreso (preview AJAX y grabación).
@@ -47,6 +48,13 @@ final class IngresoEgresoChequeAsientoSupport
                 continue;
             }
 
+            $nroCh = trim((string) ($cheque->numerocheques ?? $cheque->numerocheque ?? ''));
+            $chequeId = (int) ($cheque->ids ?? $cheque->id ?? $cheque->cheque_ids ?? 0);
+            $obs = AsientoMovimientoChequeVinculoSupport::asegurarChEnObservacion(
+                trim((string) ($cheque->anombrede ?? $cheque->detalle ?? '')),
+                $nroCh
+            );
+
             // Emisión = salida de tesorería (banco / diferidos). Igual que OP proveedor: siempre Haber.
             // El signo I/E invertía la OP (egreso) y dejaba el banco en el Debe.
             $d_h = self::dhEmitido();
@@ -57,7 +65,9 @@ final class IngresoEgresoChequeAsientoSupport
                 (float) ($cheque->cotizaciones ?? 1),
                 $d_h,
                 $monto,
-                $cuentacontableRepository
+                $cuentacontableRepository,
+                $obs,
+                $chequeId > 0 ? $chequeId : null,
             );
         }
 
@@ -222,31 +232,43 @@ final class IngresoEgresoChequeAsientoSupport
         float $cotizacion,
         string $d_h,
         float $monto,
-        CuentacontableRepositoryInterface $cuentacontableRepository
+        CuentacontableRepositoryInterface $cuentacontableRepository,
+        string $observacion = '',
+        ?int $chequeId = null,
     ): void {
         $debe = $d_h === 'D' ? $monto : '';
         $haber = $d_h === 'H' ? $monto : '';
+        $chequeId = $chequeId !== null && $chequeId > 0 ? $chequeId : null;
+        $tieneIdentidadCheque = $chequeId !== null || AsientoMovimientoChequeVinculoSupport::extraerNroDeObservacion($observacion) !== null;
 
         // Solo acumula en la misma pierna (D o H). Canje banco→banco: anulación
         // (Debe) + reemplazo (Haber) en la misma cuenta deben ser 2 líneas; si se
         // mezclan en una, Anita rechaza ("al menos dos movimientos") y el ERP
         // pierde el Debe al persistir (haber pisa el monto).
+        // Emitidos con Ch:/cheque_id no se mezclan entre sí.
         $indice = null;
-        for ($i = 0; $i < count($asiento); $i++) {
-            $mismaCuenta = (int) $asiento[$i]['cuentacontable_id'] === $cuentacontableId
-                && (int) $asiento[$i]['moneda_id'] === $monedaId
-                && (float) $asiento[$i]['cotizacion'] === (float) $cotizacion;
-            if (! $mismaCuenta) {
-                continue;
-            }
+        if (! $tieneIdentidadCheque) {
+            for ($i = 0; $i < count($asiento); $i++) {
+                $mismaCuenta = (int) $asiento[$i]['cuentacontable_id'] === $cuentacontableId
+                    && (int) $asiento[$i]['moneda_id'] === $monedaId
+                    && (float) $asiento[$i]['cotizacion'] === (float) $cotizacion;
+                if (! $mismaCuenta) {
+                    continue;
+                }
+                $lineaChequeId = (int) ($asiento[$i]['cheque_id'] ?? 0);
+                $lineaObs = (string) ($asiento[$i]['observacion'] ?? '');
+                if ($lineaChequeId > 0 || AsientoMovimientoChequeVinculoSupport::extraerNroDeObservacion($lineaObs) !== null) {
+                    continue;
+                }
 
-            $existeDebe = (float) ($asiento[$i]['debe'] ?: 0) > 0;
-            $existeHaber = (float) ($asiento[$i]['haber'] ?: 0) > 0;
-            $mismaPierna = ($d_h === 'D' && $existeDebe && ! $existeHaber)
-                || ($d_h === 'H' && $existeHaber && ! $existeDebe);
-            if ($mismaPierna) {
-                $indice = $i;
-                break;
+                $existeDebe = (float) ($asiento[$i]['debe'] ?: 0) > 0;
+                $existeHaber = (float) ($asiento[$i]['haber'] ?: 0) > 0;
+                $mismaPierna = ($d_h === 'D' && $existeDebe && ! $existeHaber)
+                    || ($d_h === 'H' && $existeHaber && ! $existeDebe);
+                if ($mismaPierna) {
+                    $indice = $i;
+                    break;
+                }
             }
         }
 
@@ -266,7 +288,8 @@ final class IngresoEgresoChequeAsientoSupport
                 'debe' => $debe,
                 'haber' => $haber,
                 'd_h' => $d_h,
-                'observacion' => '',
+                'observacion' => $observacion,
+                'cheque_id' => $chequeId,
                 'carga_cuentacontable_manual' => 'N',
             ];
 

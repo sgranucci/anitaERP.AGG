@@ -262,10 +262,17 @@
         actualizarEtiquetaBotonCorrida();
     }
 
+    var consultaEnVuelo = false;
+
     $('#form-conciliacion-bancaria').on('submit', function (ev) {
         var form = this;
         if (typeof form.checkValidity === 'function' && !form.checkValidity()) {
             return;
+        }
+        // Evita apilar corridas: F5 / doble clic / Enter repetido con el overlay puesto.
+        if (consultaEnVuelo) {
+            ev.preventDefault();
+            return false;
         }
         var grabar = document.getElementById('grabar_automaticos');
         var vaAGrabar = !!(grabar && grabar.checked);
@@ -284,12 +291,26 @@
         } else {
             mostrarOverlay('Consultando período…', 'Solo cálculo: no se graba ningún cruce. Puede demorar. No cierre la página.');
         }
+        consultaEnVuelo = true;
         var btn = document.getElementById('btn-consultar');
         if (btn) {
             btn.disabled = true;
             btn.innerHTML = vaAGrabar
                 ? '<i class="fa fa-spinner fa-spin"></i> Grabando automáticos…'
                 : '<i class="fa fa-spinner fa-spin"></i> Consultando…';
+        }
+    });
+
+    window.addEventListener('pageshow', function () {
+        consultaEnVuelo = false;
+        ocultarOverlay();
+        var btn = document.getElementById('btn-consultar');
+        if (btn) {
+            btn.disabled = false;
+            if (!document.getElementById('btn-consultar-label')) {
+                btn.innerHTML = '<i class="fa fa-search"></i> <span id="btn-consultar-label">Consultar período</span>';
+            }
+            actualizarEtiquetaBotonCorrida();
         }
     });
 

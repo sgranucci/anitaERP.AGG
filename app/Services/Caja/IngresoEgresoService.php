@@ -290,6 +290,7 @@ class IngresoEgresoService
 			$data['haberes'] = $data['haberasientos'];
 			$data['cotizaciones'] = $data['cotizacionasientos'];
 			$data['observaciones'] = $data['observacionasientos'];
+			$data['cheque_ids'] = $data['cheque_ids'] ?? [];
 			$data = AsientoMonedaDesdeOperacionSupport::aplicarEnPayload($data, $origenesMoneda);
 			$data['caja_movimiento_id'] = $caja_movimiento->id;
 
@@ -301,8 +302,10 @@ class IngresoEgresoService
 			if ($asiento == 'Error')
 				throw new Exception('Error en grabacion anita.');
 
-			if ($asiento)
+			if ($asiento) {
 				$asiento_movimiento = $this->asiento_movimientoRepository->create($data, $asiento->id);
+				\App\Support\Contable\AsientoMovimientoChequeVinculoSupport::vincularDesdeAsiento((int) $asiento->id);
+			}
 		}
 		IngresoEgresoGrabacionTimingSupport::marcarEtapa('asiento_ms', $tAsiento);
 
@@ -443,6 +446,7 @@ class IngresoEgresoService
 			$data['haberes'] = $data['haberasientos'];
 			$data['cotizaciones'] = $data['cotizacionasientos'];
 			$data['observaciones'] = $data['observacionasientos'];
+			$data['cheque_ids'] = $data['cheque_ids'] ?? [];
 			$data = AsientoMonedaDesdeOperacionSupport::aplicarEnPayload($data, $origenesMoneda);
 			$data['caja_movimiento_id'] = $id;
 			$data['observacion'] = $data['detalle'];
@@ -459,6 +463,7 @@ class IngresoEgresoService
 
 				// Graba movimientos del asiento
 				$this->asiento_movimientoRepository->update($data, $asiento_id);
+				\App\Support\Contable\AsientoMovimientoChequeVinculoSupport::vincularDesdeAsiento((int) $asiento_id);
 			}
 			else
 			{
@@ -475,8 +480,10 @@ class IngresoEgresoService
 				if ($asiento == 'Error')
 					throw new Exception('Error en grabacion anita.');
 
-				if ($asiento)
+				if ($asiento) {
 					$asiento_movimiento = $this->asiento_movimientoRepository->create($data, $asiento->id);
+					\App\Support\Contable\AsientoMovimientoChequeVinculoSupport::vincularDesdeAsiento((int) $asiento->id);
+				}
 			}
 		}
 

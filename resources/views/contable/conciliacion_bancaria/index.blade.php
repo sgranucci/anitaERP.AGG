@@ -150,6 +150,15 @@
                             <span class="text-muted">(solo si Contaduría quiere persistir cruces; no usar para “mirar” el mes)</span>
                         </label>
                     </div>
+                    <div class="form-check mb-2">
+                        <input type="checkbox" class="form-check-input" name="recalcular" id="recalcular"
+                               value="1" @checked(!empty($recalcular))
+                               title="Ignora la caché de la última corrida y vuelve a armar mayor + matching">
+                        <label class="form-check-label" for="recalcular">
+                            Recalcular desde cero
+                            <span class="text-muted">(más lento; usalo si cambió el extracto o el mayor)</span>
+                        </label>
+                    </div>
                     <button type="submit" class="btn btn-primary" id="btn-consultar"
                             title="Por defecto solo consulta. Con el tilde de arriba, además graba.">
                         <i class="fa fa-search"></i> <span id="btn-consultar-label">Consultar período</span>

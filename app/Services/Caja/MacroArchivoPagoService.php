@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\DB;
  * - Transferencias: Anita (auxpag TMR/TMK/TMB) y, si la OP no está ahí, el ERP.
  * - Cheques: siempre el ERP (cheque.numerocheque de la cuenta). Anita ya no
  *   aporta el número: auxpag/cpromae queda desactualizado cuando se renumera.
+ *   Incluye pagoproveedor, IE OPP sin PP (p.ej. devolución retenciones) y canjes.
  * - Excluye revertidas/anuladas: AOP en Anita (mismo nro), cpro_fecha_anula, estado ERP
  *   BAJA/REVERTIDA. PAGADA/CONCILIADA sí se exportan: un clearing IB erróneo
  *   no debe sacar el cheque del OPG.TXT.
@@ -826,6 +827,29 @@ class MacroArchivoPagoService
             }
         }
 
+        // IE OPP sin pagoproveedor pagadas con cheque (ej. devolución de retenciones).
+        // No tienen línea en caja_movimiento_cuentacaja: el medio es solo el cheque.
+        if ($incluirCheques) {
+            [$filasIeCh, $benefIeCh, $omitIeCh] = $this->recolectarChequesIeOppErp(
+                $empresaId,
+                $empresaAnita,
+                $cuentacajaId,
+                $cuentaDebito,
+                $fechaDesde,
+                $fechaHasta,
+                $tipoOp,
+                $opDesde,
+                $opHasta,
+                $sucursalBanco,
+                $filas
+            );
+            array_push($filas, ...$filasIeCh);
+            foreach ($benefIeCh as $cuit => $ben) {
+                $beneficiarios[$cuit] = $ben;
+            }
+            array_push($omitidas, ...$omitIeCh);
+        }
+
         // Canje/reemplazo ERP: no hay IEV en Anita (CANJE no escribe tesmov).
         // Como p-enviamacro con IEV: incluir el cheque nuevo (cheque_reemplaza_id).
         if ($incluirCheques) {
@@ -849,6 +873,164 @@ class MacroArchivoPagoService
         }
 
         return [$filas, $beneficiarios, $retenciones, $omitidas];
+    }
+
+    /**
+     * Cheques de IE OPP sin pagoproveedor (devoluciones, etc.) sobre la cuentacaja Macro.
+     *
+     * @param  list<array<string,mixed>>  $filasYa
+     * @return array{0:list<array<string,mixed>>,1:array<string,array<string,mixed>>,2:list<array<string,mixed>>}
+     */
+    private function recolectarChequesIeOppErp(
+        int $empresaId,
+        int $empresaAnita,
+        int $cuentacajaId,
+        string $cuentaDebito,
+        string $fechaDesde,
+        string $fechaHasta,
+        string $tipoOp,
+        int $opDesde,
+        int $opHasta,
+        int $sucursalBanco,
+        array $filasYa,
+    ): array {
+        $tiposFiltro = MacroArchivoPagoFormatoSupport::tiposComprobanteFiltro($tipoOp);
+        if ($tiposFiltro !== null && ! in_array('OPP', $tiposFiltro, true)) {
+            return [[], [], []];
+        }
+
+        $yaCheques = [];
+        foreach ($filasYa as $f) {
+            if (($f['medio'] ?? '') !== 'cheque') {
+                continue;
+            }
+            $n = (int) ($f['referencia_cbu_o_cheque'] ?? 0);
+            if ($n > 0) {
+                $yaCheques[$n.'|'.trim((string) ($f['fecha_cheque'] ?? ''))] = true;
+            }
+        }
+
+        $tipoOppId = IngresoEgresoSolicitudpagoSupport::tipotransaccionCajaIdPorConfig();
+
+        $query = Cheque::query()
+            ->with(['proveedores', 'caja_movimientos.proveedores'])
+            ->where('origen', 'E')
+            ->where('cuentacaja_id', $cuentacajaId)
+            ->where(function ($q) {
+                $q->whereNull('cheque_reemplaza_id')->orWhere('cheque_reemplaza_id', 0);
+            })
+            ->whereNotIn(DB::raw('UPPER(TRIM(estado))'), ['A', 'ANULADO', 'BAJA'])
+            ->whereHas('caja_movimientos', function ($q) use (
+                $empresaId,
+                $fechaDesde,
+                $fechaHasta,
+                $opDesde,
+                $opHasta,
+                $tipoOppId
+            ) {
+                $q->where('empresa_id', $empresaId)
+                    ->whereNull('pagoproveedor_id')
+                    ->whereNull('caja_movimiento_revertido_por_id')
+                    ->whereBetween('fecha', [$fechaDesde, $fechaHasta])
+                    ->whereBetween('numerotransaccion', [$opDesde, $opHasta]);
+                if ($tipoOppId > 0) {
+                    $q->where('tipotransaccion_caja_id', $tipoOppId);
+                } else {
+                    $q->whereHas('tipotransaccioncajas', function ($q2) {
+                        $q2->whereRaw('UPPER(TRIM(abreviatura)) = ?', ['OPP'])->whereNull('deleted_at');
+                    });
+                }
+            });
+
+        $filas = [];
+        $beneficiarios = [];
+        $omitidas = [];
+
+        foreach ($query->orderBy('numerocheque')->get() as $ch) {
+            $nroCh = (int) ($ch->numerocheque ?? 0);
+            $imp = round(abs((float) ($ch->monto ?? 0)), 2);
+            if ($nroCh <= 0 || $imp < 0.005) {
+                continue;
+            }
+            $fechaCheque = self::fechaYmd($ch->fechapago);
+            $claveCheque = $nroCh.'|'.trim((string) $fechaCheque);
+            if (isset($yaCheques[$claveCheque])) {
+                continue;
+            }
+
+            $mov = $ch->caja_movimientos;
+            $rec = (int) ($mov->numerotransaccion ?? 0);
+            // Igual que pagoproveedor: el cheque sale del ERP aunque Anita tenga la OP (transf).
+
+            $prov = $ch->proveedores ?: $mov?->proveedores;
+            $cuit = MacroArchivoPagoFormatoSupport::cuit11((string) ($prov->nroinscripcion ?? ''));
+            $nombre = trim((string) ($prov->nombre ?? ''));
+            if ($nombre === '') {
+                $nombre = trim((string) ($ch->anombrede ?? ''));
+            }
+            if ($cuit === '' && $nombre === '') {
+                $omitidas[] = [
+                    'origen' => 'ERP-IE',
+                    'tipo' => 'OPP',
+                    'numero' => $rec,
+                    'proveedor' => (string) ($ch->anombrede ?? ''),
+                    'motivo' => 'Cheque IE '.$nroCh.' sin proveedor/CUIT',
+                ];
+
+                continue;
+            }
+
+            $codigo = InterbankingArchivoPagoAnitaReader::padProveedor((string) ($prov->codigo ?? ''));
+            $suc = SicoreEmpresaAnitaSupport::codigoEmpresaAnita((int) ($mov->empresa_id ?? $empresaId))
+                ?: $empresaAnita;
+            $fecha = self::fechaYmd($mov->fecha ?? $ch->fechaemision);
+            $modalidad = MacroArchivoPagoFormatoSupport::modalidadCheque(
+                self::fechaYmd($ch->fechaemision) ?? '',
+                $fechaCheque ?? ''
+            );
+            $orden = MacroArchivoPagoFormatoSupport::ordenPagoCheque(
+                'OPP',
+                $suc,
+                max($rec, 0),
+                $nroCh,
+                $fechaCheque
+            );
+
+            $filas[] = [
+                'origen' => 'ERP-IE',
+                'medio' => 'cheque',
+                'proveedor_codigo' => $codigo,
+                'proveedor_nombre' => $nombre !== '' ? $nombre : 'SIN NOMBRE',
+                'cuit' => $cuit,
+                'tipo' => 'OPP',
+                'sucursal' => $suc,
+                'numero' => $rec,
+                'fecha' => $fecha,
+                'fecha_cheque' => $fechaCheque,
+                'cbu' => '',
+                'importe' => $imp,
+                'orden_pago' => $orden,
+                'cuenta_debito' => $cuentaDebito,
+                'referencia_cbu_o_cheque' => (string) $nroCh,
+                'modalidad' => $modalidad,
+                'flag_entrega' => MacroArchivoPagoFormatoSupport::flagEntregaCheque(
+                    (string) ($ch->caracter ?? '')
+                ),
+                'sucursal_banco' => $sucursalBanco,
+            ];
+            $yaCheques[$claveCheque] = true;
+
+            if ($cuit !== '' && $prov) {
+                $beneficiarios[$cuit] = $this->beneficiarioDesdeProveedorErp(
+                    $prov,
+                    $cuit,
+                    $codigo,
+                    $nombre !== '' ? $nombre : (string) ($prov->nombre ?? '')
+                );
+            }
+        }
+
+        return [$filas, $beneficiarios, $omitidas];
     }
 
     /**

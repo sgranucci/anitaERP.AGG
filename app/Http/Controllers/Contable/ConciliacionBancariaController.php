@@ -75,6 +75,7 @@ class ConciliacionBancariaController extends Controller
         $error = null;
 
         $grabarAutomaticos = $request->boolean('grabar_automaticos');
+        $recalcular = $request->boolean('recalcular');
 
         if ($request->boolean('consultar') && $empresaId > 0 && $cuentacajaId > 0) {
             if (! $this->empresaRepository->empresaIdPermitida($empresaId)) {
@@ -82,15 +83,38 @@ class ConciliacionBancariaController extends Controller
             }
 
             try {
-                $resultado = $this->service->ejecutar(
-                    $empresaId,
-                    $cuentacajaId,
-                    $mes,
-                    $anio,
-                    (int) Auth::id(),
-                    $grabarAutomaticos,
-                    ['fecha_hasta' => $fechaHasta],
-                );
+                $usarCache = ! $grabarAutomaticos && ! $recalcular;
+                $cacheTtl = max(0, (int) config('conciliacion_bancaria.consulta_cache_segundos', 1800));
+
+                if ($usarCache && $cacheTtl > 0) {
+                    $resultado = ConciliacionBancariaResultadoCache::leer(
+                        $empresaId,
+                        $cuentacajaId,
+                        $mes,
+                        $anio,
+                        $cacheTtl,
+                        $fechaHasta,
+                    );
+                }
+
+                if ($resultado === null) {
+                    $resultado = $this->service->ejecutar(
+                        $empresaId,
+                        $cuentacajaId,
+                        $mes,
+                        $anio,
+                        (int) Auth::id(),
+                        $grabarAutomaticos,
+                        ['fecha_hasta' => $fechaHasta],
+                    );
+                } else {
+                    Session::flash(
+                        'mensaje',
+                        'Mostrando la última corrida en caché (sin recalcular). '
+                        .'Marcá «Recalcular desde cero» si necesitás datos frescos.'
+                    );
+                }
+
                 if ($grabarAutomaticos) {
                     $paresNuevos = (int) (($resultado['kpi']['pares_auto_nuevos']
                         ?? $resultado['caratula']['pares_nuevos']
@@ -116,11 +140,13 @@ class ConciliacionBancariaController extends Controller
             'fecha_hasta' => $fechaHasta,
             'consultar' => $request->boolean('consultar') ? 1 : null,
             'grabar_automaticos' => $grabarAutomaticos ? 1 : null,
+            'recalcular' => $recalcular ? 1 : null,
         ], fn ($v) => $v !== null && $v !== '');
 
         return view('contable.conciliacion_bancaria.index', [
             'empresa_query' => $empresaQuery,
             'grabar_automaticos' => $grabarAutomaticos,
+            'recalcular' => $recalcular,
             'empresa_id' => $empresaId,
             'cuentacaja_id' => $cuentacajaId,
             'cuentacaja' => $cuentacaja,

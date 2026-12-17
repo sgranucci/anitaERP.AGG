@@ -1059,6 +1059,7 @@ class PagoproveedorService
             'haberasientos' => [],
             'cotizacionasientos' => [],
             'observacionasientos' => [],
+            'cheque_ids' => [],
             'carga_cuentacontable_manuales' => [],
         ];
 
@@ -1070,6 +1071,7 @@ class PagoproveedorService
             $out['haberasientos'][] = $linea['haber'] === '' || $linea['haber'] === null ? '' : $linea['haber'];
             $out['cotizacionasientos'][] = $linea['cotizacion'] ?? 1;
             $out['observacionasientos'][] = $linea['observacion'] ?? '';
+            $out['cheque_ids'][] = (int) ($linea['cheque_id'] ?? 0) > 0 ? (int) $linea['cheque_id'] : null;
             $out['carga_cuentacontable_manuales'][] = $linea['carga_cuentacontable_manual'] ?? 'N';
         }
 
@@ -2111,6 +2113,7 @@ class PagoproveedorService
         $payload['cotizaciones'] = $data['cotizacionasientos'] ?? $data['cotizaciones'] ?? [];
         $payload = AsientoMonedaDesdeOperacionSupport::aplicarEnPayload($payload, $origenesMoneda);
         $payload['observaciones'] = $data['observacionasientos'] ?? $data['observaciones'] ?? [];
+        $payload['cheque_ids'] = $data['cheque_ids'] ?? [];
         // Clave comprobante Anita (igual que IE OPP / a-movim MultiEmpresa): sin letra.
         $payload = array_merge($payload, $this->referenciaComprobanteCtamov($pago));
 
@@ -2136,6 +2139,7 @@ class PagoproveedorService
                 if ((int) ($pago->asiento_id ?? 0) !== $asientoId) {
                     $this->pagoproveedorRepository->update(['asiento_id' => $asientoId], $pago->id);
                 }
+                \App\Support\Contable\AsientoMovimientoChequeVinculoSupport::vincularDesdeAsiento($asientoId);
 
                 return;
             }
@@ -2147,6 +2151,7 @@ class PagoproveedorService
         }
         $this->asientoMovimientoRepository->create($payload, $asiento->id);
         $this->pagoproveedorRepository->update(['asiento_id' => $asiento->id], $pago->id);
+        \App\Support\Contable\AsientoMovimientoChequeVinculoSupport::vincularDesdeAsiento((int) $asiento->id);
     }
 
     /**

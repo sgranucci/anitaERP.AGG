@@ -144,7 +144,55 @@ El 15/12 14:49 se anuló la **OPP 125982** (prov. 630 M. Vittorioso e Hijos, 252
 2. **Piso OK** — 563.839.531,52 (base Biyemas 02/12).
 3. **Alerta = falso positivo** del sensor ante delete+recreate de asiento con `created_at` anterior al snapshot (mismo patrón que Crown 15/12).
 
-**Base vigente Biyemas:** sigue **563.839.531,52** (02/12/2026).
+**Base vigente Biyemas (al 16/12):** **563.839.531,52** (02/12/2026). Sustituida el 17/12 (ver abajo).
+
+---
+
+## Base aceptada 17/12/2026 — Biyemas (CONT egalarza: reclasif. anticipos + espejo NCJ Italmen)
+
+**Empresa:** 1 — BIYEMAS S.A.  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50)  
+**Mail:** ALERTA (delta 439.287,44) · ficha 0 · sin I/E
+
+| | Valor |
+|---|---:|
+| Delta conjunto 16/12 (base 02/12) | **563.839.531,52** |
+| Delta conjunto 17/12 | **564.278.818,96** |
+| Variación | **+439.287,44** |
+| Ficha (deuda vs ficha) | **0** |
+
+El piso absoluto **sí se movió**. No es falso positivo (a diferencia del 16/12). Kandiko y Rebisco: OK / estable.
+
+### Origen (100 % de la variación)
+
+Dos asientos **CONT** cargados a mano por **egalarza** el **16/12** en `/contable/asiento`, fecha contable **01/12**:
+
+| Asiento | Nro | Hora | Importe | Cuentas | Efecto en delta |
+|---|---|---|---:|---|---:|
+| **182231** | CONT **372664** | 10:00 | 236.792,80 | 114040001 Anticipos ↔ 211010004 FC a recibir (OC **12618** MHFLIA) | Anticipos **−236.792,80** (deuda OPA sin cambio; 211010004 fuera del control) |
+| **182453** | CONT **372755** | 15:02 | 676.080,24 | Espejo del NCJ **X-0-1** ITALMEN (cp **36012** / asiento original **178788** nro 371027 del 26/11) | Proveedores MN **+676.080,24** |
+
+Neto: **+676.080,24 − 236.792,80 = +439.287,44**.
+
+El CONT 372755 convive con el asiento original del NCJ: se anulan en el mayor, pero la CC de la NCJ (−676.080,24) sigue. El CP **36012** sigue con `asiento_id` **178788**. Misma lógica de reclasif. anticipos → FC a recibir que Kandiko 02/12 en el CONT 372664.
+
+### Delta conjunto (aceptado)
+
+Se acepta el conjunto del **17/12** como base verdadera para Biyemas. Snapshot ya grabado a las 07:50. A partir del **18/12** el auditor compara contra este número.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Biyemas | 126.211.302,55 | 438.067.516,41 | **564.278.818,96** |
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 58.551.363,48 | 58.176.435,07 | −374.928,41 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 4.135.373.132,11 | 3.796.848.377,41 | −338.524.754,70 |
+| 216010003 DS. FINANC. REBISCO SA. | 583.254,23 | 513.877,69 | −69.376,54 |
+| 216030002 DS. COMER. INTERCO KAN CTE | 494.396,08 | 465.674.758,28 | 465.180.362,20 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −87.981.615,49 | 350.085.900,92 | 438.067.516,41 |
+
+**Base vigente Biyemas:** **564.278.818,96** (17/12/2026).
 
 ---
 

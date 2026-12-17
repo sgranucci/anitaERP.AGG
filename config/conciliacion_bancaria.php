@@ -38,6 +38,16 @@ return [
 
     'memory_limit' => env('CONCILIACION_BANCARIA_MEMORY_LIMIT', '2048M'),
 
+    /**
+     * Consultar período (sin grabar): reutiliza el resultado en disco si es más joven que esto.
+     * Evita rearmar mayor+matching cuando reintentan con el overlay puesto.
+     * 0 = siempre recalcular. Grabar automáticos / recalcular=1 ignoran la caché.
+     */
+    'consulta_cache_segundos' => (int) env('CONCILIACION_BANCARIA_CONSULTA_CACHE_SEGUNDOS', 1800),
+
+    /** TTL del lock Redis por empresa+cuenta+mes (anti-apilado de corridas concurrentes). */
+    'corrida_lock_segundos' => (int) env('CONCILIACION_BANCARIA_CORRIDA_LOCK_SEGUNDOS', 900),
+
     /** Créditos IB pendientes que entran a carátula si no son CABAL (tope absoluto). */
     'caratula_credito_max_importe' => (float) env('CONCILIACION_BANCARIA_CARATULA_CREDITO_MAX', 45000),
 

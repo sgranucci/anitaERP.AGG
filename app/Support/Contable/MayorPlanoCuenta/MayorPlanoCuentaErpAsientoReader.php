@@ -136,8 +136,11 @@ final class MayorPlanoCuentaErpAsientoReader
             ->join('cuentacontable as cc', 'cc.id', '=', 'am.cuentacontable_id')
             ->leftJoin('tipoasiento as t', 't.id', '=', 'a.tipoasiento_id')
             ->leftJoin('centrocosto as cco', 'cco.id', '=', 'am.centrocosto_id')
-            ->leftJoin('moneda as m', 'm.id', '=', 'am.moneda_id')
-            ->whereIn('a.empresa_id', $empresaIds)
+            ->leftJoin('moneda as m', 'm.id', '=', 'am.moneda_id');
+        if (Schema::hasColumn('asiento_movimiento', 'cheque_id') && Schema::hasTable('cheque')) {
+            $query->leftJoin('cheque as chq', 'chq.id', '=', 'am.cheque_id');
+        }
+        $query->whereIn('a.empresa_id', $empresaIds)
             ->whereBetween('a.fecha', [$desdeIso, $hastaIso])
             ->when($idsCuenta !== null, fn ($q) => $q->whereIn('am.cuentacontable_id', $idsCuenta))
             ->orderBy('a.fecha')
@@ -162,7 +165,8 @@ final class MayorPlanoCuentaErpAsientoReader
                 'cc.codigo as cuenta_codigo',
                 'cco.codigo as ccosto_codigo',
                 'm.codigo as moneda_codigo',
-            ], array_map(fn (string $columna) => 'a.'.$columna, array_merge($columnasFk, $columnasAnita)),
+            ], $this->columnasChequeMovimiento(),
+                array_map(fn (string $columna) => 'a.'.$columna, array_merge($columnasFk, $columnasAnita)),
                 $this->columnasDocumentoMovimiento()));
 
         $modulo = MayorPlanoCuentaModuloFiltroSupport::normalizar($moduloMovimientos);
@@ -393,6 +397,8 @@ final class MayorPlanoCuentaErpAsientoReader
                 'erp_asiento_id' => (int) $row->asiento_id,
                 'erp_asiento_fks' => $fks,
                 'erp_mov_comprobante_proveedor_id' => (int) ($row->mov_comprobante_proveedor_id ?? 0),
+                'erp_cheque_id' => (int) ($row->mov_cheque_id ?? 0),
+                'erp_numerocheque' => trim((string) ($row->mov_numerocheque ?? '')),
             ];
             if ($emisorPersistido !== '') {
                 $filaCtamov->erp_emisor_anita = $emisorPersistido;
@@ -426,6 +432,7 @@ final class MayorPlanoCuentaErpAsientoReader
         if (! $esDetalleImportado) {
             $observacion = preg_replace('/\s+/', ' ', trim((string) ($row->mov_obs ?? ''))) ?? '';
             $partes[] = (int) ($row->mov_comprobante_proveedor_id ?? 0);
+            $partes[] = (int) ($row->mov_cheque_id ?? 0);
             $partes[] = $observacion;
         }
 
@@ -683,6 +690,25 @@ final class MayorPlanoCuentaErpAsientoReader
         }
 
         return $columnas;
+    }
+
+    /**
+     * Cheque discriminado en la pata banco (FK + número para conciliación).
+     *
+     * @return list<string>
+     */
+    private function columnasChequeMovimiento(): array
+    {
+        if (! Schema::hasColumn('asiento_movimiento', 'cheque_id')) {
+            return [];
+        }
+
+        $cols = ['am.cheque_id as mov_cheque_id'];
+        if (Schema::hasTable('cheque') && Schema::hasColumn('cheque', 'numerocheque')) {
+            $cols[] = 'chq.numerocheque as mov_numerocheque';
+        }
+
+        return $cols;
     }
 
     /**

@@ -12,8 +12,22 @@ final class ConciliacionBancariaReferenciaSupport
      */
     public static function extraerChequeContable(array $contable): ?string
     {
+        foreach (['cheque_ref', 'numerocheque', 'numero_cheque'] as $clave) {
+            $raw = trim((string) ($contable[$clave] ?? ''));
+            if ($raw !== '') {
+                $n = self::normalizarNumero($raw);
+                if ($n !== null && $n !== '' && $n !== '0') {
+                    return $n;
+                }
+            }
+        }
+
         $desc = (string) ($contable['descripcion'] ?? '');
         if (preg_match('/\bCh:\s*(\d{5,12})\b/i', $desc, $m)) {
+            return self::normalizarNumero($m[1]);
+        }
+        // Histórico mal tipado: «Ch 79179690» sin dos puntos.
+        if (preg_match('/\bCh\s+(\d{5,12})\b/i', $desc, $m)) {
             return self::normalizarNumero($m[1]);
         }
 
