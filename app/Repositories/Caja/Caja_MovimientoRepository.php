@@ -4,6 +4,7 @@ namespace App\Repositories\Caja;
 
 use App\Models\Caja\Caja_Movimiento;
 use App\Models\Caja\Cobranza;
+use App\Models\Caja\Conceptogasto;
 use App\Repositories\Caja\Caja_MovimientoRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
@@ -61,6 +62,7 @@ class Caja_MovimientoRepository implements Caja_MovimientoRepositoryInterface
     {
 		// Conserva el creador: el alcance por centro de costo usa usuario_id original.
 		unset($data['usuario_id']);
+		$data = $this->normalizarClavesForaneasOpcionales($data);
 
 		$caja_movimiento = $this->model->findOrFail($id)->update($data);
 
@@ -205,11 +207,75 @@ class Caja_MovimientoRepository implements Caja_MovimientoRepositoryInterface
 	 */
 	private function persistirCreate(array $data)
 	{
+		$data = $this->normalizarClavesForaneasOpcionales($data);
 		$caja_movimiento = $this->model->create($data);
 
 		self::guardarAnita($data);
 
 		return $caja_movimiento;
+	}
+
+	/**
+	 * Las FK opcionales llegan vacías desde el formulario (''). Sin STRICT_TRANS_TABLES
+	 * MySQL las convierte a 0 y la clave foránea revienta: no existe el id 0.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>
+	 */
+	private function normalizarClavesForaneasOpcionales(array $data): array
+	{
+		$opcionales = [
+			'caja_id',
+			'proveedor_id',
+			'cliente_id',
+			'conceptogasto_id',
+			'cobranza_id',
+			'pagoproveedor_id',
+			'solicitudpago_id',
+			'caja_movimiento_origen_id',
+			'caja_movimiento_revertido_por_id',
+			'venta_id',
+			'usuario_id',
+			'proveedor_formapago_id',
+			'interbanking_movimiento_id',
+			'ordenservicio_id',
+			'rendicionreceptivo_id',
+		];
+
+		foreach ($opcionales as $campo) {
+			if (! array_key_exists($campo, $data)) {
+				continue;
+			}
+			$data[$campo] = $this->idForaneoOpcional($data[$campo]);
+		}
+
+		$conceptoId = $data['conceptogasto_id'] ?? null;
+		if ($conceptoId !== null && ! Conceptogasto::query()->whereKey($conceptoId)->exists()) {
+			throw new \InvalidArgumentException(
+				'El concepto de gasto indicado no existe. Dejalo vacío o elegí uno cargado en Conceptos de gasto.'
+			);
+		}
+
+		return $data;
+	}
+
+	private function idForaneoOpcional(mixed $valor): ?int
+	{
+		if ($valor === null) {
+			return null;
+		}
+		if (is_string($valor)) {
+			$valor = trim($valor);
+		}
+		if ($valor === '' || $valor === '0' || $valor === 0 || $valor === false) {
+			return null;
+		}
+		if (! is_numeric($valor)) {
+			return null;
+		}
+		$id = (int) $valor;
+
+		return $id > 0 ? $id : null;
 	}
 
 	// Lee gastos anteriores por orden de servicio
