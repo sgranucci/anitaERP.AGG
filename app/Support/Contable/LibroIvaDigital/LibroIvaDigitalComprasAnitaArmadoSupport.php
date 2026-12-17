@@ -148,28 +148,18 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
             ];
         }
 
-        return LibroIvaDigitalComprasAlicuotaSupport::asegurarRegistro([
+        $registro = LibroIvaDigitalComprasAlicuotaSupport::asegurarRegistro([
             'cabecera' => $cabecera,
             'alicuotas' => $alicuotas,
+            'iva_importacion' => (float) ($totales['iva_importacion'] ?? 0),
+            'tasa_iva_importacion' => (float) ($totales['tasa_iva_importacion'] ?? 21),
         ]);
+        $registro['iva_importacion'] = (float) ($totales['iva_importacion'] ?? 0);
+        $registro['tasa_iva_importacion'] = (float) ($totales['tasa_iva_importacion'] ?? 21);
+
+        return $registro;
     }
 
-    /**
-     * @param  list<array{concepto: int, importe: float}>  $conceptos
-     * @return array{
-     *     no_integra: float,
-     *     exento: float,
-     *     perc_iva: float,
-     *     perc_nacional: float,
-     *     perc_iibb: float,
-     *     perc_municipal: float,
-     *     imp_interno: float,
-     *     otros: float,
-     *     cantidad_alicuotas: int,
-     *     credito_computable: float,
-     *     alicuotas: list<array{neto: float, iva: float, tasa: float, codigo_lid: string, concepto_iva_simple: int}>
-     * }
-     */
     /**
      * @param  list<array{concepto: int, importe: float}>  $conceptos
      */
@@ -191,6 +181,8 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
         $percMun = 0.0;
         $impInterno = 0.0;
         $otros = 0.0;
+        $ivaImportacion = 0.0;
+        $tasaIvaImportacion = 21.0;
         $coef = $coeficiente > 0.000001 ? $coeficiente : 1.0;
         /** @var array<string, array{neto: float, iva: float, tasa: float}> $alicuotas */
         $alicuotas = [];
@@ -249,6 +241,10 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
                         $conceptoIvaSimple,
                     );
                     break;
+                case 'iva_importacion':
+                    $ivaImportacion += $importe;
+                    $tasaIvaImportacion = $tasa > 0 ? $tasa : 21.0;
+                    break;
                 case 'exento':
                     $exento += $importe;
                     break;
@@ -305,7 +301,8 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
 
         $esC = strtoupper($letra) === 'C';
         $cantidad = $esC ? 0 : count($filas);
-        $credito = array_sum(array_column($filas, 'iva'));
+        $ivaImportacion = LibroIvaDigitalComprasImportesSupport::importeNeteado($ivaImportacion);
+        $credito = array_sum(array_column($filas, 'iva')) + $ivaImportacion;
 
         return [
             'no_integra' => $esC ? 0.0 : LibroIvaDigitalComprasImportesSupport::importeNeteado($noIntegra),
@@ -316,8 +313,10 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
             'perc_municipal' => LibroIvaDigitalComprasImportesSupport::importeNeteado($percMun),
             'imp_interno' => LibroIvaDigitalComprasImportesSupport::importeNeteado($impInterno),
             'otros' => $esC ? 0.0 : LibroIvaDigitalComprasImportesSupport::importeNeteado($otros),
+            'iva_importacion' => $ivaImportacion,
+            'tasa_iva_importacion' => $tasaIvaImportacion > 0 ? $tasaIvaImportacion : 21.0,
             'cantidad_alicuotas' => $cantidad,
-            'credito_computable' => $cantidad > 0 ? $credito : 0.0,
+            'credito_computable' => ($cantidad > 0 || abs($ivaImportacion) > 0.0001) ? $credito : 0.0,
             'alicuotas' => $cantidad > 0 ? $filas : [],
         ];
     }

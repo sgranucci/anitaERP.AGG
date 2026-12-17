@@ -30,11 +30,24 @@ class ValidacionTipotransaccion_Compra extends FormRequest
         ]);
     }
 
+    protected function passedValidation(): void
+    {
+        if ($this->exists('es_despacho_importacion')) {
+            $this->merge([
+                'es_despacho_importacion' => filter_var(
+                    $this->input('es_despacho_importacion'),
+                    FILTER_VALIDATE_BOOLEAN
+                ),
+            ]);
+        }
+    }
+
     public function rules()
     {
         return [
             'nombre' => 'required|max:255|unique:tipotransaccion_compra,nombre,' . $this->route('id'),
             'abreviatura' => 'required|max:5|unique:tipotransaccion_compra,abreviatura,' . $this->route('id'),
+            'es_despacho_importacion' => 'nullable|boolean',
             'codigoafip' => ['required', 'string', 'max:10', function (string $attribute, mixed $value, \Closure $fail): void {
                 if (! ArcaTipoComprobante::query()->exists()) {
                     return;

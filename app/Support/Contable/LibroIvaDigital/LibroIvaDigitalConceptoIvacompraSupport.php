@@ -31,6 +31,7 @@ final class LibroIvaDigitalConceptoIvacompraSupport
         $resultado = [
             'neto_gravado' => 0.0,
             'iva' => 0.0,
+            'iva_importacion' => 0.0,
             'exento' => 0.0,
             'no_integra' => 0.0,
             'perc_iva' => 0.0,
@@ -72,20 +73,29 @@ final class LibroIvaDigitalConceptoIvacompraSupport
         $resultado['no_integra'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['no_integra']);
         $resultado['neto_gravado'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['neto_gravado']);
         $resultado['iva'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['iva']);
+        $resultado['iva_importacion'] = LibroIvaDigitalComprasImportesSupport::importeNeteado(
+            (float) ($resultado['iva_importacion'] ?? 0)
+        );
         $resultado['perc_iva'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['perc_iva']);
         $resultado['perc_iibb'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['perc_iibb']);
         $resultado['perc_municipal'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['perc_municipal']);
         $resultado['perc_nacional'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['perc_nacional']);
         $resultado['imp_interno'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) $resultado['imp_interno']);
         $resultado['otros'] = LibroIvaDigitalComprasImportesSupport::importeNeteado((float) ($resultado['otros'] ?? 0));
+        $tasaIvaImport = (float) ($resultado['_tasa_iva_importacion'] ?? 21.0);
+        unset($resultado['_tasa_iva_importacion']);
+        $resultado['tasa_iva_importacion'] = $tasaIvaImport > 0 ? $tasaIvaImport : 21.0;
 
         $esC = strtoupper($letra) === 'C';
         $cantidad = $esC ? 0 : count($filasAlicuota);
-        $credito = array_sum(array_column($filasAlicuota, 'iva'));
+        $credito = array_sum(array_column($filasAlicuota, 'iva'))
+            + (float) $resultado['iva_importacion'];
 
         $resultado['alicuotas'] = $cantidad > 0 ? $filasAlicuota : [];
         $resultado['cantidad_alicuotas'] = $cantidad;
-        $resultado['credito_computable'] = $cantidad > 0 ? $credito : 0.0;
+        $resultado['credito_computable'] = ($cantidad > 0 || abs((float) $resultado['iva_importacion']) > 0.0001)
+            ? $credito
+            : 0.0;
         if ($esC) {
             // Tipo C (monotributo): el libro no tiene columna propia; el tipo 011-016
             // lo identifica. No mezclar el total en exento / no gravado.
@@ -149,6 +159,13 @@ final class LibroIvaDigitalConceptoIvacompraSupport
                     $conceptoIvaSimple,
                 );
                 $resultado['iva'] += $monto;
+                break;
+            case 'iva_importacion':
+                // No entra a COMPRAS_ALICUOTAS: va a crédito fiscal / archivo 066.
+                $tasaImp = $tasa > 0 ? $tasa : 21.0;
+                $resultado['iva_importacion'] = ($resultado['iva_importacion'] ?? 0) + $monto;
+                $resultado['iva'] += $monto;
+                $resultado['_tasa_iva_importacion'] = $tasaImp;
                 break;
             case 'perc_iva':
                 $resultado['perc_iva'] += $monto;

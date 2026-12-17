@@ -12,6 +12,7 @@ use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalComprasAnitaBridgeReader
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalComprasCuitSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalComprasImportesSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalConceptoIvacompraSupport;
+use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalDespachoImportacionSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalFormatoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalIvaSimpleSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalMapeosSupport;
@@ -21,6 +22,7 @@ class LibroIvaDigitalComprasGenerador
 {
     public function __construct(
         private readonly LibroIvaDigitalComprasAnitaBridgeReader $comprasAnitaBridgeReader,
+        private readonly LibroIvaDigitalImportacionesGenerador $importacionesGenerador,
     ) {
     }
 
@@ -55,12 +57,22 @@ class LibroIvaDigitalComprasGenerador
         $omitidosSinCuit = 0;
         $omitidosCuitInformante = 0;
         $desviadosImportacionServicios = 0;
+        $desviadosImportacionBienes = 0;
+        $omitidosSinDespacho = 0;
         /** @var list<array<string, mixed>> $omitidosDetalle */
         $omitidosDetalle = [];
         /** @var list<string> $lineasImportacionServicios */
         $lineasImportacionServicios = [];
         /** @var list<array<string, mixed>> $registrosImportacionServicios */
         $registrosImportacionServicios = [];
+        /** @var list<string> $lineasCbteImportacionBienes */
+        $lineasCbteImportacionBienes = [];
+        /** @var list<string> $lineasAlicuotasImportacionBienes */
+        $lineasAlicuotasImportacionBienes = [];
+        /** @var list<array<string, mixed>> $registrosImportacionBienes */
+        $registrosImportacionBienes = [];
+        /** @var array<string, true> $despachosUsados */
+        $despachosUsados = [];
         $totalImporte = 0.0;
         $totalIva = 0.0;
         /** @var array<string, true> $clavesUsadas */
@@ -155,6 +167,36 @@ class LibroIvaDigitalComprasGenerador
                     );
                     continue;
                 }
+                if (LibroIvaDigitalMapeosSupport::esDespachoImportacion($tipo)) {
+                    $despacho = LibroIvaDigitalDespachoImportacionSupport::desdeAnitaNroInterno($nroInterno);
+                    if ($despacho === '') {
+                        $despacho = LibroIvaDigitalDespachoImportacionSupport::desdeLeyenda(
+                            (string) ($compra['com_leyenda'] ?? $compra['com_observacion'] ?? ''),
+                        );
+                    }
+                    if ($this->desviarAImportacionBienes(
+                        $registro,
+                        $despacho,
+                        $prorrateoGlobal,
+                        $lineasCbteImportacionBienes,
+                        $lineasAlicuotasImportacionBienes,
+                        $registrosImportacionBienes,
+                        $despachosUsados,
+                        $omitidosDetalle,
+                        $desviadosImportacionBienes,
+                        $omitidosSinDespacho,
+                        'anita',
+                        (string) ($compra['com_proveedor'] ?? ''),
+                        $tipoAbrev,
+                        (string) ($compra['com_letra'] ?? ''),
+                    )) {
+                        $cbtesUsados[$this->claveCbte($registro)] = true;
+                        $conteoAnita++;
+                        continue;
+                    }
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+                    continue;
+                }
                 if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
                     $this->desviarAImportacionServicios(
                         $registro,
@@ -215,6 +257,12 @@ class LibroIvaDigitalComprasGenerador
                 &$lineasImportacionServicios,
                 &$registrosImportacionServicios,
                 &$desviadosImportacionServicios,
+                &$lineasCbteImportacionBienes,
+                &$lineasAlicuotasImportacionBienes,
+                &$registrosImportacionBienes,
+                &$despachosUsados,
+                &$desviadosImportacionBienes,
+                &$omitidosSinDespacho,
                 $cuitInformante,
             ): void {
                 $nroInterno = (int) ($cp->anita_nro_interno ?? 0);
@@ -273,6 +321,28 @@ class LibroIvaDigitalComprasGenerador
 
                     return;
                 }
+                if (LibroIvaDigitalMapeosSupport::esDespachoImportacion($cp->tipotransaccion_compras)) {
+                    $despacho = LibroIvaDigitalDespachoImportacionSupport::desdeComprobanteProveedor($cp);
+                    $this->desviarAImportacionBienes(
+                        $registro,
+                        $despacho,
+                        $prorrateoGlobal,
+                        $lineasCbteImportacionBienes,
+                        $lineasAlicuotasImportacionBienes,
+                        $registrosImportacionBienes,
+                        $despachosUsados,
+                        $omitidosDetalle,
+                        $desviadosImportacionBienes,
+                        $omitidosSinDespacho,
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+
+                    return;
+                }
                 if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
                     $this->desviarAImportacionServicios(
                         $registro,
@@ -303,21 +373,29 @@ class LibroIvaDigitalComprasGenerador
                 $cbtesUsados[$this->claveCbte($registro)] = true;
             });
 
-        $totalesPortal = LibroIvaDigitalIvaSimpleSupport::creditoDesdeRegistrosLibro($registros, $prorrateoGlobal);
+        $totalesPortal = LibroIvaDigitalIvaSimpleSupport::creditoDesdeRegistrosLibro(
+            array_merge($registros, $registrosImportacionBienes),
+            $prorrateoGlobal,
+        );
 
         return [
             'compras_cbte' => implode("\r\n", $lineasCbte),
             'compras_alicuotas' => implode("\r\n", $lineasAlicuotas),
             'importacion_servicios' => implode("\r\n", $lineasImportacionServicios),
+            'compras_cbte_importacion' => $lineasCbteImportacionBienes,
+            'importacion_bienes_alicuotas' => implode("\r\n", $lineasAlicuotasImportacionBienes),
             'registros' => $registros,
             'registros_importacion_servicios' => $registrosImportacionServicios,
+            'registros_importacion_bienes' => $registrosImportacionBienes,
             'omitidos' => $omitidosDetalle,
             'resumen' => [
                 'comprobantes' => $conteo,
                 'comprobantes_anita' => $conteoAnita,
                 'omitidos_sin_cuit' => $omitidosSinCuit,
                 'omitidos_cuit_informante' => $omitidosCuitInformante,
+                'omitidos_sin_despacho' => $omitidosSinDespacho,
                 'desviados_importacion_servicios' => $desviadosImportacionServicios,
+                'desviados_importacion_bienes' => $desviadosImportacionBienes,
                 'omitidos_total' => count($omitidosDetalle),
                 'alicuotas' => count($lineasAlicuotas),
                 'importe_total' => round($totalImporte, 2),
@@ -331,6 +409,94 @@ class LibroIvaDigitalComprasGenerador
                 'compras_fecha_iva' => $preferirFechaIva,
             ],
         ];
+    }
+
+    /**
+     * Tipo con es_despacho_importacion → 066 + IMPORTACION_BIENES_ALICUOTA (no Factura A).
+     *
+     * @param  list<string>  $lineasCbteImportacionBienes
+     * @param  list<string>  $lineasAlicuotasImportacionBienes
+     * @param  list<array<string, mixed>>  $registrosImportacionBienes
+     * @param  array<string, true>  $despachosUsados
+     * @param  list<array<string, mixed>>  $omitidosDetalle
+     */
+    private function desviarAImportacionBienes(
+        array $registro,
+        string $despacho,
+        bool $prorrateoGlobal,
+        array &$lineasCbteImportacionBienes,
+        array &$lineasAlicuotasImportacionBienes,
+        array &$registrosImportacionBienes,
+        array &$despachosUsados,
+        array &$omitidosDetalle,
+        int &$desviadosImportacionBienes,
+        int &$omitidosSinDespacho,
+        string $origen,
+        string $proveedorCodigo = '',
+        string $tipoAbrev = '',
+        string $letra = '',
+    ): bool {
+        $despacho = LibroIvaDigitalMapeosSupport::normalizarDespachoImportacion($despacho);
+        if ($despacho === '') {
+            $omitidosSinDespacho++;
+            $omitidosDetalle[] = $this->filaOmitido(
+                $registro,
+                'sin_despacho_importacion',
+                'Despacho de importación sin número de despacho (leyenda / lote). No se exporta como 066.',
+                $origen,
+                $proveedorCodigo,
+                $tipoAbrev,
+                $letra,
+            );
+
+            return false;
+        }
+        if (isset($despachosUsados[$despacho])) {
+            $omitidosDetalle[] = $this->filaOmitido(
+                $registro,
+                'despacho_duplicado',
+                "Despacho {$despacho} ya informado en el período; se omite duplicado.",
+                $origen,
+                $proveedorCodigo,
+                $tipoAbrev,
+                $letra,
+            );
+
+            return false;
+        }
+
+        $armado = $this->importacionesGenerador->registroDesdeCompra($registro, $despacho, $prorrateoGlobal);
+        if ($armado === null) {
+            $omitidosSinDespacho++;
+            $omitidosDetalle[] = $this->filaOmitido(
+                $registro,
+                'sin_despacho_importacion',
+                'No se pudo armar el registro 066 de importación.',
+                $origen,
+                $proveedorCodigo,
+                $tipoAbrev,
+                $letra,
+            );
+
+            return false;
+        }
+
+        $lineasCbteImportacionBienes[] = $armado['compras_cbte'];
+        $lineasAlicuotasImportacionBienes[] = $armado['alicuota'];
+        $registrosImportacionBienes[] = $armado['registro'];
+        $despachosUsados[$despacho] = true;
+        $desviadosImportacionBienes++;
+        $omitidosDetalle[] = $this->filaOmitido(
+            $registro,
+            'despacho_importacion_bienes',
+            "Despacho {$despacho}: desviado a tipo 066 / IMPORTACION_BIENES_ALICUOTA",
+            $origen,
+            $proveedorCodigo,
+            $tipoAbrev,
+            $letra,
+        );
+
+        return true;
     }
 
     /**
@@ -662,7 +828,11 @@ class LibroIvaDigitalComprasGenerador
         $registro = LibroIvaDigitalComprasAlicuotaSupport::asegurarRegistro([
             'cabecera' => $cabecera,
             'alicuotas' => $alicuotas,
+            'iva_importacion' => (float) ($totales['iva_importacion'] ?? 0),
+            'tasa_iva_importacion' => (float) ($totales['tasa_iva_importacion'] ?? 21),
         ]);
+        $registro['iva_importacion'] = (float) ($totales['iva_importacion'] ?? 0);
+        $registro['tasa_iva_importacion'] = (float) ($totales['tasa_iva_importacion'] ?? 21);
         $registro['iva_simple'] = [
             'restitucion' => LibroIvaDigitalComprasAnitaArmadoSupport::esNotaCreditoTipo($cp->tipotransaccion_compras),
             'abreviatura_tipo' => LibroIvaDigitalComprasAnitaArmadoSupport::normalizarAbreviaturaTipo(

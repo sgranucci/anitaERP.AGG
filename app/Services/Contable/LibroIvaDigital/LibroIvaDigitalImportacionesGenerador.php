@@ -10,6 +10,106 @@ use Illuminate\Support\Facades\Schema;
 class LibroIvaDigitalImportacionesGenerador
 {
     /**
+     * Arma cabecera 066 + alícuota de bienes desde un registro de compra (flag despacho).
+     *
+     * @param  array{
+     *     cabecera: array<string, mixed>,
+     *     alicuotas?: list<array<string, mixed>>,
+     *     iva_importacion?: float,
+     *     tasa_iva_importacion?: float,
+     *     iva_simple?: array<string, mixed>
+     * }  $registro
+     * @return array{
+     *     compras_cbte: string,
+     *     alicuota: string,
+     *     registro: array<string, mixed>,
+     *     despacho: string
+     * }|null
+     */
+    public function registroDesdeCompra(array $registro, string $despacho, bool $prorrateoGlobal = false): ?array
+    {
+        $despacho = LibroIvaDigitalMapeosSupport::normalizarDespachoImportacion($despacho);
+        if ($despacho === '') {
+            return null;
+        }
+
+        $cab = $registro['cabecera'] ?? [];
+        $iva = (float) ($registro['iva_importacion'] ?? 0);
+        if (abs($iva) < 0.0001) {
+            foreach ($registro['alicuotas'] ?? [] as $fila) {
+                $iva += (float) ($fila['impuesto_liquidado'] ?? $fila['iva'] ?? 0);
+            }
+        }
+        $iva = round(abs($iva), 2);
+        $tasa = (float) ($registro['tasa_iva_importacion'] ?? 21);
+        if ($tasa <= 0) {
+            $tasa = 21.0;
+        }
+        $neto = $iva > 0.0001 ? round($iva / ($tasa / 100), 2) : 0.0;
+        $alicuotaLid = LibroIvaDigitalMapeosSupport::codigoAlicuotaLid($tasa);
+
+        $cabecera066 = [
+            'fecha' => (string) ($cab['fecha'] ?? ''),
+            'tipo_comprobante' => LibroIvaDigitalMapeosSupport::TIPO_DESPACHO_IMPORTACION,
+            'punto_venta' => 0,
+            'numero_comprobante' => 0,
+            'despacho_importacion' => $despacho,
+            'codigo_documento' => '80',
+            'numero_identificacion' => '0',
+            'nombre_vendedor' => 'IMPORTACION',
+            'importe_total' => (float) ($cab['importe_total'] ?? 0),
+            'no_integra_neto' => (float) ($cab['no_integra_neto'] ?? 0),
+            'operaciones_exentas' => (float) ($cab['operaciones_exentas'] ?? 0),
+            'percepciones_iva' => (float) ($cab['percepciones_iva'] ?? 0),
+            'percepciones_nacionales' => (float) ($cab['percepciones_nacionales'] ?? 0),
+            'percepciones_iibb' => (float) ($cab['percepciones_iibb'] ?? 0),
+            'percepciones_municipales' => (float) ($cab['percepciones_municipales'] ?? 0),
+            'impuestos_internos' => (float) ($cab['impuestos_internos'] ?? 0),
+            'codigo_moneda' => (string) ($cab['codigo_moneda'] ?? 'PES'),
+            'tipo_cambio' => (float) ($cab['tipo_cambio'] ?? 1),
+            'cantidad_alicuotas' => 1,
+            'codigo_operacion' => $cab['codigo_operacion'] ?? ' ',
+            'credito_fiscal_computable' => $prorrateoGlobal ? 0.0 : $iva,
+            'otros_tributos' => 0,
+            'cuit_emisor_corredor' => '0',
+            'denominacion_emisor_corredor' => '',
+            'iva_comision' => 0,
+        ];
+
+        $registroIva = [
+            'cabecera' => [
+                'tipo_comprobante' => LibroIvaDigitalMapeosSupport::TIPO_DESPACHO_IMPORTACION,
+                'operaciones_exentas' => (float) $cabecera066['operaciones_exentas'],
+                'no_integra_neto' => (float) $cabecera066['no_integra_neto'],
+                'importe_total' => (float) $cabecera066['importe_total'],
+                'credito_fiscal_computable' => (float) $cabecera066['credito_fiscal_computable'],
+            ],
+            'alicuotas' => [[
+                'neto_gravado' => $neto,
+                'impuesto_liquidado' => $iva,
+                'alicuota_iva' => $alicuotaLid,
+                'concepto_iva_simple' => 1,
+            ]],
+            'iva_simple' => $registro['iva_simple'] ?? ['restitucion' => false],
+            'iva_importacion' => $iva,
+            'tasa_iva_importacion' => $tasa,
+            'despacho_importacion' => $despacho,
+        ];
+
+        return [
+            'compras_cbte' => LibroIvaDigitalFormatoSupport::registroComprasCbte($cabecera066),
+            'alicuota' => LibroIvaDigitalFormatoSupport::registroImportacionBienAlicuota([
+                'despacho' => $despacho,
+                'neto_gravado' => $neto,
+                'alicuota_iva' => $alicuotaLid,
+                'impuesto_liquidado' => $iva,
+            ]),
+            'registro' => $registroIva,
+            'despacho' => $despacho,
+        ];
+    }
+
+    /**
      * @param  array{prorrateo_cf_global?: bool}  $opciones
      * @return array{
      *     compras_cbte_importacion: list<string>,

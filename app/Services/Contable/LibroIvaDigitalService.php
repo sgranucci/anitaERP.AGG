@@ -9,6 +9,7 @@ use App\Services\Contable\LibroIvaDigital\LibroIvaDigitalIvaSimpleGenerador;
 use App\Services\Contable\LibroIvaDigital\LibroIvaDigitalVentasGenerador;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalArchivosSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalCacheSupport;
+use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalMapeosSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalValidacionSupport;
 use Illuminate\Support\Facades\Log;
 use ZipArchive;
@@ -68,10 +69,14 @@ class LibroIvaDigitalService
                 + (int) ($compras['resumen']['desviados_importacion_servicios'] ?? 0);
         }
 
+        // Despachos (flag ABM) desviados a 066 + filas auxiliares (dedupe por despacho).
+        $this->fusionarImportacionBienesDesdeCompras($compras, $importaciones);
+
         $comprasRegistros = array_merge(
             $compras['registros'] ?? [],
             $importaciones['registros'] ?? [],
             $compras['registros_importacion_servicios'] ?? [],
+            $compras['registros_importacion_bienes'] ?? [],
         );
         $ivaSimple = $this->ivaSimpleGenerador->generar($empresaId, $anio, $mes, array_merge($opciones, [
             'ventas_registros' => $ventas['registros'] ?? [],
@@ -152,6 +157,8 @@ class LibroIvaDigitalService
         $compras = $this->comprasGenerador->generar($empresaId, $anio, $mes, $opciones);
         $importaciones = $this->importacionesGenerador->generar($empresaId, $anio, $mes, $opciones);
 
+        $this->fusionarImportacionBienesDesdeCompras($compras, $importaciones);
+
         return [
             'iva_simple' => $this->ivaSimpleGenerador->generar($empresaId, $anio, $mes, array_merge($opciones, [
                 'ventas_registros' => $ventas['registros'] ?? [],
@@ -159,6 +166,7 @@ class LibroIvaDigitalService
                     $compras['registros'] ?? [],
                     $importaciones['registros'] ?? [],
                     $compras['registros_importacion_servicios'] ?? [],
+                    $compras['registros_importacion_bienes'] ?? [],
                 ),
             ])),
             'periodo' => [
@@ -170,6 +178,87 @@ class LibroIvaDigitalService
                 'por_fecha_jornada' => (bool) ($opciones['por_fecha_jornada'] ?? false),
             ],
         ];
+    }
+
+    /**
+     * Une 066 desde compras marcadas como despacho con la tabla auxiliar (dedupe por despacho).
+     *
+     * @param  array<string, mixed>  $compras
+     * @param  array<string, mixed>  $importaciones
+     */
+    private function fusionarImportacionBienesDesdeCompras(array &$compras, array &$importaciones): void
+    {
+        /** @var array<string, true> $despachosAux */
+        $despachosAux = [];
+        foreach ($this->lineasTxt((string) ($importaciones['importacion_bienes_alicuotas'] ?? '')) as $linea) {
+            if (strlen($linea) < 16) {
+                continue;
+            }
+            $clave = LibroIvaDigitalMapeosSupport::normalizarDespachoImportacion(rtrim(substr($linea, 0, 16)));
+            if ($clave !== '') {
+                $despachosAux[$clave] = true;
+            }
+        }
+
+        $cbtesExtra = [];
+        $alicExtra = [];
+        $regsExtra = [];
+        $agregados = 0;
+        $lineasAlicCompras = $this->lineasTxt((string) ($compras['importacion_bienes_alicuotas'] ?? ''));
+        foreach ($compras['compras_cbte_importacion'] ?? [] as $i => $lineaCbte) {
+            $despacho = '';
+            if (is_string($lineaCbte) && strlen($lineaCbte) >= 52) {
+                $despacho = LibroIvaDigitalMapeosSupport::normalizarDespachoImportacion(
+                    rtrim(substr($lineaCbte, 36, 16))
+                );
+            }
+            if ($despacho !== '' && isset($despachosAux[$despacho])) {
+                continue;
+            }
+            $cbtesExtra[] = $lineaCbte;
+            if (isset($lineasAlicCompras[$i])) {
+                $alicExtra[] = $lineasAlicCompras[$i];
+            }
+            $regs = $compras['registros_importacion_bienes'] ?? [];
+            if (isset($regs[$i])) {
+                $regsExtra[] = $regs[$i];
+            }
+            $agregados++;
+        }
+
+        if ($cbtesExtra !== []) {
+            $importaciones['compras_cbte_importacion'] = array_values(array_merge(
+                $importaciones['compras_cbte_importacion'] ?? [],
+                $cbtesExtra,
+            ));
+        }
+        if ($alicExtra !== []) {
+            $baseAlic = trim((string) ($importaciones['importacion_bienes_alicuotas'] ?? ''));
+            $extraAlic = implode("\r\n", $alicExtra);
+            $importaciones['importacion_bienes_alicuotas'] = $baseAlic === ''
+                ? $extraAlic
+                : $baseAlic."\r\n".$extraAlic;
+        }
+        if ($regsExtra !== []) {
+            $importaciones['registros'] = array_values(array_merge(
+                $importaciones['registros'] ?? [],
+                $regsExtra,
+            ));
+        }
+        $importaciones['resumen']['bienes'] = (int) ($importaciones['resumen']['bienes'] ?? 0) + $agregados;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lineasTxt(string $contenido): array
+    {
+        $contenido = rtrim($contenido, "\r\n");
+        if ($contenido === '') {
+            return [];
+        }
+
+        return preg_split('/\r\n|\n|\r/', $contenido) ?: [];
     }
 
     /**

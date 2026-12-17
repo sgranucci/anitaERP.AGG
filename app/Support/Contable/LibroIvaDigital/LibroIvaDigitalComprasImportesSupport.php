@@ -113,6 +113,12 @@ final class LibroIvaDigitalComprasImportesSupport
     public static function equilibrarResidual(array $registro): array
     {
         $residual = self::residualCabecera($registro['cabecera'], $registro['alicuotas'] ?? []);
+        // El IVA de importación (columna 9) no entra en alícuotas de compras: resta del
+        // residual para que no caiga en «Otros tributos» (va a crédito fiscal / 066).
+        $ivaImportacion = (float) ($registro['iva_importacion'] ?? 0);
+        if (abs($ivaImportacion) > 0.0001) {
+            $residual = round($residual - $ivaImportacion, 2);
+        }
         if (abs($residual) < 0.005) {
             return $registro;
         }
@@ -221,6 +227,7 @@ final class LibroIvaDigitalComprasImportesSupport
             'N' => 'no_integra',
             'G' => 'gravado',
             'I' => 'iva',
+            'IM' => 'iva_importacion',
             'E' => 'exento',
             'P' => 'perc_iva',
             'B', 'S' => 'perc_iibb',
@@ -415,7 +422,7 @@ final class LibroIvaDigitalComprasImportesSupport
         foreach ($registro['alicuotas'] ?? [] as $fila) {
             $ivaSum += (float) ($fila['impuesto_liquidado'] ?? $fila['iva'] ?? 0);
         }
-        $ivaSum = round($ivaSum, 2);
+        $ivaSum = round($ivaSum + (float) ($registro['iva_importacion'] ?? 0), 2);
         $cf = round((float) ($registro['cabecera']['credito_fiscal_computable'] ?? 0), 2);
         // Prorrateo global: CF queda en 0 aunque haya IVA en alícuotas.
         if (abs($cf) < 0.001 && $ivaSum > 0.001) {
@@ -467,6 +474,7 @@ final class LibroIvaDigitalComprasImportesSupport
         foreach ([
             'neto_gravado',
             'iva',
+            'iva_importacion',
             'exento',
             'no_integra',
             'perc_iva',

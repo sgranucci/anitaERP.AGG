@@ -231,6 +231,42 @@ final class LibroIvaDigitalMapeosSupport
         return in_array($tipo, self::TIPOS_TURIVA, true);
     }
 
+    /** Tipo AFIP 066 — despacho de importación (Importaciones de Bienes). */
+    public const TIPO_DESPACHO_IMPORTACION = '066';
+
+    /**
+     * Compra que debe salir como despacho 066 (no como Factura A).
+     * Solo el flag del ABM (`tipotransaccion_compra.es_despacho_importacion`);
+     * no se infiere por abreviatura (cada empresa nombra el tipo como quiera).
+     */
+    public static function esDespachoImportacion(?object $tipo): bool
+    {
+        if ($tipo === null) {
+            return false;
+        }
+
+        return (bool) ($tipo->es_despacho_importacion ?? false);
+    }
+
+    public static function esTipoDespachoImportacion(string $tipoComprobante): bool
+    {
+        $tipo = str_pad(preg_replace('/\D+/', '', $tipoComprobante) ?: '0', 3, '0', STR_PAD_LEFT);
+
+        return $tipo === self::TIPO_DESPACHO_IMPORTACION;
+    }
+
+    /** Normaliza número de despacho a 16 caracteres alfanuméricos (RG 4597). */
+    public static function normalizarDespachoImportacion(?string $despacho): string
+    {
+        $valor = strtoupper(trim((string) $despacho));
+        $valor = preg_replace('/\s+/', '', $valor) ?? '';
+        if ($valor === '') {
+            return '';
+        }
+
+        return substr($valor, 0, 16);
+    }
+
     /** Código de venta ERP (ej. «FAC T 00128-00000155»). */
     public static function esCodigoVentaTuriva(string $codigoVenta): bool
     {

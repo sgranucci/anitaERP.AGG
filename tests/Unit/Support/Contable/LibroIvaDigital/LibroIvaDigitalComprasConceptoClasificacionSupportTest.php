@@ -49,7 +49,8 @@ class LibroIvaDigitalComprasConceptoClasificacionSupportTest extends TestCase
         $this->assertSame('perc_iva', $percIva['destino']);
         $this->assertSame('perc_iibb', $percIibb['destino']);
         $this->assertSame('perc_nacional', $retGan['destino']);
-        $this->assertSame('', $ivaImport['destino']);
+        $this->assertSame('iva_importacion', $ivaImport['destino']);
+        $this->assertEqualsWithDelta(21.0, $ivaImport['tasa'], 0.001);
     }
 
     public function test_tipo_ya_cargado_no_se_pisa(): void
@@ -65,13 +66,22 @@ class LibroIvaDigitalComprasConceptoClasificacionSupportTest extends TestCase
     public function test_iva_sin_alicuota_no_va_a_lid_cero_con_impuesto(): void
     {
         // Tipo I sin tasa y columna que sigue resolviendo a I → otros (no LID 0003).
-        // Columna 9 (IVA importaciones) queda con tipo vacío y destino ''.
         $clas = LibroIvaDigitalComprasConceptoClasificacionSupport::clasificar(
             $this->concepto('101', 'IVA SIN ALICUOTA', 'I', '8'),
         );
 
         $this->assertSame('otros', $clas['destino']);
         $this->assertSame(0.0, $clas['tasa']);
+    }
+
+    public function test_columna_9_tipo_i_sin_tasa_resuelve_a_iva_importacion(): void
+    {
+        $clas = LibroIvaDigitalComprasConceptoClasificacionSupport::clasificar(
+            $this->concepto('104', 'IVA IMPORTACIONES', 'I', '9'),
+        );
+
+        $this->assertSame('iva_importacion', $clas['destino']);
+        $this->assertEqualsWithDelta(21.0, $clas['tasa'], 0.001);
     }
 
     public function test_impuesto_debitos_creditos_va_a_otros_tributos(): void

@@ -301,9 +301,10 @@ final class LibroIvaDigitalValidacionSupport
             $tipo = substr($linea, 8, 3);
             $cantAlic = (int) substr($linea, 237, 1);
             $esSinAlicuota = in_array($tipo, LibroIvaDigitalComprasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true);
+            $esDespacho066 = LibroIvaDigitalMapeosSupport::esTipoDespachoImportacion($tipo);
             $codDoc = substr($linea, 52, 2);
             $nroDoc = ltrim(substr($linea, 54, 20), '0');
-            if ($nroDoc === '' && $codDoc !== '99') {
+            if ($nroDoc === '' && $codDoc !== '99' && ! $esDespacho066) {
                 self::agregar(
                     $avisos,
                     'COMPRAS_CBTE línea '.($i + 1).": nro. de documento 0 solo es válido con código 99 (tiene {$codDoc}).",
@@ -372,7 +373,8 @@ final class LibroIvaDigitalValidacionSupport
                     'COMPRAS_CBTE línea '.($i + 1).': Otros tributos no puede ser negativo.',
                 );
             }
-            if (abs($suma - $total) > 0.05) {
+            // Tipo 066: neto/IVA van en IMPORTACION_BIENES_ALICUOTA, no en COMPRAS_ALICUOTAS.
+            if (! $esDespacho066 && abs($suma - $total) > 0.05) {
                 $desbalance++;
                 $ejDesbalance ??= sprintf(
                     'COMPRAS_CBTE línea %d: total %.2f distinto de la suma de componentes %.2f.',
@@ -410,6 +412,20 @@ final class LibroIvaDigitalValidacionSupport
             self::agregar(
                 $avisos,
                 "Se desviaron {$desviadosServicios} compra(s) con CUIT país (extranjero) a IMPORTACION_SERVICIOS_CREDITO_FISCAL.txt; el Portal rechaza ese CUIT en COMPRAS_CBTE. Ver «Compras omitidas» e INFORME_COMPRAS_OMITIDOS.csv.",
+            );
+        }
+        $desviadosBienes = (int) data_get($resultado, 'compras.resumen.desviados_importacion_bienes', 0);
+        if ($desviadosBienes > 0) {
+            self::agregar(
+                $avisos,
+                "Se desviaron {$desviadosBienes} despacho(s) de importación (tipos marcados en el ABM) a tipo 066 / IMPORTACION_BIENES_ALICUOTA.txt.",
+            );
+        }
+        $omitidosSinDespacho = (int) data_get($resultado, 'compras.resumen.omitidos_sin_despacho', 0);
+        if ($omitidosSinDespacho > 0) {
+            self::agregar(
+                $avisos,
+                "Se omitieron {$omitidosSinDespacho} despacho(s) sin número de despacho (completar leyenda o lote.numerodespacho). Ver «Compras omitidas».",
             );
         }
         if ($pesTipoCambioMal > 0) {

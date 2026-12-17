@@ -169,6 +169,20 @@
             </div>
         </div>
         <div class="form-group row">
+            <label for="es_despacho_importacion" class="col-lg-4 control-label text-right pr-2">Despacho importaci&oacute;n (066)</label>
+            <div class="col-lg-8">
+                @php
+                    $esDespacho = old('es_despacho_importacion', $data->es_despacho_importacion ?? false);
+                    $esDespacho = filter_var($esDespacho, FILTER_VALIDATE_BOOLEAN);
+                @endphp
+                <select name="es_despacho_importacion" id="es_despacho_importacion" class="form-control">
+                    <option value="0" @selected(! $esDespacho)>No</option>
+                    <option value="1" @selected($esDespacho)>S&iacute; — Libro IVA Digital tipo 066</option>
+                </select>
+                <small class="form-text text-muted">Marcar los tipos que son despacho de aduana. El Libro IVA Digital los exporta como 066 (Importaciones de Bienes), no como Factura A.</small>
+            </div>
+        </div>
+        <div class="form-group row">
             <label for="retieneiva" class="col-lg-4 control-label text-right pr-2 requerido">Retiene IVA</label>
             <div class="col-lg-8">
                 <select name="retieneiva" id="retieneiva" class="form-control" required>

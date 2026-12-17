@@ -68,14 +68,20 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
             }
         }
 
-        if (($tipo === 'G' || $tipo === 'I') && $tasa <= 0) {
+        if (($tipo === 'G' || $tipo === 'I' || $tipo === 'IM') && $tasa <= 0) {
             $tasa = self::tasaDesdeColumnaONombre($concepto, $nombre);
+            if ($tipo === 'IM' && $tasa <= 0) {
+                $tasa = 21.0;
+            }
         }
 
         // «I» sin alícuota conocida no puede ir a LID 0003 con impuesto ≠ 0.
         if ($tipo === 'I' && $tasa <= 0) {
             $resuelto = self::resolverTipoNoInformado($concepto, $nombre);
-            if ($resuelto['tipo'] !== 'I' && $resuelto['tipo'] !== 'G') {
+            if ($resuelto['tipo'] === 'IM') {
+                $tipo = 'IM';
+                $tasa = $resuelto['tasa'] > 0 ? $resuelto['tasa'] : 21.0;
+            } elseif ($resuelto['tipo'] !== 'I' && $resuelto['tipo'] !== 'G') {
                 $tipo = $resuelto['tipo'];
             } else {
                 return ['destino' => 'otros', 'tasa' => 0.0];
@@ -142,15 +148,22 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
             '5' => 'N',
             '6' => 'P',
             '7', '8' => 'I',
-            // Columna 9: IVA importación sin neto en el comprobante. Va a otros
-            // tributos (tipo vacío no entra a destinoRubroLid como IVA).
-            '9' => '',
+            // Columna 9: IVA importación (despacho 066 / crédito fiscal).
+            '9' => 'IM',
             default => 'N',
         };
 
+        $tasa = 0.0;
+        if ($tipo === 'I' || $tipo === 'IM') {
+            $tasa = self::tasaDesdeColumnaONombre($concepto, $nombre);
+            if ($tipo === 'IM' && $tasa <= 0) {
+                $tasa = 21.0;
+            }
+        }
+
         return [
             'tipo' => $tipo,
-            'tasa' => $tipo === 'I' ? self::tasaDesdeColumnaONombre($concepto, $nombre) : 0.0,
+            'tasa' => $tasa,
         ];
     }
 
@@ -174,7 +187,7 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
     private static function tasaDesdeColumnaONombre(Concepto_Ivacompra $concepto, string $nombre): float
     {
         $columna = self::numeroColumna($concepto);
-        if ($columna === '7') {
+        if ($columna === '7' || $columna === '9') {
             return 21.0;
         }
 

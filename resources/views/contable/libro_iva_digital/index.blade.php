@@ -402,7 +402,7 @@
                                 <tr>
                                     <td><code>{{ LibroIvaDigitalArchivosSupport::IMPORTACION_BIENES_ALICUOTA }}</code></td>
                                     <td class="text-right">{{ number_format($resultado['importaciones']['resumen']['bienes'] ?? 0, 0, ',', '.') }}</td>
-                                    <td class="text-muted">Tabla <code>libro_iva_importacion_bien</code></td>
+                                    <td class="text-muted">Tabla auxiliar + tipos con flag despacho (066)</td>
                                 </tr>
                                 <tr>
                                     <td><code>{{ LibroIvaDigitalArchivosSupport::IMPORTACION_SERVICIOS_CREDITO_FISCAL }}</code></td>
@@ -599,8 +599,10 @@
 
                     <p class="text-muted small mb-0">
                         Período {{ $resultado['periodo']['etiqueta'] ?? '' }}.
-                        Importaciones y ajustes manuales DJ se cargan en las tablas auxiliares
-                        (<code>libro_iva_importacion_*</code>, <code>libro_iva_ajuste_dj</code>).
+                        Importaciones de bienes: además de la tabla auxiliar
+                        (<code>libro_iva_importacion_bien</code>), los tipos de compra con el flag
+                        «Despacho importación (066)» en el ABM salen como tipo 066 si tienen número
+                        de despacho (lote o leyenda). Ajustes DJ: <code>libro_iva_ajuste_dj</code>.
                         Las ventas del Libro / IVA Simple usan el mismo filtro que el reporte
                         <strong>IVA ventas</strong> (punto de venta y tipo con tilde
                         &laquo;Va al IVA ventas&raquo;; no exige CAE; incluye letra T / TurIVA

@@ -13,7 +13,7 @@ namespace App\Support\Contable\LibroIvaDigital;
 final class LibroIvaDigitalComprasAlicuotaSupport
 {
     /** @var list<string> */
-    public const TIPOS_PV_CERO = ['033', '099', '331', '332'];
+    public const TIPOS_PV_CERO = ['033', '066', '099', '331', '332'];
 
     /** Factura / ND / NC B. */
     public const TIPOS_B = ['006', '007', '008'];
@@ -34,6 +34,8 @@ final class LibroIvaDigitalComprasAlicuotaSupport
      */
     public static function asegurarRegistro(array $registro): array
     {
+        $ivaImportacion = (float) ($registro['iva_importacion'] ?? 0);
+        $tasaIvaImportacion = (float) ($registro['tasa_iva_importacion'] ?? 21);
         $cabecera = $registro['cabecera'];
         $cabecera['numero_identificacion'] = LibroIvaDigitalComprasCuitSupport::resolver(
             (string) ($cabecera['numero_identificacion'] ?? ''),
@@ -55,6 +57,8 @@ final class LibroIvaDigitalComprasAlicuotaSupport
             $registro = [
                 'cabecera' => $cabecera,
                 'alicuotas' => [],
+                'iva_importacion' => $ivaImportacion,
+                'tasa_iva_importacion' => $tasaIvaImportacion,
             ];
 
             return LibroIvaDigitalComprasImportesSupport::cerrarRegistro(
@@ -72,6 +76,8 @@ final class LibroIvaDigitalComprasAlicuotaSupport
             'cabecera' => $cabecera,
             'alicuotas' => $alicuotas,
         ]);
+        $registro['iva_importacion'] = $ivaImportacion;
+        $registro['tasa_iva_importacion'] = $tasaIvaImportacion;
 
         $doc = (string) ($registro['cabecera']['codigo_documento'] ?? '80');
         $cuit = (string) ($registro['cabecera']['numero_identificacion'] ?? '0');
