@@ -12,11 +12,20 @@ use App\Support\Ventas\VentaImporteDosDecimalesSupport;
  * La anulación completa invierte el asiento entero. La parcial conserva las
  * cuentas del haber de esa factura (ventas, IVA) prorrateadas, y la
  * contrapartida va entera a L-notas de crédito. No revierte el medio de pago.
+ *
+ * El prorrateo solo vale si la NC y la factura tienen la misma composición
+ * (neto + IVA, misma proporción). Si alguna trae percepciones u otros conceptos,
+ * devuelve vacío y el asiento se arma desde los conceptos de la NC: prorratear
+ * mete la percepción dentro de ventas e IVA.
  */
 final class FacturacionLocalNotaCreditoAsientoSupport
 {
+    private const TOLERANCIA_PROPORCION_IVA = 0.005;
+
     /**
      * @param  iterable<mixed>  $movimientos  Movimientos del asiento de la factura.
+     * @param  iterable<mixed>  $conceptosNc  Conceptos (concepto, importe) de la NC.
+     * @param  iterable<mixed>  $conceptosFactura  venta_impuesto de la factura origen.
      * @return list<array{empresa_id:int, cuentacontable_id:int, centrocosto_id:?int, monto:float}>
      */
     public static function parcialDesdeFactura(
@@ -24,6 +33,8 @@ final class FacturacionLocalNotaCreditoAsientoSupport
         float $totalComprobante,
         int $empresaId,
         int $cuentaNotasCreditoId,
+        iterable $conceptosNc,
+        iterable $conceptosFactura,
     ): array {
         if ($empresaId <= 0 || $cuentaNotasCreditoId <= 0) {
             return [];
@@ -31,6 +42,13 @@ final class FacturacionLocalNotaCreditoAsientoSupport
 
         $totalNc = VentaImporteDosDecimalesSupport::redondear(abs($totalComprobante));
         if ($totalNc < 0.01) {
+            return [];
+        }
+
+        if (! self::mismaComposicion(
+            self::composicion($conceptosNc, $totalNc),
+            self::composicion($conceptosFactura, 0.0),
+        )) {
             return [];
         }
 
@@ -103,5 +121,60 @@ final class FacturacionLocalNotaCreditoAsientoSupport
         ];
 
         return $lineas;
+    }
+
+    /**
+     * @param  iterable<mixed>  $conceptos
+     * @return array{total: float, iva: float, otros: float}
+     */
+    private static function composicion(iterable $conceptos, float $totalDefault): array
+    {
+        $total = 0.0;
+        $iva = 0.0;
+        $otros = 0.0;
+        foreach ($conceptos as $conc) {
+            $nombre = trim((string) data_get($conc, 'concepto', ''));
+            $importe = abs((float) data_get($conc, 'importe', 0));
+            if ($importe < 0.01 || strcasecmp($nombre, 'Subtotal') === 0) {
+                continue;
+            }
+            if (strcasecmp($nombre, 'Total') === 0) {
+                $total = $importe;
+
+                continue;
+            }
+            if (preg_match('/^(Gravado|Exento|No Gravado|Descuento)/i', $nombre) === 1) {
+                continue;
+            }
+            if (stripos($nombre, 'Iva') === 0) {
+                $iva += $importe;
+
+                continue;
+            }
+            $otros += $importe;
+        }
+
+        return [
+            'total' => $total >= 0.01 ? $total : $totalDefault,
+            'iva' => $iva,
+            'otros' => $otros,
+        ];
+    }
+
+    /**
+     * @param  array{total: float, iva: float, otros: float}  $nc
+     * @param  array{total: float, iva: float, otros: float}  $factura
+     */
+    private static function mismaComposicion(array $nc, array $factura): bool
+    {
+        if ($nc['otros'] >= 0.01 || $factura['otros'] >= 0.01) {
+            return false;
+        }
+        if ($nc['total'] < 0.01 || $factura['total'] < 0.01) {
+            return false;
+        }
+
+        return abs($nc['iva'] / $nc['total'] - $factura['iva'] / $factura['total'])
+            <= self::TOLERANCIA_PROPORCION_IVA;
     }
 }

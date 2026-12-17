@@ -591,24 +591,87 @@ class PedidoImportarTareasDesdeL8Service
      */
     private function remapearOctPedidoCombinacionTalle(array $octRows, array $mapaPcL8aL12): array
     {
-        if ($octRows === [] || $mapaPcL8aL12 === []) {
+        if ($octRows === []) {
             return $octRows;
         }
 
-        $mapaPct = $this->mapaPctL8aL12($mapaPcL8aL12);
-        if ($mapaPct === []) {
-            return $octRows;
-        }
+        $mapaPct = $mapaPcL8aL12 === [] ? [] : $this->mapaPctL8aL12($mapaPcL8aL12);
 
-        foreach ($octRows as &$row) {
+        $out = [];
+        $sinMapa = [];
+        foreach ($octRows as $row) {
             $pctL8 = (int) ($row['pedido_combinacion_talle_id'] ?? 0);
             if ($pctL8 > 0 && isset($mapaPct[$pctL8])) {
                 $row['pedido_combinacion_talle_id'] = $mapaPct[$pctL8];
+                $out[] = $row;
+                continue;
+            }
+            $sinMapa[] = $row;
+        }
+
+        // Sin mapa el id L8 se conserva solo si en L12 ese pct es la misma pieza y talle:
+        // los numeradores de L8 y L12 se cruzaron y el mismo id es de otro pedido.
+        $pctIguales = $this->pctMismaPiezaEnL8yL12(array_map(
+            static fn (array $r): int => (int) ($r['pedido_combinacion_talle_id'] ?? 0),
+            $sinMapa
+        ));
+        foreach ($sinMapa as $row) {
+            $pctL8 = (int) ($row['pedido_combinacion_talle_id'] ?? 0);
+            if (isset($pctIguales[$pctL8])) {
+                $out[] = $row;
+                continue;
+            }
+            Log::warning('ferli.l8.importar_tareas.oct_pct_otro_pedido', [
+                'oct_id_l8' => $row['id'] ?? null,
+                'ordentrabajo_id' => $row['ordentrabajo_id'] ?? null,
+                'pedido_combinacion_talle_id' => $pctL8,
+            ]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<int>  $pctIds
+     * @return array<int, true> pct que en L8 y L12 son la misma pieza (artículo, combinación, talle)
+     */
+    private function pctMismaPiezaEnL8yL12(array $pctIds): array
+    {
+        $pctIds = array_values(array_unique(array_filter($pctIds, static fn (int $id): bool => $id > 0)));
+        if ($pctIds === []) {
+            return [];
+        }
+        try {
+            $fuente = $this->reader->resolverFuente();
+        } catch (\Throwable) {
+            return [];
+        }
+        if ($fuente['fuente'] !== 'mysql_l8' || $fuente['conexion'] === null) {
+            return [];
+        }
+
+        $firmas = static function ($conexion) use ($pctIds): array {
+            $out = [];
+            foreach ($conexion->table('pedido_combinacion_talle as pct')
+                ->join('pedido_combinacion as pc', 'pc.id', '=', 'pct.pedido_combinacion_id')
+                ->whereIn('pct.id', $pctIds)
+                ->get(['pct.id', 'pct.talle_id', 'pc.articulo_id', 'pc.combinacion_id']) as $r) {
+                $out[(int) $r->id] = $r->articulo_id.'|'.$r->combinacion_id.'|'.$r->talle_id;
+            }
+
+            return $out;
+        };
+
+        $l8 = $firmas($fuente['conexion']);
+        $l12 = $firmas(DB::connection());
+        $iguales = [];
+        foreach ($l8 as $id => $firma) {
+            if (($l12[$id] ?? null) === $firma) {
+                $iguales[$id] = true;
             }
         }
-        unset($row);
 
-        return $octRows;
+        return $iguales;
     }
 
     /**

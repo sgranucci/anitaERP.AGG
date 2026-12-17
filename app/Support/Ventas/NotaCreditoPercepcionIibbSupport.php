@@ -30,8 +30,9 @@ use App\Support\Configuracion\Sircip\SircipConceptoSupport;
  * El resto de las jurisdicciones se prorratea.
  *
  * NC = tipotransaccion.operacion = C (NCG/NCE pueden tener signo S en AGG).
- * Corre en AGG (y el resto) solo en facturación mostrador admin.
- * No entra en POS (gastronomía / estacionamiento / canje).
+ * Corre en AGG (y el resto) en facturación mostrador admin y en la NC de
+ * facturación local con factura origen. No entra en el resto del POS
+ * (gastronomía / estacionamiento / canje).
  * No aplica a facturas / ND.
  */
 final class NotaCreditoPercepcionIibbSupport

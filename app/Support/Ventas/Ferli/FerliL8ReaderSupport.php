@@ -18,6 +18,9 @@ final class FerliL8ReaderSupport
         if (! EntornoEmpresaSupport::esFerli()) {
             throw new RuntimeException('La importación desde L8 solo aplica a Calzados Ferli.');
         }
+        if (! config('ferli_l8.importacion_habilitada')) {
+            throw new RuntimeException('La importación desde L8 está deshabilitada (FERLI_L8_IMPORTACION_HABILITADA=false): L8 ya no opera.');
+        }
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services\Ventas\Ferli;
 
 use App\Support\Ventas\Ferli\FerliL8ReaderSupport;
+use App\Support\Ventas\Ferli\OrdentrabajoStockAsociacionSupport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -426,6 +427,15 @@ class PedidoImportarUnoRenumeradoDesdeL8Service
                 DB::table('ordentrabajo_tarea')->insert($ottRow);
             }
 
+            $pcL8PorId = $combinaciones->keyBy(static fn ($pc) => (int) $pc->id);
+            $piezaPorPctL8 = [];
+            foreach ($talles as $talle) {
+                $pc = $pcL8PorId[(int) $talle->pedido_combinacion_id] ?? null;
+                if ($pc) {
+                    $piezaPorPctL8[(int) $talle->id] = [(int) $pc->articulo_id, (int) $pc->combinacion_id];
+                }
+            }
+
             foreach ($octs as $oct) {
                 $octRow = FerliL8ImportRowSupport::normalize('ordentrabajo_combinacion_talle', (array) $oct, $colsOct);
                 unset($octRow['id']);
@@ -439,7 +449,10 @@ class PedidoImportarUnoRenumeradoDesdeL8Service
                     throw new RuntimeException("Sin mapa PCT para OCT pct={$pctL8}.");
                 }
                 $octRow['pedido_combinacion_talle_id'] = $mapaPct[$pctL8];
-                $octRow['ordentrabajo_stock_id'] = null;
+                $octRow['ordentrabajo_stock_id'] = $this->stockIdSiEsLaMismaPieza(
+                    $octRow['ordentrabajo_stock_id'] ?? null,
+                    $piezaPorPctL8[$pctL8] ?? null
+                );
                 DB::table('ordentrabajo_combinacion_talle')->insert($octRow);
             }
 
@@ -465,5 +478,24 @@ class PedidoImportarUnoRenumeradoDesdeL8Service
         }
 
         return $stats;
+    }
+
+    /**
+     * @param  array{0: int, 1: int}|null  $pieza  artículo y combinación del renglón L8
+     */
+    private function stockIdSiEsLaMismaPieza(mixed $stockId, ?array $pieza): ?int
+    {
+        $stockId = (int) ($stockId ?? 0);
+        if ($stockId <= 0 || $pieza === null) {
+            return null;
+        }
+        $error = OrdentrabajoStockAsociacionSupport::errorSiNoCoincideConOtStock((string) $stockId, $pieza[0], $pieza[1]);
+        if ($error !== null) {
+            Log::warning('ferli.l8.importar_uno.stock_otra_pieza', ['ordentrabajo_stock_id' => $stockId, 'error' => $error]);
+
+            return null;
+        }
+
+        return $stockId;
     }
 }

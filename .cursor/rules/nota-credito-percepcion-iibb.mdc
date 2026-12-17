@@ -18,6 +18,7 @@ NC se detecta por `tipotransaccion.operacion = C` (NCG/NCE en AGG pueden tener `
 |---|---|
 | Mostrador admin (`ventas/factura`) | **Sí** (AGG incluido) |
 | NCP cobranza (`COBRANZA_NC_PERCEPCION_IIBB`) | Configurable. **El Bierzo = false** (sin IIBB) |
+| Facturación local (NC con factura origen: devolución, cambio marketplace) | **Sí**. Entra como POS pero hereda del origen (`origen_facturacion_local`). Incidente NCD A-00026-14: FAC sin percepción, NC parcial recalculó CABA 1,5 % |
 | POS gastronomía / estacionamiento / canje | **No** (`esEmisionPos`) |
 | Factura / ND común | **No** |
 | ND que revierte una NC de mostrador | **Copia** las percepciones de la NC (vacío si la NC no percibió). Punto único: `NotaDebitoReversionNotaCreditoSupport`. No corre en POS |

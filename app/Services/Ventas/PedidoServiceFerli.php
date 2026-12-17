@@ -12,6 +12,7 @@ use App\Services\Configuracion\ImpuestoService;
 use App\Support\Ventas\PuntoventaEmpresaSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
 use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
+use App\Support\Ventas\Ferli\OrdentrabajoStockAsociacionSupport;
 use App\Support\Ventas\ClienteProvinciaIibbSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
 use App\Models\Ventas\Cliente_Entrega;
@@ -1288,10 +1289,16 @@ class PedidoServiceFerli
 						if (($ot_stock_ids[$i_comb] > 0 || $clienteot_id == config("consprod.CLIENTE_STOCK")) &&
 							is_object($ordentrabajo))
 						{
-							if ($ot_stock_ids[$i_comb] > 0)
+							if ($ot_stock_ids[$i_comb] > 0) {
+								OrdentrabajoStockAsociacionSupport::assertCoincideConOtStock(
+									(string) $ot_stock_ids[$i_comb],
+									(int) $articulo->id,
+									(int) $combinacion->id
+								);
 								$this->generaMovimientoStock($data['fecha'], $pedido_combinacion, 
 														$ordentrabajo, $articulo, $combinacion,
 														$ot_stock_ids[$i_comb], $deposito_ids[$i_comb]);
+							}
 							else
 								$this->generaMovimientoStock($data['fecha'], $pedido_combinacion, 
 														$ordentrabajo, $articulo, $combinacion, 0, 0);

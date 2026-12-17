@@ -3808,10 +3808,13 @@ class FacturacionService
 		if ($detraerPercepcionesConceptoPrecioFinal) {
 			$datosCliente[FacturaLineaPrecioImpresionSupport::FLAG_DETRAER_PERCEPCIONES_PRECIO_FINAL] = true;
 		}
+		// Facturación local entra como POS, pero su NC sale contra una factura A/B
+		// con percepción: hereda la del origen (AGIP: parcial sin 901), no recalcula.
 		NotaCreditoPercepcionIibbSupport::anexarOrigenSiCorresponde(
 			$datosCliente,
 			$data,
 			! $this->esEmisionPos($data)
+				|| ! empty($data['opciones_emision']['origen_facturacion_local'])
 		);
 		if (! $this->esEmisionPos($data) && NotaDebitoReversionNotaCreditoSupport::payloadEsReversion($data)) {
 			$errorReversion = NotaDebitoReversionNotaCreditoSupport::errorAlEmitir(
@@ -4378,11 +4381,14 @@ class FacturacionService
 							return ['error' => 'Falta la cuenta de L-notas de crédito en Cuentas automáticas (Facturación local).'];
 						}
 						if ($asientoFactura) {
+							$factura->loadMissing('venta_impuestos');
 							$asientoContable = FacturacionLocalNotaCreditoAsientoSupport::parcialDesdeFactura(
 								$asientoFactura->asiento_movimientos ?? [],
 								(float) $totalComprobante,
 								(int) $empresa->id,
 								$cuentaNcLocalId,
+								$conceptosTotales,
+								$factura->venta_impuestos ?? [],
 							);
 						}
 						$data['opciones_emision']['asiento_medios_pago'] = [];

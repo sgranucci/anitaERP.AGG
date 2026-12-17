@@ -27,6 +27,7 @@ use App\Support\Ventas\PedidoPickingFerliSupport;
 use App\Support\Ventas\Ferli\EtiquetaOtCajaFotoZplSupport;
 use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
 use App\Support\Ventas\Ferli\OrdentrabajoMezclaArticuloSupport;
+use App\Support\Ventas\Ferli\OrdentrabajoStockAsociacionSupport;
 use App\Support\Ventas\OrdentrabajoEmisionCopiaSupport;
 use App\Support\Ventas\OrdentrabajoEmisionPreimpresoLayout;
 use App\Support\Ventas\OrdentrabajoEmisionTextoSupport;
@@ -289,6 +290,15 @@ class OrdentrabajoService
 					}
 
 					$combinacion = Combinacion::find($pedido_combinacion->combinacion_id);
+
+					// OT / lote de stock solo de la misma pieza (caso 30808↔31169).
+					if ($ordentrabajo_stock_codigo > 0 && $articulo && $combinacion) {
+						OrdentrabajoStockAsociacionSupport::assertCoincideConOtStock(
+							(string) $ordentrabajo_stock_codigo,
+							(int) $articulo->id,
+							(int) $combinacion->id
+						);
+					}
 
 					// Lee el cliente
 					$cliente = $this->clienteQuery->traeClienteporId($pedido->cliente_id);

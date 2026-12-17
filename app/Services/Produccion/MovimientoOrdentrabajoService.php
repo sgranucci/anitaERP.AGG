@@ -15,6 +15,7 @@ use App\Support\Configuracion\CupsRemotoImpresionSupport;
 use App\Support\Produccion\OrdentrabajoTareaFechaSupport;
 use App\Support\Stock\OtTerminadaAltaStockFerliSupport;
 use App\Support\Ventas\Ferli\OtConsultaDivisionPickingSupport;
+use App\Support\Ventas\Ferli\OrdentrabajoStockAsociacionSupport;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -743,7 +744,7 @@ class MovimientoOrdentrabajoService
 
 	/**
 	 * OT de clientes asociadas a una OT de stock (ordentrabajo_stock_id).
-	 * No reimprime las que ya tienen tarea Facturada.
+	 * Solo misma pieza que la OT de stock; no reimprime facturadas ni otro artículo.
 	 *
 	 * @param  array<string, mixed>  $request
 	 * @param  list<int>  $pedidoCombinacionYaImpresos
@@ -755,75 +756,99 @@ class MovimientoOrdentrabajoService
 			return;
 		}
 
+		$codigoOtStock = trim((string) ($ot->codigo ?? ''));
+		if ($codigoOtStock === '') {
+			$codigoOtStock = (string) $ordentrabajoId;
+		}
+
+		$firmasStock = OrdentrabajoStockAsociacionSupport::firmasDeOt($codigoOtStock);
+		if ($firmasStock === []) {
+			return;
+		}
+
 		$otStock = $this->ordentrabajo_combinacion_talleRepository->findPorOrdentrabajoStockId($ot->codigo);
-		$anterOrdenTrabajo_id = 0;
-		$totalPares = 0;
-		$reporte = '';
-		$nombreReporte = '';
-		$yaImpresos = array_fill_keys(array_map('intval', $pedidoCombinacionYaImpresos), true);
 		$yaFacturadas = $this->ordentrabajoIdsConTareaFacturada(
 			$otStock->pluck('ordentrabajo_id')->map(static fn ($id) => (int) $id)->all()
 		);
+		$yaImpresos = array_fill_keys(array_map('intval', $pedidoCombinacionYaImpresos), true);
 
+		$lineas = [];
 		foreach ($otStock as $otItem) {
 			$otAsociadaId = (int) $otItem->ordentrabajo_id;
 			if ($otAsociadaId === $ordentrabajoId) {
 				continue;
 			}
-			if (isset($yaFacturadas[$otAsociadaId])) {
-				continue;
-			}
 
 			$pct = $otItem->pedido_combinacion_talles;
-			if (! $pct || ! $pct->pedidos_combinacion) {
+			$pc = $pct?->pedidos_combinacion;
+			if (! $pct || ! $pc) {
 				continue;
 			}
 
-			$pedidoCombinacionId = (int) $pct->pedidos_combinacion->id;
-			if ($pedidoCombinacionId > 0 && isset($yaImpresos[$pedidoCombinacionId])) {
-				continue;
+			$pc->loadMissing(['articulos', 'combinaciones', 'pedidos']);
+			$cliente = $this->clienteRepository->find($otItem->cliente_id);
+			$otAsociada = $this->ordentrabajoRepository->find($otAsociadaId);
+			$codigoAsociada = trim((string) ($otAsociada->codigo ?? ''));
+			if ($codigoAsociada === '') {
+				$codigoAsociada = (string) $otAsociadaId;
 			}
 
-			if ($otAsociadaId !== $anterOrdenTrabajo_id) {
-				if ($anterOrdenTrabajo_id != 0 && $reporte !== '') {
-					$reporte .= chr(27).chr(33).chr(32);
-					$reporte .= "\nTotal pares: ".$totalPares."\n\n\n\n\n\n\n\n\n\n\n\n\n";
-					$reporte .= chr(27).chr(33).chr(2)."\n";
-					$this->enviarTicketTermicoEmpaque($nombreReporte, $reporte);
-				}
-
-				$nombreReporte = 'tmp/OTstock-'.$otAsociadaId.'.txt';
-				$reporte = chr(27).chr(33).chr(2);
-				$reporte .= 'ORDEN DE TRABAJO NRO. '.$otAsociadaId."\n";
-				$reporte .= 'ASOCIADA A LA OT DE STOCK NRO. '.$ordentrabajoId."\n";
-				$reporte .= 'PEDIDO NRO: '.$pct->pedidos_combinacion->pedido_id."\n";
-
-				$cliente = $this->clienteRepository->find($otItem->cliente_id);
-				if ($cliente) {
-					$reporte .= chr(27).chr(33).chr(32).$cliente->nombre."\n\n";
-				}
-
-				$reporte .= "Articulo: \n";
-				$reporte .= chr(27).chr(33).chr(32).$request['articulo']."\n";
-				$reporte .= chr(27).chr(33).chr(2).'SKU: '.$request['sku']."\n\n";
-				$reporte .= 'Combinacion: '.$request['combinacion']."\n\n";
-				$reporte .= "MEDIDAS\n";
-
-				$anterOrdenTrabajo_id = $otAsociadaId;
-				$totalPares = 0;
-			}
-
-			$nombreTalle = $pct->talles->nombre ?? '';
-			$reporte .= 'Talle: '.$nombreTalle.
-						' Cantidad: '.$pct->cantidad."\n";
-			$totalPares += $pct->cantidad;
+			$lineas[] = [
+				'ordentrabajo_id' => $otAsociadaId,
+				'ordentrabajo_codigo' => $codigoAsociada,
+				'cliente_nombre' => (string) ($cliente->nombre ?? ''),
+				'pedido_codigo' => (string) ($pc->pedidos->codigo ?? $pc->pedido_id ?? ''),
+				'pedido_combinacion_id' => (int) $pc->id,
+				'articulo_id' => (int) $pc->articulo_id,
+				'combinacion_id' => (int) $pc->combinacion_id,
+				'articulo' => (string) ($pc->articulos->descripcion ?? $request['articulo'] ?? ''),
+				'sku' => (string) ($pc->articulos->sku ?? $request['sku'] ?? ''),
+				'combinacion' => (string) ($pc->combinaciones->nombre ?? $request['combinacion'] ?? ''),
+				'talle' => (string) ($pct->talles->nombre ?? ''),
+				'cantidad' => (float) $pct->cantidad,
+			];
 		}
 
-		if ($totalPares > 0 && $reporte !== '') {
+		$tickets = OrdentrabajoStockAsociacionSupport::armarTicketsAsociadas(
+			$codigoOtStock,
+			$firmasStock,
+			$lineas,
+			$yaFacturadas,
+			$yaImpresos
+		);
+
+		foreach ($tickets as $ticket) {
+			$reporte = chr(27).chr(33).chr(2);
+			$reporte .= 'ORDEN DE TRABAJO NRO. '.$ticket['codigo_ot']."\n";
+			$reporte .= 'ASOCIADA A LA OT DE STOCK NRO. '.$ticket['codigo_ot_stock']."\n";
+			if ($ticket['pedido'] !== '') {
+				$reporte .= 'PEDIDO NRO: '.$ticket['pedido']."\n";
+			}
+			if ($ticket['cliente'] !== '') {
+				$reporte .= chr(27).chr(33).chr(32).$ticket['cliente']."\n\n";
+			}
+			$reporte .= chr(27).chr(33).chr(2);
+			$reporte .= "Articulo: \n";
+			$reporte .= chr(27).chr(33).chr(32).$ticket['articulo']."\n";
+			$reporte .= chr(27).chr(33).chr(2).'SKU: '.$ticket['sku']."\n\n";
+			$reporte .= 'Combinacion: '.$ticket['combinacion']."\n\n";
+			$reporte .= "MEDIDAS\n";
+			foreach ($ticket['medidas'] as $medida) {
+				$reporte .= 'Talle: '.$medida['nombretalle']
+					.' Cantidad: '.number_format((float) $medida['cantidad'], 6, '.', '')."\n";
+			}
+			$pares = (float) $ticket['pares'];
+			$paresTexto = abs($pares - round($pares)) < 0.0001
+				? (string) (int) round($pares)
+				: number_format($pares, 2, '.', '');
 			$reporte .= chr(27).chr(33).chr(32);
-			$reporte .= "\nTotal pares: ".$totalPares."\n\n\n\n\n\n\n\n\n\n\n\n\n";
+			$reporte .= "\nTotal pares: ".$paresTexto."\n\n\n\n\n\n\n\n\n\n\n\n\n";
 			$reporte .= chr(27).chr(33).chr(2)."\n";
-			$this->enviarTicketTermicoEmpaque($nombreReporte, $reporte);
+
+			$this->enviarTicketTermicoEmpaque(
+				'tmp/OTstock-'.$ticket['codigo_ot'].'-'.$ticket['pedido'].'.txt',
+				$reporte
+			);
 		}
 	}
 
