@@ -9811,7 +9811,9 @@ class FacturacionService
 	 * Detalle (stkmov, vengrav, …) antes que cabecera (venta). Cada DELETE es best-effort:
 	 * un fallo en una tabla no impide borrar el resto (evita huérfanos tras error 239).
 	 *
-	 * @param  bool  $omitirContabilidadAnita  true en gastronomía modo mínimo: no toca subdiario/ctamov (nunca se insertaron).
+	 * @param  bool  $omitirContabilidadAnita  true en gastronomía modo mínimo: no toca subdiario/ctamov
+	 *                                         ni tablas que el modo mínimo nunca inserta
+	 *                                         (comprob, compaux, venibr, climov; ver config gastronomia.anita_modo_minimo).
 	 */
 	public function borraAnita($tipo, $letra, $puntoventa, $numero, $empresa, bool $omitirContabilidadAnita = false, ?string $modoFacturacionPuntoventa = null)
 	{
@@ -9819,6 +9821,9 @@ class FacturacionService
 		$letra = (string) $letra;
 		$puntoventa = (string) $puntoventa;
 		$numero = (string) $numero;
+		// Modo mínimo = venta + vengrav + vencae (+ resvta Crown). No borrar lo que no se grabó:
+		// en IFX gastronomía Crown `venibr` ni siquiera existe (error 206 → spam digest).
+		$modoMinimo = $omitirContabilidadAnita;
 
 		if (config('app.empresa') == 'Calzados Ferli') {
 			$this->borraAnitaDeleteSeguro('stkvmed', 'stkvmed delete', 'ventas', "
@@ -9829,6 +9834,7 @@ class FacturacionService
 			", $puntoventa);
 		}
 
+		// stkmov: modo mínimo omite platos, pero insumos de fórmula pueden haberse grabado.
 		$this->borraAnitaDeleteSeguro('stkmov', 'stkmov delete', 'ventas', "
 			WHERE stkv_tipo = '".$tipo."' AND
 				stkv_letra = '".$letra."' AND
@@ -9845,33 +9851,35 @@ class FacturacionService
 			", $puntoventa);
 		}
 
-		$this->borraAnitaDeleteSeguro('compaux', 'compaux delete', 'ventas', "
-			WHERE compa_tipo = '".$tipo."' AND
-				compa_letra = '".$letra."' AND
-				compa_sucursal = '".$puntoventa."' AND
-				compa_nro_fact = '".$numero."'
-		", $puntoventa);
+		if (! $modoMinimo) {
+			$this->borraAnitaDeleteSeguro('compaux', 'compaux delete', 'ventas', "
+				WHERE compa_tipo = '".$tipo."' AND
+					compa_letra = '".$letra."' AND
+					compa_sucursal = '".$puntoventa."' AND
+					compa_nro_fact = '".$numero."'
+			", $puntoventa);
 
-		$this->borraAnitaDeleteSeguro('comprob', 'comprob delete', 'ventas', "
-			WHERE comp_tipo = '".$tipo."' AND
-				comp_letra = '".$letra."' AND
-				comp_sucursal = '".$puntoventa."' AND
-				comp_nro_fact = '".$numero."'
-		", $puntoventa);
+			$this->borraAnitaDeleteSeguro('comprob', 'comprob delete', 'ventas', "
+				WHERE comp_tipo = '".$tipo."' AND
+					comp_letra = '".$letra."' AND
+					comp_sucursal = '".$puntoventa."' AND
+					comp_nro_fact = '".$numero."'
+			", $puntoventa);
 
-		$this->borraAnitaDeleteSeguro('climov', 'climov delete', 'ventas', "
-			WHERE cliv_tipo = '".$tipo."' AND
-				cliv_letra = '".$letra."' AND
-				cliv_sucursal = '".$puntoventa."' AND
-				cliv_nro = '".$numero."'
-		", $puntoventa);
+			$this->borraAnitaDeleteSeguro('climov', 'climov delete', 'ventas', "
+				WHERE cliv_tipo = '".$tipo."' AND
+					cliv_letra = '".$letra."' AND
+					cliv_sucursal = '".$puntoventa."' AND
+					cliv_nro = '".$numero."'
+			", $puntoventa);
 
-		$this->borraAnitaDeleteSeguro('venibr', 'venibr delete', 'ventas', "
-			WHERE veni_tipo = '".$tipo."' AND
-				veni_letra = '".$letra."' AND
-				veni_sucursal = '".$puntoventa."' AND
-				veni_nro = '".$numero."'
-		", $puntoventa);
+			$this->borraAnitaDeleteSeguro('venibr', 'venibr delete', 'ventas', "
+				WHERE veni_tipo = '".$tipo."' AND
+					veni_letra = '".$letra."' AND
+					veni_sucursal = '".$puntoventa."' AND
+					veni_nro = '".$numero."'
+			", $puntoventa);
+		}
 
 		$this->borraAnitaDeleteSeguro('vengrav', 'vengrav delete', 'ventas', "
 			WHERE veng_tipo = '".$tipo."' AND
@@ -9887,7 +9895,7 @@ class FacturacionService
 				venc_nro = '".$numero."'
 		", $puntoventa);
 
-		if ($omitirContabilidadAnita || \App\Support\Configuracion\EntornoEmpresaSupport::esCrown()) {
+		if ($modoMinimo || \App\Support\Configuracion\EntornoEmpresaSupport::esCrown()) {
 			$this->borraAnitaDeleteSeguro('resvta', 'resvta delete', 'ventas', "
 				WHERE resv_tipo = '".$tipo."' AND
 					resv_letra = '".$letra."' AND
@@ -9905,7 +9913,7 @@ class FacturacionService
 				ven_nro = '".$numero."'
 		", $puntoventa);
 
-		if (! $omitirContabilidadAnita) {
+		if (! $modoMinimo) {
 			$this->borraAnitaDeleteSeguro('subdiario', 'subdiario delete', 'contab', "
 				WHERE subd_sistema='V' AND subd_tipo = '".$tipo."' AND
 					subd_letra = '".$letra."' AND
@@ -9924,6 +9932,7 @@ class FacturacionService
 
 	/**
 	 * DELETE en Informix por comprobante; registra warning y continúa si falla (p. ej. tabla vacía o 239).
+	 * Tabla inexistente (206): un solo warning por tabla/proceso (no satura el digest).
 	 */
 	private function borraAnitaDeleteSeguro(
 		string $tabla,
@@ -9943,14 +9952,37 @@ class FacturacionService
 		$this->aplicarPathSistemaAnitaComprobante($data, $sucursal);
 
 		try {
-			$apiAnita->apiCallEscritura($data, $contexto, 'facturacion.anita_bridge.fallo');
+			// Log vacío: este método decide el nivel (tabla 206 una sola vez; resto warning).
+			$apiAnita->apiCallEscritura($data, $contexto, '');
 		} catch (\Throwable $e) {
+			$msg = $e->getMessage();
+			if ($this->esErrorAnitaTablaInexistente($msg)) {
+				static $tablasInexistentesAvisadas = [];
+				$key = $sistema.'|'.$tabla;
+				if (! isset($tablasInexistentesAvisadas[$key])) {
+					$tablasInexistentesAvisadas[$key] = true;
+					Log::warning('facturacion.anita_bridge.borra_tabla_inexistente', [
+						'contexto' => $contexto,
+						'tabla' => $tabla,
+						'sistema' => $sistema,
+						'msg' => $msg,
+					]);
+				}
+
+				return;
+			}
 			Log::warning('facturacion.anita_bridge.borra_omitido', [
 				'contexto' => $contexto,
 				'tabla' => $tabla,
-				'msg' => $e->getMessage(),
+				'msg' => $msg,
 			]);
 		}
+	}
+
+	private function esErrorAnitaTablaInexistente(string $mensaje): bool
+	{
+		return str_contains($mensaje, 'is not in the database')
+			|| str_contains($mensaje, '206: The specified table');
 	}
 
 	public function grabaVenCae($tipo, $letra, $puntoventa, $numerocomprobante, $cae, $fechavencimientocae)

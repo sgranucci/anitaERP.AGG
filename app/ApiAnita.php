@@ -203,7 +203,9 @@ class ApiAnita
                     || self::esErrorCsvUnloadFaltante($trimIntento)
                 )
             ) {
-                Log::warning('anita_bridge.list_csv_faltante_reintento', [
+                // Reintento esperado (colisión cmd_sql / UNLOAD): debug, no warning.
+                // El warning del digest queda para el fallo final vía extraerMensajeError.
+                Log::debug('anita_bridge.list_csv_faltante_reintento', [
                     'intento' => $intento,
                     'tabla' => $data['tabla'] ?? null,
                     'sistema' => $data['sistema'] ?? null,
@@ -522,12 +524,15 @@ class ApiAnita
         $raw = (string) $this->apiCall($payload);
         $err = self::extraerMensajeError($raw === '' ? null : $raw);
         if ($err !== null) {
-            Log::warning($logEvento, [
-                'contexto' => $contexto,
-                'tabla' => $payload['tabla'] ?? null,
-                'acc' => $payload['acc'] ?? null,
-                'mensaje' => $err,
-            ]);
+            // $logEvento vacío: el caller registra (p. ej. borraAnitaDeleteSeguro con 206 esperado).
+            if ($logEvento !== '') {
+                Log::warning($logEvento, [
+                    'contexto' => $contexto,
+                    'tabla' => $payload['tabla'] ?? null,
+                    'acc' => $payload['acc'] ?? null,
+                    'mensaje' => $err,
+                ]);
+            }
             throw new \RuntimeException('Error al grabar en Anita ('.$contexto.'): '.$err);
         }
 
@@ -537,14 +542,16 @@ class ApiAnita
                 $detalle = $filas === 0
                     ? '0 filas afectadas (el WHERE no coincidió o el UPDATE no tuvo efecto)'
                     : 'respuesta sin confirmación de filas afectadas ('.$raw.')';
-                Log::warning($logEvento, [
-                    'contexto' => $contexto,
-                    'tabla' => $payload['tabla'] ?? null,
-                    'acc' => $payload['acc'] ?? null,
-                    'mensaje' => $detalle,
-                    'filas_afectadas' => $filas,
-                    'respuesta' => $raw,
-                ]);
+                if ($logEvento !== '') {
+                    Log::warning($logEvento, [
+                        'contexto' => $contexto,
+                        'tabla' => $payload['tabla'] ?? null,
+                        'acc' => $payload['acc'] ?? null,
+                        'mensaje' => $detalle,
+                        'filas_afectadas' => $filas,
+                        'respuesta' => $raw,
+                    ]);
+                }
                 throw new \RuntimeException('Error al grabar en Anita ('.$contexto.'): '.$detalle);
             }
         }

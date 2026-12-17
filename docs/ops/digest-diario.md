@@ -92,3 +92,12 @@ En samples del slow log el tiempo no es espera de fila (`Lock_time` ~2–3 ms) s
 ### `audits` con `LIKE '%CasinoOnline%'`
 
 Escanea ~1.4M filas. Usar `AuditsConsultaSupport::recientes(TesoreriaCrownCasinoOnline::class, …)` / `porIds`.
+
+### Warnings Laravel ruidosos (Crown / 2026-12)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| `retmov` + `acumulado_ganancias…retv_empresa` | Crown sin columna `retv_empresa` | Mitigado (`AnitaRetencionEsquemaSupport`) |
+| `zonamult` / `zonm_codjur` | Esquema sin `zonm_codjur` | Mitigado (fallback config; retries en debug) |
+| `venibr delete` 206 “not in the database” | Modo mínimo gastro no graba `venibr`; IFX sala no tiene la tabla | Mitigado: `borraAnita` omite tablas del modo mínimo |
+| `anita_bridge.list_csv_faltante_reintento` | Reintento UNLOAD/cmd_sql | Mitigado: log a `debug` (no entra en warning+) |
