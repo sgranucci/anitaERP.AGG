@@ -384,15 +384,17 @@ final class ConciliacionBancariaReferenciaSupport
             return $a === $b && $a !== '' && $a !== '0';
         }
 
-        if (! \Illuminate\Support\Facades\Schema::hasTable('cheque')
-            || ! \Illuminate\Support\Facades\Schema::hasColumn('cheque', 'cheque_reemplaza_id')) {
-            return false;
-        }
-
         static $cache = [];
         $clave = $a < $b ? $a.'|'.$b : $b.'|'.$a;
         if (array_key_exists($clave, $cache)) {
             return $cache[$clave];
+        }
+
+        static $hayCanje = null;
+        $hayCanje ??= \Illuminate\Support\Facades\Schema::hasTable('cheque')
+            && \Illuminate\Support\Facades\Schema::hasColumn('cheque', 'cheque_reemplaza_id');
+        if (! $hayCanje) {
+            return false;
         }
 
         $nuevos = \App\Models\Caja\Cheque::query()

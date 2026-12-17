@@ -26,6 +26,38 @@ final class RecepcionCircuitoRelacion
     }
 
     /**
+     * Los joins de factura / orden de pago solo se arman si la grilla, el orden o los cortes los usan.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function debeAplicarColumnas(array $filtros): bool
+    {
+        $claves = array_keys(self::campos());
+        foreach ((array) ($filtros['_columnas'] ?? []) as $key) {
+            if (in_array((string) $key, $claves, true)) {
+                return true;
+            }
+        }
+        if (is_string($filtros['columnas'] ?? null)) {
+            foreach (explode(',', (string) $filtros['columnas']) as $key) {
+                if (in_array(trim($key), $claves, true)) {
+                    return true;
+                }
+            }
+        }
+        foreach (['sort', 'agrupar'] as $bloque) {
+            foreach ((array) ($filtros[$bloque] ?? []) as $fila) {
+                $campo = is_array($fila) ? (string) ($fila['campo'] ?? '') : (string) $fila;
+                if (in_array($campo, $claves, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
      */
     public static function aplicarColumnas($query): void

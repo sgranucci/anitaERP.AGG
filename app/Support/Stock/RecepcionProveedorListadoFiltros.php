@@ -2,78 +2,153 @@
 
 namespace App\Support\Stock;
 
+use App\Support\Compras\ComprobanteProveedorListadoFiltros;
+use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Listado\FiltrosListadoRequest;
+use App\Support\Listado\ListadoAgrupacionSupport;
+use App\Support\Listado\ListadoOrdenamientoSupport;
+use App\Support\Listado\ListadoQbeFormulaSupport;
 use App\Support\Listado\ListadoQbeSupport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
+/**
+ * Filtros del listado de recepciones de proveedor (workbench: chips Empresa + Estado,
+ * búsqueda rápida y consulta avanzada QBE).
+ */
 class RecepcionProveedorListadoFiltros
 {
-    public const CAMPOS = [
-        'numerorecepcion' => ['etiqueta' => 'Nº recepción', 'tipo' => 'texto'],
-        'numerofactura' => ['etiqueta' => 'Nº factura', 'tipo' => 'texto'],
-        'numeroordencompra' => ['etiqueta' => 'Nº OC', 'tipo' => 'entero'],
-        'nombreproveedor' => ['etiqueta' => 'Proveedor', 'tipo' => 'texto'],
-        'nombreempresa' => ['etiqueta' => 'Empresa', 'tipo' => 'texto'],
-        'estado' => ['etiqueta' => 'Estado', 'tipo' => 'texto'],
-        'tipo' => ['etiqueta' => 'Tipo', 'tipo' => 'texto'],
-        'factura_numero' => ['etiqueta' => 'Factura', 'tipo' => 'texto'],
-        'pago_numero' => ['etiqueta' => 'Orden de pago', 'tipo' => 'texto'],
-    ];
+    public const MODO_TODOS = 'todos';
 
-    public const OPERADORES_TEXTO = [
-        'contiene' => 'Contiene (en cualquier parte)',
-        'igual' => 'Igual a',
-        'empieza' => 'Empieza con',
-        'termina' => 'Termina con',
-    ];
+    public const MODO_QBE = 'qbe';
 
-    public const OPERADORES_ENTERO = [
-        'igual' => 'Igual a',
-        'mayor' => 'Mayor que',
-        'menor' => 'Menor que',
-    ];
+    /** @var array<string, string> */
+    public const OPERADORES_TEXTO_QBE = ComprobanteProveedorListadoFiltros::OPERADORES_TEXTO_QBE;
 
+    /** @var array<string, string> */
+    public const OPERADORES_ENTERO_QBE = ComprobanteProveedorListadoFiltros::OPERADORES_ENTERO_QBE;
+
+    /** @var array<string, string> */
+    public const OPERADORES_FECHA_QBE = ListadoQbeSupport::OPERADORES_FECHA;
+
+    /** @var array<string, string> */
+    public const OPERADORES_DECIMAL = ListadoQbeSupport::OPERADORES_DECIMAL;
+
+    /** @var array<string, string> */
+    public const OPERADORES_BOOLEANO = ComprobanteProveedorListadoFiltros::OPERADORES_BOOLEANO;
+
+    /** @var list<string> */
     private const COLUMNAS_COINCIDENCIA_FLEXIBLE = [
-        'numerorecepcion', 'numerofactura', 'nombreproveedor', 'nombreempresa',
+        'proveedor.nombre',
+        'empresa.nombre',
+        'recepcion_proveedor.numerofactura',
     ];
 
     public static function resolverDesdeRequest(Request $request, ?string $busquedaRuta = null, ?int $empresaDefault = null): array
     {
         [$empresaId, $empresaScope] = self::resolverEmpresaExterna($request, $empresaDefault);
+        $estado = self::resolverEstadoExterno($request);
 
         if (FiltrosListadoRequest::solicitudLimpiaFiltros($request)) {
             return array_merge(self::filtrosVacios(), [
                 'empresa_id' => $empresaId,
                 'empresa_scope' => $empresaScope,
+                'estado' => $estado,
+                '_limpiar' => true,
             ]);
         }
 
-        $filtros = [
-            'filtro_valor' => $request->input('filtro_valor'),
-            'filtro_campo' => $request->input('filtro_campo'),
-            'filtro_operador' => $request->input('filtro_operador'),
-            'filtro_busqueda_rapida' => $request->boolean('filtro_busqueda_rapida'),
+        $valor = FiltrosListadoRequest::valorBusqueda($request, $busquedaRuta);
+        $busquedaRapida = $request->boolean('filtro_busqueda_rapida');
+
+        $modo = (string) $request->input('filtro_modo', self::MODO_TODOS);
+        if (! in_array($modo, [self::MODO_TODOS, self::MODO_QBE], true)) {
+            $modo = self::MODO_TODOS;
+        }
+
+        $qbe = ListadoQbeSupport::resolverDesdeRequest(
+            $request,
+            self::camposQbeDisponibles(),
+            static fn (string $op, string $campoQbe): string => self::normalizarOperadorQbe($op, $campoQbe)
+        );
+        $sort = ListadoOrdenamientoSupport::resolverDesdeRequest($request, self::camposOrdenables());
+        $agrupar = ListadoAgrupacionSupport::resolverDesdeRequest($request, self::camposOrdenables());
+
+        if ($busquedaRapida) {
+            $modo = self::MODO_TODOS;
+            $qbe = ListadoQbeSupport::vacio();
+        } elseif (ListadoQbeSupport::tieneCriterios($qbe)) {
+            $modo = self::MODO_QBE;
+        }
+
+        $out = [
+            'modo' => $modo,
+            'valor' => $valor,
+            'busqueda' => $valor,
+            'busqueda_rapida' => $busquedaRapida,
             'empresa_id' => $empresaId,
             'empresa_scope' => $empresaScope,
+            'estado' => $estado,
+            'qbe' => $qbe,
+            'sort' => $sort,
+            'agrupar' => $agrupar,
         ];
-
-        if ($request->has('filtro_valor')) {
-            return $filtros;
+        if ($request->filled('vista_id')) {
+            $out['vista_id'] = (int) $request->input('vista_id');
+        }
+        if ($request->boolean('vista_estandar') || $request->input('vista_modo') === 'estandar') {
+            $out['vista_estandar'] = 1;
+        }
+        $columnas = trim((string) $request->input('columnas', ''));
+        if ($columnas !== '') {
+            $out['columnas'] = $columnas;
         }
 
-        if ($busquedaRuta !== null && trim($busquedaRuta) !== '') {
-            $filtros['filtro_valor'] = $busquedaRuta;
-            $filtros['filtro_busqueda_rapida'] = true;
-        }
-
-        return $filtros;
+        return $out;
     }
 
     /**
-     * Filtro externo del index: empresa (default primera asignada) o todas (`empresa_todas=1`).
+     * @return array<string, array{column: string, type: string, label: string}>
+     */
+    public static function camposQbeDisponibles(): array
+    {
+        $out = [];
+        foreach (RecepcionProveedorListadoColumnas::camposFiltrables() as $key => $meta) {
+            $out[$key] = [
+                'column' => $meta['column'],
+                'type' => $meta['type'],
+                'label' => $meta['label'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Campos que una fórmula puede referenciar (sin los que viven en el join de circuito).
      *
+     * @return array<string, array{column: string, type: string, label: string}>
+     */
+    public static function camposFormula(): array
+    {
+        $out = self::camposQbeDisponibles();
+        foreach (RecepcionProveedorListadoColumnas::CLAVES_CIRCUITO as $key) {
+            unset($out[$key]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<string, array{label: string, type: string, column: string}>
+     */
+    public static function camposOrdenables(): array
+    {
+        return RecepcionProveedorListadoColumnas::camposOrdenables();
+    }
+
+    /**
      * @return array{0:?int,1:string}  [empresa_id, empresa_scope]
      */
     private static function resolverEmpresaExterna(Request $request, ?int $empresaDefault): array
@@ -91,31 +166,30 @@ class RecepcionProveedorListadoFiltros
         return [null, 'todas'];
     }
 
-    public static function filtrosVacios(): array
+    private static function resolverEstadoExterno(Request $request): string
     {
-        return [
-            'filtro_valor' => '',
-            'filtro_campo' => '',
-            'filtro_operador' => 'contiene',
-            'filtro_busqueda_rapida' => false,
-            'empresa_id' => null,
-            'empresa_scope' => 'una',
-        ];
+        if ($request->boolean('estado_todas') || $request->input('estado_scope') === RecepcionProveedorEstados::FILTRO_TODOS) {
+            return RecepcionProveedorEstados::FILTRO_TODOS;
+        }
+
+        $estado = trim((string) $request->input('estado', RecepcionProveedorEstados::FILTRO_TODOS));
+        if (! RecepcionProveedorEstados::esFiltroListadoValido($estado)) {
+            return RecepcionProveedorEstados::FILTRO_TODOS;
+        }
+
+        return $estado;
     }
 
     /**
-     * Criterios del panel / búsqueda rápida (sin el filtro externo de empresa).
+     * Criterios de texto (búsqueda rápida o QBE), sin los chips externos.
      */
     public static function tieneCriteriosTexto(array $filtros): bool
     {
-        if ($filtros['filtro_busqueda_rapida'] ?? false) {
-            return trim((string) ($filtros['filtro_valor'] ?? '')) !== '';
+        if (ListadoQbeSupport::tieneCriterios((array) ($filtros['qbe'] ?? []))) {
+            return true;
         }
 
-        $campo = (string) ($filtros['filtro_campo'] ?? '');
-        $valor = trim((string) ($filtros['filtro_valor'] ?? ''));
-
-        return $campo !== '' && $valor !== '';
+        return trim((string) ($filtros['valor'] ?? '')) !== '';
     }
 
     public static function tieneCriteriosAplicados(array $filtros): bool
@@ -123,23 +197,59 @@ class RecepcionProveedorListadoFiltros
         return self::tieneCriteriosTexto($filtros);
     }
 
-    /** @return array<string, mixed> */
-    public static function paraQueryString(array $filtros): array
+    /**
+     * @return array<string, mixed>
+     */
+    public static function filtrosVacios(): array
     {
-        $params = self::paraQueryStringEmpresa($filtros);
-
-        $texto = array_filter([
-            'filtro_valor' => $filtros['filtro_valor'] ?? null,
-            'filtro_campo' => $filtros['filtro_campo'] ?? null,
-            'filtro_operador' => $filtros['filtro_operador'] ?? null,
-            'filtro_busqueda_rapida' => ! empty($filtros['filtro_busqueda_rapida']) ? 1 : null,
-        ], fn ($v) => $v !== null && $v !== '');
-
-        return array_merge($params, $texto);
+        return [
+            'modo' => self::MODO_TODOS,
+            'valor' => '',
+            'busqueda' => '',
+            'empresa_id' => null,
+            'empresa_scope' => 'una',
+            'estado' => RecepcionProveedorEstados::FILTRO_TODOS,
+            'qbe' => ListadoQbeSupport::vacio(),
+            'sort' => [],
+            'agrupar' => [],
+        ];
     }
 
     /**
-     * Solo el filtro externo de empresa (para Limpiar texto sin perder empresa).
+     * @return array<string, mixed>
+     */
+    public static function paraQueryString(array $filtros): array
+    {
+        $params = self::paraQueryStringExternos($filtros);
+
+        if (($filtros['modo'] ?? self::MODO_TODOS) !== self::MODO_TODOS) {
+            $params['filtro_modo'] = $filtros['modo'];
+        }
+        if (! empty($filtros['valor'])) {
+            $params['filtro_valor'] = $filtros['valor'];
+        }
+        if (! empty($filtros['busqueda_rapida'])) {
+            $params['filtro_busqueda_rapida'] = '1';
+        }
+
+        $params = array_merge($params, ListadoQbeSupport::paraQueryString((array) ($filtros['qbe'] ?? [])));
+        $params = array_merge($params, ListadoOrdenamientoSupport::paraQueryString((array) ($filtros['sort'] ?? [])));
+        $params = array_merge($params, ListadoAgrupacionSupport::paraQueryString((array) ($filtros['agrupar'] ?? [])));
+        if (! empty($filtros['vista_id'])) {
+            $params['vista_id'] = (int) $filtros['vista_id'];
+        }
+        if (! empty($filtros['vista_estandar'])) {
+            $params['vista_estandar'] = 1;
+        }
+        if (! empty($filtros['columnas'])) {
+            $params['columnas'] = (string) $filtros['columnas'];
+        }
+
+        return $params;
+    }
+
+    /**
+     * Solo el filtro externo de empresa.
      *
      * @return array<string, int>
      */
@@ -155,142 +265,488 @@ class RecepcionProveedorListadoFiltros
         return [];
     }
 
-    public static function operadoresParaCampo(string $campo): array
+    /**
+     * @return array<string, string>
+     */
+    public static function paraQueryStringEstado(array $filtros): array
     {
-        $meta = self::CAMPOS[$campo] ?? null;
-        if (! $meta) {
-            return self::OPERADORES_TEXTO;
+        $estado = (string) ($filtros['estado'] ?? RecepcionProveedorEstados::FILTRO_TODOS);
+        if ($estado === '' || $estado === RecepcionProveedorEstados::FILTRO_TODOS) {
+            return [];
         }
 
-        return ($meta['tipo'] ?? '') === 'entero' ? self::OPERADORES_ENTERO : self::OPERADORES_TEXTO;
+        return ['estado' => $estado];
     }
 
     /**
-     * Ejes del lienzo. La grilla operativa no se reemplaza.
+     * Empresa + estado (chips externos). Limpiar texto no los pierde.
      *
-     * @return array<string, array{column: string, type: string, label: string, attr: string}>
+     * @return array<string, int|string>
      */
-    public static function camposOrdenables(): array
+    public static function paraQueryStringExternos(array $filtros): array
     {
-        return array_merge([
-            'numerorecepcion' => ['column' => 'recepcion_proveedor.numerorecepcion', 'type' => 'texto', 'label' => 'Nº recepción', 'attr' => 'numerorecepcion'],
-            'fecha' => ['column' => 'recepcion_proveedor.fecha', 'type' => 'fecha', 'label' => 'Fecha', 'attr' => 'fecha'],
-            'tipo' => ['column' => 'recepcion_proveedor.tipo', 'type' => 'texto', 'label' => 'Tipo', 'attr' => 'tipo'],
-            'numeroordencompra' => ['column' => 'ordencompra.numeroordencompra', 'type' => 'entero', 'label' => 'OC', 'attr' => 'numeroordencompra'],
-            'nombreproveedor' => ['column' => 'proveedor.nombre', 'type' => 'texto', 'label' => 'Proveedor', 'attr' => 'nombreproveedor'],
-            'nombreempresa' => ['column' => 'empresa.nombre', 'type' => 'texto', 'label' => 'Empresa', 'attr' => 'nombreempresa'],
-            'estado' => ['column' => 'recepcion_proveedor.estado', 'type' => 'texto', 'label' => 'Estado', 'attr' => 'estado'],
-        ], RecepcionCircuitoRelacion::campos());
+        return array_merge(
+            self::paraQueryStringEmpresa($filtros),
+            self::paraQueryStringEstado($filtros),
+        );
     }
 
+    /**
+     * Empresa y estado (chips) no los pisa una vista guardada.
+     *
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $desdeVista
+     * @return array<string, mixed>
+     */
+    public static function fusionarDesdeVista(array $base, array $desdeVista): array
+    {
+        $externos = [
+            'empresa_id' => $base['empresa_id'] ?? null,
+            'empresa_scope' => $base['empresa_scope'] ?? 'una',
+            'estado' => $base['estado'] ?? RecepcionProveedorEstados::FILTRO_TODOS,
+        ];
+        $campos = self::camposOrdenables();
+        $ordenVista = ListadoOrdenamientoSupport::normalizar($desdeVista['sort'] ?? $desdeVista['orden'] ?? [], $campos);
+        $ordenBase = ListadoOrdenamientoSupport::normalizar($base['sort'] ?? [], $campos);
+        $agruparVista = ListadoAgrupacionSupport::normalizar($desdeVista['agrupar'] ?? $desdeVista['group'] ?? [], $campos);
+        $agruparBase = ListadoAgrupacionSupport::normalizar($base['agrupar'] ?? [], $campos);
+
+        if (! empty($base['_limpiar'])) {
+            unset($base['_limpiar'], $base['_qbe_explicito']);
+
+            return array_merge($base, $externos, [
+                'modo' => self::MODO_TODOS,
+                'valor' => '',
+                'busqueda' => '',
+                'qbe' => ListadoQbeSupport::vacio(),
+                'sort' => $ordenBase !== [] ? $ordenBase : $ordenVista,
+                'agrupar' => $agruparBase !== [] ? $agruparBase : $agruparVista,
+            ]);
+        }
+
+        $qbeExplicito = ! empty($base['_qbe_explicito']);
+        unset($base['_qbe_explicito']);
+
+        if ($qbeExplicito || self::tieneCriteriosTexto($base) || $ordenBase !== [] || $agruparBase !== []) {
+            if ($ordenBase === [] && $ordenVista !== []) {
+                $base['sort'] = $ordenVista;
+            }
+            if ($agruparBase === [] && $agruparVista !== []) {
+                $base['agrupar'] = $agruparVista;
+            }
+
+            return array_merge($base, $externos);
+        }
+
+        $qbe = ListadoQbeSupport::normalizar(
+            $desdeVista['qbe'] ?? [],
+            self::camposQbeDisponibles(),
+            static fn (string $op, string $campo): string => self::normalizarOperadorQbe($op, $campo)
+        );
+        $modo = (string) ($desdeVista['modo'] ?? self::MODO_TODOS);
+        if (ListadoQbeSupport::tieneCriterios($qbe)) {
+            $modo = self::MODO_QBE;
+        }
+
+        return array_merge($base, $externos, [
+            'modo' => $modo === self::MODO_QBE ? self::MODO_QBE : self::MODO_TODOS,
+            'valor' => (string) ($desdeVista['valor'] ?? ''),
+            'busqueda' => (string) ($desdeVista['valor'] ?? $desdeVista['busqueda'] ?? ''),
+            'qbe' => $qbe,
+            'sort' => $ordenBase !== [] ? $ordenBase : $ordenVista,
+            'agrupar' => $agruparBase !== [] ? $agruparBase : $agruparVista,
+        ]);
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     */
     public static function aplicar(Builder $query, array $filtros): void
     {
         if (! empty($filtros['empresa_id'])) {
             $query->where('recepcion_proveedor.empresa_id', (int) $filtros['empresa_id']);
         }
 
-        if (ListadoQbeSupport::tieneCriterios(is_array($filtros['qbe'] ?? null) ? $filtros['qbe'] : [])) {
-            ListadoQbeSupport::aplicar($query, $filtros['qbe'], function ($q, array $criterio): void {
-                self::aplicarCondicion(
-                    $q,
-                    (string) $criterio['campo'],
-                    (string) $criterio['op'],
-                    (string) $criterio['valor'],
-                    false
-                );
-            });
+        $estado = (string) ($filtros['estado'] ?? RecepcionProveedorEstados::FILTRO_TODOS);
+        if ($estado !== '' && $estado !== RecepcionProveedorEstados::FILTRO_TODOS) {
+            $query->where('recepcion_proveedor.estado', $estado);
         }
 
         if (! self::tieneCriteriosTexto($filtros)) {
             return;
         }
 
-        if ($filtros['filtro_busqueda_rapida'] ?? false) {
-            $valor = trim((string) ($filtros['filtro_valor'] ?? ''));
-            if ($valor === '') {
-                return;
-            }
-            $query->where(function ($q) use ($valor) {
-                foreach (array_keys(self::CAMPOS) as $campo) {
-                    self::aplicarCondicion($q, $campo, 'contiene', $valor, true);
-                }
-            });
+        // Hay criterios QBE (pantalla, vista guardada o consulta inteligente): mandan sobre la búsqueda rápida.
+        if (ListadoQbeSupport::tieneCriterios((array) ($filtros['qbe'] ?? []))) {
+            self::aplicarQbe($query, (array) ($filtros['qbe'] ?? []));
 
             return;
         }
 
-        $campo = (string) ($filtros['filtro_campo'] ?? '');
-        $operador = (string) ($filtros['filtro_operador'] ?? 'contiene');
-        $valor = trim((string) ($filtros['filtro_valor'] ?? ''));
-
-        if ($campo === '' || $valor === '') {
-            return;
-        }
-
-        self::aplicarCondicion($query, $campo, $operador, $valor, false);
+        self::aplicarBusquedaGlobal($query, trim((string) ($filtros['valor'] ?? '')));
     }
 
-    private static function aplicarCondicion(Builder $query, string $campo, string $operador, string $valor, bool $or): void
+    /**
+     * Orden elegido; sin orden, el de instalación (ID descendente).
+     *
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function aplicarOrden(Builder $query, array $filtros): void
     {
-        if (isset(RecepcionCircuitoRelacion::campos()[$campo])) {
-            if ($or) {
-                $query->orWhere(function ($q) use ($campo, $operador, $valor): void {
-                    RecepcionCircuitoRelacion::aplicarFiltro($q, $campo, $operador, $valor, '');
-                });
+        $campos = self::camposOrdenables();
+        $agrupar = ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $campos);
+        $sort = ListadoOrdenamientoSupport::normalizar($filtros['sort'] ?? [], $campos);
+        if ($agrupar !== []) {
+            ListadoAgrupacionSupport::aplicarOrdenPrefijo($query, $agrupar, $campos);
+        }
+        if ($sort !== []) {
+            ListadoOrdenamientoSupport::aplicar($query, $sort, $campos, [
+                'campo' => 'id',
+                'dir' => ListadoOrdenamientoSupport::DIR_DESC,
+            ]);
 
-                return;
+            return;
+        }
+
+        $query->orderByDesc('recepcion_proveedor.id');
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     */
+    private static function aplicarBusquedaGlobal(Builder $query, string $valor): void
+    {
+        if ($valor === '') {
+            return;
+        }
+
+        $like = '%'.self::escapeLike($valor).'%';
+
+        $query->where(function ($q) use ($valor, $like) {
+            foreach ([
+                'recepcion_proveedor.numerorecepcion',
+                'ordencompra.numeroordencompra',
+            ] as $col) {
+                $q->orWhereRaw(SqlDialectSupport::castTexto($col).' like ?', [$like]);
             }
-            RecepcionCircuitoRelacion::aplicarFiltro($query, $campo, $operador, $valor, '');
 
-            return;
-        }
-
-        $col = match ($campo) {
-            'numeroordencompra' => 'ordencompra.numeroordencompra',
-            'nombreproveedor' => 'proveedor.nombre',
-            'nombreempresa' => 'empresa.nombre',
-            default => 'recepcion_proveedor.'.$campo,
-        };
-
-        $method = $or ? 'orWhere' : 'where';
-
-        if ((self::CAMPOS[$campo]['tipo'] ?? '') === 'entero') {
-            $query->{$method}($col, self::operadorSql($operador), (int) $valor);
-
-            return;
-        }
-
-        if ($operador === 'contiene') {
-            $query->{$method}(function ($q) use ($col, $campo, $valor) {
-                $q->where($col, 'like', '%'.CoincidenciaFlexibleTexto::escapeLike($valor).'%');
-                if (in_array($campo, self::COLUMNAS_COINCIDENCIA_FLEXIBLE, true)) {
+            foreach ([
+                'recepcion_proveedor.numerofactura',
+                'recepcion_proveedor.estado',
+                'recepcion_proveedor.tipo',
+                'proveedor.nombre',
+                'empresa.nombre',
+            ] as $col) {
+                $q->orWhere($col, 'like', $like);
+                if (self::usaCoincidenciaFlexibleEnColumna($col)) {
                     CoincidenciaFlexibleTexto::aplicar(
                         $q,
                         $col,
                         $valor,
-                        false,
+                        true,
                         CoincidenciaFlexibleTexto::LONGITUD_MINIMA_DEFAULT
                     );
                 }
+            }
+
+            foreach (RecepcionProveedorListadoColumnas::CLAVES_CIRCUITO as $campo) {
+                $q->orWhere(function ($sub) use ($campo, $valor): void {
+                    RecepcionCircuitoRelacion::aplicarFiltro($sub, $campo, 'contiene', $valor, '');
+                });
+            }
+        });
+    }
+
+    private static function usaCoincidenciaFlexibleEnColumna(string $column): bool
+    {
+        return in_array($column, self::COLUMNAS_COINCIDENCIA_FLEXIBLE, true);
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     * @param  array<string, mixed>  $qbe
+     */
+    private static function aplicarQbe(Builder $query, array $qbe): void
+    {
+        $norm = ListadoQbeSupport::normalizar(
+            $qbe,
+            self::camposQbeDisponibles(),
+            static fn (string $op, string $campo): string => self::normalizarOperadorQbe($op, $campo)
+        );
+
+        ListadoQbeSupport::aplicar(
+            $query,
+            $norm,
+            static function (Builder $q, array $criterio, string $boolean = 'and'): void {
+                $formula = trim((string) ($criterio['formula'] ?? ''));
+                if ($formula !== '') {
+                    $compiled = ListadoQbeFormulaSupport::compilar($formula, self::camposFormula());
+                    if ($compiled === null) {
+                        return;
+                    }
+                    $aplicar = static function (Builder $destino) use ($compiled, $criterio): void {
+                        ListadoQbeFormulaSupport::aplicarComparacion(
+                            $destino,
+                            $compiled,
+                            (string) ($criterio['op'] ?? 'contiene'),
+                            trim((string) ($criterio['valor'] ?? '')),
+                            trim((string) ($criterio['valor_hasta'] ?? ''))
+                        );
+                    };
+                    if ($boolean === ListadoQbeSupport::LOGIC_OR) {
+                        $q->orWhere(function (Builder $inner) use ($aplicar) {
+                            $aplicar($inner);
+                        });
+
+                        return;
+                    }
+                    $aplicar($q);
+
+                    return;
+                }
+                self::aplicarEnCampoQbe(
+                    $q,
+                    (string) ($criterio['campo'] ?? 'nombreproveedor'),
+                    (string) ($criterio['op'] ?? 'contiene'),
+                    trim((string) ($criterio['valor'] ?? '')),
+                    trim((string) ($criterio['valor_hasta'] ?? '')),
+                    $boolean
+                );
+            }
+        );
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     */
+    private static function aplicarEnCampoQbe(
+        Builder $query,
+        string $campoKey,
+        string $operador,
+        string $valor,
+        string $valorHasta = '',
+        string $boolean = 'and'
+    ): void {
+        if ($boolean === ListadoQbeSupport::LOGIC_OR) {
+            $query->orWhere(function (Builder $q) use ($campoKey, $operador, $valor, $valorHasta) {
+                self::aplicarEnCampoQbe($q, $campoKey, $operador, $valor, $valorHasta);
             });
 
             return;
         }
 
-        $like = match ($operador) {
-            'empieza' => $valor.'%',
-            'termina' => '%'.$valor,
-            default => $valor,
-        };
-        $query->{$method}($col, $operador === 'igual' ? '=' : 'like', $operador === 'igual' ? $valor : $like);
+        if (in_array($campoKey, RecepcionProveedorListadoColumnas::CLAVES_CIRCUITO, true)) {
+            RecepcionCircuitoRelacion::aplicarFiltro($query, $campoKey, $operador, $valor, $valorHasta);
+
+            return;
+        }
+
+        $def = self::camposQbeDisponibles()[$campoKey] ?? null;
+        if ($def === null) {
+            return;
+        }
+        $type = $def['type'] ?? 'texto';
+        $column = (string) $def['column'];
+
+        if ($campoKey === 'estado' && in_array($operador, ['contiene', 'igual'], true)) {
+            $codigos = self::codigosEstadoPorEtiqueta($valor);
+            if ($codigos !== []) {
+                $query->whereIn($column, $codigos);
+
+                return;
+            }
+        }
+        if ($type === 'entero') {
+            if ($operador === 'vacio') {
+                $query->whereNull($column);
+
+                return;
+            }
+            self::aplicarEnteroQbe($query, $column, $operador, $valor, $valorHasta);
+
+            return;
+        }
+        if ($type === 'fecha') {
+            ListadoQbeSupport::aplicarFecha($query, $column, $operador, $valor, $valorHasta);
+
+            return;
+        }
+        if ($type === 'decimal') {
+            ListadoQbeSupport::aplicarDecimal($query, $column, $operador, $valor, $valorHasta);
+
+            return;
+        }
+
+        self::aplicarTextoQbe($query, $column, $operador, $valor, $valorHasta);
     }
 
-    private static function operadorSql(string $operador): string
+    /**
+     * @return list<string>
+     */
+    private static function codigosEstadoPorEtiqueta(string $valor): array
     {
-        return match ($operador) {
-            'mayor' => '>',
-            'menor' => '<',
-            default => '=',
+        $valor = trim($valor);
+        if ($valor === '') {
+            return [];
+        }
+        $codigos = [];
+        foreach (RecepcionProveedorEstados::todos() as $cod) {
+            if (stripos($cod, $valor) !== false || stripos(RecepcionProveedorEstados::etiqueta($cod), $valor) !== false) {
+                $codigos[] = $cod;
+            }
+        }
+
+        return $codigos;
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     */
+    private static function aplicarTextoQbe(
+        Builder $query,
+        string $column,
+        string $operador,
+        string $valor,
+        string $valorHasta = ''
+    ): void {
+        if ($operador === 'vacio') {
+            $query->where(function ($q) use ($column) {
+                $q->whereNull($column)->orWhere($column, '');
+            });
+
+            return;
+        }
+        if ($operador === 'entre') {
+            if (trim($valor) !== '') {
+                $query->where($column, '>=', $valor);
+            }
+            if (trim($valorHasta) !== '') {
+                $query->where($column, '<=', $valorHasta);
+            }
+
+            return;
+        }
+        if ($valor === '') {
+            return;
+        }
+        switch ($operador) {
+            case 'empieza':
+                $query->where($column, 'like', self::escapeLike($valor).'%');
+                break;
+            case 'termina':
+                $query->where($column, 'like', '%'.self::escapeLike($valor));
+                break;
+            case 'igual':
+                $query->where($column, '=', $valor);
+                break;
+            case 'distinto':
+                $query->where($column, '!=', $valor);
+                break;
+            case 'mayor':
+                $query->where($column, '>', $valor);
+                break;
+            case 'mayor_igual':
+                $query->where($column, '>=', $valor);
+                break;
+            case 'menor':
+                $query->where($column, '<', $valor);
+                break;
+            case 'menor_igual':
+                $query->where($column, '<=', $valor);
+                break;
+            case 'no_contiene':
+                $query->where(function ($q) use ($column, $valor) {
+                    $like = '%'.self::escapeLike($valor).'%';
+                    $q->whereNull($column)->orWhere($column, '')->orWhere($column, 'not like', $like);
+                });
+                break;
+            case 'contiene':
+            default:
+                $query->where(function ($q) use ($column, $valor) {
+                    $q->where($column, 'like', '%'.self::escapeLike($valor).'%');
+                    if (self::usaCoincidenciaFlexibleEnColumna($column)) {
+                        CoincidenciaFlexibleTexto::aplicar(
+                            $q,
+                            $column,
+                            $valor,
+                            false,
+                            CoincidenciaFlexibleTexto::LONGITUD_MINIMA_DEFAULT
+                        );
+                    }
+                });
+                break;
+        }
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     */
+    private static function aplicarEnteroQbe(
+        Builder $query,
+        string $column,
+        string $operador,
+        string $valor,
+        string $valorHasta = ''
+    ): void {
+        if ($operador === 'entre') {
+            $desde = filter_var($valor, FILTER_VALIDATE_INT);
+            $hasta = filter_var($valorHasta, FILTER_VALIDATE_INT);
+            if ($desde !== false) {
+                $query->where($column, '>=', (int) $desde);
+            }
+            if ($hasta !== false) {
+                $query->where($column, '<=', (int) $hasta);
+            }
+
+            return;
+        }
+
+        $id = filter_var($valor, FILTER_VALIDATE_INT);
+        if ($id === false) {
+            return;
+        }
+        $id = (int) $id;
+        switch ($operador) {
+            case 'mayor':
+                $query->where($column, '>', $id);
+                break;
+            case 'mayor_igual':
+                $query->where($column, '>=', $id);
+                break;
+            case 'menor':
+                $query->where($column, '<', $id);
+                break;
+            case 'menor_igual':
+                $query->where($column, '<=', $id);
+                break;
+            case 'igual':
+            default:
+                $query->where($column, '=', $id);
+                break;
+        }
+    }
+
+    private static function escapeLike(string $value): string
+    {
+        return addcslashes($value, '%_\\');
+    }
+
+    public static function normalizarOperadorQbe(string $operador, string $campoKey): string
+    {
+        $type = self::camposQbeDisponibles()[$campoKey]['type'] ?? 'texto';
+        $permitidos = match ($type) {
+            'entero' => array_keys(self::OPERADORES_ENTERO_QBE),
+            'fecha' => array_keys(self::OPERADORES_FECHA_QBE),
+            'decimal' => array_keys(self::OPERADORES_DECIMAL),
+            'booleano' => array_keys(self::OPERADORES_BOOLEANO),
+            default => array_keys(self::OPERADORES_TEXTO_QBE),
         };
+
+        if (in_array($operador, $permitidos, true)) {
+            return $operador;
+        }
+
+        return $permitidos[0] ?? 'contiene';
     }
 }

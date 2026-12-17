@@ -9,9 +9,11 @@ use App\Support\Stock\AnitaStkmovClaveErpSupport;
 use App\Support\Stock\RecepcionProveedorAnitaClaveSupport;
 use App\Support\Stock\RecepcionProveedorIntercompanySupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
+use App\Support\Listado\ListadoColumnaEtiquetaSupport;
 use App\Support\Listado\ListadoCortesSupport;
 use App\Support\Stock\RecepcionCircuitoRelacion;
 use App\Support\Stock\RecepcionProveedorDevolucionDisponibleSupport;
+use App\Support\Stock\RecepcionProveedorListadoColumnas;
 use App\Support\Stock\RecepcionProveedorListadoFiltros;
 use App\Support\Stock\RecepcionProveedorVisibilidadSupport;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -79,8 +81,12 @@ class Recepcion_ProveedorRepository implements Recepcion_ProveedorRepositoryInte
         $query = $this->consultaRecepciones($filtros);
 
         if ($paginar) {
+            $perPage = is_array($filtros) ? (int) ($filtros['_per_page'] ?? 10) : 10;
+            if ($perPage < 1) {
+                $perPage = 10;
+            }
             /** @var LengthAwarePaginator $page */
-            $page = $query->paginate(10);
+            $page = $query->paginate($perPage);
             RecepcionProveedorDevolucionDisponibleSupport::adjuntarDepsConfirmadasAlListado($page->getCollection());
 
             return $page;
@@ -100,13 +106,19 @@ class Recepcion_ProveedorRepository implements Recepcion_ProveedorRepositoryInte
     public function cortesRecepciones(array $filtros): array
     {
         $campos = RecepcionProveedorListadoFiltros::camposOrdenables();
+        $etiquetas = ListadoColumnaEtiquetaSupport::etiquetasEfectivas(
+            RecepcionProveedorListadoColumnas::RECURSO,
+            RecepcionProveedorListadoColumnas::catalogoActivo()
+        );
 
         return ListadoCortesSupport::calcular(
             $this->consultaRecepciones($filtros),
             ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $campos),
             $campos,
             'recepcion_proveedor.id',
-            static fn (object $row, string $key): string => trim((string) ($row->{$key} ?? '')),
+            static fn (object $row, string $key): string => RecepcionProveedorListadoColumnas::valorCelda($row, $key),
+            static fn (string $key): ?array => RecepcionProveedorListadoColumnas::sqlAgrupacion($key),
+            $etiquetas
         );
     }
 
@@ -128,23 +140,27 @@ class Recepcion_ProveedorRepository implements Recepcion_ProveedorRepositoryInte
             ->join('proveedor', 'proveedor.id', '=', 'recepcion_proveedor.proveedor_id')
             ->join('ordencompra', 'ordencompra.id', '=', 'recepcion_proveedor.ordencompra_id')
             ->leftJoin('recepcion_proveedor as rp_origen', 'rp_origen.id', '=', 'recepcion_proveedor.recepcion_referencia_id');
-        RecepcionCircuitoRelacion::aplicarColumnas($query);
-        $query->orderByDesc('recepcion_proveedor.id');
 
         if (is_string($filtros)) {
-            $filtros = [
-                'filtro_valor' => $filtros,
-                'filtro_busqueda_rapida' => true,
-                'empresa_id' => null,
+            $texto = trim($filtros);
+            $filtros = array_merge(RecepcionProveedorListadoFiltros::filtrosVacios(), [
+                'valor' => $texto,
+                'busqueda' => $texto,
+                'busqueda_rapida' => true,
                 'empresa_scope' => 'todas',
-            ];
+            ]);
+        } elseif (! is_array($filtros)) {
+            $filtros = RecepcionProveedorListadoFiltros::filtrosVacios();
+        }
+
+        if (RecepcionCircuitoRelacion::debeAplicarColumnas($filtros)) {
+            RecepcionCircuitoRelacion::aplicarColumnas($query);
         }
 
         RecepcionProveedorVisibilidadSupport::aplicarFiltroListado($query);
 
-        if (is_array($filtros)) {
-            RecepcionProveedorListadoFiltros::aplicar($query, $filtros);
-        }
+        RecepcionProveedorListadoFiltros::aplicar($query, $filtros);
+        RecepcionProveedorListadoFiltros::aplicarOrden($query, $filtros);
 
         return $query;
     }

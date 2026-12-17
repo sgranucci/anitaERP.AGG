@@ -4,6 +4,8 @@ Nueva recepción de proveedor
 @endsection
 
 @section("scripts")
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/crear.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/compras/articulo_proveedor/operativo.js') }}" type="text/javascript"></script>
@@ -33,7 +35,7 @@ window.recepcionRemitoCarne = {
     <div class="col-lg-12">
         @include('includes.form-error')
         @include('includes.mensaje')
-        <div class="card card-danger">
+        <div class="card card-primary">
             <div class="card-header">
                 <h3 class="card-title"><i class="fa fa-truck"></i> Nueva recepción de proveedor</h3>
                 <div class="card-tools d-flex flex-wrap align-items-center">
@@ -45,20 +47,19 @@ window.recepcionRemitoCarne = {
                     </a>
                 </div>
             </div>
-            <form action="{{ route('guardar_recepcion_proveedor', $filtrosQuery ?? []) }}" id="form-recepcion-proveedor" method="POST" autocomplete="off">
+            <form action="{{ route('guardar_recepcion_proveedor', $filtrosQuery ?? []) }}" id="form-recepcion-proveedor" class="form-horizontal" method="POST" autocomplete="off" data-enter-campos="1">
                 @csrf
                 <div class="card-body">
                     @include('stock.recepcion_proveedor.form', ['modoEdicion' => true, 'recepcion' => null])
                 </div>
                 <div class="card-footer">
-                    <div class="row">
-                        <div class="col-lg-3"></div>
-                        <div class="col-lg-6 d-flex flex-wrap align-items-center">
-                            <button type="submit" class="btn botonsubmit btn-primary mr-2 mb-1">Guardar</button>
-                            @include('stock.recepcion_proveedor.partials.boton_guardar_confirmar', [
-                                'claseBoton' => 'btn-success mb-1',
-                            ])
-                        </div>
+                    <div class="d-flex flex-wrap align-items-center">
+                        <button type="submit" class="btn botonsubmit btn-primary btn-sm mr-2 mb-1">
+                            <i class="fa fa-save"></i> Guardar
+                        </button>
+                        @include('stock.recepcion_proveedor.partials.boton_guardar_confirmar', [
+                            'claseBoton' => 'btn-success btn-sm mb-1',
+                        ])
                     </div>
                 </div>
             </form>

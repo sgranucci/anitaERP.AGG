@@ -139,12 +139,33 @@
 <input type="hidden" id="empresa_id" name="empresa_id" value="{{ $empresaIdOc }}">
 <input type="hidden" id="proveedor_id" name="proveedor_id" value="{{ $proveedorIdForm }}">
 
-<div class="text-center py-2 border-bottom rounded-top bg-white mb-3">
-    <button type="button" id="rp-boton-principal" class="btn btn-primary btn-sm mx-1 rp-tab-solapa font-weight-bold">Recepción</button>
+@include('includes.tabs-activas-estilos')
+<style>
+    .rp-solapas-bar .rp-tab-solapa {
+        border-radius: 0.25rem 0.25rem 0 0;
+        border: 1px solid #dee2e6;
+        border-bottom: none;
+        background: #f8f9fa;
+        color: #495057;
+        font-weight: 500;
+    }
+    .rp-solapas-bar .rp-tab-solapa.font-weight-bold,
+    .rp-solapas-bar .rp-tab-solapa.active,
+    .rp-solapas-bar .rp-tab-solapa.btn-primary {
+        background: #D6EAF8;
+        color: #1B4F72;
+        border-color: #85C1E9;
+        border-top: 3px solid #2471A3;
+        font-weight: 600;
+        box-shadow: none;
+    }
+</style>
+<div class="tabs-activas rp-solapas-bar text-center py-2 border-bottom mb-3">
+    <button type="button" id="rp-boton-principal" class="btn btn-sm mx-1 rp-tab-solapa font-weight-bold active">Recepción</button>
     @if($recepcion)
-    <button type="button" id="rp-boton-historia-estados" class="btn btn-info btn-sm mx-1 rp-tab-solapa">Historia estados</button>
+    <button type="button" id="rp-boton-historia-estados" class="btn btn-sm mx-1 rp-tab-solapa">Historia estados</button>
     @if(! empty($asientoPreview['activo']))
-    <button type="button" id="rp-boton-asiento-contable" class="btn btn-info btn-sm mx-1 rp-tab-solapa">
+    <button type="button" id="rp-boton-asiento-contable" class="btn btn-sm mx-1 rp-tab-solapa">
         <span class="fa fa-calculator"></span> Asiento contable
         @if(! empty($asientoPreview['error']))
         <span class="badge badge-warning ml-1" title="Revise el cuadre antes de confirmar">!</span>
@@ -153,20 +174,20 @@
         @endif
     </button>
     @endif
-    <button type="button" id="rp-boton-archivos" class="btn btn-info btn-sm mx-1 rp-tab-solapa">
+    <button type="button" id="rp-boton-archivos" class="btn btn-sm mx-1 rp-tab-solapa">
         <span class="fa fa-paperclip"></span> Archivos asociados
         @if($recepcion->recepcion_proveedor_archivos->count())
         <span class="badge badge-light ml-1">{{ $recepcion->recepcion_proveedor_archivos->count() }}</span>
         @endif
     </button>
     @if (!empty($mostrar_solapa_ingresos))
-    <button type="button" id="rp-boton-ingresos" class="btn btn-info btn-sm mx-1 rp-tab-solapa">
+    <button type="button" id="rp-boton-ingresos" class="btn btn-sm mx-1 rp-tab-solapa">
         <span class="fa fa-id-badge"></span> Ingresos
         <span class="badge badge-light ml-1 ingreso-solapa-badge-count">{{ ($tickets_ingreso ?? collect())->count() }}</span>
     </button>
     @endif
     @if (!empty($mostrar_solapa_validacion))
-    <button type="button" id="rp-boton-validacion" class="btn btn-info btn-sm mx-1 rp-tab-solapa">
+    <button type="button" id="rp-boton-validacion" class="btn btn-sm mx-1 rp-tab-solapa">
         <span class="fa fa-check-square-o"></span> Validación
         @if (!empty($validacionAbonoCompleta) && ($validacionAbono ?? null))
         <span class="badge badge-light ml-1">OK</span>
@@ -606,9 +627,13 @@
     </button>
     @endif
 </div>
-<div class="table-responsive">
-    <table class="table table-sm table-bordered table-recepcion-items-compact" id="tabla-items-recepcion">
-        <thead class="thead-light">
+<div class="tabla-ancha-grilla" data-tabla-ancha>
+    <div class="tabla-ancha-scroll-top" hidden>
+        <div class="tabla-ancha-scroll-top-inner"></div>
+    </div>
+    <div class="tabla-ancha-wrap">
+    <table class="table table-sm table-bordered table-recepcion-items-compact tabla-ancha mb-0" id="tabla-items-recepcion">
+        <thead style="background:#85C1E9;color:#17202A;">
             <tr>
                 <th class="col-num">#</th>
                 <th class="col-art">Art.</th>
@@ -644,6 +669,7 @@
         <tbody id="tbody-items-recepcion">
         </tbody>
     </table>
+    </div>
 </div>
 <div class="d-flex justify-content-end align-items-center mt-2 mb-3 flex-wrap" id="recepcion-total-recepcion-wrap">
     <div id="recepcion-impuesto-interno-wrap" class="mr-4 text-right" style="display:none;">
@@ -676,8 +702,17 @@
 </div>
 
 <style>
+    /* Formulario (no reporte): sin caja con scroll vertical interno. */
+    #rp-solapa-principal .tabla-ancha-wrap {
+        max-height: none;
+        overflow-y: visible;
+    }
     #tabla-items-recepcion.table-recepcion-items-compact {
         font-size: 0.8125rem;
+    }
+    #tabla-items-recepcion thead th {
+        font-weight: 600;
+        white-space: nowrap;
     }
     #empresa_nombre_oc.recepcion-empresa-oc {
         max-width: 100%;

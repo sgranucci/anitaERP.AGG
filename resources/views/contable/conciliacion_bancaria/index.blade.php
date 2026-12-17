@@ -53,9 +53,12 @@
                     @if (!empty($filtrosQuery) && ($resultado ?? null))
                         @php
                             // No filtrar empresa_id=1 / mes=1: array_filter(... !== 1) los borraba y el export redirigía vacío.
+                            // recalcular/grabar_automaticos no van al Excel: si no, re-ejecuta toda la corrida
+                            // en vez de usar la caché de lo que ya está en pantalla.
                             $paramsExport = array_filter(
                                 $filtrosQuery,
-                                static fn ($v, $k) => $v !== null && $v !== '' && $k !== 'consultar',
+                                static fn ($v, $k) => $v !== null && $v !== ''
+                                    && ! in_array($k, ['consultar', 'recalcular', 'grabar_automaticos'], true),
                                 ARRAY_FILTER_USE_BOTH
                             );
                             $suffixExport = count($paramsExport) ? '?'.http_build_query($paramsExport) : '';

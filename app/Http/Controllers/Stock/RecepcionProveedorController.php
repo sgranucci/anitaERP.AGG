@@ -26,10 +26,21 @@ use App\Support\Compras\CircuitoComprasDocumentosRelacionadosSupport;
 use App\Support\Compras\OrdencompraDescuentoSupport;
 use App\Support\Compras\ComprobanteProveedorCotizacionSupport;
 use App\Support\Stock\RecepcionProveedorArticuloProveedorSyncSupport;
-use App\Support\Pdf\DompdfPaperSupport;
+use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Stock\RecepcionProveedorListadoFiltros;
+use App\Support\Listado\ListadoAgrupacionSupport;
+use App\Support\Listado\ListadoColumnaEtiquetaSupport;
+use App\Support\Listado\ListadoDisenadorPreviewSupport;
+use App\Support\Listado\ListadoGrillaConfigSupport;
+use App\Support\Listado\ListadoLienzoSupport;
+use App\Support\Listado\ListadoOrdenamientoSupport;
+use App\Support\Listado\ListadoVistaMenuSupport;
+use App\Support\Listado\ListadoVistaSupport;
 use App\Support\Listado\ListadoVisualSupport;
 use App\Support\Listado\QueryRetornoListado;
+use App\Support\Listado\RecuerdaFiltrosListado;
+use App\Support\Stock\RecepcionProveedorListadoColumnas;
+use App\Support\Stock\RecepcionProveedorListadoPreferenciasUsuario;
 use App\Support\Stock\RecepcionProveedorDevolucionDisponibleSupport;
 use App\Support\Stock\RecepcionProveedorOcPendienteSupport;
 use App\Support\Compras\ContratoValidacionAbonoPoliticaSupport;
@@ -42,6 +53,10 @@ use Illuminate\Http\UploadedFile;
 
 class RecepcionProveedorController extends Controller
 {
+    use RecuerdaFiltrosListado;
+
+    private const SESSION_FILTROS = 'filtros_recepcion_proveedor';
+
     public function __construct(
         private readonly RecepcionProveedorService $service,
         private readonly RecepcionProveedorOrdencompraResolverService $ocResolver,
@@ -60,41 +75,333 @@ class RecepcionProveedorController extends Controller
     {
         can('listar-recepcion-proveedor');
 
+        $forzarEstandar = $request->boolean('vista_estandar') || $request->input('vista_modo') === 'estandar';
+        $redir = $this->redirigirMemoriaOLimpiar($request, 'recepcion_proveedor', [], $forzarEstandar);
+        if ($redir) {
+            return $redir;
+        }
+
+        $armado = $this->armarListado($request);
+        if ($armado instanceof \Illuminate\Http\RedirectResponse) {
+            return $armado;
+        }
+
+        $armado['filtrosQuery'] = $this->recordarFiltrosListadoSiCorresponde($request, $armado['filtrosQuery'] ?? []);
+
+        return view('stock.recepcion_proveedor.index', $armado + [
+            'empresa_query' => $this->empresaRepository->allFiltrado(),
+        ]);
+    }
+
+    public function previewWorkbench(Request $request)
+    {
+        can('listar-recepcion-proveedor');
+
+        $filtros = $this->resolverFiltrosListado($request);
+        $filtros['_per_page'] = ListadoDisenadorPreviewSupport::LIMITE_MUESTRA;
+        $layout = RecepcionProveedorListadoPreferenciasUsuario::normalizarLayout($request->input('grilla'));
+        $etiquetas = ListadoGrillaConfigSupport::etiquetasDesdeLayout($layout);
+        $filtros['_columnas'] = ListadoGrillaConfigSupport::keysVisibles($layout);
+        $page = $this->repository->leeRecepciones($filtros, true);
+        $total = method_exists($page, 'total') ? (int) $page->total() : $page->count();
+        $filas = method_exists($page, 'getCollection') ? $page->getCollection() : $page;
+        $orden = ListadoOrdenamientoSupport::normalizar(
+            $request->input('sort', $filtros['sort'] ?? []),
+            RecepcionProveedorListadoFiltros::camposOrdenables()
+        );
+        $agrupar = ListadoAgrupacionSupport::normalizar(
+            $request->input('group', $filtros['agrupar'] ?? []),
+            RecepcionProveedorListadoFiltros::camposOrdenables()
+        );
+        $filtrosCortes = $filtros;
+        $filtrosCortes['agrupar'] = $agrupar;
+        $cortes = $agrupar !== []
+            ? $this->repository->cortesRecepciones($filtrosCortes)
+            : ['activo' => false];
+
+        return response()->json(ListadoDisenadorPreviewSupport::payload(
+            $layout,
+            $orden,
+            $agrupar,
+            $filas,
+            static fn (object $row, string $key): string => RecepcionProveedorListadoColumnas::valorCelda($row, $key),
+            $total,
+            $etiquetas,
+            $cortes
+        ));
+    }
+
+    public function guardarVistaListado(Request $request)
+    {
+        can('listar-recepcion-proveedor');
+
+        $filtros = $this->resolverFiltrosListado($request);
+        $layout = RecepcionProveedorListadoPreferenciasUsuario::normalizarLayout($request->input('grilla'));
+        $columnasVisibles = ListadoGrillaConfigSupport::keysVisibles($layout);
+        $orden = $filtros['sort'] ?? [];
+        $vista = ListadoVistaSupport::guardar(
+            RecepcionProveedorListadoColumnas::RECURSO,
+            (int) auth()->id(),
+            (string) $request->input('nombre', ''),
+            [
+                'modo' => $filtros['modo'],
+                'qbe' => $filtros['qbe'] ?? [],
+                'sort' => $orden,
+                'orden' => $orden,
+                'agrupar' => $filtros['agrupar'] ?? [],
+                'grafico' => ListadoLienzoSupport::primero($graficosVista = ListadoLienzoSupport::normalizar(
+                    $request->input('graficos'),
+                    $request->input('grafico'),
+                    $request->exists('graficos'),
+                    RecepcionProveedorListadoFiltros::camposOrdenables()
+                )),
+                'graficos' => $graficosVista,
+                'formato' => ListadoVisualSupport::normalizarFormato($request->input('formato'), RecepcionProveedorListadoFiltros::camposOrdenables()),
+            ],
+            $layout,
+            $request->boolean('es_default'),
+            $request->boolean('compartida'),
+            $request->filled('vista_id') ? (int) $request->input('vista_id') : null
+        );
+        if (! $vista) {
+            return redirect()->route('recepcion_proveedor', RecepcionProveedorListadoFiltros::paraQueryString($filtros))
+                ->with('error', 'No se pudo guardar la vista.');
+        }
+        ListadoVistaMenuSupport::sincronizar($vista, $request->boolean('crear_en_menu'));
+        ListadoVisualSupport::asignarRol($vista, $request, RecepcionProveedorListadoColumnas::RECURSO);
+        $qs = RecepcionProveedorListadoFiltros::paraQueryString($filtros);
+        $qs['columnas'] = implode(',', $columnasVisibles);
+        $qs['vista_id'] = $vista->id;
+
+        return redirect()->route('recepcion_proveedor', $qs)
+            ->with('mensaje', 'Vista «'.$vista->nombre.'» guardada.');
+    }
+
+    public function eliminarVistaListado(int $id)
+    {
+        can('listar-recepcion-proveedor');
+        $ok = ListadoVistaSupport::eliminar($id, RecepcionProveedorListadoColumnas::RECURSO, (int) auth()->id());
+
+        return redirect()->route('recepcion_proveedor', ['vista_estandar' => 1])
+            ->with($ok ? 'mensaje' : 'error', $ok ? 'Vista eliminada.' : 'No se pudo eliminar la vista.');
+    }
+
+    public function guardarColumnasListado(Request $request)
+    {
+        can('listar-recepcion-proveedor');
+        $layout = RecepcionProveedorListadoPreferenciasUsuario::normalizarLayout($request->input('grilla'));
+        $columnasVisibles = ListadoGrillaConfigSupport::keysVisibles($layout);
+        $vistaId = $request->filled('vista_id') ? (int) $request->input('vista_id') : 0;
+        if ($vistaId > 0 && $request->boolean('actualizar_vista')) {
+            $vista = ListadoVistaSupport::findParaUsuario($vistaId, RecepcionProveedorListadoColumnas::RECURSO, (int) auth()->id());
+            if ($vista && (int) $vista->usuario_id === (int) auth()->id()) {
+                $vista->columnas_json = $layout;
+                $vista->save();
+            }
+        } else {
+            RecepcionProveedorListadoPreferenciasUsuario::persistirGrillaEstandar($layout);
+        }
+        $filtros = $this->resolverFiltrosListado($request);
+        $qs = RecepcionProveedorListadoFiltros::paraQueryString($filtros);
+        $qs['columnas'] = implode(',', $columnasVisibles);
+        $qs[$vistaId > 0 ? 'vista_id' : 'vista_estandar'] = $vistaId > 0 ? $vistaId : 1;
+
+        return redirect()->route('recepcion_proveedor', $qs)->with('mensaje', 'Grilla actualizada.');
+    }
+
+    public function guardarEtiquetasListado(Request $request)
+    {
+        can('listar-recepcion-proveedor');
+        $etiquetas = $request->input('etiquetas', []);
+        if (! is_array($etiquetas)) {
+            $etiquetas = [];
+        }
+        ListadoColumnaEtiquetaSupport::guardar(
+            RecepcionProveedorListadoColumnas::RECURSO,
+            $etiquetas,
+            array_keys(RecepcionProveedorListadoColumnas::catalogoActivo())
+        );
+
+        return redirect()->route(
+            'recepcion_proveedor',
+            RecepcionProveedorListadoFiltros::paraQueryString($this->resolverFiltrosListado($request))
+        )->with('mensaje', 'Etiquetas actualizadas.');
+    }
+
+    private function resolverFiltrosListado(Request $request, ?string $busquedaRuta = null): array
+    {
         $empresaDefault = optional($this->empresaRepository->allFiltrado()->first())->id;
-        $filtros = RecepcionProveedorListadoFiltros::resolverDesdeRequest(
+
+        return RecepcionProveedorListadoFiltros::resolverDesdeRequest(
             $request,
-            null,
+            $busquedaRuta,
             $empresaDefault ? (int) $empresaDefault : null
         );
+    }
+
+    /**
+     * @return array<string, mixed>|\Illuminate\Http\RedirectResponse
+     */
+    private function armarListado(Request $request): array|\Illuminate\Http\RedirectResponse
+    {
+        $recurso = RecepcionProveedorListadoColumnas::RECURSO;
+        $usuarioId = auth()->id() ? (int) auth()->id() : null;
+        $vistas = ListadoVistaSupport::listarParaUsuario($recurso, $usuarioId);
+        $vistaActiva = null;
+        $forzarEstandar = $request->boolean('vista_estandar')
+            || $request->input('vista_modo') === 'estandar';
+
+        if ($request->filled('vista_id')) {
+            $vistaActiva = ListadoVistaSupport::findParaUsuario((int) $request->input('vista_id'), $recurso, $usuarioId);
+        } elseif (
+            ! $forzarEstandar
+            && ! $request->has('filtro_valor')
+            && ! $request->has('qbe')
+            && ! $request->boolean('limpiar_filtros')
+            && ! $request->boolean('filtro_limpiar')
+            && ! $request->has('empresa_id')
+            && ! $request->has('empresa_todas')
+            && ! $request->has('estado')
+            && ! $request->has('estado_todas')
+        ) {
+            $vistaActiva = ListadoVistaSupport::defaultDelUsuario($recurso, $usuarioId)
+                ?? ListadoVistaSupport::defaultDelRol($recurso, (int) session('rol_id'));
+        }
+
+        $camposOrdenables = RecepcionProveedorListadoFiltros::camposOrdenables();
+        $filtrosRequest = ListadoVistaSupport::prepararQbeContraVista(
+            $this->resolverFiltrosListado($request),
+            $request
+        );
+        $filtros = $filtrosRequest;
+        if ($vistaActiva && is_array($vistaActiva->filtros_json)) {
+            $filtros = RecepcionProveedorListadoFiltros::fusionarDesdeVista($filtros, $vistaActiva->filtros_json);
+        }
+        unset($filtros['_qbe_explicito']);
         $filtros = ListadoVisualSupport::aplicarPedido(
             $filtros,
             $request,
-            null,
-            RecepcionProveedorListadoFiltros::camposOrdenables()
+            ($vistaActiva && is_array($vistaActiva->filtros_json)) ? $vistaActiva->filtros_json : null,
+            $camposOrdenables
         );
+        $guardoQbeVista = ListadoVistaSupport::recordarQbeSiEnvio($vistaActiva, $request, $filtros);
+        if ($request->boolean('quitar_qbe') && $vistaActiva && $guardoQbeVista) {
+            return redirect()
+                ->route('recepcion_proveedor', ['vista_id' => $vistaActiva->id])
+                ->with('mensaje', 'Se quitaron los filtros de la vista «'.$vistaActiva->nombre.'». Las columnas siguen igual.');
+        }
+        if ($vistaActiva && ($request->exists('group') || $request->exists('sort'))) {
+            if ($request->exists('group')) {
+                $filtros['agrupar'] = $filtrosRequest['agrupar'] ?? [];
+            }
+            if ($request->exists('sort')) {
+                $filtros['sort'] = $filtrosRequest['sort'] ?? [];
+            }
+            ListadoVistaSupport::recordarOrdenYAgrupar(
+                $vistaActiva,
+                $filtros['sort'] ?? [],
+                $filtros['agrupar'] ?? []
+            );
+        }
+
+        if ($request->boolean('quitar_orden')) {
+            $filtros['sort'] = [];
+            RecepcionProveedorListadoPreferenciasUsuario::olvidarOrden();
+            if ($vistaActiva) {
+                $filtros['vista_id'] = $vistaActiva->id;
+                unset($filtros['vista_estandar']);
+                ListadoVistaSupport::recordarOrdenYAgrupar($vistaActiva, [], $filtros['agrupar'] ?? []);
+            } elseif ($forzarEstandar) {
+                $filtros['vista_estandar'] = 1;
+            }
+
+            return redirect()
+                ->route('recepcion_proveedor', RecepcionProveedorListadoFiltros::paraQueryString($filtros))
+                ->with('mensaje', 'Se volvió al orden estándar (más reciente primero).');
+        }
+
+        if ($request->exists('sort')) {
+            RecepcionProveedorListadoPreferenciasUsuario::persistirOrden($filtros['sort'] ?? []);
+        } elseif (ListadoOrdenamientoSupport::normalizar($filtros['sort'] ?? [], $camposOrdenables) === []) {
+            $ordenRecordado = RecepcionProveedorListadoPreferenciasUsuario::leerOrden();
+            if ($ordenRecordado !== []) {
+                $filtros['sort'] = $ordenRecordado;
+            }
+        }
+
+        $catalogo = RecepcionProveedorListadoColumnas::catalogoActivo();
+        $etiquetasInstalacion = ListadoColumnaEtiquetaSupport::etiquetasEfectivas($recurso, $catalogo);
+        if ($vistaActiva && is_array($vistaActiva->columnas_json) && $vistaActiva->columnas_json !== []) {
+            $grillaLayout = RecepcionProveedorListadoPreferenciasUsuario::normalizarLayout($vistaActiva->columnas_json);
+        } else {
+            $grillaLayout = RecepcionProveedorListadoPreferenciasUsuario::grillaEstandar();
+        }
+        $columnasVisibles = ListadoGrillaConfigSupport::keysVisibles($grillaLayout);
+        $etiquetas = ListadoGrillaConfigSupport::etiquetasDesdeLayout($grillaLayout);
+        $filtros['_columnas'] = $columnasVisibles;
+
         $coleccion = $this->service->listar($filtros);
+        $cortes = ['activo' => false];
+        if (ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $camposOrdenables) !== []) {
+            $cortes = $this->repository->cortesRecepciones($filtros);
+        }
+
+        $camposFiltro = RecepcionProveedorListadoFiltros::camposQbeDisponibles();
+        foreach ($camposFiltro as $key => $meta) {
+            $camposFiltro[$key]['label'] = $etiquetas[$key] ?? $etiquetasInstalacion[$key] ?? $meta['label'];
+        }
+
+        if ($vistaActiva) {
+            $filtros['vista_id'] = $vistaActiva->id;
+            unset($filtros['vista_estandar']);
+        } elseif ($forzarEstandar) {
+            $filtros['vista_estandar'] = 1;
+            unset($filtros['vista_id']);
+        }
+        $filtros['columnas'] = implode(',', $columnasVisibles);
         $filtrosQuery = array_merge(
             RecepcionProveedorListadoFiltros::paraQueryString($filtros),
             ListadoVisualSupport::paraQueryString($filtros)
         );
-        $camposFiltro = RecepcionProveedorListadoFiltros::CAMPOS;
-        $empresa_query = $this->empresaRepository->allFiltrado();
-        $etiquetas = [];
-        foreach (RecepcionProveedorListadoFiltros::camposOrdenables() as $key => $meta) {
-            $etiquetas[$key] = $meta['label'];
-        }
-        $graficoSeries = ListadoVisualSupport::seriesDeConsulta(
-            $filtros,
-            RecepcionProveedorListadoFiltros::camposOrdenables(),
-            $etiquetas,
-            fn (array $para): array => $this->repository->cortesRecepciones($para)
-        );
 
-        return view('stock.recepcion_proveedor.index', compact(
-            'coleccion', 'filtros', 'filtrosQuery', 'camposFiltro', 'empresa_query', 'graficoSeries'
-        ) + [
+        return [
+            'coleccion' => $coleccion,
+            'filtros' => $filtros,
+            'filtrosQuery' => $filtrosQuery,
+            'camposFiltro' => $camposFiltro,
+            'columnasVisibles' => $columnasVisibles,
+            'grillaLayout' => $grillaLayout,
+            'catalogoColumnas' => $catalogo,
+            'etiquetasColumnas' => $etiquetas,
+            'etiquetasInstalacion' => $etiquetasInstalacion,
+            'vistasListado' => $vistas,
+            'vistaActiva' => $vistaActiva,
+            'workbenchListo' => ListadoVistaSupport::tablasDisponibles(),
+            'cortes' => $cortes,
+            'graficoSeries' => ($graficoSeries = ListadoVisualSupport::seriesDeConsulta(
+                $filtros,
+                $camposOrdenables,
+                $etiquetas,
+                fn (array $para): array => $this->repository->cortesRecepciones($para)
+            )),
             'graficoSerie' => $graficoSeries[0] ?? ['labels' => [], 'series' => [], 'tipo' => '', 'titulo' => ''],
-        ]);
+            'rolesVista' => ListadoVisualSupport::rolesParaInstalacion(),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function columnasDesdeRequest(Request $request): array
+    {
+        $columnasRequest = $request->input('columnas');
+        if (is_string($columnasRequest)) {
+            $columnasRequest = array_filter(array_map('trim', explode(',', $columnasRequest)));
+        }
+
+        return RecepcionProveedorListadoPreferenciasUsuario::resolverColumnas(
+            is_array($columnasRequest) ? $columnasRequest : null
+        );
     }
 
     public function crear(Request $request)
@@ -584,37 +891,52 @@ class RecepcionProveedorController extends Controller
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
-        $empresaDefault = optional($this->empresaRepository->allFiltrado()->first())->id;
-        $filtros = RecepcionProveedorListadoFiltros::resolverDesdeRequest(
-            $request,
-            $busqueda,
-            $empresaDefault ? (int) $empresaDefault : null
+        $filtros = $this->resolverFiltrosListado($request, $busqueda);
+        $filtrosQuery = RecepcionProveedorListadoFiltros::paraQueryString($filtros);
+        $columnasVisibles = $this->columnasDesdeRequest($request);
+        $filtros['_columnas'] = $columnasVisibles;
+        $etiquetas = ListadoColumnaEtiquetaSupport::etiquetasEfectivas(
+            RecepcionProveedorListadoColumnas::RECURSO,
+            RecepcionProveedorListadoColumnas::catalogoActivo()
         );
+
+        if (! $formato) {
+            return redirect()->route('recepcion_proveedor', $filtrosQuery);
+        }
 
         switch ($formato) {
             case 'PDF':
                 $coleccion = $this->repository->leeRecepciones($filtros, false);
-                $view = view('stock.recepcion_proveedor.listado', compact('coleccion'))->render();
-                $path = storage_path('pdf/listados');
-                $nombre = 'listado_recepcion_proveedor';
-                $pdf = app('dompdf.wrapper');
-                DompdfPaperSupport::aplicar($pdf, DompdfPaperSupport::CONTEXTO_LISTADO);
-                $pdf->loadHTML($view, 'UTF-8')->save($path.'/'.$nombre.'.pdf');
+                $view = view('stock.recepcion_proveedor.listado', [
+                    'coleccion' => $coleccion,
+                    'filtros' => $filtros,
+                    'filtrosQuery' => $filtrosQuery,
+                    'columnasVisibles' => $columnasVisibles,
+                    'etiquetasColumnas' => $etiquetas,
+                ])->render();
+                $rutaPdf = storage_path('pdf/listados/listado_recepcion_proveedor.pdf');
+                DompdfListadoSupport::guardarLegalLandscape($view, $rutaPdf, [
+                    'titulo_corto' => 'Recepciones de proveedor',
+                    'dompdf' => [
+                        'isFontSubsettingEnabled' => false,
+                        'isJavascriptEnabled' => false,
+                    ],
+                ]);
 
-                return response()->download($path.'/'.$nombre.'.pdf');
+                return response()->download($rutaPdf);
 
             case 'EXCEL':
                 return (new RecepcionProveedorListadoExport($this->repository))
-                    ->parametros($filtros)
+                    ->parametros($filtros, false, $columnasVisibles, $etiquetas)
                     ->download('recepcion_proveedor.xlsx');
 
             case 'CSV':
                 return (new RecepcionProveedorListadoExport($this->repository))
-                    ->parametros($filtros)
+                    ->parametros($filtros, true, $columnasVisibles, $etiquetas)
                     ->download('recepcion_proveedor.csv', \Maatwebsite\Excel\Excel::CSV);
         }
 
-        return redirect()->route('recepcion_proveedor', RecepcionProveedorListadoFiltros::paraQueryString($filtros));
+        return redirect()->route('recepcion_proveedor', $filtrosQuery);
     }
 
     public function imprimirCom(Request $request, int $id)

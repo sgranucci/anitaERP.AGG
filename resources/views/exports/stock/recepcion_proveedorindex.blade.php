@@ -1,47 +1,73 @@
+@php
+    use App\Support\Stock\RecepcionProveedorEstados;
+    use App\Support\Stock\RecepcionProveedorListadoColumnas;
+    use App\Support\Listado\ListadoExportPresentacionSupport;
+    $catalogo = RecepcionProveedorListadoColumnas::catalogoActivo();
+    $columnas = $columnasVisibles ?? RecepcionProveedorListadoColumnas::defaultsVisibles();
+    $columnas = array_values(array_filter(
+        $columnas,
+        static fn ($k) => isset($catalogo[$k]) && ! empty($catalogo[$k]['export'])
+    ));
+    if ($columnas === []) {
+        $columnas = RecepcionProveedorListadoColumnas::defaultsVisibles();
+    }
+    $etiquetas = $etiquetasColumnas ?? [];
+    $colspan = max(1, count($columnas));
+    $filtros = $filtros ?? [];
+    $filtrosExcel = $filtros;
+    $filtrosExcel['orden'] = $filtrosExcel['orden'] ?? ($filtrosExcel['sort'] ?? []);
+    $partesSub = ['Generado '.date('d/m/Y H:i'), (is_countable($datas) ? count($datas) : 0).' registro(s)'];
+    $presentacion = ListadoExportPresentacionSupport::subtitulo(
+        $filtrosExcel,
+        $etiquetas,
+        \App\Support\Stock\RecepcionProveedorListadoFiltros::camposOrdenables()
+    );
+    if ($presentacion !== '') {
+        $partesSub[] = $presentacion;
+    }
+    if (! empty($filtros['empresa_id'])) {
+        $partesSub[] = 'Empresa id: '.$filtros['empresa_id'];
+    } elseif (($filtros['empresa_scope'] ?? '') === 'todas') {
+        $partesSub[] = 'Todas las empresas asignadas';
+    }
+    $estadoFiltro = (string) ($filtros['estado'] ?? '');
+    if ($estadoFiltro !== '' && $estadoFiltro !== RecepcionProveedorEstados::FILTRO_TODOS) {
+        $partesSub[] = 'Estado: '.RecepcionProveedorEstados::etiqueta($estadoFiltro);
+    }
+    $subtitulo = implode(' — ', $partesSub);
+@endphp
 <table>
+    @if (!empty($reservarFilaLogoExcel))
+    <tr><td colspan="{{ $colspan }}" style="height: 52px;">&#160;</td></tr>
+    @endif
+    <tr>
+        <td colspan="{{ $colspan }}"><strong style="font-size: 16pt;">Listado de recepciones de proveedores</strong></td>
+    </tr>
+    <tr>
+        <td colspan="{{ $colspan }}"><strong>{{ $subtitulo }}</strong></td>
+    </tr>
     <thead>
         <tr>
-            <th colspan="12" style="font-size:14px;font-weight:bold;text-align:center;">Listado de recepciones de proveedores</th>
-        </tr>
-        <tr>
-            <th>Nº recepción</th>
-            <th>Fecha</th>
-            <th>Tipo</th>
-            <th>COM origen</th>
-            <th>Nº OC</th>
-            <th>Estado</th>
-            <th>Remito/Fact.</th>
-            <th>Proveedor</th>
-            <th>Empresa</th>
-            <th>Precio diff.</th>
-            <th>Cant. diff.</th>
-            <th>Resumen diferencias</th>
+            @foreach ($columnas as $key)
+                <th>{{ $etiquetas[$key] ?? ($catalogo[$key]['label'] ?? $key) }}</th>
+            @endforeach
         </tr>
     </thead>
     <tbody>
-        @foreach($datas as $row)
+        @foreach ($datas as $data)
         <tr>
-            <td>{{ $row->numerorecepcion }}</td>
-            <td>{{ $row->fecha ? date('d/m/Y', strtotime($row->fecha)) : '' }}</td>
-            <td>
-                {{ $row->tipo }}
+            @foreach ($columnas as $key)
                 @php
-                    $depsExport = is_array($row->deps_confirmadas ?? null) ? $row->deps_confirmadas : [];
-                    $depsNros = array_map(static fn ($d) => 'DEP '.$d['numerorecepcion'], $depsExport);
+                    $metaCol = $catalogo[$key] ?? [];
+                    $attrCol = (string) ($metaCol['attr'] ?? $key);
+                    $crudo = $data->{$attrCol} ?? null;
                 @endphp
-                @if($depsNros !== [])
-                    ({{ implode(', ', $depsNros) }})
+                @if (($metaCol['type'] ?? '') === 'decimal' && $crudo !== null && $crudo !== '')
+                    <td>{{ (float) $crudo }}</td>
+                @else
+                    <td>{{ RecepcionProveedorListadoColumnas::valorCelda($data, $key) }}</td>
                 @endif
-            </td>
-            <td>{{ ($row->tipo ?? '') === 'DEVOLUCION' ? ($row->numerorecepcion_origen ?? '') : '' }}</td>
-            <td>{{ $row->numeroordencompra }}</td>
-            <td>{{ $row->estado }}</td>
-            <td>{{ $row->numerofactura ?: '' }}</td>
-            <td>{{ $row->nombreproveedor }}</td>
-            <td>{{ $row->nombreempresa }}</td>
-            <td>{{ $row->fl_precio_diferencia ? 'Sí' : 'No' }}</td>
-            <td>{{ $row->fl_diferencia_cantidad ? 'Sí' : 'No' }}</td>
-            <td>{{ \Illuminate\Support\Str::limit($row->resumen_diferencias ?? '', 120) }}</td>
+            @endforeach
         </tr>
         @endforeach
     </tbody>

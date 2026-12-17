@@ -9,6 +9,56 @@ final class ConciliacionBancariaHashSupport
      */
     public static function hashContable(int $cuentacajaId, array $movimiento): string
     {
+        return self::hashConDescripcion($cuentacajaId, $movimiento, trim((string) ($movimiento['descripcion'] ?? '')));
+    }
+
+    /**
+     * Hash con el que el movimiento quedó marcado, si alguna variante de la descripción lo está.
+     * Las marcas viejas se grabaron con la descripción completa («X Ch: N» o «X Ch N»); después
+     * el texto puede ganar o normalizar el « Ch: N». Sin marca, el hash es el de la descripción completa.
+     *
+     * @param  array<string, mixed>  $movimiento
+     * @param  array<string, mixed>  $hashesMarcados  hash => true
+     */
+    public static function resolverHashContable(int $cuentacajaId, array $movimiento, array $hashesMarcados): string
+    {
+        $candidatos = self::hashesContableCandidatos($cuentacajaId, $movimiento);
+        foreach ($candidatos as $hash) {
+            if (isset($hashesMarcados[$hash])) {
+                return $hash;
+            }
+        }
+
+        return $candidatos[0];
+    }
+
+    /**
+     * @param  array<string, mixed>  $movimiento
+     * @return list<string>
+     */
+    public static function hashesContableCandidatos(int $cuentacajaId, array $movimiento): array
+    {
+        $completa = trim((string) ($movimiento['descripcion'] ?? ''));
+        $descripciones = [
+            $completa,
+            self::descripcionEstableParaHash($movimiento),
+            trim(preg_replace('/\bCh:\s*(\d+)/u', 'Ch $1', $completa) ?? $completa),
+            trim(preg_replace('/\bCh:\s*(\d+)/u', 'CH $1', $completa) ?? $completa),
+        ];
+
+        $hashes = [];
+        foreach (array_unique($descripciones) as $desc) {
+            $hashes[] = self::hashConDescripcion($cuentacajaId, $movimiento, $desc);
+        }
+
+        return $hashes;
+    }
+
+    /**
+     * @param  array<string, mixed>  $movimiento
+     */
+    private static function hashConDescripcion(int $cuentacajaId, array $movimiento, string $descripcion): string
+    {
         $payload = implode('|', [
             $cuentacajaId,
             (string) ($movimiento['origen'] ?? 'mayor'),
@@ -18,16 +68,14 @@ final class ConciliacionBancariaHashSupport
             (string) ($movimiento['nro'] ?? ''),
             number_format((float) ($movimiento['debe'] ?? 0), 2, '.', ''),
             number_format((float) ($movimiento['haber'] ?? 0), 2, '.', ''),
-            mb_substr(self::descripcionEstableParaHash($movimiento), 0, 120),
+            mb_substr($descripcion, 0, 120),
         ]);
 
         return hash('sha256', $payload);
     }
 
     /**
-     * El mayor a veces agrega después " Ch: N" (cheque vigente del canje) a una sola pata.
-     * Eso no puede cambiar el hash: si no, la marca vieja deja de matchear y el CAN
-     * vuelve a “sin conciliar” solo del lado Debe.
+     * Descripción sin el sufijo « Ch: N» que el mayor agrega después (cheque vigente del canje).
      *
      * @param  array<string, mixed>  $movimiento
      */

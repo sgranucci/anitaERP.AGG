@@ -115,8 +115,7 @@ final class ConciliacionBancariaMatcher
     ): array {
         $contablesLibres = [];
         foreach ($contables as $c) {
-            $hash = (string) ($c['hash'] ?? '');
-            if ($hash !== '' && isset($hashesContablesConciliados[$hash])) {
+            if (ConciliacionBancariaMarcaSupport::movimientoCubierto($c, $hashesContablesConciliados)) {
                 continue;
             }
             $contablesLibres[] = $c;
@@ -482,13 +481,36 @@ final class ConciliacionBancariaMatcher
         $cands = array_slice($cands, 0, min(24, count($cands)));
         $n = count($cands);
 
+        // Cota de lo que todavía pueden sumar r candidatos desde la posición p (ordenados por |imp| desc):
+        // descarta ramas que no llegan al objetivo sin cambiar qué subconjunto se encuentra primero.
+        $sufPos = array_fill(0, $n + 1, 0.0);
+        $sufNeg = array_fill(0, $n + 1, 0.0);
+        for ($p = $n - 1; $p >= 0; $p--) {
+            $imp = (float) $cands[$p]['imp'];
+            $sufPos[$p] = $sufPos[$p + 1] + max(0.0, $imp);
+            $sufNeg[$p] = $sufNeg[$p + 1] + min(0.0, $imp);
+        }
+        $alcanzable = static function (float $suma, int $p, int $r) use ($n, $cands, $sufPos, $sufNeg, $objetivo, $tolerancia): bool {
+            if ($r <= 0 || $p >= $n) {
+                return false;
+            }
+            $tope = $r * abs((float) $cands[$p]['imp']);
+            $max = $suma + min($sufPos[$p], $tope);
+            $min = $suma + max($sufNeg[$p], -$tope);
+
+            return $objetivo >= $min - $tolerancia && $objetivo <= $max + $tolerancia;
+        };
+
         for ($i = 0; $i < $n; $i++) {
+            if (! $alcanzable((float) $cands[$i]['imp'], $i + 1, max(1, $maxN - 1))) {
+                continue;
+            }
             for ($j = $i + 1; $j < $n; $j++) {
                 $suma2 = $cands[$i]['imp'] + $cands[$j]['imp'];
                 if (abs($suma2 - $objetivo) <= $tolerancia) {
                     return [$cands[$i], $cands[$j]];
                 }
-                if ($maxN < 3) {
+                if ($maxN < 3 || ! $alcanzable($suma2, $j + 1, $maxN - 2)) {
                     continue;
                 }
                 for ($k = $j + 1; $k < $n; $k++) {
@@ -496,7 +518,7 @@ final class ConciliacionBancariaMatcher
                     if (abs($suma3 - $objetivo) <= $tolerancia) {
                         return [$cands[$i], $cands[$j], $cands[$k]];
                     }
-                    if ($maxN < 4) {
+                    if ($maxN < 4 || ! $alcanzable($suma3, $k + 1, $maxN - 3)) {
                         continue;
                     }
                     for ($l = $k + 1; $l < $n; $l++) {
@@ -504,7 +526,7 @@ final class ConciliacionBancariaMatcher
                         if (abs($suma4 - $objetivo) <= $tolerancia) {
                             return [$cands[$i], $cands[$j], $cands[$k], $cands[$l]];
                         }
-                        if ($maxN < 5) {
+                        if ($maxN < 5 || ! $alcanzable($suma4, $l + 1, 1)) {
                             continue;
                         }
                         for ($m = $l + 1; $m < $n; $m++) {
@@ -565,26 +587,26 @@ final class ConciliacionBancariaMatcher
 
         $maxDias = ConciliacionBancariaReferenciaSupport::diasToleranciaFecha($contable, $banco, $diasTol);
 
-        try {
-            $c = \Carbon\Carbon::createFromFormat('Ymd', (string) $fechaC);
-            $b = \Carbon\Carbon::createFromFormat('Ymd', (string) $fechaB);
-
-            return $c->diffInDays($b) <= $maxDias;
-        } catch (\Throwable) {
-            return false;
-        }
+        // Con signo, igual que Carbon 3 diffInDays: banco − contable.
+        return self::diaNumero($fechaB) - self::diaNumero($fechaC) <= $maxDias;
     }
 
     private static function diffDiasCalendario(int $fechaC, int $fechaB): int
     {
-        try {
-            $c = \Carbon\Carbon::createFromFormat('Ymd', (string) $fechaC);
-            $b = \Carbon\Carbon::createFromFormat('Ymd', (string) $fechaB);
+        return self::diaNumero($fechaB) - self::diaNumero($fechaC);
+    }
 
-            return (int) $c->diffInDays($b);
-        } catch (\Throwable) {
-            return 999;
-        }
+    /**
+     * Días desde epoch para una fecha Ymd (mismo desborde de día/mes que Carbon::createFromFormat).
+     */
+    private static function diaNumero(int $ymd): int
+    {
+        static $cache = [];
+
+        return $cache[$ymd] ??= intdiv(
+            gmmktime(0, 0, 0, intdiv($ymd, 100) % 100, $ymd % 100, intdiv($ymd, 10000)),
+            86400,
+        );
     }
 
     private static function fechaYmd(mixed $valor): int

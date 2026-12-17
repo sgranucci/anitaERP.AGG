@@ -3528,10 +3528,10 @@
         function rpMostrarSolapa(sel, btnId) {
             $('.rp-solapa').hide();
             $(sel).show();
-            $('.rp-tab-solapa').removeClass('font-weight-bold btn-primary').addClass('btn-info');
+            $('.rp-tab-solapa').removeClass('active font-weight-bold btn-primary btn-info');
             var $btn = $('#' + btnId);
             if ($btn.length) {
-                $btn.removeClass('btn-info').addClass('btn-primary font-weight-bold');
+                $btn.addClass('active font-weight-bold');
             }
         }
 

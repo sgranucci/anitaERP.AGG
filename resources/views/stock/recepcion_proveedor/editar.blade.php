@@ -8,6 +8,8 @@ Recepción {{ $recepcion->numerorecepcion }}
 @endsection
 
 @section("scripts")
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/compras/articulo_proveedor/operativo.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js')) ?: time() }}" type="text/javascript"></script>
@@ -57,7 +59,7 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
             @endforeach
         </div>
         @endif
-        <div class="card card-danger">
+        <div class="card card-primary">
             <div class="card-header">
                 <h3 class="card-title">
                     <i class="fa fa-truck"></i>
@@ -126,7 +128,7 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                 </div>
             </div>
             @if($recepcion->estado === 'BORRADOR')
-            <form action="{{ route('actualizar_recepcion_proveedor', ['id' => $recepcion->id] + ($filtrosQuery ?? [])) }}" id="form-recepcion-proveedor" method="POST" enctype="multipart/form-data"
+            <form action="{{ route('actualizar_recepcion_proveedor', ['id' => $recepcion->id] + ($filtrosQuery ?? [])) }}" id="form-recepcion-proveedor" class="form-horizontal" method="POST" enctype="multipart/form-data" data-enter-campos="1"
                   @if(!empty($soloConsulta) && empty($puedeActualizarRecepcion)) onsubmit="return false;" @endif>
                 @csrf
                 @method('PUT')

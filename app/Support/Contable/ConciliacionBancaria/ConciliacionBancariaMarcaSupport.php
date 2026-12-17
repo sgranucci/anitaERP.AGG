@@ -288,6 +288,29 @@ final class ConciliacionBancariaMarcaSupport
     }
 
     /**
+     * ¿El movimiento del mayor ya está cubierto por marcas?
+     * Además del hash del mayor, cuenta la identidad CHEQ|TIP|N (p. ej. marca Anita de un CHP
+     * cuyo asiento después cambió de forma y el sha256 ya no coincide).
+     *
+     * @param  array<string, mixed>  $contable
+     * @param  array<string, true>  $hashesMarcados
+     */
+    public static function movimientoCubierto(array $contable, array $hashesMarcados): bool
+    {
+        $hash = (string) ($contable['hash'] ?? '');
+        if ($hash !== '' && isset($hashesMarcados[$hash])) {
+            return true;
+        }
+        foreach (self::hashesIdentidadCheque($contable) as $identidad) {
+            if (isset($hashesMarcados[$identidad])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Identidad estable (CHEQ|TIP|número) de un movimiento del mayor que el stock también puede listar
      * (cheque, cobranza, OPP/OPA). Null si no aplica, o si es una anulación (la marca la pone el original).
      * Si hubo canje, preferí {@see hashesIdentidadCheque}: también incluye el cheque_vigente.

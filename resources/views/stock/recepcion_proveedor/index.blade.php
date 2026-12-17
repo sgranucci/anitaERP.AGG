@@ -1,12 +1,85 @@
 @extends("theme.$theme.layout")
 @section('titulo')
-Recepciones de proveedores
+    Recepciones de proveedores
+@endsection
+
+@section("styles")
+<link rel="stylesheet" href="{{ asset('assets/css/listado-workbench.css') }}?v={{ filemtime(public_path('assets/css/listado-workbench.css')) }}">
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
+<style>
+    .lw-workbench .cp-grilla-ancha {
+        --tabla-ancha-der: 11rem;
+    }
+    .lw-workbench .cp-grilla-ancha th.lw-col-acciones,
+    .lw-workbench .cp-grilla-ancha td.lw-col-acciones {
+        width: var(--tabla-ancha-der);
+        min-width: var(--tabla-ancha-der);
+        max-width: var(--tabla-ancha-der);
+        white-space: nowrap;
+        overflow: visible;
+        vertical-align: middle;
+        text-align: center;
+        padding-left: 0.25rem;
+        padding-right: 0.25rem;
+    }
+    .lw-workbench .cp-grilla-ancha .lw-acciones-inner form {
+        display: inline-flex;
+        align-items: center;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        flex: 0 0 auto;
+    }
+    .lw-workbench.lw-cp-grilla #tabla-paginada thead th {
+        font-size: 0.78rem;
+        padding: 0.28rem 0.35rem;
+        line-height: 1.15;
+    }
+    .lw-workbench.lw-cp-grilla #tabla-paginada tbody td {
+        font-size: 0.8rem;
+        padding: 0.28rem 0.35rem;
+        line-height: 1.2;
+        vertical-align: middle;
+    }
+    .lw-workbench.lw-cp-grilla #tabla-paginada .badge {
+        font-size: 0.7rem;
+        padding: 0.15em 0.4em;
+    }
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha th.cp-col-compacta,
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha td.cp-col-compacta,
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha th.cp-col-empresa,
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha td.cp-col-empresa,
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha td.cp-col-numero {
+        white-space: nowrap;
+        word-break: normal;
+    }
+    .lw-workbench .cp-grilla-ancha .lw-table-fit .tabla-ancha td.cp-col-texto {
+        white-space: normal;
+        word-break: break-word;
+    }
+</style>
 @endsection
 
 @section("scripts")
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/filtro.js') }}" type="text/javascript"></script>
+@php
+    $qbeGruposJs = public_path('assets/pages/scripts/listado/workbench-qbe-grupos.js');
+    $ordenJs = public_path('assets/pages/scripts/listado/workbench-orden.js');
+    $agruparJs = public_path('assets/pages/scripts/listado/workbench-agrupar.js');
+    $disenadorJs = public_path('assets/pages/scripts/listado/workbench-disenador-preview.js');
+    $vistaGuardarJs = public_path('assets/pages/scripts/listado/workbench-vista-guardar.js');
+    $workbenchJs = public_path('assets/pages/scripts/stock/recepcion_proveedor/workbench.js');
+    $columnasDndJs = public_path('assets/pages/scripts/listado/workbench-columnas-dnd.js');
+    $tablaAnchaJs = public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js');
+@endphp
+<script src="{{ asset('assets/pages/scripts/listado/workbench-qbe-grupos.js') }}?v={{ file_exists($qbeGruposJs) ? filemtime($qbeGruposJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-orden.js') }}?v={{ file_exists($ordenJs) ? filemtime($ordenJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-agrupar.js') }}?v={{ file_exists($agruparJs) ? filemtime($agruparJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-disenador-preview.js') }}?v={{ file_exists($disenadorJs) ? filemtime($disenadorJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-vista-guardar.js') }}?v={{ file_exists($vistaGuardarJs) ? filemtime($vistaGuardarJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/workbench.js') }}?v={{ file_exists($workbenchJs) ? filemtime($workbenchJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/listado/workbench-columnas-dnd.js') }}?v={{ file_exists($columnasDndJs) ? filemtime($columnasDndJs) : time() }}"></script>
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ file_exists($tablaAnchaJs) ? filemtime($tablaAnchaJs) : time() }}"></script>
 @include('stock.recepcion_proveedor.partials.banner_confirmando_styles')
 <script src="{{ asset('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/recepcion_proveedor/confirmar.js')) ?: time() }}" type="text/javascript"></script>
 @if (can('cambiar-cotizacion-recepcion-proveedor', false))
@@ -19,166 +92,233 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
 @include('compras.partials.documentos_relacionados_circuito_script')
 @endsection
 
-<?php use App\Support\Stock\RecepcionProveedorListadoFiltros; ?>
+@php
+    use App\Support\Listado\ListadoGrillaConfigSupport as LwGrilla;
+    use App\Support\Listado\ListadoOrdenamientoSupport;
+    use App\Support\Listado\QueryRetornoListado;
+    use App\Support\Stock\RecepcionProveedorListadoColumnas;
+    use App\Support\Stock\RecepcionProveedorListadoFiltros;
+
+    $columnasVisibles = $columnasVisibles ?? [];
+    $empresaScope = $filtros['empresa_scope'] ?? 'una';
+    $empresaActual = (int) ($filtros['empresa_id'] ?? 0);
+    $estadoActual = (string) ($filtros['estado'] ?? \App\Support\Stock\RecepcionProveedorEstados::FILTRO_TODOS);
+    $limpiarUrl = route('recepcion_proveedor', ['limpiar_filtros' => 1]);
+    $retornoListadoQuery = QueryRetornoListado::retornoLinksDesdeFiltrosQuery($filtrosQuery ?? []);
+    $camposOrdenablesThead = RecepcionProveedorListadoFiltros::camposOrdenables();
+    $ordenActualThead = ListadoOrdenamientoSupport::normalizar($filtros['sort'] ?? [], $camposOrdenablesThead);
+    $qsQuitarOrden = $filtrosQuery ?? [];
+    unset($qsQuitarOrden['sort']);
+    $qsQuitarOrden['quitar_orden'] = 1;
+    $urlQuitarOrden = route('recepcion_proveedor', $qsQuitarOrden);
+@endphp
 
 @section('contenido')
-@php
-    $retornoListadoQuery = \App\Support\Listado\QueryRetornoListado::retornoLinksDesdeFiltrosQuery($filtrosQuery ?? []);
-@endphp
 @include('compras.partials.documentos_relacionados_circuito_modal')
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
-        <div class="card card-info">
-            <div class="card-header">
-                <h3 class="card-title"><i class="fa fa-truck"></i> Recepciones de proveedores</h3>
-                <div class="card-tools d-flex flex-wrap align-items-center justify-content-end">
+        <div class="card card-info lw-workbench lw-cp-grilla shadow-sm">
+            <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
+                <h3 class="card-title mb-0"><i class="fa fa-truck"></i> Recepciones de proveedores</h3>
+                <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end" style="gap:.4rem;">
                     @if (can('editar-configuracion-recepcion-proveedor', false))
-                        <a href="{{ route('configuracion_recepcion_proveedor') }}" class="btn btn-outline-secondary btn-sm mr-1" title="Configuración contable y tolerancias">
+                        <a href="{{ route('configuracion_recepcion_proveedor') }}" class="btn btn-outline-secondary btn-sm" title="Configuración contable y tolerancias">
                             <i class="fa fa-fw fa-cogs"></i> Configuración
                         </a>
                     @endif
                     @include('includes.stock.boton-manual-recepcion-movstock')
-                    @include('includes.listado.filtros_toolbar', [
-                        'formId' => 'form-filtros-recepcion',
-                        'filtroValor' => $filtros['filtro_valor'] ?? '',
-                        'tieneCriterios' => RecepcionProveedorListadoFiltros::tieneCriteriosTexto($filtros ?? []),
-                        'limpiarUrl' => route('recepcion_proveedor', RecepcionProveedorListadoFiltros::paraQueryStringEmpresa($filtros ?? [])),
-                        'placeholder' => 'Búsqueda rápida (tolera errores de tipeo)…',
-                        'toggleTarget' => '#panel-filtros-recepcion',
-                        'toggleId' => 'btn-toggle-filtros-recepcion',
-                        'inputId' => 'filtro_valor',
-                        'nuevoRegistroUrl' => route('crear_recepcion_proveedor', $retornoListadoQuery),
-                        'nuevoRegistroCan' => 'crear-recepcion-proveedor',
-                    ])
+                    @if (can('crear-recepcion-proveedor', false))
+                        <a href="{{ route('crear_recepcion_proveedor', $retornoListadoQuery) }}" class="btn btn-light btn-sm">
+                            <i class="fa fa-fw fa-plus-circle"></i> Nueva recepción
+                        </a>
+                    @endif
                 </div>
             </div>
-            <form method="get" action="{{ route('recepcion_proveedor') }}" id="form-filtros-recepcion" class="mb-0">
-                <div class="px-3 pt-2">
-                    <button type="button" class="btn btn-sm btn-outline-info collapsed" data-toggle="collapse" data-target="#lw-analisis-panel" aria-expanded="false" title="Gráfico">
-                        <i class="fa fa-bar-chart"></i> Visual
-                    </button>
+            @if (! ($workbenchListo ?? false))
+                <div class="alert alert-warning lw-aviso-migracion mb-0">
+                    <strong>Migración pendiente.</strong>
+                    Para vistas y configuración de grilla hace falta la tabla <code>listado_vista</code>.
                 </div>
+            @endif
+            <form method="get" action="{{ route('recepcion_proveedor') }}" id="form-filtros-recepcion" class="mb-0">
+                <input type="hidden" name="filtro_busqueda_rapida" id="filtro_busqueda_rapida" value="">
+                <input type="hidden" name="filtro_modo" id="filtro_modo" value="{{ $filtros['modo'] ?? 'todos' }}">
+                <input type="hidden" name="filtro_valor" id="filtro_valor" value="{{ $filtros['valor'] ?? '' }}">
+                <input type="hidden" name="columnas" id="lw_columnas_csv" value="{{ implode(',', $columnasVisibles) }}">
+                @if ($empresaScope === 'todas')
+                    <input type="hidden" name="empresa_todas" value="1">
+                @elseif ($empresaActual > 0)
+                    <input type="hidden" name="empresa_id" value="{{ $empresaActual }}">
+                @endif
+                @if ($estadoActual === \App\Support\Stock\RecepcionProveedorEstados::FILTRO_TODOS)
+                    <input type="hidden" name="estado_todas" value="1">
+                @else
+                    <input type="hidden" name="estado" value="{{ $estadoActual }}">
+                @endif
+                @if ($vistaActiva ?? null)
+                    <input type="hidden" name="vista_id" value="{{ $vistaActiva->id }}">
+                @elseif (! empty($filtros['vista_estandar']))
+                    <input type="hidden" name="vista_estandar" value="1">
+                @endif
+                <div class="lw-toolbar">
+                    <div class="lw-toolbar-left">
+                        <select id="lw-vista-select" class="form-control form-control-sm lw-vista-select"
+                                data-base-url="{{ route('recepcion_proveedor') }}"
+                                title="Vistas guardadas"
+                                @if (! ($workbenchListo ?? false)) disabled @endif>
+                            <option value="">Vista estándar</option>
+                            @foreach (($vistasListado ?? []) as $vista)
+                                <option value="{{ $vista->id }}" @if (($vistaActiva ?? null) && (int) $vistaActiva->id === (int) $vista->id) selected @endif>
+                                    {{ $vista->nombre }}
+                                    @if ($vista->es_default) ★ @endif
+                                    @if ($vista->compartida) (compartida) @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary" data-toggle="modal" data-target="#modal-lw-grilla"
+                                @if (! ($workbenchListo ?? false)) disabled title="Requiere migración" @endif>
+                            <i class="fa fa-th"></i> Diseñar vista
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-info collapsed" data-toggle="collapse" data-target="#lw-qbe-panel" aria-expanded="false" aria-controls="lw-qbe-panel">
+                            <i class="fa fa-filter"></i> QBE
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-info collapsed" data-toggle="collapse" data-target="#lw-analisis-panel" aria-expanded="false" title="Gráfico y color de fila">
+                            <i class="fa fa-bar-chart"></i> Visual
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle="modal" data-target="#modal-lw-etiquetas"
+                                @if (! ($workbenchListo ?? false)) disabled title="Requiere migración" @endif>
+                            <i class="fa fa-font"></i> Defaults instalación
+                        </button>
+                    </div>
+                    <div class="lw-toolbar-right">
+                        <input type="search" id="lw-search-rapida" class="form-control form-control-sm lw-search-rapida"
+                               value="{{ ($filtros['modo'] ?? '') !== 'qbe' ? ($filtros['valor'] ?? '') : '' }}"
+                               placeholder="Texto o número"
+                               autocomplete="off">
+                        <button type="button" id="btn-lw-buscar-rapida" class="btn btn-sm btn-primary">
+                            <i class="fa fa-search"></i>
+                        </button>
+                        @if (RecepcionProveedorListadoFiltros::tieneCriteriosTexto($filtros ?? []))
+                            <a href="{{ $limpiarUrl }}" class="btn btn-sm btn-outline-warning">
+                                <i class="fa fa-eraser"></i> Limpiar filtros
+                            </a>
+                        @endif
+                        @if (($ordenActualThead ?? []) !== [])
+                            @php
+                                $partesOrdenBarra = [];
+                                foreach ($ordenActualThead as $criterioOrdenBarra) {
+                                    $campoOrdenBarra = (string) ($criterioOrdenBarra['campo'] ?? '');
+                                    $etiquetaOrdenBarra = ($etiquetasColumnas ?? [])[$campoOrdenBarra]
+                                        ?? ($camposOrdenablesThead[$campoOrdenBarra]['label'] ?? $campoOrdenBarra);
+                                    $flechaOrdenBarra = ($criterioOrdenBarra['dir'] ?? '') === 'desc' ? '↓' : '↑';
+                                    $partesOrdenBarra[] = trim($etiquetaOrdenBarra.' '.$flechaOrdenBarra);
+                                }
+                                $textoOrdenBarra = implode(' · ', $partesOrdenBarra);
+                            @endphp
+                            <span class="btn btn-sm btn-info lw-orden-recordado" title="Este orden queda recordado para su usuario">
+                                <i class="fa fa-sort-amount-down"></i> {{ $textoOrdenBarra }}
+                            </span>
+                            <a href="{{ $urlQuitarOrden }}" class="btn btn-sm btn-outline-secondary" title="Olvida el orden elegido y vuelve al orden estándar (más reciente primero)">
+                                <i class="fa fa-undo"></i> Orden estándar
+                            </a>
+                        @endif
+                    </div>
+                </div>
+                @include('stock.recepcion_proveedor.partials.filtros_externos')
+                @include('stock.recepcion_proveedor.partials.workbench_qbe')
                 @php
-                    $ejesVisual = \App\Support\Stock\RecepcionProveedorListadoFiltros::camposOrdenables();
+                    $ejesVisual = RecepcionProveedorListadoFiltros::camposOrdenables();
                     $medidasVisual = \App\Support\Listado\ListadoVisualSupport::medidasDisponibles($ejesVisual);
                     $lienzoVisual = true;
                 @endphp
                 @include('includes.listado.workbench_visual')
-                @include('stock.recepcion_proveedor.partials.filtros_listado')
             </form>
             @include('includes.listado.workbench_grafico', [
-                'recursoVisual' => 'stock.recepcion_proveedor',
+                'recursoVisual' => RecepcionProveedorListadoColumnas::RECURSO,
                 'rutaListadoVisual' => 'recepcion_proveedor',
             ])
-            @include('stock.recepcion_proveedor.partials.filtros_externos')
-            <div class="card-body table-responsive p-0">
-                @include('includes.exportar-tabla-queryparams', ['ruta' => 'lista_recepcion_proveedor', 'queryparams' => $filtrosQuery ?? []])
-                <table id="tabla-paginada" class="table table-hover table-striped table-sm">
-                    <thead>
+            <div class="px-3 pt-2">
+                @include('includes.listado.workbench_cortes', ['cortes' => $cortes ?? []])
+            </div>
+            @php
+                $layoutPorKey = [];
+                foreach (($grillaLayout ?? []) as $filaLayout) {
+                    $layoutPorKey[$filaLayout['key']] = $filaLayout;
+                }
+                $layoutPantalla = LwGrilla::escalarAnchosParaPantalla($grillaLayout ?? []);
+                $layoutPantallaPorKey = [];
+                foreach ($layoutPantalla as $filaP) {
+                    $layoutPantallaPorKey[$filaP['key']] = $filaP;
+                }
+                $usaScrollHorizontal = count($columnasVisibles) > 14
+                    || LwGrilla::debeUsarScrollHorizontal($grillaLayout ?? [], LwGrilla::ANCHO_PRESUPUESTO_PANTALLA + 280);
+                $anchoAcciones = 176;
+            @endphp
+            <div class="tabla-ancha-grilla cp-grilla-ancha" data-tabla-ancha>
+                <div class="tabla-ancha-scroll-top" hidden>
+                    <div class="tabla-ancha-scroll-top-inner"></div>
+                </div>
+                <div class="tabla-ancha-wrap card-body p-0 lw-table-wrap {{ $usaScrollHorizontal ? 'table-responsive lw-table-scroll' : 'lw-table-fit' }}">
+                    <table class="tabla-ancha table table-striped table-bordered table-hover mb-0 lw-tabla-grilla" id="tabla-paginada">
+                    <thead style="background:#85C1E9;color:#17202A;">
                         <tr>
-                            <th>Nº recepción</th>
-                            <th>Fecha</th>
-                            <th>Tipo</th>
-                            <th>COM origen</th>
-                            <th>OC</th>
-                            <th>Proveedor</th>
-                            <th>Empresa</th>
-                            <th>Estado</th>
-                            <th>Remito/Fact.</th>
-                            <th>Factura CxP</th>
-                            <th>Orden de pago</th>
-                            <th>Diferencias</th>
-                            <th>Acciones</th>
+                            @foreach ($columnasVisibles as $keyColumna)
+                                @php
+                                    $cfg = $layoutPorKey[$keyColumna] ?? null;
+                                    $cfgPantalla = $layoutPantallaPorKey[$keyColumna] ?? $cfg;
+                                    $ancho = (int) ($cfgPantalla['ancho'] ?? 100);
+                                    $tituloCol = $etiquetasColumnas[$keyColumna] ?? ($catalogoColumnas[$keyColumna]['label'] ?? $keyColumna);
+                                    $styleCol = '';
+                                    if ($usaScrollHorizontal) {
+                                        $minLegible = LwGrilla::anchoMinimoLegible(
+                                            $keyColumna,
+                                            $catalogoColumnas[$keyColumna] ?? [],
+                                            $tituloCol
+                                        );
+                                        $styleCol = 'width:'.$ancho.'px;min-width:'.$minLegible.'px;';
+                                    }
+                                @endphp
+                                @include('stock.recepcion_proveedor.partials.workbench_th', [
+                                    'key' => $keyColumna,
+                                    'styleCol' => $styleCol,
+                                    'cfg' => $cfg,
+                                ])
+                            @endforeach
+                            <th class="lw-col-acciones" data-orderable="false"
+                                style="width:{{ $anchoAcciones }}px;min-width:{{ $anchoAcciones }}px;max-width:{{ $anchoAcciones }}px;">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach ($coleccion as $row)
+                        @forelse ($coleccion as $row)
                         @php
+                            $tonoFila = \App\Support\Listado\ListadoVisualSupport::tonoFila(
+                                $row,
+                                $filtros['formato'] ?? [],
+                                static fn ($fila, $key) => RecepcionProveedorListadoColumnas::valorCelda($fila, $key)
+                            );
                             $tieneDiff = $row->fl_precio_diferencia || $row->fl_diferencia_cantidad || $row->fl_articulo_extra || $row->fl_faltante_oc;
                             $esBorrador = ($row->estado ?? '') === 'BORRADOR';
                             $precioPendiente = ! empty($row->fl_precio_pendiente_aprobacion);
-                            $depsConfirmadas = is_array($row->deps_confirmadas ?? null) ? $row->deps_confirmadas : [];
-                            $tieneDeps = $depsConfirmadas !== [];
                         @endphp
-                        <tr class="@if($precioPendiente) table-info @elseif($esBorrador) table-secondary @elseif($tieneDiff) table-warning @endif">
-                            <td>
-                                @if($esBorrador)
-                                    <strong>{{ $row->numerorecepcion }}</strong>
-                                @else
-                                    {{ $row->numerorecepcion }}
-                                @endif
-                            </td>
-                            <td>{{ $row->fecha ? date('d/m/Y', strtotime($row->fecha)) : '' }}</td>
-                            <td>
-                                {{ $row->tipo }}
-                                @if($tieneDeps)
-                                    @foreach($depsConfirmadas as $dep)
-                                        <a href="{{ route('editar_recepcion_proveedor', ['id' => $dep['id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
-                                           class="badge badge-warning ml-1"
-                                           target="_blank" rel="noopener"
-                                           title="Devuelta con DEP {{ $dep['numerorecepcion'] }}">
-                                            DEP {{ $dep['numerorecepcion'] }}
-                                        </a>
-                                    @endforeach
-                                @endif
-                            </td>
-                            <td>
-                                @if(($row->tipo ?? '') === 'DEVOLUCION' && ! empty($row->recepcion_referencia_id) && ! empty($row->numerorecepcion_origen))
-                                <a href="{{ route('editar_recepcion_proveedor', ['id' => $row->recepcion_referencia_id, 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}"
-                                   class="text-primary" target="_blank" rel="noopener" title="Abrir el COM del que sale esta devolución">
-                                    {{ $row->numerorecepcion_origen }}
-                                </a>
-                                @else
-                                —
-                                @endif
-                            </td>
-                            <td>
-                                @if($row->ordencompra_id && (can('editar-ordencompra', false) || can('listar-ordencompra', false)))
-                                <a href="{{ route('editar_ordencompra', ['id' => $row->ordencompra_id]) }}"
-                                   class="text-primary" target="_blank" rel="noopener" title="Abrir orden de compra">
-                                    {{ $row->numeroordencompra }}
-                                </a>
-                                @else
-                                {{ $row->numeroordencompra }}
-                                @endif
-                            </td>
-                            <td>{{ $row->nombreproveedor }}</td>
-                            <td>
-                                {{ $row->nombreempresa }}
-                                @if(!empty($row->es_intercompany))
-                                <i class="fa fa-building text-muted small ml-1 tooltipsC"
-                                   title="Ingreso intercompany: mercadería en depósito de otra empresa"></i>
-                                @endif
-                            </td>
-                            <td>
-                                @include('stock.recepcion_proveedor.partials.estado_badge', ['estado' => $row->estado ?? ''])
-                            </td>
-                            <td>{{ $row->numerofactura ?: '—' }}</td>
-                            <td>
-                                @include('includes.listado.celda_enlace', [
-                                    'filaEnlace' => $row,
-                                    'metaEnlace' => ['enlace' => 'comprobante_proveedor', 'enlace_ids' => 'factura_ids'],
-                                    'textoEnlace' => $row->factura_numero ?? '',
+                        <tr @class([
+                            'table-info' => $precioPendiente,
+                            'table-secondary' => ! $precioPendiente && $esBorrador,
+                            'table-warning' => ! $precioPendiente && ! $esBorrador && $tieneDiff,
+                            'lw-tono-danger' => $tonoFila === 'danger',
+                            'lw-tono-warning' => $tonoFila === 'warning',
+                            'lw-tono-success' => $tonoFila === 'success',
+                        ])>
+                            @foreach ($columnasVisibles as $keyColumna)
+                                @include('stock.recepcion_proveedor.partials.workbench_celda', [
+                                    'key' => $keyColumna,
+                                    'data' => $row,
+                                    'retornoListadoQuery' => $retornoListadoQuery,
                                 ])
-                            </td>
-                            <td>
-                                @include('includes.listado.celda_enlace', [
-                                    'filaEnlace' => $row,
-                                    'metaEnlace' => ['enlace' => 'pagoproveedor', 'enlace_ids' => 'pago_ids'],
-                                    'textoEnlace' => $row->pago_numero ?? '',
-                                ])
-                            </td>
-                            <td class="text-nowrap">
-                                @if($precioPendiente)<span class="badge badge-info" title="Precios de remito distintos a la OC (Compras notificado)">$ OC</span>@endif
-                                @if($row->fl_precio_diferencia)<span class="badge badge-warning" title="Precio">P</span>@endif
-                                @if($row->fl_diferencia_cantidad)<span class="badge badge-warning" title="Cantidad">C</span>@endif
-                                @if($row->fl_articulo_extra)<span class="badge badge-info" title="Extra/sustituto">A</span>@endif
-                                @if($row->fl_faltante_oc)<span class="badge badge-danger" title="Faltante OC">F</span>@endif
-                                @if($row->fl_laboratorio)<span class="badge badge-primary" title="Laboratorio">LAB</span>@endif
-                                @if(!$tieneDiff && !$row->fl_laboratorio)—@endif
-                            </td>
-                            <td class="text-nowrap">
+                            @endforeach
+                            <td class="lw-col-acciones text-nowrap"
+                                style="width:{{ $anchoAcciones }}px;min-width:{{ $anchoAcciones }}px;max-width:{{ $anchoAcciones }}px;">
+                                <div class="lw-acciones-inner">
                                 @include('stock.recepcion_proveedor.partials.boton_imprimir_com_pdf', [
                                     'recepcionId' => $row->id,
                                     'modo' => 'tabla',
@@ -231,18 +371,29 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                                     </button>
                                 </form>
                                 @endif
+                                </div>
                             </td>
                         </tr>
-                        @endforeach
+                        @empty
+                        <tr>
+                            <td colspan="{{ count($columnasVisibles) + 1 }}" class="text-center text-muted py-4">No hay recepciones con estos filtros.</td>
+                        </tr>
+                        @endforelse
                     </tbody>
                 </table>
             </div>
-            <div class="card-footer clearfix">
-                {{ $coleccion->appends($filtrosQuery ?? [])->links() }}
             </div>
         </div>
     </div>
 </div>
+{{ $coleccion->appends($filtrosQuery ?? [])->links() }}
+{{-- Reordenar/ocultar columnas en thead; agregar = Diseñar vista. --}}
+@include('includes.listado.workbench_columnas_dnd', [
+    'rutaGuardarColumnasDnd' => 'guardar_columnas_listado_recepcion_proveedor',
+    'paraQueryStringDnd' => [\App\Support\Stock\RecepcionProveedorListadoFiltros::class, 'paraQueryString'],
+    'filtrosDnd' => $filtros ?? [],
+])
+@include('stock.recepcion_proveedor.partials.workbench_modales')
 
 @include('stock.recepcion_proveedor.partials.modal_cambiar_cotizacion')
 @if (can('cambiar-cotizacion-recepcion-proveedor', false))

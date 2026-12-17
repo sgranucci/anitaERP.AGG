@@ -2149,6 +2149,11 @@ Route::post('stock/salida-bienes/{id}/reenviar-correo', 'Stock\PrestamoControlle
  * Recepción y devolución a proveedores
  */
 Route::get('stock/recepcion-proveedor', 'Stock\RecepcionProveedorController@index')->name('recepcion_proveedor');
+Route::post('stock/recepcion-proveedor/workbench/vista', 'Stock\RecepcionProveedorController@guardarVistaListado')->name('guardar_vista_listado_recepcion_proveedor');
+Route::delete('stock/recepcion-proveedor/workbench/vista/{id}', 'Stock\RecepcionProveedorController@eliminarVistaListado')->name('eliminar_vista_listado_recepcion_proveedor')->whereNumber('id');
+Route::post('stock/recepcion-proveedor/workbench/columnas', 'Stock\RecepcionProveedorController@guardarColumnasListado')->name('guardar_columnas_listado_recepcion_proveedor');
+Route::post('stock/recepcion-proveedor/workbench/etiquetas', 'Stock\RecepcionProveedorController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_recepcion_proveedor');
+Route::post('stock/recepcion-proveedor/workbench/preview', 'Stock\RecepcionProveedorController@previewWorkbench')->name('preview_workbench_recepcion_proveedor');
 Route::get('stock/recepcion-proveedor/crear', 'Stock\RecepcionProveedorController@crear')->name('crear_recepcion_proveedor');
 Route::post('stock/recepcion-proveedor', 'Stock\RecepcionProveedorController@guardar')->name('guardar_recepcion_proveedor');
 Route::get('stock/recepcion-proveedor/consulta-por-articulo', 'Stock\RecepcionProveedorArticuloConsultaController@index')->name('recepcion_proveedor_consulta_articulo')->middleware('modo.consulta');

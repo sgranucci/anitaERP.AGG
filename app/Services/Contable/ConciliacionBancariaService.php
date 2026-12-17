@@ -48,6 +48,7 @@ use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaSupport;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 class ConciliacionBancariaService
@@ -2059,7 +2060,7 @@ class ConciliacionBancariaService
         }
         $pendientes = array_values(array_filter(
             $tablero['contables'],
-            static fn (array $mov): bool => ! isset($usados[(string) ($mov['hash'] ?? '')]),
+            static fn (array $mov): bool => ! ConciliacionBancariaMarcaSupport::movimientoCubierto($mov, $usados),
         ));
 
         $cabecera = $this->cabeceraReporteSinConciliar($empresaId, $cuentacajaId, $mes, $anio);
@@ -2155,7 +2156,7 @@ class ConciliacionBancariaService
         return [
             'contables' => array_values(array_filter(
                 $tablero['contables'],
-                static fn (array $m): bool => ! isset($usadosC[(string) ($m['hash'] ?? '')]),
+                static fn (array $m): bool => ! ConciliacionBancariaMarcaSupport::movimientoCubierto($m, $usadosC),
             )),
             'banco' => array_values(array_filter(
                 $tablero['banco'],
@@ -2666,6 +2667,7 @@ class ConciliacionBancariaService
     private function extraerMovimientosContables(array $filasMayor, int $cuentacajaId): array
     {
         $movs = [];
+        $marcados = $this->hashesMarcaErpCuenta($cuentacajaId);
 
         foreach ($filasMayor as $fila) {
             if (($fila['tipo_fila'] ?? '') !== 'detalle') {
@@ -2673,11 +2675,39 @@ class ConciliacionBancariaService
             }
 
             $fila['origen'] = 'mayor';
-            $fila['hash'] = ConciliacionBancariaHashSupport::hashContable($cuentacajaId, $fila);
+            $fila['hash'] = ConciliacionBancariaHashSupport::resolverHashContable($cuentacajaId, $fila, $marcados);
             $movs[] = $fila;
         }
 
         return $movs;
+    }
+
+    /** @var array<int, array<string, true>> */
+    private array $hashesMarcaErpPorCuenta = [];
+
+    /**
+     * Hashes del lado ERP ya marcados en la cuenta (sin filtros de ignorados): sirven solo para
+     * reconocer con qué variante de la descripción quedó grabada la marca.
+     *
+     * @return array<string, true>
+     */
+    private function hashesMarcaErpCuenta(int $cuentacajaId): array
+    {
+        if (isset($this->hashesMarcaErpPorCuenta[$cuentacajaId])) {
+            return $this->hashesMarcaErpPorCuenta[$cuentacajaId];
+        }
+
+        $out = [];
+        if (Schema::hasTable('conciliacion_bancaria_marca')) {
+            foreach (DB::table('conciliacion_bancaria_marca')
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->where('lado', ConciliacionBancariaMarcaSupport::LADO_ERP)
+                ->pluck('hash') as $hash) {
+                $out[(string) $hash] = true;
+            }
+        }
+
+        return $this->hashesMarcaErpPorCuenta[$cuentacajaId] = $out;
     }
 
     /**

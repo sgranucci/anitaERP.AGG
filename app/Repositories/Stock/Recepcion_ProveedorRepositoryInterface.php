@@ -17,6 +17,12 @@ interface Recepcion_ProveedorRepositoryInterface
 
     public function leeRecepciones(array|string|null $filtros, bool $paginar = true);
 
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, mixed>
+     */
+    public function cortesRecepciones(array $filtros): array;
+
     public function siguienteNumero(int $empresaId): int;
 
     /** Renumera borrador si el COM ya existe en Anita (otra empresa). Numerador único global. */
