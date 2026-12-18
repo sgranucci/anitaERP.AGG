@@ -127,7 +127,7 @@ class Usuario extends Authenticatable implements Auditable
             'sector_legajocompra_nombre' => $sector?->nombre,
             'vendedor_id' => $this->vendedor_id,
             'oficinacompra_id' => $this->oficinacompra_id,
-            'foto_usuario' => $this->foto,
+            'foto_usuario' => self::fotoArchivoValido($this->foto),
         ]);
         if (count($roles) == 1) {
             Session::forget('roles');
@@ -150,8 +150,19 @@ class Usuario extends Authenticatable implements Auditable
         UsuarioTipotransaccionStockAutorizado::cargarEnSession($this);
     }
 
+    public static function fotoArchivoValido(mixed $foto): ?string
+    {
+        $foto = trim((string) $foto);
+        if ($foto === '' || strcasecmp($foto, 'NULL') === 0) {
+            return null;
+        }
+
+        return $foto;
+    }
+
     public static function eliminarFoto(?string $actual): void
     {
+        $actual = self::fotoArchivoValido($actual);
         if ($actual) {
             Storage::disk('public')->delete("imagenes/fotos_usuarios/$actual");
         }
@@ -160,6 +171,7 @@ class Usuario extends Authenticatable implements Auditable
     public static function setFoto($request, $actual = false)
     {
         if ($request->foto_up) {
+            $actual = self::fotoArchivoValido(is_string($actual) ? $actual : null);
             if ($actual) {
                 Storage::disk('public')->delete("imagenes/fotos_usuarios/$actual");
             }

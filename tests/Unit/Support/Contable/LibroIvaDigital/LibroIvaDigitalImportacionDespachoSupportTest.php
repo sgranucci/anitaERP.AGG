@@ -31,6 +31,20 @@ class LibroIvaDigitalImportacionDespachoSupportTest extends TestCase
         $this->assertTrue(LibroIvaDigitalMapeosSupport::esDespachoImportacion($otroConFlag));
     }
 
+    public function test_es_factura_importacion_solo_por_flag_no_por_abreviatura(): void
+    {
+        $conFlag = (object) ['es_factura_importacion' => true, 'abreviatura' => 'XXX'];
+        $famSinFlag = (object) ['abreviatura' => 'FAM'];
+        $famFlagOff = (object) ['abreviatura' => 'FAM', 'es_factura_importacion' => false];
+        $otroConFlag = (object) ['abreviatura' => 'EXT', 'es_factura_importacion' => true];
+
+        $this->assertTrue(LibroIvaDigitalMapeosSupport::esFacturaImportacion($conFlag));
+        $this->assertFalse(LibroIvaDigitalMapeosSupport::esFacturaImportacion($famSinFlag));
+        $this->assertFalse(LibroIvaDigitalMapeosSupport::esFacturaImportacion($famFlagOff));
+        $this->assertTrue(LibroIvaDigitalMapeosSupport::esFacturaImportacion($otroConFlag));
+        $this->assertFalse(LibroIvaDigitalMapeosSupport::esDespachoImportacion($conFlag));
+    }
+
     public function test_registro_desde_compra_arma_066_con_credito_fiscal(): void
     {
         $generador = new LibroIvaDigitalImportacionesGenerador();

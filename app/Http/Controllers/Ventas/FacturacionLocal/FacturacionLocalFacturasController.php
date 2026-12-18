@@ -13,6 +13,7 @@ use App\Services\Ventas\FacturacionLocal\FacturacionLocalNotaCreditoService;
 use App\Services\Ventas\FacturacionLocal\FacturacionLocalTurnoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalEmisionVinculoSupport;
+use App\Support\Ventas\FacturacionLocal\FacturacionLocalFacturasBusquedaSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalFacturaMedioPagoUiSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalNotaCreditoUiSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalNotasCreditoFacturaSupport;
@@ -365,25 +366,12 @@ class FacturacionLocalFacturasController extends Controller
             $numeroComprobantePadded = str_pad((string) $id, max(1, $digitosComprobante), '0', STR_PAD_LEFT);
             $pvTodos = FacturacionLocalEmisionVinculoSupport::puntoventaIds(null);
 
-            $q->where(function ($w) use ($id, $busqueda, $numeroComprobantePadded) {
-                $w->where('venta.id', $id)
-                    ->orWhere('venta.numerocomprobante', $id)
-                    ->orWhere('venta.codigo', 'like', '%'.$busqueda.'%')
-                    ->orWhere('venta.codigo', 'like', '%-'.$numeroComprobantePadded)
-                    ->orWhere('venta.cae', 'like', '%'.$busqueda.'%')
-                    ->orWhereHas('cobranzasDirectas', fn ($c) => $c->where('id', $id))
-                    ->orWhereHas('caja_movimientos.cobranzas', fn ($c) => $c->where('id', $id))
-                    ->orWhereHas('facturacionLocalEmisionComoNc', function ($e) use ($id, $busqueda, $numeroComprobantePadded) {
-                        $e->where('venta_nc_id', $id)
-                            ->orWhereHas('ventaNc', function ($vq) use ($id, $busqueda, $numeroComprobantePadded) {
-                                $vq->where('id', $id)
-                                    ->orWhere('numerocomprobante', $id)
-                                    ->orWhere('codigo', 'like', '%'.$busqueda.'%')
-                                    ->orWhere('codigo', 'like', '%-'.$numeroComprobantePadded)
-                                    ->orWhere('cae', 'like', '%'.$busqueda.'%');
-                            });
-                    });
-            });
+            $idsBusqueda = FacturacionLocalFacturasBusquedaSupport::idsVentaPorNumero(
+                $id,
+                $busqueda,
+                $numeroComprobantePadded
+            );
+            $q->whereIn('venta.id', $idsBusqueda !== [] ? $idsBusqueda : [0]);
             $q->where(function ($w) use ($pvTodos) {
                 $w->whereHas('facturacionLocalEmision')
                     ->orWhereHas('facturacionLocalEmisionComoNc')

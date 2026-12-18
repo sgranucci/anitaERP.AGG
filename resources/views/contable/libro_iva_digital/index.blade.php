@@ -246,7 +246,7 @@
                         <div class="alert alert-danger mb-3">
                             <strong>Compras omitidas del archivo ARCA ({{ count($comprasOmitidas) }})</strong>
                             <p class="mb-2 small">
-                                No se incluyeron en <code>COMPRAS_CBTE</code> porque el Portal las rechaza.
+                                No se incluyeron en <code>COMPRAS_CBTE</code>: el Portal las rechaza, o son factura del exterior y la importación de bienes se informa con el despacho 066.
                                 Corregí el CUIT en Anita/ERP o revisá si el comprobante debe presentarse.
                                 El detalle también va en <code>{{ LibroIvaDigitalArchivosSupport::COMPRAS_OMITIDOS }}</code> al descargar el ZIP.
                             </p>
@@ -602,7 +602,9 @@
                         Importaciones de bienes: además de la tabla auxiliar
                         (<code>libro_iva_importacion_bien</code>), los tipos de compra con el flag
                         «Despacho importación (066)» en el ABM salen como tipo 066 si tienen número
-                        de despacho (lote o leyenda). Ajustes DJ: <code>libro_iva_ajuste_dj</code>.
+                        de despacho (lote o leyenda). Los tipos con «Factura importación exterior»
+                        no entran a COMPRAS_CBTE: ARCA informa el despacho, no la factura del exterior.
+                        Ajustes DJ: <code>libro_iva_ajuste_dj</code>.
                         Las ventas del Libro / IVA Simple usan el mismo filtro que el reporte
                         <strong>IVA ventas</strong> (punto de venta y tipo con tilde
                         &laquo;Va al IVA ventas&raquo;; no exige CAE; incluye letra T / TurIVA

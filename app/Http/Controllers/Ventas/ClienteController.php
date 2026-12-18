@@ -1505,6 +1505,7 @@ class ClienteController extends Controller
     public function consultarDeuda($cliente_id, $empresa_id, $venta_id = null)
     {
         // Cobranza: trae FAC/COA/NC todavía abiertas en Anita (climov) que no están en el ERP.
+        // El sync interno ya corta fuera de El Bierzo.
         if ($venta_id === null && (int) $cliente_id > 0) {
             \App\Support\Caja\CobranzaDeudaAnitaSyncSupport::sincronizarCliente(
                 (int) $cliente_id,

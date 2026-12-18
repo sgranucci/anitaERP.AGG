@@ -52,8 +52,8 @@
                     <input type="hidden" name="quitar_foto" id="quitar_foto" value="{{ old('quitar_foto', '0') }}">
                 @endisset
                 <input type="file" name="foto_up" id="foto"
-                    data-tiene-foto="{{ ! empty($data->foto ?? null) ? '1' : '0' }}"
-                    data-initial-preview="{{ ! empty($data->foto ?? null) ? asset('storage/imagenes/fotos_usuarios/'.$data->foto) : '' }}"
+                    data-tiene-foto="{{ \App\Models\Seguridad\Usuario::fotoArchivoValido($data->foto ?? null) ? '1' : '0' }}"
+                    data-initial-preview="{{ ($fotoUsuario = \App\Models\Seguridad\Usuario::fotoArchivoValido($data->foto ?? null)) ? asset('storage/imagenes/fotos_usuarios/'.$fotoUsuario) : '' }}"
                     accept="image/*" />
                 <small class="form-text text-muted">Imagen cuadrada recomendada; se redimensiona al guardar.@isset($data) Use el bot&oacute;n de quitar para volver al avatar predeterminado.@endisset</small>
             </div>

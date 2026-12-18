@@ -421,6 +421,13 @@ final class LibroIvaDigitalValidacionSupport
                 "Se desviaron {$desviadosBienes} despacho(s) de importación (tipos marcados en el ABM) a tipo 066 / IMPORTACION_BIENES_ALICUOTA.txt.",
             );
         }
+        $desviadosFacturaImportacion = (int) data_get($resultado, 'compras.resumen.desviados_factura_importacion', 0);
+        if ($desviadosFacturaImportacion > 0) {
+            self::agregar(
+                $avisos,
+                "Se apartaron {$desviadosFacturaImportacion} factura(s) del exterior (tipos marcados en el ABM): ARCA no las informa en COMPRAS_CBTE. La importación de bienes va en el despacho 066. Ver «Compras omitidas».",
+            );
+        }
         $omitidosSinDespacho = (int) data_get($resultado, 'compras.resumen.omitidos_sin_despacho', 0);
         if ($omitidosSinDespacho > 0) {
             self::agregar(

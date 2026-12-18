@@ -48,7 +48,8 @@ Usuarios
                             <td>{{$data->id}}</td>
                             <td>{{$data->usuario}}</td>
                             <td>{{$data->nombre}}</td>
-                            <td><img width=50px src="{{ isset($data->foto) ? asset("storage/imagenes/fotos_usuarios/$data->foto") : '' }}"></td>
+                            @php $fotoUsuario = \App\Models\Seguridad\Usuario::fotoArchivoValido($data->foto ?? null); @endphp
+                            <td><img width=50px src="{{ $fotoUsuario ? asset('storage/imagenes/fotos_usuarios/'.$fotoUsuario) : asset('assets/'.$theme.'/dist/img/user2-160x160.jpg') }}"></td>
                             <td>{{$data->email}}</td>
                             <td class="text-center">
                                 @if ($data->suspendido)

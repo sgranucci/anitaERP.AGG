@@ -1124,6 +1124,13 @@ class CobranzaController extends Controller
             return response()->json(['ok' => false, 'error' => 'Sin permiso'], 403);
         }
 
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Traer deuda de Anita solo está habilitado en El Bierzo.',
+            ], 403);
+        }
+
         $clienteId = (int) $request->input('cliente_id', 0);
         $empresaId = (int) $request->input('empresa_id', 0);
         if ($clienteId <= 0) {
@@ -1149,16 +1156,12 @@ class CobranzaController extends Controller
 
         $stats = is_array($resultado['stats'] ?? null) ? $resultado['stats'] : [];
         $creadas = (int) ($stats['cc_creadas'] ?? 0);
-        $colapsados = (int) ($stats['saldos_colapsados'] ?? 0);
         $ventas = (int) ($stats['ventas_creadas'] ?? 0);
         $climov = (int) ($stats['anita_climov'] ?? 0);
 
         $partes = [];
         if ($creadas > 0) {
             $partes[] = $creadas === 1 ? '1 comprobante nuevo' : $creadas.' comprobantes nuevos';
-        }
-        if ($colapsados > 0) {
-            $partes[] = $colapsados === 1 ? '1 saldo actualizado' : $colapsados.' saldos actualizados';
         }
         if ($ventas > 0) {
             $partes[] = $ventas === 1 ? '1 venta creada' : $ventas.' ventas creadas';

@@ -58,6 +58,7 @@ class LibroIvaDigitalComprasGenerador
         $omitidosCuitInformante = 0;
         $desviadosImportacionServicios = 0;
         $desviadosImportacionBienes = 0;
+        $desviadosFacturaImportacion = 0;
         $omitidosSinDespacho = 0;
         /** @var list<array<string, mixed>> $omitidosDetalle */
         $omitidosDetalle = [];
@@ -197,6 +198,19 @@ class LibroIvaDigitalComprasGenerador
                     $cbtesUsados[$this->claveCbte($registro)] = true;
                     continue;
                 }
+                if (LibroIvaDigitalMapeosSupport::esFacturaImportacion($tipo)) {
+                    $this->desviarFacturaImportacionExterior(
+                        $registro,
+                        $omitidosDetalle,
+                        $desviadosFacturaImportacion,
+                        'anita',
+                        (string) ($compra['com_proveedor'] ?? ''),
+                        $tipoAbrev,
+                        (string) ($compra['com_letra'] ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+                    continue;
+                }
                 if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
                     $this->desviarAImportacionServicios(
                         $registro,
@@ -262,6 +276,7 @@ class LibroIvaDigitalComprasGenerador
                 &$registrosImportacionBienes,
                 &$despachosUsados,
                 &$desviadosImportacionBienes,
+                &$desviadosFacturaImportacion,
                 &$omitidosSinDespacho,
                 $cuitInformante,
             ): void {
@@ -343,6 +358,20 @@ class LibroIvaDigitalComprasGenerador
 
                     return;
                 }
+                if (LibroIvaDigitalMapeosSupport::esFacturaImportacion($cp->tipotransaccion_compras)) {
+                    $this->desviarFacturaImportacionExterior(
+                        $registro,
+                        $omitidosDetalle,
+                        $desviadosFacturaImportacion,
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+
+                    return;
+                }
                 if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
                     $this->desviarAImportacionServicios(
                         $registro,
@@ -396,6 +425,7 @@ class LibroIvaDigitalComprasGenerador
                 'omitidos_sin_despacho' => $omitidosSinDespacho,
                 'desviados_importacion_servicios' => $desviadosImportacionServicios,
                 'desviados_importacion_bienes' => $desviadosImportacionBienes,
+                'desviados_factura_importacion' => $desviadosFacturaImportacion,
                 'omitidos_total' => count($omitidosDetalle),
                 'alicuotas' => count($lineasAlicuotas),
                 'importe_total' => round($totalImporte, 2),
@@ -497,6 +527,33 @@ class LibroIvaDigitalComprasGenerador
         );
 
         return true;
+    }
+
+    /**
+     * Factura / NC del exterior: ARCA no la informa en COMPRAS_CBTE.
+     * La importación de bienes se presenta con el despacho 066.
+     *
+     * @param  list<array<string, mixed>>  $omitidosDetalle
+     */
+    private function desviarFacturaImportacionExterior(
+        array $registro,
+        array &$omitidosDetalle,
+        int &$desviadosFacturaImportacion,
+        string $origen,
+        string $proveedorCodigo = '',
+        string $tipoAbrev = '',
+        string $letra = '',
+    ): void {
+        $desviadosFacturaImportacion++;
+        $omitidosDetalle[] = $this->filaOmitido(
+            $registro,
+            'factura_importacion_exterior',
+            'Factura del exterior: ARCA no la informa en COMPRAS_CBTE. La importación de bienes va en el despacho 066.',
+            $origen,
+            $proveedorCodigo,
+            $tipoAbrev,
+            $letra,
+        );
     }
 
     /**

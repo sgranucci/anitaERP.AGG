@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Configuracion\Cotizacion;
 use App\Repositories\Configuracion\CotizacionRepositoryInterface;
 use App\Repositories\Configuracion\Cotizacion_MonedaRepositoryInterface;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,12 @@ class LeeCotizacionApi extends Command
     ) {
         parent::__construct();
     }
+
+    private bool $anitaSharedOmitido = false;
+
+    private bool $avisoEuroOmitido = false;
+
+    private bool $avisoPchOmitido = false;
 
     public function handle(): int
     {
@@ -348,8 +355,18 @@ class LeeCotizacionApi extends Command
         $monedaId = $this->monedaIdDolar();
         $usuario = (int) config('cotizacion.usuarioIdCommand');
         $fechaSql = $fecha->toDateString();
-        $euro = $this->normalizarMonedaExtra($payloadEuro, $this->monedaIdEuro());
-        $pch = $this->normalizarMonedaExtra($payloadPch, $this->monedaIdPch());
+        $euro = $this->monedaExtraLista(
+            $this->normalizarMonedaExtra($payloadEuro, $this->monedaIdEuro()),
+            ['EURO', 'EUR'],
+            'euro',
+            $this->avisoEuroOmitido
+        );
+        $pch = $this->monedaExtraLista(
+            $this->normalizarMonedaExtra($payloadPch, $this->monedaIdPch()),
+            ['PCH', 'CHILEN', 'CLP'],
+            'PCH',
+            $this->avisoPchOmitido
+        );
 
         if ($venta <= 0) {
             return false;
@@ -395,7 +412,7 @@ class LeeCotizacionApi extends Command
                     'compra' => $pch['compra'],
                 ];
             }
-            $this->cotizacionRepository->grabarDiaApiEnAnita($fechaSql, $porCodigo);
+            $this->grabarAnitaSiCorresponde($fechaSql, $porCodigo);
 
             $contexto = [
                 'id' => $cotizacionId,
@@ -423,6 +440,69 @@ class LeeCotizacionApi extends Command
 
             return false;
         }
+    }
+
+    /**
+     * En Ferli el bridge de shared no tiene permiso. La cotización del ERP igual se graba.
+     *
+     * @param  array<int, array{venta: float, compra: float}>  $porCodigo
+     */
+    private function grabarAnitaSiCorresponde(string $fechaSql, array $porCodigo): void
+    {
+        if ($this->anitaSharedOmitido) {
+            return;
+        }
+
+        try {
+            $this->cotizacionRepository->grabarDiaApiEnAnita($fechaSql, $porCodigo);
+        } catch (\Throwable $e) {
+            if (! EntornoEmpresaSupport::esFerli()) {
+                throw $e;
+            }
+            $this->anitaSharedOmitido = true;
+            $this->warn('Anita shared no grabó la cotización: '.$e->getMessage());
+            Log::warning('cotizacion:leeapi Anita shared omitido en Ferli', [
+                'fecha' => $fechaSql,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array{moneda_id: int, venta: float, compra: float, fuente: string}|null  $extra
+     * @param  list<string>  $marcas
+     * @return array{moneda_id: int, venta: float, compra: float, fuente: string}|null
+     */
+    private function monedaExtraLista(?array $extra, array $marcas, string $etiqueta, bool &$yaAvisado): ?array
+    {
+        if ($extra === null) {
+            return null;
+        }
+
+        $moneda = DB::table('moneda')->where('id', $extra['moneda_id'])->first(['nombre', 'abreviatura', 'codigo']);
+        $texto = $moneda === null
+            ? ''
+            : strtoupper(trim($moneda->nombre.' '.$moneda->abreviatura.' '.$moneda->codigo));
+        $coincide = false;
+        foreach ($marcas as $marca) {
+            if ($texto !== '' && str_contains($texto, $marca)) {
+                $coincide = true;
+                break;
+            }
+        }
+        if ($coincide) {
+            return $extra;
+        }
+
+        if (! $yaAvisado) {
+            $yaAvisado = true;
+            $detalle = $moneda === null
+                ? 'no existe moneda id '.$extra['moneda_id']
+                : 'moneda id '.$extra['moneda_id'].' es '.$moneda->nombre;
+            $this->warn('No se graba cotización '.$etiqueta.': '.$detalle.'.');
+        }
+
+        return null;
     }
 
     /**

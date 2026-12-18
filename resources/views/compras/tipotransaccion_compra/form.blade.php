@@ -183,6 +183,20 @@
             </div>
         </div>
         <div class="form-group row">
+            <label for="es_factura_importacion" class="col-lg-4 control-label text-right pr-2">Factura importaci&oacute;n exterior</label>
+            <div class="col-lg-8">
+                @php
+                    $esFacturaImportacion = old('es_factura_importacion', $data->es_factura_importacion ?? false);
+                    $esFacturaImportacion = filter_var($esFacturaImportacion, FILTER_VALIDATE_BOOLEAN);
+                @endphp
+                <select name="es_factura_importacion" id="es_factura_importacion" class="form-control">
+                    <option value="0" @selected(! $esFacturaImportacion)>No</option>
+                    <option value="1" @selected($esFacturaImportacion)>S&iacute; — no va a COMPRAS_CBTE</option>
+                </select>
+                <small class="form-text text-muted">Factura o nota de cr&eacute;dito del proveedor del exterior. ARCA no la registra en compras: la importaci&oacute;n de bienes se informa con el despacho 066.</small>
+            </div>
+        </div>
+        <div class="form-group row">
             <label for="retieneiva" class="col-lg-4 control-label text-right pr-2 requerido">Retiene IVA</label>
             <div class="col-lg-8">
                 <select name="retieneiva" id="retieneiva" class="form-control" required>

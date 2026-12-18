@@ -22,7 +22,7 @@ import os
 import re
 import sys
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Optional, TextIO
 
@@ -57,6 +57,10 @@ MONTHS = {
 }
 
 RE_SLOW_TIME = re.compile(r"^# Time:\s+(\d{6})\s+(\d{1,2}:\d{2}:\d{2})")
+# MySQL 8 / MariaDB reciente: # Time: 2026-12-17T08:35:00.582346Z
+RE_SLOW_TIME_ISO = re.compile(
+    r"^# Time:\s+(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z)?"
+)
 RE_SLOW_QTIME = re.compile(
     r"^# Query_time:\s+([\d.]+)\s+Lock_time:\s+([\d.]+)\s+"
     r"Rows_sent:\s+(\d+)\s+Rows_examined:\s+(\d+)"
@@ -374,19 +378,45 @@ def parse_slow_time(yymmdd: str, hhmmss: str) -> Optional[datetime]:
         return None
 
 
+def parse_slow_time_line(line: str) -> Optional[datetime]:
+    """Acepta el formato clásico (# Time: 261217 8:35:00) y el ISO de MySQL 8."""
+    m_iso = RE_SLOW_TIME_ISO.match(line)
+    if m_iso:
+        try:
+            dt = datetime.strptime(
+                f"{m_iso.group(1)} {m_iso.group(2)}",
+                "%Y-%m-%d %H:%M:%S",
+            )
+        except ValueError:
+            return None
+        if m_iso.group(3) == "Z":
+            # El log viene en UTC; el digest corta por día local del servidor.
+            dt = dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+        return dt
+    m_old = RE_SLOW_TIME.match(line)
+    if m_old:
+        return parse_slow_time(m_old.group(1), m_old.group(2))
+    return None
+
+
 def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     try:
-        exists = path.exists()
+        files = rotated_variants(path)
     except PermissionError:
         return (
             f"Sin permiso para acceder a {path}. Correr como root o dar ACL a sergio.\n",
             {"count": 0, "top": []},
         )
-    if not exists:
-        return f"Slow log no existe: {path}\n", {"count": 0, "top": []}
-    try:
-        fh = open_text_maybe_gz(path)
-    except PermissionError:
+    if not files:
+        try:
+            exists = path.exists()
+        except PermissionError:
+            return (
+                f"Sin permiso para acceder a {path}. Correr como root o dar ACL a sergio.\n",
+                {"count": 0, "top": []},
+            )
+        if not exists:
+            return f"Slow log no existe: {path}\n", {"count": 0, "top": []}
         return (
             f"Sin permiso para leer {path}. Correr como root o dar ACL a sergio.\n",
             {"count": 0, "top": []},
@@ -396,49 +426,52 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     stats: dict[str, dict] = defaultdict(
         lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
     )
-    current_dt: Optional[datetime] = None
-    current_qtime = 0.0
-    current_rows = 0
-    current_schema = ""
-    collecting = False
-    sql_buf: list[str] = []
     total = 0
+    files_read: list[str] = []
 
-    def flush() -> None:
+    def consume(fh: TextIO) -> None:
         nonlocal total
-        if not sql_buf or current_dt is None:
-            return
-        if current_dt.date() != target:
-            return
-        sql = " ".join(sql_buf).strip()
-        if not sql or sql.upper().startswith("SET TIMESTAMP"):
-            # a veces la línea SET queda suelta
-            sql = "\n".join(
-                x for x in sql_buf if not x.upper().startswith("SET TIMESTAMP")
-            ).strip()
-        if not sql:
-            return
-        fp = normalize_sql(sql)
-        total += 1
-        st = stats[fp]
-        st["count"] += 1
-        st["time_sum"] += current_qtime
-        st["time_max"] = max(st["time_max"], current_qtime)
-        st["rows_max"] = max(st["rows_max"], current_rows)
-        if not st["sample"]:
-            st["sample"] = sql[:800]
-            if current_schema:
-                st["schema"] = current_schema
+        current_dt: Optional[datetime] = None
+        current_qtime = 0.0
+        current_rows = 0
+        current_schema = ""
+        collecting = False
+        sql_buf: list[str] = []
 
-    with fh:
+        def flush() -> None:
+            nonlocal total
+            if not sql_buf or current_dt is None:
+                return
+            if current_dt.date() != target:
+                return
+            sql = " ".join(sql_buf).strip()
+            if not sql or sql.upper().startswith("SET TIMESTAMP"):
+                # a veces la línea SET queda suelta
+                sql = "\n".join(
+                    x for x in sql_buf if not x.upper().startswith("SET TIMESTAMP")
+                ).strip()
+            if not sql:
+                return
+            fp = normalize_sql(sql)
+            total += 1
+            st = stats[fp]
+            st["count"] += 1
+            st["time_sum"] += current_qtime
+            st["time_max"] = max(st["time_max"], current_qtime)
+            st["rows_max"] = max(st["rows_max"], current_rows)
+            if not st["sample"]:
+                st["sample"] = sql[:800]
+                if current_schema:
+                    st["schema"] = current_schema
+
         for line in fh:
             line = line.rstrip("\n")
-            m_t = RE_SLOW_TIME.match(line)
-            if m_t:
+            parsed_dt = parse_slow_time_line(line)
+            if parsed_dt is not None or line.startswith("# Time:"):
                 flush()
                 sql_buf = []
                 collecting = False
-                current_dt = parse_slow_time(m_t.group(1), m_t.group(2))
+                current_dt = parsed_dt
                 continue
             m_q = RE_SLOW_QTIME.match(line)
             if m_q:
@@ -463,6 +496,22 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
                     sql_buf.append(line)
         flush()
 
+    for slow_file in files:
+        try:
+            with open_text_maybe_gz(slow_file) as fh:
+                files_read.append(str(slow_file))
+                consume(fh)
+        except PermissionError:
+            continue
+        except OSError:
+            continue
+
+    if not files_read:
+        return (
+            f"Sin permiso para leer {path}. Correr como root o dar ACL a sergio.\n",
+            {"count": 0, "top": []},
+        )
+
     ranked = sorted(
         stats.items(),
         key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
@@ -472,6 +521,7 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Slow log: {path}",
+        "Archivos: " + (", ".join(files_read) if files_read else str(path)),
         f"Consultas > long_query_time en el día: {total}",
         f"Fingerprints distintos: {len(stats)}",
         "",

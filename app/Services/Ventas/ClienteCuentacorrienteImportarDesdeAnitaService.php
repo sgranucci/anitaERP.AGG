@@ -62,6 +62,7 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
         int $usuarioId = 1,
         bool $importarVentasFaltantes = true,
         bool $cerrarSinDeudaAnita = true,
+        bool $soloFaltantes = false,
     ): array {
         $perfil = ClienteCuentacorrienteAnitaImportFormatoSupport::perfil();
         $desdeYmd = $desdeIso ? ClienteCuentacorrienteAnitaImportClaveSupport::fechaAnitaDesdeIso($desdeIso) : null;
@@ -142,6 +143,9 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
                 $faltanErpCredito[] = $clave;
             }
         }
+        if ($soloFaltantes && $faltanErpCredito !== []) {
+            $faltanErpCredito = $this->filtrarCreditosQueNoEstanEnErp($faltanErpCredito, $climovsCreditoSinVenta);
+        }
         $stats['ventas_faltantes_erp'] = count($faltanErp) + count($faltanErpCredito);
         $stats['credito_sin_venta_anita'] = count($climovsCreditoSinVenta);
 
@@ -200,7 +204,12 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
 
         $plan = [];
         foreach ($climovsParaCc as $climov) {
-            $preparado = $this->prepararClimov($climov, $indiceVentas, $signoPorTipo, $perfil, $forzarAplicaciones);
+            if ($soloFaltantes && $this->creditoYaRegistradoEnErp($climov) && $this->ventaDelClimov($climov, $indiceVentas) === null) {
+                $stats['omitidas_ya_en_erp']++;
+
+                continue;
+            }
+            $preparado = $this->prepararClimov($climov, $indiceVentas, $signoPorTipo, $perfil, $forzarAplicaciones, $soloFaltantes);
             if ($preparado['estado'] === 'sin_venta') {
                 $stats['omitidas_sin_venta_erp']++;
 
@@ -307,6 +316,7 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
         array $signoPorTipo,
         array $perfil,
         bool $forzarAplicaciones,
+        bool $soloFaltantes = false,
     ): array {
         $venta = ClienteCuentacorrienteAnitaImportVentaMatchSupport::resolver($climov, $indiceVentas);
         if ($venta === null) {
@@ -348,6 +358,10 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
 
         $accionCc = $cc ? 'existente' : 'crear';
         $accionSaldo = 'omitir';
+        // Sync de cobranza: si el comprobante ya está en el ERP, no se toca.
+        if ($soloFaltantes && $cc) {
+            return ['estado' => 'ok_al_dia'];
+        }
         if ($cc) {
             $saldoErp = round((float) $cc->total + $aplicadoErpFirmado, 4);
             $necesitaColapsarApps = abs($aplicadoErpFirmado) > $tolerancia;
@@ -1483,6 +1497,93 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
     }
 
     /**
+     * @param  array<string, list<object>>  $indiceVentas
+     */
+    private function ventaDelClimov(array $climov, array $indiceVentas): ?object
+    {
+        return ClienteCuentacorrienteAnitaImportVentaMatchSupport::resolver($climov, $indiceVentas);
+    }
+
+    /**
+     * Crédito Anita (COA) que el ERP ya tiene como cobranza o como venta del mismo cliente y número.
+     *
+     * @param  array<string, mixed>  $climov
+     */
+    private function creditoYaRegistradoEnErp(array $climov): bool
+    {
+        $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($climov['cliv_tipo'] ?? ''));
+        $nro = (int) ($climov['cliv_nro'] ?? 0);
+        if ($tipo === '' || $nro <= 0) {
+            return false;
+        }
+        if (! ClienteCuentacorrienteAnitaImportFormatoSupport::esTipoCreditoSinVenta($tipo)) {
+            return false;
+        }
+
+        $clienteId = $this->clienteIdDesdeCodigoAnita((string) ($climov['cliv_cliente'] ?? ''));
+        if ($clienteId <= 0) {
+            return false;
+        }
+
+        $enVenta = DB::table('venta as v')
+            ->join('tipotransaccion as t', 't.id', '=', 'v.tipotransaccion_id')
+            ->where('v.cliente_id', $clienteId)
+            ->where('t.abreviatura', $tipo)
+            ->where('v.numerocomprobante', $nro)
+            ->exists();
+        if ($enVenta) {
+            return true;
+        }
+
+        return DB::table('cliente_cuentacorriente as cc')
+            ->join('cobranza as cob', 'cob.id', '=', 'cc.cobranza_id')
+            ->join('tipotransaccion_caja as tc', 'tc.id', '=', 'cob.tipotransaccion_caja_id')
+            ->where('cc.cliente_id', $clienteId)
+            ->where('tc.abreviatura', $tipo)
+            ->whereRaw('CAST(cob.numerotransaccion AS UNSIGNED) = ?', [$nro])
+            ->exists();
+    }
+
+    /**
+     * @param  list<string>  $claves
+     * @param  list<array<string, mixed>>  $climovs
+     * @return list<string>
+     */
+    private function filtrarCreditosQueNoEstanEnErp(array $claves, array $climovs): array
+    {
+        $porClave = [];
+        foreach ($climovs as $climov) {
+            $porClave[ClienteCuentacorrienteAnitaImportClaveSupport::claveDesdeClimov($climov)] = $climov;
+        }
+
+        $faltan = [];
+        foreach ($claves as $clave) {
+            $climov = $porClave[$clave] ?? null;
+            if (is_array($climov) && $this->creditoYaRegistradoEnErp($climov)) {
+                continue;
+            }
+            $faltan[] = $clave;
+        }
+
+        return $faltan;
+    }
+
+    private function clienteIdDesdeCodigoAnita(string $codigoAnita): int
+    {
+        $codigo = trim($codigoAnita);
+        if ($codigo === '') {
+            return 0;
+        }
+        $codigoErp = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoErp($codigo);
+
+        return (int) (DB::table('cliente')
+            ->where(function ($q) use ($codigo, $codigoErp) {
+                $q->where('codigo', $codigoErp)->orWhere('codigo', $codigo);
+            })
+            ->value('id') ?? 0);
+    }
+
+    /**
      * empresa_id vive en puntoventa, no en venta.
      */
     private function empresaIdDesdeVenta(object $venta): ?int
@@ -1532,6 +1633,7 @@ class ClienteCuentacorrienteImportarDesdeAnitaService
             'omitidas_sin_anita_venta' => 0,
             'omitidas_sin_venta_erp' => 0,
             'omitidas_al_dia' => 0,
+            'omitidas_ya_en_erp' => 0,
             'credito_sin_venta_anita' => 0,
             'ventas_faltantes_erp' => 0,
             'ventas_a_crear' => 0,

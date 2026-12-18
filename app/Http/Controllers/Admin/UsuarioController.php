@@ -153,7 +153,7 @@ class UsuarioController extends Controller
         $usuario->update($data);
 
         if ((int) $id === (int) session('usuario_id')) {
-            session(['foto_usuario' => $usuario->fresh()->foto]);
+            session(['foto_usuario' => \App\Models\Seguridad\Usuario::fotoArchivoValido($usuario->fresh()->foto)]);
         }
 
         $usuario->auditSync('roles', $request->rol_id);

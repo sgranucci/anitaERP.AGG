@@ -11,7 +11,7 @@
         <div class="user-panel mt-3 pb-3 mb-3 d-flex align-items-center anita-user-panel">
             <div class="image">
 			@php
-				$foto = session()->get('foto_usuario');
+				$foto = \App\Models\Seguridad\Usuario::fotoArchivoValido(session()->get('foto_usuario'));
 
 				if ($foto)
 					$_url = "storage/imagenes/fotos_usuarios/$foto";

@@ -6,6 +6,7 @@ namespace App\Support\Caja;
 
 use App\Models\Ventas\Cliente;
 use App\Services\Ventas\ClienteCuentacorrienteImportarDesdeAnitaService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportFormatoSupport;
 use Illuminate\Support\Facades\Cache;
@@ -13,9 +14,10 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Antes de armar la grilla de cobranza, materializa en ERP las FAC / COA / NC
- * todavía abiertas en Anita (climov) que no están en cliente_cuentacorriente.
- * Reusa el import batch; no escribe Anita.
+ * Sync de cobranza (solo El Bierzo): lee la deuda abierta de Anita y, comprobante
+ * por comprobante, trae al ERP únicamente el que no está. No modifica saldos,
+ * totales ni aplicaciones de comprobantes que ya existen.
+ * No escribe Anita.
  */
 final class CobranzaDeudaAnitaSyncSupport
 {
@@ -28,6 +30,10 @@ final class CobranzaDeudaAnitaSyncSupport
     {
         if ($clienteId <= 0) {
             return ['ok' => true];
+        }
+
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return ['ok' => true, 'mensaje' => 'solo_el_bierzo'];
         }
 
         $cacheKey = 'cobranza_deuda_anita_sync_'.$clienteId.'_'.$empresaId;
@@ -67,6 +73,7 @@ final class CobranzaDeudaAnitaSyncSupport
                 usuarioId: $usuarioId && $usuarioId > 0 ? $usuarioId : 1,
                 importarVentasFaltantes: true,
                 cerrarSinDeudaAnita: false,
+                soloFaltantes: true,
             );
 
             Cache::put($cacheKey, 1, self::CACHE_TTL_SEGUNDOS);
@@ -77,6 +84,7 @@ final class CobranzaDeudaAnitaSyncSupport
                 'empresa_id' => $empresaId,
                 'cc_creadas' => $stats['cc_creadas'] ?? null,
                 'saldos_colapsados' => $stats['saldos_colapsados'] ?? null,
+                'omitidas_ya_en_erp' => $stats['omitidas_ya_en_erp'] ?? null,
                 'ventas_creadas' => $stats['ventas_creadas'] ?? null,
                 'anita_climov' => $stats['anita_climov'] ?? null,
             ]);

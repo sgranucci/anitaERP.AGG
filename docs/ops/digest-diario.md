@@ -44,6 +44,8 @@ El digest prueba, en orden:
 2. `/var/log/mysql/mariadb-slow.log` (drop-in del script de habilitación)
 3. `/var/lib/mysql/anitanextgen-slow.log` (default MySQL 8 en AGG si ya estaba activo)
 
+Lee el archivo vivo y los rotados (`.1`, `.1.gz`, `.2`, `.2.gz`). Acepta el `# Time:` clásico (`261217 8:35:00`) y el ISO de MySQL 8 (`2026-12-17T08:35:00.582346Z`, convertido a hora local).
+
 Si el slow log ya está `ON` en el datadir, **no hace falta reiniciar MySQL**: el cron (root) lo lee solo. Para ACL a `sergio` o path fijo bajo `/var/log/mysql`:
 
 ```bash

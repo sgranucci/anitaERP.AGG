@@ -248,6 +248,20 @@ final class LibroIvaDigitalMapeosSupport
         return (bool) ($tipo->es_despacho_importacion ?? false);
     }
 
+    /**
+     * Factura / NC del exterior por importación de bienes.
+     * Solo el flag del ABM (`tipotransaccion_compra.es_factura_importacion`).
+     * ARCA no registra ese comprobante en COMPRAS_CBTE: informa el despacho 066.
+     */
+    public static function esFacturaImportacion(?object $tipo): bool
+    {
+        if ($tipo === null) {
+            return false;
+        }
+
+        return (bool) ($tipo->es_factura_importacion ?? false);
+    }
+
     public static function esTipoDespachoImportacion(string $tipoComprobante): bool
     {
         $tipo = str_pad(preg_replace('/\D+/', '', $tipoComprobante) ?: '0', 3, '0', STR_PAD_LEFT);
