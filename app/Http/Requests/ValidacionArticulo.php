@@ -91,7 +91,7 @@ class ValidacionArticulo extends FormRequest
 
         if (EntornoEmpresaSupport::esElBierzo()) {
             $rules['codigosenasa_id'] = ['nullable', 'integer', 'exists:codigosenasa,id'];
-            // WSMTXCA codigoMtx: nomenclador si existe; si no, articulo.codigobarra.
+            // WSMTXCA codigoMtx: código de barras GS1 del artículo.
             $rules['codigobarra'] = 'required|max:50';
         }
 

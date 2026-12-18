@@ -6,6 +6,8 @@ namespace App\Support\Ventas;
 
 use App\Models\Ventas\ArcaCaea;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Acta en texto de cada presentación CAEA. Un archivo por quincena, se le agrega
@@ -41,15 +43,27 @@ final class ArcaCaeaInformeActaSupport
     {
         $ruta = self::ruta((int) $registro->id);
         $dir = dirname($ruta);
-        if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
-            throw new \RuntimeException('No se pudo crear el directorio del acta CAEA.');
+
+        try {
+            if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
+                throw new \RuntimeException('No se pudo crear el directorio del acta CAEA.');
+            }
+
+            $bloque = self::armarTexto($registro, $resultado, $cuando ?? now());
+            $previo = is_file($ruta) ? (string) file_get_contents($ruta) : '';
+            $contenido = $previo === '' ? $bloque : rtrim($previo)."\n\n".$bloque;
+
+            if (file_put_contents($ruta, $contenido, LOCK_EX) === false) {
+                throw new \RuntimeException('No se pudo escribir el acta CAEA.');
+            }
+        } catch (Throwable $e) {
+            // La presentación ya terminó: el acta no puede frenar el mail ni marcar fallo.
+            Log::warning('arca.caea.acta.grabar_fallo', [
+                'arca_caea_id' => (int) $registro->id,
+                'ruta' => $ruta,
+                'msg' => $e->getMessage(),
+            ]);
         }
-
-        $bloque = self::armarTexto($registro, $resultado, $cuando ?? now());
-        $previo = is_file($ruta) ? (string) file_get_contents($ruta) : '';
-        $contenido = $previo === '' ? $bloque : rtrim($previo)."\n\n".$bloque;
-
-        file_put_contents($ruta, $contenido, LOCK_EX);
     }
 
     /**

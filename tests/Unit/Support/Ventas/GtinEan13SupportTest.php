@@ -34,4 +34,13 @@ class GtinEan13SupportTest extends TestCase
         self::assertSame(0, GtinEan13Support::digitoVerificador('779000100103'));
         self::assertSame(5, GtinEan13Support::digitoVerificador('779000100108'));
     }
+
+    public function test_acepta_gtin_12_y_rechaza_nomenclador(): void
+    {
+        self::assertTrue(GtinEan13Support::esGtinValido('036000291452'));
+        self::assertTrue(GtinEan13Support::esGtinValido('7798199021083'));
+        self::assertFalse(GtinEan13Support::esGtinValido('160100'));
+        self::assertFalse(GtinEan13Support::esGtinValido('0000000000111'));
+        self::assertTrue(GtinEan13Support::esCodigoMtxAceptable('7790000000000'));
+    }
 }

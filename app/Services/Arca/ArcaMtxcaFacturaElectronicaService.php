@@ -12,6 +12,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\ArcaCaeaCbteFchHsGenSupport;
 use App\Support\Ventas\ArcaFceDatosAdicionalesSupport;
 use App\Support\Ventas\ArcaFceNcMostradorSupport;
+use App\Support\Ventas\ArcaMtxcaCodigoProductoSupport;
 use App\Support\Ventas\ArcaMtxcaComprobanteTotalesSupport;
 use App\Support\Ventas\ConceptoVentaMostradorSupport;
 use App\Support\Ventas\CaeaQuincenaSupport;
@@ -934,25 +935,27 @@ class ArcaMtxcaFacturaElectronicaService
      */
     private function codigoMtxDeLinea(array $linea, $articulos): string
     {
-        $codigoMtx = trim((string) ($linea['codigo_mtx'] ?? $linea['codigoMtx'] ?? ''));
-        if ($codigoMtx !== '') {
-            return $codigoMtx;
-        }
-
+        $codigoLinea = trim((string) ($linea['codigo_mtx'] ?? $linea['codigoMtx'] ?? ''));
         $articulo = isset($linea['articulo_id']) ? $articulos->get((int) $linea['articulo_id']) : null;
-        if ($articulo !== null) {
-            $codigoMtx = trim((string) ($articulo->nomenclador ?? ''));
+        $barra = $articulo !== null ? trim((string) ($articulo->codigobarra ?? '')) : '';
 
-            return $codigoMtx !== '' ? $codigoMtx : trim((string) ($articulo->codigobarra ?? ''));
+        $resuelto = ArcaMtxcaCodigoProductoSupport::aceptable($codigoLinea)
+            ?? ArcaMtxcaCodigoProductoSupport::aceptable($barra);
+        if ($resuelto !== null) {
+            return $resuelto;
         }
 
         $conceptoId = (int) ($linea['concepto_venta_id'] ?? 0);
         if ($conceptoId > 0) {
             $concepto = ConceptoVentaMostradorSupport::resolverLinea($conceptoId, 0);
-            $gtin = trim((string) ($concepto['codigo_gtin'] ?? ''));
-            if ($gtin !== '') {
+            $gtin = ArcaMtxcaCodigoProductoSupport::aceptable((string) ($concepto['codigo_gtin'] ?? ''));
+            if ($gtin !== null) {
                 return $gtin;
             }
+        }
+
+        if ($articulo !== null || $codigoLinea !== '' || $barra !== '') {
+            return ArcaMtxcaCodigoProductoSupport::paraItem($codigoLinea, $barra);
         }
 
         return '';

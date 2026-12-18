@@ -33,9 +33,18 @@
         html += '<table class="table table-sm table-bordered mb-0"><thead style="background:#85C1E9;color:#17202A;">';
         html += '<tr><th>Orden</th><th>Artículo</th><th class="text-right">Kilos</th><th class="text-right">Piezas</th><th>Lote Nro.</th><th>Fecha vto</th><th>Artículo OC</th></tr></thead><tbody>';
         lineas.forEach(function (lin) {
-            var art = lin.articulo_id
-                ? (esc(lin.sku || '') + ' ' + esc(lin.descripcion || ''))
-                : 'Sin artículo en la OC';
+            var fueraOc = !!lin.fuera_oc || !(parseInt(lin.ordencompra_articulo_id, 10) > 0);
+            var art;
+            var claseFila = '';
+            if (!lin.articulo_id) {
+                art = 'Sin artículo en el maestro';
+                claseFila = ' class="table-danger"';
+            } else if (fueraOc) {
+                art = 'Extra (no está en la OC): ' + esc(lin.sku || '') + ' ' + esc(lin.descripcion || '');
+                claseFila = ' class="table-warning"';
+            } else {
+                art = esc(lin.sku || '') + ' ' + esc(lin.descripcion || '');
+            }
             var skuRemito = esc(lin.sku || lin.cod_tipo_prod || '');
             var tropa = parseInt(lin.tropa, 10) || 0;
             var lote = $.trim(lin.lote_proveedor || '');
@@ -45,7 +54,7 @@
                 var p = fechaVto.split('-');
                 fechaVto = p[2] + '-' + p[1] + '-' + p[0].slice(2);
             }
-            html += '<tr><td>' + esc(lin.orden) + '</td><td>' + skuRemito + '</td>';
+            html += '<tr' + claseFila + '><td>' + esc(lin.orden) + '</td><td>' + skuRemito + '</td>';
             html += '<td class="text-right">' + esc(lin.kilos) + '</td><td class="text-right">' + esc(lin.unidades) + '</td>';
             html += '<td>' + esc(tropaLote) + '</td>';
             html += '<td>' + esc(fechaVto || '—') + '</td>';
@@ -117,13 +126,25 @@
             if (cruce && cruce.lotes > 0) {
                 texto += ' Lotes aplicados: ' + cruce.lotes + '.';
             }
-            if (cruce && cruce.sin_articulo > 0) {
-                texto += ' ' + cruce.sin_articulo + ' renglones sin artículo en la OC.';
+            var extras = (cruce && cruce.extras) ? parseInt(cruce.extras, 10) : (parseInt(data.extras_fuera_oc, 10) || 0);
+            var sinArticulo = (cruce && cruce.sin_articulo) ? parseInt(cruce.sin_articulo, 10) : (parseInt(data.sin_articulo, 10) || 0);
+            if (extras > 0) {
+                texto += ' ' + extras + ' renglón(es) no están en la OC: se cargaron como artículo extra. Revíselos antes de confirmar.';
+            }
+            if (sinArticulo > 0) {
+                texto += ' ' + sinArticulo + ' renglón(es) no se pudieron cargar';
+                if (cruce && cruce.skus_sin_articulo && cruce.skus_sin_articulo.length) {
+                    texto += ' (' + cruce.skus_sin_articulo.join(', ') + ')';
+                }
+                texto += '.';
+                if (cruce && parseInt(cruce.sin_permiso_extra, 10) > 0) {
+                    texto += ' No tiene permiso para agregar artículos fuera de la OC.';
+                }
             }
             if (data.aviso_arca) {
                 texto += ' ARCA: ' + data.aviso_arca;
             }
-            aviso(texto, true);
+            aviso(texto, extras <= 0 && sinArticulo <= 0);
             var puede = data.cod_remito && !data.ya_entregado && data.estado !== 'ANU';
             $('#rp-remito-carne-entregado').prop('disabled', !puede);
         }).fail(function (xhr) {

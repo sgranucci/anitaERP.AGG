@@ -355,7 +355,7 @@ final class ArcaCaeaInformeDatosDesdeAnitaSupport
                 'cantidad' => $qty,
                 'precio' => $precio,
                 'codigounidadmedida' => 1,
-                'codigo_mtx' => trim((string) ($art?->codigobarra ?? $art?->nomenclador ?? '')),
+                'codigo_mtx' => ArcaMtxcaCodigoProductoSupport::paraItem('', (string) ($art?->codigobarra ?? '')),
                 'unidades_mtx' => max(1, (int) ($art?->unidadreferenciacodigobarra ?? 1)),
                 'impuesto_id' => $impuestoId > 0 ? $impuestoId : (int) ($art?->impuesto_id ?? 0),
             ];

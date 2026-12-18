@@ -182,6 +182,7 @@ final class RecepcionProveedorRemitoCarneSupport
             $lineas = self::cruzarMercaderiaConOc($mercaderiasArca, $ordencompraId);
         }
         $lineas = self::aplicarLoteDesdeTropa($lineas);
+        $lineas = self::completarArticulosFueraDeOc($lineas);
 
         if ($lineas === []) {
             $avisoArca = (string) ($remitoArca['aviso'] ?? '');
@@ -215,6 +216,8 @@ final class RecepcionProveedorRemitoCarneSupport
             'cuit_emisor' => (string) ($remitoArca['cuit_emisor'] ?? ''),
             'fuente_lineas' => $fuenteLineas,
             'lineas' => $lineas,
+            'extras_fuera_oc' => self::contarExtrasFueraDeOc($lineas),
+            'sin_articulo' => self::contarSinArticulo($lineas),
             'tropas_aplicadas' => self::contarTropasEnLineas($lineas),
             'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
             'aviso_arca' => (string) ($remitoArca['aviso'] ?? ''),
@@ -596,6 +599,133 @@ final class RecepcionProveedorRemitoCarneSupport
         }
 
         return sprintf('%04d-%02d-%02d', $y, $m, $d);
+    }
+
+    /**
+     * Si el SKU del remito no está en la OC, igual se resuelve contra el maestro
+     * para poder cargarlo como artículo extra (no se descarta el renglón).
+     *
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<array<string, mixed>>
+     */
+    private static function completarArticulosFueraDeOc(array $lineas): array
+    {
+        $skus = [];
+        foreach ($lineas as $lin) {
+            if ((int) ($lin['articulo_id'] ?? 0) > 0) {
+                continue;
+            }
+            $sku = ltrim(trim((string) ($lin['sku'] ?? '')), '0');
+            if ($sku !== '') {
+                $skus[$sku] = true;
+            }
+        }
+
+        $mapa = self::articulosPorSku(array_keys($skus));
+        foreach ($lineas as &$lin) {
+            $articuloId = (int) ($lin['articulo_id'] ?? 0);
+            $ocLineaId = (int) ($lin['ordencompra_articulo_id'] ?? 0);
+            if ($articuloId > 0 && $ocLineaId > 0) {
+                $lin['tipo_linea'] = 'OC';
+                $lin['fuera_oc'] = false;
+                continue;
+            }
+
+            $sku = ltrim(trim((string) ($lin['sku'] ?? '')), '0');
+            $art = $sku !== '' ? ($mapa[$sku] ?? null) : null;
+            if ($art !== null) {
+                $lin['articulo_id'] = (int) $art->id;
+                $lin['sku'] = (string) $art->sku;
+                $lin['descripcion'] = (string) $art->descripcion;
+                $lin['unidadmedida_id'] = (int) ($art->unidadmedida_id ?? 0);
+                $coef = (float) ($art->coeficienteconversion ?? 1);
+                $lin['coeficienteconversion'] = $coef > 0 ? $coef : 1.0;
+                $lin['ordencompra_articulo_id'] = 0;
+                $lin['tipo_linea'] = 'EXTRA';
+                $lin['fuera_oc'] = true;
+                continue;
+            }
+
+            $lin['tipo_linea'] = '';
+            $lin['fuera_oc'] = $sku !== '';
+        }
+        unset($lin);
+
+        return $lineas;
+    }
+
+    /**
+     * @param  list<string>  $skusNorm
+     * @return array<string, object>
+     */
+    private static function articulosPorSku(array $skusNorm): array
+    {
+        if ($skusNorm === []) {
+            return [];
+        }
+
+        $variantes = [];
+        foreach ($skusNorm as $sku) {
+            $sku = trim((string) $sku);
+            if ($sku === '') {
+                continue;
+            }
+            $variantes[] = $sku;
+            $variantes[] = str_pad($sku, 13, '0', STR_PAD_LEFT);
+        }
+        $variantes = array_values(array_unique($variantes));
+        if ($variantes === []) {
+            return [];
+        }
+
+        $filas = DB::table('articulo')
+            ->whereIn('sku', $variantes)
+            ->orderBy('id')
+            ->get(['id', 'sku', 'descripcion', 'unidadmedida_id', 'coeficienteconversion', 'estado']);
+
+        $mapa = [];
+        foreach ($filas as $fila) {
+            $norm = ltrim(trim((string) $fila->sku), '0');
+            if ($norm === '') {
+                continue;
+            }
+            $activo = strtoupper(trim((string) ($fila->estado ?? ''))) === 'ACTIVO';
+            if (! isset($mapa[$norm]) || $activo) {
+                $mapa[$norm] = $fila;
+            }
+        }
+
+        return $mapa;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private static function contarExtrasFueraDeOc(array $lineas): int
+    {
+        $n = 0;
+        foreach ($lineas as $lin) {
+            if (! empty($lin['fuera_oc']) && (int) ($lin['articulo_id'] ?? 0) > 0) {
+                $n++;
+            }
+        }
+
+        return $n;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private static function contarSinArticulo(array $lineas): int
+    {
+        $n = 0;
+        foreach ($lineas as $lin) {
+            if ((int) ($lin['articulo_id'] ?? 0) <= 0) {
+                $n++;
+            }
+        }
+
+        return $n;
     }
 
     /**

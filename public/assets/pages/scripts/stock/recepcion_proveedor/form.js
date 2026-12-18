@@ -1150,6 +1150,12 @@
 
             return true;
         }
+        var avisoRemito = avisoRemitoCarneSinResolver();
+        if (avisoRemito && submitter && $(submitter).hasClass('js-guardar-confirmar-recepcion')) {
+            e.preventDefault();
+            window.alert(avisoRemito);
+            return false;
+        }
         var pendientesDefinicion = lineasQueRequierenDefinicionEnGuardado();
         if (pendientesDefinicion.length) {
             e.preventDefault();
@@ -1393,7 +1399,7 @@
                 });
             }
             if (tipo === 'EXTRA') {
-                filas.push({ tipo: 'info', texto: sku + ' — artículo extra x ' + cantidadTotalRecibida(item) });
+                filas.push({ tipo: 'warning', texto: sku + ' — artículo extra (no está en la OC) x ' + cantidadTotalRecibida(item) });
             } else if (tipo === 'SUSTITUTO') {
                 filas.push({ tipo: 'info', texto: sku + ' — sustituto de línea OC' });
             }
@@ -1462,8 +1468,32 @@
         $('#modalConfirmarRecepcionDiferencias').modal('show');
     }
 
+    function avisoRemitoCarneSinResolver() {
+        var pend = window.recepcionRemitoCarnePendiente || {};
+        var n = parseInt(pend.sin_articulo, 10) || 0;
+        if (n <= 0) {
+            return '';
+        }
+        var skus = (pend.skus_sin_articulo || []).filter(Boolean);
+        var texto = 'Hay ' + n + ' renglón(es) del remito Surmar que no se cargaron';
+        if (skus.length) {
+            texto += ' (' + skus.join(', ') + ')';
+        }
+        if (parseInt(pend.sin_permiso_extra, 10) > 0) {
+            texto += '. No tiene permiso para agregar artículos fuera de la OC.';
+        } else {
+            texto += '. No confirme hasta resolverlos o quitarlos del remito.';
+        }
+        return texto;
+    }
+
     function continuarFlujoConfirmarRecepcion(guardarYConfirmar) {
         syncItemsDesdeDom();
+        var avisoRemito = avisoRemitoCarneSinResolver();
+        if (avisoRemito) {
+            window.alert(avisoRemito);
+            return;
+        }
         var pendientesDefinicion = lineasQueRequierenDefinicionEnGuardado();
         if (pendientesDefinicion.length) {
             if (guardarYConfirmar) {
@@ -3608,7 +3638,7 @@
         var vistosOc = {};
         var limpios = [];
         itemsActuales.forEach(function (item) {
-            if (item._remito_carne_clon) {
+            if (item._remito_carne_clon || item._remito_carne_extra) {
                 return;
             }
             if (lineaEsDeOc(item)) {
@@ -3636,91 +3666,201 @@
         itemsActuales = limpios;
     }
 
+    function plantillaParaExtraRemito() {
+        var plantilla = null;
+        (itemsActuales || []).forEach(function (item) {
+            if (!plantilla && lineaEsDeOc(item)) {
+                plantilla = item;
+            }
+        });
+        return plantilla || {};
+    }
+
+    function crearItemExtraDesdeRemito(lin, plantilla) {
+        var coef = parseFloat(lin.coeficienteconversion);
+        if (!isFinite(coef) || coef <= 0) {
+            coef = parseFloat(plantilla.coeficienteconversion) || 1;
+        }
+        var precio = parseFloat(plantilla.precio);
+        if (!isFinite(precio) || precio < 0) {
+            precio = 0;
+        }
+        return {
+            tipo_linea: 'EXTRA',
+            articulo_id: parseInt(lin.articulo_id, 10) || 0,
+            sku: lin.sku || '',
+            descripcion: lin.descripcion || '',
+            cantidad: null,
+            cantidad_stock: null,
+            cantidad_rechazada: 0,
+            lote_proveedor: '',
+            peso_bulto: '',
+            fecha_vto: '',
+            accion_linea_oc: '',
+            fl_cerrar_linea_oc: false,
+            comentario_diferencia: '',
+            motivorechazo: '',
+            cantidad_oc: null,
+            ordencompra_articulo_id: null,
+            precio: precio,
+            precio_ordencompra: 0,
+            coeficienteconversion: coef,
+            coeficiente_proveedor: coef,
+            coeficiente_articulo: coef,
+            unidadmedida_id: parseInt(lin.unidadmedida_id, 10) || plantilla.unidadmedida_id || null,
+            um_compra: plantilla.um_compra || 'bulto',
+            um_stock: plantilla.um_stock || 'UN',
+            deposito_id: plantilla.deposito_id || depositoCabeceraActivo() || null,
+            depositoentrega_id: plantilla.depositoentrega_id || null,
+            es_deposito_formula: false,
+            moneda_id: plantilla.moneda_id || monedaIdItem(plantilla, 0),
+            cotizacion: plantilla.cotizacion || cotizacionItem(plantilla, 0),
+            centrocosto_id: plantilla.centrocosto_id || centrocostoOcActivo,
+            comentario_precio: '',
+            maneja_parte_unica: false,
+            color_id: null,
+            talle_id: null,
+            color_nombre: '',
+            talle_nombre: '',
+            maneja_stock_color_talle: false,
+            _remito_carne_extra: true
+        };
+    }
+
+    function aplicarCantidadLoteRemitoEnItem(item, lin) {
+        var cantidad = parseFloat(lin.cantidad_sugerida);
+        if (!isFinite(cantidad) || cantidad < 0) {
+            cantidad = 0;
+        }
+        item.cantidad = cantidad;
+        item.cantidad_stock = cantidad * coefEfectivo(item);
+        var lote = $.trim(lin.lote_proveedor || '');
+        var tropa = parseInt(lin.tropa, 10) || 0;
+        if (lote === '' && tropa > 0) {
+            lote = String(tropa);
+        }
+        var loteAplicado = false;
+        if (lote !== '') {
+            item.lote_proveedor = lote.substring(0, 14);
+            loteAplicado = true;
+        }
+        var fechaVto = $.trim(lin.fecha_vto || '');
+        if (fechaVto) {
+            item.fecha_vto = fechaVto.substring(0, 10);
+        }
+        item._remito_carne_aplicado = true;
+        return loteAplicado;
+    }
+
+    window.recepcionRemitoCarnePendiente = { sin_articulo: 0, extras: 0, skus_sin_articulo: [] };
+
     window.recepcionProveedorAplicarRemitoCarne = function (lineas) {
         resetItemsAntesRemitoCarne();
 
         var aplicadas = 0;
+        var extras = 0;
         var sinArticulo = 0;
+        var sinPermisoExtra = 0;
         var lotes = 0;
+        var skusSinArticulo = [];
         var indicesUsados = {};
+        var plantillaExtra = plantillaParaExtraRemito();
         (lineas || []).forEach(function (lin) {
             var articuloId = parseInt(lin.articulo_id, 10) || 0;
             var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
+            var skuLin = $.trim(lin.sku || '');
             if (!articuloId) {
                 sinArticulo++;
+                if (skuLin !== '') {
+                    skusSinArticulo.push(skuLin);
+                }
                 return;
             }
-            var itemIdx = -1;
-            var plantillaIdx = -1;
-            itemsActuales.forEach(function (candidato, idx) {
-                if (!lineaEsDeOc(candidato)) {
-                    return;
-                }
-                var mismoOc = ocLineaId && parseInt(candidato.ordencompra_articulo_id, 10) === ocLineaId;
-                var mismoArt = !ocLineaId && parseInt(candidato.articulo_id, 10) === articuloId;
-                if (!mismoOc && !mismoArt) {
-                    return;
-                }
-                if (plantillaIdx < 0) {
-                    plantillaIdx = idx;
-                }
-                if (itemIdx < 0 && !indicesUsados[idx]) {
-                    itemIdx = idx;
-                }
-            });
+            var fueraOc = ocLineaId <= 0 || !!lin.fuera_oc;
             var item = null;
-            if (itemIdx >= 0) {
-                item = itemsActuales[itemIdx];
-                indicesUsados[itemIdx] = true;
-            } else if (plantillaIdx >= 0) {
-                // Mismo SKU con varios lotes: clona el renglón OC (como Anita).
-                item = $.extend(true, {}, itemsActuales[plantillaIdx]);
-                item.cantidad = null;
-                item.cantidad_stock = null;
-                item.cantidad_rechazada = 0;
-                item.lote_proveedor = '';
-                item.fecha_vto = '';
-                item.peso_bulto = '';
-                item.comentario_diferencia = '';
-                item.fl_cerrar_linea_oc = false;
-                item.accion_linea_oc = '';
-                item._remito_carne_clon = true;
-                delete item._remito_carne_aplicado;
+            if (fueraOc) {
+                if (!puedeAgregarArticuloExtraRecepcion()) {
+                    sinArticulo++;
+                    sinPermisoExtra++;
+                    if (skuLin !== '') {
+                        skusSinArticulo.push(skuLin);
+                    }
+                    return;
+                }
+                item = crearItemExtraDesdeRemito(lin, plantillaExtra);
                 itemsActuales.push(item);
-                indicesUsados[itemsActuales.length - 1] = true;
+                extras++;
+            } else {
+                var itemIdx = -1;
+                var plantillaIdx = -1;
+                itemsActuales.forEach(function (candidato, idx) {
+                    if (!lineaEsDeOc(candidato)) {
+                        return;
+                    }
+                    var mismoOc = ocLineaId && parseInt(candidato.ordencompra_articulo_id, 10) === ocLineaId;
+                    var mismoArt = !ocLineaId && parseInt(candidato.articulo_id, 10) === articuloId;
+                    if (!mismoOc && !mismoArt) {
+                        return;
+                    }
+                    if (plantillaIdx < 0) {
+                        plantillaIdx = idx;
+                    }
+                    if (itemIdx < 0 && !indicesUsados[idx]) {
+                        itemIdx = idx;
+                    }
+                });
+                if (itemIdx >= 0) {
+                    item = itemsActuales[itemIdx];
+                    indicesUsados[itemIdx] = true;
+                } else if (plantillaIdx >= 0) {
+                    // Mismo SKU con varios lotes: clona el renglón OC (como Anita).
+                    item = $.extend(true, {}, itemsActuales[plantillaIdx]);
+                    item.cantidad = null;
+                    item.cantidad_stock = null;
+                    item.cantidad_rechazada = 0;
+                    item.lote_proveedor = '';
+                    item.fecha_vto = '';
+                    item.peso_bulto = '';
+                    item.comentario_diferencia = '';
+                    item.fl_cerrar_linea_oc = false;
+                    item.accion_linea_oc = '';
+                    item._remito_carne_clon = true;
+                    delete item._remito_carne_aplicado;
+                    itemsActuales.push(item);
+                    indicesUsados[itemsActuales.length - 1] = true;
+                }
             }
             if (!item) {
                 sinArticulo++;
+                if (skuLin !== '') {
+                    skusSinArticulo.push(skuLin);
+                }
                 return;
             }
-            var cantidad = parseFloat(lin.cantidad_sugerida);
-            if (!isFinite(cantidad) || cantidad < 0) {
-                cantidad = 0;
-            }
-            item.cantidad = cantidad;
-            item.cantidad_stock = cantidad * coefEfectivo(item);
-            var lote = $.trim(lin.lote_proveedor || '');
-            var tropa = parseInt(lin.tropa, 10) || 0;
-            if (lote === '' && tropa > 0) {
-                lote = String(tropa);
-            }
-            if (lote !== '') {
-                item.lote_proveedor = lote.substring(0, 14);
+            if (aplicarCantidadLoteRemitoEnItem(item, lin)) {
                 lotes++;
             }
-            var fechaVto = $.trim(lin.fecha_vto || '');
-            if (fechaVto) {
-                item.fecha_vto = fechaVto.substring(0, 10);
-            }
-            item._remito_carne_aplicado = true;
             aplicadas++;
         });
         if (aplicadas > 0) {
             vistaSoloRemitoSurmar = true;
         }
+        window.recepcionRemitoCarnePendiente = {
+            sin_articulo: sinArticulo,
+            extras: extras,
+            sin_permiso_extra: sinPermisoExtra,
+            skus_sin_articulo: skusSinArticulo
+        };
         renderItems(itemsActuales);
 
-        return { aplicadas: aplicadas, sin_articulo: sinArticulo, lotes: lotes };
+        return {
+            aplicadas: aplicadas,
+            extras: extras,
+            sin_articulo: sinArticulo,
+            sin_permiso_extra: sinPermisoExtra,
+            skus_sin_articulo: skusSinArticulo,
+            lotes: lotes
+        };
     };
 
     function partirReferenciaSurmar(texto) {
