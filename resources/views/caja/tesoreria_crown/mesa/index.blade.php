@@ -95,8 +95,7 @@
                             <p class="text-muted">Esta mesa no tiene una banca vigente para esta fecha.</p>
                         @endif
 
-                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Apertura', 'filas' => $apertura])
-                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Stock según movimientos', 'filas' => $saldo])
+                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Cierre de mesa', 'filas' => $apertura])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Estado final contado', 'filas' => $estadoFinal])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Drop', 'filas' => $drop])
                         @if (($dropTotal ?? 0) > 0.001)
@@ -155,7 +154,7 @@
                             </table>
                         </div>
 
-                        @if (can('editar-tesoreria-crown-mesa', false) && $juego)
+                        @if (\App\Support\Caja\TesoreriaCrownMesaSupport::puedeCambiarVigenciaBanca() && $juego)
                             <h5 class="mt-4">Nueva vigencia de la banca {{ $juego->banca_codigo }}</h5>
                             <p class="text-muted small">Rige desde la fecha que indiques, de hoy en adelante. No reescribe la banca de los días ya jugados.</p>
                             <form method="POST" action="{{ route('guardar_banca_tesoreria_crown_mesa') }}" data-enter-campos="1">

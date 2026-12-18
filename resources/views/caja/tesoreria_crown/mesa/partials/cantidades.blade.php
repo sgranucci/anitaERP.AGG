@@ -1,4 +1,12 @@
 @if (! empty($filas))
+    @php
+        $totalCantidad = 0;
+        $totalMonto = 0.0;
+        foreach ($filas as $filaTot) {
+            $totalCantidad += (int) $filaTot['cantidad'];
+            $totalMonto += (float) $filaTot['monto'];
+        }
+    @endphp
     <h6 class="mt-3">{{ $titulo }}</h6>
     <div class="table-responsive">
         <table class="table table-sm table-bordered">
@@ -18,6 +26,13 @@
                     </tr>
                 @endforeach
             </tbody>
+            <tfoot>
+                <tr style="font-weight:bold;background:#f5f5f5;">
+                    <td>Total</td>
+                    <td class="text-right">{{ number_format($totalCantidad, 0, ',', '.') }}</td>
+                    <td class="text-right">{{ number_format($totalMonto, 2, ',', '.') }}</td>
+                </tr>
+            </tfoot>
         </table>
     </div>
 @endif

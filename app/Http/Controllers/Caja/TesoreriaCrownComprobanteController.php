@@ -694,6 +694,73 @@ class TesoreriaCrownComprobanteController extends Controller
             : 'Firma del cajero registrada. Falta la firma de tesorería.');
     }
 
+    public function firmarAmbas(Request $request, int $id)
+    {
+        TesoreriaCrownAcceso::abortSiNoEsCrown();
+        can('editar-tesoreria-crown-movimiento');
+
+        $comprobante = $this->comprobanteEnAlcance($id);
+        if ($comprobante->revierte_id !== null) {
+            return back()->with('mensaje-error', 'Una reversa no pide firma del cajero: alcanza la de tesorería.');
+        }
+        if ($error = $this->errorFirmaPendiente($comprobante)) {
+            return back()->with('mensaje-error', $error);
+        }
+        $ladoCajero = TesoreriaCrownFirmaSupport::ladoCajero($comprobante->tipo);
+        $ladoTesoreria = TesoreriaCrownFirmaSupport::ladoTesoreria($comprobante->tipo);
+        if ($this->ladoYaFirmado($comprobante, $ladoCajero) || $this->ladoYaFirmado($comprobante, $ladoTesoreria)) {
+            return back()->with('mensaje-error', 'Alguna de las dos partes ya firmó. Completá la firma que falta.');
+        }
+        $limite = 'tc-firma-cajero:'.$comprobante->id.'|'.$request->ip();
+        if (RateLimiter::tooManyAttempts($limite, 8)) {
+            return back()->with('mensaje-error', 'Demasiados intentos. Esperá un minuto y volvé a probar.');
+        }
+        $asignado = $comprobante->cajeroOperativo();
+        if ($asignado === null) {
+            return back()->with('mensaje-error', 'Esta caja no tiene cajero.');
+        }
+        $cajero = TesoreriaCrownFirmaSupport::cajeroPorNumero($asignado, (string) $request->input('cajero_numero'));
+        if (is_string($cajero)) {
+            RateLimiter::hit($limite, 60);
+
+            return back()->with('mensaje-error', $cajero)->withInput();
+        }
+        $pin = TesoreriaCrownFirmaSupport::autenticarCajero(
+            $cajero,
+            (string) $request->input('cajero_pin'),
+            $request->input('cajero_pin_nuevo'),
+            $request->input('cajero_pin_repetir')
+        );
+        if (! $pin['ok']) {
+            if (! $pin['pedir_nuevo']) {
+                RateLimiter::hit($limite, 60);
+            }
+
+            return back()
+                ->with('mensaje-error', $pin['error'])
+                ->with('tc_pin_nuevo', $pin['pedir_nuevo'])
+                ->withInput($request->only('cajero_numero'));
+        }
+        $usuario = TesoreriaCrownFirmaSupport::firmante(
+            (string) $request->input('firma_usuario'),
+            (string) $request->input('firma_password'),
+            fn ($u) => TesoreriaCrownFirmaSupport::puedeFirmarTesoreria($u)
+        );
+        if (is_string($usuario)) {
+            return back()->with('mensaje-error', $usuario)->withInput($request->only('cajero_numero', 'firma_usuario'));
+        }
+        if ($error = $this->errorFirmante($comprobante, $ladoTesoreria, $usuario, true)) {
+            return back()->with('mensaje-error', $error)->withInput($request->only('cajero_numero', 'firma_usuario'));
+        }
+        RateLimiter::clear($limite);
+        TesoreriaCrownFirmaSupport::aplicarAmbas($comprobante, $usuario);
+        $comprobante->refresh();
+
+        return back()->with('mensaje', $comprobante->estado === TesoreriaCrownComprobanteSupport::CONFORME
+            ? 'Firmado por las dos partes. Quedó conforme.'
+            : 'No se pudieron registrar las dos firmas. Volvé a intentar.');
+    }
+
     public function volverABorrador(int $id)
     {
         TesoreriaCrownAcceso::abortSiNoEsCrown();

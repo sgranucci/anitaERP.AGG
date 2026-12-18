@@ -8,6 +8,9 @@
         'anexo7' => 'Anexo VII',
         'anexo8' => 'Anexo VIII',
     ];
+    if (can('listar-tesoreria-crown-poder-publico', false)) {
+        $tabs['poder'] = 'Stock de fichas';
+    }
     $anexosBaseUrl = $anexosBaseUrl ?? route('ver_tesoreria_crown_jornada', $jornada->id);
     $anexosBaseQuery = $anexosBaseQuery ?? [];
     $urlPanelAnexo = function (string $clave) use ($anexosBaseUrl, $anexosBaseQuery): string {
@@ -45,6 +48,8 @@
                 <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
             @elseif ($clave === 'anexo8')
                 <i class="fa fa-university" aria-hidden="true"></i>
+            @elseif ($clave === 'poder')
+                <i class="fa fa-power-off" aria-hidden="true"></i>
             @endif
             {{ $etiqueta }}
         </a>

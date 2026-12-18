@@ -13,6 +13,8 @@ use App\Support\Caja\TesoreriaCrownAnexo7Calculo;
 use App\Support\Caja\TesoreriaCrownAnexo8Calculo;
 use App\Support\Caja\TesoreriaCrownAnexoRangoSupport;
 use App\Support\Caja\TesoreriaCrownJornadaConsultaSupport;
+use App\Support\Caja\TesoreriaCrownPoderPublicoCalculo;
+use App\Support\Caja\TesoreriaCrownPoderPublicoGenerador;
 use App\Support\Caja\TesoreriaCrownResumenCajeroCalculo;
 use App\Support\Caja\TesoreriaCrownSalaSupport;
 use Illuminate\Http\Request;
@@ -30,9 +32,12 @@ class TesoreriaCrownAnexo1Controller extends Controller
         $sala = TesoreriaCrownSalaSupport::pedida($request, $salas);
         $salaId = $sala ? (int) $sala->id : 0;
 
-        $paneles = ['anexo', 'anexo2', 'rescajero', 'anexo3', 'anexo7', 'anexo8'];
+        $paneles = ['anexo', 'anexo2', 'rescajero', 'anexo3', 'anexo7', 'anexo8', 'poder'];
         $panel = (string) $request->query('panel', 'anexo');
         if (! in_array($panel, $paneles, true)) {
+            $panel = 'anexo';
+        }
+        if ($panel === 'poder' && ! can('listar-tesoreria-crown-poder-publico', false)) {
             $panel = 'anexo';
         }
 
@@ -88,6 +93,8 @@ class TesoreriaCrownAnexo1Controller extends Controller
         $puedeAnexoContable = TesoreriaCrownAnexo1FormatoSupport::puedeFormatoContable();
         $anexo2 = $rescajero = $anexo3 = $anexo7 = $anexo8 = null;
         $anexo2Error = $rescajeroError = $anexo3Error = $anexo7Error = $anexo8Error = null;
+        $poderPublico = null;
+        $poderError = null;
         $clientesFormulario = 0;
         /** @var list<array{jornada: TesoreriaCrownJornada, anexo: array<string, mixed>|null, error: string|null}> $anexosRango */
         $anexosRango = [];
@@ -125,6 +132,12 @@ class TesoreriaCrownAnexo1Controller extends Controller
                     $anexo7 = TesoreriaCrownAnexo7Calculo::deJornada($jornada);
                 } catch (\RuntimeException $e) {
                     $anexo7Error = $e->getMessage();
+                }
+            } elseif ($panel === 'poder') {
+                try {
+                    $poderPublico = $this->poderDelDia($request, $jornada);
+                } catch (\RuntimeException $e) {
+                    $poderError = $e->getMessage();
                 }
             }
             $clientesFormulario = Schema::hasColumn('tesoreria_crown_jornada', 'clientes')
@@ -229,7 +242,41 @@ class TesoreriaCrownAnexo1Controller extends Controller
             'anexo7Error' => $anexo7Error,
             'anexo8' => $anexo8,
             'anexo8Error' => $anexo8Error,
+            'poderPublico' => $poderPublico,
+            'poderError' => $poderError,
             'clientesFormulario' => $clientesFormulario,
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function poderDelDia(Request $request, TesoreriaCrownJornada $jornada): array
+    {
+        $fecha = $jornada->fecha->format('Y-m-d');
+        $armado = TesoreriaCrownPoderPublicoCalculo::delDia($fecha, (int) $jornada->sala_id);
+        try {
+            $persistido = TesoreriaCrownPoderPublicoGenerador::obtenerOGenerar(
+                (int) $jornada->sala_id,
+                $fecha,
+                $request->query('recalcular') === '1'
+            );
+            $armado['diario'] = (int) round((float) $persistido['ficha_dia']);
+            $armado['mes'] = (int) round((float) $persistido['ficha_mes']);
+            $armado['acumulado'] = (int) round((float) $persistido['ficha_anio']);
+            $armado['slot_dia'] = (float) $persistido['slot_dia'];
+            $armado['slot_mes'] = (float) $persistido['slot_mes'];
+            $armado['slot_acumulado'] = (float) $persistido['slot_anio'];
+            $armado['origen_erp'] = (string) $persistido['origen'];
+            foreach ($persistido['avisos'] as $aviso) {
+                if (! in_array($aviso, $armado['avisos'], true)) {
+                    $armado['avisos'][] = $aviso;
+                }
+            }
+        } catch (\Throwable $e) {
+            $armado['avisos'][] = 'No se pudo persistir el poder público en el ERP: '.$e->getMessage();
+        }
+
+        return $armado;
     }
 }

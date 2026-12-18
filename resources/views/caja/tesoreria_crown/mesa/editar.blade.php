@@ -15,23 +15,46 @@
     function texto(numero) {
         return numero.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
-    document.querySelectorAll('.js-panel-valor').forEach(function (panel) {
-        function recalcular() {
+    function recalcularMesa() {
+        var totalGeneral = 0;
+        var fichasGeneral = 0;
+        document.querySelectorAll('.js-panel-valor').forEach(function (panel) {
             var total = 0;
+            var fichas = 0;
             panel.querySelectorAll('input[data-denom]').forEach(function (input) {
-                var cantidad = parseFloat(String(input.value).replace(',', '.'));
+                var cantidad = parseInt(String(input.value).replace(',', '.'), 10);
                 var denominacion = parseFloat(input.getAttribute('data-denom'));
                 if (!isNaN(cantidad) && !isNaN(denominacion)) {
                     total += cantidad * denominacion;
+                    fichas += cantidad;
                 }
             });
+            if (!panel.querySelector('input[data-denom]')) {
+                total = parseFloat(panel.getAttribute('data-total') || '0') || 0;
+                fichas = parseInt(panel.getAttribute('data-fichas') || '0', 10) || 0;
+            }
             panel.querySelectorAll('.js-total-valor').forEach(function (nodo) {
                 nodo.textContent = texto(total);
             });
+            panel.querySelectorAll('.js-total-fichas').forEach(function (nodo) {
+                nodo.textContent = String(fichas);
+            });
+            totalGeneral += total;
+            fichasGeneral += fichas;
+        });
+        var totalNodo = document.getElementById('js-total-mesa');
+        var fichasNodo = document.getElementById('js-total-mesa-fichas');
+        if (totalNodo) {
+            totalNodo.textContent = texto(totalGeneral);
         }
-        recalcular();
-        panel.addEventListener('input', recalcular);
+        if (fichasNodo) {
+            fichasNodo.textContent = String(fichasGeneral);
+        }
+    }
+    document.querySelectorAll('.js-panel-valor').forEach(function (panel) {
+        panel.addEventListener('input', recalcularMesa);
     });
+    recalcularMesa();
     var primeraCantidad = document.querySelector('#form-mesa-crown input[data-denom]:not([disabled])');
     if (primeraCantidad) {
         window.setTimeout(function () {
@@ -149,13 +172,44 @@
                             @endif
                         </p>
                     @endif
+                    @php
+                        $totalMesa = 0.0;
+                        $fichasMesa = 0;
+                        $totalesGrupo = [];
+                        foreach ($grupos as $grupoTot) {
+                            $montoGrupo = 0.0;
+                            $cantGrupo = 0;
+                            foreach ($grupoTot['filas'] as $valorTot) {
+                                $cant = (int) ($cantidades[$valorTot->id] ?? 0);
+                                $cantGrupo += $cant;
+                                $montoGrupo += $cant * (float) $valorTot->denominacion;
+                            }
+                            $totalesGrupo[$grupoTot['codigo'] ?? $grupoTot['titulo']] = ['monto' => $montoGrupo, 'fichas' => $cantGrupo];
+                            $totalMesa += $montoGrupo;
+                            $fichasMesa += $cantGrupo;
+                        }
+                    @endphp
+                    <div class="border rounded px-3 py-2 mb-3 d-flex flex-wrap justify-content-between align-items-center" style="background:#EAF2F8;">
+                        <div class="mr-3">
+                            <strong>Total</strong>
+                            <div class="text-muted small">Se actualiza al cargar cada cantidad. <span id="js-total-mesa-fichas">{{ $fichasMesa }}</span> fichas o billetes.</div>
+                        </div>
+                        <strong class="h5 mb-0" id="js-total-mesa">{{ number_format($totalMesa, 2, ',', '.') }}</strong>
+                    </div>
                     <div class="row">
                         @foreach ($grupos as $grupo)
+                            @php
+                                $claveGrupo = $grupo['codigo'] ?? $grupo['titulo'];
+                                $totGrupo = $totalesGrupo[$claveGrupo] ?? ['monto' => 0, 'fichas' => 0];
+                            @endphp
                             <div class="col-lg-4 col-md-6 mb-3">
-                                <div class="card card-outline card-info h-100 mb-0 js-panel-valor">
+                                <div class="card card-outline card-info h-100 mb-0 js-panel-valor" data-total="{{ $totGrupo['monto'] }}" data-fichas="{{ $totGrupo['fichas'] }}">
                                     <div class="card-header py-2 d-flex justify-content-between">
                                         <h3 class="card-title mb-0">{{ $grupo['titulo'] }}</h3>
-                                        <strong class="js-total-valor">0,00</strong>
+                                        <span class="text-right">
+                                            <strong class="js-total-valor">{{ number_format($totGrupo['monto'], 2, ',', '.') }}</strong>
+                                            <span class="d-block small text-muted"><span class="js-total-fichas">{{ $totGrupo['fichas'] }}</span> u.</span>
+                                        </span>
                                     </div>
                                     <div class="card-body p-0 table-responsive">
                                         <table class="table table-sm table-bordered mb-0">

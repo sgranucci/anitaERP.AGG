@@ -1,6 +1,6 @@
 @php
     $pesos = fn ($importe) => number_format((float) $importe, 2, ',', '.');
-    $enteros = fn ($cantidad) => number_format((int) $cantidad, 0, ',', '.');
+    $enteros = fn ($cantidad) => (string) (int) $cantidad;
 @endphp
 <div class="card card-outline card-info mb-3">
     <div class="card-header py-2">
@@ -91,7 +91,7 @@
                             <tr>
                                 <td>{{ $fila['serie'] }}</td>
                                 <td>{{ $fila['descripcion'] }}</td>
-                                <td class="text-right">{{ $pesos($fila['valor']) }}</td>
+                                <td class="text-right">{{ $enteros($fila['valor']) }}</td>
                                 <td class="text-right">{{ $enteros($fila['reserva']) }}</td>
                                 <td class="text-right">{{ $enteros($fila['reserva_inicial'] ?? 0) }}</td>
                                 <td class="text-right">{{ $enteros($fila['otros']) }}</td>

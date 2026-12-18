@@ -1,6 +1,5 @@
 @php
     $informe = $informe ?? [];
-    $operativo = $informe['operativo'] ?? [];
     $teorico = $informe['teorico'] ?? [];
     $avisos = $informe['avisos'] ?? [];
     $logos = $logos ?? [];
@@ -40,21 +39,7 @@
     @endif
 
     <tr>
-        <td colspan="{{ $colspanBase }}"><strong>A. Operativo (cargado)</strong></td>
-    </tr>
-    @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-        'tituloSeccion' => 'FILL — Reposición',
-        'seccion' => $operativo['fill'] ?? [],
-        'modo' => 'excel',
-    ])
-    @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-        'tituloSeccion' => 'CREDIT — Crédito',
-        'seccion' => $operativo['credit'] ?? [],
-        'modo' => 'excel',
-    ])
-
-    <tr>
-        <td colspan="{{ $colspanBase }}"><strong>B. Teórico (banca − estado final)</strong></td>
+        <td colspan="{{ $colspanBase }}"><strong>Fill y credit por mesa</strong></td>
     </tr>
     @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
         'tituloSeccion' => 'FILL — A reponer',

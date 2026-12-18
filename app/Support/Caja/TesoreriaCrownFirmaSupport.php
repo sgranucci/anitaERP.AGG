@@ -389,6 +389,35 @@ final class TesoreriaCrownFirmaSupport
             ->exists();
     }
 
+    /**
+     * Cajero (número y PIN, ya autenticado) y tesorería en el mismo acto.
+     */
+    public static function aplicarAmbas(TesoreriaCrownComprobante $comprobante, Usuario $tesoreria): void
+    {
+        DB::transaction(function () use ($comprobante, $tesoreria) {
+            if (! self::releerFirmasBloqueando($comprobante)) {
+                return;
+            }
+            $ladoCajero = self::ladoCajero($comprobante->tipo);
+            $ladoTesoreria = self::ladoTesoreria($comprobante->tipo);
+            if ($ladoCajero === 'entrega' && $comprobante->entrega_at === null) {
+                $comprobante->entrega_at = now();
+            }
+            if ($ladoCajero === 'recibe' && $comprobante->recibe_at === null) {
+                $comprobante->recibe_at = now();
+            }
+            if ($ladoTesoreria === 'entrega' && $comprobante->entrega_at === null) {
+                $comprobante->entrega_usuario_id = $tesoreria->id;
+                $comprobante->entrega_at = now();
+            }
+            if ($ladoTesoreria === 'recibe' && $comprobante->recibe_at === null) {
+                $comprobante->recibe_usuario_id = $tesoreria->id;
+                $comprobante->recibe_at = now();
+            }
+            self::cerrarSiCorresponde($comprobante);
+        });
+    }
+
     public static function aplicar(TesoreriaCrownComprobante $comprobante, string $lado, Usuario $usuario): void
     {
         DB::transaction(function () use ($comprobante, $lado, $usuario) {

@@ -277,6 +277,9 @@
                     @elseif ($panel === 'slots')
                         @include('caja.tesoreria_crown.jornada.partials.slots')
                     @elseif ($panel === 'poder')
+                        @if ($puedeAnexo ?? false)
+                            @include('caja.tesoreria_crown.jornada.partials.anexos_tabs')
+                        @endif
                         @include('caja.tesoreria_crown.jornada.partials.poder_publico')
                     @elseif ($panel === 'anexo')
                         @include('caja.tesoreria_crown.jornada.partials.anexo1')

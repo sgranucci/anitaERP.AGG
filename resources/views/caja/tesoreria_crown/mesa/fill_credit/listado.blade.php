@@ -1,7 +1,6 @@
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
     $informe = $informe ?? [];
-    $operativo = $informe['operativo'] ?? [];
     $teorico = $informe['teorico'] ?? [];
     $avisos = $informe['avisos'] ?? [];
     $jornada = $jornada ?? null;
@@ -10,8 +9,6 @@
     ]]);
     $logosCabecera = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($coleccionLogos);
     $maxMesas = max(
-        count($operativo['fill']['mesas'] ?? []),
-        count($operativo['credit']['mesas'] ?? []),
         count($teorico['fill']['mesas'] ?? []),
         count($teorico['credit']['mesas'] ?? []),
         1
@@ -89,19 +86,7 @@
                         </div>
                     @endif
 
-                    <div class="fc-bloque">A. Operativo (cargado)</div>
-                    @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-                        'tituloSeccion' => 'FILL — Reposición',
-                        'seccion' => $operativo['fill'] ?? [],
-                        'modo' => 'pdf',
-                    ])
-                    @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-                        'tituloSeccion' => 'CREDIT — Crédito',
-                        'seccion' => $operativo['credit'] ?? [],
-                        'modo' => 'pdf',
-                    ])
-
-                    <div class="fc-bloque">B. Teórico (banca − estado final)</div>
+                    <div class="fc-bloque">Fill y credit por mesa</div>
                     @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
                         'tituloSeccion' => 'FILL — A reponer',
                         'seccion' => $teorico['fill'] ?? [],

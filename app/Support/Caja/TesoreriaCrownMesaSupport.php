@@ -13,6 +13,7 @@ use App\Models\Caja\TesoreriaCrownValor;
 use App\Models\Seguridad\Usuario;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class TesoreriaCrownMesaSupport
 {
@@ -67,6 +68,22 @@ final class TesoreriaCrownMesaSupport
             TesoreriaCrownMesa::ANULADO => 'Anulado',
             default => $codigo,
         };
+    }
+
+    public const PERMISO_VIGENCIA_BANCA = 'cambiar-vigencia-tesoreria-crown-banca';
+
+    /**
+     * El cambio de banca tipo / vigencia queda en un permiso propio.
+     * Mientras ese permiso no exista en la base, sigue valiendo editar mesa.
+     */
+    public static function puedeCambiarVigenciaBanca(): bool
+    {
+        if (Schema::hasTable('permiso')
+            && Permiso::query()->where('slug', self::PERMISO_VIGENCIA_BANCA)->exists()) {
+            return can(self::PERMISO_VIGENCIA_BANCA, false);
+        }
+
+        return can('editar-tesoreria-crown-mesa', false);
     }
 
     public static function puedeConfirmar(Usuario $usuario): bool

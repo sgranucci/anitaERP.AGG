@@ -47,7 +47,7 @@
 
                 <div class="tc-mesa-metricas mb-2">
                     <div class="tc-mesa-metrica">
-                        <span>Apertura</span>
+                        <span>Cierre de mesa</span>
                         <strong>{{ $textoMesa($sumaMesa($aperturaMesa), $aperturaMesa) }}</strong>
                     </div>
                     <div class="tc-mesa-metrica">
@@ -127,16 +127,17 @@
                 @if ($aperturaMesa !== [] || $saldoMesa !== [] || $estadoFinalMesa !== [] || $dropMesa !== [])
                     <a class="text-primary small" data-toggle="collapse" href="#fichas-mesa-activa" role="button" aria-expanded="false">Ver fichas</a>
                     <div class="collapse" id="fichas-mesa-activa">
-                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Apertura', 'filas' => $aperturaMesa])
-                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Stock según movimientos', 'filas' => $saldoMesa])
+                        @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Cierre de mesa', 'filas' => $aperturaMesa])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Estado final contado', 'filas' => $estadoFinalMesa])
                         @include('caja.tesoreria_crown.mesa.partials.cantidades', ['titulo' => 'Drop', 'filas' => $dropMesa])
                     </div>
                 @endif
 
-                <p class="mb-0 mt-3">
-                    <a class="text-primary" href="{{ route('tesoreria_crown_mesa', ['sala_id' => $sala->id, 'jornada_id' => $jornada->id, 'mesa_codigo' => $mesaActiva->codigo]) }}">Cambiar la vigencia de la banca</a>
-                </p>
+                @if (\App\Support\Caja\TesoreriaCrownMesaSupport::puedeCambiarVigenciaBanca())
+                    <p class="mb-0 mt-3">
+                        <a class="text-primary" href="{{ route('tesoreria_crown_mesa', ['sala_id' => $sala->id, 'jornada_id' => $jornada->id, 'mesa_codigo' => $mesaActiva->codigo]) }}">Cambiar la vigencia de la banca</a>
+                    </p>
+                @endif
             </div>
         </div>
     @endif

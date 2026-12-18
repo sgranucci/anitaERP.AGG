@@ -565,7 +565,56 @@
                         'entrega' => [$etiquetaEntrega, $comprobante->entregaUsuario, $comprobante->entrega_at],
                         'recibe' => [$etiquetaRecibe, $comprobante->recibeUsuario, $comprobante->recibe_at],
                     ];
+                    $firmarAmbas = $comprobante->estado === 'P'
+                        && $comprobante->revierte_id === null
+                        && $comprobante->entrega_at === null
+                        && $comprobante->recibe_at === null
+                        && empty($cajaCerrada)
+                        && $comprobante->jornada->estaAbierta()
+                        && can('editar-tesoreria-crown-movimiento', false);
                 @endphp
+                @if ($firmarAmbas)
+                    <div class="border rounded p-3 mt-4 mb-3">
+                        <strong>Firmar las dos partes</strong>
+                        <p class="small text-muted mb-2">El cajero pone número y PIN, y tesorería usuario y clave. Un solo confirmar deja el comprobante conforme.</p>
+                        <form method="POST" action="{{ route('firmar_ambas_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" data-enter-boton="1">
+                            @csrf
+                            <div class="form-row">
+                                <div class="col-md-3 mb-2">
+                                    <input type="text" name="cajero_numero" class="form-control form-control-sm" placeholder="Número de cajero" inputmode="numeric" autocomplete="off" required value="{{ old('cajero_numero') }}">
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <input type="text" name="cajero_pin" class="form-control form-control-sm tc-pin-cajero" placeholder="PIN del cajero" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" @unless (session('tc_pin_nuevo')) required @endunless>
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <input type="text" name="firma_usuario" class="form-control form-control-sm" placeholder="Usuario tesorería" autocomplete="off" required value="{{ old('firma_usuario') }}">
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <input type="password" name="firma_password" class="form-control form-control-sm" placeholder="Clave" autocomplete="new-password" required>
+                                </div>
+                            </div>
+                            @include('caja.tesoreria_crown.partials.pin_nuevo_cajero', ['nuevoName' => 'cajero_pin_nuevo', 'repetirName' => 'cajero_pin_repetir'])
+                            <button type="submit" class="btn btn-success btn-sm">Confirmar las dos firmas</button>
+                        </form>
+                        <details class="mt-2 small">
+                            <summary class="text-muted">El cajero se olvidó el PIN</summary>
+                            <form method="POST" action="{{ route('blanquear_pin_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" class="mt-2">
+                                @csrf
+                                <p class="text-muted mb-2">Tesorería blanquea el PIN; en la próxima firma el cajero elige uno nuevo.</p>
+                                <input type="text" name="motivo_pin" class="form-control form-control-sm mb-2" placeholder="Motivo" maxlength="300" required>
+                                <div class="form-row">
+                                    <div class="col-6 mb-2">
+                                        <input type="text" name="pin_firma_usuario" class="form-control form-control-sm" placeholder="Usuario tesorería" autocomplete="off" required>
+                                    </div>
+                                    <div class="col-6 mb-2">
+                                        <input type="password" name="pin_firma_password" class="form-control form-control-sm" placeholder="Clave" autocomplete="new-password" required>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-outline-warning btn-sm">Blanquear PIN</button>
+                            </form>
+                        </details>
+                    </div>
+                @endif
                 <div class="row mt-4">
                     @foreach ($firmas as $lado => [$etiqueta, $usuarioFirma, $cuando])
                         <div class="col-md-6">
@@ -578,7 +627,7 @@
                                         {{ \App\Support\Caja\TesoreriaCrownFirmaSupport::textoFirma($usuarioFirma, $cuando, $lado === $ladoCajero ? ($cajeroFirma->nombre ?? null) : null) }}
                                     @endif
                                 </p>
-                                @if ($lado === $ladoCajero && $comprobante->estado === 'P' && $comprobante->revierte_id === null && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('listar-tesoreria-crown-movimiento', false))
+                                @if (! $firmarAmbas && $lado === $ladoCajero && $comprobante->estado === 'P' && $comprobante->revierte_id === null && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('listar-tesoreria-crown-movimiento', false))
                                     <form method="POST" action="{{ route('firmar_cajero_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-campos="1" data-enter-boton="1">
                                         @csrf
                                         <p class="small text-muted mb-2">{{ $cajeroFirma->nombre ?? 'El cajero' }} firma en este teclado con su número y su PIN.</p>
@@ -613,7 +662,7 @@
                                         </details>
                                     @endif
                                 @endif
-                                @if ($lado === $ladoTesoreria && $comprobante->estado === 'P' && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('editar-tesoreria-crown-movimiento', false))
+                                @if (! $firmarAmbas && $lado === $ladoTesoreria && $comprobante->estado === 'P' && $cuando === null && empty($cajaCerrada) && $comprobante->jornada->estaAbierta() && can('editar-tesoreria-crown-movimiento', false))
                                     <form method="POST" action="{{ route('firmar_tesoreria_crown_movimiento', $comprobante->id) }}" autocomplete="off" data-enter-boton="1" data-enter-campos="1">
                                         @csrf
                                         <p class="small text-muted">Tesorería firma con usuario y clave del sistema.</p>

@@ -3851,6 +3851,7 @@ Route::post('caja/tesoreria-crown/movimiento/{id}', 'Caja\TesoreriaCrownComproba
 Route::post('caja/tesoreria-crown/movimiento/{id}/pedir-firma', 'Caja\TesoreriaCrownComprobanteController@pasarAFirma')->name('firmar_pedir_tesoreria_crown_movimiento')->middleware('modo.consulta');
 Route::post('caja/tesoreria-crown/movimiento/{id}/firmar', 'Caja\TesoreriaCrownComprobanteController@firmar')->name('firmar_tesoreria_crown_movimiento')->middleware('modo.consulta');
 Route::post('caja/tesoreria-crown/movimiento/{id}/firmar-cajero', 'Caja\TesoreriaCrownComprobanteController@firmarCajero')->name('firmar_cajero_tesoreria_crown_movimiento')->middleware('modo.consulta');
+Route::post('caja/tesoreria-crown/movimiento/{id}/firmar-ambas', 'Caja\TesoreriaCrownComprobanteController@firmarAmbas')->name('firmar_ambas_tesoreria_crown_movimiento')->middleware('modo.consulta');
 Route::post('caja/tesoreria-crown/movimiento/{id}/blanquear-pin-cajero', 'Caja\TesoreriaCrownComprobanteController@blanquearPinCajero')->name('blanquear_pin_tesoreria_crown_movimiento')->middleware('modo.consulta');
 Route::post('caja/tesoreria-crown/movimiento/{id}/cierre-fiscal-manual', 'Caja\TesoreriaCrownComprobanteController@cierreFiscalManual')->name('cierre_fiscal_manual_tesoreria_crown_movimiento')->middleware('modo.consulta');
 Route::post('caja/tesoreria-crown/movimiento/{id}/volver-borrador', 'Caja\TesoreriaCrownComprobanteController@volverABorrador')->name('volver_borrador_tesoreria_crown_movimiento')->middleware('modo.consulta');

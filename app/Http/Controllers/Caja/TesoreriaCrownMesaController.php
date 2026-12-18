@@ -506,7 +506,9 @@ class TesoreriaCrownMesaController extends Controller
     public function guardarBanca(Request $request)
     {
         TesoreriaCrownAcceso::abortSiNoEsCrown();
-        can('editar-tesoreria-crown-mesa');
+        if (! TesoreriaCrownMesaSupport::puedeCambiarVigenciaBanca()) {
+            abort(403, 'El cambio de vigencia de la banca queda reservado.');
+        }
 
         $sala = TesoreriaCrownSalaSupport::exigida((int) $request->input('sala_id'));
         $datos = $request->validate([

@@ -20,7 +20,6 @@
 ])
 @php
     $informe = $informe ?? [];
-    $operativo = $informe['operativo'] ?? ['fill' => [], 'credit' => []];
     $teorico = $informe['teorico'] ?? ['fill' => [], 'credit' => []];
     $avisos = $informe['avisos'] ?? [];
 @endphp
@@ -49,8 +48,7 @@
                     <strong>{{ $subtitulo ?? '' }}</strong>
                 </p>
                 <p class="small text-muted mb-3">
-                    Bloque A: reposición (FILL) y crédito (CREDIT) confirmados del día.
-                    Bloque B: teórico para recomponer la banca tipificada desde el estado final
+                    Teórico para recomponer la banca tipificada desde el estado final
                     (FILL = falta; CREDIT = sobra).
                 </p>
 
@@ -68,20 +66,7 @@
                     </div>
                 @endif
 
-                <h4 class="mb-2">A. Operativo (cargado)</h4>
-                @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-                    'tituloSeccion' => 'FILL — Reposición',
-                    'seccion' => $operativo['fill'] ?? [],
-                    'modo' => 'pantalla',
-                ])
-                @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
-                    'tituloSeccion' => 'CREDIT — Crédito',
-                    'seccion' => $operativo['credit'] ?? [],
-                    'modo' => 'pantalla',
-                ])
-
-                <hr>
-                <h4 class="mb-2">B. Teórico (banca − estado final)</h4>
+                <h4 class="mb-2">Fill y credit por mesa</h4>
                 @include('caja.tesoreria_crown.mesa.partials.matriz_fill_credit', [
                     'tituloSeccion' => 'FILL — A reponer',
                     'seccion' => $teorico['fill'] ?? [],

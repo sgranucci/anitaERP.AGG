@@ -282,6 +282,16 @@
                             'anexosBaseQuery' => $anexosBaseQuery,
                         ])
                     @endif
+                @elseif ($panel === 'poder')
+                    @include('caja.tesoreria_crown.jornada.partials.anexos_tabs', [
+                        'anexosBaseUrl' => $anexosBaseUrl,
+                        'anexosBaseQuery' => $anexosBaseQuery,
+                        'jornada' => $jornada,
+                    ])
+                    @include('caja.tesoreria_crown.jornada.partials.poder_publico', [
+                        'poderIndexUrl' => $anexosBaseUrl,
+                        'poderIndexQuery' => array_merge($anexosBaseQuery, ['panel' => 'poder']),
+                    ])
                 @endif
             </div>
         </div>

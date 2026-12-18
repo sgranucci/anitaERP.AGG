@@ -47,14 +47,14 @@
                                 <tr>
                                     <td>{{ $fila['serie'] }}</td>
                                     <td>{{ $fila['descripcion'] }}</td>
-                                    <td class="text-right">{{ $pesos($fila['valor']) }}</td>
-                                    <td class="text-right">{{ $enteros($fila['cantidad']) }}</td>
+                                    <td class="text-right">{{ (int) $fila['valor'] }}</td>
+                                    <td class="text-right">{{ (int) $fila['cantidad'] }}</td>
                                     <td class="text-right">{{ $pesos($fila['monto']) }}</td>
                                 </tr>
                             @endforeach
                             <tr style="font-weight:bold;background:#f5f5f5;">
                                 <td colspan="3">Total</td>
-                                <td class="text-right">{{ $enteros($fichas['cant_fichas']) }}</td>
+                                <td class="text-right">{{ (int) $fichas['cant_fichas'] }}</td>
                                 <td class="text-right">{{ $pesos($fichas['monto_fichas']) }}</td>
                             </tr>
                         </tbody>

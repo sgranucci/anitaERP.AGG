@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Control FILL (reposición) + CREDIT (crédito) del día de mesas.
  *
- * Bloque A: suma de líneas de movimientos confirmados vigentes R y C.
- * Bloque B: delta banca vigente − estado final (F); positivo = FILL, negativo = CREDIT.
+ * El control muestra el teórico: delta banca vigente − estado final (F).
+ * Positivo = FILL a reponer; negativo = CREDIT a retirar.
  */
 final class TesoreriaCrownMesaFillCreditSupport
 {
