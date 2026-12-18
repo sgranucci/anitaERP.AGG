@@ -249,7 +249,7 @@ final class ParametroSistemaSupport
             self::CLAVE_RETENCION_GANANCIAS_MAPEO_ACTIVIDAD_ARCA => [
                 'grupo' => 'Compras',
                 'etiqueta' => 'Retención ganancias: mapear actividad ARCA',
-                'ayuda' => 'Activo: en el pago consulta el padrón ARCA, traduce la actividad principal con la tabla Actividades ARCA → Ganancias y usa ese código (si ARCA falla, cae al ABM). Inactivo: el pago usa el código del proveedor como hasta ahora. Tipificaciones (Factura A con leyenda, mono) aplican igual. Cada instalación (Ferli, Crown, etc.) importa su propio mapeo y prende el flag cuando esté listo. Default: apagado.',
+                'ayuda' => 'El pago usa siempre Retiene / No retiene y el código del ABM. Este flag ya no cambia el código del pago. Sigue haciendo falta prendido para grabar la carga masiva desde ARCA. El reporte de control de ganancias usa el mapeo igual. Tipificaciones (Factura A con leyenda, monotributo) aplican en el pago.',
                 'tipo' => 'boolean',
                 'orden' => 59,
             ],

@@ -10,6 +10,7 @@ use App\Models\Listado\ListadoEnvioProgramado;
 use App\Models\Listado\ListadoVista;
 use App\Http\Requests\ValidacionPagoproveedor;
 use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
+use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 use App\Models\Caja\Caja_Movimiento;
 use App\Models\Caja\Cheque;
 use App\Models\Compras\Pagoproveedor;
@@ -45,6 +46,7 @@ use App\Support\Compras\PagoproveedorListadoPreferenciasUsuario;
 use App\Support\Compras\PagoproveedorListadoUnificadoSupport;
 use App\Support\Compras\OrdencompraSectorVisibilidadSupport;
 use App\Support\Compras\ProveedorCuentacorrienteGrillaSupport;
+use App\Support\Compras\ProveedorRetencionGananciasSinCodigoAvisoSupport;
 use App\Support\Compras\PropuestaPagoModoSupport;
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -987,6 +989,12 @@ class PagoproveedorController extends Controller
         /** @var \App\Support\Compras\Retencion\RetencionesPagoInput $input */
         $input = $ctx['input'];
         $resultado = $this->retencionesPagoCalculator->calcular($input);
+        $corte = RetencionGananciasPagoCorteSupport::mensaje($resultado->ganancias);
+        if ($corte !== null) {
+            ProveedorRetencionGananciasSinCodigoAvisoSupport::avisarSiCorresponde($proveedor);
+
+            return response()->json(['error' => $corte], 422);
+        }
         $bases = $ctx['bases'];
 
         return response()->json([

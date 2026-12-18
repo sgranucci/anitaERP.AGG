@@ -42,14 +42,13 @@ Fuente: Excel Impuestos `Actividades y codigos Ganancias - FINAL.xlsx`.
 
 ### Motor del pago — circuito
 
+Criterio desde el 18/12/2026 (Impuestos): el pago toma **solo el ABM** (Retiene / No retiene y código). El mapeo actividad ARCA → código queda para la carga inicial y el reporte de control.
+
 1. Tipificado Factura A con leyenda → régimen `12` (global).
 2. Monotributo ABM → sin retención código 0 (global).
-3. ABM **No retiene ganancias** → ABM (prevalece sobre mapeo ARCA; proveedores de servicios del listado Impuestos).
-4. Consulta ARCA (tipificación global): si monotributo activo y el ABM **no** es mono → **sin retención** (`origen=arca_monotributo`) y mail a Impuestos (`compras.proveedor_retencion_ganancias_arca_mono`, destinatario inicial `gsurace`). Máx. 1 aviso/proveedor/día.
-5. Flag `retencion_ganancias_mapeo_actividad_arca` **apagado** → ABM del proveedor.
-6. Flag **encendido** → mapeo actividad ARCA (reusa la constancia) → `actividad_arca_retencion_ganancia` (H/J/A) → código; si falla / sin mapeo → fallback ABM.
-7. Alta pendiente → **bloqueo duro** (`MOTIVO_ALTA_PENDIENTE`).
-8. Mapeo ARCA a un régimen de cálculo manual (`M`/`B`, p. ej. 103 Comisionistas, 99 Profesiones liberales) → **fallback ABM**: la OP no tiene dónde informar el importe manual y quedaba sin retención.
+3. Consulta ARCA (tipificación global): si monotributo activo y el ABM **no** es mono → **sin retención** (`origen=arca_monotributo`) y mail a Impuestos (`compras.proveedor_retencion_ganancias_arca_mono`, destinatario inicial `gsurace`). Máx. 1 aviso/proveedor/día.
+4. ABM del proveedor: Retiene / No retiene y código. El flag `retencion_ganancias_mapeo_actividad_arca` ya no cambia el código del pago.
+5. ABM **Retiene = Sí** y código **Sin código** → **no se graba el pago** y mail a Impuestos (`compras.proveedor_retencion_ganancias_sin_codigo`). Máx. 1 aviso/proveedor/día.
 
 ### Acumulado mensual (RG 830)
 

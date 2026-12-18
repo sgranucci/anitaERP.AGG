@@ -15,7 +15,7 @@ use App\Support\Compras\Retencion\RetencionRegimenResolver;
  * Fachada de retención de ganancias para el módulo de pagos.
  *
  * Régimen efectivo: override del pago → default comprobante →
- * resolución proveedor (tipificación / ARCA+mapeo si flag / ABM).
+ * resolución proveedor (tipificación / monotributo ARCA / ABM).
  */
 class RetencionGananciasCalculator
 {
@@ -46,7 +46,11 @@ class RetencionGananciasCalculator
 
         $resuelto = RetencionGananciasRegimenPagoSupport::resolverParaPago($proveedor);
         if (! empty($resuelto['bloquea_pago'])) {
-            return RetencionGananciasResultado::noAplica(RetencionGananciasResultado::MOTIVO_ALTA_PENDIENTE, [
+            $motivo = ($resuelto['origen'] ?? '') === 'abm_retiene_sin_codigo'
+                ? RetencionGananciasResultado::MOTIVO_RETIENE_SIN_CODIGO
+                : RetencionGananciasResultado::MOTIVO_ALTA_PENDIENTE;
+
+            return RetencionGananciasResultado::noAplica($motivo, [
                 'proveedor_id' => $proveedor->id,
                 'origen' => $resuelto['origen'],
                 'mensaje' => $resuelto['mensaje'],

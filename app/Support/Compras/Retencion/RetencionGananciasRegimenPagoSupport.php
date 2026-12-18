@@ -9,8 +9,8 @@ use App\Models\Compras\Retencionganancia;
 use App\Services\Arca\ConstanciaInscripcionService;
 use App\Support\Compras\ProveedorActividadRetencionGananciasSupport;
 use App\Support\Compras\ProveedorControlGananciasValidacionSupport;
+use App\Support\Compras\ProveedorImpuestosRetencionRules;
 use App\Support\Compras\ProveedorRetencionGananciasArcaMonoAvisoSupport;
-use App\Support\Configuracion\ParametroSistemaSupport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -19,14 +19,14 @@ use Throwable;
  * Resuelve el régimen de ganancias efectivo para el pago.
  *
  * Orden:
- * 1) Tipificación Factura A con leyenda (global, sin flag).
+ * 1) Tipificación Factura A con leyenda (global).
  * 2) Monotributo ABM → sin retención (global).
- * 3) ABM "No retiene ganancias" → ABM (prevalece sobre mapeo ARCA; listado servicios).
- * 4) Tipificación global: consulta ARCA; si monotributo activo y ABM no es mono →
+ * 3) Consulta ARCA: si monotributo activo y el ABM no es mono →
  *    sin retención + aviso a Impuestos (mail).
- * 5) Flag apagado → ABM del proveedor (histórico).
- * 6) Flag encendido → mapeo actividad ARCA (reusa la constancia ya consultada);
- *    si ARCA falla o no hay mapeo → fallback ABM.
+ * 4) ABM del proveedor: Retiene / No retiene y código.
+ *    Retiene = Sí y Sin código → bloquea el pago y avisa a Impuestos.
+ * El mapeo actividad ARCA → código queda para la carga inicial y el reporte
+ * de control. El pago no lo usa.
  */
 final class RetencionGananciasRegimenPagoSupport
 {
@@ -60,11 +60,6 @@ final class RetencionGananciasRegimenPagoSupport
             );
         }
 
-        // Listado Impuestos (servicios): ABM "No retiene" gana al mapeo por actividad ARCA.
-        if (strtoupper((string) ($proveedor->retieneganancia ?? '')) === 'N') {
-            return self::desdeAbm($proveedor, 'abm_no_retiene');
-        }
-
         $padron = self::intentarPadron($proveedor);
         if ($padron !== null
             && empty($padron['error'])
@@ -83,11 +78,34 @@ final class RetencionGananciasRegimenPagoSupport
             return $out;
         }
 
-        if (! ParametroSistemaSupport::retencionGananciasMapeoActividadArcaHabilitado()) {
-            return self::desdeAbm($proveedor, 'abm');
+        $abm = self::desdeAbm(
+            $proveedor,
+            strtoupper((string) ($proveedor->retieneganancia ?? '')) === 'N' ? 'abm_no_retiene' : 'abm'
+        );
+        if ($abm['retiene'] && self::abmSinCodigo($abm)) {
+            $abm['origen'] = 'abm_retiene_sin_codigo';
+            $abm['bloquea_pago'] = true;
+            $abm['mensaje'] = 'El proveedor tiene Retiene ganancias = Sí y Sin código. '
+                .'No se puede pagar sin retención. Impuestos tiene que cargar el código en el ABM.';
         }
 
-        return self::desdeArcaConFallbackAbm($proveedor, $padron);
+        return $abm;
+    }
+
+    /**
+     * @param  array{retencionganancia_id?: int|null, codigo?: string|null}  $abm
+     */
+    private static function abmSinCodigo(array $abm): bool
+    {
+        $id = (int) ($abm['retencionganancia_id'] ?? 0);
+        $codigo = trim((string) ($abm['codigo'] ?? ''));
+        if ($id <= 0 || $codigo === '' || $codigo === ProveedorImpuestosRetencionRules::CODIGO_SIN_RETENCION) {
+            return true;
+        }
+
+        $sinId = ProveedorImpuestosRetencionRules::idsSinCodigo()['retencionganancia_id'] ?? null;
+
+        return $sinId !== null && $id === (int) $sinId;
     }
 
     /**

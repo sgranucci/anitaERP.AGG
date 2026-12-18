@@ -10,6 +10,7 @@ use App\Models\Solicitudpago\Solicitudpago_Retencion;
 use App\Services\Compras\RetencionesPagoCalculator;
 use App\Services\Compras\RetencionesPagoContextoBuilder;
 use App\Support\Compras\PagoproveedorAsientoArmadoSupport;
+use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 use App\Support\Compras\Retencion\RetencionesPagoResultado;
 use App\Support\Contable\AsientoCentrocostoObligatorioSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
@@ -104,6 +105,7 @@ final class SolicitudpagoRetencionCalculoSupport
             overrides: self::overridesCodigos($codigos),
         );
         $resultado = app(RetencionesPagoCalculator::class)->calcular($ctx['input']);
+        RetencionGananciasPagoCorteSupport::cortarSiCorresponde($resultado->ganancias, $proveedor);
         $filas = self::filasDesdeResultado($resultado);
         $total = round(array_sum(array_map(static fn (array $fila) => (float) $fila['importe'], $filas)), 2);
         if ($montoSp - $total < 0.01 && $total > 0) {

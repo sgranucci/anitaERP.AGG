@@ -56,6 +56,39 @@ class RetencionGananciasRegimenPagoSupportTest extends TestCase
         $this->assertFalse($res['bloquea_pago']);
     }
 
+    public function test_flag_encendido_igual_usa_abm(): void
+    {
+        $this->forzarFlag(true);
+        $prov = $this->proveedorRiConCodigo('1', 'Bienes Muebles y de Cambio', 1);
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('abm', $res['origen']);
+        $this->assertSame(1, $res['retencionganancia_id']);
+        $this->assertSame('1', $res['codigo']);
+        $this->assertTrue($res['retiene']);
+        $this->assertFalse($res['bloquea_pago']);
+    }
+
+    public function test_retiene_si_y_sin_codigo_bloquea(): void
+    {
+        $this->forzarFlag(true);
+        $sinCodigo = Retencionganancia::query()->where('codigo', '0')->first(['id', 'codigo', 'nombre']);
+        if ($sinCodigo === null) {
+            $this->markTestSkipped('Falta maestro código 0');
+        }
+
+        $prov = $this->proveedorRiConCodigo('0', (string) $sinCodigo->nombre, (int) $sinCodigo->id);
+        $prov->retieneganancia = 'S';
+        $prov->condicionganancia = 'I';
+
+        $res = RetencionGananciasRegimenPagoSupport::resolverParaPago($prov);
+
+        $this->assertSame('abm_retiene_sin_codigo', $res['origen']);
+        $this->assertTrue($res['retiene']);
+        $this->assertTrue($res['bloquea_pago']);
+    }
+
     public function test_tipificacion_leyenda_gana_con_flag_apagado(): void
     {
         $this->forzarFlag(false);

@@ -448,6 +448,21 @@
                     </td>
                     <td colspan="2"></td>
                 </tr>
+                @php
+                    $conservaMontoOriginalForm = isset($data)
+                        && \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::aplica($data);
+                    $totalOriginalSubsistemaForm = $conservaMontoOriginalForm
+                        ? \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::totalesDesdeMovimientos($data->asiento_movimientos ?? [])
+                        : ['debe_pesos' => 0.0];
+                @endphp
+                @if ($conservaMontoOriginalForm)
+                <tr>
+                    <td colspan="11" class="small text-muted text-right py-1">
+                        Monto original del asiento (no se puede cambiar):
+                        Debe {{ number_format((float) $totalOriginalSubsistemaForm['debe_pesos'], 2, ',', '.') }}
+                    </td>
+                </tr>
+                @endif
             </tfoot>
         </table>
         </div>

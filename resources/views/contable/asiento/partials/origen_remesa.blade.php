@@ -3,6 +3,12 @@
 
     $chips = AsientoOrigenProcesoSupport::enlacesOrigen($data ?? []);
     $origenBloqueaEdicion = AsientoOrigenProcesoSupport::bloqueaEdicion($data ?? []);
+    $origenConservaMonto = \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::aplica($data ?? []);
+    $totalOriginalOrigen = $origenConservaMonto
+        ? \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::totalesDesdeMovimientos(
+            is_object($data ?? null) ? ($data->asiento_movimientos ?? []) : []
+        )
+        : ['debe_pesos' => 0.0];
 @endphp
 @if ($chips !== [])
 {{-- pe-auto: el tab-content puede ir con pe-none; el link al origen tiene que seguir clickeable --}}
@@ -29,7 +35,7 @@
             @if ($origenBloqueaEdicion)
                 Para cambiar importes o cuentas abr&iacute; la operaci&oacute;n de origen.
             @else
-                Se puede corregir el asiento desde Contable; para revertir o borrar us&aacute; la operaci&oacute;n de origen.
+                Se puede corregir cuentas, centros y detalle desde Contable. El monto total original (Debe {{ number_format((float) $totalOriginalOrigen['debe_pesos'], 2, ',', '.') }}) no se puede cambiar. Para revertir o borrar us&aacute; la operaci&oacute;n de origen.
             @endif
         </span>
     </div>

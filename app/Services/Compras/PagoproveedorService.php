@@ -49,6 +49,7 @@ use App\Support\Compras\ProveedorAnticipoCuentaContableSupport;
 use App\Support\Compras\ProveedorCbuPagoSupport;
 use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
 use App\Support\Compras\Retencion\PagoproveedorRetencionPersistenciaSupport;
+use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 use App\Support\Compras\Retencion\RetencionesPagoResultado;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Models\Compras\RetencionIIBB;
@@ -830,6 +831,7 @@ class PagoproveedorService
             iibbSobreNetoInformado: $opaBase !== null,
         );
         $resultado = $this->retencionesPagoCalculator->calcular($ctx['input']);
+        RetencionGananciasPagoCorteSupport::cortarSiCorresponde($resultado->ganancias, $proveedor);
 
         $tipos = [];
         if ($resultado->ganancias->aplica && $resultado->ganancias->importeRetencion > 0) {
@@ -1404,6 +1406,7 @@ class PagoproveedorService
         );
 
         $resultado = $this->retencionesPagoCalculator->calcular($ctx['input']);
+        RetencionGananciasPagoCorteSupport::cortarSiCorresponde($resultado->ganancias, $proveedor);
 
         if ($opaBase !== null) {
             $this->assertRetencionesNoCubrenTotalOpa($resultado, $opaBase['total']);

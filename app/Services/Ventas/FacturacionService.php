@@ -64,6 +64,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\TransferenciaCrown\CrownFacturaAsientoFechaSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCentrocostoObligatorioSupport;
+use App\Support\Contable\AsientoMontoOriginalSubsistemaSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Contable\CuentacontableInhabilitadaSupport;
 use App\Support\Contable\NotaCreditoIvaCuentaSupport;
@@ -12438,6 +12439,7 @@ class FacturacionService
 				is_array($payload['cuentacontable_ids'] ?? null) ? $payload['cuentacontable_ids'] : [],
 				$idsPrevios
 			);
+			AsientoMontoOriginalSubsistemaSupport::assertConservaMonto($asiento, $payload);
 		} catch (\InvalidArgumentException $e) {
 			return ['errores' => $e->getMessage()];
 		}

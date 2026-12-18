@@ -5,6 +5,7 @@ namespace App\Support\Compras;
 use App\Models\Compras\Proveedor;
 use App\Services\Compras\RetencionesPagoCalculator;
 use App\Services\Compras\RetencionesPagoContextoBuilder;
+use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 
 /**
  * Estima retenciones de un pago del programa (mismo motor que la OP).
@@ -223,8 +224,11 @@ final class ProgramaPagoRetencionEstimacionSupport
                 importeIvaFallback: 0.0,
             );
             $resultado = app(RetencionesPagoCalculator::class)->calcular($ctx['input']);
+            RetencionGananciasPagoCorteSupport::cortarSiCorresponde($resultado->ganancias, $proveedor);
 
             return round($resultado->totalRetenciones(), 2);
+        } catch (\RuntimeException $e) {
+            throw $e;
         } catch (\Throwable) {
             return 0.0;
         }

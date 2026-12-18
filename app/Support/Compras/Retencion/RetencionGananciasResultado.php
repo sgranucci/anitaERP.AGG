@@ -22,6 +22,9 @@ final class RetencionGananciasResultado
     /** Actividad ARCA sin actividad económica: no emitir pago. */
     public const MOTIVO_ALTA_PENDIENTE = 'alta_pendiente';
 
+    /** ABM Retiene = Sí y Sin código: no emitir pago. */
+    public const MOTIVO_RETIENE_SIN_CODIGO = 'retiene_sin_codigo';
+
     public const MOTIVO_OK = 'ok';
 
     public const MOTIVO_OK_MANUAL = 'ok_manual';

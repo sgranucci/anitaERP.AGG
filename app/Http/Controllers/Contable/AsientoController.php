@@ -26,6 +26,7 @@ use App\Support\Contable\AsientoCuentaUsuarioSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Contable\CuentacontableInhabilitadaSupport;
 use App\Support\Contable\AsientoListadoFiltros;
+use App\Support\Contable\AsientoMontoOriginalSubsistemaSupport;
 use App\Support\Contable\AsientoOrigenProcesoSupport;
 use App\Support\Contable\AsientoReferenciaAnitaSupport;
 use App\Support\Caja\AsientoIntegridadIeSupport;
@@ -431,6 +432,7 @@ class AsientoController extends Controller
                 $idsPrevios
             );
             AsientoIntegridadIeSupport::assertPuedeGuardar($existente, $dataRequest);
+            AsientoMontoOriginalSubsistemaSupport::assertConservaMonto($existente, $dataRequest);
         } catch (\InvalidArgumentException $e) {
             return ['errores' => $e->getMessage()];
         }

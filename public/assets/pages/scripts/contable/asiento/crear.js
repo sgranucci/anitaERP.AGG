@@ -634,7 +634,69 @@
 		var $diferencia = $("#totaldiferencia");
 		$diferencia.val(formateaMontoTotal(diferencia));
 		$diferencia.toggleClass("text-danger", Math.abs(diferencia) > 0.01);
+		marcarTotalesSiCambiaMontoOriginalSubsistema();
 	}
+
+	function coeficientePesosLineaAsiento($tr) {
+		var moneda = parseInt($tr.find('.moneda').val() || '1', 10) || 1;
+		var cotizacion = parseMonto($tr.find('.cotizacion').val());
+		return (moneda > 1 && cotizacion > 0) ? cotizacion : 1;
+	}
+
+	function totalesPesosAsientoAbm() {
+		var debe = 0;
+		var haber = 0;
+		$('#tbody-cuenta-table tr.item-cuenta').each(function () {
+			var $tr = $(this);
+			var montoDebe = parseMonto($tr.find('.debe').val());
+			var montoHaber = parseMonto($tr.find('.haber').val());
+			if (!(montoDebe > 0.000001) && !(montoHaber > 0.000001)) {
+				return;
+			}
+			var coef = coeficientePesosLineaAsiento($tr);
+			if (montoDebe > 0.000001) {
+				debe += montoDebe * coef;
+			}
+			if (montoHaber > 0.000001) {
+				haber += montoHaber * coef;
+			}
+		});
+
+		return {
+			debe: Math.round(debe * 100) / 100,
+			haber: Math.round(haber * 100) / 100
+		};
+	}
+
+	function mensajeSiCambiaMontoOriginalSubsistema() {
+		if (!window.asientoConservaMontoOriginalSubsistema) {
+			return '';
+		}
+		var actuales = totalesPesosAsientoAbm();
+		var originalDebe = Number(window.asientoMontoOriginalDebePesos || 0);
+		var originalHaber = Number(window.asientoMontoOriginalHaberPesos || 0);
+		if (Math.abs(actuales.debe - originalDebe) <= 0.009
+			&& Math.abs(actuales.haber - originalHaber) <= 0.009) {
+			return '';
+		}
+
+		return 'Este asiento viene de un subsistema. Se pueden corregir cuentas, centros y detalle, '
+			+ 'pero el monto total original no se puede cambiar (Debe '
+			+ formateaMontoTotal(originalDebe)
+			+ '). El asiento quedó en Debe '
+			+ formateaMontoTotal(actuales.debe)
+			+ '. Para cambiar importes, modificá la operación de origen.';
+	}
+
+	function marcarTotalesSiCambiaMontoOriginalSubsistema() {
+		if (!window.asientoConservaMontoOriginalSubsistema) {
+			return;
+		}
+		var cambio = mensajeSiCambiaMontoOriginalSubsistema() !== '';
+		$('#totaldebe, #totalhaber').toggleClass('text-danger', cambio);
+	}
+
+	window.asientoMensajeSiCambiaMontoOriginalSubsistema = mensajeSiCambiaMontoOriginalSubsistema;
 
 	function esTeclaEnterAsientoForm(e) {
 		return e && (e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13);
@@ -1218,6 +1280,11 @@
 		}
 		if (totDebe < 0.01) {
 			alert('El asiento no tiene importes. Ingrese al menos dos movimientos con Debe y Haber.');
+			return;
+		}
+		var mensajeMontoOriginal = mensajeSiCambiaMontoOriginalSubsistema();
+		if (mensajeMontoOriginal) {
+			alert(mensajeMontoOriginal);
 			return;
 		}
 		asientoAplicarMonedaDesdePrimera(false);

@@ -80,8 +80,9 @@ Configuración de asientos contables
                         </label>
                     </div>
                     <p class="text-muted small mb-3">
-                        Desmarcado: desde Contable se puede modificar cualquier asiento (cuentas, importes, centros),
+                        Desmarcado: desde Contable se puede modificar cualquier asiento (cuentas, centros, detalle),
                         aunque lo haya generado un pago, una factura, un movimiento de caja, stock u otra operación.
+                        El monto total original del asiento no se puede cambiar.
                         Revertir y borrar el asiento sigue haciéndose desde esa operación.
                     </p>
 

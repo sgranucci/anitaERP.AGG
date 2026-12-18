@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  *
  * La edición se puede apagar por instalación (configuracion_asiento_contable.
  * bloquear_edicion_origen_subsistema). En AGG queda inactiva: se corrige
- * cualquier asiento desde Contable. Revertir y borrar siguen bloqueados.
+ * cualquier asiento desde Contable, sin cambiar el monto total original
+ * (AsientoMontoOriginalSubsistemaSupport). Revertir y borrar siguen bloqueados.
  *
  * Con el control activo, recepción y factura/comprobante de proveedor igual
  * se pueden corregir desde Contable (cuentas / centros).

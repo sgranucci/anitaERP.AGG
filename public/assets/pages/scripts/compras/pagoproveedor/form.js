@@ -922,6 +922,8 @@
             ok_manual: 'Aplica (manual)',
             no_retiene: 'No retiene',
             sin_regimen: 'Sin régimen',
+            retiene_sin_codigo: 'Retiene y Sin código',
+            alta_pendiente: 'Alta pendiente',
             bajo_minimo_no_sujeto: 'Bajo mínimo no sujeto',
             bajo_minimo_retencion: 'Bajo mínimo de retención',
             manual_requerido: 'Requiere monto manual',

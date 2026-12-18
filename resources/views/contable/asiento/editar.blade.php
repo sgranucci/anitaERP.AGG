@@ -14,6 +14,17 @@
     window.asientoValidarFechaCierreUrl = (window.carpetaBase || '').replace(/\/$/, '')
         + '/contable/cierre-periodo/validar-fecha';
 </script>
+@php
+    $asientoConservaMontoOriginalJs = \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::aplica($data ?? []);
+    $totalesMontoOriginalSubsistemaJs = $asientoConservaMontoOriginalJs
+        ? \App\Support\Contable\AsientoMontoOriginalSubsistemaSupport::totalesDesdeMovimientos($data->asiento_movimientos ?? [])
+        : ['debe_pesos' => 0.0, 'haber_pesos' => 0.0];
+@endphp
+<script>
+    window.asientoConservaMontoOriginalSubsistema = @json($asientoConservaMontoOriginalJs);
+    window.asientoMontoOriginalDebePesos = @json($totalesMontoOriginalSubsistemaJs['debe_pesos']);
+    window.asientoMontoOriginalHaberPesos = @json($totalesMontoOriginalSubsistemaJs['haber_pesos']);
+</script>
 <script src="{{ asset('assets/pages/scripts/contable/asiento/crear.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/asiento/crear.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/contable/asiento/pegar_excel.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/asiento/pegar_excel.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/contable/asiento/copiar_revertir.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/asiento/copiar_revertir.js')) ?: time() }}" type="text/javascript"></script>
@@ -107,6 +118,14 @@
         {
             alert("No coincide el debe con el haber, diferencia " + (totDebe - totHaber));
             flError = true;
+        }
+
+        if (!flError && typeof window.asientoMensajeSiCambiaMontoOriginalSubsistema === 'function') {
+            var mensajeMontoOriginal = window.asientoMensajeSiCambiaMontoOriginalSubsistema();
+            if (mensajeMontoOriginal) {
+                alert(mensajeMontoOriginal);
+                flError = true;
+            }
         }
 
         if (!flError)
