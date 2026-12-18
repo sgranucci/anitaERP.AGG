@@ -5,6 +5,7 @@ namespace App\Support\Compras;
 use App\Models\Compras\Comprobante_Proveedor;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
+use Carbon\Carbon;
 use DateTimeImmutable;
 use DateTimeInterface;
 use RuntimeException;
@@ -223,6 +224,58 @@ final class ComprobanteProveedorFechaContableSupport
         }
 
         return $cierre->copy()->addDay()->format('Y-m-d');
+    }
+
+    /**
+     * Cierre vigente de cuentas a pagar, Y-m-d. Null si la empresa no tiene cierre.
+     */
+    public static function fechaCierreCuentasPagar(int $empresaId): ?string
+    {
+        if ($empresaId <= 0) {
+            return null;
+        }
+
+        $cierre = PeriodoContableCierreSupport::fechaCierreVigente(
+            $empresaId,
+            PeriodoContableCierreSupport::ALCANCE_CUENTAS_PAGAR
+        );
+
+        return $cierre?->format('Y-m-d');
+    }
+
+    /**
+     * Aviso cuando la fecha de contabilización cae en un período cerrado
+     * y el usuario no puede operar ese período.
+     */
+    public static function avisoPeriodoCerrado(int $empresaId, mixed $fechaIva): ?string
+    {
+        $fecha = self::formatear($fechaIva);
+        $minima = self::fechaMinimaOperable($empresaId);
+        if ($empresaId <= 0 || $fecha === null || $minima === null || $fecha >= $minima) {
+            return null;
+        }
+
+        $cierreYmd = self::fechaCierreCuentasPagar($empresaId);
+        if ($cierreYmd === null) {
+            return null;
+        }
+
+        $fechaOperacion = Carbon::parse($fecha)->startOfDay();
+        $mensaje = PeriodoContableCierreSupport::mensajeBloqueo(
+            $fechaOperacion,
+            Carbon::parse($cierreYmd)->startOfDay(),
+            PeriodoContableCierreSupport::ALCANCE_CUENTAS_PAGAR,
+            PeriodoContableCierreSupport::detalleAperturaUsuario(
+                $empresaId,
+                (int) (auth()->id() ?? 0),
+                $fechaOperacion,
+                PeriodoContableCierreSupport::ALCANCE_CUENTAS_PAGAR
+            )
+        );
+
+        return $mensaje
+            .' Mientras el período esté cerrado no se puede actualizar el comprobante,'
+            .' ni cambiar cuentas o centros de costo.';
     }
 
     public static function fechaNoPosterior(mixed $solicitada, string $anclaYmd): string

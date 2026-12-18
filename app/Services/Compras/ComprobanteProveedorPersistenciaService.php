@@ -1079,6 +1079,12 @@ class ComprobanteProveedorPersistenciaService
             throw new RuntimeException('Este tipo de comprobante no lleva asiento contable.');
         }
 
+        // Reimputar reemplaza el asiento: el cierre de cuentas a pagar aplica igual.
+        $this->assertPeriodoContablePermitido([
+            'empresa_id' => $comprobante->empresa_id,
+            'fechaiva' => ComprobanteProveedorFechaContableSupport::fechaYmd($comprobante),
+        ]);
+
         $comprobante->loadMissing([
             'comprobante_proveedor_conceptos.concepto_ivacompras',
             'comprobante_proveedor_debe_gastos',

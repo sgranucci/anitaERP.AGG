@@ -3989,6 +3989,48 @@ $(function () {
         return 'La fecha del comprobante no puede ser posterior a la fecha de contabilización.';
     }
 
+    function avisoPeriodoCerradoComprobante(ivaEl, ivaYmd) {
+        var cierre = ymdFechaCarga(ivaEl.getAttribute('data-cierre-hasta'));
+        var guardada = ymdFechaCarga(ivaEl.getAttribute('data-fecha-guardada'));
+        var textoServidor = String($('#cp-aviso-periodo-cerrado-texto').attr('data-texto-inicial') || '').trim();
+        if (textoServidor && guardada && ivaYmd === guardada) {
+            return textoServidor;
+        }
+        var fechaTxt = (function (ymd) {
+            var p = String(ymd || '').split('-');
+            return p.length === 3 ? (p[2] + '/' + p[1] + '/' + p[0]) : ymd;
+        })(ivaYmd);
+        var cierreTxt = cierre ? (function (ymd) {
+            var p = String(ymd || '').split('-');
+            return p.length === 3 ? (p[2] + '/' + p[1] + '/' + p[0]) : ymd;
+        })(cierre) : '';
+        var aviso = cierreTxt
+            ? ('El período contable está cerrado hasta el ' + cierreTxt
+                + '. No puede registrar operaciones con fecha ' + fechaTxt
+                + ' en Cuentas a pagar (facturas de proveedor).'
+                + ' Solicite una apertura programada al encargado de contaduría.')
+            : ('El período contable está cerrado. No puede registrar operaciones con fecha ' + fechaTxt
+                + ' en Cuentas a pagar (facturas de proveedor).'
+                + ' Solicite una apertura programada al encargado de contaduría.');
+        return aviso
+            + ' Mientras el período esté cerrado no se puede actualizar el comprobante,'
+            + ' ni cambiar cuentas o centros de costo.';
+    }
+
+    function mostrarAvisoPeriodoCerrado(texto) {
+        var $aviso = $('#cp-aviso-periodo-cerrado');
+        if (!$aviso.length) {
+            return;
+        }
+        var limpio = String(texto || '').trim();
+        if (!limpio) {
+            $aviso.addClass('d-none');
+            return;
+        }
+        $('#cp-aviso-periodo-cerrado-texto').text(limpio);
+        $aviso.removeClass('d-none');
+    }
+
     function mensajeFechasCargaComprobante() {
         var compEl = document.getElementById('fechacomprobante');
         var ivaEl = document.getElementById('fechaiva');
@@ -4035,8 +4077,9 @@ $(function () {
         if (ivaFutura) {
             avisoIva = 'La fecha de contabilización no puede ser posterior al ' + ymdADia(topeIva) + '.';
         } else if (ivaCerrada) {
-            avisoIva = 'La fecha de contabilización no puede ser anterior al ' + ymdADia(minOp) + '.';
+            avisoIva = avisoPeriodoCerradoComprobante(ivaEl, iva);
         }
+        mostrarAvisoPeriodoCerrado(ivaCerrada ? avisoIva : '');
         ivaEl.setCustomValidity(avisoIva);
         var avisoComp = '';
         if (compMuyFutura) {

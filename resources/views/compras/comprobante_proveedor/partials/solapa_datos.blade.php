@@ -431,6 +431,7 @@
                     data-hoy="{{ $fechaHoyCarga }}"
                     data-fecha-guardada="{{ $fechaIvaGuardada }}"
                     data-min-operable="{{ $fechaIvaMinOperable }}"
+                    data-cierre-hasta="{{ $fechaIvaMinOperable ? \App\Support\Compras\ComprobanteProveedorFechaContableSupport::fechaCierreCuentasPagar((int) ($data->empresa_id ?? 0)) : '' }}"
                     value="{{ $fechaIvaValor }}">
             </div>
         </div>

@@ -646,6 +646,12 @@ class Comprobante_ProveedorController extends Controller
             return $this->respuestaComprobanteDuplicado($e, quedarseEnFormulario: true);
         } catch (ComprobanteProveedorYaExistenteEnAnitaException $e) {
             return $this->respuestaFacturaYaEnAnita($request, $e, 'No se pudo actualizar el comprobante');
+        } catch (\App\Exceptions\Contable\PeriodoContableCerradoException $e) {
+            return redirect()
+                ->back()
+                ->withInput()
+                ->with('errores', [$e->getMessage()])
+                ->with('errores_titulo', 'Período cerrado');
         } catch (\InvalidArgumentException $e) {
             return redirect()
                 ->back()

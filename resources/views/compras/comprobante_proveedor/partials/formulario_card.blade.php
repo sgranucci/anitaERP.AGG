@@ -280,6 +280,24 @@
                 <input type="hidden" name="wscdc_async_token" id="wscdc_async_token" value="">
                 <input type="hidden" name="wscdc_async_fingerprint" id="wscdc_async_fingerprint" value="">
 
+                @php
+                    $fechaIvaAvisoPeriodo = old(
+                        'fechaiva',
+                        ($data->fechaiva ?? null) instanceof \DateTimeInterface
+                            ? $data->fechaiva->format('Y-m-d')
+                            : ($data->fechaiva ?? null)
+                    );
+                    $avisoPeriodoCerrado = \App\Support\Compras\ComprobanteProveedorFechaContableSupport::avisoPeriodoCerrado(
+                        (int) ($data->empresa_id ?? 0),
+                        $fechaIvaAvisoPeriodo
+                    );
+                @endphp
+                <div id="cp-aviso-periodo-cerrado" class="alert alert-danger mx-3 mt-3{{ $avisoPeriodoCerrado ? '' : ' d-none' }}" role="alert">
+                    <i class="fa fa-lock"></i>
+                    <strong>Período cerrado.</strong>
+                    <span id="cp-aviso-periodo-cerrado-texto" data-texto-inicial="{{ $avisoPeriodoCerrado }}">{{ $avisoPeriodoCerrado }}</span>
+                </div>
+
                 @include('includes.tabs-activas-estilos')
                 <div class="tabs-activas px-3 pt-2 bg-white border-bottom">
                     <ul class="nav nav-tabs" id="cp-tabs-comprobante" role="tablist">

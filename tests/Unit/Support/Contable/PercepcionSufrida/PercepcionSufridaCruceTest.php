@@ -88,6 +88,57 @@ class PercepcionSufridaCruceTest extends TestCase
         $this->assertSame(902, $cruce['cruzados'][0]['jurisdiccion']);
     }
 
+    public function test_dos_lineas_del_mayor_que_suman_el_concepto_entran_juntas(): void
+    {
+        $base = [
+            'tipo' => 'ICO',
+            'letra' => 'A',
+            'sucursal' => 0,
+            'nro' => 4233,
+            'cuit' => '30500010084',
+            'descripcion' => 'Perc.Ing.Bruto Rio Negro',
+            'jurisdiccion' => 916,
+        ];
+        $mayor = [
+            $this->linea($base + ['importe' => 8437687.30]),
+            $this->linea($base + ['importe' => 32111468.77]),
+        ];
+        $reporte = [
+            $this->linea($base + ['importe' => 40549156.07]),
+        ];
+
+        $cruce = PercepcionSufridaCruceSupport::cruzar($mayor, $reporte, true);
+
+        $this->assertCount(1, $cruce['cruzados']);
+        $this->assertSame([], $cruce['diferencias']);
+        $this->assertSame(916, $cruce['cruzados'][0]['jurisdiccion']);
+        $this->assertEqualsWithDelta(40549156.07, $cruce['cruzados'][0]['importe_pesos'], 0.001);
+        $this->assertEqualsWithDelta(0.0, $cruce['totales']['desvio_cierre'], 0.001);
+    }
+
+    public function test_suma_del_mayor_de_otra_jurisdiccion_no_se_consolida(): void
+    {
+        $base = [
+            'tipo' => 'ICO',
+            'letra' => 'A',
+            'sucursal' => 0,
+            'nro' => 4233,
+            'cuit' => '30500010084',
+        ];
+        $mayor = [
+            $this->linea($base + ['importe' => 100.00, 'jurisdiccion' => 916, 'descripcion' => 'Perc.Ing.Bruto Rio Negro']),
+            $this->linea($base + ['importe' => 50.00, 'jurisdiccion' => 915, 'descripcion' => 'Perc.Ing.Bruto Neuquen']),
+        ];
+        $reporte = [
+            $this->linea($base + ['importe' => 150.00, 'jurisdiccion' => 916, 'descripcion' => 'Perc.Ing.Bruto Rio Negro']),
+        ];
+
+        $cruce = PercepcionSufridaCruceSupport::cruzar($mayor, $reporte, true);
+
+        $this->assertNotSame([], $cruce['diferencias']);
+        $this->assertNotEquals(150.00, (float) ($cruce['cruzados'][0]['importe_pesos'] ?? 0));
+    }
+
     public function test_diferencia_grande_sigue_afuera_del_archivo(): void
     {
         $mayor = [$this->linea([

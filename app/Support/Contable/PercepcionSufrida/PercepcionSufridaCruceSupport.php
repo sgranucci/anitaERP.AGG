@@ -65,6 +65,19 @@ final class PercepcionSufridaCruceSupport
                 }
             }
 
+            // El asiento puede partir una percepción en varias líneas y el
+            // comprobante guardarla en un solo concepto. Si la suma cierra,
+            // entra un renglón con el total: SIFERE informa un importe por
+            // comprobante y jurisdicción.
+            if ($porJurisdiccion) {
+                $consolidado = self::cruzarSumaMayorContraUnConcepto($sinMatch, $restantes);
+                if ($consolidado !== null) {
+                    $cruzados[] = $consolidado;
+                    $sinMatch = [];
+                    $restantes = [];
+                }
+            }
+
             foreach ($sinMatch as $lineaMayor) {
                 if ($porJurisdiccion && $restantes !== [] && self::sumaNativa($restantes, (float) ($lineaMayor['importe'] ?? 0))) {
                     foreach ($restantes as $reporteLinea) {
@@ -138,6 +151,53 @@ final class PercepcionSufridaCruceSupport
                 'lineas_diferencia' => count($diferencias),
             ],
         ];
+    }
+
+    /**
+     * Varias líneas del mayor del mismo comprobante suman un único concepto.
+     *
+     * @param  list<array<string, mixed>>  $sinMatch
+     * @param  list<array<string, mixed>>  $restantes
+     * @return array<string, mixed>|null
+     */
+    private static function cruzarSumaMayorContraUnConcepto(array $sinMatch, array $restantes): ?array
+    {
+        if (count($sinMatch) < 2 || count($restantes) !== 1) {
+            return null;
+        }
+
+        $concepto = $restantes[0];
+        $jurisdiccion = (int) ($concepto['jurisdiccion'] ?? 0);
+        if (! PercepcionSufridaLineaSupport::esJurisdiccionSifere($jurisdiccion)) {
+            return null;
+        }
+
+        $suma = 0.0;
+        $sumaNativa = 0.0;
+        foreach ($sinMatch as $linea) {
+            $jurLinea = (int) ($linea['jurisdiccion'] ?? 0);
+            if ($jurLinea > 0 && $jurLinea !== $jurisdiccion) {
+                return null;
+            }
+            $suma += self::pesos($linea);
+            $sumaNativa += round((float) ($linea['importe'] ?? 0), 2);
+        }
+        $suma = round($suma, 2);
+        $importeConcepto = self::pesos($concepto);
+        if (abs($suma - $importeConcepto) > self::TOLERANCIA_REDONDEO) {
+            return null;
+        }
+
+        $cruzada = self::lineaCruzada($sinMatch[0], $concepto, true);
+        $cruzada['jurisdiccion'] = $jurisdiccion;
+        $cruzada['importe'] = $suma;
+        $cruzada['importe_pesos'] = $suma;
+        $cruzada['importe_nativo'] = round($sumaNativa, 2);
+        $cruzada['importe_reporte'] = $importeConcepto;
+        $cruzada['clave_importe'] = (string) ($cruzada['clave_comprobante'] ?? '')
+            .'|'.number_format($suma, 2, '.', '');
+
+        return $cruzada;
     }
 
     /**
