@@ -203,6 +203,7 @@ final class ComprobanteProveedorFechaContableSupport
 
     /**
      * Primer día operable de cuentas a pagar: el día siguiente al cierre vigente.
+     * Si el usuario tiene una apertura vigente, baja hasta el inicio de esa apertura.
      * Null si no hay cierre, o si el usuario puede operar en período cerrado.
      */
     public static function fechaMinimaOperable(int $empresaId): ?string
@@ -223,7 +224,60 @@ final class ComprobanteProveedorFechaContableSupport
             return null;
         }
 
-        return $cierre->copy()->addDay()->format('Y-m-d');
+        $minima = $cierre->copy()->addDay()->format('Y-m-d');
+        foreach (self::rangosAperturaActivaCuentasPagar($empresaId) as $rango) {
+            if ($rango['desde'] < $minima) {
+                $minima = $rango['desde'];
+            }
+        }
+
+        return $minima;
+    }
+
+    /**
+     * True si la fecha se puede usar en cuentas a pagar: período abierto,
+     * permiso de operar cerrado, o apertura vigente del usuario para esa fecha.
+     */
+    public static function usuarioPuedeOperarFecha(int $empresaId, mixed $fechaIva): bool
+    {
+        $fecha = self::formatear($fechaIva);
+        if ($empresaId <= 0 || $fecha === null) {
+            return true;
+        }
+
+        if (function_exists('can') && can(PeriodoContableCierreSupport::SLUG_OPERAR_CERRADO, false)) {
+            return true;
+        }
+
+        $cierreYmd = self::fechaCierreCuentasPagar($empresaId);
+        if ($cierreYmd === null || $fecha > $cierreYmd) {
+            return true;
+        }
+
+        $usuarioId = (int) (auth()->id() ?? 0);
+
+        return $usuarioId > 0 && PeriodoContableCierreSupport::tieneAperturaActiva(
+            $empresaId,
+            $usuarioId,
+            Carbon::parse($fecha)->startOfDay(),
+            PeriodoContableCierreSupport::ALCANCE_CUENTAS_PAGAR
+        );
+    }
+
+    /**
+     * @return list<array{desde: string, hasta: string}>
+     */
+    public static function rangosAperturaActivaCuentasPagar(int $empresaId): array
+    {
+        if ($empresaId <= 0) {
+            return [];
+        }
+
+        return PeriodoContableCierreSupport::rangosAperturaActiva(
+            $empresaId,
+            (int) (auth()->id() ?? 0),
+            PeriodoContableCierreSupport::ALCANCE_CUENTAS_PAGAR
+        );
     }
 
     /**
@@ -250,8 +304,7 @@ final class ComprobanteProveedorFechaContableSupport
     public static function avisoPeriodoCerrado(int $empresaId, mixed $fechaIva): ?string
     {
         $fecha = self::formatear($fechaIva);
-        $minima = self::fechaMinimaOperable($empresaId);
-        if ($empresaId <= 0 || $fecha === null || $minima === null || $fecha >= $minima) {
+        if ($empresaId <= 0 || $fecha === null || self::usuarioPuedeOperarFecha($empresaId, $fecha)) {
             return null;
         }
 

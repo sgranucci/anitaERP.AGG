@@ -401,6 +401,9 @@
                     $fechaIvaMinOperable = \App\Support\Compras\ComprobanteProveedorFechaContableSupport::fechaMinimaOperable(
                         (int) ($data->empresa_id ?? 0)
                     );
+                    $rangosAperturaCuentasPagar = \App\Support\Compras\ComprobanteProveedorFechaContableSupport::rangosAperturaActivaCuentasPagar(
+                        (int) ($data->empresa_id ?? 0)
+                    );
                     $fechaIvaTope = \App\Support\Compras\ComprobanteProveedorFechaContableSupport::fechaTopeEnCarga(
                         ($esEdicion ?? false) ? $data : null,
                         $fechaCompValor
@@ -432,6 +435,7 @@
                     data-fecha-guardada="{{ $fechaIvaGuardada }}"
                     data-min-operable="{{ $fechaIvaMinOperable }}"
                     data-cierre-hasta="{{ $fechaIvaMinOperable ? \App\Support\Compras\ComprobanteProveedorFechaContableSupport::fechaCierreCuentasPagar((int) ($data->empresa_id ?? 0)) : '' }}"
+                    data-aperturas="{{ json_encode($rangosAperturaCuentasPagar) }}"
                     value="{{ $fechaIvaValor }}">
             </div>
         </div>

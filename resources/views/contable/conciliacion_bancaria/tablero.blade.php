@@ -83,7 +83,11 @@
                                             <span class="badge badge-secondary">Sin extracto</span>
                                         @endif
                                         @if (!empty($fila['agenda_cerrada']))
-                                            <span class="badge badge-danger" title="Agenda Interbanking cerrada">Agenda</span>
+                                            @if (!empty($fila['agenda_bloqueada']))
+                                                <span class="badge badge-danger" title="Agenda Interbanking cerrada">Agenda</span>
+                                            @else
+                                                <span class="badge badge-warning" title="Agenda Interbanking cerrada; su usuario puede operar este mes">Habilitada</span>
+                                            @endif
                                         @endif
                                     </td>
                                     <td class="text-right">{{ $fila['pares_mes'] }}</td>

@@ -3989,6 +3989,30 @@ $(function () {
         return 'La fecha del comprobante no puede ser posterior a la fecha de contabilización.';
     }
 
+    function fechaCubiertaPorAperturaComprobante(ivaEl, ivaYmd) {
+        var crudo = String(ivaEl.getAttribute('data-aperturas') || '').trim();
+        if (!crudo || !ivaYmd) {
+            return false;
+        }
+        var rangos;
+        try {
+            rangos = JSON.parse(crudo);
+        } catch (e) {
+            return false;
+        }
+        if (!Array.isArray(rangos)) {
+            return false;
+        }
+        for (var i = 0; i < rangos.length; i++) {
+            var desde = ymdFechaCarga(rangos[i] && rangos[i].desde);
+            var hasta = ymdFechaCarga(rangos[i] && rangos[i].hasta);
+            if (desde && hasta && ivaYmd >= desde && ivaYmd <= hasta) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     function avisoPeriodoCerradoComprobante(ivaEl, ivaYmd) {
         var cierre = ymdFechaCarga(ivaEl.getAttribute('data-cierre-hasta'));
         var guardada = ymdFechaCarga(ivaEl.getAttribute('data-fecha-guardada'));
@@ -4065,7 +4089,8 @@ $(function () {
             ivaEl.removeAttribute('min');
         }
         var ivaFutura = !!(iva && topeIva && iva > topeIva);
-        var ivaCerrada = !!(iva && minOp && topeIva && minOp <= topeIva && iva < minOp);
+        var cierreHasta = ymdFechaCarga(ivaEl.getAttribute('data-cierre-hasta'));
+        var ivaCerrada = !!(iva && cierreHasta && iva <= cierreHasta && !fechaCubiertaPorAperturaComprobante(ivaEl, iva));
         var topeCompContraIva = iva ? topeFechaComprobanteContraIva(iva, diasTol, '') : '';
         var compMuyFutura = !!(comp && maxFuturo && comp > maxFuturo);
         var compPosterior = !compMuyFutura && !!(comp && topeCompContraIva && comp > topeCompContraIva);

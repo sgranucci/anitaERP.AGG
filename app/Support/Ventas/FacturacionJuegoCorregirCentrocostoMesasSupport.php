@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Ventas;
 
+use App\Exceptions\Contable\PeriodoContableCerradoException;
 use App\Models\Caja\Flash\FlashCrown;
 use App\Models\Contable\Asiento_Movimiento;
 use App\Support\Contable\PeriodoContableCierreSupport;
@@ -17,13 +18,16 @@ use Illuminate\Support\Facades\DB;
  * erróneo conocido). Ambas patas del asiento (juego y caja) pasan al CC de mesas.
  * Se escribe por Eloquent para que Asiento_MovimientoObserver mantenga
  * cuentacontable_saldo_mes.
+ *
+ * Corregir un asiento ya generado depende del cierre de Contable. La consola
+ * no tiene sesión: una apertura se respeta solo si se indica el usuario.
  */
 final class FacturacionJuegoCorregirCentrocostoMesasSupport
 {
     /**
      * @return array{planes: list<array<string, mixed>>, sin_cc_mesa: list<string>}
      */
-    public function planificar(string $fechaDesde, string $fechaHasta, ?int $salaId = null): array
+    public function planificar(string $fechaDesde, string $fechaHasta, ?int $salaId = null, ?int $usuarioId = null): array
     {
         $flashes = FlashCrown::query()
             ->with(['sala:id,codigo'])
@@ -80,6 +84,7 @@ final class FacturacionJuegoCorregirCentrocostoMesasSupport
 
             $empresaId = (int) $flash->empresa_id;
             $fecha = substr((string) $flash->fecha, 0, 10);
+            $periodo = $this->estadoPeriodo($empresaId, $fecha, $usuarioId);
 
             $planes[] = [
                 'flash_id' => (int) $flash->id,
@@ -91,11 +96,8 @@ final class FacturacionJuegoCorregirCentrocostoMesasSupport
                 'cc_actual' => $ccSala,
                 'cc_nuevo' => $ccMesa,
                 'movimientos' => $aCorregir,
-                'periodo_cerrado' => PeriodoContableCierreSupport::fechaEnPeriodoCerrado(
-                    $empresaId,
-                    $fecha,
-                    PeriodoContableCierreSupport::MODULO_VENTAS,
-                ),
+                'periodo_cerrado' => $periodo['cerrado'],
+                'periodo_bloqueado' => $periodo['bloqueado'],
             ];
         }
 
@@ -109,7 +111,7 @@ final class FacturacionJuegoCorregirCentrocostoMesasSupport
      * @param  list<array<string, mixed>>  $planes
      * @return array{asientos:int, movimientos:int, errores:list<string>}
      */
-    public function ejecutar(array $planes): array
+    public function ejecutar(array $planes, bool $omitirCierre = false, ?int $usuarioId = null): array
     {
         $asientos = 0;
         $movimientos = 0;
@@ -117,6 +119,14 @@ final class FacturacionJuegoCorregirCentrocostoMesasSupport
 
         foreach ($planes as $plan) {
             try {
+                if (! $omitirCierre) {
+                    PeriodoContableCierreSupport::assertOperacionPermitida(
+                        (int) ($plan['empresa_id'] ?? 0),
+                        (string) ($plan['fecha'] ?? ''),
+                        PeriodoContableCierreSupport::ALCANCE_CONTABLE,
+                        $usuarioId,
+                    );
+                }
                 $n = DB::transaction(function () use ($plan) {
                     $cambiados = 0;
                     foreach ($plan['movimientos'] as $m) {
@@ -146,5 +156,33 @@ final class FacturacionJuegoCorregirCentrocostoMesasSupport
         }
 
         return compact('asientos', 'movimientos', 'errores');
+    }
+
+    /**
+     * @return array{cerrado: bool, bloqueado: bool}
+     */
+    private function estadoPeriodo(int $empresaId, string $fecha, ?int $usuarioId): array
+    {
+        $cerrado = PeriodoContableCierreSupport::fechaEnPeriodoCerrado(
+            $empresaId,
+            $fecha,
+            PeriodoContableCierreSupport::ALCANCE_CONTABLE,
+        );
+        if (! $cerrado) {
+            return ['cerrado' => false, 'bloqueado' => false];
+        }
+
+        try {
+            PeriodoContableCierreSupport::assertOperacionPermitida(
+                $empresaId,
+                $fecha,
+                PeriodoContableCierreSupport::ALCANCE_CONTABLE,
+                $usuarioId,
+            );
+
+            return ['cerrado' => true, 'bloqueado' => false];
+        } catch (PeriodoContableCerradoException) {
+            return ['cerrado' => true, 'bloqueado' => true];
+        }
     }
 }

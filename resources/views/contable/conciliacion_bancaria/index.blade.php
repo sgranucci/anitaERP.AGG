@@ -273,7 +273,7 @@
                             <div class="col-md-3">
                                 <div class="border rounded p-2">
                                     <div class="small text-muted">Agenda IB / score IA</div>
-                                    <strong>{{ ! empty($kpi['agenda_interbanking_cerrada']) ? 'Cerrada' : 'Abierta' }}
+                                    <strong>{{ \App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPeriodoLockSupport::etiquetaAgendaMes((int) $empresa_id, (int) $mes, (int) $anio) }}
                                         @if (isset($resultado['ai_score']))
                                             · IA {{ number_format((float) $resultado['ai_score'], 2, ',', '.') }}
                                         @endif

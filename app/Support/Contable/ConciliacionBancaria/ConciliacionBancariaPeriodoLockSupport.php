@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Contable\ConciliacionBancaria;
 
+use App\Exceptions\Contable\PeriodoContableCerradoException;
 use App\Models\Contable\ConciliacionBancariaEjecucion;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use Carbon\Carbon;
@@ -79,5 +80,34 @@ final class ConciliacionBancariaPeriodoLockSupport
             $hasta,
             PeriodoContableCierreSupport::ALCANCE_INTERBANKING,
         );
+    }
+
+    /**
+     * True si la agenda cierra el mes y el usuario no puede operar (sin apertura ni permiso).
+     */
+    public static function mesBloqueadoParaUsuario(int $empresaId, int $mes, int $anio, ?int $usuarioId = null): bool
+    {
+        if (! self::estaMesCerradoEnAgenda($empresaId, $mes, $anio)) {
+            return false;
+        }
+
+        try {
+            self::assertMesOperable($empresaId, $mes, $anio, $usuarioId);
+
+            return false;
+        } catch (PeriodoContableCerradoException) {
+            return true;
+        }
+    }
+
+    public static function etiquetaAgendaMes(int $empresaId, int $mes, int $anio, ?int $usuarioId = null): string
+    {
+        if (! self::estaMesCerradoEnAgenda($empresaId, $mes, $anio)) {
+            return 'Abierta';
+        }
+
+        return self::mesBloqueadoParaUsuario($empresaId, $mes, $anio, $usuarioId)
+            ? 'Cerrada'
+            : 'Cerrada · habilitada';
     }
 }

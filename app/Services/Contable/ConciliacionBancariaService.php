@@ -1993,6 +1993,7 @@ class ConciliacionBancariaService
                     'pct_conciliado' => $pct,
                     'dias_a_cierre' => $diasCierre,
                     'agenda_cerrada' => ConciliacionBancariaPeriodoLockSupport::estaMesCerradoEnAgenda($empresaId, $mes, $anio),
+                    'agenda_bloqueada' => ConciliacionBancariaPeriodoLockSupport::mesBloqueadoParaUsuario($empresaId, $mes, $anio),
                     'hashes_contables' => count($hashes['contables']),
                     'hashes_banco' => count($hashes['banco']),
                     'estado' => $cierre['estado'],

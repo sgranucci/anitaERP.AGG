@@ -381,6 +381,41 @@ class PeriodoContableCierreSupport
     }
 
     /**
+     * Rangos de fechas que una apertura vigente habilita ahora para el usuario.
+     *
+     * @return list<array{desde: string, hasta: string}>
+     */
+    public static function rangosAperturaActiva(int $empresaId, int $usuarioId, string $alcance): array
+    {
+        if ($empresaId <= 0 || $usuarioId <= 0 || trim($alcance) === '') {
+            return [];
+        }
+
+        $filas = AperturaPeriodoContable::query()
+            ->where('empresa_id', $empresaId)
+            ->where('usuario_habilitado_id', $usuarioId)
+            ->where('estado', 'activa')
+            ->whereNotNull('inicio_en')
+            ->whereNotNull('vence_en')
+            ->where('inicio_en', '<=', now())
+            ->where('vence_en', '>', now())
+            ->whereIn('alcance', self::alcancesQueCubrenApertura($alcance))
+            ->orderBy('fecha_operacion_desde')
+            ->get(['fecha_operacion_desde', 'fecha_operacion_hasta']);
+
+        $rangos = [];
+        foreach ($filas as $fila) {
+            $desde = optional($fila->fecha_operacion_desde)->format('Y-m-d');
+            $hasta = optional($fila->fecha_operacion_hasta)->format('Y-m-d');
+            if ($desde && $hasta) {
+                $rangos[] = ['desde' => $desde, 'hasta' => $hasta];
+            }
+        }
+
+        return $rangos;
+    }
+
+    /**
      * Alcances de apertura que habilitan una operación (general, módulo padre, el propio).
      *
      * @return list<string>

@@ -177,10 +177,7 @@ final class TransferenciaCrownFacturaWriter
             $jornada,
             CrownFacturaAsientoFechaSupport::usarJornadaEnTransferencia($fila),
         );
-        if (PeriodoContableCierreSupport::fechaEnPeriodoCerrado($empresaId, $fecha, PeriodoContableCierreSupport::ALCANCE_FACTURACION)
-            || PeriodoContableCierreSupport::fechaEnPeriodoCerrado($empresaId, $fechaAsiento, PeriodoContableCierreSupport::ALCANCE_CONTABLE)) {
-            throw new RuntimeException('La fecha está dentro de un período cerrado.');
-        }
+        $this->assertPeriodoTransferencia($empresaId, $fecha, $jornada, $fechaAsiento, $usuarioId);
 
         $cliente = $this->resolverCliente($fila);
         $signo = TransferenciaCrownComprobante::esCredito($fila) ? -1 : 1;
@@ -357,10 +354,7 @@ final class TransferenciaCrownFacturaWriter
             $jornada,
             CrownFacturaAsientoFechaSupport::usarJornadaEnTransferencia($filaConOrigen),
         );
-        if (PeriodoContableCierreSupport::fechaEnPeriodoCerrado($empresaId, $fecha, PeriodoContableCierreSupport::ALCANCE_FACTURACION)
-            || PeriodoContableCierreSupport::fechaEnPeriodoCerrado($empresaId, $fechaAsiento, PeriodoContableCierreSupport::ALCANCE_CONTABLE)) {
-            throw new RuntimeException('La fecha está dentro de un período cerrado.');
-        }
+        $this->assertPeriodoTransferencia($empresaId, $fecha, $jornada, $fechaAsiento, $usuarioId);
 
         $monedaId = (int) ($venta->moneda_id ?? 0);
         if ($monedaId <= 0) {
@@ -650,6 +644,39 @@ final class TransferenciaCrownFacturaWriter
         }
 
         return substr($ymd, 0, 4).'-'.substr($ymd, 4, 2).'-'.substr($ymd, 6, 2);
+    }
+
+    /**
+     * Facturación valida la jornada; el asiento, su fecha contable.
+     * Apertura vigente o permiso de operar en cerrado habilitan, igual que el resto del ERP.
+     * Estas facturas no piden CAE en anitaERP: el cierre de facturación sigue aplicando.
+     */
+    private function assertPeriodoTransferencia(
+        int $empresaId,
+        string $fecha,
+        string $jornada,
+        string $fechaAsiento,
+        int $usuarioId,
+    ): void {
+        $usuario = $usuarioId > 0 ? $usuarioId : null;
+        $opcionesFacturacion = [];
+        if (trim($jornada) !== '') {
+            $opcionesFacturacion['fechajornada'] = $jornada;
+        }
+
+        PeriodoContableCierreSupport::assertOperacionPermitida(
+            $empresaId,
+            $fecha,
+            PeriodoContableCierreSupport::ALCANCE_FACTURACION,
+            $usuario,
+            $opcionesFacturacion,
+        );
+        PeriodoContableCierreSupport::assertOperacionPermitida(
+            $empresaId,
+            $fechaAsiento,
+            PeriodoContableCierreSupport::ALCANCE_CONTABLE,
+            $usuario,
+        );
     }
 
 }

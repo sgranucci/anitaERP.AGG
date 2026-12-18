@@ -21,6 +21,7 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
                             {--sala= : sala_id opcional}
                             {--dry-run : Solo lista el impacto (default si no hay --ejecutar)}
                             {--ejecutar : Persiste el cambio de centro de costo}
+                            {--usuario= : usuario_id para respetar apertura vigente de ese usuario}
                             {--ignorar-cierre : Permite escribir en períodos contables cerrados (solo con OK explícito)}';
 
     protected $description = 'Corrige el centro de costo de asientos de mesas de facturación juego (CC de slots → CC de mesas)';
@@ -44,6 +45,13 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
         $salaId = ($salaOpt !== null && $salaOpt !== '') ? (int) $salaOpt : null;
         $ejecutar = (bool) $this->option('ejecutar');
         $dryRun = ! $ejecutar || (bool) $this->option('dry-run');
+        $usuarioOpt = $this->option('usuario');
+        $usuarioId = ($usuarioOpt !== null && $usuarioOpt !== '') ? (int) $usuarioOpt : null;
+        if ($usuarioId !== null && $usuarioId <= 0) {
+            $this->error('Indique un --usuario válido.');
+
+            return self::FAILURE;
+        }
 
         if ($desde === '' || $hasta === '') {
             $this->error('Indique --desde y --hasta (YYYY-MM-DD).');
@@ -55,7 +63,7 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
             $this->warn('Dry-run: no se persisten cambios.');
         }
 
-        $res = $support->planificar($desde, $hasta, $salaId);
+        $res = $support->planificar($desde, $hasta, $salaId, $usuarioId);
         $planes = $res['planes'];
 
         $this->info(sprintf(
@@ -88,6 +96,7 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
         }
 
         $cerrados = array_values(array_filter($planes, fn ($p) => ! empty($p['periodo_cerrado'])));
+        $bloqueados = array_values(array_filter($planes, fn ($p) => ! empty($p['periodo_bloqueado'])));
         if ($cerrados !== []) {
             $fechas = array_unique(array_column($cerrados, 'fecha'));
             sort($fechas);
@@ -98,6 +107,9 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
                 $fechas[0],
                 end($fechas),
             ));
+            if ($bloqueados === []) {
+                $this->info('Esas fechas quedan habilitadas por apertura vigente del usuario indicado.');
+            }
         }
 
         if ($planes === []) {
@@ -113,13 +125,13 @@ class FacturacionJuegoCorregirCentrocostoMesasCommand extends Command
             return self::SUCCESS;
         }
 
-        if ($cerrados !== [] && ! $this->option('ignorar-cierre')) {
-            $this->error('Abortado: hay asientos en período cerrado. Reabra con apertura/OK explícito y vuelva a correr con --ignorar-cierre.');
+        if ($bloqueados !== [] && ! $this->option('ignorar-cierre')) {
+            $this->error('Abortado: hay asientos en período cerrado sin apertura ni permiso. Indique --usuario con apertura vigente, o corra con --ignorar-cierre solo con OK explícito.');
 
             return self::FAILURE;
         }
 
-        $out = $support->ejecutar($planes);
+        $out = $support->ejecutar($planes, (bool) $this->option('ignorar-cierre'), $usuarioId);
         $this->newLine();
         $this->info("Asientos corregidos: {$out['asientos']}");
         $this->info("Movimientos corregidos: {$out['movimientos']}");
