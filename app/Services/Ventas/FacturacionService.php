@@ -3041,6 +3041,9 @@ class FacturacionService
 		// mercadería) y eso prende esEmisionPos. Sigue siendo NC de mostrador: el
 		// importe del descuento es precio final y Ferli no debe pisarlo con la lista.
 		$esNcpCobranza = ! empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP]);
+		// omitir_movimiento_stock prende esEmisionPos. La NCP de cobranza igual
+		// factura el concepto del tipo: sin GTIN, WSMTXCA rechaza el ítem ([500]/[503]).
+		$resolverConceptoSinArticulo = ! $esPosMostrador || $esNcpCobranza;
 		$esNcMostrador = (int) ($data['venta_id'] ?? 0) > 0
 			&& $tipotransaccionCalculo
 			&& $tipotransaccionCalculo->esNotaCredito()
@@ -3221,7 +3224,7 @@ class FacturacionService
 				$periodoDesdeLinea = '';
 				$periodoHastaLinea = '';
 
-				if (! $esPosMostrador) {
+				if ($resolverConceptoSinArticulo) {
 					$conceptoIdLinea = (int) ($conceptoVentaIdsInput[$offItem] ?? 0);
 					if ($conceptoIdLinea <= 0) {
 						$conceptoIdLinea = $conceptoVentaCabeceraId;
@@ -3356,7 +3359,7 @@ class FacturacionService
 					}
 				}
 
-				if (! $esPosMostrador && abs($precioLineaPreview) > 0.00001 && $conceptoVentaIdLinea === null) {
+				if ($resolverConceptoSinArticulo && abs($precioLineaPreview) > 0.00001 && $conceptoVentaIdLinea === null) {
 					$impuestoFormTexto = 0;
 					if (is_array($impuestosIdsInput) && isset($impuestosIdsInput[$offItem]) && (string) $impuestosIdsInput[$offItem] !== '') {
 						$impuestoFormTexto = (int) $impuestosIdsInput[$offItem];
@@ -11481,23 +11484,39 @@ class FacturacionService
 			return;
 		}
 
-		$asiento = \App\Models\Contable\Asiento::query()
+		// La cobranza mostrador también lleva venta_id y queda después del asiento de la factura.
+		// Hay que grabar todos: si se toma solo el último, la factura no llega a ctamov.
+		$asientos = \App\Models\Contable\Asiento::query()
 			->where('venta_id', $ventaId)
-			->orderByDesc('id')
-			->first();
+			->orderBy('id')
+			->get();
 
-		if (! $asiento) {
+		if ($asientos->isEmpty()) {
 			throw new Exception('No se encontró asiento ERP de la venta '.$ventaId.' para sincronizar Anita.');
 		}
 
-		$payload = $this->asientoRepository->armarPayloadAnitaDesdeModelo($asiento);
-		$payload['tipo'] = $tipo;
-		$payload['letra'] = $letra;
-		$payload['sucursal'] = $sucursal;
-		$payload['nro'] = $nro;
-		$payload['path_sistema'] = PedidoFacturaAnitaArchivosSupport::pathSistemaParaSucursal($sucursal);
+		$path = PedidoFacturaAnitaArchivosSupport::pathSistemaParaSucursal($sucursal);
+		$grabados = 0;
+		foreach ($asientos as $asiento) {
+			$origen = strtolower(trim((string) ($asiento->anita_origen ?? '')));
+			if ($origen === 'subdiario' || $origen === 'subhist') {
+				continue;
+			}
 
-		$this->asientoRepository->sincronizarCtamovAnita($payload);
+			$payload = $this->asientoRepository->armarPayloadAnitaDesdeModelo($asiento);
+			$payload['tipo'] = $tipo;
+			$payload['letra'] = $letra;
+			$payload['sucursal'] = $sucursal;
+			$payload['nro'] = $nro;
+			$payload['path_sistema'] = $path;
+
+			$this->asientoRepository->sincronizarCtamovAnita($payload);
+			$grabados++;
+		}
+
+		if ($grabados === 0) {
+			throw new Exception('La venta '.$ventaId.' no tiene asiento ERP para grabar en ctamov.');
+		}
 	}
 
 	// Lista factura de ventas

@@ -47,6 +47,11 @@
                 @if ($enPesos)
                     &middot; Importes expresados en {{ $abrevLocal }}
                 @endif
+                @if (! empty($verChequesCartera))
+                    &middot; Cheques de terceros posdatados:
+                    {{ \App\Support\Ventas\ClienteCuentacorrienteChequesCarteraSupport::textoTotal($totalesChequesCartera ?? [], $enPesos) }}
+                    ({{ (int) (($totalesChequesCartera ?? [])['cantidad'] ?? 0) }})
+                @endif
             </td>
         </tr>
         @if (($totalFilas ?? 0) > 0)
@@ -68,3 +73,12 @@
         'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa,
     ])
 </table>
+@if (! empty($verChequesCartera))
+    @include('ventas.cuentacorriente.partials.cheques_cartera', [
+        'chequesCartera' => $chequesCartera ?? collect(),
+        'totalesChequesCartera' => $totalesChequesCartera ?? [],
+        'expresion' => $expresion,
+        'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa,
+        'para_excel' => true,
+    ])
+@endif

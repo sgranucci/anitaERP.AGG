@@ -11,6 +11,13 @@
     $idTercero = $id ?? null;
     $hayVarias = count($saldosPorMoneda) > 1;
     $abrevLocal = CuentacorrienteSaldosPorMoneda::abreviaturaLocal();
+    $totalesChequesTerceros = $totalesChequesTerceros ?? null;
+    $mostrarCuadroCheques = is_array($totalesChequesTerceros);
+    $colCuadro = ($hayVarias || $mostrarCuadroCheques) ? 'col-lg-4 col-md-6' : 'col-md-6';
+    $cantidadChequesTerceros = (int) ($totalesChequesTerceros['cantidad'] ?? 0);
+    $textoChequesTerceros = $mostrarCuadroCheques
+        ? \App\Support\Ventas\ClienteCuentacorrienteChequesCarteraSupport::textoTotal($totalesChequesTerceros, $enPesos)
+        : '';
 
     $urlConsulta = static function (array $extra) use ($queryBase, $rutaSaldos, $idTercero) {
         return route($rutaSaldos, array_merge(['id' => $idTercero], $queryBase, $extra));
@@ -57,7 +64,7 @@
 </div>
 <div class="row mb-3">
     @if ($saldosPorMoneda === [])
-        <div class="col-md-6">
+        <div class="{{ $colCuadro }} mb-2">
             <div class="info-box mb-2 bg-light">
                 <span class="info-box-icon bg-secondary"><i class="fas fa-balance-scale"></i></span>
                 <span class="info-box-content">
@@ -74,7 +81,7 @@
                     || (! $hayVarias && $monedaId === null)
                 );
             @endphp
-            <div class="{{ $hayVarias ? 'col-lg-4 col-md-6' : 'col-md-6' }} mb-2">
+            <div class="{{ $colCuadro }} mb-2">
                 <div class="info-box mb-0 {{ $activa ? 'bg-info' : 'bg-light' }}">
                     <span class="info-box-icon {{ $activa ? 'bg-white' : 'bg-info' }}">
                         <i class="fas fa-balance-scale"></i>
@@ -93,7 +100,7 @@
                 </div>
             </div>
         @endforeach
-        <div class="{{ $hayVarias ? 'col-lg-4 col-md-6' : 'col-md-6' }} mb-2">
+        <div class="{{ $colCuadro }} mb-2">
             <div class="info-box mb-0 {{ $enPesos ? 'bg-success' : 'bg-light' }}">
                 <span class="info-box-icon {{ $enPesos ? 'bg-white' : 'bg-success' }}">
                     <i class="fas fa-exchange-alt"></i>
@@ -107,6 +114,26 @@
                     </span>
                     <span class="small {{ $enPesos ? 'text-white' : 'text-muted' }}">
                         Deuda: {{ CuentacorrienteSaldosPorMoneda::formatearMonto((float) ($equivalentePesos['deuda'] ?? 0), $abrevLocal) }}
+                    </span>
+                </span>
+            </div>
+        </div>
+    @endif
+    @if ($mostrarCuadroCheques)
+        <div class="{{ $colCuadro }} mb-2">
+            <div class="info-box mb-0 bg-warning">
+                <span class="info-box-icon bg-white">
+                    <i class="fas fa-money-check-alt"></i>
+                </span>
+                <span class="info-box-content">
+                    <span class="info-box-text">
+                        Cheques de terceros posdatados
+                    </span>
+                    <span class="info-box-number">
+                        {{ $textoChequesTerceros }}
+                    </span>
+                    <span class="small">
+                        {{ $cantidadChequesTerceros }} {{ $cantidadChequesTerceros === 1 ? 'cheque en cartera' : 'cheques en cartera' }}
                     </span>
                 </span>
             </div>

@@ -1484,8 +1484,10 @@ class AsientoRepository implements AsientoRepositoryInterface
 	}
 
 	/**
-	 * Borra asientos ctamov de la misma clave de comprobante que no sean el nro vigente.
-	 * Evita duplicar deudores tras colisión UNIQUE + renumeración (FAC 8715 / 2125617).
+	 * Borra asientos ctamov de la misma clave de comprobante que no sean el nro vigente
+	 * y que ya no existan en el ERP. Evita duplicar deudores tras colisión UNIQUE +
+	 * renumeración (FAC 8715 / 2125617). No borra otro asiento vivo de la misma venta
+	 * (factura y cobranza mostrador comparten la clave FAC).
 	 *
 	 * @param  array<string, mixed>  $request
 	 */
@@ -1548,6 +1550,20 @@ class AsientoRepository implements AsientoRepositoryInterface
 		}
 
 		foreach (array_keys($otros) as $nroHuerfano) {
+			if ($this->numeroAsientoViveEnErp($request, (string) $nroHuerfano)) {
+				Log::info('asiento_ctamov.misma_clave_otro_asiento_erp', [
+					'empresa' => $codigoEmpresa,
+					'tipo' => $tipo,
+					'letra' => $letra,
+					'sucursal' => $sucursal,
+					'nro' => $nro,
+					'conservar' => $conservar,
+					'otro' => $nroHuerfano,
+				]);
+
+				continue;
+			}
+
 			try {
 				$this->eliminarAnitaYVerificarVacio($codigoEmpresa, (string) $nroHuerfano);
 				Log::warning('asiento_ctamov.huerfano_misma_clave_borrado', [
@@ -1568,6 +1584,27 @@ class AsientoRepository implements AsientoRepositoryInterface
 				]);
 			}
 		}
+	}
+
+	/**
+	 * El número sigue siendo un asiento ERP de esa empresa: no es huérfano de renumeración.
+	 *
+	 * @param  array<string, mixed>  $request
+	 */
+	private function numeroAsientoViveEnErp(array $request, string $numeroAsiento): bool
+	{
+		$numeroAsiento = trim($numeroAsiento);
+		if ($numeroAsiento === '' || ! ctype_digit($numeroAsiento)) {
+			return false;
+		}
+
+		$query = Asiento::query()->where('numeroasiento', $numeroAsiento);
+		$empresaId = (int) ($request['empresa_id'] ?? 0);
+		if ($empresaId > 0) {
+			$query->where('empresa_id', $empresaId);
+		}
+
+		return $query->exists();
 	}
 
 	/**

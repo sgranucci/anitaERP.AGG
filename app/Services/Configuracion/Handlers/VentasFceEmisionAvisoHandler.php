@@ -5,6 +5,7 @@ namespace App\Services\Configuracion\Handlers;
 use App\Contracts\Configuracion\ModuloAvisoHandlerInterface;
 use App\Models\Ventas\Venta;
 use App\Support\Navegacion\ModoConsultaUrlSupport;
+use Carbon\Carbon;
 
 class VentasFceEmisionAvisoHandler implements ModuloAvisoHandlerInterface
 {
@@ -39,7 +40,7 @@ class VentasFceEmisionAvisoHandler implements ModuloAvisoHandlerInterface
             'codigo' => (string) ($venta->codigo ?? ''),
             'cliente' => (string) (optional($venta->clientes)->nombre ?? '—'),
             'cliente_codigo' => (string) (optional($venta->clientes)->codigo ?? ''),
-            'fecha' => $venta->fecha ? $venta->fecha->format('d/m/Y') : '—',
+            'fecha' => $this->fechaAviso($venta->fecha),
             'total' => number_format((float) ($venta->total ?? 0), 2, ',', '.'),
             'empresa' => (string) (optional(optional($venta->puntoventas)->empresas)->nombre ?? '—'),
         ];
@@ -65,5 +66,23 @@ class VentasFceEmisionAvisoHandler implements ModuloAvisoHandlerInterface
                 'puntoventas.empresas:id,nombre',
             ])
             ->findOrFail($entityId);
+    }
+
+    private function fechaAviso(mixed $fecha): string
+    {
+        if ($fecha instanceof \DateTimeInterface) {
+            return $fecha->format('d/m/Y');
+        }
+
+        $texto = trim((string) $fecha);
+        if ($texto === '') {
+            return '—';
+        }
+
+        try {
+            return Carbon::parse($texto)->format('d/m/Y');
+        } catch (\Throwable) {
+            return $texto;
+        }
     }
 }

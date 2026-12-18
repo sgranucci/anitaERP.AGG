@@ -26,6 +26,14 @@
     if ($enPesos) {
         $subtitulo .= ' · Importes expresados en '.$abrevLocal;
     }
+    $verChequesCartera = (bool) ($verChequesCartera ?? false);
+    $totalesChequesCartera = $totalesChequesCartera ?? ['cantidad' => 0, 'por_moneda' => [], 'total_pesos' => 0.0];
+    if ($verChequesCartera) {
+        $subtitulo .= ' · Cheques de terceros posdatados: '
+            .\App\Support\Ventas\ClienteCuentacorrienteChequesCarteraSupport::textoTotal($totalesChequesCartera, $enPesos)
+            .' ('.(int) ($totalesChequesCartera['cantidad'] ?? 0).')';
+        $subtitulo .= ' · Incluye detalle de cheques en cartera posdatados';
+    }
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -92,5 +100,14 @@
             'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa ?? false,
         ])
     </table>
+    @if ($verChequesCartera)
+        @include('ventas.cuentacorriente.partials.cheques_cartera', [
+            'chequesCartera' => $chequesCartera ?? collect(),
+            'totalesChequesCartera' => $totalesChequesCartera ?? [],
+            'expresion' => $expresion,
+            'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa ?? false,
+            'para_pdf' => true,
+        ])
+    @endif
 </body>
 </html>

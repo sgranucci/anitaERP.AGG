@@ -74,6 +74,7 @@ use App\Support\Listado\QueryRetornoListado;
 use App\Support\Configuracion\EmpresaFiltroExternoSupport;
 use App\Support\Cuentacorriente\CuentacorrienteSaldosPorMoneda;
 use App\Support\Ventas\ClienteCuentacorrientePreferenciasUsuario;
+use App\Support\Ventas\ClienteCuentacorrienteChequesCarteraSupport;
 use App\Support\Ventas\ArcaPadronImpuestosClienteValidacion;
 use App\Support\Ventas\ArcaPadronClienteOperacionValidacionSupport;
 use App\Support\Ventas\ArcaApocClienteOperacionValidacionSupport;
@@ -1367,6 +1368,13 @@ class ClienteController extends Controller
         if ($request->has('expresion')) {
             ClienteCuentacorrientePreferenciasUsuario::persistirExpresion($expresion);
         }
+        $verChequesCartera = ClienteCuentacorrientePreferenciasUsuario::resolverVerChequesCartera(
+            $request->input('ver_cheques_cartera'),
+            $request->has('ver_cheques_cartera'),
+        );
+        if ($request->has('ver_cheques_cartera')) {
+            ClienteCuentacorrientePreferenciasUsuario::persistirVerChequesCartera($verChequesCartera);
+        }
 
         $cliente = Self::leeUnCliente($cliente_id);
 
@@ -1384,6 +1392,10 @@ class ClienteController extends Controller
         $saldosPorMoneda = $this->cliente_cuentacorrienteRepository->calcularSaldosYDeudasPorMoneda((int) $cliente_id, $empresaId);
         $equivalentePesos = $this->cliente_cuentacorrienteRepository->calcularEquivalentePesos((int) $cliente_id, null, $empresaId);
         $mostrarSaldoCorrido = CuentacorrienteSaldosPorMoneda::mostrarSaldoCorrido($monedaId, $saldosPorMoneda);
+        $chequesCartera = $verChequesCartera
+            ? ClienteCuentacorrienteChequesCarteraSupport::listar((int) $cliente_id, $empresaId, $monedaId)
+            : collect();
+        $totalesChequesCartera = ClienteCuentacorrienteChequesCarteraSupport::totales($chequesCartera);
 
         switch ($formato) {
         case 'PDF':
@@ -1403,6 +1415,9 @@ class ClienteController extends Controller
                 'expresion',
                 'mostrarSaldoCorrido',
                 'mostrarColumnaEmpresa',
+                'verChequesCartera',
+                'chequesCartera',
+                'totalesChequesCartera',
             ))->render();
             $path = storage_path('pdf/listados');
             $nombre_pdf = 'listado_cuentacorriente';
@@ -1417,12 +1432,14 @@ class ClienteController extends Controller
         case 'EXCEL':
             return (new ClienteCuentacorrienteListadoExport($this->cliente_cuentacorrienteRepository))
                 ->parametros($busqueda, (int) $cliente_id, $modoVista, $nombrecliente, $saldosPorMoneda, $monedaId, $expresion, $equivalentePesos, $empresaId, $mostrarColumnaEmpresa)
+                ->conChequesCartera($verChequesCartera, $chequesCartera, $totalesChequesCartera)
                 ->download('cuentacorriente_cliente.xlsx');
             break;
 
         case 'CSV':
             return (new ClienteCuentacorrienteListadoExport($this->cliente_cuentacorrienteRepository))
                 ->parametros($busqueda, (int) $cliente_id, $modoVista, $nombrecliente, $saldosPorMoneda, $monedaId, $expresion, $equivalentePesos, $empresaId, $mostrarColumnaEmpresa)
+                ->conChequesCartera($verChequesCartera, $chequesCartera, $totalesChequesCartera)
                 ->download('cuentacorriente_cliente.csv', \Maatwebsite\Excel\Excel::CSV);
             break;
 
@@ -1470,6 +1487,9 @@ class ClienteController extends Controller
                 'empresaId' => $empresaId,
                 'empresaScope' => $empresaScope,
                 'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa,
+                'verChequesCartera' => $verChequesCartera,
+                'chequesCartera' => $chequesCartera,
+                'totalesChequesCartera' => $totalesChequesCartera,
             ];
 
             return view('ventas.cuentacorriente.index', $datas);

@@ -17,6 +17,8 @@ final class ClienteCuentacorrientePreferenciasUsuario
 
     private const CACHE_EXPRESION = 'cliente-cuentacorriente-expresion';
 
+    private const CACHE_CHEQUES_CARTERA = 'cliente-cuentacorriente-ver-cheques-cartera';
+
     public static function persistirModoVista(string $modo): void
     {
         if (! self::modoValido($modo)) {
@@ -78,5 +80,35 @@ final class ClienteCuentacorrientePreferenciasUsuario
         $cached = cache()->get(generaKey(self::CACHE_EXPRESION));
 
         return CuentacorrienteSaldosPorMoneda::resolverExpresion($cached);
+    }
+
+    public static function persistirVerChequesCartera(bool $ver): void
+    {
+        Cache::forever(generaKey(self::CACHE_CHEQUES_CARTERA), $ver ? 1 : 0);
+    }
+
+    public static function resolverVerChequesCartera(mixed $valorRequest = null, bool $requestTiene = false): bool
+    {
+        if ($requestTiene) {
+            return self::boolDesdeValor($valorRequest);
+        }
+
+        $cached = cache()->get(generaKey(self::CACHE_CHEQUES_CARTERA));
+
+        return self::boolDesdeValor($cached);
+    }
+
+    private static function boolDesdeValor(mixed $valor): bool
+    {
+        if (is_bool($valor)) {
+            return $valor;
+        }
+        if (is_int($valor) || is_float($valor)) {
+            return (int) $valor === 1;
+        }
+
+        $texto = strtolower(trim((string) $valor));
+
+        return in_array($texto, ['1', 'true', 'on', 'yes', 'si', 'sí'], true);
     }
 }

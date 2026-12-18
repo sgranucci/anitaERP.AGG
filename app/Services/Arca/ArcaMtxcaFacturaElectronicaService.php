@@ -940,13 +940,22 @@ class ArcaMtxcaFacturaElectronicaService
         }
 
         $articulo = isset($linea['articulo_id']) ? $articulos->get((int) $linea['articulo_id']) : null;
-        if ($articulo === null) {
-            return '';
+        if ($articulo !== null) {
+            $codigoMtx = trim((string) ($articulo->nomenclador ?? ''));
+
+            return $codigoMtx !== '' ? $codigoMtx : trim((string) ($articulo->codigobarra ?? ''));
         }
 
-        $codigoMtx = trim((string) ($articulo->nomenclador ?? ''));
+        $conceptoId = (int) ($linea['concepto_venta_id'] ?? 0);
+        if ($conceptoId > 0) {
+            $concepto = ConceptoVentaMostradorSupport::resolverLinea($conceptoId, 0);
+            $gtin = trim((string) ($concepto['codigo_gtin'] ?? ''));
+            if ($gtin !== '') {
+                return $gtin;
+            }
+        }
 
-        return $codigoMtx !== '' ? $codigoMtx : trim((string) ($articulo->codigobarra ?? ''));
+        return '';
     }
 
     /**
@@ -960,6 +969,13 @@ class ArcaMtxcaFacturaElectronicaService
         $unidadesMtx = (int) ($linea['unidades_mtx'] ?? $linea['unidadesMtx'] ?? 0);
         if ($unidadesMtx <= 0 && $articulo !== null) {
             $unidadesMtx = (int) ($articulo->unidadreferenciacodigobarra ?? 0);
+        }
+        if ($unidadesMtx <= 0) {
+            $conceptoId = (int) ($linea['concepto_venta_id'] ?? 0);
+            if ($conceptoId > 0) {
+                $concepto = ConceptoVentaMostradorSupport::resolverLinea($conceptoId, 0);
+                $unidadesMtx = (int) ($concepto['unidades_mtx'] ?? 0);
+            }
         }
 
         return max(1, $unidadesMtx > 0 ? $unidadesMtx : 1);

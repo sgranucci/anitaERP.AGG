@@ -49,6 +49,14 @@ class ClienteCuentacorrienteListadoExport implements FromView, ShouldAutoSize, W
     /** @var array{saldo_cc?: float, deuda?: float, abreviatura?: string} */
     private array $equivalentePesos = [];
 
+    private bool $verChequesCartera = false;
+
+    /** @var \Illuminate\Support\Collection<int, mixed>|\Illuminate\Database\Eloquent\Collection<int, mixed> */
+    private $chequesCartera;
+
+    /** @var array{cantidad?: int, por_moneda?: list<array<string, mixed>>, total_pesos?: float} */
+    private array $totalesChequesCartera = [];
+
     private bool $hayFilaLogos = false;
 
     private int $filasMetaEncabezado = 4;
@@ -65,6 +73,7 @@ class ClienteCuentacorrienteListadoExport implements FromView, ShouldAutoSize, W
     public function __construct(Cliente_CuentacorrienteRepositoryInterface $clienteCuentacorrienteRepository)
     {
         $this->clienteCuentacorrienteRepository = $clienteCuentacorrienteRepository;
+        $this->chequesCartera = collect();
     }
 
     public function view(): View
@@ -103,6 +112,9 @@ class ClienteCuentacorrienteListadoExport implements FromView, ShouldAutoSize, W
             'totalFilas' => $filas->count(),
             'reservarFilaLogoExcel' => $this->hayFilaLogos,
             'mostrarColumnaEmpresa' => $this->mostrarColumnaEmpresa,
+            'verChequesCartera' => $this->verChequesCartera,
+            'chequesCartera' => $this->chequesCartera,
+            'totalesChequesCartera' => $this->totalesChequesCartera,
         ]);
     }
 
@@ -296,6 +308,19 @@ class ClienteCuentacorrienteListadoExport implements FromView, ShouldAutoSize, W
         $this->mostrarColumnaEmpresa = $mostrarColumnaEmpresa;
         $this->expresion = CuentacorrienteSaldosPorMoneda::resolverExpresion($expresion);
         $this->equivalentePesos = $equivalentePesos;
+
+        return $this;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, mixed>|\Illuminate\Database\Eloquent\Collection<int, mixed>  $chequesCartera
+     * @param  array{cantidad?: int, por_moneda?: list<array<string, mixed>>, total_pesos?: float}  $totalesChequesCartera
+     */
+    public function conChequesCartera(bool $ver, $chequesCartera, array $totalesChequesCartera = []): self
+    {
+        $this->verChequesCartera = $ver;
+        $this->chequesCartera = $chequesCartera ?? collect();
+        $this->totalesChequesCartera = $totalesChequesCartera;
 
         return $this;
     }

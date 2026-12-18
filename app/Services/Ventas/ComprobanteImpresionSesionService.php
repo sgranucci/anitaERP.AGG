@@ -614,7 +614,9 @@ class ComprobanteImpresionSesionService
             );
         }
 
-        dispatch(function () use ($sesion, $partes, $modo, $usuarioId) {
+        // static: un closure de instancia captura $this y Redis/afterResponse
+        // no puede rehidratarlo (bindTo() on null). El papel queda pendiente.
+        dispatch(static function () use ($sesion, $partes, $modo, $usuarioId) {
             app(self::class)->ejecutarPapelYNasDiferido($sesion, $partes, $modo, $usuarioId);
         })->afterResponse();
 

@@ -29,6 +29,7 @@ use App\Repositories\Contable\Asiento_MovimientoRepositoryInterface;
 use App\Repositories\Configuracion\Retencion_CobranzaRepositoryInterface;
 use App\Repositories\Configuracion\MonedaRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
+use App\Models\Caja\Banco;
 use App\Models\Caja\Tipotransaccion_Caja;
 use App\Support\Caja\CobranzaGrabacionConfigSupport;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
@@ -1383,9 +1384,10 @@ class CobranzaService
 			}
 		}
 
-		// Graba cheques
-		if (isset($data['cheque_ids']))
+		// Graba cheques. El mostrador manda cheque_ids vacío y banco_ids, no codigobancos.
+		if ($this->hayChequesParaAnita($data))
 		{
+			$data = $this->completarBancosChequesAnita($data);
 			$cheque_ids = $data['cheque_ids'];
 			$fechapagos = $data['fechapagos'];
 			$codigobancos = $data['codigobancos'];
@@ -2385,12 +2387,15 @@ class CobranzaService
 		}
 
 		foreach ([
-			'cheque_ids', 'fechapagos', 'banco_ids', 'numerocheques', 'negociables',
+			'cheque_ids', 'fechapagos', 'banco_ids', 'codigobancos', 'nombrebancos', 'numerocheques', 'negociables',
 			'cotizacioncheques', 'sucursalpagos', 'cuentalibradoras', 'monedacheque_ids', 'montocheques',
 		] as $claveCheque) {
 			if (isset($payload[$claveCheque]) && is_array($payload[$claveCheque])) {
 				$data[$claveCheque] = $payload[$claveCheque];
 			}
+		}
+		if ($this->hayChequesParaAnita($data)) {
+			$data = $this->completarBancosChequesAnita($data);
 		}
 
 		$data['usuario_id'] = Auth::id();
@@ -2516,6 +2521,73 @@ class CobranzaService
 		if (isset($anita['error'])) {
 			throw new \RuntimeException('Error en grabación Anita cobranza. '.($anita['mensaje'] ?? ''));
 		}
+	}
+
+	/**
+	 * @param  array<string, mixed>  $data
+	 */
+	private function hayChequesParaAnita(array $data): bool
+	{
+		$ids = $data['cheque_ids'] ?? null;
+		if (! is_array($ids) || $ids === []) {
+			return false;
+		}
+		$montos = is_array($data['montocheques'] ?? null) ? $data['montocheques'] : [];
+		foreach ($ids as $i => $_) {
+			if (abs((float) ($montos[$i] ?? 0)) >= 0.000001) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Completa código y nombre de banco. El mostrador solo trae banco_ids.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>
+	 */
+	private function completarBancosChequesAnita(array $data): array
+	{
+		$ids = is_array($data['cheque_ids'] ?? null) ? $data['cheque_ids'] : [];
+		$n = count($ids);
+		$codigos = is_array($data['codigobancos'] ?? null) ? $data['codigobancos'] : [];
+		$nombres = is_array($data['nombrebancos'] ?? null) ? $data['nombrebancos'] : [];
+		$bancoIds = is_array($data['banco_ids'] ?? null) ? $data['banco_ids'] : [];
+
+		foreach ([
+			'fechapagos', 'numerocheques', 'cotizacioncheques', 'sucursalpagos',
+			'cuentalibradoras', 'monedacheque_ids', 'montocheques', 'negociables',
+		] as $clave) {
+			if (! isset($data[$clave]) || ! is_array($data[$clave])) {
+				$data[$clave] = [];
+			}
+		}
+
+		for ($i = 0; $i < $n; $i++) {
+			$codigo = trim((string) ($codigos[$i] ?? ''));
+			$nombre = trim((string) ($nombres[$i] ?? ''));
+			$bancoId = (int) ($bancoIds[$i] ?? 0);
+			if (($codigo === '' || $nombre === '') && $bancoId > 0) {
+				$banco = Banco::query()->select(['id', 'codigo', 'nombre'])->find($bancoId);
+				if ($banco) {
+					if ($codigo === '') {
+						$codigo = trim((string) $banco->codigo);
+					}
+					if ($nombre === '') {
+						$nombre = trim((string) $banco->nombre);
+					}
+				}
+			}
+			$codigos[$i] = $codigo !== '' ? $codigo : '0';
+			$nombres[$i] = $nombre;
+		}
+
+		$data['codigobancos'] = $codigos;
+		$data['nombrebancos'] = $nombres;
+
+		return $data;
 	}
 
 	/**

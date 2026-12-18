@@ -9,7 +9,9 @@ use App\Models\Configuracion\Empresa;
 use App\Models\Contable\Asiento;
 
 /**
- * Verifica (solo lectura) si el asiento ERP de una venta está en `ctamov` de Anita.
+ * Verifica (solo lectura) si los asientos ERP de una venta están en `ctamov` de Anita.
+ * Una venta de mostrador puede tener el asiento de la factura y el de la cobranza:
+ * los dos tienen que estar. Quedarse con el último deja pasar la factura faltante.
  *
  * Un asiento nacido en el ERP (`ctav_asi_mon_ref = -1`) vive en ctamov con la clave del comprobante
  * (`ctav_tipo/letra/sucursal/nro`). Una réplica de venta (`replicarVentaErpEnAnita`) no lo graba:
@@ -70,76 +72,97 @@ final class VentaCtamovAnitaVerificadorSupport
 
         $ventaIds = array_values(array_unique(array_map(static fn (array $i): int => (int) $i['venta_id'], $items)));
 
-        $asientos = Asiento::query()
+        $asientosPorVenta = Asiento::query()
             ->whereIn('venta_id', $ventaIds)
             ->withCount(['asiento_movimientos as lineas_erp' => static fn ($q) => $q->where('monto', '<>', 0)])
-            ->orderByDesc('id')
+            ->orderBy('id')
             ->get()
-            ->unique('venta_id')
-            ->keyBy('venta_id');
+            ->groupBy('venta_id');
 
         $empresaCodigos = [];
         /** @var array<string, array{codigo:string,path:?string,items:list<array<string,mixed>>}> $grupos */
         $grupos = [];
+        /** @var array<int, list<array{estado:string,asiento_id:?int,numeroasiento:?string,lineas_anita:int,lineas_erp:int,mensaje:string}>> $clasificados */
+        $clasificados = [];
 
         foreach ($items as $item) {
             $ventaId = (int) $item['venta_id'];
-            /** @var Asiento|null $asiento */
-            $asiento = $asientos->get($ventaId);
-
-            if ($asiento === null) {
+            $asientosVenta = $asientosPorVenta->get($ventaId);
+            if ($asientosVenta === null || $asientosVenta->isEmpty()) {
                 $resultado[$ventaId] = self::fila(self::SIN_ASIENTO, null, null, 0, 0, 'La venta no tiene asiento en el ERP.');
 
                 continue;
             }
 
-            $origen = strtolower(trim((string) ($asiento->anita_origen ?? '')));
-            if ($origen === 'subdiario' || $origen === 'subhist') {
+            $asientoFactura = $asientosVenta->first(
+                static fn (Asiento $a): bool => (int) ($a->cobranza_id ?? 0) <= 0
+            ) ?? $asientosVenta->first();
+
+            $origenFactura = strtolower(trim((string) ($asientoFactura->anita_origen ?? '')));
+            if ($origenFactura === 'subdiario' || $origenFactura === 'subhist') {
                 $resultado[$ventaId] = self::fila(
                     self::NATIVO_ANITA,
-                    (int) $asiento->id,
-                    (string) $asiento->numeroasiento,
+                    (int) $asientoFactura->id,
+                    (string) $asientoFactura->numeroasiento,
                     0,
-                    (int) ($asiento->lineas_erp ?? 0),
-                    'Asiento tomado de '.$origen.': no se graba en ctamov.'
+                    (int) ($asientoFactura->lineas_erp ?? 0),
+                    'Asiento tomado de '.$origenFactura.': no se graba en ctamov.'
                 );
 
                 continue;
             }
 
-            $numero = trim((string) $asiento->numeroasiento);
-            if ($numero === '' || ! ctype_digit($numero)) {
+            foreach ($asientosVenta as $asiento) {
+                $origen = strtolower(trim((string) ($asiento->anita_origen ?? '')));
+                if ($origen === 'subdiario' || $origen === 'subhist') {
+                    continue;
+                }
+
+                $numero = trim((string) $asiento->numeroasiento);
+                if ($numero === '' || ! ctype_digit($numero)) {
+                    $clasificados[$ventaId][] = self::fila(
+                        self::SIN_ASIENTO,
+                        (int) $asiento->id,
+                        $numero !== '' ? $numero : null,
+                        0,
+                        (int) ($asiento->lineas_erp ?? 0),
+                        'El asiento ERP '.$asiento->id.' no tiene número válido.'
+                    );
+
+                    continue;
+                }
+
+                $empresaId = (int) $asiento->empresa_id;
+                if (! array_key_exists($empresaId, $empresaCodigos)) {
+                    $empresa = Empresa::query()->find($empresaId);
+                    $empresaCodigos[$empresaId] = $empresa ? (string) $empresa->codigo : '1';
+                }
+
+                $path = PedidoFacturaAnitaArchivosSupport::pathSistemaParaSucursal((int) $item['sucursal']);
+                $claveGrupo = $empresaCodigos[$empresaId].'|'.($path ?? '');
+                $grupos[$claveGrupo] ??= ['codigo' => $empresaCodigos[$empresaId], 'path' => $path, 'items' => []];
+                $grupos[$claveGrupo]['items'][] = [
+                    'venta_id' => $ventaId,
+                    'asiento_id' => (int) $asiento->id,
+                    'numeroasiento' => $numero,
+                    'lineas_erp' => (int) ($asiento->lineas_erp ?? 0),
+                    'tipo' => strtoupper(trim((string) $item['tipo'])),
+                    'letra' => strtoupper(trim((string) $item['letra'])),
+                    'sucursal' => (int) $item['sucursal'],
+                    'nro' => (int) $item['nro'],
+                ];
+            }
+
+            if (! isset($clasificados[$ventaId]) && ! self::ventaTieneItemEnGrupos($grupos, $ventaId)) {
                 $resultado[$ventaId] = self::fila(
                     self::SIN_ASIENTO,
-                    (int) $asiento->id,
-                    $numero !== '' ? $numero : null,
+                    (int) $asientoFactura->id,
+                    (string) $asientoFactura->numeroasiento,
                     0,
-                    (int) ($asiento->lineas_erp ?? 0),
-                    'El asiento ERP no tiene número válido.'
+                    (int) ($asientoFactura->lineas_erp ?? 0),
+                    'La venta no tiene asiento ERP para ctamov.'
                 );
-
-                continue;
             }
-
-            $empresaId = (int) $asiento->empresa_id;
-            if (! array_key_exists($empresaId, $empresaCodigos)) {
-                $empresa = Empresa::query()->find($empresaId);
-                $empresaCodigos[$empresaId] = $empresa ? (string) $empresa->codigo : '1';
-            }
-
-            $path = PedidoFacturaAnitaArchivosSupport::pathSistemaParaSucursal((int) $item['sucursal']);
-            $claveGrupo = $empresaCodigos[$empresaId].'|'.($path ?? '');
-            $grupos[$claveGrupo] ??= ['codigo' => $empresaCodigos[$empresaId], 'path' => $path, 'items' => []];
-            $grupos[$claveGrupo]['items'][] = [
-                'venta_id' => $ventaId,
-                'asiento_id' => (int) $asiento->id,
-                'numeroasiento' => $numero,
-                'lineas_erp' => (int) ($asiento->lineas_erp ?? 0),
-                'tipo' => strtoupper(trim((string) $item['tipo'])),
-                'letra' => strtoupper(trim((string) $item['letra'])),
-                'sucursal' => (int) $item['sucursal'],
-                'nro' => (int) $item['nro'],
-            ];
         }
 
         foreach ($grupos as $grupo) {
@@ -149,7 +172,7 @@ final class VentaCtamovAnitaVerificadorSupport
 
                 if ($leido['error'] !== null) {
                     foreach ($chunk as $c) {
-                        $resultado[(int) $c['venta_id']] = self::fila(
+                        $clasificados[(int) $c['venta_id']][] = self::fila(
                             self::ERROR_LECTURA,
                             (int) $c['asiento_id'],
                             (string) $c['numeroasiento'],
@@ -173,7 +196,7 @@ final class VentaCtamovAnitaVerificadorSupport
                     if ($segunda['error'] !== null) {
                         foreach ($chunk as $c) {
                             if (in_array((string) $c['numeroasiento'], $ausentes, true)) {
-                                $resultado[(int) $c['venta_id']] = self::fila(
+                                $clasificados[(int) $c['venta_id']][] = self::fila(
                                     self::ERROR_LECTURA,
                                     (int) $c['asiento_id'],
                                     (string) $c['numeroasiento'],
@@ -191,15 +214,71 @@ final class VentaCtamovAnitaVerificadorSupport
 
                 foreach ($chunk as $c) {
                     $ventaId = (int) $c['venta_id'];
-                    if (isset($resultado[$ventaId])) {
+                    $yaError = false;
+                    foreach ($clasificados[$ventaId] ?? [] as $previa) {
+                        if (($previa['estado'] ?? '') === self::ERROR_LECTURA
+                            && (int) ($previa['asiento_id'] ?? 0) === (int) $c['asiento_id']) {
+                            $yaError = true;
+                            break;
+                        }
+                    }
+                    if ($yaError) {
                         continue;
                     }
-                    $resultado[$ventaId] = self::clasificar($c, $leido['filas'][(string) $c['numeroasiento']] ?? []);
+                    $clasificados[$ventaId][] = self::clasificar($c, $leido['filas'][(string) $c['numeroasiento']] ?? []);
                 }
             }
         }
 
+        foreach ($clasificados as $ventaId => $filas) {
+            if (isset($resultado[$ventaId]) || $filas === []) {
+                continue;
+            }
+            $resultado[$ventaId] = self::peorFila($filas);
+        }
+
         return $resultado;
+    }
+
+    /**
+     * @param  array<string, array{codigo:string,path:?string,items:list<array<string,mixed>>}>  $grupos
+     */
+    private static function ventaTieneItemEnGrupos(array $grupos, int $ventaId): bool
+    {
+        foreach ($grupos as $grupo) {
+            foreach ($grupo['items'] as $item) {
+                if ((int) ($item['venta_id'] ?? 0) === $ventaId) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<array{estado:string,asiento_id:?int,numeroasiento:?string,lineas_anita:int,lineas_erp:int,mensaje:string}>  $filas
+     * @return array{estado:string,asiento_id:?int,numeroasiento:?string,lineas_anita:int,lineas_erp:int,mensaje:string}
+     */
+    private static function peorFila(array $filas): array
+    {
+        $peso = [
+            self::ERROR_LECTURA => 60,
+            self::CLAVE_DISTINTA => 50,
+            self::LINEAS_DISTINTAS => 40,
+            self::SIN_ASIENTO => 30,
+            self::FALTANTE => 20,
+            self::CLAVE_INCOMPLETA => 10,
+            self::OK => 0,
+        ];
+        $peor = $filas[0];
+        foreach ($filas as $fila) {
+            if (($peso[$fila['estado']] ?? 0) > ($peso[$peor['estado']] ?? 0)) {
+                $peor = $fila;
+            }
+        }
+
+        return $peor;
     }
 
     /**

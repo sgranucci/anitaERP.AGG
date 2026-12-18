@@ -23,6 +23,12 @@ class LeeCotizacionApi extends Command
 
     protected $description = 'Lee cotización dólar, euro y peso chileno (PCH) oficial BNA (ArgentinaDatos + fallback DolarApi) y la graba en cotizacion / cotizacion_moneda. En Interforming no escribe Anita; en el resto hace alta o actualización en shared, sin borrar el día.';
 
+    /** @var array<int, bool> */
+    private array $monedaCatalogoCache = [];
+
+    /** @var array<int, true> */
+    private array $monedasExtraAvisadas = [];
+
     public function __construct(
         private CotizacionRepositoryInterface $cotizacionRepository,
         private Cotizacion_MonedaRepositoryInterface $cotizacion_MonedaRepository,
@@ -69,6 +75,7 @@ class LeeCotizacionApi extends Command
             $hasta->toDateString(),
             $soloInforme ? 'solo informe' : 'graba cotizacion / cotizacion_moneda'
         ));
+        $this->avisarMonedasExtraAusentes();
 
         $serie = $this->leerSerieOficialArgentinaDatos($desde, $hasta);
         if ($serie === null) {
@@ -130,10 +137,10 @@ class LeeCotizacionApi extends Command
                 $payloadPch = null;
             }
             $estadoPre = $this->estadoFilaCotizacion($fechaSql, $monedaId);
-            if ($estadoPre === 'ok' && $monedaEuroId > 0 && $this->estadoFilaCotizacion($fechaSql, $monedaEuroId) !== 'ok') {
+            if ($estadoPre === 'ok' && $this->monedaExtraGrabable($monedaEuroId) && $this->estadoFilaCotizacion($fechaSql, $monedaEuroId) !== 'ok') {
                 $estadoPre = 'actualizar';
             }
-            if ($estadoPre === 'ok' && $monedaPchId > 0 && $this->estadoFilaCotizacion($fechaSql, $monedaPchId) !== 'ok') {
+            if ($estadoPre === 'ok' && $this->monedaExtraGrabable($monedaPchId) && $this->estadoFilaCotizacion($fechaSql, $monedaPchId) !== 'ok') {
                 $estadoPre = 'actualizar';
             }
             if ($estadoPre === 'ok') {
@@ -267,9 +274,10 @@ class LeeCotizacionApi extends Command
         $desde = $this->resolverFechaOption($this->option('desde'))
             ?? $hasta->copy()->subDays(14);
 
+        $this->avisarMonedasExtraAusentes();
         $fechas = $this->fechasConMonedaVacia($desde->toDateString(), $hasta->toDateString(), $this->monedaIdDolar());
         foreach ([$this->monedaIdEuro(), $this->monedaIdPch()] as $monedaExtraId) {
-            if ($monedaExtraId > 0 && $monedaExtraId !== $this->monedaIdDolar()) {
+            if ($this->monedaExtraGrabable($monedaExtraId)) {
                 $fechas = array_values(array_unique(array_merge(
                     $fechas,
                     $this->fechasConMonedaVacia($desde->toDateString(), $hasta->toDateString(), $monedaExtraId)
@@ -323,17 +331,25 @@ class LeeCotizacionApi extends Command
             return $tolerarSinDato ? null : false;
         }
 
-        $payloadEuro = $this->leerCotizacionBna($fecha, 'eur', false);
-        if (! is_array($payloadEuro) || ($payloadEuro['sin_dato'] ?? false) === true || (float) ($payloadEuro['venta'] ?? 0) <= 0) {
-            $this->warn('Sin cotización euro BNA para '.$fecha->toDateString().'.');
-            $payloadEuro = null;
+        $payloadEuro = null;
+        if ($this->monedaExtraGrabable($this->monedaIdEuro())) {
+            $payloadEuro = $this->leerCotizacionBna($fecha, 'eur', false);
+            if (! is_array($payloadEuro) || ($payloadEuro['sin_dato'] ?? false) === true || (float) ($payloadEuro['venta'] ?? 0) <= 0) {
+                $this->warn('Sin cotización euro BNA para '.$fecha->toDateString().'.');
+                $payloadEuro = null;
+            }
         }
 
-        $payloadPch = $this->leerCotizacionBna($fecha, 'clp', false);
-        if (! is_array($payloadPch) || ($payloadPch['sin_dato'] ?? false) === true || (float) ($payloadPch['venta'] ?? 0) <= 0) {
-            $this->warn('Sin cotización PCH/CLP para '.$fecha->toDateString().'.');
-            $payloadPch = null;
+        $payloadPch = null;
+        if ($this->monedaExtraGrabable($this->monedaIdPch())) {
+            $payloadPch = $this->leerCotizacionBna($fecha, 'clp', false);
+            if (! is_array($payloadPch) || ($payloadPch['sin_dato'] ?? false) === true || (float) ($payloadPch['venta'] ?? 0) <= 0) {
+                $this->warn('Sin cotización PCH/CLP para '.$fecha->toDateString().'.');
+                $payloadPch = null;
+            }
         }
+
+        $this->avisarMonedasExtraAusentes();
 
         return $this->persistirCotizacion($fecha, $payload, $payloadEuro, $payloadPch) ? true : false;
     }
@@ -514,6 +530,11 @@ class LeeCotizacionApi extends Command
         if ($monedaId <= 0 || $monedaId === $this->monedaIdDolar() || ! is_array($payload)) {
             return null;
         }
+        if (! $this->monedaCatalogoExiste($monedaId)) {
+            $this->avisarMonedaExtraAusente($monedaId);
+
+            return null;
+        }
         $venta = (float) ($payload['venta'] ?? 0);
         if ($venta <= 0) {
             return null;
@@ -525,6 +546,48 @@ class LeeCotizacionApi extends Command
             'compra' => (float) ($payload['compra'] ?? 0),
             'fuente' => (string) ($payload['fuente'] ?? ''),
         ];
+    }
+
+    private function monedaExtraGrabable(int $monedaId): bool
+    {
+        return $monedaId > 0
+            && $monedaId !== $this->monedaIdDolar()
+            && $this->monedaCatalogoExiste($monedaId);
+    }
+
+    private function monedaCatalogoExiste(int $monedaId): bool
+    {
+        if ($monedaId <= 0) {
+            return false;
+        }
+        if (! array_key_exists($monedaId, $this->monedaCatalogoCache)) {
+            $this->monedaCatalogoCache[$monedaId] = DB::table('moneda')->where('id', $monedaId)->exists();
+        }
+
+        return $this->monedaCatalogoCache[$monedaId];
+    }
+
+    private function avisarMonedasExtraAusentes(): void
+    {
+        foreach ([$this->monedaIdEuro(), $this->monedaIdPch()] as $monedaId) {
+            if ($monedaId > 0 && $monedaId !== $this->monedaIdDolar() && ! $this->monedaCatalogoExiste($monedaId)) {
+                $this->avisarMonedaExtraAusente($monedaId);
+            }
+        }
+    }
+
+    private function avisarMonedaExtraAusente(int $monedaId): void
+    {
+        if (isset($this->monedasExtraAvisadas[$monedaId])) {
+            return;
+        }
+        $this->monedasExtraAvisadas[$monedaId] = true;
+        $nombre = $monedaId === $this->monedaIdEuro() ? 'euro' : ($monedaId === $this->monedaIdPch() ? 'PCH' : 'extra');
+        $this->warn("La moneda {$nombre} (id {$monedaId}) no está en el maestro. Se omite y se graba el dólar.");
+        Log::warning('cotizacion.leeapi.moneda_extra_ausente', [
+            'moneda_id' => $monedaId,
+            'nombre' => $nombre,
+        ]);
     }
 
     private function guardarMoneda(int $cotizacionId, int $monedaId, float $venta, float $compra): void

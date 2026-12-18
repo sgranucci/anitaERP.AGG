@@ -6,7 +6,7 @@
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/index.js")}}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/cuentacorriente/consulta.js")}}" type="text/javascript"></script>
-<script src="{{asset("assets/pages/scripts/ventas/cuentacorriente/modo.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/cuentacorriente/modo.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cuentacorriente/modo.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/includes/erp-workspace-panel.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/includes/erp-workspace-panel.js')) ?: time() }}" type="text/javascript"></script>
 @endsection
 
@@ -24,11 +24,13 @@ $monedaId = $monedaId ?? null;
 $expresion = CuentacorrienteSaldosPorMoneda::resolverExpresion($expresion ?? null);
 $enPesos = CuentacorrienteSaldosPorMoneda::esExpresionPesos($expresion);
 $abrevLocal = CuentacorrienteSaldosPorMoneda::abreviaturaLocal();
+$verChequesCartera = (bool) ($verChequesCartera ?? false);
 $queryFiltrosCliente = [
     'busqueda' => $busqueda ?? '',
     'modo_vista' => $modoVista ?? ClienteCuentacorrientePreferenciasUsuario::MODO_CUENTA_CORRIENTE,
     'moneda_id' => CuentacorrienteSaldosPorMoneda::valorQuery($monedaId),
     'expresion' => $expresion,
+    'ver_cheques_cartera' => $verChequesCartera ? 1 : 0,
 ];
 if (($retornoQuery ?? '') !== '') {
     $queryFiltrosCliente['retorno'] = $retornoQuery;
@@ -96,6 +98,18 @@ $chipsEmpresaCc = EmpresaFiltroExternoSupport::mostrarChips();
                                 @endif
                             </label>
                         </div>
+                        <div class="custom-control custom-checkbox mr-3 mb-2">
+                            <input type="hidden" name="ver_cheques_cartera" value="0">
+                            <input type="checkbox"
+                                   class="custom-control-input"
+                                   id="switch-cheques-cartera"
+                                   name="ver_cheques_cartera"
+                                   value="1"
+                                   @checked($verChequesCartera)>
+                            <label class="custom-control-label" for="switch-cheques-cartera" title="Cheques recibidos del cliente, todavía en cartera y con fecha de pago posterior a hoy">
+                                Cheques en cartera posdatados
+                            </label>
+                        </div>
                         <div class="btn-group mb-2">
                             <input type="text" name="busqueda" class="form-control" placeholder="Busqueda ..." value="{{ $busqueda ?? '' }}">
                             <button type="submit" class="btn btn-default">
@@ -116,6 +130,9 @@ $chipsEmpresaCc = EmpresaFiltroExternoSupport::mostrarChips();
                     'id' => $id,
                     'queryFiltros' => $queryFiltrosCliente,
                     'exportar' => $chipsEmpresaCc ? null : $exportarCcCliente,
+                    'totalesChequesTerceros' => $verChequesCartera
+                        ? ($totalesChequesCartera ?? ['cantidad' => 0, 'por_moneda' => [], 'total_pesos' => 0.0])
+                        : null,
                 ])
 
                 <div class="table-responsive p-0">
@@ -272,6 +289,14 @@ $chipsEmpresaCc = EmpresaFiltroExternoSupport::mostrarChips();
                         @endif
                     </table>
                 </div>
+                @if ($verChequesCartera)
+                    @include('ventas.cuentacorriente.partials.cheques_cartera', [
+                        'chequesCartera' => $chequesCartera ?? collect(),
+                        'totalesChequesCartera' => $totalesChequesCartera ?? [],
+                        'expresion' => $expresion,
+                        'mostrarColumnaEmpresa' => $mostrarColumnaEmpresa,
+                    ])
+                @endif
             </div>
         </div>
     </div>

@@ -468,7 +468,7 @@ class ComprobanteImpresionSesionController extends Controller
         // y los dos procesos se cortan a los 30 s de PHP.
         if (! $autoEjecutar && ! $esLote && ! empty($sesion['pack'])) {
             $sesionPdf = $sesion;
-            dispatch(function () use ($sesionPdf) {
+            dispatch(static function () use ($sesionPdf) {
                 app(ComprobanteImpresionSesionService::class)->asegurarPdfSesionPapel($sesionPdf);
             })->afterResponse();
         }

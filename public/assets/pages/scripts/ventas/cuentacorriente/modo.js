@@ -22,4 +22,8 @@ $(function () {
         actualizarEtiquetaModo();
         $form.trigger('submit');
     });
+
+    $('#switch-cheques-cartera').on('change', function () {
+        $form.trigger('submit');
+    });
 });
