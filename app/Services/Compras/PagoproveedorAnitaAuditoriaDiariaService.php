@@ -20,6 +20,7 @@ use App\Support\Compras\PagoproveedorAnitaSyncLock;
 use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -718,8 +719,8 @@ final class PagoproveedorAnitaAuditoriaDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -735,9 +736,9 @@ final class PagoproveedorAnitaAuditoriaDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new PagoproveedorAnitaAuditoriaDiaria($informe));
+            Mail::to($destinos)->send(new PagoproveedorAnitaAuditoriaDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('PagoproveedorAnitaAuditoria: mail falló', [

@@ -433,13 +433,17 @@ class SumasSaldosProcesador
         $excluirSubdiario = ! empty($filtros['excluir_origen_subdiario']);
         $consolidar = ! empty($filtros['consolidar_empresas']);
 
+        $cuentaIds = $this->idsCuentasImputables($empresaIds, $filtros);
+        if ($cuentaIds === []) {
+            return ['acumulado' => $acumulado, 'movimientos' => 0];
+        }
+
         $query = DB::table('asiento_movimiento as am')
             ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
             ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
             ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
             ->whereIn('a.empresa_id', $empresaIds)
-            ->where('c.tipocuenta', 1)
-            ->whereNotNull('am.cuentacontable_id')
+            ->whereIn('am.cuentacontable_id', $cuentaIds)
             ->where('a.fecha', '>=', $fechaEjercicio)
             ->where('a.fecha', '<=', $fechaHasta)
             ->select([
@@ -456,7 +460,6 @@ class SumasSaldosProcesador
                 'ta.abreviatura as tipo_abrev',
             ]);
 
-        $this->aplicarFiltroCodigoCuenta($query, $filtros, 'c.codigo');
         if ($soloOrigen) {
             $query->where('am.moneda_id', $monedaId);
         }
@@ -593,13 +596,17 @@ class SumasSaldosProcesador
         $soloOrigen = ! empty($filtros['solo_moneda_origen']);
         $modoInclusion = (string) ($filtros['modo_inclusion_asientos'] ?? 'sin_cierre_ni_inflacion');
 
+        $cuentaIds = $this->idsCuentasImputables($empresaIds, $filtros);
+        if ($cuentaIds === []) {
+            return $this->resultadoVacio('asientos');
+        }
+
         $query = DB::table('asiento_movimiento as am')
             ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
             ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
             ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
             ->whereIn('a.empresa_id', $empresaIds)
-            ->where('c.tipocuenta', 1)
-            ->whereNotNull('am.cuentacontable_id')
+            ->whereIn('am.cuentacontable_id', $cuentaIds)
             ->where('a.fecha', '>=', $fechaEjercicio)
             ->where('a.fecha', '<=', $fechaHasta)
             ->select([
@@ -615,8 +622,6 @@ class SumasSaldosProcesador
                 'am.cotizacion',
                 'ta.abreviatura as tipo_abrev',
             ]);
-
-        $this->aplicarFiltroCodigoCuenta($query, $filtros, 'c.codigo');
 
         if ($soloOrigen) {
             $query->where('am.moneda_id', $monedaId);
@@ -981,6 +986,27 @@ class SumasSaldosProcesador
         if ($soloOrigen || $monedaId > 0) {
             $query->where('s.moneda_id', $monedaId);
         }
+    }
+
+    /**
+     * Ids imputables de las empresas, con el mismo recorte de códigos del balance.
+     * c.codigo no tiene índice: filtrar movimientos por id entra por
+     * asiento_movimiento_cuenta_asiento_idx y evita el scan de asiento.
+     *
+     * @param  list<int>  $empresaIds
+     * @param  array<string, mixed>  $filtros
+     * @return list<int>
+     */
+    private function idsCuentasImputables(array $empresaIds, array $filtros): array
+    {
+        $query = DB::table('cuentacontable')
+            ->whereIn('empresa_id', $empresaIds)
+            ->where('tipocuenta', 1);
+        $this->aplicarFiltroCodigoCuenta($query, $filtros, 'codigo');
+
+        return $query->pluck('id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
     }
 
     /**

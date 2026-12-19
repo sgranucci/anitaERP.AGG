@@ -8,6 +8,8 @@ use App\Models\Compras\Ordencompra;
 use App\Models\Stock\Recepcion_Proveedor;
 use App\Support\Compras\ComprobanteProveedorAuditorAnticipoBsUsoCapexSupport;
 use App\Support\Compras\ComprobanteProveedorFacturaAnticipadaSupport;
+use App\Support\Compras\OrdencompraUiConfigSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,6 +36,28 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
 
         [$desde, $hasta] = $this->resolverPeriodoMes($fechaDesde, $fechaHasta);
 
+        if (! OrdencompraUiConfigSupport::pedirPartidaCapex()) {
+            return [
+                'fecha_calendario' => $desde.' → '.$hasta,
+                'fecha_desde' => $desde,
+                'fecha_hasta' => $hasta,
+                'campo_fecha' => 'asiento.fecha',
+                'codigo_cuenta' => $codigo,
+                'total' => 0,
+                'ok' => 0,
+                'omitidos' => 0,
+                'desvios' => [],
+                'desvios_oc_sin_capex' => 0,
+                'desvios_sin_oc' => 0,
+                'errores' => [],
+                'requiere_alerta' => false,
+                'mail_enviado' => false,
+                'mail_destino' => null,
+                'mail_error' => null,
+                'omitido_sin_capex' => true,
+            ];
+        }
+
         $informe = [
             'fecha_calendario' => $desde.' → '.$hasta,
             'fecha_desde' => $desde,
@@ -53,28 +77,7 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
             'mail_error' => null,
         ];
 
-        // a.fecha es DATE: comparar directo (sin DATE()) para usar índices.
-        $rows = DB::select('
-            SELECT a.id AS asiento_id,
-                   a.fecha,
-                   a.comprobante_proveedor_id,
-                   a.recepcionproveedor_id,
-                   a.ordencompra_id,
-                   a.observacion,
-                   a.anita_origen,
-                   a.anita_tipo,
-                   a.anita_nro,
-                   SUM(am.monto) AS monto_puente
-            FROM asiento a
-            INNER JOIN asiento_movimiento am ON am.asiento_id = a.id
-            INNER JOIN cuentacontable cc ON cc.id = am.cuentacontable_id
-            WHERE a.fecha >= ?
-              AND a.fecha <= ?
-              AND cc.codigo = ?
-            GROUP BY a.id
-            HAVING ABS(SUM(am.monto)) >= 0.01
-            ORDER BY a.fecha, a.id
-        ', [$desde, $hasta, $codigo]);
+        $rows = $this->asientosConPuente($desde, $hasta, $codigo);
         $informe['total'] = count($rows);
 
         foreach ($rows as $row) {
@@ -170,6 +173,48 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
         }
 
         return $informe;
+    }
+
+    /**
+     * cc.codigo no tiene índice: el join barre asiento_movimiento.
+     * Se resuelven los ids de la cuenta y se filtra am.cuentacontable_id.
+     *
+     * @return list<object>
+     */
+    private function asientosConPuente(string $desde, string $hasta, string $codigo): array
+    {
+        $cuentaIds = DB::table('cuentacontable')
+            ->where('codigo', $codigo)
+            ->pluck('id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
+        if ($cuentaIds === []) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($cuentaIds), '?'));
+
+        // a.fecha es DATE: comparar directo (sin DATE()) para usar índices.
+        return DB::select('
+            SELECT a.id AS asiento_id,
+                   a.fecha,
+                   a.comprobante_proveedor_id,
+                   a.recepcionproveedor_id,
+                   a.ordencompra_id,
+                   a.observacion,
+                   a.anita_origen,
+                   a.anita_tipo,
+                   a.anita_nro,
+                   SUM(am.monto) AS monto_puente
+            FROM asiento_movimiento am
+            INNER JOIN asiento a ON a.id = am.asiento_id
+            WHERE am.cuentacontable_id IN ('.$placeholders.')
+              AND a.fecha >= ?
+              AND a.fecha <= ?
+            GROUP BY a.id
+            HAVING ABS(SUM(am.monto)) >= 0.01
+            ORDER BY a.fecha, a.id
+        ', array_merge($cuentaIds, [$desde, $hasta]));
     }
 
     /**
@@ -282,12 +327,12 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
      */
     private function enviarMail(array &$informe, array $config, int $maxFilas): void
     {
-        $destino = trim((string) (
+        $destinos = EmailsMultiplesSupport::destinosMail((string) (
             $config['email']
             ?? config('comprobante_proveedor_auditoria_erp.email')
             ?? ''
         ));
-        if ($destino === '') {
+        if ($destinos === []) {
             return;
         }
 
@@ -301,9 +346,9 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
         $informeMail['desvios_truncados'] = count($informe['desvios']) > $maxFilas;
 
         try {
-            Mail::to($destino)->send(new ComprobanteProveedorAuditorAnticipoBsUsoCapexMail($informeMail));
+            Mail::to($destinos)->send(new ComprobanteProveedorAuditorAnticipoBsUsoCapexMail($informeMail));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('auditor_bsuso_capex.mail', ['error' => $e->getMessage()]);

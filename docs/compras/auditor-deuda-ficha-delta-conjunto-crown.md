@@ -3,7 +3,7 @@
 Bitácora del control diario `compras:auditar-deuda-ficha-proveedor`  
 Empresa **1 — Emprendimientos Crown SA** · expresión **origen** · tabla `proveedor_deuda_mayor_delta`
 
-**Base vigente:** **−757.649.283,46** (aceptada 12/12/2026; snapshot del **12/12/2026**).
+**Base vigente:** **−845.854.846,37** (aceptada 19/12/2026; snapshot del **19/12/2026**).
 
 ---
 
@@ -229,3 +229,53 @@ El 14/12 ~15:09–15:13 se borraron y regrabaron asientos de `310101000`:
 ### Corrección (código, 16/12/2026)
 
 Mismo bug que Ferli 16/12. `ProveedorDeudaMayorDeltaSupport` dejó de reconstruir con altas posteriores al snap; la variación es **delta hoy − delta del snapshot anterior**. Las recontabilizaciones (baja física + alta) ya no disparan alerta si el neto de mayor/deuda no cambia.
+
+---
+
+## 19/12/2026 — Se acepta nuevo delta conjunto
+
+**Empresa:** 1 — Emprendimientos Crown SA  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50, snapshot ya grabado)  
+**Tabla:** `proveedor_deuda_mayor_delta`  
+**Mail:** ALERTA (delta −86.123.914,94) · ficha 0 · sin I/E
+
+| | Valor |
+|---|---:|
+| Delta conjunto 18/12 | **−759.730.931,43** |
+| **Base aceptada (desde 19/12)** | **−845.854.846,37** |
+| Variación vs 18/12 | **−86.123.914,94** |
+| Ficha (deuda vs ficha) | **0** |
+
+Snapshot 19/12: deuda 1.605.389.230,91 · mayor 759.534.384,54 · delta **−845.854.846,37**.
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 130302000 ANTICIPOS A PROVEEDORES $ | −58.622.309,66 | −71.780.838,31 | −13.158.528,65 |
+| 310101000 PROVEEDORES $ | 1.665.012.527,63 | 722.836.276,80 | −942.176.250,83 |
+| 310120000 PROVEEDORES MON.EXT. | 122.732,00 | 0,00 | −122.732,00 |
+| 310150000 PROVEEDORES BS.REC.EN LEASING | −1.123.719,06 | 108.478.934,70 | 109.602.653,76 |
+| 330180000 GALENO | 0,00 | 11,35 | 11,35 |
+
+Anticipos: deuda y mayor +20.000.000,00 (OPA 220642); delta sin cambio. El salto entero está en `310101000` (delta −856.052.335,89 → −942.176.250,83).
+
+### Por qué se movió
+
+El 18/12, 13:09–13:48, `jzuniga` cargó **19 asientos CONT** con fecha 30/11/2026. Cada uno debita `310101000` y acredita `130110000` CUENTAS A COBRAR - CASINO. Sin comprobante, sin pago y sin cuenta corriente. Suma **86.123.914,94**.
+
+| Asientos | Concepto | Importe |
+|---|---|---:|
+| 866340–866350 | AMANCIO SAS, alquiler 01 a 10.26 | 56.377.918,50 |
+| 866351–866360 | 50&50 SRL, alquiler y expensas | 22.580.376,44 |
+| 866361 | ACANTILADO SRL, alquiler 10.26 | 7.165.620,00 |
+| | **Total** | **86.123.914,94** |
+
+Las NCA de esos alquileres ya estaban en la cuenta corriente del proveedor, sin asiento (`NCA`, asiento contable = No). La deuda no se movió y el mayor sí.
+
+Diferencia de **10,00** en AMANCIO enero: NCA A-82-319 y CC **5.318.665,23**; asiento 866340 **5.318.655,23**. Las NCA del proveedor y las facturas de cliente de esos alquileres siguen abiertas: el 18/12 no hubo cobranza ni aplicación.
+
+El resto del 18/12 (facturas, OPP y la aplicación de anticipo) movió deuda y mayor en paralelo.
+
+Contaduría acepta el piso nuevo el **19/12/2026**. La tabla no se reescribe.
+
+**Base vigente del control:** **−845.854.846,37** al **19/12/2026**.  
+El aviso día a día compara contra este snapshot (tolerancia 1,00).

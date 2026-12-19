@@ -7,6 +7,7 @@ namespace App\Services\Contable;
 use App\Mail\Contable\AsientoSubdiarioDuplicadoTransferenciaMail;
 use App\Models\Configuracion\Empresa;
 use App\Support\Contable\AsientoSubdiarioDuplicadoTransferenciaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -128,15 +129,7 @@ final class AsientoSubdiarioDuplicadoTransferenciaAuditorService
      */
     private function resolverDestinatarios(string $raw): array
     {
-        $out = [];
-        foreach (preg_split('/[;,]+/', $raw) ?: [] as $parte) {
-            $mail = strtolower(trim((string) $parte));
-            if ($mail !== '' && filter_var($mail, FILTER_VALIDATE_EMAIL)) {
-                $out[$mail] = $mail;
-            }
-        }
-
-        return array_values($out);
+        return EmailsMultiplesSupport::destinosMail($raw);
     }
 
     private function asegurarVistaCompilable(): void

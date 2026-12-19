@@ -20,6 +20,7 @@ use App\Support\Ventas\Gastronomia\GastronomiaConciliacionGastroTotalDiaSupport;
 use App\Support\Ventas\Gastronomia\GastronomiaConciliacionRendgAsientosDiaSupport;
 use App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport;
 use App\Support\Ventas\Gastronomia\GastronomiaConciliacionVendingRendgSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use App\Support\Ventas\Gastronomia\GastronomiaVentasSoloErpSupport;
 use App\Support\Caja\AnitaSync\RendicionGastronomiaAnitaRendgastroSupport;
 use Carbon\Carbon;
@@ -125,6 +126,9 @@ final class GastronomiaConciliacionDiariaReporteService
             }
 
             $empresa = Empresa::query()->find($empresaId);
+            if ($empresa === null) {
+                continue;
+            }
             $empresaCodigo = (int) ($empresa->codigo ?? $empresaId);
             $flashOffset = $this->controlFlashJornadaOffsetDias();
             $flashDesde = Carbon::parse($desde)->subDays($flashOffset)->toDateString();
@@ -205,6 +209,9 @@ final class GastronomiaConciliacionDiariaReporteService
                 continue;
             }
             $empresa = Empresa::query()->find($empresaId);
+            if ($empresa === null) {
+                continue;
+            }
             $empresaCodigo = (int) ($empresa->codigo ?? $empresaId);
 
             $flashDesde = Carbon::parse($desde)->subDays($flashOffset)->toDateString();
@@ -565,8 +572,8 @@ final class GastronomiaConciliacionDiariaReporteService
     public function enviarCorreo(array $informe, bool $adjuntarExcel = true): array
     {
         $config = config('gastronomia.conciliacion_diaria_reporte', []);
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return ['enviado' => false, 'error' => 'Sin destino de correo configurado'];
         }
 
@@ -582,7 +589,8 @@ final class GastronomiaConciliacionDiariaReporteService
         $nombreExcel = $adjuntarExcel ? $this->nombreArchivoExcel($informe) : null;
 
         try {
-            Mail::to($destino)->send(new GastronomiaConciliacionDiariaReporte(
+            $destino = implode(', ', $destinos);
+            Mail::to($destinos)->send(new GastronomiaConciliacionDiariaReporte(
                 $informe,
                 $csv,
                 $nombreCsv,
@@ -598,6 +606,7 @@ final class GastronomiaConciliacionDiariaReporteService
 
             return ['enviado' => true, 'destino' => $destino];
         } catch (\Throwable $e) {
+            $destino = implode(', ', $destinos);
             Log::error('gastronomia.conciliacion_diaria_reporte.mail_fallo', [
                 'destino' => $destino,
                 'msg' => $e->getMessage(),
@@ -1058,12 +1067,20 @@ final class GastronomiaConciliacionDiariaReporteService
                 [$empresaCodigo],
             )[$empresaCodigo] ?? [];
         } catch (\Throwable $e) {
-            Log::warning('gastronomia.conciliacion_diaria_reporte.flash_fallo', [
-                'empresa_codigo' => $empresaCodigo,
-                'fecha_desde' => $desde,
-                'fecha_hasta' => $hasta,
-                'msg' => $e->getMessage(),
-            ]);
+            $msg = $e->getMessage();
+            if (\App\ApiAnita::esTablaInformixAusente($msg)) {
+                Log::info('gastronomia.conciliacion_diaria_reporte.flash_tabla_ausente', [
+                    'empresa_codigo' => $empresaCodigo,
+                    'msg' => $msg,
+                ]);
+            } else {
+                Log::warning('gastronomia.conciliacion_diaria_reporte.flash_fallo', [
+                    'empresa_codigo' => $empresaCodigo,
+                    'fecha_desde' => $desde,
+                    'fecha_hasta' => $hasta,
+                    'msg' => $msg,
+                ]);
+            }
 
             return [];
         }

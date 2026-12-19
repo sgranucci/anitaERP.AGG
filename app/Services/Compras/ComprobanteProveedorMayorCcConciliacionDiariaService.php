@@ -8,6 +8,7 @@ use App\Models\Configuracion\Empresa;
 use App\Support\Compras\ProveedorCuentaContableMonedaSupport;
 use App\Support\Contable\Anita\AnitaMayorAnaliticoSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -186,8 +187,8 @@ final class ComprobanteProveedorMayorCcConciliacionDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config, bool $forzar): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -200,9 +201,9 @@ final class ComprobanteProveedorMayorCcConciliacionDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new ComprobanteProveedorMayorCcConciliacionDiaria($informe));
+            Mail::to($destinos)->send(new ComprobanteProveedorMayorCcConciliacionDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('ComprobanteProveedorMayorCc: mail falló', ['error' => $e->getMessage()]);

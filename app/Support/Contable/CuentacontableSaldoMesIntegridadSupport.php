@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Support\Contable;
 
-use App\Support\Database\SqlDialectSupport;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,6 +22,11 @@ class CuentacontableSaldoMesIntegridadSupport
 {
     /** Diferencia máxima tolerada por fila (redondeo de conversión a moneda local). */
     public const TOLERANCIA = 0.05;
+
+    /** @var array{neto: array<string, float>, bruto: array<string, array{debe: float, haber: float, neto: float}>}|null */
+    private ?array $cacheAgregadoAsientos = null;
+
+    private string $cacheAgregadoClave = '';
 
     /**
      * @return array{
@@ -206,14 +210,14 @@ class CuentacontableSaldoMesIntegridadSupport
             ->selectRaw('cuentacontable_id, sum(monto) valor')
             ->pluck('valor', 'cuentacontable_id');
 
-        $asientos = DB::table('asiento_movimiento as am')
+        $asientosQuery = DB::table('asiento_movimiento as am')
             ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
             ->where('a.empresa_id', $empresaId)
-            ->whereRaw(SqlDialectSupport::anioMes('a.fecha').' = ?', [$periodo])
             ->whereNotNull('am.cuentacontable_id')
             ->groupBy('am.cuentacontable_id')
-            ->selectRaw('am.cuentacontable_id, sum(am.monto) valor')
-            ->pluck('valor', 'cuentacontable_id');
+            ->selectRaw('am.cuentacontable_id, sum(am.monto) valor');
+        $this->aplicarRangoFechaPeriodo($asientosQuery, $periodo, $periodo);
+        $asientos = $asientosQuery->pluck('valor', 'cuentacontable_id');
 
         $ids = array_unique(array_merge(
             array_map('intval', array_keys($snapshot->all())),
@@ -286,47 +290,7 @@ class CuentacontableSaldoMesIntegridadSupport
             ];
         }
 
-        $anioMes = SqlDialectSupport::anioMes('a.fecha');
-        $asiQuery = DB::table('asiento_movimiento as am')
-            ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
-            ->whereNotNull('am.cuentacontable_id')
-            ->whereNotNull('am.moneda_id')
-            ->select([
-                'a.empresa_id',
-                DB::raw($anioMes.' as anio_mes'),
-                'am.cuentacontable_id',
-                'am.moneda_id',
-                'am.monto',
-                'am.cotizacion',
-            ]);
-        if ($empresaIds !== []) {
-            $asiQuery->whereIn('a.empresa_id', $empresaIds);
-        }
-        if ($periodoDesde !== null) {
-            $asiQuery->whereRaw($anioMes.' >= ?', [$periodoDesde]);
-        }
-        if ($periodoHasta !== null) {
-            $asiQuery->whereRaw($anioMes.' <= ?', [$periodoHasta]);
-        }
-
-        $asi = [];
-        foreach ($asiQuery->cursor() as $row) {
-            $key = ((int) $row->empresa_id).'|'.((int) $row->anio_mes).'|'.((int) $row->cuentacontable_id);
-            if (! isset($asi[$key])) {
-                $asi[$key] = ['debe' => 0.0, 'haber' => 0.0, 'neto' => 0.0];
-            }
-            $local = CuentacontableSaldoMesSupport::convertirMontoLocal(
-                (float) $row->monto,
-                (int) $row->moneda_id,
-                $row->cotizacion,
-            );
-            $asi[$key]['neto'] += $local;
-            if ($local > 0) {
-                $asi[$key]['debe'] += $local;
-            } else {
-                $asi[$key]['haber'] += abs($local);
-            }
-        }
+        $asi = $this->agregadoAsientosBrutoLocal($empresaIds, $periodoDesde, $periodoHasta);
 
         $porPeriodo = [];
         $cuentaIds = [];
@@ -425,30 +389,189 @@ class CuentacontableSaldoMesIntegridadSupport
      */
     private function agregadoAsientos(array $empresaIds, ?int $periodoDesde, ?int $periodoHasta): array
     {
-        $anioMes = SqlDialectSupport::anioMes('a.fecha');
-        $query = DB::table('asiento_movimiento as am')
-            ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
-            ->whereNotNull('am.cuentacontable_id')
-            ->whereNotNull('am.moneda_id')
-            ->groupByRaw('a.empresa_id, '.$anioMes.', am.moneda_id')
-            ->selectRaw('a.empresa_id, '.$anioMes.' as anio_mes, am.moneda_id, sum(am.monto) valor');
+        return $this->agregadosDesdeAsientos($empresaIds, $periodoDesde, $periodoHasta)['neto'];
+    }
 
-        if ($empresaIds !== []) {
-            $query->whereIn('a.empresa_id', $empresaIds);
+    /**
+     * Debe / haber / neto en moneda local por empresa|periodo|cuenta.
+     *
+     * @param  list<int>  $empresaIds
+     * @return array<string, array{debe: float, haber: float, neto: float}>
+     */
+    private function agregadoAsientosBrutoLocal(array $empresaIds, ?int $periodoDesde, ?int $periodoHasta): array
+    {
+        return $this->agregadosDesdeAsientos($empresaIds, $periodoDesde, $periodoHasta)['bruto'];
+    }
+
+    /**
+     * Un GROUP de 24 meses barre ~2,2 millones de movimientos y supera 1 s.
+     * Se agrega mes a mes: cada consulta queda bajo el umbral del slow log.
+     * Neto y bruto salen de la misma pasada.
+     *
+     * @param  list<int>  $empresaIds
+     * @return array{neto: array<string, float>, bruto: array<string, array{debe: float, haber: float, neto: float}>}
+     */
+    private function agregadosDesdeAsientos(array $empresaIds, ?int $periodoDesde, ?int $periodoHasta): array
+    {
+        $clave = json_encode([$empresaIds, $periodoDesde, $periodoHasta]);
+        if ($this->cacheAgregadoAsientos !== null && $this->cacheAgregadoClave === $clave) {
+            return $this->cacheAgregadoAsientos;
         }
+
+        $monedaLocalId = CuentacontableSaldoMesSupport::monedaLocalId();
+        $neto = [];
+        $bruto = [];
+
+        foreach ($this->periodosDeVentana($empresaIds, $periodoDesde, $periodoHasta) as $periodo) {
+            $localQuery = DB::table('asiento_movimiento as am')
+                ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
+                ->whereNotNull('am.cuentacontable_id')
+                ->where('am.moneda_id', $monedaLocalId)
+                ->groupBy('a.empresa_id', 'am.cuentacontable_id')
+                ->selectRaw(
+                    'a.empresa_id, am.cuentacontable_id, '
+                    .'sum(case when am.monto > 0 then am.monto else 0 end) as debe, '
+                    .'sum(case when am.monto > 0 then 0 else abs(am.monto) end) as haber, '
+                    .'sum(am.monto) as neto'
+                );
+            if ($empresaIds !== []) {
+                $localQuery->whereIn('a.empresa_id', $empresaIds);
+            }
+            $this->aplicarRangoFechaPeriodo($localQuery, $periodo, $periodo);
+
+            foreach ($localQuery->get() as $row) {
+                $empresaId = (int) $row->empresa_id;
+                $netoKey = $empresaId.'|'.$periodo.'|'.$monedaLocalId;
+                $neto[$netoKey] = ($neto[$netoKey] ?? 0.0) + (float) $row->neto;
+                $bruto[$empresaId.'|'.$periodo.'|'.((int) $row->cuentacontable_id)] = [
+                    'debe' => (float) $row->debe,
+                    'haber' => (float) $row->haber,
+                    'neto' => (float) $row->neto,
+                ];
+            }
+
+            $extQuery = DB::table('asiento_movimiento as am')
+                ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
+                ->whereNotNull('am.cuentacontable_id')
+                ->whereNotNull('am.moneda_id')
+                ->where('am.moneda_id', '<>', $monedaLocalId)
+                ->select([
+                    'a.empresa_id',
+                    'am.cuentacontable_id',
+                    'am.moneda_id',
+                    'am.monto',
+                    'am.cotizacion',
+                ]);
+            if ($empresaIds !== []) {
+                $extQuery->whereIn('a.empresa_id', $empresaIds);
+            }
+            $this->aplicarRangoFechaPeriodo($extQuery, $periodo, $periodo);
+
+            foreach ($extQuery->cursor() as $row) {
+                $empresaId = (int) $row->empresa_id;
+                $monedaId = (int) $row->moneda_id;
+                $netoKey = $empresaId.'|'.$periodo.'|'.$monedaId;
+                $neto[$netoKey] = ($neto[$netoKey] ?? 0.0) + (float) $row->monto;
+                $local = CuentacontableSaldoMesSupport::convertirMontoLocal(
+                    (float) $row->monto,
+                    $monedaId,
+                    $row->cotizacion,
+                );
+                $this->acumularBrutoLocal($bruto, $empresaId.'|'.$periodo.'|'.((int) $row->cuentacontable_id), $local);
+            }
+        }
+
+        $this->cacheAgregadoClave = $clave;
+        $this->cacheAgregadoAsientos = ['neto' => $neto, 'bruto' => $bruto];
+
+        return $this->cacheAgregadoAsientos;
+    }
+
+    /**
+     * @param  list<int>  $empresaIds
+     * @return list<int>
+     */
+    private function periodosDeVentana(array $empresaIds, ?int $periodoDesde, ?int $periodoHasta): array
+    {
+        $desde = $periodoDesde;
+        $hasta = $periodoHasta;
+        if ($desde === null || $hasta === null) {
+            $fechas = DB::table('asiento');
+            if ($empresaIds !== []) {
+                $fechas->whereIn('empresa_id', $empresaIds);
+            }
+            $min = $fechas->min('fecha');
+            $max = $fechas->max('fecha');
+            if ($min === null || $max === null) {
+                return [];
+            }
+            $desde ??= ((int) date('Y', strtotime((string) $min)) * 100) + (int) date('n', strtotime((string) $min));
+            $hasta ??= ((int) date('Y', strtotime((string) $max)) * 100) + (int) date('n', strtotime((string) $max));
+        }
+
+        if ($desde > $hasta) {
+            return [];
+        }
+
+        $periodos = [];
+        $periodo = $desde;
+        while ($periodo <= $hasta) {
+            $periodos[] = $periodo;
+            $anio = intdiv($periodo, 100);
+            $mes = $periodo % 100;
+            $periodo = $mes === 12 ? (($anio + 1) * 100) + 1 : $periodo + 1;
+        }
+
+        return $periodos;
+    }
+
+    /**
+     * @param  array<string, array{debe: float, haber: float, neto: float}>  $asi
+     */
+    private function acumularBrutoLocal(array &$asi, string $key, float $local): void
+    {
+        if (! isset($asi[$key])) {
+            $asi[$key] = ['debe' => 0.0, 'haber' => 0.0, 'neto' => 0.0];
+        }
+        $asi[$key]['neto'] += $local;
+        if ($local > 0) {
+            $asi[$key]['debe'] += $local;
+        } else {
+            $asi[$key]['haber'] += abs($local);
+        }
+    }
+
+    /**
+     * El predicado YEAR/MONTH sobre a.fecha no usa asiento_empresa_fecha_idx.
+     * Un período YYYYMM equivale al rango cerrado del mes.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     */
+    private function aplicarRangoFechaPeriodo($query, ?int $periodoDesde, ?int $periodoHasta): void
+    {
         if ($periodoDesde !== null) {
-            $query->whereRaw($anioMes.' >= ?', [$periodoDesde]);
+            $query->where('a.fecha', '>=', $this->primerDiaPeriodo($periodoDesde));
         }
         if ($periodoHasta !== null) {
-            $query->whereRaw($anioMes.' <= ?', [$periodoHasta]);
+            $query->where('a.fecha', '<=', $this->ultimoDiaPeriodo($periodoHasta));
         }
+    }
 
-        $out = [];
-        foreach ($query->get() as $row) {
-            $out[((int) $row->empresa_id).'|'.((int) $row->anio_mes).'|'.((int) $row->moneda_id)] = (float) $row->valor;
-        }
+    private function primerDiaPeriodo(int $periodo): string
+    {
+        $anio = intdiv($periodo, 100);
+        $mes = $periodo % 100;
 
-        return $out;
+        return sprintf('%04d-%02d-01', $anio, $mes);
+    }
+
+    private function ultimoDiaPeriodo(int $periodo): string
+    {
+        $anio = intdiv($periodo, 100);
+        $mes = $periodo % 100;
+        $dia = (int) date('t', mktime(0, 0, 0, $mes, 1, $anio));
+
+        return sprintf('%04d-%02d-%02d', $anio, $mes, $dia);
     }
 
     /**

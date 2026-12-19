@@ -8,6 +8,7 @@ use App\Mail\Ventas\ClienteCuentacorrienteDeudaFichaAuditorMail;
 use App\Models\Configuracion\Empresa;
 use App\Support\Compras\ProveedorCuentacorrienteConciliacionSupport;
 use App\Support\Ventas\ClienteCuentacorrienteDeudaFichaCuadreSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use App\Support\Ventas\ClienteDeudaMayorDeltaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -267,15 +268,6 @@ final class ClienteCuentacorrienteDeudaFichaAuditorService
      */
     private function resolverDestinatarios(string $raw): array
     {
-        $partes = preg_split('/[;,]+/', $raw) ?: [];
-        $salida = [];
-        foreach ($partes as $parte) {
-            $email = strtolower(trim($parte));
-            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $salida[] = $email;
-            }
-        }
-
-        return array_values(array_unique($salida));
+        return EmailsMultiplesSupport::destinosMail($raw);
     }
 }

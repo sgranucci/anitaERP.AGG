@@ -7,6 +7,7 @@ namespace App\Console\Commands\Contable;
 use App\Mail\Contable\CuentacontableSaldoMesIntegridad;
 use App\Repositories\Contable\Cuentacontable_Saldo_MesRepositoryInterface;
 use App\Support\Contable\CuentacontableSaldoMesIntegridadSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -176,8 +177,8 @@ class VerificarSaldosCuentaMesCommand extends Command
      */
     private function enviarMail(array $informe, array $config): void
     {
-        $email = trim((string) ($config['email'] ?? ''));
-        if ($email === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             $this->warn('Mail no enviado: falta CONTABLE_SALDOS_INTEGRIDAD_EMAIL.');
 
             return;
@@ -190,8 +191,8 @@ class VerificarSaldosCuentaMesCommand extends Command
         }
 
         try {
-            Mail::to($email)->send(new CuentacontableSaldoMesIntegridad($informe));
-            $this->info('Aviso enviado a '.$email);
+            Mail::to($destinos)->send(new CuentacontableSaldoMesIntegridad($informe));
+            $this->info('Aviso enviado a '.implode(', ', $destinos));
         } catch (Throwable $e) {
             $this->error('No se pudo enviar el aviso: '.$e->getMessage());
         }

@@ -16,6 +16,7 @@ use App\Support\Compras\ComprobanteProveedorImputacionApSupport;
 use App\Support\Compras\PagoproveedorImputacionApPromovSupport;
 use App\Support\Compras\PagoproveedorImputacionApSupport;
 use App\Support\Compras\ProveedorCuentaContableMonedaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -568,8 +569,8 @@ final class PagoproveedorImputacionApDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -580,9 +581,9 @@ final class PagoproveedorImputacionApDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new PagoproveedorImputacionApDiaria($informe));
+            Mail::to($destinos)->send(new PagoproveedorImputacionApDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('PagoproveedorImputacionApDiaria: mail falló', ['error' => $e->getMessage()]);

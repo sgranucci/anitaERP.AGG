@@ -13,6 +13,7 @@ use App\Support\Compras\ComprobanteProveedorImputacionApCtamovSupport;
 use App\Support\Compras\ComprobanteProveedorImputacionApSupport;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -484,8 +485,8 @@ final class ComprobanteProveedorImputacionApDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -496,9 +497,9 @@ final class ComprobanteProveedorImputacionApDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new ComprobanteProveedorImputacionApDiaria($informe));
+            Mail::to($destinos)->send(new ComprobanteProveedorImputacionApDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('ComprobanteProveedorImputacionApDiaria: mail falló', ['error' => $e->getMessage()]);

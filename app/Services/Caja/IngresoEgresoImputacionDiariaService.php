@@ -10,6 +10,7 @@ use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\IngresoEgresoImputacionDiariaAnitaReader;
 use App\Support\Caja\IngresoEgresoImputacionDiariaSupport as Ie;
 use App\Support\Caja\IngresoEgresoLiquidacionTarjetaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use App\Support\Configuracion\CotizacionVigenteSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Ventas\FacturacionLocal\RemitoInternoCierreSupport;
@@ -451,8 +452,8 @@ final class IngresoEgresoImputacionDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -463,9 +464,9 @@ final class IngresoEgresoImputacionDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new IngresoEgresoImputacionDiaria($informe));
+            Mail::to($destinos)->send(new IngresoEgresoImputacionDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('IngresoEgresoImputacionDiaria: mail falló', ['error' => $e->getMessage()]);

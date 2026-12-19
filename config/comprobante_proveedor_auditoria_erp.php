@@ -54,6 +54,7 @@ return [
     /*
     |--------------------------------------------------------------------------
     | Anticipo bienes de uso (123010007) sin Capex en la OC
+    | Solo corre si la instalación pide Capex en la OC (AGG). Crown no usa Capex.
     |--------------------------------------------------------------------------
     */
     'anticipo_bsuso_sin_capex' => [

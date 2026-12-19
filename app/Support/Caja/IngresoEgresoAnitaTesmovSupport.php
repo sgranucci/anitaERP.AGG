@@ -1406,9 +1406,18 @@ final class IngresoEgresoAnitaTesmovSupport
     private static function imputacionTctesDesdeCodigo(string $codigoCuenta): string
     {
         $codigo = trim($codigoCuenta);
-        // Crown: tctes_imputacion y axp_banco guardan el código de cuenta tal cual (071080/1).
+        // Crown: bancos conservan el código tal cual (071080/1). Cuentas numéricas cortas
+        // (tesoro 302, fondo fijo 301) van en tctes_imputacion con 8 dígitos (00000302).
         if (EntornoEmpresaSupport::esCrown()) {
-            return $codigo;
+            if ($codigo === '' || preg_match('/\D/', $codigo) === 1) {
+                return $codigo;
+            }
+            $digits = ltrim($codigo, '0');
+            if ($digits === '') {
+                $digits = '0';
+            }
+
+            return str_pad($digits, 8, '0', STR_PAD_LEFT);
         }
 
         $digits = preg_replace('/\D+/', '', $codigo) ?? '';

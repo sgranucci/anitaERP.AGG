@@ -35,6 +35,8 @@ use Illuminate\Support\Facades\Log;
  */
 class SolicitudpagoAnitaSyncService
 {
+    private bool $tablaAnitaAusente = false;
+
     public function __construct(
         private Sector_SolicitudpagoRepositoryInterface $sectorRepository,
         private FormapagosolRepositoryInterface $formapagosolRepository,
@@ -76,6 +78,20 @@ class SolicitudpagoAnitaSyncService
             .'solpm_formapago, solpm_cod_mon, solpm_beneficiario, solpm_endoso, solpm_fecha_ent, solpm_fecha_vto, '
             .'solpm_monto, solpm_observacion, solpm_estado, solpm_sector, solpm_detalle, solpm_id_sp_orig, solpm_usuario_umod'
         );
+        if ($this->tablaAnitaAusente) {
+            Log::info('solicitudpago.anita_sync.omitido', [
+                'motivo' => 'Tablas solpago* ausentes en Anita',
+            ]);
+
+            return [
+                'cabeceras' => 0,
+                'creados' => 0,
+                'actualizados' => 0,
+                'madres_desde_cuotas' => 0,
+                'arbol_pendientes_cerrados' => 0,
+                'omitido' => true,
+            ];
+        }
 
         $mapas = $this->armarMapas($api);
 
@@ -668,10 +684,18 @@ class SolicitudpagoAnitaSyncService
         ]));
 
         if ($parsed['error_lectura'] !== null) {
-            Log::warning('solicitudpago.anita_sync.lectura', [
-                'tabla' => $tabla,
-                'error' => $parsed['error_lectura'],
-            ]);
+            if (ApiAnita::esTablaInformixAusente($parsed['error_lectura'])) {
+                $this->tablaAnitaAusente = true;
+                Log::info('solicitudpago.anita_sync.tabla_ausente', [
+                    'tabla' => $tabla,
+                    'error' => $parsed['error_lectura'],
+                ]);
+            } else {
+                Log::warning('solicitudpago.anita_sync.lectura', [
+                    'tabla' => $tabla,
+                    'error' => $parsed['error_lectura'],
+                ]);
+            }
         }
 
         return $parsed['filas'];

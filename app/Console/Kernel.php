@@ -4,6 +4,7 @@ namespace App\Console;
 
 use App\Support\Caja\TesoreriaCrownAvisoSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
+use App\Support\Compras\OrdencompraUiConfigSupport;
 use App\Support\Compras\PagoproveedorAnitaBridgeGate;
 use App\Support\Configuracion\EmpresaJurisdiccionIibbSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
@@ -614,7 +615,8 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/comprobante-proveedor-auditor-bsuso-capex-schedule.log'))
-            ->when(fn () => (bool) config('comprobante_proveedor_auditoria_erp.anticipo_bsuso_sin_capex.habilitada', true));
+            ->when(fn () => (bool) config('comprobante_proveedor_auditoria_erp.anticipo_bsuso_sin_capex.habilitada', true)
+                && OrdencompraUiConfigSupport::pedirPartidaCapex());
 
         $ventanaImputacionOp = max(1, (int) config('pagoproveedor.imputacion_ap_diaria.ventana_dias', 7));
         $schedule->command('pagoproveedor:auditar-imputacion-ap', [

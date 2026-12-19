@@ -8,6 +8,7 @@ use App\Mail\Compras\ProveedorFacturaAnticipadaRecepcionAuditorMail;
 use App\Models\Configuracion\Empresa;
 use App\Support\Compras\ProveedorFacturaAnticipadaRecepcionDesvioBaselineSupport;
 use App\Support\Compras\ProveedorFacturaAnticipadaRecepcionSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -149,8 +150,8 @@ final class ProveedorFacturaAnticipadaRecepcionAuditorService
      */
     private function enviarMail(array $paquete, array $config): array
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return [
                 'mail_enviado' => false,
                 'mail_destino' => null,
@@ -158,8 +159,10 @@ final class ProveedorFacturaAnticipadaRecepcionAuditorService
             ];
         }
 
+        $destino = implode(', ', $destinos);
+
         try {
-            Mail::to($destino)->send(new ProveedorFacturaAnticipadaRecepcionAuditorMail($paquete));
+            Mail::to($destinos)->send(new ProveedorFacturaAnticipadaRecepcionAuditorMail($paquete));
 
             return [
                 'mail_enviado' => true,

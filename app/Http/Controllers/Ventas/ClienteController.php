@@ -25,6 +25,7 @@ use App\Models\Configuracion\Pais;
 use App\Models\Configuracion\Localidad;
 use App\Models\Configuracion\Provincia;
 use App\Models\Configuracion\Condicioniva;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\ValidacionCliente;
 use App\Http\Requests\ValidacionClienteProvisorio;
@@ -1011,11 +1012,24 @@ class ClienteController extends Controller
                 'tiposuspension_id' => $cliente->tiposuspension_id,
                 'soap' => $data['soap'] ?? null,
             ], $httpOk ? 200 : 422);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            $mensaje = $e->getMessage();
+            if (\App\Support\Arca\ArcaPadronConsultaFalloSupport::debeReportar($mensaje)) {
+                report($e);
+            } else {
+                Log::warning('cliente.padron_arca_fallo', [
+                    'cliente_id' => $cliente->id ?? null,
+                    'cuit' => $cuit,
+                    'error' => $mensaje,
+                    'transporte' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::esTransporte($mensaje),
+                    'negocio' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::esNegocio($mensaje),
+                ]);
+            }
+
             return response()->json([
                 'ok' => false,
-                'message' => $e->getMessage(),
-            ], 500);
+                'message' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::mensajeUsuario($mensaje),
+            ], \App\Support\Arca\ArcaPadronConsultaFalloSupport::statusHttp($mensaje));
         }
     }
 

@@ -6,12 +6,17 @@ namespace App\Support\Ventas\Gastronomia;
 
 use App\ApiAnita;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Totales diarios Informix flash (caja): Σ flash_ayb + flash_estac por empresa y jornada.
  */
 final class GastronomiaControlFlashSupport
 {
+    private static bool $tablaAusente = false;
+
+    private static bool $tablaAusenteAvisada = false;
+
     /**
      * @param  list<int>  $empresaCodigos  Código Anita (flash_empresa), alineado con empresa.codigo ERP.
      * @return array<int, array<string, float>> codigo empresa => Y-m-d => total
@@ -28,7 +33,7 @@ final class GastronomiaControlFlashSupport
             $empresaCodigos,
         ), static fn (int $c): bool => $c > 0)));
 
-        if ($codigos === []) {
+        if ($codigos === [] || self::$tablaAusente) {
             return [];
         }
 
@@ -51,6 +56,11 @@ final class GastronomiaControlFlashSupport
         ]));
 
         if ($parsed['error_lectura'] !== null) {
+            if (ApiAnita::esTablaInformixAusente($parsed['error_lectura'])) {
+                $this->avisarTablaFlashAusente($parsed['error_lectura']);
+
+                return [];
+            }
             throw new \RuntimeException('No se pudo listar flash Anita (caja): '.$parsed['error_lectura']);
         }
 
@@ -92,7 +102,7 @@ final class GastronomiaControlFlashSupport
             $empresaCodigos,
         ), static fn (int $c): bool => $c > 0)));
 
-        if ($codigos === []) {
+        if ($codigos === [] || self::$tablaAusente) {
             return [];
         }
 
@@ -115,6 +125,11 @@ final class GastronomiaControlFlashSupport
         ]));
 
         if ($parsed['error_lectura'] !== null) {
+            if (ApiAnita::esTablaInformixAusente($parsed['error_lectura'])) {
+                $this->avisarTablaFlashAusente($parsed['error_lectura']);
+
+                return [];
+            }
             throw new \RuntimeException('No se pudo listar flash Anita (caja): '.$parsed['error_lectura']);
         }
 
@@ -138,5 +153,17 @@ final class GastronomiaControlFlashSupport
         }
 
         return $map;
+    }
+
+    private function avisarTablaFlashAusente(string $error): void
+    {
+        self::$tablaAusente = true;
+        if (self::$tablaAusenteAvisada) {
+            return;
+        }
+        self::$tablaAusenteAvisada = true;
+        Log::info('gastronomia.flash.tabla_ausente', [
+            'msg' => $error,
+        ]);
     }
 }

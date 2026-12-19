@@ -220,7 +220,8 @@ class PagoproveedorService
 
             return $out;
         } catch (\Throwable $e) {
-            Log::error('pagoproveedor.guardar.fallo', [
+            $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
+            Log::{$nivel}('pagoproveedor.guardar.fallo', [
                 'mensaje' => $e->getMessage(),
                 'archivo' => $e->getFile(),
                 'linea' => $e->getLine(),
@@ -310,7 +311,8 @@ class PagoproveedorService
 
             return $out;
         } catch (\Throwable $e) {
-            Log::error('pagoproveedor.actualizar.fallo', [
+            $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
+            Log::{$nivel}('pagoproveedor.actualizar.fallo', [
                 'id' => $id,
                 'mensaje' => $e->getMessage(),
                 'archivo' => $e->getFile(),

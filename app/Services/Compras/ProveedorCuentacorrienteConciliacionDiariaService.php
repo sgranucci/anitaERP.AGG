@@ -14,6 +14,7 @@ use App\Support\Compras\ProveedorCuentacorrienteAplicacionLiquidacionSupport;
 use App\Support\Compras\ProveedorCuentacorrienteConciliacionSupport;
 use App\Support\Compras\ProveedorCuentacorrienteDeudaFichaCuadreSupport;
 use App\Support\Compras\ProveedorCuentacorrienteGrillaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -458,17 +459,17 @@ class ProveedorCuentacorrienteConciliacionDiariaService
      */
     private function enviarMail(array $informe, array $config): array
     {
-        $email = trim((string) ($config['email'] ?? ''));
-        if ($email === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return [];
         }
 
         try {
-            Mail::to($email)->send(new ProveedorCuentacorrienteConciliacionDiaria($informe));
+            Mail::to($destinos)->send(new ProveedorCuentacorrienteConciliacionDiaria($informe));
 
             return [
                 'mail_enviado' => true,
-                'mail_destino' => $email,
+                'mail_destino' => implode(', ', $destinos),
             ];
         } catch (\Throwable $e) {
             Log::error('Conciliación CC proveedor: mail falló', ['error' => $e->getMessage()]);

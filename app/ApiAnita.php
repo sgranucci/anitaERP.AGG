@@ -425,6 +425,11 @@ class ApiAnita
         return 'Respuesta de lectura (unload) en escritura Anita: '.$limpia;
     }
 
+    public static function esTablaInformixAusente(?string $mensaje): bool
+    {
+        return is_string($mensaje) && str_contains($mensaje, 'is not in the database');
+    }
+
     /**
      * Detecta error en la respuesta del bridge (HTTP o legacy).
      * [] es válido: lista sin filas (consulta) o OK ambiguo en insert/update (bridge legacy/HTTP vacío).

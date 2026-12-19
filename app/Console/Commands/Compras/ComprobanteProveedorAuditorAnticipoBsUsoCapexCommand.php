@@ -3,6 +3,7 @@
 namespace App\Console\Commands\Compras;
 
 use App\Services\Compras\ComprobanteProveedorAuditorAnticipoBsUsoCapexService;
+use App\Support\Compras\OrdencompraUiConfigSupport;
 use Illuminate\Console\Command;
 
 class ComprobanteProveedorAuditorAnticipoBsUsoCapexCommand extends Command
@@ -18,6 +19,12 @@ class ComprobanteProveedorAuditorAnticipoBsUsoCapexCommand extends Command
     {
         if (! config('comprobante_proveedor_auditoria_erp.anticipo_bsuso_sin_capex.habilitada', true)) {
             $this->warn('Auditoría deshabilitada (comprobante_proveedor_auditoria_erp.anticipo_bsuso_sin_capex.habilitada).');
+
+            return self::SUCCESS;
+        }
+
+        if (! OrdencompraUiConfigSupport::pedirPartidaCapex()) {
+            $this->warn('Auditoría omitida: esta instalación no pide Capex en la orden de compra.');
 
             return self::SUCCESS;
         }

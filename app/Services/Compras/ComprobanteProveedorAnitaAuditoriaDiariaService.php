@@ -11,6 +11,7 @@ use App\Support\Compras\AnitaSync\ComprobanteProveedor\ComprobanteProveedorAnita
 use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\ComprobanteProveedorEstados;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -295,8 +296,8 @@ final class ComprobanteProveedorAnitaAuditoriaDiariaService
      */
     private function enviarMailSiCorresponde(array &$informe, array $config): void
     {
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return;
         }
 
@@ -312,9 +313,9 @@ final class ComprobanteProveedorAnitaAuditoriaDiariaService
         }
 
         try {
-            Mail::to($destino)->send(new ComprobanteProveedorAnitaAuditoriaDiaria($informe));
+            Mail::to($destinos)->send(new ComprobanteProveedorAnitaAuditoriaDiaria($informe));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('ComprobanteProveedorAnitaAuditoria: mail falló', [

@@ -66,16 +66,27 @@ class ReporteDefinibleSaldoReader
             ? substr($fechaCotizacionCierre, 0, 10)
             : null;
 
+        // c.codigo no tiene índice: el plan arranca por asiento y recorre todos
+        // los movimientos. Resolver ids deja entrar por asiento_movimiento_cuenta_asiento_idx.
+        $cuentaIds = DB::table('cuentacontable')
+            ->whereIn('empresa_id', $empresaIds)
+            ->where('tipocuenta', 1)
+            ->whereIn('codigo', $codigosStr)
+            ->pluck('id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
+        if ($cuentaIds === []) {
+            return [];
+        }
+
         $query = DB::table('asiento_movimiento as am')
             ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
             ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
             ->leftJoin('centrocosto as cc', 'cc.id', '=', 'am.centrocosto_id')
             ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
             ->whereIn('a.empresa_id', $empresaIds)
-            ->where('c.tipocuenta', 1)
-            ->whereNotNull('am.cuentacontable_id')
+            ->whereIn('am.cuentacontable_id', $cuentaIds)
             ->whereBetween('a.fecha', [$fechaDesde, $fechaHasta])
-            ->whereIn('c.codigo', $codigosStr)
             ->select([
                 'c.codigo',
                 'cc.codigo as ccosto_codigo',

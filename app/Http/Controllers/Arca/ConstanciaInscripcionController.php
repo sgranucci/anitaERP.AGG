@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Arca;
 
 use App\Http\Controllers\Controller;
 use App\Services\Arca\ConstanciaInscripcionService;
+use App\Support\Arca\ArcaPadronConsultaFalloSupport;
 use App\Support\Ventas\ArcaPadronImpuestosClienteValidacion;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -44,15 +45,8 @@ class ConstanciaInscripcionController extends Controller
         } catch (Exception $e) {
             $soap = $this->service->getLastSoapTrace();
             $mensaje = $e->getMessage();
-            $esTransporte = (bool) preg_match(
-                '/could not connect to host|failed to load external entity|ssl|timed out|connection refused/i',
-                $mensaje
-            );
-            // CUIT inexistente / inválida: negocio del padrón (igual que data.error → 422), no fallo de servidor.
-            $esNegocio = (bool) preg_match(
-                '/no existe persona|cuit inv[aá]lida|idPersona|no existe.*cuit|persona inexistente/i',
-                $mensaje
-            );
+            $esTransporte = ArcaPadronConsultaFalloSupport::esTransporte($mensaje);
+            $esNegocio = ArcaPadronConsultaFalloSupport::esNegocio($mensaje);
 
             Log::warning('arca.padron.constancia_fallo', [
                 'cuit' => preg_replace('/\D+/', '', (string) $request->input('cuit')),
@@ -61,18 +55,18 @@ class ConstanciaInscripcionController extends Controller
                 'negocio' => $esNegocio,
             ]);
 
-            // El titular CUIT en COT es informativo: devolvemos 503 (no 500) y un texto claro.
+            // El titular CUIT en COT es informativo: 503 (no 500) y un texto claro.
             if ($esTransporte) {
                 $mensaje = 'Padrón ARCA no disponible (no bloquea el COT)';
+            } elseif ($esNegocio) {
+                $mensaje = ArcaPadronConsultaFalloSupport::mensajeUsuario($mensaje);
             }
-
-            $status = $esTransporte ? 503 : ($esNegocio ? 422 : 500);
 
             return response()->json(array_filter([
                 'ok' => false,
                 'message' => $mensaje,
                 'soap' => $soap,
-            ]), $status);
+            ]), ArcaPadronConsultaFalloSupport::statusHttp($e->getMessage()));
         }
     }
 

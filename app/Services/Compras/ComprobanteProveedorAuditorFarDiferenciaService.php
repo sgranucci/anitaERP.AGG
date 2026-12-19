@@ -8,6 +8,7 @@ use App\Support\Compras\ComprobanteProveedorAuditorFarDiferenciaSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorModoCarga;
 use App\Support\Compras\ComprobanteProveedorOrigenEntrada;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -205,15 +206,15 @@ final class ComprobanteProveedorAuditorFarDiferenciaService
      */
     private function enviarMail(array &$informe, array $config, int $maxFilas): void
     {
-        $destino = trim((string) (
+        $destinos = EmailsMultiplesSupport::destinosMail((string) (
             $config['email']
             ?? config('comprobante_proveedor_auditoria_erp.email')
             ?? ''
         ));
-        if ($destino === '') {
-            $destino = trim((string) config('comprobante_proveedor_auditoria_erp.email', ''));
+        if ($destinos === []) {
+            $destinos = EmailsMultiplesSupport::destinosMail((string) config('comprobante_proveedor_auditoria_erp.email', ''));
         }
-        if ($destino === '') {
+        if ($destinos === []) {
             return;
         }
 
@@ -227,9 +228,9 @@ final class ComprobanteProveedorAuditorFarDiferenciaService
         $informeMail['desvios_truncados'] = count($informe['desvios']) > $maxFilas;
 
         try {
-            Mail::to($destino)->send(new ComprobanteProveedorAuditorFarDiferenciaMail($informeMail));
+            Mail::to($destinos)->send(new ComprobanteProveedorAuditorFarDiferenciaMail($informeMail));
             $informe['mail_enviado'] = true;
-            $informe['mail_destino'] = $destino;
+            $informe['mail_destino'] = implode(', ', $destinos);
         } catch (Throwable $e) {
             $informe['mail_error'] = $e->getMessage();
             Log::error('auditor_far_diferencia.mail', ['error' => $e->getMessage()]);

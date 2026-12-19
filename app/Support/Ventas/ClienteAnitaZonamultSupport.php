@@ -226,7 +226,7 @@ final class ClienteAnitaZonamultSupport
             self::$mapaPorJurisdiccion = self::mapaFallbackConfig();
             if (self::$mapaPorJurisdiccion !== []) {
                 try {
-                    Log::warning('ClienteAnitaZonamult: usando fallback config cliente_anita.zonamult_por_jurisdiccion');
+                    Log::info('ClienteAnitaZonamult: usando fallback config cliente_anita.zonamult_por_jurisdiccion');
                 } catch (\Throwable) {
                     // CLI sin permiso de escritura en storage/logs
                 }

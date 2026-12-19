@@ -1122,12 +1122,23 @@ class ProveedorController extends Controller
                 'soap' => $data['soap'] ?? null,
             ], $httpOk ? 200 : 422);
         } catch (\Throwable $e) {
-            report($e);
+            $mensaje = $e->getMessage();
+            if (\App\Support\Arca\ArcaPadronConsultaFalloSupport::debeReportar($mensaje)) {
+                report($e);
+            } else {
+                Log::warning('proveedor.padron_arca_fallo', [
+                    'proveedor_id' => $proveedor->id,
+                    'cuit' => $cuit,
+                    'error' => $mensaje,
+                    'transporte' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::esTransporte($mensaje),
+                    'negocio' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::esNegocio($mensaje),
+                ]);
+            }
 
             return response()->json([
                 'ok' => false,
-                'message' => $e->getMessage(),
-            ], 500);
+                'message' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::mensajeUsuario($mensaje),
+            ], \App\Support\Arca\ArcaPadronConsultaFalloSupport::statusHttp($mensaje));
         }
     }
 

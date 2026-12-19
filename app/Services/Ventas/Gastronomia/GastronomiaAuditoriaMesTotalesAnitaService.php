@@ -207,19 +207,20 @@ final class GastronomiaAuditoriaMesTotalesAnitaService
     public function enviarCorreo(array $informe, ?string $destinoOverride = null): array
     {
         $config = config('gastronomia.auditoria_mes_totales_anita', []);
-        $destino = trim((string) ($destinoOverride ?? $config['email'] ?? ''));
-        if ($destino === '') {
-            $destino = trim((string) config('gastronomia.auditoria_anita_diaria.email', ''));
+        $destinos = \App\Support\Mail\EmailsMultiplesSupport::destinosMail((string) ($destinoOverride ?? $config['email'] ?? ''));
+        if ($destinos === []) {
+            $destinos = \App\Support\Mail\EmailsMultiplesSupport::destinosMail((string) config('gastronomia.auditoria_anita_diaria.email', ''));
         }
-        if ($destino === '') {
+        if ($destinos === []) {
             return ['enviado' => false, 'error' => 'Sin destino de correo configurado'];
         }
+        $destino = implode(', ', $destinos);
 
         $excel = $this->construirContenidoExcel($informe);
         $nombre = $this->nombreArchivoExcel($informe);
 
         try {
-            \Illuminate\Support\Facades\Mail::to($destino)->send(
+            \Illuminate\Support\Facades\Mail::to($destinos)->send(
                 new \App\Mail\Ventas\GastronomiaAuditoriaMesTotalesAnita($informe, $excel, $nombre),
             );
             \Illuminate\Support\Facades\Log::info('gastronomia.auditoria_mes_totales_anita.mail_ok', [

@@ -326,12 +326,23 @@ class PuntoventaController extends Controller
                 'pais_id' => (int) config('puntoventa_anita.default_pais_id', 1),
             ]);
         } catch (Exception $e) {
+            $mensaje = $e->getMessage();
+            if (\App\Support\Arca\ArcaPadronConsultaFalloSupport::debeReportar($mensaje)) {
+                report($e);
+            } else {
+                Log::warning('puntoventa.padron_arca_fallo', [
+                    'empresa_id' => $empresaId,
+                    'cuit' => $cuit,
+                    'error' => $mensaje,
+                ]);
+            }
+
             return response()->json([
                 'ok' => false,
-                'message' => $e->getMessage(),
+                'message' => \App\Support\Arca\ArcaPadronConsultaFalloSupport::mensajeUsuario($mensaje),
                 'cuit' => $cuit,
                 'empresa_id' => $empresaId,
-            ], 500);
+            ], \App\Support\Arca\ArcaPadronConsultaFalloSupport::statusHttp($mensaje));
         }
     }
 

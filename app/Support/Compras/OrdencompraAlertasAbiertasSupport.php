@@ -131,11 +131,35 @@ final class OrdencompraAlertasAbiertasSupport
     }
 
     /**
+     * El derived de recepciones unido a todas las líneas abiertas examinaba ~350k filas.
+     * Se leen líneas, recibido por línea y cabeceras por separado, y el saldo se arma en memoria.
+     *
      * @return \Illuminate\Support\Collection<int, object>
      */
     private static function consultarAbiertasConSaldo(?int $empresaId)
     {
-        $recibidoSub = DB::table('recepcion_proveedor_articulo as rpa')
+        $lineas = DB::table('ordencompra_articulo as oa')
+            ->join('ordencompra as oc', 'oc.id', '=', 'oa.ordencompra_id')
+            ->whereIn('oc.estadoordencompra', [
+                OrdencompraEstados::APROBADA,
+                OrdencompraEstados::CUMPLIDA,
+            ])
+            ->where(function ($q) {
+                $q->whereNull('oa.estado_linea_oc')
+                    ->orWhere('oa.estado_linea_oc', '!=', OrdencompraLineaEstados::CERRADA);
+            })
+            ->when($empresaId !== null && $empresaId > 0, function ($q) use ($empresaId) {
+                $q->where('oc.empresa_id', $empresaId);
+            })
+            ->select('oa.id', 'oa.ordencompra_id', 'oa.cantidad')
+            ->get();
+
+        if ($lineas->isEmpty()) {
+            return collect();
+        }
+
+        $recibidoPorLinea = [];
+        $recibidos = DB::table('recepcion_proveedor_articulo as rpa')
             ->join('recepcion_proveedor as rp', 'rp.id', '=', 'rpa.recepcion_proveedor_id')
             ->where('rp.estado', Recepcion_Proveedor::ESTADO_CONFIRMADA)
             ->whereIn('rp.tipo', [
@@ -154,47 +178,62 @@ final class OrdencompraAlertasAbiertasSupport
                     Recepcion_Proveedor::TIPO_RECEPCION,
                     Recepcion_Proveedor::TIPO_DEVOLUCION,
                 ]
-            );
+            )
+            ->get();
+        foreach ($recibidos as $rec) {
+            $recibidoPorLinea[(int) $rec->linea_id] = (float) $rec->cantidad_recibida;
+        }
 
-        $query = DB::table('ordencompra as oc')
+        $totalesPorOc = [];
+        foreach ($lineas as $linea) {
+            $ocId = (int) $linea->ordencompra_id;
+            if (! isset($totalesPorOc[$ocId])) {
+                $totalesPorOc[$ocId] = ['pedida' => 0.0, 'recibida' => 0.0];
+            }
+            $totalesPorOc[$ocId]['pedida'] += (float) $linea->cantidad;
+            $totalesPorOc[$ocId]['recibida'] += $recibidoPorLinea[(int) $linea->id] ?? 0.0;
+        }
+
+        $ocIds = [];
+        foreach ($totalesPorOc as $ocId => $tot) {
+            if ($tot['pedida'] > $tot['recibida'] + 0.000001) {
+                $ocIds[] = (int) $ocId;
+            }
+        }
+        if ($ocIds === []) {
+            return collect();
+        }
+
+        $cabeceras = DB::table('ordencompra as oc')
             ->join('proveedor as p', 'p.id', '=', 'oc.proveedor_id')
             ->join('empresa as e', 'e.id', '=', 'oc.empresa_id')
-            ->join('ordencompra_articulo as oa', 'oa.ordencompra_id', '=', 'oc.id')
-            ->where(function ($q) {
-                $q->whereNull('oa.estado_linea_oc')
-                    ->orWhere('oa.estado_linea_oc', '!=', OrdencompraLineaEstados::CERRADA);
-            })
-            ->leftJoinSub($recibidoSub, 'rec', function ($join) {
-                $join->on('rec.linea_id', '=', 'oa.id');
-            })
-            ->whereIn('oc.estadoordencompra', [
-                OrdencompraEstados::APROBADA,
-                OrdencompraEstados::CUMPLIDA,
-            ])
-            ->when($empresaId !== null && $empresaId > 0, function ($q) use ($empresaId) {
-                $q->where('oc.empresa_id', $empresaId);
-            })
-            ->groupBy(
-                'oc.id',
-                'oc.numeroordencompra',
-                'oc.fecha',
-                'oc.fechaentrega',
-                'oc.proveedor_id',
-                'oc.empresa_id',
-                'oc.estadoordencompra',
-                'p.nombre',
-                'e.nombre'
-            )
-            ->havingRaw('SUM(oa.cantidad) > COALESCE(SUM(rec.cantidad_recibida), 0) + 0.000001')
+            ->whereIn('oc.id', $ocIds)
             ->selectRaw('oc.id, oc.numeroordencompra, oc.fecha, oc.fechaentrega, oc.proveedor_id, oc.empresa_id, oc.estadoordencompra')
             ->selectRaw('p.nombre as proveedor_nombre, e.nombre as empresa_nombre')
-            ->selectRaw('SUM(oa.cantidad) as cantidad_pedida')
-            ->selectRaw('COALESCE(SUM(rec.cantidad_recibida), 0) as cantidad_recibida')
-            ->orderBy('oc.fechaentrega')
-            ->orderBy('oc.fecha')
-            ->orderBy('oc.numeroordencompra');
+            ->get();
 
-        return $query->get();
+        $filas = [];
+        foreach ($cabeceras as $cab) {
+            $ocId = (int) $cab->id;
+            $cab->cantidad_pedida = $totalesPorOc[$ocId]['pedida'];
+            $cab->cantidad_recibida = $totalesPorOc[$ocId]['recibida'];
+            $filas[] = $cab;
+        }
+
+        usort($filas, static function ($a, $b) {
+            $cmp = strcmp((string) $a->fechaentrega, (string) $b->fechaentrega);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            $cmp = strcmp((string) $a->fecha, (string) $b->fecha);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+
+            return ((int) $a->numeroordencompra) <=> ((int) $b->numeroordencompra);
+        });
+
+        return collect($filas);
     }
 
     /**

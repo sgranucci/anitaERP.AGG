@@ -13,6 +13,7 @@ use App\Services\Ventas\MaquinavendingRendicionAnitaSyncService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -139,10 +140,11 @@ final class GastronomiaAnitaAuditoriaDiariaService
         ];
 
         if ($enviarMail && ! $dryRun && $informe['requiere_alerta']) {
-            $destino = trim((string) ($config['email'] ?? ''));
-            if ($destino !== '') {
+            $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+            if ($destinos !== []) {
+                $destino = implode(', ', $destinos);
                 try {
-                    Mail::to($destino)->send(new GastronomiaAnitaAuditoriaDiaria($informe));
+                    Mail::to($destinos)->send(new GastronomiaAnitaAuditoriaDiaria($informe));
                     $informe['mail_enviado'] = true;
                     $informe['mail_destino'] = $destino;
                 } catch (\Throwable $e) {

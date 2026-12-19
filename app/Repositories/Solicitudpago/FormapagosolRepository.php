@@ -95,6 +95,9 @@ class FormapagosolRepository implements FormapagosolRepositoryInterface
             'campos' => 'fpsol_id, fpsol_desc',
         ];
         $parsed = ApiAnita::parsearRespuestaLista($apiAnita->apiCall($data));
+        if (($parsed['error_lectura'] ?? null) !== null && ApiAnita::esTablaInformixAusente($parsed['error_lectura'])) {
+            return;
+        }
         foreach ($parsed['filas'] as $row) {
             $codigo = (int) ($row->fpsol_id ?? 0);
             if ($codigo <= 0) {

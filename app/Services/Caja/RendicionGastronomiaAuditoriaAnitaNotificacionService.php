@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Caja;
 
 use App\Mail\Caja\RendicionGastronomiaAuditoriaAnita as RendicionGastronomiaAuditoriaAnitaMail;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -34,17 +35,18 @@ final class RendicionGastronomiaAuditoriaAnitaNotificacionService
     public function enviarCorreo(array $informe): array
     {
         $config = config('rendicion_gastronomia_anita.auditoria_diaria', []);
-        $destino = trim((string) ($config['email'] ?? ''));
-        if ($destino === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return ['enviado' => false, 'error' => 'Sin destino de correo configurado (RENDICION_GASTRONOMIA_AUDITORIA_EMAIL)'];
         }
+        $destino = implode(', ', $destinos);
 
         if (! $this->debeEnviarMail($informe)) {
             return ['enviado' => false, 'error' => 'Sin alertas y email_si_ok deshabilitado'];
         }
 
         try {
-            Mail::to($destino)->send(new RendicionGastronomiaAuditoriaAnitaMail($informe));
+            Mail::to($destinos)->send(new RendicionGastronomiaAuditoriaAnitaMail($informe));
             Log::info('rendicion_gastronomia.auditoria_anita.mail_ok', [
                 'destino' => $destino,
                 'fecha_jornada' => $informe['fecha_jornada'] ?? null,

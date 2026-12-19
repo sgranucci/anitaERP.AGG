@@ -13,6 +13,7 @@ use App\Support\Stock\RecepcionProveedorAnitaSalidaSupport;
 use App\Support\Stock\RecepcionProveedorAsientoAuditoriaSupport;
 use App\Support\Stock\RecepcionProveedorCuadreContableSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
+use App\Support\Mail\EmailsMultiplesSupport;
 use App\Support\Stock\RecepcionProveedorImpuestoInternoSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -195,18 +196,18 @@ final class RecepcionProveedorAsientoAuditoriaDiariaService
         $informe['requiere_alerta'] = $informe['discrepancias'] !== [] || $informe['errores_lectura'] !== [];
 
         if ($enviarMail && $informe['requiere_alerta']) {
-            $destino = trim((string) ($config['email'] ?? ''));
-            if ($destino !== '') {
+            $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+            if ($destinos !== []) {
                 try {
-                    Mail::to($destino)->send(new RecepcionProveedorAsientoAuditoriaDiaria($informe));
+                    Mail::to($destinos)->send(new RecepcionProveedorAsientoAuditoriaDiaria($informe));
                     $informe['mail_enviado'] = true;
-                    $informe['mail_destino'] = $destino;
+                    $informe['mail_destino'] = implode(', ', $destinos);
                 } catch (\Throwable $e) {
                     $informe['mail_enviado'] = false;
                     $informe['mail_error'] = $e->getMessage();
                     Log::error('recepcion_proveedor.auditoria_asientos_com.mail_fallo', [
                         'fecha' => $fecha,
-                        'destino' => $destino,
+                        'destino' => implode(', ', $destinos),
                         'msg' => $e->getMessage(),
                     ]);
                 }

@@ -14,6 +14,7 @@ use App\Support\Compras\AnitaSync\Ordencompra\OrdencompraAnitaWhereSupport;
 use App\Support\Compras\SuscripcionSupport;
 use App\Support\Stock\RecepcionProveedorAnitaReferenciaSupport;
 use App\Support\Stock\RecepcionProveedorAnitaSalidaSupport;
+use App\Support\Mail\EmailsMultiplesSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -390,17 +391,17 @@ final class OrdencompraAnitaAuditoriaDiariaService
      */
     private function enviarMail(array $informe, array $config): array
     {
-        $email = trim((string) ($config['email'] ?? ''));
-        if ($email === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) ($config['email'] ?? ''));
+        if ($destinos === []) {
             return [];
         }
 
         try {
-            Mail::to($email)->send(new OrdencompraAnitaAuditoriaDiaria($informe));
+            Mail::to($destinos)->send(new OrdencompraAnitaAuditoriaDiaria($informe));
 
             return [
                 'mail_enviado' => true,
-                'mail_destino' => $email,
+                'mail_destino' => implode(', ', $destinos),
             ];
         } catch (\Throwable $e) {
             Log::error('OrdencompraAnitaAuditoria: mail falló', ['error' => $e->getMessage()]);

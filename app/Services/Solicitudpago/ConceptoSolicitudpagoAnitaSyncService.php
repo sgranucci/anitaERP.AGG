@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Log;
  */
 class ConceptoSolicitudpagoAnitaSyncService
 {
+    private bool $tablaAnitaAusente = false;
+
     public function __construct(
         private Sector_SolicitudpagoRepositoryInterface $sectorRepository,
         private FormapagosolRepositoryInterface $formapagosolRepository,
@@ -42,6 +44,16 @@ class ConceptoSolicitudpagoAnitaSyncService
 
         $api = new ApiAnita();
         $cabeceras = $this->listarTabla($api, 'concsolmae', 'csolm_id, csolm_detalle, csolm_sector, csolm_forma_pago, csolm_estado');
+        if ($this->tablaAnitaAusente) {
+            Log::info('concepto_solicitudpago.anita_sync.omitido', [
+                'motivo' => 'Tablas concsol* ausentes en Anita',
+            ]);
+
+            return [
+                'conceptos' => 0,
+                'cuentas' => Concepto_Solicitudpago_Cuenta::query()->count(),
+            ];
+        }
         $usuarios = $this->agruparPorConcepto(
             $this->listarTabla($api, 'concsolusu', 'csolu_id, csolu_nivel, csolu_usuario, csolu_usuario_orig, csolu_desde_monto'),
             'csolu_id'
@@ -123,6 +135,16 @@ class ConceptoSolicitudpagoAnitaSyncService
             $this->listarTabla($api, 'concsolcta', 'csolc_id, csolc_empresa, csolc_cuenta, csolc_ccosto, csolc_d_h'),
             'csolc_id'
         );
+        if ($this->tablaAnitaAusente) {
+            Log::info('concepto_solicitudpago.anita_sync.omitido', [
+                'motivo' => 'Tablas concsol* ausentes en Anita',
+            ]);
+
+            return [
+                'conceptos' => 0,
+                'cuentas' => Concepto_Solicitudpago_Cuenta::query()->count(),
+            ];
+        }
         $mapaEmpresas = Empresa::query()->pluck('id', 'codigo')->all();
         $mapaCcosto = Centrocosto::query()->pluck('id', 'codigo')->all();
         $conceptos = 0;
@@ -158,10 +180,18 @@ class ConceptoSolicitudpagoAnitaSyncService
         ]));
 
         if ($parsed['error_lectura'] !== null) {
-            Log::warning('concepto_solicitudpago.anita_sync.lectura', [
-                'tabla' => $tabla,
-                'error' => $parsed['error_lectura'],
-            ]);
+            if (ApiAnita::esTablaInformixAusente($parsed['error_lectura'])) {
+                $this->tablaAnitaAusente = true;
+                Log::info('concepto_solicitudpago.anita_sync.tabla_ausente', [
+                    'tabla' => $tabla,
+                    'error' => $parsed['error_lectura'],
+                ]);
+            } else {
+                Log::warning('concepto_solicitudpago.anita_sync.lectura', [
+                    'tabla' => $tabla,
+                    'error' => $parsed['error_lectura'],
+                ]);
+            }
         }
 
         return $parsed['filas'];

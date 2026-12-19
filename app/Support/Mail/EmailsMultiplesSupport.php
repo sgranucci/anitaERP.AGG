@@ -56,4 +56,26 @@ class EmailsMultiplesSupport
 
         return self::invalidos($raw) === [];
     }
+
+    /**
+     * Destinatarios para Mail::to(). Acepta un correo, varios separados por coma/;/espacio, o una lista.
+     *
+     * @param  string|list<string>|null  $raw
+     * @return list<string>
+     */
+    public static function destinosMail(string|array|null $raw): array
+    {
+        if (is_array($raw)) {
+            $emails = [];
+            foreach ($raw as $item) {
+                foreach (self::parse((string) $item) as $email) {
+                    $emails[] = $email;
+                }
+            }
+
+            return array_values(array_unique($emails));
+        }
+
+        return self::parse((string) $raw);
+    }
 }

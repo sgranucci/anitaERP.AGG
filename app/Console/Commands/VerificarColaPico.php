@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Mail\Queue\ColaPicoAlerta;
+use App\Support\Mail\EmailsMultiplesSupport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -126,12 +127,13 @@ class VerificarColaPico extends Command
      */
     private function enviarCorreo(array $informe, int $exitCode = 0): void
     {
-        $email = trim((string) config('queue.verificacion_pico.email', ''));
-        if ($email === '') {
+        $destinos = EmailsMultiplesSupport::destinosMail((string) config('queue.verificacion_pico.email', ''));
+        if ($destinos === []) {
             $this->warn('Sin destinatario (QUEUE_VERIFICACION_PICO_EMAIL).');
 
             return;
         }
+        $email = implode(', ', $destinos);
 
         $throttleMin = max(0, (int) config('queue.verificacion_pico.email_throttle_minutos', 15));
         $cacheKey = 'queue_verificacion_pico_mail:'.($informe['status'] ?? 'unknown');
@@ -143,7 +145,7 @@ class VerificarColaPico extends Command
         }
 
         try {
-            Mail::to($email)->send(new ColaPicoAlerta($informe));
+            Mail::to($destinos)->send(new ColaPicoAlerta($informe));
             $this->info('Correo enviado a '.$email);
 
             if ($throttleMin > 0 && $exitCode !== 0) {
