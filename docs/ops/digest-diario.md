@@ -24,6 +24,7 @@ Cada mañana a las **10:00** se genera el resumen del **día anterior** y se env
 - Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
 - Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail` (hora en `deploy/cron/anitaERP-ops-digest` y `OPS_DIGEST_HORA_MAIL`).
 - El resumen lista las URLs de **HTTP 500** (método + path) cuando hay.
+- El resumen separa **HTTP 404** de LAN (app) y externos (scanners). El top de 404 LAN va en el mail.
 
 ## Tráfico Apache (access logs)
 
@@ -103,3 +104,12 @@ Escanea ~1.4M filas. Usar `AuditsConsultaSupport::recientes(TesoreriaCrownCasino
 | `zonamult` / `zonm_codjur` | Esquema sin `zonm_codjur` | Mitigado (fallback config; retries en debug) |
 | `venibr delete` 206 “not in the database” | Modo mínimo gastro no graba `venibr`; IFX sala no tiene la tabla | Mitigado: `borraAnita` omite tablas del modo mínimo |
 | `anita_bridge.list_csv_faltante_reintento` | Reintento UNLOAD/cmd_sql | Mitigado: log a `debug` (no entra en warning+) |
+
+### Warnings Laravel (El Bierzo / 2026-12)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| `facturacion.pedido.lento` | Pico de facturación: numerador/asiento, y en Villa 100% la grabación síncrona `pendmae`/`pendmov` del remito (un INSERT al bridge por línea) mientras la cola Anita escribe la venta anterior. | Profiler marca `remito_previo_*`. `pendmov` pasa a `insertBatch` (un viaje). Requiere `apiERP.php` nuevo en el bridge; si no, fallback fila por fila. |
+| `cliente.anita_bridge.fallo` climae 263 | UPDATE de ficha con fila tomada en Informix; el save del ERP hacía rollback. | Mitigado: `ApiAnita::apiCallEscritura` reintenta lock (debug). Warning solo si se agotan. |
+| `cotizacion.leeapi.moneda_extra_ausente` | Maestro Bierzo solo pesos/dólares; euro y PCH no están. | Mitigado: log a `info`. El `warn` de consola se mantiene. |
+| HTTP 404 ~2700 | Casi todo scanners externos. En LAN: `asignapreciocliente//{cliente}` sin artículo, y fotos de artículo faltantes. | Digest separa 404 LAN vs externos. JS de pedido/remito no llama el precio sin artículo. |

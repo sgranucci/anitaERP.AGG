@@ -1097,11 +1097,15 @@
 
 	function asignaPrecio(ptr, Particulo_id, Ptalle_id)
 	{
-		let codigocliente = $('#codigocliente').val();
-		let articulo_id = $(ptr).parents("tr").find(".articulo_id").val();
+		let codigocliente = ($('#codigocliente').val() || '').toString().trim();
+		let articulo_id = (($(ptr).parents("tr").find(".articulo_id").val() || Particulo_id || '') + '').toString().trim();
 		var precio, listaprecio_id, incluyeimpuesto, moneda_id;
 
-		$.get(carpetaBase+'/stock/asignapreciocliente/'+articulo_id+'/'+codigocliente, function(data){
+		if (!codigocliente || !articulo_id) {
+			return;
+		}
+
+		$.get(carpetaBase+'/stock/asignapreciocliente/'+articulo_id+'/'+encodeURIComponent(codigocliente), function(data){
            	var prec = $.map(data, function(value, index){
                	return [value];
            	});

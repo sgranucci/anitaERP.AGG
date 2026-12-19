@@ -23,6 +23,26 @@ final class PedidoFacturaAnitaArchivosSupport
     public const TOLERANCIA_KILOS_DETALLE = 0.05;
 
     /**
+     * Renglón de artículo sin kilos, piezas ni cajas. El mostrador puede dejarlo en el ERP;
+     * Anita no lo espera en compaux/stkmov. Las leyendas `texto` sí se graban con cantidad 0.
+     *
+     * @param  array<string, mixed>  $linea
+     */
+    public static function lineaArticuloSinCantidad(array $linea): bool
+    {
+        $sku = trim((string) ($linea['sku'] ?? ''));
+        if ($sku === '' || strcasecmp($sku, 'texto') === 0) {
+            return false;
+        }
+
+        $cantidad = (float) ($linea['cantidad'] ?? 0);
+        $pieza = (float) ($linea['pieza'] ?? 0);
+        $caja = (float) ($linea['caja'] ?? 0);
+
+        return abs($cantidad) < 0.00001 && abs($pieza) < 0.00001 && abs($caja) < 0.00001;
+    }
+
+    /**
      * @param  array<string, mixed>|null  $anitaPendiente
      * @param  array<string, mixed>|null  $vencaePendiente
      * @return list<string>
@@ -774,6 +794,9 @@ final class PedidoFacturaAnitaArchivosSupport
             // Concepto / renglón técnico sin artículo: Anita graba "texto", no el código del concepto.
             // Si lo esperamos como SKU (ej. "1"), el chequeo de colisión da falso positivo.
             if (empty($linea['articulo_id'])) {
+                continue;
+            }
+            if (self::lineaArticuloSinCantidad($linea)) {
                 continue;
             }
             $skus[$sku] = $sku;

@@ -107,7 +107,7 @@ class ApiAnita
     {
         $acc = (string) ($data['acc'] ?? '');
 
-        if (in_array($acc, ['insert', 'update', 'delete'], true)
+        if (in_array($acc, ['insert', 'insertBatch', 'update', 'delete'], true)
             && ! filter_var(config('anita.escritura_habilitada', true), FILTER_VALIDATE_BOOLEAN)
         ) {
             Log::info('anita_bridge.escritura_bloqueada', [
@@ -236,7 +236,7 @@ class ApiAnita
             // insert/update/delete: body vacío NO confirma persistencia (Informix ocupado /
             // bridge cortado). Se normaliza a [] por compat legacy; quien grabe ctamov debe
             // verificar leyendo de vuelta (AsientoRepository) o exigirFilasAfectadas.
-            if (in_array($acc, ['insert', 'update', 'delete'], true)) {
+            if (in_array($acc, ['insert', 'insertBatch', 'update', 'delete'], true)) {
                 Log::warning('anita_bridge.escritura_body_vacio', [
                     'acc' => $acc,
                     'tabla' => $data['tabla'] ?? null,
@@ -312,6 +312,23 @@ class ApiAnita
             || stripos($m, 'Failed to connect') !== false
             || stripos($m, 'Recv failure') !== false
             || stripos($m, 'transfer closed') !== false;
+    }
+
+    /**
+     * Informix 263 / ISAM 107: la fila está tomada. El INSERT/UPDATE/DELETE no se aplicó.
+     */
+    public static function esErrorFilaBloqueada(?string $mensaje): bool
+    {
+        if ($mensaje === null || trim($mensaje) === '') {
+            return false;
+        }
+
+        $m = mb_strtolower($mensaje);
+
+        return str_contains($m, 'could not lock')
+            || str_contains($m, 'record is locked')
+            || str_contains($m, 'bloqueado')
+            || preg_match('/(^|\D)(-?263|-?107):/', $m) === 1;
     }
 
     /**
@@ -521,8 +538,30 @@ class ApiAnita
             throw new \RuntimeException('Error al grabar en Anita ('.$contexto.'): '.$errWhere);
         }
 
-        $raw = (string) $this->apiCall($payload);
-        $err = self::extraerMensajeError($raw === '' ? null : $raw);
+        // insertBatch no se reintenta entero: si cortó a mitad, las filas ya grabadas se duplicarían.
+        $accEscritura = strtolower(trim((string) ($payload['acc'] ?? '')));
+        $maxIntentosLock = $accEscritura === 'insertbatch'
+            ? 1
+            : max(1, (int) config('anita.bridge_lock_reintentos', 3));
+        $raw = '';
+        $err = null;
+        for ($intento = 1; $intento <= $maxIntentosLock; $intento++) {
+            $raw = (string) $this->apiCall($payload);
+            $err = self::extraerMensajeError($raw === '' ? null : $raw);
+            if ($err !== null && self::esErrorFilaBloqueada($err) && $intento < $maxIntentosLock) {
+                // Reintento esperado: debug. El warning del digest queda para el fallo final.
+                Log::debug('anita_bridge.escritura_lock_reintento', [
+                    'intento' => $intento,
+                    'contexto' => $contexto,
+                    'tabla' => $payload['tabla'] ?? null,
+                    'acc' => $payload['acc'] ?? null,
+                    'mensaje' => $err,
+                ]);
+                usleep(350000 * $intento);
+                continue;
+            }
+            break;
+        }
         if ($err !== null) {
             // $logEvento vacío: el caller registra (p. ej. borraAnitaDeleteSeguro con 206 esperado).
             if ($logEvento !== '') {
@@ -832,6 +871,14 @@ class ApiAnita
                 break;
             case 'insert':
                 $sql = 'INSERT INTO '.$data['tabla'].' ('.$data['campos'].') VALUES ('.$data['valores'].')';
+                break;
+            case 'insertBatch':
+                $filas = is_array($data['filas'] ?? null) ? $data['filas'] : [];
+                $partes = [];
+                foreach ($filas as $valoresFila) {
+                    $partes[] = 'INSERT INTO '.$data['tabla'].' ('.$data['campos'].') VALUES ('.$valoresFila.')';
+                }
+                $sql = implode('; ', $partes);
                 break;
             case 'update':
                 $sql = 'UPDATE '.$data['tabla'].' SET '.$data['valores'].' '.$data['whereArmado'];

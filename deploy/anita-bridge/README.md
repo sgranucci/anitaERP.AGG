@@ -4,8 +4,10 @@ Copia canónica del bridge HTTP → Informix. **No** se sirve desde este repo: v
 
 | Cliente | Archivo en repo | Destino en Anita |
 |---|---|---|
-| El Bierzo / genérico | `/apiERP.php` (raíz del repo) | según instalación |
+| El Bierzo / genérico | `/apiERP.php` (raíz del repo) | `http://192.168.59.103/apiERP.php` (Bierzo) |
 | **Crown** | `apiERP.crown.php` | `ac-server1:/usr2/www/http/apiERP.php` |
+
+`insertBatch` graba varias filas en un solo viaje (`sql` con varios INSERT). El remito Bierzo lo usa para `pendmov`. El bridge vivo tiene que tener este `apiERP.php`; si responde `acc desconocida insertBatch`, el ERP vuelve al insert fila por fila.
 
 ## Crown — deploy
 

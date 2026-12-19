@@ -170,6 +170,27 @@ switch ($data['acc']) {
 	case 'insert':
 		$sql = 'INSERT INTO '.$data['tabla'].' ('.$data['campos'].') VALUES ('.$data['valores'].')';
 		break;
+	case 'insertBatch':
+		$tabla_batch = trim((string) $data['tabla']);
+		$filas_batch = (array_key_exists('filas', $data) && is_array($data['filas'])) ? $data['filas'] : array();
+		$err_batch = '';
+		if ($tabla_batch === '' || ! preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $tabla_batch)) {
+			$err_batch = 'insertBatch: tabla inválida';
+		} elseif (count($filas_batch) < 1) {
+			$err_batch = 'insertBatch: sin filas';
+		} elseif (count($filas_batch) > 80) {
+			$err_batch = 'insertBatch: máximo 80 filas';
+		}
+		if ($err_batch !== '') {
+			header('Content-Type: application/json; charset=utf-8');
+			echo json_encode(array('Error' => $err_batch));
+			exit;
+		}
+		$sql = '';
+		foreach ($filas_batch as $valores_fila) {
+			$sql .= 'INSERT INTO '.$tabla_batch.' ('.$data['campos'].') VALUES ('.$valores_fila.");\n";
+		}
+		break;
 	case 'update':
 		$sql = 'UPDATE '.$data['tabla'].' SET '.$data['valores'].' '.$data['whereArmado'];
 		break;

@@ -264,6 +264,18 @@ def access_line_date(ts: str) -> Optional[date]:
         return None
 
 
+def ip_es_lan(ip: str) -> bool:
+    if ip in ("::1", "localhost"):
+        return True
+    if ip.startswith("127.") or ip.startswith("10.") or ip.startswith("192.168."):
+        return True
+    if ip.startswith("172."):
+        partes = ip.split(".")
+        if len(partes) >= 2 and partes[1].isdigit() and 16 <= int(partes[1]) <= 31:
+            return True
+    return False
+
+
 def digest_access(
     paths: Iterable[Path],
     target: date,
@@ -274,6 +286,8 @@ def digest_access(
     by_ip: Counter[str] = Counter()
     by_minute: Counter[str] = Counter()
     by_500: Counter[str] = Counter()
+    by_404_lan: Counter[str] = Counter()
+    by_404_ext: Counter[str] = Counter()
     total = 0
     unreadable: list[str] = []
     files_used: list[str] = []
@@ -306,6 +320,12 @@ def digest_access(
                         by_ip[ip] += 1
                         if status == "500":
                             by_500[f"{method} {pth}"] += 1
+                        if status == "404":
+                            clave_404 = f"{method} {pth}"
+                            if ip_es_lan(ip):
+                                by_404_lan[clave_404] += 1
+                            else:
+                                by_404_ext[clave_404] += 1
                         # minuto para pico RPS aproximado
                         # ts: 14/Dec/2026:09:15:01 -0300
                         try:
@@ -323,6 +343,9 @@ def digest_access(
         peak_minute, peak_count = by_minute.most_common(1)[0]
         # RPS approx = count/60
     top_500 = by_500.most_common(min(15, top_n))
+    n_404_lan = sum(by_404_lan.values())
+    n_404_ext = sum(by_404_ext.values())
+    top_404_lan = by_404_lan.most_common(min(15, top_n))
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Total requests: {total}",
@@ -338,6 +361,15 @@ def digest_access(
         lines.append(f"HTTP 500 — top {len(top_500)} (método + path sin query):")
         for key, n in top_500:
             lines.append(f"  {n:7d}  {key}")
+    if n_404_lan or n_404_ext:
+        lines.append("")
+        lines.append(
+            f"HTTP 404: LAN {n_404_lan} (app) / externos {n_404_ext} (scanners u orígenes fuera de LAN)"
+        )
+        if top_404_lan:
+            lines.append(f"HTTP 404 LAN — top {len(top_404_lan)} (método + path sin query):")
+            for key, n in top_404_lan:
+                lines.append(f"  {n:7d}  {key}")
     lines.append("")
     lines.append(f"Top {top_n} URLs (sin query string):")
     for pth, n in by_path.most_common(top_n):
@@ -360,10 +392,14 @@ def digest_access(
     meta = {
         "total": total,
         "status_500": by_status.get("500", 0),
+        "status_404": by_status.get("404", 0),
+        "status_404_lan": n_404_lan,
+        "status_404_ext": n_404_ext,
         "peak_minute": peak_minute,
         "peak_count": peak_count,
         "top_paths": by_path.most_common(10),
         "top_500": top_500,
+        "top_404_lan": top_404_lan,
     }
     return "\n".join(lines) + "\n", meta
 
@@ -681,11 +717,18 @@ def main() -> int:
         "== Tráfico ==",
         f"  Requests: {traffic_meta.get('total', 0)}",
         f"  HTTP 500: {traffic_meta.get('status_500', 0)}",
+        f"  HTTP 404: {traffic_meta.get('status_404', 0)} "
+        f"(LAN {traffic_meta.get('status_404_lan', 0)} / externos {traffic_meta.get('status_404_ext', 0)})",
         f"  Pico: {traffic_meta.get('peak_count', 0)} req/min "
         f"({traffic_meta.get('peak_minute', '—')})",
     ]
     for key, n in traffic_meta.get("top_500", [])[:8]:
         resumen.append(f"    {n:4d}  {key}")
+    top_404_lan = traffic_meta.get("top_404_lan") or []
+    if top_404_lan:
+        resumen.append("  HTTP 404 LAN:")
+        for key, n in top_404_lan[:8]:
+            resumen.append(f"    {n:4d}  {key}")
     resumen.extend(
         [
             "",

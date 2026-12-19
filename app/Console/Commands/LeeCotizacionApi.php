@@ -584,7 +584,8 @@ class LeeCotizacionApi extends Command
         $this->monedasExtraAvisadas[$monedaId] = true;
         $nombre = $monedaId === $this->monedaIdEuro() ? 'euro' : ($monedaId === $this->monedaIdPch() ? 'PCH' : 'extra');
         $this->warn("La moneda {$nombre} (id {$monedaId}) no está en el maestro. Se omite y se graba el dólar.");
-        Log::warning('cotizacion.leeapi.moneda_extra_ausente', [
+        // El Bierzo solo tiene pesos y dólares: omitir euro/PCH es el camino esperado, no un warning de ops.
+        Log::info('cotizacion.leeapi.moneda_extra_ausente', [
             'moneda_id' => $monedaId,
             'nombre' => $nombre,
         ]);

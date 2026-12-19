@@ -3,6 +3,7 @@
 namespace App\Repositories\Ventas;
 
 use App\Models\Ventas\Pedido;
+use App\Models\Stock\Articulo;
 use App\Models\Contable\Cuentacontable;
 use App\Models\Configuracion\Impuesto;
 use App\Models\Ventas\Cliente;
@@ -342,26 +343,18 @@ class PedidoRepository implements PedidoRepositoryInterface
         );
         $apiAnita->apiCallEscritura($data);
 
-		// Guarda pendmov
-		for ($i = 0; $i < count($request['skus']); $i++)
-		{
-			// Lee el articulo por sku
-			$articulo = $this->articuloRepository->findPorSku($request['skus'][$i]);
+		// Guarda pendmov: un viaje al bridge por remito (insertBatch). Si el apiERP.php
+		// todavía no conoce el acc, se vuelve al insert fila por fila.
+		$skus = array_values(array_unique(array_map('strval', $request['skus'] ?? [])));
+		$articulosPorSku = $skus === []
+			? collect()
+			: Articulo::query()
+				->whereIn('sku', $skus)
+				->with(['categorias', 'unidadesdemedidas', 'impuestos'])
+				->get()
+				->keyBy(fn ($articulo) => (string) $articulo->sku);
 
-			$incluyeImpuesto = 'S';
-			if ($request['incluyeimpuestos'][$i] == '2')
-				$incluyeImpuesto = 'N';
-
-			// Articulos sin categoria / unidad / impuesto cargados en el ERP no deben cortar el remito
-			$agrupacion = str_pad((string) ($articulo->categorias->codigo ?? ''), 4, "0", STR_PAD_LEFT);
-			$unidadMedida = trim((string) ($articulo->unidadesdemedidas->abreviatura
-				?? config('facturacion.UNIDADMEDIDA_DEFAULT', 'Kg')));
-			$tipoIva = (int) ($articulo->impuestos->codigo ?? 0);
-
-			$data = array( 'tabla' => 'pendmov', 
-				'sistema' => 'ventas', 
-				'acc' => 'insert',
-				'campos' => ' 
+		$camposPendmov = ' 
 					penv_cliente,       
 					penv_tipo,          
 					penv_letra,         
@@ -392,8 +385,24 @@ class PedidoRepository implements PedidoRepositoryInterface
 					penv_fl_bonif,      
 					penv_reparto,       
 					penv_kilos_reales,  
-					penv_piezas_reales',
-				'valores' => " 
+					penv_piezas_reales';
+		$filasPendmov = [];
+		for ($i = 0; $i < count($request['skus']); $i++)
+		{
+			$sku = (string) $request['skus'][$i];
+			$articulo = $articulosPorSku->get($sku) ?? $this->articuloRepository->findPorSku($sku);
+
+			$incluyeImpuesto = 'S';
+			if ($request['incluyeimpuestos'][$i] == '2')
+				$incluyeImpuesto = 'N';
+
+			// Articulos sin categoria / unidad / impuesto cargados en el ERP no deben cortar el remito
+			$agrupacion = str_pad((string) ($articulo->categorias->codigo ?? ''), 4, "0", STR_PAD_LEFT);
+			$unidadMedida = trim((string) ($articulo->unidadesdemedidas->abreviatura
+				?? config('facturacion.UNIDADMEDIDA_DEFAULT', 'Kg')));
+			$tipoIva = (int) ($articulo->impuestos->codigo ?? 0);
+
+			$filasPendmov[] = " 
 					'".str_pad($cliente, 6, "0", STR_PAD_LEFT)."', 
 					'".$tipo."', 
 					'".$letra."', 
@@ -424,9 +433,59 @@ class PedidoRepository implements PedidoRepositoryInterface
 					' ',
 					'".$transporte."',
 					'".$request['cantidades'][$i]."',
-					'".$request['piezas'][$i]."' "
-			);
-			$apiAnita->apiCallEscritura($data);
+					'".$request['piezas'][$i]."' ";
+		}
+
+		$this->grabarPendmovAnita($apiAnita, $camposPendmov, $filasPendmov);
+	}
+
+	/**
+	 * @param  list<string>  $filasValores
+	 */
+	private function grabarPendmovAnita(ApiAnita $apiAnita, string $campos, array $filasValores): void
+	{
+		if ($filasValores === []) {
+			return;
+		}
+
+		if (count($filasValores) === 1) {
+			$apiAnita->apiCallEscritura([
+				'tabla' => 'pendmov',
+				'sistema' => 'ventas',
+				'acc' => 'insert',
+				'campos' => $campos,
+				'valores' => $filasValores[0],
+			], 'pendmov insert');
+
+			return;
+		}
+
+		foreach (array_chunk($filasValores, 80) as $lote) {
+			try {
+				$apiAnita->apiCallEscritura([
+					'tabla' => 'pendmov',
+					'sistema' => 'ventas',
+					'acc' => 'insertBatch',
+					'campos' => $campos,
+					'filas' => $lote,
+				], 'pendmov insertBatch');
+			} catch (\RuntimeException $e) {
+				$msg = $e->getMessage();
+				$bridgeViejo = stripos($msg, 'acc desconocida') !== false
+					|| stripos($msg, 'acc desconocido') !== false;
+				if (! $bridgeViejo) {
+					throw $e;
+				}
+				foreach ($lote as $valores) {
+					$apiAnita->apiCallEscritura([
+						'tabla' => 'pendmov',
+						'sistema' => 'ventas',
+						'acc' => 'insert',
+						'campos' => $campos,
+						'valores' => $valores,
+					], 'pendmov insert');
+				}
+			}
 		}
 	}
 

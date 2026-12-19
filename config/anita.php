@@ -53,6 +53,12 @@ return [
      */
     'bridge_delete_reintentos' => (int) env('ANITA_BRIDGE_DELETE_REINTENTOS', 3),
 
+    /**
+     * INSERT/UPDATE/DELETE: reintentos si Informix responde 263/107 (fila tomada).
+     * El lock implica que la escritura no se aplicó; reintentar no duplica.
+     */
+    'bridge_lock_reintentos' => (int) env('ANITA_BRIDGE_LOCK_REINTENTOS', 3),
+
     'bridge_connect_timeout' => (int) env('ANITA_BRIDGE_CONNECT_TIMEOUT', 10),
 
     'bridge_timeout' => (int) env('ANITA_BRIDGE_TIMEOUT', 300),

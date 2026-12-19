@@ -8132,6 +8132,11 @@ class FacturacionService
 		$orden = 0;
 		foreach($dataItem as $medida)
 		{
+			// El control de réplica ignora renglones de artículo en cero; grabarlos deja Anita con un renglón de más.
+			if (PedidoFacturaAnitaArchivosSupport::lineaArticuloSinCantidad($medida)) {
+				continue;
+			}
+
 			$orden++;
 
 			$apiAnita = new ApiAnita();
@@ -12950,11 +12955,13 @@ class FacturacionService
 	// Genera un Remito
 	private function generaUnRemito($data, $cliente, $pedido, $tipoRemito, $letraRemito, $puntoVentaRemito, $codigoEmpresa)
 	{
+		PedidoFacturacionProfiler::etapa('remito_previo_inicio');
 		$anteriorFlDivide = $this->flDivide;
 		$this->flDivide = false;
 
 		// Recalcula la factura
 		$calculoFactura = Self::calculaFacturaPorPedido($data);
+		PedidoFacturacionProfiler::etapa('remito_previo_calculo_fin');
 
 		$this->flDivide = $anteriorFlDivide;
 		$dataFactura = $calculoFactura['datosfactura'];
@@ -13083,7 +13090,9 @@ class FacturacionService
 		$data['omitir_stkmov_anita'] = true;
 		$data['omitir_validacion_saldo'] = true;
 
+		PedidoFacturacionProfiler::etapa('remito_previo_anita_inicio');
 		$this->movimientoStockService->guardaMovimientoStock($data, 'create');
+		PedidoFacturacionProfiler::etapa('remito_previo_anita_fin');
 
 		// Este flujo (reparto 101) crea el REM físico antes de la factura dividida.
 		// El número ya quedó reservado en Anita vía traeUltimoNumeroRemito (no re-avanzar).
@@ -13122,6 +13131,8 @@ class FacturacionService
 		if (! empty($persistRemito['error'])) {
 			return ['error' => 'Error grabando remito ERP: '.$persistRemito['error']];
 		}
+
+		PedidoFacturacionProfiler::etapa('remito_previo_erp_fin');
 
 		return [
 			'factura' => $data['codigo'],
