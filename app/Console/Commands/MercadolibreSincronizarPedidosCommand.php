@@ -36,18 +36,42 @@ class MercadolibreSincronizarPedidosCommand extends Command
         }
 
         $this->info("Sincronizando Mercado Libre {$desde} → {$hasta}…");
-        $resultado = $sync->sincronizarRango($desde, $hasta);
-        if (! ($resultado['ok'] ?? false)) {
-            $this->error($resultado['error'] ?? 'Error');
+        $creados = 0;
+        $actualizados = 0;
+        $paginas = 0;
+        $offset = 0;
+        $vueltas = 0;
+        do {
+            $resultado = $sync->sincronizarRango($desde, $hasta, null, $offset);
+            if (! ($resultado['ok'] ?? false)) {
+                $this->error($resultado['error'] ?? 'Error');
+
+                return self::FAILURE;
+            }
+            $creados += (int) $resultado['creados'];
+            $actualizados += (int) $resultado['actualizados'];
+            $paginas += (int) $resultado['paginas'];
+            $siguiente = (int) ($resultado['offset'] ?? 0);
+            if (! empty($resultado['incompleto']) && $siguiente <= $offset) {
+                $this->error('La sincronización no avanzó de offset '.$offset.'.');
+
+                return self::FAILURE;
+            }
+            $offset = $siguiente;
+            $vueltas++;
+        } while (! empty($resultado['incompleto']) && $vueltas < 50);
+
+        if (! empty($resultado['incompleto'])) {
+            $this->error('Quedó incompleto en offset '.$offset.'.');
 
             return self::FAILURE;
         }
 
         $this->info(sprintf(
             'OK: %d nuevos, %d actualizados, %d páginas.',
-            (int) $resultado['creados'],
-            (int) $resultado['actualizados'],
-            (int) $resultado['paginas']
+            $creados,
+            $actualizados,
+            $paginas
         ));
 
         return self::SUCCESS;

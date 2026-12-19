@@ -67,7 +67,17 @@ class MercadolibrePedidoController extends Controller
 
         $desde = $request->input('desde') ?: Carbon::now()->subDays(7)->format('Y-m-d');
         $hasta = $request->input('hasta') ?: Carbon::now()->format('Y-m-d');
-        $resultado = $this->syncService->sincronizarRango((string) $desde, (string) $hasta);
+        $offset = max(0, (int) $request->input('offset', 0));
+        $resultado = $this->syncService->sincronizarRango(
+            (string) $desde,
+            (string) $hasta,
+            max(15, (int) config('mercadolibre.sync_web_segundos', 45)),
+            $offset
+        );
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json($resultado);
+        }
 
         if (! ($resultado['ok'] ?? false)) {
             return redirect()
@@ -85,6 +95,9 @@ class MercadolibrePedidoController extends Controller
             (int) $resultado['actualizados'],
             (int) $resultado['paginas']
         );
+        if (! empty($resultado['incompleto'])) {
+            $msg .= ' El rango sigue incompleto; volvé a sincronizar para continuar.';
+        }
         if (! empty($resultado['advertencias'])) {
             $msg .= ' '.$resultado['advertencias'];
         }

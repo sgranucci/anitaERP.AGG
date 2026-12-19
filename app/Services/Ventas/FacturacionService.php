@@ -7406,15 +7406,30 @@ class FacturacionService
 		{
 			if ($codigoCliente != '')
 			{
-				$vendedorClicomi = Self::leeVendedor(str_pad($codigoCliente, 6, "0", STR_PAD_LEFT), $this->mventa_id);
-
-				if ($vendedorClicomi == 0) {
+				$this->resolverMventaIdParaClicomi($venta, $pedido_id);
+				// Consumidor final (código 0): no hay clicomi por marca. El fallback es el circuito normal.
+				$esConsumidorFinal = ltrim(trim((string) $codigoCliente), '0') === '';
+				$marcaClicomi = (int) ($this->mventa_id ?? 0);
+				if ($esConsumidorFinal || $marcaClicomi <= 0) {
 					$vendedorClicomi = $this->codigoVendedorAnitaParaGraba($venta, $cliente);
-					Log::warning('facturacion.ferli.vendedor_clicomi_fallback', [
-						'cliente' => $codigoCliente,
-						'mventa_id' => $this->mventa_id,
-						'vendedor_fallback' => $vendedorClicomi,
-					]);
+					if (! $esConsumidorFinal) {
+						Log::warning('facturacion.ferli.vendedor_clicomi_fallback', [
+							'cliente' => $codigoCliente,
+							'mventa_id' => $this->mventa_id,
+							'vendedor_fallback' => $vendedorClicomi,
+						]);
+					}
+				} else {
+					$vendedorClicomi = Self::leeVendedor(str_pad($codigoCliente, 6, "0", STR_PAD_LEFT), $marcaClicomi);
+
+					if ($vendedorClicomi == 0) {
+						$vendedorClicomi = $this->codigoVendedorAnitaParaGraba($venta, $cliente);
+						Log::warning('facturacion.ferli.vendedor_clicomi_fallback', [
+							'cliente' => $codigoCliente,
+							'mventa_id' => $this->mventa_id,
+							'vendedor_fallback' => $vendedorClicomi,
+						]);
+					}
 				}
 
 				if ($vendedorClicomi == 0) {
@@ -9129,6 +9144,47 @@ class FacturacionService
 
 		if ($pedido && ! empty($pedido->mventa_id)) {
 			$this->mventa_id = $pedido->mventa_id;
+		}
+	}
+
+	/**
+	 * Marca para clicomi al grabar Anita: pedido, o el artículo de la factura ya emitida.
+	 *
+	 * @param  array<string, mixed>  $venta
+	 */
+	private function resolverMventaIdParaClicomi(array $venta, $pedidoId): void
+	{
+		if (! empty($this->mventa_id)) {
+			return;
+		}
+
+		$pedidoId = (int) $pedidoId;
+		if ($pedidoId > 0) {
+			$marcaPedido = DB::table('pedido')->where('id', $pedidoId)->value('mventa_id');
+			if (! empty($marcaPedido)) {
+				$this->mventa_id = $marcaPedido;
+
+				return;
+			}
+		}
+
+		$ventaId = (int) ($venta['id'] ?? 0);
+		if ($ventaId <= 0) {
+			return;
+		}
+
+		$articuloId = (int) DB::table('venta_emision')
+			->where('venta_id', $ventaId)
+			->where('articulo_id', '>', 0)
+			->orderBy('id')
+			->value('articulo_id');
+		if ($articuloId <= 0) {
+			return;
+		}
+
+		$marca = Articulo::query()->whereKey($articuloId)->value('mventa_id');
+		if (! empty($marca)) {
+			$this->mventa_id = $marca;
 		}
 	}
 

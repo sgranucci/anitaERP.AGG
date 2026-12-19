@@ -22,6 +22,8 @@ final class OtClienteCompartidoStockSupport
 {
     public const CONCEPTO_CONSUMO_OT = 'Consumo de OT';
 
+    private static ?bool $hayConsumoSinMarca = null;
+
     /**
      * La línea es de un cliente que fabrica en esta OT, no es STOCK
      * y no se armó consumiendo otra OT de stock.
@@ -75,6 +77,14 @@ final class OtClienteCompartidoStockSupport
             return;
         }
 
+        // Con la marca ya completa, el OR con la historia correlacionada no descarta
+        // ninguna fila y el reporte de stock paga esa subconsulta en cada movimiento.
+        if (! self::hayConsumoSinMarca()) {
+            $query->where($alias.'.consumo_companero', 0);
+
+            return;
+        }
+
         // Marca grabada al crear; las filas sin marca se deducen por historia.
         $query->where(function ($q) use ($alias, $stockId) {
             $q->where($alias.'.consumo_companero', 0)
@@ -85,6 +95,17 @@ final class OtClienteCompartidoStockSupport
                         });
                 });
         });
+    }
+
+    private static function hayConsumoSinMarca(): bool
+    {
+        if (self::$hayConsumoSinMarca === null) {
+            self::$hayConsumoSinMarca = DB::table('articulo_movimiento')
+                ->whereNull('consumo_companero')
+                ->exists();
+        }
+
+        return self::$hayConsumoSinMarca;
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Repositories\Caja;
 use App\Models\Caja\Conceptogasto;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\ApiAnita;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class ConceptogastoRepository implements ConceptogastoRepositoryInterface
@@ -25,7 +26,7 @@ class ConceptogastoRepository implements ConceptogastoRepositoryInterface
     {
         $hay_conceptogasto = Conceptogasto::first();
 
-		if (!$hay_conceptogasto)
+		if (!$hay_conceptogasto && ! Cache::get('conceptogasto.concoper_ausente'))
 			self::sincronizarConAnita();
 
         return $this->model->with('conceptogasto_cuentacontables')->orderBy('nombre')->get();
@@ -145,8 +146,24 @@ class ConceptogastoRepository implements ConceptogastoRepositoryInterface
 
         // En entornos sin tabla concoper (p. ej. Ferli) o sin filas: listado local vacío, sin error.
         if ($parsed['error_lectura'] !== null) {
+            $mensaje = (string) $parsed['error_lectura'];
+            $tablaAusente = str_contains($mensaje, 'concoper')
+                && str_contains(strtolower($mensaje), 'not in the database');
+            if ($tablaAusente) {
+                Cache::put('conceptogasto.concoper_ausente', true, now()->addHours(12));
+                try {
+                    Log::debug('conceptogasto.sync_anita', [
+                        'mensaje' => $mensaje,
+                        'tabla' => 'concoper',
+                    ]);
+                } catch (\Throwable $e) {
+                }
+
+                return;
+            }
+
             $this->logAnitaOpcional('conceptogasto.sync_anita', [
-                'mensaje' => $parsed['error_lectura'],
+                'mensaje' => $mensaje,
                 'tabla' => 'concoper',
             ]);
 

@@ -72,4 +72,20 @@ final class AnitaRetencionEsquemaSupport
     {
         return ! EntornoEmpresaSupport::esFerli();
     }
+
+    /**
+     * Ferli y Crown: `compra` no tiene `com_empresa` (Informix 217 si se filtra).
+     */
+    public static function compraTieneColumnaEmpresa(): bool
+    {
+        return ! EntornoEmpresaSupport::esFerli() && ! EntornoEmpresaSupport::esCrown();
+    }
+
+    /**
+     * Ferli y El Bierzo: `compra` no tiene `com_es_fce`.
+     */
+    public static function compraTieneColumnaEsFce(): bool
+    {
+        return ! EntornoEmpresaSupport::esFerli() && ! EntornoEmpresaSupport::esElBierzo();
+    }
 }

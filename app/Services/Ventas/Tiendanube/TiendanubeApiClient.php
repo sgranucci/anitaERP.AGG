@@ -337,12 +337,27 @@ final class TiendanubeApiClient
             ? (string) ($json['description'] ?? $json['message'] ?? $json['error'] ?? json_encode($json))
             : (string) $response->body();
 
-        $this->logSafe('tiendanube.api.error', [
-            'method' => $method,
-            'path' => $path,
-            'status' => $status,
-            'error' => mb_substr($msg, 0, 500),
-        ]);
+        // Subida de stock: el SKU puede no estar publicado. El 404 es un skip, no un fallo.
+        $skuNoPublicado = $status === 404
+            && strtoupper($method) === 'GET'
+            && str_starts_with($path, 'products/sku/');
+        if ($skuNoPublicado) {
+            try {
+                Log::debug('tiendanube.api.sku_ausente', [
+                    'method' => $method,
+                    'path' => $path,
+                    'status' => $status,
+                ]);
+            } catch (\Throwable) {
+            }
+        } else {
+            $this->logSafe('tiendanube.api.error', [
+                'method' => $method,
+                'path' => $path,
+                'status' => $status,
+                'error' => mb_substr($msg, 0, 500),
+            ]);
+        }
 
         if ($this->registrarSalud && TiendanubeApiHealthSupport::esErrorAuth($status, $msg)) {
             TiendanubeApiHealthSupport::marcarAuthInvalida($status, $msg, $this->storeId());

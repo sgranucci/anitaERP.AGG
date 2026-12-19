@@ -664,7 +664,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt((string) config('gastronomia.conciliacion_diaria_reporte.hora', '09:30'))
             ->withoutOverlapping(180)
             ->appendOutputTo(storage_path('logs/conciliacion-diaria-schedule.log'))
-            ->when(fn () => (bool) config('gastronomia.conciliacion_diaria_reporte.habilitada', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.conciliacion_diaria_reporte.habilitada', true));
 
         // Auto-sanado del Informe Z: regenera solo si el recomputo = venta Waitry del cierre.
         // No usa el asiento (todavía no está a las 07:45). No pisa a $0 si hay venta Waitry/ERP.
@@ -694,7 +695,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt((string) config('gastronomia.auditoria_medios_mensual.hora', '09:15'))
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/auditoria-medios-mensual-schedule.log'))
-            ->when(fn () => (bool) config('gastronomia.auditoria_medios_mensual.habilitada', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.auditoria_medios_mensual.habilitada', true));
 
         foreach (CierreJornadaProcesoAutomaticoSupport::horariosPorEmpresa() as $empresaId => $horaCierre) {
             $schedule->command('gastronomia:cierre-jornada-waitry-automatico', [
@@ -769,7 +771,8 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(240)
             ->appendOutputTo(storage_path('logs/costo-mensual-catalogo-schedule.log'))
-            ->when(fn () => (bool) config('gastronomia.costo_mensual_catalogo.habilitado', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.costo_mensual_catalogo.habilitado', true));
 
         // Solicitudes de pago — sync Anita→ERP (faltantes + estados). Temporal mientras se pague en Anita.
         $schedule->command('solicitudpago:sincronizar-anita')
@@ -777,7 +780,9 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/solicitudpago-sincronizar-anita-schedule.log'))
-            ->when(fn () => (bool) config('solicitudpago.sync_anita.habilitado', true));
+            // Ferli no tiene las tablas Anita de solicitudes de pago (solpagomae, concsolmae).
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('solicitudpago.sync_anita.habilitado', true));
 
         // Compensación cliente-proveedor — cola reintento Anita (CMP climov/promov/apl*).
         $schedule->command('compensacion:reintentar-sync-anita', ['--limite' => 50])

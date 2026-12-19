@@ -12,7 +12,7 @@
 #   sudo ./scripts/ops-digest-diario.sh --mail          # genera ayer + mail
 #   sudo ./scripts/ops-digest-diario.sh --hoy --mail
 #
-# Cron 10:00: deploy/cron/anitaERP-ops-digest
+# Cron 09:15 ART (12:15 UTC): deploy/cron/anitaERP-ops-digest
 
 set -euo pipefail
 

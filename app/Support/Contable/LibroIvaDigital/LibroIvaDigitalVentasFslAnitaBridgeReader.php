@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Contable\LibroIvaDigital;
 
 use App\ApiAnita;
+use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Ventas\MaquinaFslTipoSupport;
 use Illuminate\Support\Facades\Log;
@@ -79,8 +80,9 @@ final class LibroIvaDigitalVentasFslAnitaBridgeReader
     ): ?array {
         $campoFecha = $porFechaJornada ? 'ven_fecha_vto' : 'ven_fecha';
         // Descripción / textos al final: evita corrimiento por | en el bridge.
-        $campos = implode(',', [
-            'ven_empresa',
+        // Ferli: venta no tiene ven_empresa (AnitaRetencionEsquemaSupport).
+        $filtraEmpresa = AnitaRetencionEsquemaSupport::ventaTieneColumnaEmpresa();
+        $camposLista = [
             'ven_tipo',
             'ven_letra',
             'ven_sucursal',
@@ -93,13 +95,19 @@ final class LibroIvaDigitalVentasFslAnitaBridgeReader
             'ven_impuesto1',
             'ven_cliente',
             'ven_nombre_cliente',
-        ]);
+        ];
+        if ($filtraEmpresa) {
+            array_unshift($camposLista, 'ven_empresa');
+        }
+        $campos = implode(',', $camposLista);
 
         $tipo = MaquinaFslTipoSupport::ABREVIATURA;
         $where = ' WHERE ven_tipo = \''.$tipo.'\''
-            .' AND ven_empresa = '.$empresaAnita
             .' AND '.$campoFecha.' >= '.$desde
             .' AND '.$campoFecha.' <= '.$hasta;
+        if ($filtraEmpresa) {
+            $where .= ' AND ven_empresa = '.$empresaAnita;
+        }
 
         $payload = [
             'acc' => 'list',

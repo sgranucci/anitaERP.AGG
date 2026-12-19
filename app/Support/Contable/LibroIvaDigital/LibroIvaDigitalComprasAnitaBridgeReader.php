@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Contable\LibroIvaDigital;
 
 use App\ApiAnita;
+use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use Illuminate\Support\Facades\Log;
 
@@ -90,7 +91,9 @@ final class LibroIvaDigitalComprasAnitaBridgeReader
      */
     private function listarCompraYConcmov(int $empresaAnita, int $desde, int $hasta): ?array
     {
-        $campos = implode(', ', [
+        $filtraEmpresa = AnitaRetencionEsquemaSupport::compraTieneColumnaEmpresa();
+        $incluyeEsFce = AnitaRetencionEsquemaSupport::compraTieneColumnaEsFce();
+        $camposLista = [
             'compra.com_proveedor AS com_proveedor',
             'compra.com_tipo AS com_tipo',
             'compra.com_letra AS com_letra',
@@ -102,17 +105,24 @@ final class LibroIvaDigitalComprasAnitaBridgeReader
             'compra.com_cod_mon AS com_cod_mon',
             'compra.com_cotizacion AS com_cotizacion',
             'compra.com_nro_interno AS com_nro_interno',
-            'compra.com_empresa AS com_empresa',
             'compra.com_cuit_prov AS com_cuit_prov',
-            'compra.com_es_fce AS com_es_fce',
-            'compra.com_nombre_prov AS com_nombre_prov',
-            'concmov.concv_concepto AS concv_concepto',
-            'concmov.concv_importe AS concv_importe',
-        ]);
+        ];
+        if ($incluyeEsFce) {
+            $camposLista[] = 'compra.com_es_fce AS com_es_fce';
+        }
+        $camposLista[] = 'concmov.concv_concepto AS concv_concepto';
+        $camposLista[] = 'concmov.concv_importe AS concv_importe';
+        if ($filtraEmpresa) {
+            $camposLista[] = 'compra.com_empresa AS com_empresa';
+        }
+        $camposLista[] = 'compra.com_nombre_prov AS com_nombre_prov';
+        $campos = implode(', ', $camposLista);
         $where = ' WHERE compra.com_nro_interno = concmov.concv_nro_interno'
             .' AND compra.com_fecha_iva >= '.$desde
-            .' AND compra.com_fecha_iva <= '.$hasta
-            .' AND compra.com_empresa = '.$empresaAnita;
+            .' AND compra.com_fecha_iva <= '.$hasta;
+        if ($filtraEmpresa) {
+            $where .= ' AND compra.com_empresa = '.$empresaAnita;
+        }
 
         $filas = $this->listar(
             'compra, OUTER concmov',
@@ -194,7 +204,9 @@ final class LibroIvaDigitalComprasAnitaBridgeReader
     private function listarCompraRango(int $empresaAnita, int $desde, int $hasta, ?int $curlTimeout = null): ?array
     {
         // Descripción / textos al final: evita corrimiento por | en el bridge.
-        $campos = implode(', ', [
+        $filtraEmpresa = AnitaRetencionEsquemaSupport::compraTieneColumnaEmpresa();
+        $incluyeEsFce = AnitaRetencionEsquemaSupport::compraTieneColumnaEsFce();
+        $camposLista = [
             'com_proveedor',
             'com_tipo',
             'com_letra',
@@ -206,15 +218,22 @@ final class LibroIvaDigitalComprasAnitaBridgeReader
             'com_cod_mon',
             'com_cotizacion',
             'com_nro_interno',
-            'com_empresa',
             'com_cuit_prov',
-            'com_es_fce',
-            'com_nombre_prov',
-        ]);
+        ];
+        if ($incluyeEsFce) {
+            $camposLista[] = 'com_es_fce';
+        }
+        if ($filtraEmpresa) {
+            $camposLista[] = 'com_empresa';
+        }
+        $camposLista[] = 'com_nombre_prov';
+        $campos = implode(', ', $camposLista);
 
         $where = ' WHERE com_fecha_iva >= '.$desde
-            .' AND com_fecha_iva <= '.$hasta
-            .' AND com_empresa = '.$empresaAnita;
+            .' AND com_fecha_iva <= '.$hasta;
+        if ($filtraEmpresa) {
+            $where .= ' AND com_empresa = '.$empresaAnita;
+        }
 
         return $this->listar(
             'compra',

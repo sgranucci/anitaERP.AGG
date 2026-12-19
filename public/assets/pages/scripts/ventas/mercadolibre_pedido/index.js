@@ -41,13 +41,99 @@
         if (btnMasivo) btnMasivo.disabled = n === 0;
     }
 
+    function tokenSync() {
+        var input = formSync ? formSync.querySelector('input[name="_token"]') : null;
+        return input ? input.value : '';
+    }
+
+    function sincronizarHastaTerminar() {
+        var desdeVal = desde ? desde.value : '';
+        var hastaVal = hasta ? hasta.value : '';
+        if (syncDesde) syncDesde.value = desdeVal;
+        if (syncHasta) syncHasta.value = hastaVal;
+
+        var offset = 0;
+        var creados = 0;
+        var actualizados = 0;
+        var vueltas = 0;
+        var advertencias = [];
+
+        mostrarOverlay('Sincronizando pedidos…', 'Sigue solo hasta terminar el rango. No cierre la página.');
+
+        function paso() {
+            var body = new FormData();
+            body.append('_token', tokenSync());
+            body.append('desde', desdeVal);
+            body.append('hasta', hastaVal);
+            body.append('offset', String(offset));
+
+            return fetch(formSync.action, {
+                method: 'POST',
+                body: body,
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            }).then(function (res) {
+                return res.json().then(function (data) {
+                    if (!res.ok || !data || data.ok === false) {
+                        throw new Error((data && data.error) ? data.error : ('HTTP ' + res.status));
+                    }
+                    return data;
+                });
+            }).then(function (data) {
+                creados += parseInt(data.creados || 0, 10);
+                actualizados += parseInt(data.actualizados || 0, 10);
+                if (data.advertencias) advertencias.push(data.advertencias);
+                var total = parseInt(data.total || 0, 10);
+                var siguiente = parseInt(data.offset || 0, 10);
+                var avance = total > 0 ? Math.min(siguiente, total) + ' de ' + total : String(siguiente);
+                mostrarOverlay('Sincronizando pedidos…', avance + ' órdenes. Sigue solo hasta terminar el rango.');
+
+                if (!data.incompleto) {
+                    var msg = 'Sync OK: ' + creados + ' nuevos, ' + actualizados + ' actualizados.';
+                    if (advertencias.length) msg += ' ' + advertencias.slice(0, 3).join(' ');
+                    try { sessionStorage.setItem('ml-sync-mensaje', msg); } catch (e) {}
+                    window.location.reload();
+                    return;
+                }
+                if (siguiente <= offset) {
+                    throw new Error('La sincronización no avanzó. Reintentá el mismo rango.');
+                }
+                offset = siguiente;
+                vueltas++;
+                if (vueltas >= 200) {
+                    throw new Error('El rango es demasiado largo para una sola corrida. Volvé a sincronizar.');
+                }
+                return paso();
+            });
+        }
+
+        paso().catch(function (err) {
+            ocultarOverlay();
+            alert(err && err.message ? err.message : 'No se pudo sincronizar.');
+        });
+    }
+
     if (formSync && btnSync) {
+        formSync.addEventListener('submit', function (e) {
+            e.preventDefault();
+            sincronizarHastaTerminar();
+        });
         btnSync.addEventListener('click', function () {
             if (syncDesde && desde) syncDesde.value = desde.value;
             if (syncHasta && hasta) syncHasta.value = hasta.value;
-            mostrarOverlay('Sincronizando pedidos…', 'Puede demorar según el rango. No cierre la página.');
         });
     }
+
+    try {
+        var msgSync = sessionStorage.getItem('ml-sync-mensaje');
+        if (msgSync) {
+            sessionStorage.removeItem('ml-sync-mensaje');
+            window.alert(msgSync);
+        }
+    } catch (e) {}
 
     if (checkAll) {
         checkAll.addEventListener('change', function () {

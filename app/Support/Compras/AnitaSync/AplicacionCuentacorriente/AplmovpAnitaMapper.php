@@ -269,4 +269,19 @@ final class AplmovpAnitaMapper
         return self::wherePar($deuda, $credito, $fechaYmd)
             ." AND aplvp_monto = '".AplicacionCuentacorrienteAnitaLadoSupport::decimal($monto)."' ";
     }
+
+    /**
+     * Aplicaciones en las que este pago es el crédito, de un proveedor distinto al actual.
+     *
+     * @param  Lado  $credito
+     */
+    public static function whereCreditoDeOtroProveedor(array $credito): string
+    {
+        $e = static fn (string $v, int $max = 0) => AplicacionCuentacorrienteAnitaLadoSupport::esc($v, $max);
+
+        return " WHERE aplvp_tipo_cob = '".$e($credito['tipo'], 3)."'
+            AND aplvp_sucursal_cob = '".(int) $credito['sucursal']."'
+            AND aplvp_nro_cob = '".(int) $credito['numero']."'
+            AND aplvp_proveedor <> '".$e($credito['proveedor'], 6)."' ";
+    }
 }

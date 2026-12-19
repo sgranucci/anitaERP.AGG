@@ -11,7 +11,7 @@ return [
 
     'habilitado' => filter_var(env('OPS_DIGEST_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
 
-    /** Destinatarios del mail 10:00 (coma). Vacío = QUEUE_VERIFICACION_PICO_EMAIL. */
+    /** Destinatarios del mail 09:15 ART (coma). Vacío = QUEUE_VERIFICACION_PICO_EMAIL. */
     'email' => env(
         'OPS_DIGEST_EMAIL',
         env('QUEUE_VERIFICACION_PICO_EMAIL', '')
@@ -21,7 +21,7 @@ return [
     'retener_dias' => max(1, (int) env('OPS_DIGEST_RETENER_DIAS', 7)),
 
     /** Hora del cron de generación+mail (documentación; el cron.d es la fuente). */
-    'hora_mail' => env('OPS_DIGEST_HORA_MAIL', '10:00'),
+    'hora_mail' => env('OPS_DIGEST_HORA_MAIL', '09:15'),
 
     /**
      * Overrides opcionales leídos por scripts/ops-digest-diario.sh → digest_diario.py.

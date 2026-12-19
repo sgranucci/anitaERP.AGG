@@ -935,6 +935,31 @@ class Articulo_MovimientoService
 		$articuloId = (int) ($movimiento['articulo_id'] ?? 0);
 		$combinacionId = (int) ($movimiento['combinacion_id'] ?? 0);
 
+		// La columna grabada manda: el totalizado ya viene neto por bucket y el
+		// lote de un consumo puede ser el código de la OT de origen.
+		if (array_key_exists('ot_bucket_id', $movimiento) && $movimiento['ot_bucket_id'] !== null && $movimiento['ot_bucket_id'] !== '') {
+			$otBucket = (int) $movimiento['ot_bucket_id'];
+			if ($otBucket > 0) {
+				$codigo = $codigoJoin !== '' ? $codigoJoin : trim((string) $lote);
+
+				return [
+					'clave' => 'OT:'.$otBucket,
+					'ordentrabajo_id' => $otBucket,
+					'ordentrabajo_codigo' => $codigo,
+					'identificador' => $codigo !== '' ? $codigo : (string) $otBucket,
+				];
+			}
+
+			$loteTxt = trim((string) $lote);
+
+			return [
+				'clave' => 'L:'.$loteTxt,
+				'ordentrabajo_id' => 0,
+				'ordentrabajo_codigo' => '',
+				'identificador' => $loteTxt,
+			];
+		}
+
 		$otPorLote = OtBucketStockSupport::otIdDeLote($lote, $articuloId, $combinacionId);
 		if ($otPorLote > 0) {
 			$codigo = trim((string) $lote);

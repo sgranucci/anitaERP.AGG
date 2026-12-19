@@ -85,7 +85,7 @@ if [[ -z "$mail_ops" ]]; then
   set_if_missing OPS_DIGEST_EMAIL "$mail_ops"
 fi
 set_if_missing OPS_DIGEST_RETENER_DIAS 7
-set_if_missing OPS_DIGEST_HORA_MAIL 09:30
+set_if_missing OPS_DIGEST_HORA_MAIL 09:15
 
 log_level="$(env_valor LOG_LEVEL)"
 if [[ "$log_level" == "debug" ]]; then
@@ -148,7 +148,7 @@ elif [[ "$worker_cmd" == *redis* ]]; then
   echo "  Ya escucha redis."
 fi
 
-echo "== digest 09:30 =="
+echo "== digest 09:15 =="
 if [[ -f /etc/cron.d/anitaERP-ops-digest ]]; then
   echo "  Cron ya instalado."
 elif [[ "$COMPLETO" -eq 1 ]]; then

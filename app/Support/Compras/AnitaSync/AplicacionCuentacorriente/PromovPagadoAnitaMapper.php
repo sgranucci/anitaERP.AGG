@@ -33,6 +33,27 @@ final class PromovPagadoAnitaMapper
     }
 
     /**
+     * Cabeceras promov de un comprobante de pago, sin filtrar proveedor.
+     * Sirve para detectar la fila que quedó cuando la OP cambió de proveedor o de tipo.
+     */
+    public static function whereCabecerasComprobante(
+        string $tipo,
+        int $sucursal,
+        int $numero,
+        ?int $empresa = null,
+    ): string {
+        $e = static fn (string $v, int $max = 0) => AplicacionCuentacorrienteAnitaLadoSupport::esc($v, $max);
+        $where = ' WHERE prov_tipo = \''.$e($tipo, 3).'\''
+            .' AND prov_sucursal = \''.$sucursal.'\''
+            .' AND prov_nro = \''.$numero.'\' ';
+        if ($empresa !== null && $empresa > 0) {
+            $where .= ' AND prov_empresa = '.$empresa.' ';
+        }
+
+        return $where;
+    }
+
+    /**
      * @param  Lado|null  $refCredito  último comprobante que aplicó; null limpia la referencia
      */
     public static function valoresUpdate(float $tPagado, string $fechaPagoYmd, ?array $refCredito): string

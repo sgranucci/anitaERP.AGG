@@ -6,6 +6,7 @@ use App\Models\Stock\Articulo_Movimiento;
 use App\Models\Stock\Depmae;
 use App\Services\Stock\Articulo_MovimientoService;
 use App\Services\Ventas\OrdentrabajoService;
+use App\Support\Database\ConsultaTmpAmpliaSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
 use Illuminate\Support\Facades\DB;
@@ -504,24 +505,47 @@ final class ControlFerliOtStockSupport
     {
         $q = DB::table('articulo_movimiento as am')
             ->join('articulo_movimiento_talle as amt', 'amt.articulo_movimiento_id', '=', 'am.id')
-            ->join('talle as t', 't.id', '=', 'amt.talle_id')
             ->where('am.combinacion_id', '>', 0)
             ->where('am.deposito_id', '>', 0)
             ->where(fn ($w) => $w->where('am.lote', '>', 0)->orWhere('am.ordentrabajo_id', '>', 0));
         $this->aplicarFiltro($q);
         OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($q, 'am');
 
-        $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
-        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
-            $columnasClave[] = 'am.ot_bucket_id';
-        }
-        $rows = $q->groupBy(...array_merge($columnasClave, ['t.nombre']))
-            ->select(array_merge($columnasClave, [
-                't.nombre as talle',
-                DB::raw('SUM(amt.cantidad) as cantidad'),
-            ]))
-            ->get();
+        $agrupaBucket = $this->agrupaPorBucketGrabado();
+        $rows = ConsultaTmpAmpliaSupport::durante(function () use ($q, $agrupaBucket) {
+            if ($agrupaBucket) {
+                return $q->groupBy(
+                    'am.articulo_id',
+                    'am.combinacion_id',
+                    'am.deposito_id',
+                    'am.ot_bucket_id',
+                    DB::raw('CASE WHEN am.ot_bucket_id > 0 THEN 0 ELSE am.lote END'),
+                    'amt.talle_id'
+                )->select([
+                    'am.articulo_id',
+                    'am.combinacion_id',
+                    'am.deposito_id',
+                    'am.ot_bucket_id',
+                    DB::raw('CASE WHEN am.ot_bucket_id > 0 THEN 0 ELSE am.lote END as lote'),
+                    'amt.talle_id',
+                    DB::raw('SUM(amt.cantidad) as cantidad'),
+                ])->get();
+            }
+
+            $q->join('talle as t', 't.id', '=', 'amt.talle_id');
+            $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
+
+            return $q->groupBy(...array_merge($columnasClave, ['t.nombre']))
+                ->select(array_merge($columnasClave, [
+                    't.nombre as talle',
+                    DB::raw('SUM(amt.cantidad) as cantidad'),
+                ]))
+                ->get();
+        });
         OtBucketStockSupport::precargar($rows);
+        $nombresTalle = $agrupaBucket
+            ? DB::table('talle')->whereIn('id', $rows->pluck('talle_id')->unique()->filter()->all() ?: [0])->pluck('nombre', 'id')
+            : collect();
 
         $buckets = [];
         foreach ($rows as $row) {
@@ -544,7 +568,9 @@ final class ControlFerliOtStockSupport
             }
             $cantidad = (float) $row->cantidad;
             $buckets[$k]['saldo'] += $cantidad;
-            $talle = (string) $row->talle;
+            $talle = $agrupaBucket
+                ? (string) ($nombresTalle[(int) $row->talle_id] ?? '')
+                : (string) $row->talle;
             $buckets[$k]['talles'][$talle] = (float) ($buckets[$k]['talles'][$talle] ?? 0) + $cantidad;
         }
 
@@ -578,13 +604,27 @@ final class ControlFerliOtStockSupport
         $this->aplicarFiltro($q);
         OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($q, 'am');
 
-        $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
-        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
-            $columnasClave[] = 'am.ot_bucket_id';
+        if ($this->agrupaPorBucketGrabado()) {
+            $rows = $q->groupBy(
+                'am.articulo_id',
+                'am.combinacion_id',
+                'am.deposito_id',
+                'am.ot_bucket_id',
+                DB::raw('CASE WHEN am.ot_bucket_id > 0 THEN 0 ELSE am.lote END')
+            )->select([
+                'am.articulo_id',
+                'am.combinacion_id',
+                'am.deposito_id',
+                'am.ot_bucket_id',
+                DB::raw('CASE WHEN am.ot_bucket_id > 0 THEN 0 ELSE am.lote END as lote'),
+                DB::raw('MAX(am.fecha) as fecha'),
+            ])->get();
+        } else {
+            $columnasClave = ['am.articulo_id', 'am.combinacion_id', 'am.lote', 'am.ordentrabajo_id', 'am.deposito_id'];
+            $rows = $q->groupBy(...$columnasClave)
+                ->select(array_merge($columnasClave, [DB::raw('MAX(am.fecha) as fecha')]))
+                ->get();
         }
-        $rows = $q->groupBy(...$columnasClave)
-            ->select(array_merge($columnasClave, [DB::raw('MAX(am.fecha) as fecha')]))
-            ->get();
         OtBucketStockSupport::precargar($rows);
 
         $out = [];
@@ -593,7 +633,7 @@ final class ControlFerliOtStockSupport
             $clave = OtBucketStockSupport::claveDesdeOtResuelta($row->lote, $otBucket);
             $k = (int) $row->articulo_id.'|'.(int) $row->combinacion_id.'|'.$clave.'|D:'.(int) $row->deposito_id;
             $fecha = (string) ($row->fecha ?? '');
-            if ($fecha !== '') {
+            if ($fecha !== '' && (! isset($out[$k]) || $fecha > $out[$k])) {
                 $out[$k] = $fecha;
             }
         }
@@ -629,12 +669,18 @@ final class ControlFerliOtStockSupport
 
     private function controlarTallesDeMovimientos(?string $desde): void
     {
-        $talles = DB::table('articulo_movimiento_talle')
-            ->groupBy('articulo_movimiento_id')
+        $talles = DB::table('articulo_movimiento_talle as amt')
+            ->join('articulo_movimiento as ams', 'ams.id', '=', 'amt.articulo_movimiento_id')
+            ->where('ams.combinacion_id', '>', 0)
+            ->where(fn ($w) => $w->where('ams.lote', '>', 0)->orWhere('ams.ordentrabajo_id', '>', 0))
+            ->groupBy('amt.articulo_movimiento_id')
             ->select([
-                'articulo_movimiento_id',
-                DB::raw('SUM(ABS(cantidad)) as suma'),
+                'amt.articulo_movimiento_id',
+                DB::raw('SUM(ABS(amt.cantidad)) as suma'),
             ]);
+        if ($desde !== null && $desde !== '') {
+            $talles->where('ams.fecha', '>=', $desde);
+        }
 
         $q = DB::table('articulo_movimiento as am')
             ->leftJoinSub($talles, 'tt', 'tt.articulo_movimiento_id', '=', 'am.id')
@@ -1050,6 +1096,12 @@ final class ControlFerliOtStockSupport
     /**
      * @param  \Illuminate\Database\Query\Builder  $q
      */
+    private function agrupaPorBucketGrabado(): bool
+    {
+        return MovimientoStockClaveFerliSupport::columnasDisponibles()
+            && ! DB::table('articulo_movimiento')->whereNull('ot_bucket_id')->exists();
+    }
+
     private function aplicarFiltro($q): void
     {
         if ($this->filtro['articulo_id'] > 0) {

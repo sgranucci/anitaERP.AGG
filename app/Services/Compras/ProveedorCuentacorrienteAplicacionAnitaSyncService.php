@@ -10,6 +10,7 @@ use App\Models\Compras\Proveedor_Cuentacorriente_Aplicacion;
 use App\Models\Contable\Asiento;
 use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Compras\AnitaImport\ComprobanteProveedorAnitaImportClaveSupport;
+use App\Support\Compras\AnitaImport\ProveedorCuentacorrienteAnitaImportFormatoSupport;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
 use App\Support\Compras\AnitaSync\AplicacionCuentacorriente\AplicacionCuentacorrienteAnitaLadoSupport;
@@ -64,6 +65,12 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
         $pago = Pagoproveedor::query()->find($pagoproveedorId);
         if ($pago !== null && PagoproveedorDevolucionRetencionSupport::esDevolucion($pago)) {
             return;
+        }
+
+        // Si la OP cambió de proveedor (o de OPP/OPA), la cabecera vieja no comparte
+        // la clave del proveedor actual y el alta nueva la dejaría duplicada.
+        if ($pago !== null) {
+            $this->limpiarCabecerasAnitaAjenas($pago);
         }
 
         $aplicaciones = Proveedor_Cuentacorriente_Aplicacion::query()
@@ -129,6 +136,264 @@ class ProveedorCuentacorrienteAplicacionAnitaSyncService
         }
 
         $this->eliminarPromovCabeceraPorPago($pago);
+    }
+
+    /**
+     * Saca de Anita la cabecera promov (y sus aplmovp) que quedó con otro proveedor
+     * o con el tipo anterior de esta misma OP. No toca la OPP/OPA hermana que
+     * comparte número (OPA de sobrante).
+     */
+    private function limpiarCabecerasAnitaAjenas(Pagoproveedor $pago): void
+    {
+        $pago->loadMissing(['proveedores', 'empresas']);
+
+        $proveedor = ComprobanteProveedorAnitaImportClaveSupport::proveedorCodigoAnita(
+            (string) ($pago->proveedores?->codigo ?? '')
+        );
+        $nro = (int) ($pago->numerotransaccion ?? 0);
+        $tipo = ComprobanteProveedorAnitaImportClaveSupport::tipo(
+            (string) ($pago->tipocomprobante ?: 'OPP')
+        );
+        if ($proveedor === '' || $nro <= 0 || ! $this->esTipoPagoAnita($tipo)) {
+            return;
+        }
+
+        $empresa = SicoreEmpresaAnitaSupport::codigoEmpresaAnita((int) $pago->empresa_id);
+        if ($empresa <= 0) {
+            $empresa = (int) ($pago->empresas?->codigo ?? $pago->empresa_id ?? 0);
+        }
+        $sucursal = (int) ($pago->sucursal ?? 1);
+        $letra = (string) ($pago->letra ?? ' ');
+        if ($letra === '') {
+            $letra = ' ';
+        }
+
+        $perfil = ProveedorCuentacorrienteAnitaImportFormatoSupport::perfil();
+        $empresaFiltro = ! empty($perfil['tiene_empresa']) && $empresa > 0 ? $empresa : null;
+
+        // Si otra OP viva tiene el mismo tipo y número, no se toca: la OPA de
+        // sobrante reusa el número de la OPP y las secuencias OPP/OPA son distintas.
+        if (! $this->existeOtraOpMismoNumero($pago, $tipo)) {
+            $this->limpiarPromovAjenoAlProveedor($proveedor, $tipo, $letra, $sucursal, $nro, $empresa, $empresaFiltro);
+        }
+
+        $tipoAnterior = match ($tipo) {
+            'OPA' => 'OPP',
+            'OPP' => 'OPA',
+            default => null,
+        };
+        if ($tipoAnterior !== null && ! $this->existeOtraOpMismoNumero($pago, $tipoAnterior)) {
+            $this->limpiarPromovAjenoAlProveedor('', $tipoAnterior, $letra, $sucursal, $nro, $empresa, $empresaFiltro);
+        }
+    }
+
+    /**
+     * @param  string  $proveedorActual  vacío = borrar todas las cabeceras de ese tipo/número
+     */
+    private function limpiarPromovAjenoAlProveedor(
+        string $proveedorActual,
+        string $tipo,
+        string $letra,
+        int $sucursal,
+        int $nro,
+        int $empresa,
+        ?int $empresaFiltro,
+    ): void {
+        $sistema = (string) config('comprobante_proveedor.anita_sistema_compras', 'compras');
+        $parsed = ApiAnita::parsearRespuestaLista((new ApiAnita)->apiCall([
+            'acc' => 'list',
+            'sistema' => $sistema,
+            'tabla' => 'promov',
+            'campos' => 'prov_proveedor,prov_tipo,prov_letra,prov_sucursal,prov_nro,prov_nro_cuota,prov_nro_interno',
+            'whereArmado' => PromovPagadoAnitaMapper::whereCabecerasComprobante($tipo, $sucursal, $nro, $empresaFiltro),
+        ]));
+        if ($parsed['error_lectura'] !== null) {
+            throw new RuntimeException(
+                'No se pudo leer promov Anita de '.$tipo.' '.$nro.' antes de limpiar la cabecera anterior: '
+                .$parsed['error_lectura']
+            );
+        }
+
+        $creditoActual = AplicacionCuentacorrienteAnitaLadoSupport::armar(
+            $proveedorActual !== '' ? $proveedorActual : '000000',
+            $tipo,
+            $letra,
+            $sucursal,
+            $nro,
+            0,
+            0,
+            $empresa,
+        );
+
+        foreach ($parsed['filas'] as $fila) {
+            $a = (array) $fila;
+            $proveedorFila = ComprobanteProveedorAnitaImportClaveSupport::proveedorCodigoAnita(
+                (string) ($a['prov_proveedor'] ?? '')
+            );
+            if ($proveedorFila === '') {
+                continue;
+            }
+            if ($proveedorActual !== '' && $proveedorFila === $proveedorActual) {
+                continue;
+            }
+
+            $creditoViejo = AplicacionCuentacorrienteAnitaLadoSupport::armar(
+                $proveedorFila,
+                $tipo,
+                (string) ($a['prov_letra'] ?? $letra),
+                (int) ($a['prov_sucursal'] ?? $sucursal),
+                $nro,
+                (int) ($a['prov_nro_interno'] ?? 0),
+                (int) ($a['prov_nro_cuota'] ?? 0),
+                $empresa,
+            );
+            $this->revertirAplmovpDeCreditoAjeno($creditoViejo);
+            $this->borrarPromovCuota($creditoViejo);
+        }
+
+        // Aplicaciones del número con otro proveedor, aunque la cabecera promov ya no esté.
+        if ($proveedorActual !== '') {
+            $this->revertirAplmovpDeCreditoAjeno($creditoActual, true);
+        }
+    }
+
+    /**
+     * @param  Lado  $credito
+     */
+    private function revertirAplmovpDeCreditoAjeno(array $credito, bool $soloOtrosProveedores = false): void
+    {
+        $where = $soloOtrosProveedores
+            ? AplmovpAnitaMapper::whereCreditoDeOtroProveedor($credito)
+            : AplmovpAnitaMapper::whereDocumento($credito);
+
+        $parsed = ApiAnita::parsearRespuestaLista((new ApiAnita)->apiCall([
+            'acc' => 'list',
+            'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
+            'tabla' => (string) config('comprobante_proveedor.anita_tabla_aplmovp', 'aplmovp'),
+            'campos' => 'aplvp_proveedor,aplvp_tipo,aplvp_letra,aplvp_sucursal,aplvp_nro,aplvp_nro_cuota,'
+                .'aplvp_fecha,aplvp_monto,aplvp_tipo_cob,aplvp_letra_cob,aplvp_sucursal_cob,aplvp_nro_cob,aplvp_nro_interno',
+            'whereArmado' => $where,
+        ]));
+        if ($parsed['error_lectura'] !== null) {
+            throw new RuntimeException(
+                'No se pudo leer aplmovp Anita de '.$credito['etiqueta'].' al limpiar el proveedor anterior: '
+                .$parsed['error_lectura']
+            );
+        }
+
+        $deudas = [];
+        foreach ($parsed['filas'] as $fila) {
+            $a = (array) $fila;
+            $deuda = AplicacionCuentacorrienteAnitaLadoSupport::armar(
+                (string) ($a['aplvp_proveedor'] ?? ''),
+                (string) ($a['aplvp_tipo'] ?? ''),
+                (string) ($a['aplvp_letra'] ?? ' '),
+                (int) ($a['aplvp_sucursal'] ?? 0),
+                (int) ($a['aplvp_nro'] ?? 0),
+                (int) ($a['aplvp_nro_interno'] ?? 0),
+                (int) ($a['aplvp_nro_cuota'] ?? 0),
+                (int) ($credito['empresa'] ?? 0),
+            );
+            $creditoFila = AplicacionCuentacorrienteAnitaLadoSupport::armar(
+                (string) ($a['aplvp_proveedor'] ?? $credito['proveedor']),
+                (string) ($a['aplvp_tipo_cob'] ?? $credito['tipo']),
+                (string) ($a['aplvp_letra_cob'] ?? $credito['letra']),
+                (int) ($a['aplvp_sucursal_cob'] ?? $credito['sucursal']),
+                (int) ($a['aplvp_nro_cob'] ?? $credito['numero']),
+                0,
+                0,
+                (int) ($credito['empresa'] ?? 0),
+            );
+            $fecha = trim((string) ($a['aplvp_fecha'] ?? ''));
+            $monto = (float) ($a['aplvp_monto'] ?? 0);
+            $this->borrarAplmovp($deuda, $creditoFila, $fecha, $monto);
+
+            $claveDeuda = $deuda['proveedor'].'|'.$deuda['tipo'].'|'.$deuda['sucursal'].'|'.$deuda['numero'].'|'.$deuda['nro_cuota'];
+            if ($deuda['tipo'] !== $creditoFila['tipo'] || $deuda['numero'] !== $creditoFila['numero']) {
+                $deudas[$claveDeuda] = $deuda;
+            }
+        }
+
+        foreach ($deudas as $deuda) {
+            $this->actualizarTPagadoDesdeAnita($deuda);
+        }
+    }
+
+    /**
+     * @param  Lado  $lado
+     */
+    private function borrarPromovCuota(array $lado): void
+    {
+        try {
+            (new ApiAnita)->apiCallEscritura([
+                'acc' => 'delete',
+                'tabla' => 'promov',
+                'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
+                'whereArmado' => PromovPagadoAnitaMapper::whereCuota($lado),
+            ], 'promov delete cabecera anterior '.$lado['etiqueta'].' prov '.$lado['proveedor']);
+        } catch (RuntimeException $e) {
+            Log::warning('anita_bridge.fallo', [
+                'contexto' => 'promov delete cabecera anterior '.$lado['etiqueta'],
+                'mensaje' => $e->getMessage(),
+            ]);
+            throw $e;
+        }
+    }
+
+    /**
+     * Recalcula prov_t_pagado de una factura cuyo aplmovp se borró al cambiar el proveedor de la OP.
+     *
+     * @param  Lado  $lado
+     */
+    private function actualizarTPagadoDesdeAnita(array $lado): void
+    {
+        if ($this->omitirActualizarTPagadoPromov((string) ($lado['tipo'] ?? ''))) {
+            return;
+        }
+
+        $filasApl = $this->listarAplmovpDocumento($lado, true);
+        if ($filasApl === null) {
+            return;
+        }
+        $filasApl = AplicacionCuentacorrienteAnitaLadoSupport::filasParaTPagado(
+            $filasApl,
+            (string) ($lado['tipo'] ?? '')
+        );
+        $tPagado = AplicacionCuentacorrienteAnitaLadoSupport::tPagadoDesdeFilasAplmovp($filasApl);
+        $fechaYmd = AplicacionCuentacorrienteAnitaLadoSupport::fechaPagoYmdDesdeFilasAplmovp($filasApl);
+        $ref = null;
+        if ($tPagado < 0.0001) {
+            $fechaYmd = '0';
+        }
+
+        $parsed = $this->listarPromovCuota($lado);
+        if ($parsed['error_lectura'] !== null || $parsed['filas'] === []) {
+            Log::warning('anita_bridge.fallo', [
+                'contexto' => 'promov t_pagado tras cambio de proveedor '.$lado['etiqueta'],
+                'mensaje' => $parsed['error_lectura'] ?? 'promov ausente',
+            ]);
+
+            return;
+        }
+
+        (new ApiAnita)->apiCallEscritura([
+            'acc' => 'update',
+            'tabla' => 'promov',
+            'sistema' => (string) config('comprobante_proveedor.anita_sistema_compras', 'compras'),
+            'valores' => PromovPagadoAnitaMapper::valoresUpdate($tPagado, $fechaYmd, $ref),
+            'whereArmado' => PromovPagadoAnitaMapper::whereCuota($lado),
+        ], 'promov t_pagado tras cambio de proveedor '.$lado['etiqueta']);
+    }
+
+    private function existeOtraOpMismoNumero(Pagoproveedor $pago, string $tipo): bool
+    {
+        return Pagoproveedor::query()
+            ->where('empresa_id', (int) $pago->empresa_id)
+            ->where('sucursal', (int) ($pago->sucursal ?? 1))
+            ->where('numerotransaccion', (string) $pago->numerotransaccion)
+            ->where('tipocomprobante', $tipo)
+            ->whereKeyNot((int) $pago->id)
+            ->exists();
     }
 
     /**

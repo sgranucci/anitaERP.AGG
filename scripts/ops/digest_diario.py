@@ -25,9 +25,11 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Optional, TextIO
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[2]
+TZ_ART = ZoneInfo("America/Argentina/Buenos_Aires")
 DEFAULT_OUT = ROOT / "storage" / "logs" / "ops"
 
 # Paths fijos preferidos + descubrimiento. Cron corre como root (lee /var/log y /var/lib/mysql).
@@ -711,7 +713,7 @@ def main() -> int:
 
     resumen = [
         f"anitaERP ops digest — {target.isoformat()}",
-        f"Generado: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Generado: {datetime.now(TZ_ART).strftime('%Y-%m-%d %H:%M:%S')} ART",
         f"Host / proyecto: {ROOT}",
         "",
         "== Tráfico ==",

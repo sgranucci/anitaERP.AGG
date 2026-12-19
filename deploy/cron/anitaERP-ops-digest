@@ -4,11 +4,12 @@
 #   sudo chmod 644 /etc/cron.d/anitaERP-ops-digest
 #   # o: sudo /var/www/html/anitaERP/scripts/ops/instalar-digest-cron.sh
 #
-# 10:00 — genera el día ANTERIOR, purga >7 días y envía mail (OPS_DIGEST_EMAIL).
+# 09:15 hora Argentina = 12:15 UTC (el servidor está en Etc/UTC).
+# Genera el día ANTERIOR, purga >7 días y envía mail (OPS_DIGEST_EMAIL).
 # Log: storage/logs/ops/cron.log (recortado automáticamente).
 
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 MAILTO=""
 
-0 10 * * * root /var/www/html/anitaERP/scripts/ops-digest-diario.sh --mail >> /var/www/html/anitaERP/storage/logs/ops/cron.log 2>&1
+15 12 * * * root /var/www/html/anitaERP/scripts/ops-digest-diario.sh --mail >> /var/www/html/anitaERP/storage/logs/ops/cron.log 2>&1

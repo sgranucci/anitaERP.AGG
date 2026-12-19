@@ -75,6 +75,9 @@ return [
 
     'sync_cron_dias' => (int) env('MERCADOLIBRE_SYNC_CRON_DIAS', 7),
 
+    // Cada tramo de la pantalla corta antes del timeout HTTP y sigue solo desde el offset.
+    'sync_web_segundos' => max(15, (int) env('MERCADOLIBRE_SYNC_WEB_SEGUNDOS', 45)),
+
     'alerta_email_habilitado' => filter_var(env('MERCADOLIBRE_ALERTA_EMAIL_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
 
     'alerta_email' => env('MERCADOLIBRE_ALERTA_EMAIL', 'sergiogranucci@gmail.com'),

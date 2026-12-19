@@ -23,25 +23,33 @@ final class MercadolibrePedidoSyncService
     }
 
     /**
-     * @return array{ok:bool,creados:int,actualizados:int,paginas:int,error?:string,advertencias?:string}
+     * @return array{ok:bool,creados:int,actualizados:int,paginas:int,offset:int,total:int,incompleto?:bool,error?:string,advertencias?:string}
      */
-    public function sincronizarRango(string $desdeYmd, string $hastaYmd): array
+    public function sincronizarRango(string $desdeYmd, string $hastaYmd, ?int $maxSegundos = null, int $offsetInicio = 0): array
     {
         if (! $this->api->configurado()) {
-            return ['ok' => false, 'creados' => 0, 'actualizados' => 0, 'paginas' => 0, 'error' => 'API MeLi no autorizada.'];
+            return ['ok' => false, 'creados' => 0, 'actualizados' => 0, 'paginas' => 0, 'offset' => 0, 'total' => 0, 'error' => 'API MeLi no autorizada.'];
         }
 
         $creados = 0;
         $actualizados = 0;
         $paginas = 0;
-        $offset = 0;
+        $offset = max(0, $offsetInicio);
         $limit = 50;
+        $total = 0;
         $advertencias = [];
 
         $desde = Carbon::parse($desdeYmd)->startOfDay()->utc()->format('Y-m-d\TH:i:s.000\Z');
         $hasta = Carbon::parse($hastaYmd)->endOfDay()->utc()->format('Y-m-d\TH:i:s.000\Z');
+        $inicio = microtime(true);
+        $incompleto = false;
+        $hayMas = false;
 
         do {
+            if ($this->agotoTiempo($maxSegundos, $inicio)) {
+                $incompleto = true;
+                break;
+            }
             $resp = $this->api->buscarOrdenes([
                 'order.status' => 'paid',
                 'order.date_created.from' => $desde,
@@ -56,15 +64,26 @@ final class MercadolibrePedidoSyncService
                     'creados' => $creados,
                     'actualizados' => $actualizados,
                     'paginas' => $paginas,
+                    'offset' => $offset,
+                    'total' => $total,
                     'error' => $resp['error'] ?? 'Error buscando órdenes',
                 ];
             }
 
             $results = $resp['data']['results'] ?? [];
-            if (! is_array($results)) {
+            if (! is_array($results) || $results === []) {
+                $hayMas = false;
                 break;
             }
+            $offsetPagina = $offset;
+            $vistos = 0;
             foreach ($results as $resumen) {
+                if ($this->agotoTiempo($maxSegundos, $inicio)) {
+                    $offset = $offsetPagina + $vistos;
+                    $incompleto = true;
+                    break 2;
+                }
+                $vistos++;
                 $orderId = (int) ($resumen['id'] ?? 0);
                 if ($orderId <= 0) {
                     continue;
@@ -84,17 +103,29 @@ final class MercadolibrePedidoSyncService
 
             $paging = $resp['data']['paging'] ?? [];
             $total = (int) ($paging['total'] ?? 0);
-            $offset += $limit;
-            $hayMas = $offset < $total && count($results) > 0;
-        } while ($hayMas && $paginas < 40);
+            $offset = $offsetPagina + count($results);
+            $hayMas = $offset < $total;
+        } while ($hayMas && $paginas < 200);
+
+        if ($hayMas) {
+            $incompleto = true;
+        }
 
         return [
             'ok' => true,
             'creados' => $creados,
             'actualizados' => $actualizados,
             'paginas' => $paginas,
-            'advertencias' => $advertencias !== [] ? implode('; ', array_slice($advertencias, 0, 5)) : null,
+            'offset' => $offset,
+            'total' => $total,
+            'incompleto' => $incompleto,
+            'advertencias' => $advertencias !== [] ? implode('; ', array_slice($advertencias, 0, 6)) : null,
         ];
+    }
+
+    private function agotoTiempo(?int $maxSegundos, float $inicio): bool
+    {
+        return $maxSegundos !== null && $maxSegundos > 0 && (microtime(true) - $inicio) >= $maxSegundos;
     }
 
     /**

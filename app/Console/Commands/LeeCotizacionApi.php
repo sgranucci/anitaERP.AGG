@@ -477,7 +477,7 @@ class LeeCotizacionApi extends Command
             }
             $this->anitaSharedOmitido = true;
             $this->warn('Anita shared no grabó la cotización: '.$e->getMessage());
-            Log::warning('cotizacion:leeapi Anita shared omitido en Ferli', [
+            Log::debug('cotizacion:leeapi Anita shared omitido en Ferli', [
                 'fecha' => $fechaSql,
                 'error' => $e->getMessage(),
             ]);

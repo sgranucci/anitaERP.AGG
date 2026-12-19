@@ -36,6 +36,9 @@ final class FacturacionHuecoArcaCargaService
 {
     private const TOLERANCIA_TOTAL = 0.05;
 
+    /** @var array<string, true> PV+tipo que ARCA rechazó por configuración (no es un hueco). */
+    private array $ultimoArcaOmitido = [];
+
     public function __construct(
         private readonly ArcaWsfeFacturaElectronicaService $arca,
         private readonly FacturacionService $facturacion,
@@ -69,6 +72,7 @@ final class FacturacionHuecoArcaCargaService
             : max(1, (int) $diasPedido);
         $max = max(1, (int) config('arca.huecos_facturacion.max_por_corrida', 40));
 
+        $this->ultimoArcaOmitido = [];
         $candidatos = $this->candidatos($dias, $opciones);
         $pendientes = max(0, count($candidatos) - $max);
         $lote = array_slice($candidatos, 0, $max);
@@ -161,14 +165,13 @@ final class FacturacionHuecoArcaCargaService
                 $maximo = max(array_keys($numeros));
                 $hasta = $maximo;
                 try {
-                    $ultimo = $this->arca->feCompUltimoAutorizado((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip);
+                    $ultimo = $this->ultimoAutorizadoSiCorresponde($pv, (int) $codigoAfip);
+                    if ($ultimo === null) {
+                        continue;
+                    }
                     $hasta = max($maximo, min($ultimo, $maximo + $punta));
                 } catch (Throwable $e) {
-                    Log::warning('facturacion.hueco_arca.ultimo', [
-                        'puntoventa' => $pv->codigo,
-                        'codigo_afip' => $codigoAfip,
-                        'error' => $e->getMessage(),
-                    ]);
+                    $this->registrarFalloUltimoArca($pv, (int) $codigoAfip, $e);
                 }
                 if ($minimo <= 0 || $hasta < $minimo || ($hasta - $minimo) > 5000) {
                     continue;
@@ -275,13 +278,12 @@ final class FacturacionHuecoArcaCargaService
                 continue;
             }
             try {
-                $ultimo = $this->arca->feCompUltimoAutorizado((int) $pv->empresa_id, (int) $pv->codigo, (int) $codigoAfip);
+                $ultimo = $this->ultimoAutorizadoSiCorresponde($pv, (int) $codigoAfip);
             } catch (Throwable $e) {
-                Log::warning('facturacion.hueco_arca.ultimo', [
-                    'puntoventa' => $pv->codigo,
-                    'codigo_afip' => $codigoAfip,
-                    'error' => $e->getMessage(),
-                ]);
+                $this->registrarFalloUltimoArca($pv, (int) $codigoAfip, $e);
+                continue;
+            }
+            if ($ultimo === null) {
                 continue;
             }
             $hasta = min((int) $ultimo, $maximo + $punta);
@@ -1293,5 +1295,50 @@ final class FacturacionHuecoArcaCargaService
         }
 
         return array_values(array_unique($ids));
+    }
+
+    /**
+     * Último autorizado en ARCA. null = este PV/tipo no aplica (11001/11002) y ya se avisó una vez.
+     */
+    private function ultimoAutorizadoSiCorresponde(Puntoventa $pv, int $codigoAfip): ?int
+    {
+        $clavePv = 'pv:'.(string) $pv->codigo;
+        $claveTipo = $clavePv.'|'.$codigoAfip;
+        if (isset($this->ultimoArcaOmitido[$clavePv]) || isset($this->ultimoArcaOmitido[$claveTipo])) {
+            return null;
+        }
+
+        try {
+            return $this->arca->feCompUltimoAutorizado((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip);
+        } catch (Throwable $e) {
+            if (! $this->esRechazoConfiguracionArca($e->getMessage())) {
+                throw $e;
+            }
+            $this->ultimoArcaOmitido[$claveTipo] = true;
+            if (str_contains($e->getMessage(), '[11002]')) {
+                $this->ultimoArcaOmitido[$clavePv] = true;
+            }
+            Log::info('facturacion.hueco_arca.ultimo_omitido', [
+                'puntoventa' => $pv->codigo,
+                'codigo_afip' => $codigoAfip,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    private function registrarFalloUltimoArca(Puntoventa $pv, int $codigoAfip, Throwable $e): void
+    {
+        Log::warning('facturacion.hueco_arca.ultimo', [
+            'puntoventa' => $pv->codigo,
+            'codigo_afip' => $codigoAfip,
+            'error' => $e->getMessage(),
+        ]);
+    }
+
+    private function esRechazoConfiguracionArca(string $mensaje): bool
+    {
+        return str_contains($mensaje, '[11001]') || str_contains($mensaje, '[11002]');
     }
 }

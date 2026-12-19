@@ -226,4 +226,26 @@ class AplicacionCuentacorrienteAnitaMapperTest extends TestCase
         $this->assertStringContainsString("prov_nro = '124102'", $where);
         $this->assertStringNotContainsString('prov_nro_interno', $where);
     }
+
+    public function test_cabeceras_promov_del_comprobante_no_atan_el_proveedor(): void
+    {
+        $where = PromovPagadoAnitaMapper::whereCabecerasComprobante('OPA', 1, 77768);
+        $this->assertStringContainsString("prov_tipo = 'OPA'", $where);
+        $this->assertStringContainsString("prov_sucursal = '1'", $where);
+        $this->assertStringContainsString("prov_nro = '77768'", $where);
+        $this->assertStringNotContainsString('prov_proveedor', $where);
+        $this->assertStringNotContainsString('prov_empresa', $where);
+
+        $conEmpresa = PromovPagadoAnitaMapper::whereCabecerasComprobante('OPP', 2, 100, 2);
+        $this->assertStringContainsString('prov_empresa = 2', $conEmpresa);
+    }
+
+    public function test_aplmovp_de_otro_proveedor_filtra_el_credito_de_la_op(): void
+    {
+        $opa = AplicacionCuentacorrienteAnitaLadoSupport::armar('1665', 'OPA', ' ', 1, 77768);
+        $where = AplmovpAnitaMapper::whereCreditoDeOtroProveedor($opa);
+        $this->assertStringContainsString("aplvp_tipo_cob = 'OPA'", $where);
+        $this->assertStringContainsString("aplvp_nro_cob = '77768'", $where);
+        $this->assertStringContainsString("aplvp_proveedor <> '001665'", $where);
+    }
 }
