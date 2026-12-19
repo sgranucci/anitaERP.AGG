@@ -536,8 +536,8 @@ final class GastronomiaAnitaMesCacheSupport
             ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
             ->where('puntoventa.empresa_id', $empresaId)
             ->where('puntoventa.modofacturacion', '!=', 'M')
-            ->whereDate('venta.fechajornada', '>=', $fechaDesde)
-            ->whereDate('venta.fechajornada', '<=', $fechaHasta)
+            ->where('venta.fechajornada', '>=', $fechaDesde)
+            ->where('venta.fechajornada', '<=', $fechaHasta)
             ->whereHas('gastronomiaEmision')
             ->groupBy('codigo_pv')
             ->get();

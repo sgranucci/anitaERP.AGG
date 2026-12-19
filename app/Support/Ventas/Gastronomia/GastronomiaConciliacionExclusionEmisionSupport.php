@@ -119,10 +119,10 @@ final class GastronomiaConciliacionExclusionEmisionSupport
         $ventas = Venta::query()
             ->whereHas('estacionamientoEmision')
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('fechajornada', $fechaJornada)
+                $fecha->where('fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('fechajornada')
-                            ->whereDate('fecha', $fechaJornada);
+                            ->where('fecha', $fechaJornada);
                     });
             })
             ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId))
@@ -167,10 +167,10 @@ final class GastronomiaConciliacionExclusionEmisionSupport
             ->where('puntoventa_id', $pvCaeaId)
             ->whereHas('gastronomiaEmision', fn ($q) => $q->whereNull('venta_factura_origen_id'))
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('fechajornada', $fechaJornada)
+                $fecha->where('fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('fechajornada')
-                            ->whereDate('fecha', $fechaJornada);
+                            ->where('fecha', $fechaJornada);
                     });
             })
             ->get(['id', 'codigo', 'numerocomprobante', 'puntoventa_id']);

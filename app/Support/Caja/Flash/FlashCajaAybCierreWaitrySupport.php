@@ -67,7 +67,7 @@ final class FlashCajaAybCierreWaitrySupport
                     ->orWhere('cierre_jornada_proceso_lote', '>', 0);
             })
             ->whereHas('venta', function ($v) use ($empresaId, $fechaSql) {
-                $v->whereDate('fechajornada', $fechaSql)
+                $v->where('fechajornada', $fechaSql)
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
             ->with('venta:id,total')

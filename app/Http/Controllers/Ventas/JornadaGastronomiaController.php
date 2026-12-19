@@ -264,10 +264,10 @@ class JornadaGastronomiaController extends Controller
                 ->where('pv.empresa_id', $empresaId)
                 ->whereNull('pv.deleted_at')
                 ->where(function ($q) use ($fechaJornadaYmd) {
-                    $q->whereDate('v.fechajornada', $fechaJornadaYmd)
+                    $q->where('v.fechajornada', $fechaJornadaYmd)
                         ->orWhere(function ($legacy) use ($fechaJornadaYmd) {
                             $legacy->whereNull('v.fechajornada')
-                                ->whereDate('v.fecha', $fechaJornadaYmd);
+                                ->where('v.fecha', $fechaJornadaYmd);
                         });
                 })
                 ->selectRaw('COUNT(DISTINCT v.id) as cantidad, COALESCE(SUM(v.total), 0) as total')

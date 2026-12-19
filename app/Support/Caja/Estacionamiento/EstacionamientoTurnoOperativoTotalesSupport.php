@@ -275,10 +275,10 @@ final class EstacionamientoTurnoOperativoTotalesSupport
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada, $puntoventaId) {
                 $v->where('puntoventa_id', $puntoventaId)
                     ->where(function ($fecha) use ($fechaJornada) {
-                        $fecha->whereDate('fechajornada', $fechaJornada)
+                        $fecha->where('fechajornada', $fechaJornada)
                             ->orWhere(function ($legacy) use ($fechaJornada) {
                                 $legacy->whereNull('fechajornada')
-                                    ->whereDate('fecha', $fechaJornada);
+                                    ->where('fecha', $fechaJornada);
                             });
                     })
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
@@ -466,10 +466,10 @@ final class EstacionamientoTurnoOperativoTotalesSupport
         return VentaEstacionamientoEmision::query()
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada, $desdeInclusive, $hastaInclusive) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId))
@@ -652,10 +652,10 @@ final class EstacionamientoTurnoOperativoTotalesSupport
             ->whereIn('venta_factura_origen_id', $ventaIdsFacturasEnPc)
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada, $desdeHabilitacion, $hastaInclusive) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
                 if ($desdeHabilitacion !== null) {
@@ -919,10 +919,10 @@ final class EstacionamientoTurnoOperativoTotalesSupport
             ->where('identificador_pc', $identificadorPc)
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada, $desdeHabilitacion, $hastaInclusive) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
                 if ($desdeHabilitacion !== null) {

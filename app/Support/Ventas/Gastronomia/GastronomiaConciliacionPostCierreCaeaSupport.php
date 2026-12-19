@@ -60,10 +60,10 @@ final class GastronomiaConciliacionPostCierreCaeaSupport
             ->join('venta', 'venta.id', '=', 'venta_gastronomia_emision.venta_id')
             ->where('venta.puntoventa_id', $pvCaeaId)
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('venta.fechajornada', $fechaJornada)
+                $fecha->where('venta.fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('venta.fechajornada')
-                            ->whereDate('venta.fecha', $fechaJornada);
+                            ->where('venta.fecha', $fechaJornada);
                     });
             })
             ->where('venta.created_at', '>', $jornada->cierre_en)

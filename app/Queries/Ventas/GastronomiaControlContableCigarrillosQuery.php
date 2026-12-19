@@ -49,8 +49,8 @@ class GastronomiaControlContableCigarrillosQuery
             ->join('articulo as am', 'am.id', '=', 've_menu.articulo_id')
             ->where('a.tipoarticulo_id', $tipoarticuloId)
             ->whereRaw('UPPER(am.descripcion) LIKE ?', ['%CIGARRILLO%'])
-            ->whereDate('v.fechajornada', '>=', $desde)
-            ->whereDate('v.fechajornada', '<=', $hasta);
+            ->where('v.fechajornada', '>=', $desde)
+            ->where('v.fechajornada', '<=', $hasta);
 
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
         if ($empresaId > 0) {
@@ -96,8 +96,8 @@ class GastronomiaControlContableCigarrillosQuery
             ->join('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id')
             ->where('a.tipoarticulo_id', $tipoarticuloId)
             ->where('ve.precio', '>', 0.0001)
-            ->whereDate('v.fechajornada', '>=', $desde)
-            ->whereDate('v.fechajornada', '<=', $hasta);
+            ->where('v.fechajornada', '>=', $desde)
+            ->where('v.fechajornada', '<=', $hasta);
 
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
         if ($empresaId > 0) {

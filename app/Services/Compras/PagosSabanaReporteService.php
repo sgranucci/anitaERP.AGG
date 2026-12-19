@@ -862,20 +862,13 @@ class PagosSabanaReporteService
      */
     private function queryIeOppOpa(array $filtros)
     {
-        $montoSub = DB::table('caja_movimiento_cuentacaja as cmc')
-            ->select('cmc.caja_movimiento_id')
-            ->selectRaw(
-                'COALESCE(SUM(ABS(cmc.monto * CASE WHEN COALESCE(cmc.moneda_id, 1) > 1 THEN COALESCE(cmc.cotizacion, 1) ELSE 1 END)), 0) as monto_mn'
-            )
-            ->groupBy('cmc.caja_movimiento_id');
+        $montoSql = '(SELECT COALESCE(SUM(ABS(cmc.monto * CASE WHEN COALESCE(cmc.moneda_id, 1) > 1 THEN COALESCE(cmc.cotizacion, 1) ELSE 1 END)), 0)'
+            .' FROM caja_movimiento_cuentacaja as cmc WHERE cmc.caja_movimiento_id = cm.id)';
 
         $query = DB::table('caja_movimiento as cm')
             ->join('tipotransaccion_caja as ttc', 'ttc.id', '=', 'cm.tipotransaccion_caja_id')
             ->leftJoin('empresa', 'empresa.id', '=', 'cm.empresa_id')
             ->leftJoin('proveedor', 'proveedor.id', '=', 'cm.proveedor_id')
-            ->leftJoinSub($montoSub, 'monto_agg', function ($join) {
-                $join->on('monto_agg.caja_movimiento_id', '=', 'cm.id');
-            })
             ->whereNull('cm.pagoproveedor_id')
             ->whereNull('cm.caja_movimiento_origen_id')
             ->whereNull('cm.caja_movimiento_revertido_por_id')
@@ -895,7 +888,7 @@ class PagosSabanaReporteService
                 'proveedor.codigo as proveedor_codigo',
                 'proveedor.nombre as proveedor_nombre',
                 'proveedor.nroinscripcion as proveedor_cuit',
-                DB::raw('COALESCE(monto_agg.monto_mn, 0) as monto'),
+                DB::raw($montoSql.' as monto'),
                 'cm.detalle',
                 'cm.proveedor_formapago_id',
                 DB::raw('cm.id as caja_movimiento_id'),

@@ -43,8 +43,8 @@ class GastronomiaInsumosTipoarticuloReporteQuery
             ->join('tipotransaccion as tt', 'tt.id', '=', 'v.tipotransaccion_id')
             ->join('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id')
             ->where('a.tipoarticulo_id', $tipoarticuloId)
-            ->whereDate('v.fechajornada', '>=', $desde)
-            ->whereDate('v.fechajornada', '<=', $hasta);
+            ->where('v.fechajornada', '>=', $desde)
+            ->where('v.fechajornada', '<=', $hasta);
 
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
         if ($empresaId > 0) {

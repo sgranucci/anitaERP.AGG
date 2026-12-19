@@ -30,13 +30,13 @@ return [
     'retencion_meses' => max(1, (int) env('AUDITS_PURGA_RETENCION_MESES', 6)),
 
     /** Filas por lote. Un DELETE único de millones de filas bloquea e infla el binlog. */
-    'lote' => max(100, (int) env('AUDITS_PURGA_LOTE', 5000)),
+    'lote' => max(100, (int) env('AUDITS_PURGA_LOTE', 500)),
 
     /** Tope de filas por corrida, para que una purga agendada no se desmadre. */
     'max_por_corrida' => max(1000, (int) env('AUDITS_PURGA_MAX', 500000)),
 
     /** Pausa en milisegundos entre lotes, para no ahogar la réplica ni el disco. */
-    'pausa_ms' => max(0, (int) env('AUDITS_PURGA_PAUSA_MS', 200)),
+    'pausa_ms' => max(0, (int) env('AUDITS_PURGA_PAUSA_MS', 400)),
 
     /**
      * Retención en meses por modelo. La clave es el auditable_type completo, tal como

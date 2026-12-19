@@ -75,9 +75,9 @@ final class GastronomiaCaeaJornadaVerificacionSupport
             ->leftJoin('venta_estacionamiento_emision as e', 'e.venta_id', '=', 'v.id')
             ->whereIn('v.puntoventa_id', $pvIds)
             ->where(function ($q) use ($fecha) {
-                $q->whereDate('v.fechajornada', $fecha)
+                $q->where('v.fechajornada', $fecha)
                     ->orWhere(function ($legacy) use ($fecha) {
-                        $legacy->whereNull('v.fechajornada')->whereDate('v.fecha', $fecha);
+                        $legacy->whereNull('v.fechajornada')->where('v.fecha', $fecha);
                     });
             })
             ->get([

@@ -199,7 +199,7 @@ final class GastronomiaImportarCabeceraAnitaErpService
     {
         $referencia = Venta::query()
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fechajornada', $fechaJornada)
+            ->where('fechajornada', $fechaJornada)
             ->whereHas('gastronomiaEmision')
             ->whereRaw('ABS(total - 0.01) <= 0.02')
             ->with(['venta_emisiones', 'gastronomiaEmision', 'clientes'])

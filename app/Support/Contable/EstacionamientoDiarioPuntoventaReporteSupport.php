@@ -136,12 +136,12 @@ final class EstacionamientoDiarioPuntoventaReporteSupport
             ->whereHas('venta', function ($v) use ($empresaId, $desde, $hasta, $puntoventaId) {
                 $v->where(function ($fecha) use ($desde, $hasta) {
                     $fecha->where(function ($j) use ($desde, $hasta) {
-                        $j->whereDate('fechajornada', '>=', $desde)
-                            ->whereDate('fechajornada', '<=', $hasta);
+                        $j->where('fechajornada', '>=', $desde)
+                            ->where('fechajornada', '<=', $hasta);
                     })->orWhere(function ($legacy) use ($desde, $hasta) {
                         $legacy->whereNull('fechajornada')
-                            ->whereDate('fecha', '>=', $desde)
-                            ->whereDate('fecha', '<=', $hasta);
+                            ->where('fecha', '>=', $desde)
+                            ->where('fecha', '<=', $hasta);
                     });
                 })
                     ->whereHas('puntoventas', function ($pv) use ($empresaId, $puntoventaId) {

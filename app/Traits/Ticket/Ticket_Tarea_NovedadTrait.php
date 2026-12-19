@@ -14,5 +14,20 @@ trait Ticket_Tarea_NovedadTrait {
 		['id' => '6', 'valor' => 'R', 'nombre'  => 'Reasignar'],
 		['id' => '7', 'valor' => 'A', 'nombre'  => 'Asignada'],
 			];
+
+	/**
+	 * El array es 0-based; el id de negocio no coincide con el índice.
+	 */
+	public static function nombreEstadoPorId(string|int $id): string
+	{
+		$buscado = (string) $id;
+		foreach (self::$enumEstado as $fila) {
+			if ((string) ($fila['id'] ?? '') === $buscado) {
+				return (string) $fila['nombre'];
+			}
+		}
+
+		throw new \InvalidArgumentException('Estado de novedad de ticket desconocido: '.$buscado);
+	}
 }
 

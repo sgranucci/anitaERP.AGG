@@ -555,7 +555,7 @@ class TicketService
 					"desdefecha" => Carbon::now(),
 					"hastafecha" => Carbon::now(),
 					"comentario" => "Asigna técnico ".$tecnico_ticket->nombre,
-					"estado" => Ticket_Tarea_Novedad::$enumEstado[7]['nombre'],
+					"estado" => Ticket_Tarea_Novedad::nombreEstadoPorId(7),
 					"usuario_id" => Auth::user()->id
 		];
 
@@ -583,7 +583,7 @@ class TicketService
 					"desdefecha" => Carbon::now(),
 					"hastafecha" => Carbon::now(),
 					"comentario" => "Finaliza tarea",
-					"estado" => Ticket_Tarea_Novedad::$enumEstado[2]['nombre'],
+					"estado" => Ticket_Tarea_Novedad::nombreEstadoPorId(3),
 					"usuario_id" => Auth::user()->id
 		];
 

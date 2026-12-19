@@ -2,6 +2,7 @@
 
 namespace App\Support\Stock;
 
+use App\Models\Stock\Articulo_Cuentacontable;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Listado\CoincidenciaFlexibleTexto;
@@ -617,11 +618,40 @@ class ArticuloListadoFiltros
                     );
                 }
             }
-            foreach (array_values(self::TIPOS_IMPUTACION_FILTRO) as $tipoImputacion) {
-                $q->orWhere(function ($sub) use ($tipoImputacion, $operador, $valor) {
-                    self::aplicarCuentaImputacion($sub, $tipoImputacion, $operador, $valor);
-                });
+            if ($operador === 'distinto') {
+                foreach (array_values(self::TIPOS_IMPUTACION_FILTRO) as $tipoImputacion) {
+                    $q->orWhere(function ($sub) use ($tipoImputacion, $operador, $valor) {
+                        self::aplicarCuentaImputacion($sub, $tipoImputacion, $operador, $valor);
+                    });
+                }
+            } else {
+                self::orWhereCuentaImputacionCualquiera($q, $operador, $valor);
             }
+        });
+    }
+
+    /**
+     * Un solo IN por las tres imputaciones: tres whereHas anidados por artículo
+     * recorren articulo_cuentacontable fila por fila en cada búsqueda.
+     *
+     * @param  Builder<\App\Models\Stock\Articulo>  $query
+     */
+    private static function orWhereCuentaImputacionCualquiera(Builder $query, string $operador, string $valor): void
+    {
+        $cuentas = (new Articulo_Cuentacontable())->cuentacontables()->getRelated()->newQuery()
+            ->select('cuentacontable.id')
+            ->where(function ($w) use ($operador, $valor) {
+                self::aplicarTexto($w, 'cuentacontable.codigo', $operador, $valor);
+                $w->orWhere(function ($nombre) use ($operador, $valor) {
+                    self::aplicarTexto($nombre, 'cuentacontable.nombre', $operador, $valor);
+                });
+            });
+
+        $query->orWhereIn('articulo.id', function ($sub) use ($cuentas) {
+            $sub->select('acc.articulo_id')
+                ->from('articulo_cuentacontable as acc')
+                ->whereIn('acc.tipoimputacion', array_values(self::TIPOS_IMPUTACION_FILTRO))
+                ->whereIn('acc.cuentacontable_id', $cuentas->toBase());
         });
     }
 

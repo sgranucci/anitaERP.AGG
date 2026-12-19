@@ -367,12 +367,12 @@ final class GastronomiaControlCtamovRendgDiaAnitaService
             ->where(function ($fecha) use ($desde, $hasta) {
                 $fecha->where(function ($conJornada) use ($desde, $hasta) {
                     $conJornada->whereNotNull('venta.fechajornada')
-                        ->whereDate('venta.fechajornada', '>=', $desde)
-                        ->whereDate('venta.fechajornada', '<=', $hasta);
+                        ->where('venta.fechajornada', '>=', $desde)
+                        ->where('venta.fechajornada', '<=', $hasta);
                 })->orWhere(function ($legacy) use ($desde, $hasta) {
                     $legacy->whereNull('venta.fechajornada')
-                        ->whereDate('venta.fecha', '>=', $desde)
-                        ->whereDate('venta.fecha', '<=', $hasta);
+                        ->where('venta.fecha', '>=', $desde)
+                        ->where('venta.fecha', '<=', $hasta);
                 });
             })
             ->selectRaw(SqlDialectSupport::fecha('COALESCE(venta.fechajornada, venta.fecha)').' as fecha_jornada')

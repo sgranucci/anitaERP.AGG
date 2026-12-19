@@ -14,6 +14,8 @@ use App\Support\Compras\RequisicionVisibilidadSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoCortesSupport;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -72,16 +74,28 @@ class RequisicionQuery implements RequisicionQueryInterface
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
-        $q = $this->armarListado($filtros, (bool) $withArticulos);
-
         if ($flPaginando) {
-            $paginator = $q->paginate(10);
+            // El COUNT de paginate() arrastraba los leftJoinSub del circuito (~1 s).
+            $qCount = $this->armarListado($filtros, false, false);
+            $qCount->reorder();
+            $total = (int) $qCount->toBase()->getCountForPagination();
+            $page = Paginator::resolveCurrentPage();
+            // El SELECT de la página también armaba el circuito de todas las requisiciones.
+            $q = $this->armarListado($filtros, (bool) $withArticulos, false);
+            $items = $total > 0 ? $q->forPage($page, 10)->get() : $q->getModel()->newCollection();
+            $this->hidratarColumnasCircuito($items);
+            $paginator = new LengthAwarePaginator($items, $total, 10, $page, [
+                'path' => Paginator::resolveCurrentPath(),
+                'pageName' => 'page',
+            ]);
             if ($withArticulos) {
                 $this->enriquecerTotalesCabecera($paginator->getCollection());
             }
 
             return $paginator;
         }
+
+        $q = $this->armarListado($filtros, (bool) $withArticulos);
 
         $collection = $q->get();
         if ($withArticulos) {
@@ -94,7 +108,7 @@ class RequisicionQuery implements RequisicionQueryInterface
     /**
      * @param  array<string, mixed>|string|null  $filtros
      */
-    private function armarListado($filtros, bool $withArticulos)
+    private function armarListado($filtros, bool $withArticulos, bool $conColumnasCircuito = true)
     {
         if (is_string($filtros)) {
             $texto = trim($filtros);
@@ -160,7 +174,9 @@ class RequisicionQuery implements RequisicionQueryInterface
 
         RequisicionListadoFiltros::aplicar($q, $filtros);
 
-        RequisicionCircuitoRelacion::aplicarColumnas($q);
+        if ($conColumnasCircuito) {
+            RequisicionCircuitoRelacion::aplicarColumnas($q);
+        }
 
         $q->orderBy('requisicion.fecha', 'desc')->orderBy('requisicion.id', 'desc');
 
@@ -177,6 +193,35 @@ class RequisicionQuery implements RequisicionQueryInterface
         }
 
         return $q;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Compras\Requisicion>  $items
+     */
+    private function hidratarColumnasCircuito($items): void
+    {
+        $ids = $items->pluck('id')->map(static fn ($id) => (int) $id)->filter()->unique()->values()->all();
+        if ($ids === []) {
+            return;
+        }
+
+        $q = $this->model->query()
+            ->select('requisicion.id')
+            ->whereIn('requisicion.id', $ids);
+        RequisicionCircuitoRelacion::aplicarColumnas($q, $ids);
+        $porId = $q->get()->keyBy('id');
+
+        foreach ($items as $item) {
+            $extra = $porId->get($item->id);
+            foreach ([
+                'ordencompra_numero', 'ordencompra_ids',
+                'recepcion_numero', 'recepcion_ids',
+                'factura_numero', 'factura_ids',
+                'pago_numero', 'pago_ids',
+            ] as $columna) {
+                $item->setAttribute($columna, $extra?->{$columna});
+            }
+        }
     }
 
     /**

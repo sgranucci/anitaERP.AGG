@@ -279,7 +279,7 @@ final class GastronomiaCategoriafidelidadCanjeService
                 $q->where('identificador_pc', $identificadorPc);
             })
             ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
+                $q->where('fechajornada', $fechaJornada)
                     ->whereHas('puntoventas', function ($qq) use ($empresaId) {
                         $qq->where('empresa_id', $empresaId);
                     });

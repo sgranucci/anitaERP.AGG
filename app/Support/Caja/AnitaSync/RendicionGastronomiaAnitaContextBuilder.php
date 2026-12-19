@@ -197,10 +197,10 @@ final class RendicionGastronomiaAnitaContextBuilder
             ->where('venta_gastronomia_emision.identificador_pc', (string) $turno->identificador_pc)
             ->where('venta.puntoventa_id', $puntoventaId)
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('venta.fechajornada', $fechaJornada)
+                $fecha->where('venta.fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('venta.fechajornada')
-                            ->whereDate('venta.fecha', $fechaJornada);
+                            ->where('venta.fecha', $fechaJornada);
                     });
             })
             ->where('venta.created_at', '>=', $turno->habilitacion_en)

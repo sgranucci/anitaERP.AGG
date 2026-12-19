@@ -226,7 +226,7 @@ final class GastronomiaControlCorrelatividadAnitaErpService
                 'venta.created_at', 'venta.fechajornada', 'venta.puntoventa_id', 'venta.tipotransaccion_id',
             ])
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fechajornada', $fechaJornada)
+            ->where('fechajornada', $fechaJornada)
             ->whereHas('gastronomiaEmision')
             ->orderBy('venta.codigo')
             ->get();

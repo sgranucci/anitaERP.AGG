@@ -254,8 +254,9 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/pdf-temporarios-purge.log'));
 
         // Deshabilitada por defecto: activar con AUDITS_PURGA_HABILITADA=true.
+        // 05:20: la facturación de madrugada (03:54) chocaba con el DELETE de audits.
         $schedule->command('audits:purge')
-            ->dailyAt('03:50')
+            ->dailyAt('05:20')
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/audits-purge.log'))
             ->when(fn () => (bool) config('audits_purga.habilitada', false));

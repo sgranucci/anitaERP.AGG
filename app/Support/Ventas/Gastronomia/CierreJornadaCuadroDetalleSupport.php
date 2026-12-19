@@ -176,7 +176,7 @@ final class CierreJornadaCuadroDetalleSupport
         $emisiones = VentaGastronomiaEmision::query()
             ->with(['venta', 'cuenta', 'waitryComandaEnvio', 'configuracionPuntoventa'])
             ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
+                $q->where('fechajornada', $fechaJornada)
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
             ->get();

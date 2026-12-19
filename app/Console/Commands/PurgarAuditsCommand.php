@@ -185,10 +185,12 @@ class PurgarAuditsCommand extends Command
         }
 
         $etiqueta = sprintf('%3d meses (%d modelos, corte %s)', $meses, count($tipos), $limite->toDateString());
-        $base = fn () => DB::table('audits')->whereIn('auditable_type', $tipos)->where('created_at', '<', $limite);
 
         if ($simulacion) {
-            $cuantas = (int) $base()->count();
+            $cuantas = (int) DB::table('audits')
+                ->whereIn('auditable_type', $tipos)
+                ->where('created_at', '<', $limite)
+                ->count();
             if ($cuantas > 0) {
                 $this->line(sprintf('  %-46s %12s filas', $etiqueta, number_format($cuantas)));
             }
@@ -197,18 +199,30 @@ class PurgarAuditsCommand extends Command
         }
 
         $borradas = 0;
-        do {
-            $tanda = min($lote, $restante - $borradas);
-            if ($tanda <= 0) {
+        foreach ($tipos as $tipo) {
+            if ($borradas >= $restante) {
                 break;
             }
-            // DELETE ... LIMIT: usa idx_audits_created para ubicar las filas viejas.
-            $n = $base()->limit($tanda)->delete();
-            $borradas += $n;
-            if ($n > 0 && $pausaMs > 0) {
-                usleep($pausaMs * 1000);
-            }
-        } while ($n > 0 && $borradas < $restante);
+            do {
+                $tanda = min($lote, $restante - $borradas);
+                if ($tanda <= 0) {
+                    break;
+                }
+                // Un tipo por vez usa el índice morph; el DELETE va por PK y suelta el lock antes.
+                $ids = DB::table('audits')
+                    ->where('auditable_type', $tipo)
+                    ->where('created_at', '<', $limite)
+                    ->orderBy('id')
+                    ->limit($tanda)
+                    ->pluck('id')
+                    ->all();
+                $n = $ids === [] ? 0 : (int) DB::table('audits')->whereIn('id', $ids)->delete();
+                $borradas += $n;
+                if ($n > 0 && $pausaMs > 0) {
+                    usleep($pausaMs * 1000);
+                }
+            } while ($n > 0 && $borradas < $restante);
+        }
 
         if ($borradas > 0) {
             $this->line(sprintf('  %-46s %12s borradas', $etiqueta, number_format($borradas)));

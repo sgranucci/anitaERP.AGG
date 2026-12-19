@@ -80,7 +80,7 @@ final class GastronomiaAjustarComprobanteArcaDuplicado extends Command
             $ncJornadaActual = VentaGastronomiaEmision::query()
                 ->whereHas('venta', fn ($venta) => $venta
                     ->where('tipotransaccion_id', 2)
-                    ->whereDate('fechajornada', $fechaNc)
+                    ->where('fechajornada', $fechaNc)
                     ->whereHas('puntoventas', fn ($pvQ) => $pvQ->where('empresa_id', $empresaId)))
                 ->count();
             if ($ncJornadaActual > 0) {

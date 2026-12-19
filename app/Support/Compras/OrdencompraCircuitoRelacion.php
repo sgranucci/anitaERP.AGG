@@ -32,12 +32,13 @@ final class OrdencompraCircuitoRelacion
 
     /**
      * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Compras\Ordencompra>  $query
+     * @param  list<int>|null  $soloOrdencompraIds  Si viene, el circuito se arma solo para esas órdenes.
      */
-    public static function aplicarColumnas($query): void
+    public static function aplicarColumnas($query, ?array $soloOrdencompraIds = null): void
     {
-        $query->leftJoinSub(self::recepciones(), 'oc_recep', 'oc_recep.ordencompra_id', '=', 'ordencompra.id');
-        $query->leftJoinSub(self::facturas(), 'oc_fac', 'oc_fac.ordencompra_id', '=', 'ordencompra.id');
-        $query->leftJoinSub(self::pagos(), 'oc_pago', 'oc_pago.ordencompra_id', '=', 'ordencompra.id');
+        $query->leftJoinSub(self::recepciones($soloOrdencompraIds), 'oc_recep', 'oc_recep.ordencompra_id', '=', 'ordencompra.id');
+        $query->leftJoinSub(self::facturas($soloOrdencompraIds), 'oc_fac', 'oc_fac.ordencompra_id', '=', 'ordencompra.id');
+        $query->leftJoinSub(self::pagos($soloOrdencompraIds), 'oc_pago', 'oc_pago.ordencompra_id', '=', 'ordencompra.id');
         $query->addSelect([
             'oc_recep.recepcion_numero as recepcion_numero',
             'oc_recep.recepcion_ids as recepcion_ids',
@@ -142,31 +143,43 @@ final class OrdencompraCircuitoRelacion
         };
     }
 
-    private static function recepciones(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloOrdencompraIds
+     */
+    private static function recepciones(?array $soloOrdencompraIds = null): \Illuminate\Database\Query\Builder
     {
         $base = DB::table('recepcion_proveedor')
             ->where('ordencompra_id', '>', 0)
             ->select('ordencompra_id', 'id as recepcion_id', 'numerorecepcion')
             ->distinct();
+        self::acotarOrdencompra($base, 'ordencompra_id', $soloOrdencompraIds);
 
         return self::agrupar($base, 'recepcion_id', 'numerorecepcion', 'recepcion_numero', 'recepcion_ids');
     }
 
-    private static function facturas(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloOrdencompraIds
+     */
+    private static function facturas(?array $soloOrdencompraIds = null): \Illuminate\Database\Query\Builder
     {
         $directa = DB::table('comprobante_proveedor')
             ->where('ordencompra_id', '>', 0)
             ->select('ordencompra_id', 'id as comprobante_id', 'numerocomprobante');
+        self::acotarOrdencompra($directa, 'ordencompra_id', $soloOrdencompraIds);
         $via = DB::table('comprobante_proveedor_recepcion as cpr')
             ->join('comprobante_proveedor as cp', 'cp.id', '=', 'cpr.comprobante_proveedor_id')
             ->join('recepcion_proveedor as rp', 'rp.id', '=', 'cpr.recepcion_proveedor_id')
             ->where('rp.ordencompra_id', '>', 0)
             ->select('rp.ordencompra_id', 'cp.id as comprobante_id', 'cp.numerocomprobante');
+        self::acotarOrdencompra($via, 'rp.ordencompra_id', $soloOrdencompraIds);
 
         return self::agrupar($directa->union($via), 'comprobante_id', 'numerocomprobante', 'factura_numero', 'factura_ids');
     }
 
-    private static function pagos(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloOrdencompraIds
+     */
+    private static function pagos(?array $soloOrdencompraIds = null): \Illuminate\Database\Query\Builder
     {
         $directa = DB::table('comprobante_proveedor as cp')
             ->join('proveedor_cuentacorriente as deuda', 'deuda.comprobante_proveedor_id', '=', 'cp.id')
@@ -174,6 +187,7 @@ final class OrdencompraCircuitoRelacion
             ->join('pagoproveedor as pp', 'pp.id', '=', 'ppc.pagoproveedor_id')
             ->where('cp.ordencompra_id', '>', 0)
             ->select('cp.ordencompra_id', 'pp.id as pagoproveedor_id', 'pp.numerotransaccion');
+        self::acotarOrdencompra($directa, 'cp.ordencompra_id', $soloOrdencompraIds);
         $via = DB::table('comprobante_proveedor_recepcion as cpr')
             ->join('recepcion_proveedor as rp', 'rp.id', '=', 'cpr.recepcion_proveedor_id')
             ->join('proveedor_cuentacorriente as deuda', 'deuda.comprobante_proveedor_id', '=', 'cpr.comprobante_proveedor_id')
@@ -181,8 +195,22 @@ final class OrdencompraCircuitoRelacion
             ->join('pagoproveedor as pp', 'pp.id', '=', 'ppc.pagoproveedor_id')
             ->where('rp.ordencompra_id', '>', 0)
             ->select('rp.ordencompra_id', 'pp.id as pagoproveedor_id', 'pp.numerotransaccion');
+        self::acotarOrdencompra($via, 'rp.ordencompra_id', $soloOrdencompraIds);
 
         return self::agrupar($directa->union($via), 'pagoproveedor_id', 'numerotransaccion', 'pago_numero', 'pago_ids');
+    }
+
+    /**
+     * @param  list<int>|null  $soloOrdencompraIds
+     */
+    private static function acotarOrdencompra(\Illuminate\Database\Query\Builder $query, string $columna, ?array $soloOrdencompraIds): void
+    {
+        if ($soloOrdencompraIds === null) {
+            return;
+        }
+
+        $ids = array_values(array_unique(array_filter(array_map('intval', $soloOrdencompraIds), static fn (int $id) => $id > 0)));
+        $query->whereIn($columna, $ids === [] ? [0] : $ids);
     }
 
     private static function agrupar(

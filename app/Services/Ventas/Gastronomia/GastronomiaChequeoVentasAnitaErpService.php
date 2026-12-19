@@ -606,7 +606,7 @@ final class GastronomiaChequeoVentasAnitaErpService
     {
         return Venta::query()
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fechajornada', $fechaJornada)
+            ->where('fechajornada', $fechaJornada)
             ->whereHas('gastronomiaEmision')
             ->orderBy('numerocomprobante')
             ->get(['id', 'puntoventa_id', 'codigo', 'numerocomprobante', 'total', 'fechajornada', 'fecha', 'tipotransaccion_id']);
@@ -785,7 +785,7 @@ final class GastronomiaChequeoVentasAnitaErpService
         $query = Venta::query()
             ->selectRaw('venta.puntoventa_id, '.SqlDialectSupport::fecha('venta.fechajornada').' as fecha_jornada, puntoventa.codigo as codigo_pv')
             ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
-            ->whereDate('venta.fechajornada', '>=', $fechaDesde)
+            ->where('venta.fechajornada', '>=', $fechaDesde)
             ->whereHas('gastronomiaEmision')
             ->where('puntoventa.modofacturacion', '!=', 'M')
             ->where('puntoventa.empresa_id', $empresaId)
@@ -794,7 +794,7 @@ final class GastronomiaChequeoVentasAnitaErpService
             ->orderBy('codigo_pv');
 
         if ($fechaHasta !== null && $fechaHasta !== '') {
-            $query->whereDate('venta.fechajornada', '<=', $fechaHasta);
+            $query->where('venta.fechajornada', '<=', $fechaHasta);
         }
 
         if ($codigoPv !== null && trim($codigoPv) !== '') {
@@ -820,7 +820,7 @@ final class GastronomiaChequeoVentasAnitaErpService
     {
         return Venta::query()
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fecha', $fechaCalendario)
+            ->where('fecha', $fechaCalendario)
             ->whereHas('gastronomiaEmision')
             ->orderBy('numerocomprobante')
             ->get(['id', 'codigo', 'numerocomprobante', 'total', 'fechajornada', 'fecha', 'tipotransaccion_id']);
@@ -868,7 +868,7 @@ final class GastronomiaChequeoVentasAnitaErpService
         $query = Venta::query()
             ->selectRaw('venta.puntoventa_id, '.SqlDialectSupport::fecha('venta.fecha').' as fecha_calendario, puntoventa.codigo as codigo_pv')
             ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
-            ->whereDate('venta.fecha', $fechaCalendario)
+            ->where('venta.fecha', $fechaCalendario)
             ->whereHas('gastronomiaEmision')
             ->where('puntoventa.modofacturacion', '!=', 'M')
             ->where('puntoventa.empresa_id', $empresaId)
@@ -1482,8 +1482,8 @@ final class GastronomiaChequeoVentasAnitaErpService
                 $q->where('empresa_id', $empresaId)
                     ->where('modofacturacion', '!=', 'M');
             })
-            ->whereDate('fechajornada', '>=', $fechaDesde)
-            ->whereDate('fechajornada', '<=', $fechaHasta)
+            ->where('fechajornada', '>=', $fechaDesde)
+            ->where('fechajornada', '<=', $fechaHasta)
             ->orderBy('fechajornada')
             ->orderBy('numerocomprobante')
             ->get();

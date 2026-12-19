@@ -578,7 +578,7 @@ class GastronomiaFacturasDiaController extends Controller
         }
 
         $q->whereHas('venta', function ($vq) use ($fecha, $desdeHabilitacion, $hastaTurno) {
-            $vq->whereDate('fechajornada', $fecha);
+            $vq->where('fechajornada', $fecha);
             if ($desdeHabilitacion !== null) {
                 $vq->where('created_at', '>=', $desdeHabilitacion);
             }

@@ -7,7 +7,9 @@ use App\Models\Sala\CumplimientoRequisicionSalaArticulo;
 use App\Models\Sala\CumplimientoRequisicionSalaTransferencia;
 use App\Models\Sala\RequisicionSala;
 use App\Models\Sala\RequisicionSalaArticulo;
+use App\Models\Sala\RequisicionSalaArticuloCambio;
 use App\Models\Stock\Transferencia_Mercaderia;
+use App\Support\Database\AuditsConsultaSupport;
 use App\Support\Stock\TransferenciaMercaderiaEstados;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -272,9 +274,16 @@ class CumplimientoRequisicionSalaBackfillService
     private function auditCumpleLinea(int $lineaId, string $tmCreatedAt): ?object
     {
         $ts = Carbon::parse($tmCreatedAt)->format('Y-m-d H:i:s');
+        $types = AuditsConsultaSupport::morphTypes([
+            RequisicionSalaArticulo::class,
+            RequisicionSalaArticuloCambio::class,
+        ]);
+        if ($types === []) {
+            return null;
+        }
 
         return DB::table('audits')
-            ->where('auditable_type', 'like', '%RequisicionSalaArticulo%')
+            ->whereIn('auditable_type', $types)
             ->where('auditable_id', $lineaId)
             ->where('event', 'updated')
             ->where('created_at', $ts)

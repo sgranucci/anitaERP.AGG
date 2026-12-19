@@ -206,12 +206,33 @@ final class CierreJornadaFacturadoAnitaSupport
                 'cuenta',
                 'configuracionPuntoventa',
             ])
-            ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
-                    ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId))
-                    ->whereDoesntHave('estacionamientoEmision');
-            })
+            ->whereIn('venta_id', self::ventaIdsJornadaEmpresa($empresaId, $fechaJornada, true))
             ->get();
+    }
+
+    /**
+     * Parte de venta.fechajornada (índice) y no de un EXISTS sobre todas las emisiones.
+     *
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private static function ventaIdsJornadaEmpresa(int $empresaId, string $fechaJornada, bool $excluirEstacionamiento)
+    {
+        $q = DB::table('venta')
+            ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
+            ->where('venta.fechajornada', $fechaJornada)
+            ->where('puntoventa.empresa_id', $empresaId)
+            ->whereNull('puntoventa.deleted_at')
+            ->select('venta.id');
+
+        if ($excluirEstacionamiento) {
+            $q->whereNotExists(function ($sub) {
+                $sub->select(DB::raw('1'))
+                    ->from('venta_estacionamiento_emision')
+                    ->whereColumn('venta_estacionamiento_emision.venta_id', 'venta.id');
+            });
+        }
+
+        return $q;
     }
 
     /**
@@ -245,10 +266,7 @@ final class CierreJornadaFacturadoAnitaSupport
 
         $emisiones = VentaGastronomiaEmision::query()
             ->with(['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta'])
-            ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
-                    ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
-            })
+            ->whereIn('venta_id', self::ventaIdsJornadaEmpresa($empresaId, $fechaJornada, false))
             ->get();
 
         $totemId = (int) (GastronomiaCuentacajaTotem::cuentaParaEmpresa($empresaId)['id'] ?? 0);

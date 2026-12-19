@@ -260,7 +260,7 @@ class TicketBandejaService
                 'desdefecha' => Carbon::now(),
                 'hastafecha' => Carbon::now(),
                 'comentario' => $comentario,
-                'estado' => Ticket_Tarea_Novedad::$enumEstado[7]['nombre'] ?? 'Asigna técnico',
+                'estado' => Ticket_Tarea_Novedad::nombreEstadoPorId(7),
                 'usuario_id' => $usuarioId,
             ]);
 
@@ -322,7 +322,7 @@ class TicketBandejaService
                 'desdefecha' => Carbon::now(),
                 'hastafecha' => Carbon::now(),
                 'comentario' => $comentario,
-                'estado' => Ticket_Tarea_Novedad::$enumEstado[6]['nombre'] ?? 'Reasignar',
+                'estado' => Ticket_Tarea_Novedad::nombreEstadoPorId(6),
                 'usuario_id' => $usuarioId,
             ]);
         });
@@ -370,7 +370,7 @@ class TicketBandejaService
                 'desdefecha' => Carbon::now(),
                 'hastafecha' => Carbon::now(),
                 'comentario' => $comentario,
-                'estado' => Ticket_Tarea_Novedad::$enumEstado[7]['nombre'] ?? 'Asignada',
+                'estado' => Ticket_Tarea_Novedad::nombreEstadoPorId(7),
                 'usuario_id' => $usuarioId,
             ]);
 

@@ -499,9 +499,9 @@ final class GastronomiaSaneamientoHuecosArcaLoteService
             ->whereHas('venta', function ($v) use ($fechaJornada, $desde, $hasta, $impTotal, $tol) {
                 $v
                     ->where(function ($fecha) use ($fechaJornada) {
-                        $fecha->whereDate('fechajornada', $fechaJornada)
+                        $fecha->where('fechajornada', $fechaJornada)
                             ->orWhere(function ($legacy) use ($fechaJornada) {
-                                $legacy->whereNull('fechajornada')->whereDate('fecha', $fechaJornada);
+                                $legacy->whereNull('fechajornada')->where('fecha', $fechaJornada);
                             });
                     })
                     ->whereBetween('created_at', [$desde, $hasta])

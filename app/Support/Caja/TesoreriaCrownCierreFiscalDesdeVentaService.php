@@ -175,7 +175,7 @@ final class TesoreriaCrownCierreFiscalDesdeVentaService
                 'venta_impuestos:id,venta_id,concepto,importe,tasa',
             ])
             ->where(function ($q) use ($fechaYmd) {
-                $q->whereDate('fechajornada', $fechaYmd)
+                $q->where('fechajornada', $fechaYmd)
                     ->orWhere(function ($x) use ($fechaYmd) {
                         $x->whereNull('fechajornada')->whereDate('fecha', $fechaYmd);
                     });

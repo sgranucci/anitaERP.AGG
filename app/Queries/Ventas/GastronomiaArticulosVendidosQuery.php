@@ -43,23 +43,26 @@ class GastronomiaArticulosVendidosQuery
         return 'TRIM(CONCAT('.SqlDialectSupport::textoOVacio('pv.codigo').", ' ', ".SqlDialectSupport::textoOVacio('pv.nombre').'))';
     }
 
-    private static function sqlEtiquetaDeposito(): string
+    private function sqlEtiquetaDeposito(): string
     {
+        $insumo = $this->textoEnLineas ? 'lin.deposito_insumos_id' : $this->depositoInsumoExpr;
+        $venta = $this->textoEnLineas ? 'lin.deposito_id' : $this->depositoExpr;
+
         return 'TRIM(CONCAT('
             .SqlDialectSupport::textoOVacio('d.codigo').", ' ', "
             .SqlDialectSupport::textoOVacio('d.nombre').', '
-            .'CASE WHEN '.self::DEPOSITO_INSUMO_JOIN.' IS NOT NULL'
-            .' AND '.self::DEPOSITO_INSUMO_JOIN.' <> COALESCE('.self::DEPOSITO_EXPR.', 0)'
+            .'CASE WHEN '.$insumo.' IS NOT NULL'
+            .' AND '.$insumo.' <> COALESCE('.$venta.', 0)'
             .' THEN CONCAT(\' ins. \', '.SqlDialectSupport::textoOVacio('d_ing.codigo').", ' ', ".SqlDialectSupport::textoOVacio('d_ing.nombre').')'
             .' ELSE \'\' END'
             .'))';
     }
 
-    private const DEPOSITO_EXPR = 'COALESCE(am_dep.deposito_id, am_dep_v.deposito_id, ve.deposito_id)';
+    /** Depósito de la línea: movimiento propio, o de la venta, o el de venta_emision. */
+    private string $depositoExpr = 've.deposito_id';
 
-    private const DEPOSITO_INSUMO_EXPR = 'COALESCE(am_ing.deposito_id, am_ing_v.deposito_id)';
-
-    private const DEPOSITO_INSUMO_JOIN = 'COALESCE(am_ing.deposito_id, am_ing_v.deposito_id)';
+    /** Depósito de insumos de la línea o de la venta. */
+    private string $depositoInsumoExpr = 'NULL';
 
     /**
      * @return LengthAwarePaginator<int, object>|Collection<int, object>
@@ -68,9 +71,9 @@ class GastronomiaArticulosVendidosQuery
     {
         $query = $this->queryBase($filtros);
 
-        $query->orderBy('a.sku')
-            ->orderBy('pv.codigo')
-            ->orderBy('d.codigo');
+        $query->orderBy('sku')
+            ->orderBy('pv_codigo')
+            ->orderBy('deposito_codigo');
 
         if ($paginar) {
             return $query->paginate(max(10, min(200, $perPage)))
@@ -219,9 +222,9 @@ class GastronomiaArticulosVendidosQuery
     public function listadoConTotales(array $filtros): array
     {
         $filas = $this->queryBase($filtros)
-            ->orderBy('a.sku')
-            ->orderBy('pv.codigo')
-            ->orderBy('d.codigo')
+            ->orderBy('sku')
+            ->orderBy('pv_codigo')
+            ->orderBy('deposito_codigo')
             ->get()
             ->map(fn ($row) => $this->enriquecerFila($row));
 
@@ -238,6 +241,25 @@ class GastronomiaArticulosVendidosQuery
 
     private function queryComprobantesDistintos(array $filtros): Builder
     {
+        if ($this->filtroRequiereJoinsDeposito($filtros)) {
+            $lineas = $this->queryLineasConDeposito($filtros);
+            $query = DB::query()
+                ->fromSub($lineas, 'lin')
+                ->leftJoin('depmae as d', 'd.id', '=', 'lin.deposito_id')
+                ->leftJoin('depmae as d_ing', 'd_ing.id', '=', 'lin.deposito_insumos_id')
+                ->select('lin.venta_id as id')
+                ->distinct();
+            $this->aplicarFiltroDepositoLinea($query, $filtros);
+            $this->textoEnLineas = true;
+            $valor = trim((string) ($filtros['valor'] ?? ''));
+            if ($valor !== '' || ($filtros['operador'] ?? '') === 'vacio') {
+                $this->aplicarFiltrosTexto($query, $filtros);
+            }
+            $this->textoEnLineas = false;
+
+            return $query;
+        }
+
         $query = DB::table('venta_emision as ve')
             ->join('venta as v', 'v.id', '=', 've.venta_id')
             ->join('venta_gastronomia_emision as vge', 'vge.venta_id', '=', 'v.id')
@@ -245,10 +267,6 @@ class GastronomiaArticulosVendidosQuery
             ->leftJoin('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id')
             ->select('v.id')
             ->distinct();
-
-        if ($this->filtroRequiereJoinsDeposito($filtros)) {
-            $this->aplicarJoinsDeposito($query, $filtros);
-        }
 
         $this->aplicarExclusionInsumos($query);
 
@@ -341,17 +359,6 @@ class GastronomiaArticulosVendidosQuery
         );
     }
 
-    private function aplicarFiltroJornadaSubqueryMovimiento(Builder $query, array $filtros, string $columna = 'fechajornada'): void
-    {
-        [$desde, $hasta] = $this->rangoJornadaFiltros($filtros);
-        if ($desde !== '') {
-            $query->whereDate($columna, '>=', $desde);
-        }
-        if ($hasta !== '') {
-            $query->whereDate($columna, '<=', $hasta);
-        }
-    }
-
     /**
      * Comprobantes que incluyen un artículo (mismos filtros estructurales del listado).
      *
@@ -402,8 +409,8 @@ class GastronomiaArticulosVendidosQuery
                 'd_ing.codigo as deposito_insumos_codigo',
                 'd_ing.nombre as deposito_insumos_nombre',
             ])
-            ->selectRaw(self::DEPOSITO_EXPR.' as deposito_resuelto_id')
-            ->selectRaw(self::DEPOSITO_INSUMO_EXPR.' as deposito_insumos_id')
+            ->selectRaw($this->depositoExpr.' as deposito_resuelto_id')
+            ->selectRaw($this->depositoInsumoExpr.' as deposito_insumos_id')
             ->selectRaw(self::cantidadExpr().' as cantidad')
             ->selectRaw(self::importeExpr().' as importe')
             ->selectRaw(self::sqlEtiquetaPuntoventa().' as puntoventa_etiqueta');
@@ -585,6 +592,69 @@ class GastronomiaArticulosVendidosQuery
 
     private function queryBase(array $filtros, bool $aplicarTexto = true): Builder
     {
+        $lineas = $this->queryLineasConDeposito($filtros);
+
+        $query = DB::query()
+            ->fromSub($lineas, 'lin')
+            ->leftJoin('depmae as d', 'd.id', '=', 'lin.deposito_id')
+            ->leftJoin('depmae as d_ing', 'd_ing.id', '=', 'lin.deposito_insumos_id')
+            ->select([
+                'lin.articulo_id',
+                'lin.sku',
+                'lin.descripcion',
+                'lin.subcategoria_nombre',
+                'lin.deposito_id',
+                'd.codigo as deposito_codigo',
+                'd.nombre as deposito_nombre',
+                'd_ing.codigo as deposito_insumos_codigo',
+                'd_ing.nombre as deposito_insumos_nombre',
+                'lin.puntoventa_id',
+                'lin.pv_codigo',
+                'lin.pv_nombre',
+                'lin.deposito_insumos_id',
+            ])
+            ->selectRaw('SUM(lin.cantidad_linea) as cantidad_total')
+            ->selectRaw('SUM(lin.importe_linea) as importe_total')
+            ->selectRaw('COUNT(DISTINCT lin.venta_id) as cantidad_comprobantes')
+            ->groupBy(
+                'lin.articulo_id',
+                'lin.sku',
+                'lin.descripcion',
+                'lin.subcategoria_nombre',
+                'lin.deposito_id',
+                'd.codigo',
+                'd.nombre',
+                'lin.deposito_insumos_id',
+                'd_ing.codigo',
+                'd_ing.nombre',
+                'lin.puntoventa_id',
+                'lin.pv_codigo',
+                'lin.pv_nombre',
+            );
+
+        $this->aplicarFiltroDepositoLinea($query, $filtros);
+
+        if ($aplicarTexto) {
+            $valor = trim((string) ($filtros['valor'] ?? ''));
+            if ($valor !== '' || ($filtros['operador'] ?? '') === 'vacio') {
+                $this->textoEnLineas = true;
+                $this->aplicarFiltrosTexto($query, $filtros);
+                $this->textoEnLineas = false;
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * Una fila por línea facturada, con el depósito resuelto una sola vez.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    private function queryLineasConDeposito(array $filtros): Builder
+    {
+        $this->prepararDepositos($filtros);
+
         $query = DB::table('venta_emision as ve')
             ->join('venta as v', 'v.id', '=', 've.venta_id')
             ->join('venta_gastronomia_emision as vge', 'vge.venta_id', '=', 'v.id')
@@ -593,57 +663,24 @@ class GastronomiaArticulosVendidosQuery
             ->join('tipotransaccion as tt', 'tt.id', '=', 'v.tipotransaccion_id')
             ->leftJoin('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id');
 
-        $this->aplicarJoinsDeposito($query, $filtros);
-
         $this->aplicarExclusionInsumos($query);
+        $this->aplicarFiltrosEstructuralesSinDeposito($query, $filtros);
 
-        $query
+        return $query
             ->select([
                 've.articulo_id',
                 'a.sku',
                 'a.descripcion',
                 'sc.nombre as subcategoria_nombre',
-            ])
-            ->selectRaw(self::DEPOSITO_EXPR.' as deposito_id')
-            ->addSelect([
-                'd.codigo as deposito_codigo',
-                'd.nombre as deposito_nombre',
-                'd_ing.codigo as deposito_insumos_codigo',
-                'd_ing.nombre as deposito_insumos_nombre',
+                'v.id as venta_id',
                 'v.puntoventa_id',
                 'pv.codigo as pv_codigo',
                 'pv.nombre as pv_nombre',
             ])
-            ->selectRaw(self::DEPOSITO_INSUMO_EXPR.' as deposito_insumos_id')
-            ->selectRaw('SUM('.self::cantidadExpr().') as cantidad_total')
-            ->selectRaw('SUM('.self::importeExpr().') as importe_total')
-            ->selectRaw('COUNT(DISTINCT v.id) as cantidad_comprobantes')
-            ->groupBy(
-                've.articulo_id',
-                'a.sku',
-                'a.descripcion',
-                'sc.nombre',
-                DB::raw(self::DEPOSITO_EXPR),
-                'd.codigo',
-                'd.nombre',
-                DB::raw(self::DEPOSITO_INSUMO_EXPR),
-                'd_ing.codigo',
-                'd_ing.nombre',
-                'v.puntoventa_id',
-                'pv.codigo',
-                'pv.nombre',
-            );
-
-        $this->aplicarFiltrosEstructurales($query, $filtros);
-
-        if ($aplicarTexto) {
-            $valor = trim((string) ($filtros['valor'] ?? ''));
-            if ($valor !== '' || ($filtros['operador'] ?? '') === 'vacio') {
-                $this->aplicarFiltrosTexto($query, $filtros);
-            }
-        }
-
-        return $query;
+            ->selectRaw($this->depositoExpr.' as deposito_id')
+            ->selectRaw($this->depositoInsumoExpr.' as deposito_insumos_id')
+            ->selectRaw(self::cantidadExpr().' as cantidad_linea')
+            ->selectRaw(self::importeExpr().' as importe_linea');
     }
 
     /**
@@ -664,94 +701,104 @@ class GastronomiaArticulosVendidosQuery
 
     private function aplicarJoinsDeposito(Builder $query, array $filtros): void
     {
+        $this->prepararDepositos($filtros);
+
         $query
-            ->leftJoinSub($this->subqueryDepositoMovimientoItem($filtros), 'am_dep', function ($join) {
-                $join->on('am_dep.venta_emision_id', '=', 've.id')
-                    ->on('am_dep.articulo_id', '=', 've.articulo_id');
+            ->leftJoin('depmae as d', function ($join) {
+                $join->whereRaw('d.id = '.$this->depositoExpr);
             })
-            ->leftJoinSub($this->subqueryDepositoMovimientoPorVenta($filtros), 'am_dep_v', function ($join) {
-                $join->on('am_dep_v.venta_id', '=', 'v.id')
-                    ->on('am_dep_v.articulo_id', '=', 've.articulo_id');
-            })
-            ->leftJoinSub($this->subqueryDepositoInsumosLinea($filtros), 'am_ing', function ($join) {
-                $join->on('am_ing.venta_emision_id', '=', 've.id');
-            })
-            ->leftJoinSub($this->subqueryDepositoInsumoPorVentaArticulo($filtros), 'am_ing_v', function ($join) {
-                $join->on('am_ing_v.venta_id', '=', 'v.id')
-                    ->on('am_ing_v.articulo_id', '=', 've.articulo_id');
-            })
-            ->leftJoin('depmae as d', 'd.id', '=', DB::raw(self::DEPOSITO_EXPR))
             ->leftJoin('depmae as d_ing', function ($join) {
-                $join->whereRaw('d_ing.id = '.self::DEPOSITO_INSUMO_JOIN);
+                $join->whereRaw('d_ing.id = '.$this->depositoInsumoExpr);
             });
     }
 
-    private function subqueryDepositoMovimientoItem(array $filtros): Builder
+    private bool $textoEnLineas = false;
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function prepararDepositos(array $filtros): void
     {
-        $query = DB::table('articulo_movimiento')
-            ->select('venta_emision_id', 'articulo_id')
-            ->selectRaw('MIN(deposito_id) as deposito_id')
-            ->whereNotNull('venta_emision_id')
-            ->tap(fn ($q) => GastronomiaVentaDetalleSupport::aplicarWhereConceptoNoEsInsumo($q));
+        $rango = $this->sqlRangoMovimiento($filtros);
+        $noInsumo = $this->sqlConceptoNoEsInsumo('am');
+        $esInsumo = $this->sqlConceptoEsInsumo('am');
 
-        $this->aplicarFiltroJornadaSubqueryMovimiento($query, $filtros);
+        $this->depositoExpr = 'COALESCE('
+            .'(SELECT MIN(am.deposito_id) FROM articulo_movimiento am'
+            .' WHERE am.venta_emision_id = ve.id AND am.articulo_id = ve.articulo_id AND '.$noInsumo.$rango.'),'
+            .'(SELECT MIN(am.deposito_id) FROM articulo_movimiento am'
+            .' WHERE am.venta_id = v.id AND am.articulo_id = ve.articulo_id AND '.$noInsumo.$rango.'),'
+            .'ve.deposito_id)';
 
-        return $query->groupBy('venta_emision_id', 'articulo_id');
+        $this->depositoInsumoExpr = 'COALESCE('
+            .'(SELECT MIN(am.deposito_id) FROM articulo_movimiento am'
+            .' WHERE am.venta_emision_id = ve.id AND '.$esInsumo.$rango.'),'
+            .'(SELECT MIN(am.deposito_id) FROM articulo_movimiento am'
+            .' WHERE am.venta_id = v.id AND am.articulo_id = ve.articulo_id AND '.$esInsumo.$rango.')'
+            .')';
     }
 
     /**
-     * Depósito del artículo vendido buscando en toda la venta (líneas sin movimiento propio).
+     * @param  array<string, mixed>  $filtros
      */
-    private function subqueryDepositoMovimientoPorVenta(array $filtros): Builder
+    private function sqlRangoMovimiento(array $filtros): string
     {
-        $query = DB::table('articulo_movimiento')
-            ->select('venta_id', 'articulo_id')
-            ->selectRaw('MIN(deposito_id) as deposito_id')
-            ->whereNotNull('venta_id')
-            ->tap(fn ($q) => GastronomiaVentaDetalleSupport::aplicarWhereConceptoNoEsInsumo($q));
+        [$desde, $hasta] = $this->rangoJornadaFiltros($filtros);
+        $sql = '';
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $desde) === 1) {
+            $sql .= " AND am.fechajornada >= '".$desde."'";
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $hasta) === 1) {
+            $sql .= " AND am.fechajornada <= '".$hasta."'";
+        }
 
-        $this->aplicarFiltroJornadaSubqueryMovimiento($query, $filtros);
-
-        return $query->groupBy('venta_id', 'articulo_id');
+        return $sql;
     }
 
-    /**
-     * Depósito de insumos de fórmula descontados en la línea facturada.
-     */
-    private function subqueryDepositoInsumosLinea(array $filtros): Builder
+    private function sqlConceptoNoEsInsumo(string $alias): string
     {
-        $query = DB::table('articulo_movimiento')
-            ->select('venta_emision_id')
-            ->selectRaw('MIN(deposito_id) as deposito_id')
-            ->whereNotNull('venta_emision_id')
-            ->tap(fn ($q) => GastronomiaVentaDetalleSupport::aplicarWhereConceptoEsInsumo($q));
-
-        $this->aplicarFiltroJornadaSubqueryMovimiento($query, $filtros);
-
-        return $query->groupBy('venta_emision_id');
+        return $alias.".concepto NOT LIKE '%".GastronomiaVentaDetalleSupport::SUFIJO_CONCEPTO_INSUMO."'"
+            .' AND '.$alias.".concepto NOT LIKE '%".GastronomiaVentaDetalleSupport::SUFIJO_CONCEPTO_INSUMO_LEGACY."'";
     }
 
-    /**
-     * Depósito cuando el artículo vendido es el insumo (movimiento con sufijo Insumo en la venta).
-     */
-    private function subqueryDepositoInsumoPorVentaArticulo(array $filtros): Builder
+    private function sqlConceptoEsInsumo(string $alias): string
     {
-        $query = DB::table('articulo_movimiento')
-            ->select('venta_id', 'articulo_id')
-            ->selectRaw('MIN(deposito_id) as deposito_id')
-            ->whereNotNull('venta_id')
-            ->tap(fn ($q) => GastronomiaVentaDetalleSupport::aplicarWhereConceptoEsInsumo($q));
-
-        $this->aplicarFiltroJornadaSubqueryMovimiento($query, $filtros);
-
-        return $query->groupBy('venta_id', 'articulo_id');
+        return '('.$alias.".concepto LIKE '%".GastronomiaVentaDetalleSupport::SUFIJO_CONCEPTO_INSUMO."'"
+            .' OR '.$alias.".concepto LIKE '%".GastronomiaVentaDetalleSupport::SUFIJO_CONCEPTO_INSUMO_LEGACY."')";
     }
 
     private function aplicarFiltroDeposito(Builder $query, int $depositoId): void
     {
         $query->where(function ($w) use ($depositoId) {
-            $w->whereRaw(self::DEPOSITO_EXPR.' = ?', [$depositoId])
-                ->orWhereRaw(self::DEPOSITO_INSUMO_EXPR.' = ?', [$depositoId]);
+            $w->whereRaw($this->depositoExpr.' = ?', [$depositoId])
+                ->orWhereRaw($this->depositoInsumoExpr.' = ?', [$depositoId]);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function aplicarFiltrosEstructuralesSinDeposito(Builder $query, array $filtros): void
+    {
+        $depositoId = (int) ($filtros['deposito_id'] ?? 0);
+        $filtros['deposito_id'] = 0;
+        $this->aplicarFiltrosEstructurales($query, $filtros);
+        $filtros['deposito_id'] = $depositoId;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function aplicarFiltroDepositoLinea(Builder $query, array $filtros): void
+    {
+        $depositoId = (int) ($filtros['deposito_id'] ?? 0);
+        if ($depositoId <= 0) {
+            return;
+        }
+
+        $query->where(function ($w) use ($depositoId) {
+            $w->where('lin.deposito_id', $depositoId)
+                ->orWhere('lin.deposito_insumos_id', $depositoId);
         });
     }
 
@@ -778,7 +825,10 @@ class GastronomiaArticulosVendidosQuery
         if ($jornadaId > 0) {
             $jornada = JornadaGastronomia::query()->find($jornadaId);
             if ($jornada !== null) {
-                $query->whereDate('v.fechajornada', $jornada->fecha_jornada);
+                $fechaJornada = $jornada->fecha_jornada instanceof \DateTimeInterface
+                    ? $jornada->fecha_jornada->format('Y-m-d')
+                    : (string) $jornada->fecha_jornada;
+                $query->where('v.fechajornada', $fechaJornada);
                 if ($empresaId <= 0) {
                     $query->where('pv.empresa_id', (int) $jornada->empresa_id);
                 }
@@ -789,10 +839,10 @@ class GastronomiaArticulosVendidosQuery
                 (string) ($filtros['fecha_hasta'] ?? ''),
             );
             if ($desde !== '') {
-                $query->whereDate('v.fechajornada', '>=', $desde);
+                $query->where('v.fechajornada', '>=', $desde);
             }
             if ($hasta !== '') {
-                $query->whereDate('v.fechajornada', '<=', $hasta);
+                $query->where('v.fechajornada', '<=', $hasta);
             }
         }
     }
@@ -826,11 +876,13 @@ class GastronomiaArticulosVendidosQuery
     private function aplicarEnCampo(Builder $query, string $campo, string $operador, string $valor): void
     {
         $columna = match ($campo) {
-            'sku' => 'a.sku',
-            'descripcion' => 'a.descripcion',
-            'deposito' => self::sqlEtiquetaDeposito(),
-            'puntoventa' => self::sqlEtiquetaPuntoventa(),
-            default => 'a.descripcion',
+            'sku' => $this->textoEnLineas ? 'lin.sku' : 'a.sku',
+            'descripcion' => $this->textoEnLineas ? 'lin.descripcion' : 'a.descripcion',
+            'deposito' => $this->sqlEtiquetaDeposito(),
+            'puntoventa' => $this->textoEnLineas
+                ? 'TRIM(CONCAT('.SqlDialectSupport::textoOVacio('lin.pv_codigo').", ' ', ".SqlDialectSupport::textoOVacio('lin.pv_nombre').'))'
+                : self::sqlEtiquetaPuntoventa(),
+            default => $this->textoEnLineas ? 'lin.descripcion' : 'a.descripcion',
         };
 
         if ($operador === 'vacio') {
@@ -863,7 +915,7 @@ class GastronomiaArticulosVendidosQuery
         $query->where(function ($w) use ($expr, $like, $operador, $valor, $columna) {
             $w->whereRaw($expr.' LIKE ?', [Str::lower($like)]);
 
-            if ($operador === 'contiene' && in_array($columna, ['a.sku', 'a.descripcion'], true)) {
+            if ($operador === 'contiene' && in_array($columna, ['a.sku', 'a.descripcion', 'lin.sku', 'lin.descripcion'], true)) {
                 $this->aplicarCoincidenciaFlexibleRaw($w, $columna, $valor);
             }
         });
@@ -871,7 +923,7 @@ class GastronomiaArticulosVendidosQuery
 
     private function aplicarCoincidenciaFlexibleRaw(Builder $query, string $columna, string $valor): void
     {
-        $min = $columna === 'a.sku'
+        $min = in_array($columna, ['a.sku', 'lin.sku'], true)
             ? CoincidenciaFlexibleTexto::LONGITUD_MINIMA_ARTICULO
             : CoincidenciaFlexibleTexto::LONGITUD_MINIMA_DEFAULT;
 

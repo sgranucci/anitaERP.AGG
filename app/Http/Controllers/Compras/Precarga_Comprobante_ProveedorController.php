@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Compras;
 
+use App\Exports\Compras\PrecargaComprobanteProveedorListadoExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ValidacionPrecarga_Comprobante_Proveedor;
 use App\Repositories\Compras\Precarga_Comprobante_ProveedorRepositoryInterface;
@@ -29,6 +30,7 @@ use App\Support\Compras\PrecargaComprobanteEstados;
 use App\Support\Compras\PrecargaComprobanteProveedorListadoFiltros;
 use App\Support\Compras\PrecargaFacturaScanPathResolver;
 use App\Support\Listado\QueryRetornoListado;
+use App\Support\Reportes\DompdfListadoSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -363,25 +365,26 @@ class Precarga_Comprobante_ProveedorController extends Controller
         switch ($formato) {
             case 'PDF':
                 $precarga = $this->precarga_comprobante_proveedorRepository->leePrecargaComprobanteProveedor($filtros, false);
-
-                $view = \View::make('compras.precarga_comprobante_proveedor.listado', compact('precarga'))
+                $html = \View::make('compras.precarga_comprobante_proveedor.listado', compact('precarga'))
                     ->render();
-                $path = storage_path('pdf/listados');
-                $nombre_pdf = 'listado_precarga_comprobante_proveedor';
+                $rutaPdf = storage_path('pdf/listados/listado_precarga_comprobante_proveedor.pdf');
+                DompdfListadoSupport::guardarLegalLandscape($html, $rutaPdf, [
+                    'titulo_corto' => 'Precarga comprobantes proveedor',
+                    'dompdf' => [
+                        'isFontSubsettingEnabled' => false,
+                        'isJavascriptEnabled' => false,
+                    ],
+                ]);
 
-                $pdf = \App::make('dompdf.wrapper');
-                $pdf->setPaper('legal', 'landscape');
-                $pdf->loadHTML($view)->save($path.'/'.$nombre_pdf.'.pdf');
-
-                return response()->download($path.'/'.$nombre_pdf.'.pdf');
+                return response()->download($rutaPdf);
 
             case 'EXCEL':
-                return (new CapexExport($this->precarga_comprobante_proveedorRepository))
+                return (new PrecargaComprobanteProveedorListadoExport($this->precarga_comprobante_proveedorRepository))
                     ->parametros($filtros)
                     ->download('precarga_comprobante_proveedor.xlsx');
 
             case 'CSV':
-                return (new CapexExport($this->precarga_comprobante_proveedorRepository))
+                return (new PrecargaComprobanteProveedorListadoExport($this->precarga_comprobante_proveedorRepository))
                     ->parametros($filtros)
                     ->download('precarga_comprobante_proveedor.csv', \Maatwebsite\Excel\Excel::CSV);
         }

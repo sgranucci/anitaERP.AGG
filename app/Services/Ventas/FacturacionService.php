@@ -171,6 +171,7 @@ use App\Services\Configuracion\CotizacionService;
 use App\Services\Ventas\FacturaelectronicaService;
 use App\Services\Stock\MovimientoStockService;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use LynX39\LaraPdfMerger\Facades\PdfMerger;
@@ -1222,19 +1223,21 @@ class FacturacionService
 																	$puntoventa, $totalComprobante);
 			switch($puntoventa->modofacturacion)
 			{
-			case 'C':
-			case 'E':
-				$forzado = (int) ($data['numerocomprobante_forzado'] ?? 0);
-				if ($forzado > 0 && $this->caeYaAutorizado !== null) {
-					$numero = $forzado - 1;
-				} else {
-					$numero = $this->ultimoNumeroComprobanteArca(
-						$empresa->nroinscripcion,
-						$codigoTipoTransaccion,
-						$puntoventa,
-					);
-				}
-				break;
+				case 'C':
+				case 'E':
+					$forzado = (int) ($data['numerocomprobante_forzado'] ?? 0);
+					if ($forzado > 0 && $this->caeYaAutorizado !== null) {
+						$numero = $forzado - 1;
+					} elseif ($forzado > 0 && ! $this->numeroFiscalYaOcupadoEnErp($puntoventa, (string) $codigoTipoTransaccion, $forzado)) {
+						$numero = $forzado - 1;
+					} else {
+						$numero = $this->ultimoNumeroComprobanteArca(
+							$empresa->nroinscripcion,
+							$codigoTipoTransaccion,
+							$puntoventa,
+						);
+					}
+					break;
 			case 'A':
 				$numero = $this->ultimoNumeroBaseModoCaea(
 					$data,
@@ -4280,7 +4283,7 @@ class FacturacionService
 			{
 				case 'C':
 				case 'E':
-					if ($numeroForzado > 0) {
+					if ($numeroForzado > 0 && ! $this->numeroFiscalYaOcupadoEnErp($puntoventa, (string) $codigoTipoTransaccion, $numeroForzado)) {
 						$numero = $numeroForzado - 1;
 					} else {
 						PedidoFacturacionProfiler::etapa('arca_ultimo_numero_inicio');
@@ -9423,6 +9426,37 @@ class FacturacionService
 	 * CAE/WSFEX (modos C/E ARCA online): el número lo fija ARCA. Si ese número lo ocupa un espejo
 	 * Anita de consulta sin CAE, lo suelta dentro de la transacción de emisión.
 	 */
+	/**
+	 * El preview del POS puede llegar atrasado: ese número ya está en el ERP.
+	 * Pedir el mismo a ARCA autoriza un CAE que después no se puede grabar.
+	 */
+	private function numeroFiscalYaOcupadoEnErp(object $puntoventa, string $codigoTipoTransaccion, int $numero): bool
+	{
+		$puntoventaId = (int) ($puntoventa->id ?? 0);
+		$codigoAfip = (int) preg_replace('/\D+/', '', $codigoTipoTransaccion);
+		if ($puntoventaId <= 0 || $codigoAfip <= 0 || $numero <= 0) {
+			return false;
+		}
+		if (! Schema::hasColumn('venta', 'codigo_afip')) {
+			return false;
+		}
+
+		$ocupado = Venta::query()
+			->where('puntoventa_id', $puntoventaId)
+			->where('codigo_afip', $codigoAfip)
+			->where('numerocomprobante', $numero)
+			->exists();
+		if ($ocupado) {
+			Log::warning('facturacion.numeracion.preview_ocupado', [
+				'puntoventa_id' => $puntoventaId,
+				'codigo_afip' => $codigoAfip,
+				'numerocomprobante' => $numero,
+			]);
+		}
+
+		return $ocupado;
+	}
+
 	private function cederNumeroArcaSiLoOcupaEspejoAnita(object $puntoventa, string $codigoTipoTransaccion, int $numero): void
 	{
 		$modo = (string) ($puntoventa->modofacturacion ?? '');

@@ -86,9 +86,18 @@ final class GastronomiaInsumoCostoDiferidoService
                 $set['moneda_id'] = DB::raw('COALESCE(moneda_id, '.$monedaId.')');
             }
 
-            $res['actualizados'] += $this->queryPendientes($desde)
+            // El UPDATE con LIKE sobre concepto recorría todos los movimientos del artículo.
+            // Se ubican los ids pendientes y el UPDATE va por PK.
+            $ids = $this->queryPendientes($desde)
                 ->where('articulo_id', $articuloId)
-                ->update($set);
+                ->orderBy('id')
+                ->pluck('id')
+                ->all();
+            if ($ids !== []) {
+                $res['actualizados'] += DB::table('articulo_movimiento')
+                    ->whereIn('id', $ids)
+                    ->update($set);
+            }
         }
 
         $res['ms'] = (int) round((microtime(true) - $t0) * 1000);

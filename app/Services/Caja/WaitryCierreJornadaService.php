@@ -149,7 +149,7 @@ final class WaitryCierreJornadaService
         $emisionesJornada = VentaGastronomiaEmision::query()
             ->with(['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'])
             ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
+                $q->where('fechajornada', $fechaJornada)
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
             ->get();
@@ -642,14 +642,22 @@ final class WaitryCierreJornadaService
         }
 
         $emisiones = VentaGastronomiaEmision::query()
+            ->select('venta_gastronomia_emision.*')
             ->with(['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'])
-            ->whereHas('venta', fn ($q) => $q->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId)))
+            ->join('venta as v_emp', 'v_emp.id', '=', 'venta_gastronomia_emision.venta_id')
+            ->join('puntoventa as pv_emp', 'pv_emp.id', '=', 'v_emp.puntoventa_id')
+            ->where('pv_emp.empresa_id', $empresaId)
+            ->whereNull('pv_emp.deleted_at')
             ->where(function ($q) use ($waitryIds) {
-                $q->whereIn('waitry_order_id', $waitryIds)
-                    ->orWhereHas('cuenta', fn ($c) => $c->whereIn('waitry_order_id', $waitryIds))
-                    ->orWhereHas('waitryComandaEnvio', fn ($w) => $w->whereIn('waitry_order_id', $waitryIds));
+                $q->whereIn('venta_gastronomia_emision.waitry_order_id', $waitryIds)
+                    ->orWhereIn('venta_gastronomia_emision.cuenta_gastronomia_id', function ($sub) use ($waitryIds) {
+                        $sub->select('id')->from('cuenta_gastronomia')->whereIn('waitry_order_id', $waitryIds);
+                    })
+                    ->orWhereIn('venta_gastronomia_emision.venta_id', function ($sub) use ($waitryIds) {
+                        $sub->select('venta_id')->from('waitry_comanda_envio')->whereIn('waitry_order_id', $waitryIds);
+                    });
             })
-            ->orderByDesc('venta_id')
+            ->orderByDesc('venta_gastronomia_emision.venta_id')
             ->get();
 
         $map = [];

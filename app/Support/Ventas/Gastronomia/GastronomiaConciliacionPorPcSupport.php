@@ -569,10 +569,10 @@ final class GastronomiaConciliacionPorPcSupport
             ->where('identificador_pc', $identificadorPc)
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
@@ -637,10 +637,10 @@ final class GastronomiaConciliacionPorPcSupport
             ->whereNotNull('venta_factura_origen_id')
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
@@ -678,10 +678,10 @@ final class GastronomiaConciliacionPorPcSupport
         $emisiones = VentaGastronomiaEmision::query()
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })

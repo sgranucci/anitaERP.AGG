@@ -12,6 +12,7 @@ use App\Support\Ventas\Waitry\WaitryMediosPagoFromVentaSupport;
 use App\Support\Ventas\Waitry\WaitryMesaAsignadaSupport;
 use App\Support\Ventas\Waitry\WaitryPaymentPayloadSupport;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
@@ -258,6 +259,7 @@ final class WaitryComandaService
                 'waitry_order_id' => $orderId,
                 'place_id' => $placeId,
                 'warning' => $warningWaitry,
+                'skus_sin_alta_catalogo' => $this->skusSinAltaCatalogoWaitry($warningWaitry),
             ]);
         }
 
@@ -503,5 +505,40 @@ final class WaitryComandaService
             'ok' => false,
             'mensaje' => 'externalId de respuesta ('.$recibido.') no coincide con venta '.$esperado,
         ];
+    }
+
+    /**
+     * SKUs del warning "items not added" que nunca tuvieron un alta aceptada en el catálogo Waitry.
+     *
+     * @return list<string>
+     */
+    private function skusSinAltaCatalogoWaitry(string $warning): array
+    {
+        if (! preg_match('/items not added:\s*(.+)$/i', $warning, $m)) {
+            return [];
+        }
+
+        $skus = [];
+        foreach (preg_split('/[,\s]+/', trim($m[1])) ?: [] as $sku) {
+            $sku = mb_strtoupper(trim((string) $sku), 'UTF-8');
+            if ($sku !== '') {
+                $skus[$sku] = true;
+            }
+        }
+        $skus = array_keys($skus);
+        if ($skus === []) {
+            return [];
+        }
+
+        $conAlta = DB::table('articulo as a')
+            ->join('articulo_waitry_envio as e', 'e.articulo_id', '=', 'a.id')
+            ->whereIn('a.sku', $skus)
+            ->where('e.operacion', 'alta')
+            ->where('e.ok', 1)
+            ->pluck('a.sku')
+            ->map(static fn ($sku) => mb_strtoupper(trim((string) $sku), 'UTF-8'))
+            ->all();
+
+        return array_values(array_diff($skus, $conAlta));
     }
 }

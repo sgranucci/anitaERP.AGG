@@ -1076,45 +1076,68 @@ class InterbankingService
             $postData['scope'] = 'info-financiera - Informacion Financiera';
         }
 
-        $curl = curl_init();
         $header = [
             'Content-Type: application/x-www-form-urlencoded',
             'Accept: application/json',
         ];
 
-        curl_setopt($curl, CURLOPT_URL, $url);
-        curl_setopt($curl, CURLOPT_POST, true);
-        curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($postData));
-        curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($curl, CURLOPT_HTTPHEADER, $header);
-        curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
-        curl_setopt($curl, CURLOPT_TIMEOUT, 45);
-        $this->aplicarProxyCurl($curl);
+        $intentos = 3;
+        for ($intento = 1; $intento <= $intentos; $intento++) {
+            $curl = curl_init();
+            curl_setopt($curl, CURLOPT_URL, $url);
+            curl_setopt($curl, CURLOPT_POST, true);
+            curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($postData));
+            curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($curl, CURLOPT_HTTPHEADER, $header);
+            curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
+            curl_setopt($curl, CURLOPT_TIMEOUT, 45);
+            $this->aplicarProxyCurl($curl);
 
-        $response = curl_exec($curl);
+            $response = curl_exec($curl);
+            $errno = curl_errno($curl);
+            $http = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+            $errorCurl = curl_error($curl);
+            curl_close($curl);
 
-        if (curl_errno($curl)) {
-            Log::warning('Interbanking: error cURL al pedir token', [
-                'empresa_id' => $empresaId,
-                'uso' => $uso,
-                'errno' => curl_errno($curl),
-                'error' => curl_error($curl),
-            ]);
-        } else {
-            $result = json_decode($response, true);
-
-            if (isset($result['access_token'])) {
-                Storage::put($this->tokenStoragePath($empresaId, $uso), json_encode($result));
-            } else {
-                Log::warning('Interbanking: error al obtener token', [
+            if ($errno) {
+                Log::warning('Interbanking: error cURL al pedir token', [
                     'empresa_id' => $empresaId,
                     'uso' => $uso,
-                    'http' => (int) curl_getinfo($curl, CURLINFO_HTTP_CODE),
-                    'fragmento' => is_string($response) ? substr($response, 0, 500) : null,
+                    'intento' => $intento,
+                    'errno' => $errno,
+                    'error' => $errorCurl,
                 ]);
-            }
-        }
+                if ($intento < $intentos) {
+                    usleep(400000);
 
-        curl_close($curl);
+                    continue;
+                }
+
+                return;
+            }
+
+            $result = json_decode(is_string($response) ? $response : '', true);
+            if (isset($result['access_token'])) {
+                Storage::put($this->tokenStoragePath($empresaId, $uso), json_encode($result));
+
+                return;
+            }
+
+            $reintentable = in_array($http, [0, 429, 500, 502, 503, 504], true);
+            Log::warning('Interbanking: error al obtener token', [
+                'empresa_id' => $empresaId,
+                'uso' => $uso,
+                'intento' => $intento,
+                'http' => $http,
+                'fragmento' => is_string($response) ? substr($response, 0, 500) : null,
+            ]);
+            if ($reintentable && $intento < $intentos) {
+                usleep(400000);
+
+                continue;
+            }
+
+            return;
+        }
     }
 }

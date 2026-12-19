@@ -1243,10 +1243,14 @@ final class GastronomiaCierreJornadaProcesoService
 
         // Solo las emisiones de estos order_id (antes se cargaban TODAS las de la empresa).
         $emisiones = VentaGastronomiaEmision::query()
+            ->select('venta_gastronomia_emision.*')
             ->with(['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'])
-            ->whereIn('waitry_order_id', $waitryIds)
-            ->whereHas('venta', fn ($q) => $q->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId)))
-            ->orderByDesc('venta_id')
+            ->join('venta as v_emp', 'v_emp.id', '=', 'venta_gastronomia_emision.venta_id')
+            ->join('puntoventa as pv_emp', 'pv_emp.id', '=', 'v_emp.puntoventa_id')
+            ->where('pv_emp.empresa_id', $empresaId)
+            ->whereNull('pv_emp.deleted_at')
+            ->whereIn('venta_gastronomia_emision.waitry_order_id', $waitryIds)
+            ->orderByDesc('venta_gastronomia_emision.venta_id')
             ->get();
 
         $mapEmisiones = [];
@@ -1421,7 +1425,7 @@ final class GastronomiaCierreJornadaProcesoService
             ->with(['venta', 'cuenta', 'waitryComandaEnvio', 'configuracionPuntoventa'])
             ->whereHas('configuracionPuntoventa', fn ($q) => $q->where('waitry_habilitado', false))
             ->whereHas('venta', function ($q) use ($empresaId, $fecha) {
-                $q->whereDate('fechajornada', $fecha)
+                $q->where('fechajornada', $fecha)
                     ->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })
             ->orderByDesc('venta_id');

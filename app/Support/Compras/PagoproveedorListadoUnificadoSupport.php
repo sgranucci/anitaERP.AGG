@@ -243,12 +243,9 @@ final class PagoproveedorListadoUnificadoSupport
             $tipoOpaId > 0 ? $tipoOpaId : null,
         ])));
 
-        $montoSub = DB::table('caja_movimiento_cuentacaja as cmc')
-            ->select('cmc.caja_movimiento_id')
-            ->selectRaw(
-                'COALESCE(SUM(ABS(cmc.monto * CASE WHEN COALESCE(cmc.moneda_id, 1) > 1 THEN COALESCE(cmc.cotizacion, 1) ELSE 1 END)), 0) as monto_mn'
-            )
-            ->groupBy('cmc.caja_movimiento_id');
+        // Correlacionada por índice: un leftJoinSub con GROUP BY materializa toda la tabla en cada COUNT/página.
+        $montoSql = '(SELECT COALESCE(SUM(ABS(cmc.monto * CASE WHEN COALESCE(cmc.moneda_id, 1) > 1 THEN COALESCE(cmc.cotizacion, 1) ELSE 1 END)), 0)'
+            .' FROM caja_movimiento_cuentacaja as cmc WHERE cmc.caja_movimiento_id = cm.id)';
 
         $monedaLocalAbrev = addcslashes(
             (string) (DB::table('moneda')->where('id', 1)->value('abreviatura') ?: 'PES'),
@@ -259,9 +256,6 @@ final class PagoproveedorListadoUnificadoSupport
             ->leftJoin('empresa', 'empresa.id', '=', 'cm.empresa_id')
             ->leftJoin('proveedor', 'proveedor.id', '=', 'cm.proveedor_id')
             ->leftJoin('tipotransaccion_caja as ttc', 'ttc.id', '=', 'cm.tipotransaccion_caja_id')
-            ->leftJoinSub($montoSub, 'monto_agg', function ($join) {
-                $join->on('monto_agg.caja_movimiento_id', '=', 'cm.id');
-            })
             ->whereNull('cm.pagoproveedor_id')
             ->select([
                 DB::raw("'".PagoproveedorListadoFila::ORIGEN_IE_OPP."' as origen"),
@@ -277,7 +271,7 @@ final class PagoproveedorListadoUnificadoSupport
                 'empresa.nombre as nombreempresa',
                 'cm.proveedor_id',
                 'proveedor.nombre as nombreproveedor',
-                DB::raw('COALESCE(monto_agg.monto_mn, 0) as monto'),
+                DB::raw($montoSql.' as monto'),
                 DB::raw('1 as moneda_id'),
                 DB::raw("'{$monedaLocalAbrev}' as moneda_abrev"),
                 DB::raw("CASE WHEN cm.caja_movimiento_revertido_por_id IS NOT NULL THEN 'REVERTIDA' ELSE 'CONFIRMADA' END as estado"),
@@ -319,7 +313,7 @@ final class PagoproveedorListadoUnificadoSupport
             'empresa' => 'empresa.nombre',
             'proveedor' => 'proveedor.nombre',
             'detalle' => 'cm.detalle',
-            'monto' => 'COALESCE(monto_agg.monto_mn, 0)',
+            'monto' => $montoSql,
             'estado' => "CASE WHEN cm.caja_movimiento_revertido_por_id IS NOT NULL THEN 'REVERTIDA' ELSE 'CONFIRMADA' END",
             'moneda' => "'".$monedaLocalAbrev."'",
             'tipocomprobante' => "COALESCE(NULLIF(TRIM(ttc.abreviatura), ''), 'OPP')",
@@ -832,10 +826,10 @@ final class PagoproveedorListadoUnificadoSupport
         }
 
         if (($filtros['fecha_desde'] ?? '') !== '') {
-            $query->whereDate($cols['fecha'], '>=', $filtros['fecha_desde']);
+            $query->where($cols['fecha'], '>=', $filtros['fecha_desde']);
         }
         if (($filtros['fecha_hasta'] ?? '') !== '') {
-            $query->whereDate($cols['fecha'], '<=', $filtros['fecha_hasta']);
+            $query->where($cols['fecha'], '<=', $filtros['fecha_hasta']);
         }
 
         $rango = ListadoQbeSupport::rangoPeriodo((string) ($filtros['periodo'] ?? ''));
@@ -945,7 +939,7 @@ final class PagoproveedorListadoUnificadoSupport
                 return;
             }
             if ($desde !== '' && $hasta !== '') {
-                $query->whereDate($column, '>=', $desde)->whereDate($column, '<=', $hasta);
+                $query->where($column, '>=', $desde)->where($column, '<=', $hasta);
 
                 return;
             }
@@ -955,7 +949,7 @@ final class PagoproveedorListadoUnificadoSupport
                     'mayor' => '>=',
                     default => '=',
                 };
-                $query->whereDate($column, $op, $desde);
+                $query->where($column, $op, $desde);
             }
 
             return;

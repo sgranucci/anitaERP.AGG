@@ -1022,10 +1022,10 @@ final class GastronomiaJornadaService
         return (int) VentaGastronomiaEmision::query()
             ->whereHas('venta', function ($v) use ($empresaId, $fechaJornada) {
                 $v->where(function ($fecha) use ($fechaJornada) {
-                    $fecha->whereDate('fechajornada', $fechaJornada)
+                    $fecha->where('fechajornada', $fechaJornada)
                         ->orWhere(function ($legacy) use ($fechaJornada) {
                             $legacy->whereNull('fechajornada')
-                                ->whereDate('fecha', $fechaJornada);
+                                ->where('fecha', $fechaJornada);
                         });
                 })->whereHas('puntoventas', fn ($pv) => $pv->where('empresa_id', $empresaId));
             })

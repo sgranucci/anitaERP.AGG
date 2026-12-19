@@ -32,12 +32,15 @@ final class RequisicionCircuitoRelacion
     /**
      * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Compras\Requisicion>  $query
      */
-    public static function aplicarColumnas($query): void
+    /**
+     * @param  list<int>|null  $soloRequisicionIds  Si viene, el circuito se arma solo para esas requisiciones.
+     */
+    public static function aplicarColumnas($query, ?array $soloRequisicionIds = null): void
     {
-        $query->leftJoinSub(self::ordenes(), 'rq_oc', 'rq_oc.requisicion_id', '=', 'requisicion.id');
-        $query->leftJoinSub(self::recepciones(), 'rq_recep', 'rq_recep.requisicion_id', '=', 'requisicion.id');
-        $query->leftJoinSub(self::facturas(), 'rq_fac', 'rq_fac.requisicion_id', '=', 'requisicion.id');
-        $query->leftJoinSub(self::pagos(), 'rq_pago', 'rq_pago.requisicion_id', '=', 'requisicion.id');
+        $query->leftJoinSub(self::ordenes($soloRequisicionIds), 'rq_oc', 'rq_oc.requisicion_id', '=', 'requisicion.id');
+        $query->leftJoinSub(self::recepciones($soloRequisicionIds), 'rq_recep', 'rq_recep.requisicion_id', '=', 'requisicion.id');
+        $query->leftJoinSub(self::facturas($soloRequisicionIds), 'rq_fac', 'rq_fac.requisicion_id', '=', 'requisicion.id');
+        $query->leftJoinSub(self::pagos($soloRequisicionIds), 'rq_pago', 'rq_pago.requisicion_id', '=', 'requisicion.id');
         $query->addSelect([
             'rq_oc.ordencompra_numero as ordencompra_numero',
             'rq_oc.ordencompra_ids as ordencompra_ids',
@@ -166,44 +169,60 @@ final class RequisicionCircuitoRelacion
         };
     }
 
-    private static function ordenes(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloRequisicionIds
+     */
+    private static function ordenes(?array $soloRequisicionIds = null): \Illuminate\Database\Query\Builder
     {
         $base = DB::table('ordencompra')
             ->where('requisicion_id', '>', 0)
             ->select('requisicion_id', 'id as ordencompra_id', 'numeroordencompra')
             ->distinct();
+        self::acotarRequisicion($base, 'requisicion_id', $soloRequisicionIds);
 
         return self::agrupar($base, 'ordencompra_id', 'numeroordencompra', 'ordencompra_numero', 'ordencompra_ids');
     }
 
-    private static function recepciones(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloRequisicionIds
+     */
+    private static function recepciones(?array $soloRequisicionIds = null): \Illuminate\Database\Query\Builder
     {
         $base = DB::table('recepcion_proveedor as rp')
             ->join('ordencompra as oc', 'oc.id', '=', 'rp.ordencompra_id')
             ->where('oc.requisicion_id', '>', 0)
             ->select('oc.requisicion_id', 'rp.id as recepcion_id', 'rp.numerorecepcion')
             ->distinct();
+        self::acotarRequisicion($base, 'oc.requisicion_id', $soloRequisicionIds);
 
         return self::agrupar($base, 'recepcion_id', 'numerorecepcion', 'recepcion_numero', 'recepcion_ids');
     }
 
-    private static function facturas(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloRequisicionIds
+     */
+    private static function facturas(?array $soloRequisicionIds = null): \Illuminate\Database\Query\Builder
     {
         $directa = DB::table('comprobante_proveedor as cp')
             ->join('ordencompra as oc', 'oc.id', '=', 'cp.ordencompra_id')
             ->where('oc.requisicion_id', '>', 0)
             ->select('oc.requisicion_id', 'cp.id as comprobante_id', 'cp.numerocomprobante');
+        self::acotarRequisicion($directa, 'oc.requisicion_id', $soloRequisicionIds);
         $via = DB::table('comprobante_proveedor_recepcion as cpr')
             ->join('comprobante_proveedor as cp', 'cp.id', '=', 'cpr.comprobante_proveedor_id')
             ->join('recepcion_proveedor as rp', 'rp.id', '=', 'cpr.recepcion_proveedor_id')
             ->join('ordencompra as oc', 'oc.id', '=', 'rp.ordencompra_id')
             ->where('oc.requisicion_id', '>', 0)
             ->select('oc.requisicion_id', 'cp.id as comprobante_id', 'cp.numerocomprobante');
+        self::acotarRequisicion($via, 'oc.requisicion_id', $soloRequisicionIds);
 
         return self::agrupar($directa->union($via), 'comprobante_id', 'numerocomprobante', 'factura_numero', 'factura_ids');
     }
 
-    private static function pagos(): \Illuminate\Database\Query\Builder
+    /**
+     * @param  list<int>|null  $soloRequisicionIds
+     */
+    private static function pagos(?array $soloRequisicionIds = null): \Illuminate\Database\Query\Builder
     {
         $directa = DB::table('comprobante_proveedor as cp')
             ->join('ordencompra as oc', 'oc.id', '=', 'cp.ordencompra_id')
@@ -212,6 +231,7 @@ final class RequisicionCircuitoRelacion
             ->join('pagoproveedor as pp', 'pp.id', '=', 'ppc.pagoproveedor_id')
             ->where('oc.requisicion_id', '>', 0)
             ->select('oc.requisicion_id', 'pp.id as pagoproveedor_id', 'pp.numerotransaccion');
+        self::acotarRequisicion($directa, 'oc.requisicion_id', $soloRequisicionIds);
         $via = DB::table('comprobante_proveedor_recepcion as cpr')
             ->join('recepcion_proveedor as rp', 'rp.id', '=', 'cpr.recepcion_proveedor_id')
             ->join('ordencompra as oc', 'oc.id', '=', 'rp.ordencompra_id')
@@ -220,8 +240,22 @@ final class RequisicionCircuitoRelacion
             ->join('pagoproveedor as pp', 'pp.id', '=', 'ppc.pagoproveedor_id')
             ->where('oc.requisicion_id', '>', 0)
             ->select('oc.requisicion_id', 'pp.id as pagoproveedor_id', 'pp.numerotransaccion');
+        self::acotarRequisicion($via, 'oc.requisicion_id', $soloRequisicionIds);
 
         return self::agrupar($directa->union($via), 'pagoproveedor_id', 'numerotransaccion', 'pago_numero', 'pago_ids');
+    }
+
+    /**
+     * @param  list<int>|null  $soloRequisicionIds
+     */
+    private static function acotarRequisicion(\Illuminate\Database\Query\Builder $query, string $columna, ?array $soloRequisicionIds): void
+    {
+        if ($soloRequisicionIds === null) {
+            return;
+        }
+
+        $ids = array_values(array_unique(array_filter(array_map('intval', $soloRequisicionIds), static fn (int $id) => $id > 0)));
+        $query->whereIn($columna, $ids === [] ? [0] : $ids);
     }
 
     private static function agrupar(

@@ -283,10 +283,10 @@ final class WaitryCobrosPostCierreJornadaSupport
             ->where('pv.empresa_id', $empresaId)
             ->where('vge.identificador_pc', 'CIERRE-JORNADA-WAITRY')
             ->where(function ($q) use ($fechaJornada) {
-                $q->whereDate('v.fechajornada', $fechaJornada)
+                $q->where('v.fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('v.fechajornada')
-                            ->whereDate('v.fecha', $fechaJornada);
+                            ->where('v.fecha', $fechaJornada);
                     });
             })
             ->get([

@@ -155,10 +155,10 @@ final class GastronomiaBackfillWaitryEmisionOrderIdService
                 $q->whereHas('venta.puntoventas', fn (Builder $pv) => $pv->where('empresa_id', $empresaId));
             })
             ->when($fechaDesde !== '', function (Builder $q) use ($fechaDesde) {
-                $q->whereHas('venta', fn (Builder $v) => $v->whereDate('fechajornada', '>=', $fechaDesde));
+                $q->whereHas('venta', fn (Builder $v) => $v->where('fechajornada', '>=', $fechaDesde));
             })
             ->when($fechaHasta !== '', function (Builder $q) use ($fechaHasta) {
-                $q->whereHas('venta', fn (Builder $v) => $v->whereDate('fechajornada', '<=', $fechaHasta));
+                $q->whereHas('venta', fn (Builder $v) => $v->where('fechajornada', '<=', $fechaHasta));
             });
     }
 }

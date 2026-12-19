@@ -28,7 +28,7 @@ final class CierreJornadaProcesoEmisionExistenteSupport
             ->where('identificador_pc', GastronomiaCierreJornadaFacturaProcesoEmisionService::IDENTIFICADOR_PC_PROCESO)
             ->where('cierre_jornada_proceso_lote', '>', 0)
             ->whereHas('venta', function ($q) use ($empresaId, $fechaJornada) {
-                $q->whereDate('fechajornada', $fechaJornada)
+                $q->where('fechajornada', $fechaJornada)
                     ->whereHas('puntoventas', static fn ($p) => $p->where('empresa_id', $empresaId));
             })
             ->orderBy('venta_id')

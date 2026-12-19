@@ -493,7 +493,7 @@ final class StkmaePrecioCompraAnitaBridgeSupport
             'stkm_cant_compra1' => 'stkmg_cant_compra1',
             'stkm_cant_compra2' => 'stkmg_cant_compra2',
             'stkm_cant_compra3' => 'stkmg_cant_compra3',
-            'stkm_fe_ult_compra' => 'stkmg_fe_ult_compra',
+            'stkm_fe_ult_compra' => 'stkmg_fe_ult_com',
             'stkm_ppp' => 'stkmg_ppp',
         ];
 
@@ -503,7 +503,7 @@ final class StkmaePrecioCompraAnitaBridgeSupport
                 continue;
             }
             $valor = $valoresStkmae[$origen];
-            if ($destino === 'stkmg_fe_ult_compra') {
+            if ($destino === 'stkmg_fe_ult_com') {
                 $asignaciones[$destino] = RecepcionProveedorAnitaEscrituraSupport::enteroSql((int) $valor);
             } else {
                 $asignaciones[$destino] = RecepcionProveedorAnitaEscrituraSupport::decimalSql((float) $valor);

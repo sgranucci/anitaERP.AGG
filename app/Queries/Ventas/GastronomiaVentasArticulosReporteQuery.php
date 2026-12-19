@@ -113,10 +113,10 @@ final class GastronomiaVentasArticulosReporteQuery
             (string) ($filtros['fecha_hasta'] ?? ''),
         );
         if ($desde !== '') {
-            $query->whereDate('v.fechajornada', '>=', $desde);
+            $query->where('v.fechajornada', '>=', $desde);
         }
         if ($hasta !== '') {
-            $query->whereDate('v.fechajornada', '<=', $hasta);
+            $query->where('v.fechajornada', '<=', $hasta);
         }
 
         return $query;

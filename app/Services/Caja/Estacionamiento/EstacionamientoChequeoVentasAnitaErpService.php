@@ -29,7 +29,7 @@ final class EstacionamientoChequeoVentasAnitaErpService
     {
         return Venta::query()
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fechajornada', $fechaJornada)
+            ->where('fechajornada', $fechaJornada)
             ->whereHas('estacionamientoEmision')
             ->orderBy('numerocomprobante')
             ->get(['id', 'puntoventa_id', 'codigo', 'numerocomprobante', 'total', 'fechajornada', 'fecha', 'tipotransaccion_id']);
@@ -68,7 +68,7 @@ final class EstacionamientoChequeoVentasAnitaErpService
         $query = Venta::query()
             ->selectRaw('venta.puntoventa_id, '.SqlDialectSupport::fecha('venta.fechajornada').' as fecha_jornada, puntoventa.codigo as codigo_pv')
             ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
-            ->whereDate('venta.fechajornada', '>=', $fechaDesde)
+            ->where('venta.fechajornada', '>=', $fechaDesde)
             ->whereHas('estacionamientoEmision')
             ->where('puntoventa.modofacturacion', '!=', 'M')
             ->where('puntoventa.empresa_id', $empresaId)
@@ -77,7 +77,7 @@ final class EstacionamientoChequeoVentasAnitaErpService
             ->orderBy('codigo_pv');
 
         if ($fechaHasta !== null && $fechaHasta !== '') {
-            $query->whereDate('venta.fechajornada', '<=', $fechaHasta);
+            $query->where('venta.fechajornada', '<=', $fechaHasta);
         }
 
         if ($codigoPv !== null && trim($codigoPv) !== '') {

@@ -356,7 +356,7 @@ final class GastronomiaSincronizarVentasAnitaErpService
         $clavesErp = [];
         $ventas = \App\Models\Ventas\Venta::query()
             ->where('puntoventa_id', $puntoventaId)
-            ->whereDate('fechajornada', $fechaJornada)
+            ->where('fechajornada', $fechaJornada)
             ->whereHas('gastronomiaEmision')
             ->get(['codigo', 'numerocomprobante']);
 

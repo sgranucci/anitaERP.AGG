@@ -147,10 +147,10 @@ final class GastronomiaAnitaImportEstacionamientoSupport
             ->where('puntoventa_id', $puntoventaId)
             ->whereHas('estacionamientoEmision')
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('fechajornada', $fechaJornada)
+                $fecha->where('fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('fechajornada')
-                            ->whereDate('fecha', $fechaJornada);
+                            ->where('fecha', $fechaJornada);
                     });
             })
             ->pluck('numerocomprobante');

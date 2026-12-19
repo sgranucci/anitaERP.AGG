@@ -19,6 +19,7 @@ use App\Support\Compras\OrdencompraListadoFiltros;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoColumnaEtiquetaSupport;
 use App\Support\Listado\ListadoCortesSupport;
+use App\Support\Listado\ListadoOrdenamientoSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Compras\OrdencompraSectorVisibilidadSupport;
@@ -30,6 +31,8 @@ use App\Support\Compras\PortalProveedorPagosListadoFiltros;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Pagination\LengthAwarePaginator as LengthAwarePaginatorConcrete;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -119,15 +122,32 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
      */
     public function listadoIndex($filtros, ?int $sectorUsuarioId, bool $paginar = false)
     {
-        $q = $this->queryListadoIndex($filtros, $sectorUsuarioId);
-
         if ($paginar) {
             $perPage = (int) (is_array($filtros) ? ($filtros['_per_page'] ?? 10) : 10);
-            $result = $q->paginate($perPage > 0 ? $perPage : 10);
+            $perPage = $perPage > 0 ? $perPage : 10;
+            // El COUNT de paginate() arrastraba los leftJoinSub del circuito.
+            $qCount = $this->queryListadoIndex($filtros, $sectorUsuarioId, false);
+            $qCount->reorder();
+            $total = (int) $qCount->toBase()->getCountForPagination();
+            $page = Paginator::resolveCurrentPage();
+            // El SELECT de la página también arrastraba los leftJoinSub del circuito (~0,9 s).
+            // Si el orden no usa recepción/factura/pago, se pagina sin esas columnas y se hidratan después.
+            $circuitoEnSql = $this->listadoOrdenaPorCircuito($filtros);
+            $q = $this->queryListadoIndex($filtros, $sectorUsuarioId, $circuitoEnSql);
+            $items = $total > 0 ? $q->forPage($page, $perPage)->get() : $q->getModel()->newCollection();
+            if (! $circuitoEnSql) {
+                $this->hidratarColumnasCircuito($items);
+            }
+            $result = new LengthAwarePaginatorConcrete($items, $total, $perPage, $page, [
+                'path' => Paginator::resolveCurrentPath(),
+                'pageName' => 'page',
+            ]);
             $this->aplicarMontoLineasListado($result->getCollection());
 
             return $result;
         }
+
+        $q = $this->queryListadoIndex($filtros, $sectorUsuarioId);
 
         $collection = $q->get();
         $this->aplicarMontoLineasListado($collection);
@@ -246,7 +266,7 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
         return $filtros;
     }
 
-    private function queryListadoIndex($filtros, ?int $sectorUsuarioId)
+    private function queryListadoIndex($filtros, ?int $sectorUsuarioId, bool $conColumnasCircuito = true)
     {
         $filtros = $this->normalizarFiltros($filtros);
 
@@ -300,7 +320,9 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
         if (EntornoEmpresaSupport::esCrown() && Schema::hasColumn('ordencompra', 'sala_id')) {
             $q->leftJoin('sala', 'sala.id', '=', 'ordencompra.sala_id');
         }
-        OrdencompraCircuitoRelacion::aplicarColumnas($q);
+        if ($conColumnasCircuito) {
+            OrdencompraCircuitoRelacion::aplicarColumnas($q);
+        }
 
         $this->aplicarFiltrosListado($q, $filtros, $sectorUsuarioId);
         OrdencompraListadoFiltros::aplicarOrden($q, $filtros);
@@ -435,6 +457,53 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
         }
 
         OrdencompraListadoFiltros::aplicar($q, $filtros);
+    }
+
+    /**
+     * @param  array<string, mixed>|string|null  $filtros
+     */
+    private function listadoOrdenaPorCircuito($filtros): bool
+    {
+        $filtros = $this->normalizarFiltros($filtros);
+        $claves = ['recepcion_numero', 'factura_numero', 'pago_numero'];
+        $campos = OrdencompraListadoFiltros::camposOrdenables();
+
+        foreach (ListadoOrdenamientoSupport::normalizar($filtros['sort'] ?? [], $campos) as $criterio) {
+            if (in_array((string) ($criterio['campo'] ?? ''), $claves, true)) {
+                return true;
+            }
+        }
+        foreach (ListadoAgrupacionSupport::normalizar($filtros['agrupar'] ?? [], $campos) as $campo) {
+            if (in_array((string) $campo, $claves, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Compras\Ordencompra>  $items
+     */
+    private function hidratarColumnasCircuito($items): void
+    {
+        $ids = $items->pluck('id')->map(static fn ($id) => (int) $id)->filter()->unique()->values()->all();
+        if ($ids === []) {
+            return;
+        }
+
+        $q = $this->model->query()
+            ->select('ordencompra.id')
+            ->whereIn('ordencompra.id', $ids);
+        OrdencompraCircuitoRelacion::aplicarColumnas($q, $ids);
+        $porId = $q->get()->keyBy('id');
+
+        foreach ($items as $item) {
+            $extra = $porId->get($item->id);
+            foreach (['recepcion_numero', 'recepcion_ids', 'factura_numero', 'factura_ids', 'pago_numero', 'pago_ids'] as $columna) {
+                $item->setAttribute($columna, $extra?->{$columna});
+            }
+        }
     }
 
     public function proximoNumeroOrdencompra(): int

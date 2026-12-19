@@ -51,10 +51,10 @@ final class GastronomiaConciliacionGastroTotalDiaSupport
             ->join('puntoventa', 'puntoventa.id', '=', 'venta.puntoventa_id')
             ->where('puntoventa.empresa_id', $empresaId)
             ->where(function ($fecha) use ($fechaJornada) {
-                $fecha->whereDate('venta.fechajornada', $fechaJornada)
+                $fecha->where('venta.fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('venta.fechajornada')
-                            ->whereDate('venta.fecha', $fechaJornada);
+                            ->where('venta.fecha', $fechaJornada);
                     });
             })
             ->where(function ($excluir) use ($codigosExcluir) {

@@ -163,8 +163,8 @@ class MaquinavendingRmvBackfillService
         $tipoId = MaquinavendingRmvTipoSupport::tipoId();
         $q = Venta::query()
             ->where('tipotransaccion_id', $tipoId)
-            ->whereDate('fechajornada', '>=', $fechaDesde)
-            ->whereDate('fechajornada', '<=', $fechaHasta)
+            ->where('fechajornada', '>=', $fechaDesde)
+            ->where('fechajornada', '<=', $fechaHasta)
             ->orderBy('fechajornada')
             ->orderBy('id');
 

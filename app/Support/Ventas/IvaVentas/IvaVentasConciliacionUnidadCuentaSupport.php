@@ -219,8 +219,8 @@ final class IvaVentasConciliacionUnidadCuentaSupport
                     );
             })->orWhere(function ($q2) use ($fechaDesde, $fechaHasta) {
                 $q2->whereNotNull('a.venta_id')
-                    ->whereDate('v.fechajornada', '>=', $fechaDesde)
-                    ->whereDate('v.fechajornada', '<=', $fechaHasta)
+                    ->where('v.fechajornada', '>=', $fechaDesde)
+                    ->where('v.fechajornada', '<=', $fechaHasta)
                     ->whereExists(function ($ex) {
                         $ex->selectRaw('1')
                             ->from('venta as vv')

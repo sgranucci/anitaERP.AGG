@@ -214,10 +214,10 @@ final class GastronomiaFacturacionAuditoriaCtamovSupport
             ->where('v.puntoventa_id', $puntoventaId)
             ->where('pv.empresa_id', $empresaId)
             ->where(function ($q) use ($fechaJornada) {
-                $q->whereDate('v.fechajornada', $fechaJornada)
+                $q->where('v.fechajornada', $fechaJornada)
                     ->orWhere(function ($legacy) use ($fechaJornada) {
                         $legacy->whereNull('v.fechajornada')
-                            ->whereDate('v.fecha', $fechaJornada);
+                            ->where('v.fecha', $fechaJornada);
                     });
             })
             ->pluck('v.id')
@@ -240,7 +240,7 @@ final class GastronomiaFacturacionAuditoriaCtamovSupport
 
         $query = DB::table('asiento')
             ->where('empresa_id', $empresaId)
-            ->whereDate('fecha', $fechaJornada);
+            ->where('fecha', $fechaJornada);
 
         if ($idsSnapshot !== []) {
             $query->whereIn('id', $idsSnapshot);
