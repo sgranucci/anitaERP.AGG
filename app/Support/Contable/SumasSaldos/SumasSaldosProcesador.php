@@ -4,6 +4,7 @@ namespace App\Support\Contable\SumasSaldos;
 
 use App\Services\Contable\AnitaAsientoImportService;
 use App\Support\Configuracion\CotizacionVigenteSupport;
+use App\Support\Contable\AsientoMovimientoVentanaSupport;
 use App\Support\Contable\CuentacontableSaldoMesSupport;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaSupport;
 use App\Support\Contable\SumasSaldosListadoFiltros;
@@ -134,6 +135,21 @@ class SumasSaldosProcesador
 
         $modo = (string) ($filtros['modo_periodo'] ?? SumasSaldosListadoFiltros::MODO_PERIODOS);
         if ($modo === SumasSaldosListadoFiltros::MODO_RANGO) {
+            // Rango de meses completos en pesos: el agregado mensual ya trae debe/haber.
+            // Un rango a día, o reexpresar en moneda extranjera, sigue leyendo asientos.
+            if (! $this->requiereAsientosPorMoneda($filtros) && $this->rangoAlineadoAMeses($filtros)) {
+                [$fechaDesde, $fechaHasta] = SumasSaldosListadoFiltros::normalizarRangoFechas(
+                    (string) ($filtros['fecha_desde'] ?? ''),
+                    (string) ($filtros['fecha_hasta'] ?? ''),
+                );
+
+                return $this->generarDesdeSaldosMes($empresaIds, array_merge($filtros, [
+                    'modo_periodo' => SumasSaldosListadoFiltros::MODO_PERIODOS,
+                    'periodo_desde' => SumasSaldosListadoFiltros::periodoDesdeFecha($fechaDesde),
+                    'periodo_hasta' => SumasSaldosListadoFiltros::periodoDesdeFecha($fechaHasta),
+                ]));
+            }
+
             return $this->generarDesdeAsientos($empresaIds, $filtros);
         }
 
@@ -438,35 +454,17 @@ class SumasSaldosProcesador
             return ['acumulado' => $acumulado, 'movimientos' => 0];
         }
 
-        $query = DB::table('asiento_movimiento as am')
-            ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
-            ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
-            ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
-            ->whereIn('a.empresa_id', $empresaIds)
-            ->whereIn('am.cuentacontable_id', $cuentaIds)
-            ->where('a.fecha', '>=', $fechaEjercicio)
-            ->where('a.fecha', '<=', $fechaHasta)
-            ->select([
-                'a.empresa_id',
-                'am.cuentacontable_id',
-                'c.codigo',
-                'c.nombre',
-                'a.fecha',
-                'a.observacion as asiento_obs',
-                'am.observacion as mov_obs',
-                'am.monto',
-                'am.moneda_id',
-                'am.cotizacion',
-                'ta.abreviatura as tipo_abrev',
-            ]);
-
-        if ($soloOrigen) {
-            $query->where('am.moneda_id', $monedaId);
-        }
-
         $movimientos = 0;
-
-        foreach ($query->cursor() as $row) {
+        foreach ($this->cursorAsientosCandidatosExclusion(
+            $empresaIds,
+            $cuentaIds,
+            $fechaEjercicio,
+            $fechaHasta,
+            $modoInclusion,
+            $excluirSubdiario,
+            $soloOrigen,
+            $monedaId,
+        ) as $row) {
             $tipo = (string) ($row->tipo_abrev ?? '');
             $descripcion = trim((string) ($row->mov_obs ?? ''));
             if ($descripcion === '') {
@@ -601,14 +599,196 @@ class SumasSaldosProcesador
             return $this->resultadoVacio('asientos');
         }
 
+        /** @var array<string, array<string, mixed>> $acumulado */
+        $acumulado = [];
+        $usarSaldoMes = ! $this->requiereAsientosPorMoneda($filtros);
+        $mesesCompletos = [];
+        $okSaldo = false;
+
+        foreach (AsientoMovimientoVentanaSupport::ventanasMensuales($fechaEjercicio, $fechaHasta) as [$mesDesde, $mesHasta]) {
+            // El mes entero tiene que caer antes del desde o dentro del rango.
+            // Si el desde o el hasta cortan el mes, ese mes se lee de asientos día por día.
+            $mesEnteroEnSaldo = $usarSaldoMes
+                && AsientoMovimientoVentanaSupport::esMesCompleto($mesDesde, $mesHasta)
+                && ($mesHasta < $fechaDesde || ($mesDesde >= $fechaDesde && $mesHasta <= $fechaHasta));
+            if ($mesEnteroEnSaldo) {
+                $mesesCompletos[] = [$mesDesde, $mesHasta];
+                continue;
+            }
+            $query = DB::table('asiento_movimiento as am')
+                ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
+                ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
+                ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
+                ->whereIn('a.empresa_id', $empresaIds)
+                ->whereIn('am.cuentacontable_id', $cuentaIds)
+                ->where('a.fecha', '>=', $mesDesde)
+                ->where('a.fecha', '<=', $mesHasta)
+                ->select([
+                    'a.empresa_id',
+                    'am.cuentacontable_id',
+                    'c.codigo',
+                    'c.nombre',
+                    'a.fecha',
+                    'a.observacion as asiento_obs',
+                    'am.observacion as mov_obs',
+                    'am.monto',
+                    'am.moneda_id',
+                    'am.cotizacion',
+                    'ta.abreviatura as tipo_abrev',
+                ]);
+
+            if ($soloOrigen) {
+                $query->where('am.moneda_id', $monedaId);
+            }
+
+            foreach ($query->cursor() as $row) {
+                $tipo = (string) ($row->tipo_abrev ?? '');
+                $descripcion = trim((string) ($row->mov_obs ?? ''));
+                if ($descripcion === '') {
+                    $descripcion = trim((string) ($row->asiento_obs ?? ''));
+                }
+                if (! MayorPlanoCuentaSupport::movimientoVisiblePorTipoAsiento($tipo, $modoInclusion, $descripcion)
+                    || MayorPlanoCuentaSupport::aperturaOmitidaPorCierreEnVentana(
+                        $tipo,
+                        MayorPlanoCuentaSupport::ymdDesdeFecha((string) $row->fecha),
+                        $modoInclusion,
+                        MayorPlanoCuentaSupport::ymdDesdeFecha($fechaEjercicio),
+                        MayorPlanoCuentaSupport::ymdDesdeFecha($fechaHasta),
+                    )) {
+                    continue;
+                }
+
+                $importe = $this->importeEnMonedaReporte(
+                    (float) $row->monto,
+                    (int) $row->moneda_id,
+                    $monedaId,
+                    $monedaLocalId,
+                    $soloOrigen,
+                    isset($row->cotizacion) ? (float) $row->cotizacion : null,
+                    (string) $row->fecha,
+                );
+
+                if (abs($importe) < 1e-9) {
+                    continue;
+                }
+
+                $key = $this->claveCuenta((int) $row->empresa_id, (int) $row->cuentacontable_id, $filtros);
+                if (! isset($acumulado[$key])) {
+                    $acumulado[$key] = [
+                        'empresa_id' => (int) $row->empresa_id,
+                        'cuentacontable_id' => (int) $row->cuentacontable_id,
+                        'codigo' => (int) $row->codigo,
+                        'nombre' => (string) $row->nombre,
+                        'debe' => 0.0,
+                        'haber' => 0.0,
+                        'saldo_periodo' => 0.0,
+                        'saldo_mes_anterior' => 0.0,
+                        'saldo_ejercicio' => 0.0,
+                    ];
+                }
+
+                $fecha = (string) $row->fecha;
+                $enPeriodo = $fecha >= $fechaDesde && $fecha <= $fechaHasta;
+                $antesPeriodo = $fecha < $fechaDesde;
+
+                if ($enPeriodo) {
+                    if ($importe > 0) {
+                        $acumulado[$key]['debe'] += $importe;
+                    } else {
+                        $acumulado[$key]['haber'] += abs($importe);
+                    }
+                    $acumulado[$key]['saldo_periodo'] += $importe;
+                    $acumulado[$key]['saldo_ejercicio'] += $importe;
+                } elseif ($antesPeriodo) {
+                    $acumulado[$key]['saldo_mes_anterior'] += $importe;
+                    $acumulado[$key]['saldo_ejercicio'] += $importe;
+                }
+            }
+        }
+
+        if ($mesesCompletos !== []) {
+            $okSaldo = $this->sumarMesesCompletosDesdeSaldoMes(
+                $acumulado,
+                $empresaIds,
+                $filtros,
+                $cuentaIds,
+                $fechaDesde,
+                $fechaHasta,
+                $mesesCompletos,
+            );
+            if (! $okSaldo) {
+                foreach ($mesesCompletos as [$mesDesde, $mesHasta]) {
+                    $this->acumularAsientosDelMes(
+                        $acumulado,
+                        $empresaIds,
+                        $cuentaIds,
+                        $filtros,
+                        $mesDesde,
+                        $mesHasta,
+                        $fechaDesde,
+                        $fechaHasta,
+                        $fechaEjercicio,
+                        $modoInclusion,
+                        $monedaId,
+                        $monedaLocalId,
+                        $soloOrigen,
+                    );
+                }
+            } else {
+                $this->restarExcluidosDelAcumuladoEnRango(
+                    $acumulado,
+                    $empresaIds,
+                    $cuentaIds,
+                    $filtros,
+                    $mesesCompletos[0][0],
+                    $mesesCompletos[array_key_last($mesesCompletos)][1],
+                    $fechaDesde,
+                    $fechaHasta,
+                    $fechaEjercicio,
+                    $fechaHasta,
+                    $modoInclusion,
+                );
+            }
+        }
+
+        if (($filtros['filtro_cuentas'] ?? '') === SumasSaldosListadoFiltros::CUENTAS_TODAS) {
+            $acumulado = $this->completarCuentasSinMovimiento($acumulado, $empresaIds, $filtros);
+        }
+
+        $fuente = ($mesesCompletos !== [] && ($okSaldo ?? false)) ? 'saldos_mes' : 'asientos';
+
+        return $this->armarResultado($acumulado, $filtros, $fuente, []);
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $acumulado
+     * @param  list<int>  $empresaIds
+     * @param  list<int>  $cuentaIds
+     * @param  array<string, mixed>  $filtros
+     */
+    private function acumularAsientosDelMes(
+        array &$acumulado,
+        array $empresaIds,
+        array $cuentaIds,
+        array $filtros,
+        string $mesDesde,
+        string $mesHasta,
+        string $fechaDesde,
+        string $fechaHasta,
+        string $fechaEjercicio,
+        string $modoInclusion,
+        int $monedaId,
+        int $monedaLocalId,
+        bool $soloOrigen,
+    ): void {
         $query = DB::table('asiento_movimiento as am')
             ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
             ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
             ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
             ->whereIn('a.empresa_id', $empresaIds)
             ->whereIn('am.cuentacontable_id', $cuentaIds)
-            ->where('a.fecha', '>=', $fechaEjercicio)
-            ->where('a.fecha', '<=', $fechaHasta)
+            ->where('a.fecha', '>=', $mesDesde)
+            ->where('a.fecha', '<=', $mesHasta)
             ->select([
                 'a.empresa_id',
                 'am.cuentacontable_id',
@@ -626,9 +806,6 @@ class SumasSaldosProcesador
         if ($soloOrigen) {
             $query->where('am.moneda_id', $monedaId);
         }
-
-        /** @var array<string, array<string, mixed>> $acumulado */
-        $acumulado = [];
 
         foreach ($query->cursor() as $row) {
             $tipo = (string) ($row->tipo_abrev ?? '');
@@ -693,12 +870,186 @@ class SumasSaldosProcesador
                 $acumulado[$key]['saldo_ejercicio'] += $importe;
             }
         }
+    }
 
-        if (($filtros['filtro_cuentas'] ?? '') === SumasSaldosListadoFiltros::CUENTAS_TODAS) {
-            $acumulado = $this->completarCuentasSinMovimiento($acumulado, $empresaIds, $filtros);
+    /**
+     * @param  array<string, array<string, mixed>>  $acumulado
+     * @param  list<int>  $empresaIds
+     * @param  array<string, mixed>  $filtros
+     * @param  list<int>  $cuentaIds
+     * @param  list<array{0: string, 1: string}>  $mesesCompletos
+     */
+    private function sumarMesesCompletosDesdeSaldoMes(
+        array &$acumulado,
+        array $empresaIds,
+        array $filtros,
+        array $cuentaIds,
+        string $fechaDesde,
+        string $fechaHasta,
+        array $mesesCompletos,
+    ): bool {
+        $anioMesDesde = AsientoMovimientoVentanaSupport::anioMesDesdeFecha($mesesCompletos[0][0]);
+        $anioMesHasta = AsientoMovimientoVentanaSupport::anioMesDesdeFecha($mesesCompletos[array_key_last($mesesCompletos)][1]);
+        $haySnapshot = DB::table('cuentacontable_saldo_mes')
+            ->whereIn('empresa_id', $empresaIds)
+            ->where('anio_mes', '>=', $anioMesDesde)
+            ->where('anio_mes', '<=', $anioMesHasta)
+            ->exists();
+        if (! $haySnapshot) {
+            return false;
         }
 
-        return $this->armarResultado($acumulado, $filtros, 'asientos', []);
+        $usarLocal = $this->usarMontosLocales($filtros);
+        $soloOrigen = ! empty($filtros['solo_moneda_origen']);
+        $monedaId = (int) ($filtros['moneda_id'] ?? 1);
+        $colDebe = $usarLocal ? 'debe_local' : 'debe';
+        $colHaber = $usarLocal ? 'haber_local' : 'haber';
+        $colNeto = $usarLocal ? 'monto_local' : 'monto';
+
+        $query = DB::table('cuentacontable_saldo_mes as s')
+            ->join('cuentacontable as c', 'c.id', '=', 's.cuentacontable_id')
+            ->whereIn('s.empresa_id', $empresaIds)
+            ->whereIn('s.cuentacontable_id', $cuentaIds)
+            ->where('s.anio_mes', '>=', $anioMesDesde)
+            ->where('s.anio_mes', '<=', $anioMesHasta)
+            ->select([
+                's.empresa_id',
+                's.cuentacontable_id',
+                's.anio_mes',
+                'c.codigo',
+                'c.nombre',
+                DB::raw("SUM(s.{$colDebe}) as debe"),
+                DB::raw("SUM(s.{$colHaber}) as haber"),
+                DB::raw("SUM(s.{$colNeto}) as neto"),
+            ])
+            ->groupBy('s.empresa_id', 's.cuentacontable_id', 's.anio_mes', 'c.codigo', 'c.nombre');
+        $this->aplicarFiltroMonedaSaldo($query, $usarLocal, $soloOrigen, $monedaId);
+
+        foreach ($query->get() as $row) {
+            $mesDesde = AsientoMovimientoVentanaSupport::primerDiaAnioMes((int) $row->anio_mes);
+            $mesHasta = date('Y-m-t', strtotime($mesDesde));
+            $enPeriodo = $mesDesde >= $fechaDesde && $mesHasta <= $fechaHasta;
+            $antesPeriodo = $mesHasta < $fechaDesde;
+            if (! $enPeriodo && ! $antesPeriodo) {
+                continue;
+            }
+
+            $key = $this->claveCuenta((int) $row->empresa_id, (int) $row->cuentacontable_id, $filtros);
+            if (! isset($acumulado[$key])) {
+                $acumulado[$key] = [
+                    'empresa_id' => (int) $row->empresa_id,
+                    'cuentacontable_id' => (int) $row->cuentacontable_id,
+                    'codigo' => (int) $row->codigo,
+                    'nombre' => (string) $row->nombre,
+                    'debe' => 0.0,
+                    'haber' => 0.0,
+                    'saldo_periodo' => 0.0,
+                    'saldo_mes_anterior' => 0.0,
+                    'saldo_ejercicio' => 0.0,
+                ];
+            }
+
+            $debe = (float) $row->debe;
+            $haber = (float) $row->haber;
+            $neto = (float) $row->neto;
+            if ($enPeriodo) {
+                $acumulado[$key]['debe'] += $debe;
+                $acumulado[$key]['haber'] += $haber;
+                $acumulado[$key]['saldo_periodo'] += $neto;
+                $acumulado[$key]['saldo_ejercicio'] += $neto;
+            } else {
+                $acumulado[$key]['saldo_mes_anterior'] += $neto;
+                $acumulado[$key]['saldo_ejercicio'] += $neto;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $acumulado
+     * @param  list<int>  $empresaIds
+     * @param  list<int>  $cuentaIds
+     * @param  array<string, mixed>  $filtros
+     */
+    private function restarExcluidosDelAcumuladoEnRango(
+        array &$acumulado,
+        array $empresaIds,
+        array $cuentaIds,
+        array $filtros,
+        string $lecturaDesde,
+        string $lecturaHasta,
+        string $fechaDesde,
+        string $fechaHasta,
+        string $ventanaDesde,
+        string $ventanaHasta,
+        string $modoInclusion,
+    ): void {
+        $monedaId = (int) ($filtros['moneda_id'] ?? 1);
+        $monedaLocalId = CuentacontableSaldoMesSupport::monedaLocalId();
+        $soloOrigen = ! empty($filtros['solo_moneda_origen']);
+        $excluirSubdiario = ! empty($filtros['excluir_origen_subdiario']);
+
+        foreach ($this->cursorAsientosCandidatosExclusion(
+            $empresaIds,
+            $cuentaIds,
+            $lecturaDesde,
+            $lecturaHasta,
+            $modoInclusion,
+            $excluirSubdiario,
+            $soloOrigen,
+            $monedaId,
+        ) as $row) {
+            $tipo = (string) ($row->tipo_abrev ?? '');
+            $descripcion = trim((string) ($row->mov_obs ?? ''));
+            if ($descripcion === '') {
+                $descripcion = trim((string) ($row->asiento_obs ?? ''));
+            }
+            $restarPorTipo = ! MayorPlanoCuentaSupport::movimientoVisiblePorTipoAsiento($tipo, $modoInclusion, $descripcion)
+                || MayorPlanoCuentaSupport::aperturaOmitidaPorCierreEnVentana(
+                    $tipo,
+                    MayorPlanoCuentaSupport::ymdDesdeFecha((string) $row->fecha),
+                    $modoInclusion,
+                    MayorPlanoCuentaSupport::ymdDesdeFecha($ventanaDesde),
+                    MayorPlanoCuentaSupport::ymdDesdeFecha($ventanaHasta),
+                );
+            $restarPorSubdiario = $excluirSubdiario && $this->esOrigenSubdiarioObservacion((string) ($row->asiento_obs ?? ''));
+            if (! $restarPorTipo && ! $restarPorSubdiario) {
+                continue;
+            }
+
+            $importe = $this->importeEnMonedaReporte(
+                (float) $row->monto,
+                (int) $row->moneda_id,
+                $monedaId,
+                $monedaLocalId,
+                $soloOrigen,
+                isset($row->cotizacion) ? (float) $row->cotizacion : null,
+                (string) $row->fecha,
+            );
+            if (abs($importe) < 1e-9) {
+                continue;
+            }
+
+            $key = $this->claveCuenta((int) $row->empresa_id, (int) $row->cuentacontable_id, $filtros);
+            if (! isset($acumulado[$key])) {
+                continue;
+            }
+
+            $fecha = (string) $row->fecha;
+            if ($fecha >= $fechaDesde && $fecha <= $fechaHasta) {
+                if ($importe > 0) {
+                    $acumulado[$key]['debe'] -= $importe;
+                } else {
+                    $acumulado[$key]['haber'] -= abs($importe);
+                }
+                $acumulado[$key]['saldo_periodo'] -= $importe;
+                $acumulado[$key]['saldo_ejercicio'] -= $importe;
+            } elseif ($fecha < $fechaDesde) {
+                $acumulado[$key]['saldo_mes_anterior'] -= $importe;
+                $acumulado[$key]['saldo_ejercicio'] -= $importe;
+            }
+        }
     }
 
     /**
@@ -1029,6 +1380,129 @@ class SumasSaldosProcesador
         if ($hasta > 0) {
             $query->where($columna, '<=', $hasta);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function rangoAlineadoAMeses(array $filtros): bool
+    {
+        [$fechaDesde, $fechaHasta] = SumasSaldosListadoFiltros::normalizarRangoFechas(
+            (string) ($filtros['fecha_desde'] ?? ''),
+            (string) ($filtros['fecha_hasta'] ?? ''),
+        );
+
+        return AsientoMovimientoVentanaSupport::rangoMesesCompletos($fechaDesde, $fechaHasta);
+    }
+
+    /**
+     * Solo los asientos que el modo puede restar. Arrancar por tipoasiento_id evita
+     * recorrer todos los movimientos de las cuentas para descubrir que no hay cierre.
+     *
+     * @param  list<int>  $empresaIds
+     * @param  list<int>  $cuentaIds
+     * @return \Generator<int, object>
+     */
+    private function cursorAsientosCandidatosExclusion(
+        array $empresaIds,
+        array $cuentaIds,
+        string $fechaDesde,
+        string $fechaHasta,
+        string $modoInclusion,
+        bool $excluirSubdiario,
+        bool $soloOrigen,
+        int $monedaId,
+    ): \Generator {
+        $tipoIds = AsientoMovimientoVentanaSupport::idsTipoPorAbreviaturas(
+            MayorPlanoCuentaSupport::abreviaturasCandidatasExclusion($modoInclusion)
+        );
+        if ($tipoIds === [] && ! $excluirSubdiario) {
+            return;
+        }
+
+        $vistos = [];
+        if ($tipoIds !== []) {
+            $query = $this->queryMovimientosExclusionBase(
+                $empresaIds,
+                $cuentaIds,
+                $fechaDesde,
+                $fechaHasta,
+                $soloOrigen,
+                $monedaId,
+            )->whereIn('a.tipoasiento_id', $tipoIds);
+
+            foreach ($query->cursor() as $row) {
+                $vistos[(int) $row->mov_id] = true;
+                yield $row;
+            }
+        }
+
+        if (! $excluirSubdiario) {
+            return;
+        }
+
+        $query = $this->queryMovimientosExclusionBase(
+            $empresaIds,
+            $cuentaIds,
+            $fechaDesde,
+            $fechaHasta,
+            $soloOrigen,
+            $monedaId,
+        )->where(function ($q) {
+            $q->where('a.observacion', 'like', AnitaAsientoImportService::TAG_SUBDIARIO.'%')
+                ->orWhere('a.observacion', 'like', AnitaAsientoImportService::TAG_SUBHIST.'%')
+                ->orWhere('a.observacion', 'like', '%[subdiario]%')
+                ->orWhere('a.observacion', 'like', '%[subhist]%');
+        });
+
+        foreach ($query->cursor() as $row) {
+            if (isset($vistos[(int) $row->mov_id])) {
+                continue;
+            }
+            yield $row;
+        }
+    }
+
+    /**
+     * @param  list<int>  $empresaIds
+     * @param  list<int>  $cuentaIds
+     */
+    private function queryMovimientosExclusionBase(
+        array $empresaIds,
+        array $cuentaIds,
+        string $fechaDesde,
+        string $fechaHasta,
+        bool $soloOrigen,
+        int $monedaId,
+    ) {
+        $query = DB::table('asiento as a')
+            ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id')
+            ->join('cuentacontable as c', 'c.id', '=', 'am.cuentacontable_id')
+            ->leftJoin('tipoasiento as ta', 'ta.id', '=', 'a.tipoasiento_id')
+            ->whereIn('a.empresa_id', $empresaIds)
+            ->whereIn('am.cuentacontable_id', $cuentaIds)
+            ->where('a.fecha', '>=', $fechaDesde)
+            ->where('a.fecha', '<=', $fechaHasta)
+            ->select([
+                'am.id as mov_id',
+                'a.empresa_id',
+                'am.cuentacontable_id',
+                'c.codigo',
+                'c.nombre',
+                'a.fecha',
+                'a.observacion as asiento_obs',
+                'am.observacion as mov_obs',
+                'am.monto',
+                'am.moneda_id',
+                'am.cotizacion',
+                'ta.abreviatura as tipo_abrev',
+            ]);
+
+        if ($soloOrigen) {
+            $query->where('am.moneda_id', $monedaId);
+        }
+
+        return $query;
     }
 
     private function esOrigenSubdiarioObservacion(string $observacion): bool

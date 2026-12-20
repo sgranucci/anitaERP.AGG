@@ -616,6 +616,7 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/comprobante-proveedor-auditor-bsuso-capex-schedule.log'))
             ->when(fn () => (bool) config('comprobante_proveedor_auditoria_erp.anticipo_bsuso_sin_capex.habilitada', true)
+                && ! EntornoEmpresaSupport::esCrown()
                 && OrdencompraUiConfigSupport::pedirPartidaCapex());
 
         $ventanaImputacionOp = max(1, (int) config('pagoproveedor.imputacion_ap_diaria.ventana_dias', 7));

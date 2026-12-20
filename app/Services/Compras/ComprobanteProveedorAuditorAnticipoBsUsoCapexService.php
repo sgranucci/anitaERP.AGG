@@ -9,6 +9,7 @@ use App\Models\Stock\Recepcion_Proveedor;
 use App\Support\Compras\ComprobanteProveedorAuditorAnticipoBsUsoCapexSupport;
 use App\Support\Compras\ComprobanteProveedorFacturaAnticipadaSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Mail\EmailsMultiplesSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -36,7 +37,7 @@ final class ComprobanteProveedorAuditorAnticipoBsUsoCapexService
 
         [$desde, $hasta] = $this->resolverPeriodoMes($fechaDesde, $fechaHasta);
 
-        if (! OrdencompraUiConfigSupport::pedirPartidaCapex()) {
+        if (EntornoEmpresaSupport::esCrown() || ! OrdencompraUiConfigSupport::pedirPartidaCapex()) {
             return [
                 'fecha_calendario' => $desde.' → '.$hasta,
                 'fecha_desde' => $desde,

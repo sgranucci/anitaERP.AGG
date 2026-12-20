@@ -251,6 +251,34 @@ class MayorPlanoCuentaSupport
         };
     }
 
+    public static function modoExcluyeInflacion(string $modoInclusion): bool
+    {
+        return match ($modoInclusion) {
+            'todos', 'sin_cierre' => false,
+            default => true,
+        };
+    }
+
+    /**
+     * Tipos que pueden quedar afuera según el modo. APJ entra siempre que se
+     * excluya inflación: solo la reapertura con “inflac” en la descripción se resta.
+     * APE entra cuando se excluye cierre, y aperturaOmitidaPorCierreEnVentana decide.
+     *
+     * @return list<string>
+     */
+    public static function abreviaturasCandidatasExclusion(string $modoInclusion): array
+    {
+        $out = [];
+        if (self::modoExcluyeCierre($modoInclusion)) {
+            $out = array_merge($out, self::TIPOS_ASIENTO_CIERRE, [self::TIPO_ASIENTO_APERTURA]);
+        }
+        if (self::modoExcluyeInflacion($modoInclusion)) {
+            $out = array_merge($out, self::TIPOS_ASIENTO_INFLACION, ['APJ']);
+        }
+
+        return array_values(array_unique($out));
+    }
+
     /**
      * La apertura reabre el saldo que el cierre acaba de sacar. Si el modo deja afuera
      * el cierre y ese cierre cae en la ventana que se está sumando, la apertura también
