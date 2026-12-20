@@ -253,6 +253,24 @@
                         pointRadius: 3
                     },
                     {
+                        label: 'Vendidos fábrica',
+                        data: pares.serie.map(function (p) { return p.vendidos_fabrica; }),
+                        borderColor: '#5DADE2',
+                        backgroundColor: 'rgba(93,173,226,.08)',
+                        fill: false,
+                        lineTension: 0.25,
+                        pointRadius: 3
+                    },
+                    {
+                        label: 'Vendidos locales',
+                        data: pares.serie.map(function (p) { return p.vendidos_locales; }),
+                        borderColor: '#B9770E',
+                        backgroundColor: 'rgba(185,119,14,.08)',
+                        fill: false,
+                        lineTension: 0.25,
+                        pointRadius: 3
+                    },
+                    {
                         label: 'Producidos',
                         data: pares.serie.map(function (p) { return p.producidos; }),
                         borderColor: '#0E6655',

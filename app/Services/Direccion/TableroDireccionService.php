@@ -9,6 +9,7 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Database\SqlDialectSupport;
 use App\Support\Stock\ReporteStockOtSituacionSupport;
 use App\Support\Ventas\ClienteCuentacorrienteDeudaAlcanceSupport;
+use App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
@@ -91,8 +92,14 @@ class TableroDireccionService
         $deudaProv = $this->deuda($empresaIds, $hasta, 'proveedor');
         $deudaProvAnt = $this->deuda($empresaIds, $antHasta, 'proveedor');
 
+        $kpiVentas = $this->kpi('ventas', 'Ventas', 'flujo', 'mas_es_mejor', $ventas, $ventasAnt, 'Comprobantes del libro IVA ventas. El total ya viene firmado.');
+        if (EntornoEmpresaSupport::esFerli()) {
+            $kpiVentas['ayuda'] = 'Comprobantes del libro IVA ventas. El total ya viene firmado. Fábrica: puntos de venta que no son de local. Locales: sucursales y tiendas online.';
+            $kpiVentas['desglose'] = $this->desgloseVentasFerli($empresaIds, $desde, $hasta);
+        }
+
         $kpis = [
-            $this->kpi('ventas', 'Ventas', 'flujo', 'mas_es_mejor', $ventas, $ventasAnt, 'Comprobantes del libro IVA ventas. El total ya viene firmado.'),
+            $kpiVentas,
             $this->kpi('compras', 'Compras', 'flujo', 'menos_es_mejor', $compras, $comprasAnt, 'Facturas de proveedor, más los remitos COM de movimientos de stock que no tienen esa factura cargada.', $this->extraCompras($compras)),
             $this->kpi('iva', 'IVA a pagar', 'flujo', 'menos_es_mejor', $iva, $ivaAnt, 'IVA débito de ventas menos crédito fiscal de compras.'),
             $this->kpi(
@@ -163,13 +170,40 @@ class TableroDireccionService
      * @param  list<int>  $empresaIds
      * @return array{monto: float, cantidad: int}
      */
-    private function flujoVentas(array $empresaIds, string $desde, string $hasta): array
+    private function flujoVentas(array $empresaIds, string $desde, string $hasta, ?string $canal = null): array
     {
         $q = $this->ventasBase($empresaIds, $desde, $hasta);
+        $this->aplicarCanalVenta($q, $canal);
 
         return [
             'monto' => $this->sumarLocal((clone $q), 'v.moneda_id', 'v.cotizacion', 'v.fecha', 'v.total'),
             'cantidad' => (int) (clone $q)->count(),
+        ];
+    }
+
+    /**
+     * @param  list<int>  $empresaIds
+     * @return list<array{etiqueta: string, monto: float, monto_fmt: string, cantidad: int}>
+     */
+    private function desgloseVentasFerli(array $empresaIds, string $desde, string $hasta): array
+    {
+        return [
+            $this->filaDesgloseVenta('Fábrica', $this->flujoVentas($empresaIds, $desde, $hasta, 'fabrica')),
+            $this->filaDesgloseVenta('Locales', $this->flujoVentas($empresaIds, $desde, $hasta, 'locales')),
+        ];
+    }
+
+    /**
+     * @param  array{monto: float, cantidad: int}  $flujo
+     * @return array{etiqueta: string, monto: float, monto_fmt: string, cantidad: int}
+     */
+    private function filaDesgloseVenta(string $etiqueta, array $flujo): array
+    {
+        return [
+            'etiqueta' => $etiqueta,
+            'monto' => $flujo['monto'],
+            'monto_fmt' => $this->dinero($flujo['monto']),
+            'cantidad' => $flujo['cantidad'],
         ];
     }
 
@@ -1210,7 +1244,14 @@ class TableroDireccionService
         ];
         $kpis = [];
         foreach ($defs as [$clave, $titulo, $tipo, $sentido]) {
-            $kpis[] = $this->kpi($clave, $titulo, $tipo, $sentido, $cero, $cero, '');
+            $kpi = $this->kpi($clave, $titulo, $tipo, $sentido, $cero, $cero, '');
+            if ($clave === 'ventas' && EntornoEmpresaSupport::esFerli()) {
+                $kpi['desglose'] = [
+                    $this->filaDesgloseVenta('Fábrica', $cero),
+                    $this->filaDesgloseVenta('Locales', $cero),
+                ];
+            }
+            $kpis[] = $kpi;
         }
 
         return $kpis;
@@ -1337,11 +1378,19 @@ class TableroDireccionService
         $hasta = $periodo['hasta'];
         $vendidos = $this->totalParesVendidos($empresaIds, $desde, $hasta);
         $vendidosAnt = $this->totalParesVendidos($empresaIds, $periodo['anterior_desde'], $periodo['anterior_hasta']);
+        $vendidosFabrica = $this->totalParesVendidos($empresaIds, $desde, $hasta, 'fabrica');
+        $vendidosLocales = $this->totalParesVendidos($empresaIds, $desde, $hasta, 'locales');
         $producidos = $this->totalParesProducidos($empresaIds, $desde, $hasta);
         $producidosAnt = $this->totalParesProducidos($empresaIds, $periodo['anterior_desde'], $periodo['anterior_hasta']);
 
+        $cajaVendidos = $this->cajaPares($vendidos, $vendidosAnt, 'Pares de los comprobantes del libro IVA. Una nota de crédito resta. Fábrica y locales según el punto de venta.');
+        $cajaVendidos['desglose'] = [
+            ['etiqueta' => 'Fábrica', 'cantidad' => $vendidosFabrica, 'fmt' => $this->entero($vendidosFabrica)],
+            ['etiqueta' => 'Locales', 'cantidad' => $vendidosLocales, 'fmt' => $this->entero($vendidosLocales)],
+        ];
+
         return [
-            'vendidos' => $this->cajaPares($vendidos, $vendidosAnt, 'Pares de los comprobantes del libro IVA. Una nota de crédito resta.'),
+            'vendidos' => $cajaVendidos,
             'producidos' => $this->cajaPares($producidos, $producidosAnt, 'Pares que salieron de producción, con la misma regla de Stock por OT.'),
             'serie' => $this->seriePares($empresaIds, $hasta),
             'lineas_venta' => $this->rankingLineasVendidas($empresaIds, $desde, $hasta, $vendidos),
@@ -1352,13 +1401,15 @@ class TableroDireccionService
     /**
      * @param  list<int>  $empresaIds
      */
-    private function totalParesVendidos(array $empresaIds, string $desde, string $hasta): float
+    private function totalParesVendidos(array $empresaIds, string $desde, string $hasta, ?string $canal = null): float
     {
         if ($empresaIds === []) {
             return 0.0;
         }
 
-        $total = $this->ventasPares($empresaIds, $desde, $hasta)->sum(DB::raw('e.cantidad * tt.signo'));
+        $q = $this->ventasPares($empresaIds, $desde, $hasta);
+        $this->aplicarCanalVenta($q, $canal);
+        $total = $q->sum(DB::raw('e.cantidad * tt.signo'));
 
         return round((float) $total, 0);
     }
@@ -1366,15 +1417,56 @@ class TableroDireccionService
     /**
      * @param  list<int>  $empresaIds
      */
-    private function ventasPares(array $empresaIds, string $desde, string $hasta): Builder
+    private function ventasPares(array $empresaIds, string $desde, string $hasta, ?string $canal = null): Builder
     {
-        return DB::table('venta_emision as e')
+        $q = DB::table('venta_emision as e')
             ->join('venta as v', 'v.id', '=', 'e.venta_id')
             ->join('tipotransaccion as tt', 'tt.id', '=', 'v.tipotransaccion_id')
             ->join('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id')
             ->where('tt.iva_ventas', 1)
             ->whereIn('pv.empresa_id', $empresaIds)
             ->whereBetween('v.fecha', [$desde, $hasta]);
+        $this->aplicarCanalVenta($q, $canal);
+
+        return $q;
+    }
+
+    /**
+     * Locales Ferli: sucursales y tiendas online asignadas a local_venta.
+     * Fábrica: el resto de los comprobantes del mismo total.
+     *
+     * @return list<int>
+     */
+    private function idsPuntoventaLocales(): array
+    {
+        $mapa = VentaOrigenPuntoventaSupport::mapaIdsPorOrigen();
+        $ids = [];
+        foreach (array_merge($mapa['locales'], $mapa['tiendas']) as $id) {
+            $id = (int) $id;
+            if ($id > 0 && ! in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    private function aplicarCanalVenta(Builder $q, ?string $canal): void
+    {
+        if ($canal !== 'fabrica' && $canal !== 'locales') {
+            return;
+        }
+
+        $ids = $this->idsPuntoventaLocales();
+        if ($canal === 'locales') {
+            $q->whereIn('pv.id', $ids !== [] ? $ids : [0]);
+
+            return;
+        }
+
+        if ($ids !== []) {
+            $q->whereNotIn('pv.id', $ids);
+        }
     }
 
     /**
@@ -1481,7 +1573,7 @@ class TableroDireccionService
 
     /**
      * @param  list<int>  $empresaIds
-     * @return list<array{mes: string, etiqueta: string, vendidos: float, producidos: float}>
+     * @return list<array{mes: string, etiqueta: string, vendidos: float, vendidos_fabrica: float, vendidos_locales: float, producidos: float}>
      */
     private function seriePares(array $empresaIds, string $hasta): array
     {
@@ -1490,6 +1582,16 @@ class TableroDireccionService
         $finDia = Carbon::parse($hasta)->toDateString();
         $vendidos = $this->paresPorMes(
             $this->ventasPares($empresaIds, $inicio, $finDia),
+            'v.fecha',
+            'e.cantidad * tt.signo'
+        );
+        $vendidosFabrica = $this->paresPorMes(
+            $this->ventasPares($empresaIds, $inicio, $finDia, 'fabrica'),
+            'v.fecha',
+            'e.cantidad * tt.signo'
+        );
+        $vendidosLocales = $this->paresPorMes(
+            $this->ventasPares($empresaIds, $inicio, $finDia, 'locales'),
             'v.fecha',
             'e.cantidad * tt.signo'
         );
@@ -1507,6 +1609,8 @@ class TableroDireccionService
                 'mes' => $clave,
                 'etiqueta' => self::MESES[(int) $cursor->format('n')].' '.$cursor->format('y'),
                 'vendidos' => round((float) ($vendidos[$clave] ?? 0), 0),
+                'vendidos_fabrica' => round((float) ($vendidosFabrica[$clave] ?? 0), 0),
+                'vendidos_locales' => round((float) ($vendidosLocales[$clave] ?? 0), 0),
                 'producidos' => round((float) ($producidos[$clave] ?? 0), 0),
             ];
             $cursor->addMonth();

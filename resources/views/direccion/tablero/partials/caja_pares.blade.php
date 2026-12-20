@@ -15,5 +15,15 @@
         @endif
         vs {{ $caja['anterior_fmt'] }}
     </div>
+    @if (! empty($caja['desglose']))
+        <div class="td-par-desglose">
+            @foreach ($caja['desglose'] as $parte)
+                <div>
+                    <span>{{ $parte['etiqueta'] }}</span>
+                    <strong>{{ $parte['fmt'] }}</strong>
+                </div>
+            @endforeach
+        </div>
+    @endif
     <div class="td-par-ayuda">{{ $caja['ayuda'] }}</div>
 </div>

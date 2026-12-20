@@ -108,6 +108,16 @@ window.TABLERO_DIRECCION = @json($tableroDireccionJson);
                     @endif
                     {{ $kpi['extra'] }}
                 </div>
+                @if (! empty($kpi['desglose']))
+                    <div class="td-kpi-desglose">
+                        @foreach ($kpi['desglose'] as $parte)
+                            <div>
+                                <span>{{ $parte['etiqueta'] }}</span>
+                                <strong>$ {{ $parte['monto_fmt'] }}</strong>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
             </button>
         @endforeach
     </div>

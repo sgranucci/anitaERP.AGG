@@ -113,6 +113,28 @@
   font-size: .8rem;
 }
 
+.td-kpi-desglose {
+  margin-top: .45rem;
+  padding-top: .4rem;
+  border-top: 1px solid var(--td-line);
+  display: grid;
+  gap: .18rem;
+}
+
+.td-kpi-desglose div {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  color: var(--td-muted);
+  font-size: .8rem;
+}
+
+.td-kpi-desglose strong {
+  color: var(--td-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .td-var {
   display: inline-block;
   border-radius: 999px;
@@ -265,6 +287,35 @@
   font-weight: 600;
 }
 
+.td-par-desglose {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+  margin-top: .6rem;
+}
+
+.td-par-desglose div {
+  background: rgba(255, 255, 255, .14);
+  border-radius: .4rem;
+  padding: .38rem .55rem .32rem;
+}
+
+.td-par-desglose span {
+  display: block;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  opacity: .9;
+}
+
+.td-par-desglose strong {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .td-par-ayuda {
   margin-top: .35rem;
   font-size: .78rem;
@@ -278,7 +329,7 @@
 }
 
 .td-chart-pares {
-  height: 260px;
+  height: 280px;
   margin-bottom: .85rem;
 }
 
