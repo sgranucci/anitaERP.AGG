@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Solicitudpago\SolicitudpagoAnitaSyncService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Console\Command;
 
 /**
@@ -17,6 +18,12 @@ class SolicitudpagoSincronizarAnitaCommand extends Command
 
     public function handle(SolicitudpagoAnitaSyncService $syncService): int
     {
+        if (EntornoEmpresaSupport::esFerli()) {
+            $this->info('Ferli no tiene tablas Anita de solicitudes de pago; sync omitido.');
+
+            return self::SUCCESS;
+        }
+
         if (! config('solicitudpago.sync_anita.habilitado', false)) {
             $this->warn('Sync Anita SP deshabilitado (solicitudpago.sync_anita.habilitado).');
 

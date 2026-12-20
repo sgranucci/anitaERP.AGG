@@ -178,7 +178,12 @@ class Articulo_MovimientoQuery implements Articulo_MovimientoQueryInterface
                 ->get();
         });
 
-        return $this->enriquecerFilasRepStockOt($filas);
+        // MOVIMIENTOS deja una fila por movimiento (~225 mil). El map anterior
+        // retenía la colección cruda y la enriquecida a la vez y cortaba en 512 MB.
+        $enriquecidas = $this->enriquecerFilasRepStockOt($filas);
+        unset($filas);
+
+        return $enriquecidas;
     }
 
     /**
@@ -207,13 +212,14 @@ class Articulo_MovimientoQuery implements Articulo_MovimientoQueryInterface
         $ots = $otIds === [] ? collect() : DB::table('ordentrabajo')->whereIn('id', $otIds)->pluck('codigo', 'id');
         $pedidos = $pcIds === [] ? collect() : DB::table('pedido_combinacion')->whereIn('id', $pcIds)->pluck('pedido_id', 'id');
 
-        return $filas->map(static function ($row) use ($articulos, $lineas, $marcas, $combinaciones, $talles, $depositos, $ots, $pedidos) {
+        $salida = [];
+        foreach ($filas as $row) {
             $articulo = $articulos->get((int) $row->articulo_id);
             $combinacion = $combinaciones->get((int) $row->combinacion_id);
             $deposito = $depositos->get((int) $row->deposito_id);
             $pcId = (int) ($row->pedido_combinacion_id ?? 0);
 
-            return [
+            $salida[] = [
                 'ordentrabajo_id' => (int) ($row->ordentrabajo_id ?? 0),
                 'ordentrabajo_codigo' => $ots->get((int) ($row->ordentrabajo_id ?? 0)),
                 'deposito_id' => (int) ($row->deposito_id ?? 0),
@@ -240,7 +246,9 @@ class Articulo_MovimientoQuery implements Articulo_MovimientoQueryInterface
                 'modulo_id' => (int) ($row->modulo_id ?? 0),
                 'ot_bucket_id' => isset($row->ot_bucket_id) ? (int) $row->ot_bucket_id : null,
             ];
-        });
+        }
+
+        return collect($salida);
     }
 
     public function generaDatosOtEnProduccion(

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\ApiAnita;
 use App\Services\Ventas\Gastronomia\GastronomiaAnitaAuditoriaDiariaService;
 use App\Support\Caja\RendicionGastronomiaAuditoriaEmpresasSupport;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 
@@ -20,6 +21,12 @@ class GastronomiaAuditoriaAnitaDiaria extends Command
 
     public function handle(GastronomiaAnitaAuditoriaDiariaService $service): int
     {
+        if (EntornoEmpresaSupport::esFerli()) {
+            $this->info('Ferli no opera gastronomía; auditoría Anita omitida.');
+
+            return self::SUCCESS;
+        }
+
         if (! config('gastronomia.auditoria_anita_diaria.habilitada', true)) {
             $this->warn('Auditoría Anita diaria deshabilitada (gastronomia.auditoria_anita_diaria.habilitada).');
 

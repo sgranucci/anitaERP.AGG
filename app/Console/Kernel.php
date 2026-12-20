@@ -266,13 +266,15 @@ class Kernel extends ConsoleKernel
             ->dailyAt((string) config('gastronomia.anita_storage_cache_purge.hora', '03:40'))
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/purge-anita-caches-schedule.log'))
-            ->when(fn () => (bool) config('gastronomia.anita_storage_cache_purge.habilitado', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.anita_storage_cache_purge.habilitado', true));
 
         $schedule->command('gastronomia:purgar-snapshots-proceso')
             ->dailyAt((string) config('gastronomia.snapshot_proceso_purga.hora', '04:40'))
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/purgar-snapshots-proceso.log'))
-            ->when(fn () => (bool) config('gastronomia.snapshot_proceso_purga.habilitado', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.snapshot_proceso_purga.habilitado', true));
 
         // Costo de insumos diferido: la emisión graba costo 0 y acá se completa (liviano: 1 resolución por artículo).
         $schedule->command('gastronomia:completar-costo-insumos')
@@ -280,7 +282,8 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(50)
             ->appendOutputTo(storage_path('logs/gastronomia-costo-insumos-schedule.log'))
-            ->when(fn () => (bool) config('gastronomia.insumos_costo_diferido.habilitado', false));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.insumos_costo_diferido.habilitado', false));
 
         $schedule->command('arca:solicitar-caea-quincenal')
             ->dailyAt('06:30')
@@ -398,7 +401,8 @@ class Kernel extends ConsoleKernel
             ->runInBackground()
             ->withoutOverlapping(30)
             ->appendOutputTo(storage_path('logs/compras-legajo-recordatorio-schedule.log'))
-            ->when(fn () => (bool) config('compras.legajo.recordatorio_habilitado', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('compras.legajo.recordatorio_habilitado', true));
 
         // arbolaprobacion.* / ai.* → avisos:despachar-programados (ModuloAvisoTipo).
         // $schedule->command('arbolaprobacion:recordatorios')->dailyAt(...);
@@ -483,7 +487,8 @@ class Kernel extends ConsoleKernel
             ->dailyAt((string) config('gastronomia.auditoria_anita_diaria.hora', '06:30'))
             ->runInBackground()
             ->withoutOverlapping(180)
-            ->when(fn () => (bool) config('gastronomia.auditoria_anita_diaria.habilitada', true));
+            ->when(fn () => ! EntornoEmpresaSupport::esFerli()
+                && (bool) config('gastronomia.auditoria_anita_diaria.habilitada', true));
 
         // Los errores de talles se miran solo desde ayer; el histórico ya está relevado.
         // Formato tabla (legible) para reenviar el log a usuarios de negocio.

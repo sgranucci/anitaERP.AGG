@@ -319,6 +319,9 @@ class Articulo_MovimientoService
 										$ambitoDeposito = 'TODOS', ?array &$avisoNegativos = null)
 	{
 		$avisoNegativos = ['buckets' => 0, 'pares' => 0.0, 'detalle' => []];
+		// La pantalla ya sube a 1024M; el export y la consola quedaban en 512M
+		// y MOVIMIENTOS (~225 mil filas) cortaba al armar el arreglo.
+		$this->asegurarMemoriaReporteStockOt();
 		$data = collect($this->articulo_movimientoQuery->generaDatosRepStockOt($estado, $mventa_id,
 				$desdearticulo, $hastaarticulo,
 				$desdelinea_id, $hastalinea_id,
@@ -447,6 +450,7 @@ class Articulo_MovimientoService
 			$grupos[$clave]['medidas'][$talle] += $cant;
 			$grupos[$clave]['total_pares'] += $cant;
 		}
+		unset($data);
 
 		$otsBucket = [];
 		foreach ($grupos as $grupo) {
@@ -1120,6 +1124,34 @@ class Articulo_MovimientoService
 			'articulo_id' => $articuloId,
 			'combinacion_id' => $combinacionId,
 		];
+	}
+
+	private function asegurarMemoriaReporteStockOt(): void
+	{
+		$limite = (string) ini_get('memory_limit');
+		if ($limite === '' || $limite === '-1') {
+			return;
+		}
+		$bytes = $this->memoryLimitBytes($limite);
+		if ($bytes > 0 && $bytes < 1024 * 1024 * 1024) {
+			ini_set('memory_limit', '1024M');
+		}
+	}
+
+	private function memoryLimitBytes(string $limite): int
+	{
+		$limite = trim($limite);
+		if ($limite === '' || $limite === '-1') {
+			return -1;
+		}
+		$unidad = strtolower(substr($limite, -1));
+		$numero = (float) $limite;
+		return (int) match ($unidad) {
+			'g' => $numero * 1024 * 1024 * 1024,
+			'm' => $numero * 1024 * 1024,
+			'k' => $numero * 1024,
+			default => (float) $limite,
+		};
 	}
 
 }

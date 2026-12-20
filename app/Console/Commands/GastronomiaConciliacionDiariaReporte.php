@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\ApiAnita;
 use App\Services\Ventas\Gastronomia\GastronomiaConciliacionDiariaReporteService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -27,6 +28,12 @@ class GastronomiaConciliacionDiariaReporte extends Command
 
     public function handle(GastronomiaConciliacionDiariaReporteService $service): int
     {
+        if (EntornoEmpresaSupport::esFerli()) {
+            $this->info('Ferli no opera gastronomía; conciliación omitida.');
+
+            return self::SUCCESS;
+        }
+
         @ini_set('memory_limit', '2048M');
         @set_time_limit(0);
 
