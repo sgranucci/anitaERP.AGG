@@ -28,7 +28,44 @@ final class GastronomiaFacturaMedioPagoUiSupport
             return false;
         }
 
-        return self::evaluarTurnoEmision($emision)['permite'];
+        return self::evaluarCambioMedioPago($emision)['permite'];
+    }
+
+    /**
+     * Comanda Waitry cobrada en el tótem: la cobranza Anita queda en la cuenta puente TOTEM.
+     */
+    public static function esFacturaCobroTotemWaitry(VentaGastronomiaEmision $emision): bool
+    {
+        $emision->loadMissing('cuenta');
+        $cuenta = $emision->cuenta;
+        if ($cuenta === null || ! $cuenta->waitry_cobro_totem) {
+            return false;
+        }
+
+        $orderId = (int) ($cuenta->waitry_order_id ?? $emision->waitry_order_id ?? 0);
+
+        return $orderId > 0;
+    }
+
+    public static function mensajeBloqueoCobroTotem(): string
+    {
+        return 'Esta factura corresponde a una comanda cobrada en el tótem Waitry. '
+            .'El cobro queda en la cuenta TOTEM y no se puede cambiar a Fiserv ni a otro medio.';
+    }
+
+    /**
+     * @return array{permite: bool, motivo: ?string}
+     */
+    public static function evaluarCambioMedioPago(VentaGastronomiaEmision $emision): array
+    {
+        if (self::esFacturaCobroTotemWaitry($emision)) {
+            return [
+                'permite' => false,
+                'motivo' => self::mensajeBloqueoCobroTotem(),
+            ];
+        }
+
+        return self::evaluarTurnoEmision($emision);
     }
 
     /**

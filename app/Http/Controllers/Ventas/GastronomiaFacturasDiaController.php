@@ -419,7 +419,7 @@ class GastronomiaFacturasDiaController extends Controller
             $meta,
             $cobranzas->isNotEmpty(),
         );
-        $evaluacionCambioMedio = GastronomiaFacturaMedioPagoUiSupport::evaluarTurnoEmision($meta);
+        $evaluacionCambioMedio = GastronomiaFacturaMedioPagoUiSupport::evaluarCambioMedioPago($meta);
         $motivoNoCambioMedio = (! $puedeCambiarMedioPago
             && can('cambiar-medio-pago-gastronomia-facturas-dia', false)
             && $cobranzas->isNotEmpty()

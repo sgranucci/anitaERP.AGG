@@ -13,6 +13,7 @@ use App\Models\Ventas\Venta;
 use App\Models\Ventas\VentaGastronomiaEmision;
 use App\Support\Ventas\GastronomiaCuentacajaIconoSupport;
 use App\Support\Ventas\GastronomiaCuentacajaSoloAutomaticaSupport;
+use App\Support\Ventas\GastronomiaCuentacajaTotem;
 use App\Support\Ventas\GastronomiaFacturaMedioPagoUiSupport;
 use App\Support\Ventas\GastronomiaVentaDetalleSupport;
 use Illuminate\Support\Collection;
@@ -64,6 +65,14 @@ final class GastronomiaFacturaMedioPagoService
             return ['ok' => false, 'error' => 'La factura no tiene cobranzas registradas.'];
         }
 
+        $bloqueoTotem = $this->bloqueoSiCobranzaEnTotem(
+            $cobranzas->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            $empresaId,
+        );
+        if ($bloqueoTotem !== null) {
+            return ['ok' => false, 'error' => $bloqueoTotem];
+        }
+
         return [
             'ok' => true,
             'venta_id' => (int) $venta->id,
@@ -86,7 +95,19 @@ final class GastronomiaFacturaMedioPagoService
             return ['id' => 0, 'error' => 'La venta no corresponde a una emisión gastronomía.'];
         }
 
+        $bloqueo = $this->evaluarBloqueoModificacionCobranza($ventaId);
+        if ($bloqueo !== null) {
+            return ['id' => 0, 'error' => $bloqueo];
+        }
+
         $empresaId = (int) ($venta->puntoventas?->empresa_id ?? 0);
+        $bloqueoTotem = $this->bloqueoSiCobranzaEnTotem(
+            GastronomiaVentaDetalleSupport::cobranzasDeVenta($venta)->pluck('id')->map(fn ($id) => (int) $id)->all(),
+            $empresaId,
+        );
+        if ($bloqueoTotem !== null) {
+            return ['id' => 0, 'error' => $bloqueoTotem];
+        }
         $usoId = $this->usoCuentacajaGastronomiaId();
         if (! $usoId) {
             return ['id' => 0, 'error' => 'Uso de cuenta de caja gastronomía no configurado.'];
@@ -172,6 +193,11 @@ final class GastronomiaFacturaMedioPagoService
             return ['ok' => false, 'error' => 'No hay líneas de cobranza editables para esta venta.'];
         }
 
+        $bloqueoTotem = $this->bloqueoSiLineasEnTotem($lineasPermitidas, $empresaId);
+        if ($bloqueoTotem !== null) {
+            return ['ok' => false, 'error' => $bloqueoTotem];
+        }
+
         $porId = $lineasPermitidas->keyBy('id');
 
         try {
@@ -203,6 +229,12 @@ final class GastronomiaFacturaMedioPagoService
 
                     if ((int) $linea->cuentacaja_id === $nuevaCuentaId) {
                         continue;
+                    }
+
+                    if ($this->lineaEstaEnTotem($linea, $empresaId)) {
+                        throw new \InvalidArgumentException(
+                            GastronomiaFacturaMedioPagoUiSupport::mensajeBloqueoCobroTotem()
+                        );
                     }
 
                     if (! Cuentacaja::existeParaEmpresa($nuevaCuentaId, $empresaId)) {
@@ -284,9 +316,41 @@ final class GastronomiaFacturaMedioPagoService
             return 'No puede modificar el medio de pago de una nota de crédito.';
         }
 
-        $evaluacion = GastronomiaFacturaMedioPagoUiSupport::evaluarTurnoEmision($emision);
+        $evaluacion = GastronomiaFacturaMedioPagoUiSupport::evaluarCambioMedioPago($emision);
 
         return $evaluacion['permite'] ? null : ($evaluacion['motivo'] ?? 'No se puede modificar el medio de pago.');
+    }
+
+    /**
+     * @param  list<int>  $cobranzaIds
+     */
+    private function bloqueoSiCobranzaEnTotem(array $cobranzaIds, int $empresaId): ?string
+    {
+        return $this->bloqueoSiLineasEnTotem($this->lineasCuentacajaPorVenta($cobranzaIds), $empresaId);
+    }
+
+    /**
+     * @param  Collection<int, Caja_Movimiento_Cuentacaja>  $lineas
+     */
+    private function bloqueoSiLineasEnTotem(Collection $lineas, int $empresaId): ?string
+    {
+        foreach ($lineas as $linea) {
+            if ($this->lineaEstaEnTotem($linea, $empresaId)) {
+                return GastronomiaFacturaMedioPagoUiSupport::mensajeBloqueoCobroTotem();
+            }
+        }
+
+        return null;
+    }
+
+    private function lineaEstaEnTotem(Caja_Movimiento_Cuentacaja $linea, int $empresaId): bool
+    {
+        $totem = GastronomiaCuentacajaTotem::cuentaParaEmpresa($empresaId);
+        if ($totem === null) {
+            return false;
+        }
+
+        return (int) $linea->cuentacaja_id === (int) ($totem['id'] ?? 0);
     }
 
     /**

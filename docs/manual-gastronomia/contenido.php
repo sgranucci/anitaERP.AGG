@@ -204,7 +204,7 @@ return [
             'herramientas_incluir_listado' => true,
             'parrafos' => [
                 'Listado de comprobantes emitidos desde gastronomía en la jornada/filtros seleccionados. Ruta: ventas/gastronomia/facturas-dia.',
-                'Permite consultar detalle, reimprimir ticket, ver medios de pago, tickets tarjeta canjeados, canjes premio/fidelidad asociados, y — con permiso — generar nota de crédito o cambiar medio de pago post-emisión.',
+                'Permite consultar detalle, reimprimir ticket, ver medios de pago, tickets tarjeta canjeados, canjes premio/fidelidad asociados, y — con permiso — generar nota de crédito o cambiar medio de pago post-emisión. Una comanda cobrada en el tótem Waitry queda en TOTEM y no admite cambio de medio.',
             ],
             'items' => [
                 'Filtros: empresa, fecha jornada, búsqueda por número/cliente/mesa.',

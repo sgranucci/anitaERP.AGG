@@ -114,11 +114,6 @@ class TicketQuery implements TicketQueryInterface
                                 ->leftJoin('subcategoria_ticket', 'subcategoria_ticket.id', '=', 'ticket.subcategoria_ticket_id')
                                 ->leftJoin('categoria_ticket', 'categoria_ticket.id', '=', 'subcategoria_ticket.categoria_ticket_id');
 
-        $clausulaOrWhere2 = [
-            ['ticket.id', '=', $busqueda],
-            ['ticket.fecha', '=', $busqueda]
-        ];
-
         $columns[] = ['columna' => 'sala.nombre', 
                     'clausula' => 'LIKE'];
         $columns[] = ['columna' => 'sector_ticket.nombre',
@@ -136,12 +131,11 @@ class TicketQuery implements TicketQueryInterface
         $columns[] = ['columna' => 'usuario.nombre',
                     'clausula' => 'LIKE'];            
         $columns[] = ['columna' => 'ticket.estado_ticket',
-                    'clausula' => 'LIKE'];                                                            
-        $columns[] = ['columna' => 'ticket.id',
-                    'clausula' => '='];
-        $columns[] = ['columna' => 'ticket.fecha',
-                    'clausula' => '='];
+                    'clausula' => 'LIKE'];
         $count = count($columns);
+        $busquedaTexto = trim((string) $busqueda);
+        $idBusqueda = ctype_digit($busquedaTexto) ? (int) $busquedaTexto : null;
+        $fechaBusqueda = self::fechaBusqueda($busquedaTexto);
 
         // Carga de Tickets — prioridad:
         // supervisor (sin filtro) > admin-ticket-sector (mismo CC del emisor;
@@ -160,17 +154,17 @@ class TicketQuery implements TicketQueryInterface
                 ->where('ticket.usuario_id', $usuario_id);
         }
 
-        $tickets->where(function ($query) use ($count, $busqueda, $columns, $flSupervisor, $flTecnico, $flUsuario, $flEncargado,
-                                                $usuario_id, $areadestino_id) {
-
-                        			for ($i = 0; $i < $count; $i++)
-                                    {
-                                        if ($columns[$i]['clausula'] == 'LIKE')
-                            			    $query->orWhere($columns[$i]['columna'], "LIKE", '%'. $busqueda . '%');
-                                        else
-                                            $query->orWhere($columns[$i]['columna'], $columns[$i]['clausula'], $busqueda);
-                                    }
-                            });
+        $tickets->where(function ($query) use ($count, $busquedaTexto, $columns, $idBusqueda, $fechaBusqueda) {
+            for ($i = 0; $i < $count; $i++) {
+                $query->orWhere($columns[$i]['columna'], 'LIKE', '%'.$busquedaTexto.'%');
+            }
+            if ($idBusqueda !== null) {
+                $query->orWhere('ticket.id', $idBusqueda);
+            }
+            if ($fechaBusqueda !== null) {
+                $query->orWhereDate('ticket.fecha', $fechaBusqueda);
+            }
+        });
 
         // Ordena desc. por ID
         $tickets->orderBy('id', 'desc');
@@ -186,6 +180,37 @@ class TicketQuery implements TicketQueryInterface
             $tickets = $tickets->get();
 
         return $tickets;
+    }
+
+    /**
+     * Fecha de búsqueda del listado de carga. Texto libre no se compara contra ticket.fecha (columna DATE).
+     */
+    private static function fechaBusqueda(string $valor): ?string
+    {
+        if ($valor === '') {
+            return null;
+        }
+
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $valor, $iso) === 1) {
+            if (! checkdate((int) $iso[2], (int) $iso[3], (int) $iso[1])) {
+                return null;
+            }
+
+            return $valor;
+        }
+
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/', $valor, $partes) !== 1) {
+            return null;
+        }
+
+        $dia = (int) $partes[1];
+        $mes = (int) $partes[2];
+        $anio = strlen($partes[3]) === 2 ? (2000 + (int) $partes[3]) : (int) $partes[3];
+        if (! checkdate($mes, $dia, $anio)) {
+            return null;
+        }
+
+        return sprintf('%04d-%02d-%02d', $anio, $mes, $dia);
     }
 
     public function leeTicketAdministracion(array $filtros, $flPaginando = null)
