@@ -675,7 +675,7 @@
                     } else if (sinImporte > 0 && totalDia > 0) {
                         msg = 'Hay remitos del día sin importe de factura utilizable para COT';
                     } else if (totalDia === 0) {
-                        msg = 'No hay remitos/facturas Anita ni ERP para la fecha';
+                        msg = 'No hay remitos/facturas del ERP para la fecha';
                     }
                     html = '<tr><td colspan="5" class="text-center text-muted">' + msg + '</td></tr>';
                 } else {

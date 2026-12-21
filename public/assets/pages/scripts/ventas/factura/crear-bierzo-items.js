@@ -582,6 +582,17 @@
 		return null;
 	}
 
+	function obtenerCampoAnteriorFactura(actual) {
+		var campos = obtenerCamposFacturaEnfocables();
+		var indice = campos.indexOf(actual);
+
+		if (indice > 0) {
+			return campos[indice - 1];
+		}
+
+		return null;
+	}
+
 	function esSelectDescuentoFactura(el) {
 		return !!(el && el.tagName === 'SELECT' && el.classList.contains('descuentoventa_id') && !el.disabled);
 	}
@@ -774,6 +785,32 @@
 		}
 	}
 
+	function retrocederCampoFacturaConFlechaArriba(event) {
+		if (event.key !== 'ArrowUp' && event.which !== 38) {
+			return;
+		}
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+			return;
+		}
+		if (hayModalFacturaAbierto()) {
+			return;
+		}
+		if (!esCampoFacturaEnfocable(event.target)) {
+			return;
+		}
+		if (esSelectDescuentoFactura(event.target)) {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+
+		var anterior = obtenerCampoAnteriorFactura(event.target);
+		if (anterior) {
+			focuseCampoFactura(anterior);
+		}
+	}
+
 	window.initFacturaEnterNavigation = function () {
 		var form = document.getElementById('formgeneral');
 		if (!form || form.dataset.facturaEnterNav) {
@@ -782,6 +819,7 @@
 		form.dataset.facturaEnterNav = '1';
 		form.addEventListener('keydown', navegarDescuentoFacturaConFlechas, true);
 		form.addEventListener('keydown', avanzarCampoFacturaConEnter, true);
+		form.addEventListener('keydown', retrocederCampoFacturaConFlechaArriba, true);
 	};
 
 })();

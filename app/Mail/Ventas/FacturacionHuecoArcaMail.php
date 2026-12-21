@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail\Ventas;
 
+use App\Models\Ventas\FacturacionHuecoArca;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
@@ -70,6 +71,9 @@ class FacturacionHuecoArcaMail extends Mailable
     {
         $presentes = [];
         foreach ($cargados as $fila) {
+            if (($fila['estado'] ?? '') === FacturacionHuecoArca::ANULADO) {
+                continue;
+            }
             $presentes[self::claseComprobante((int) ($fila['codigo_afip'] ?? 0))] = true;
         }
 

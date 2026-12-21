@@ -277,6 +277,7 @@ final class ArcaWsfeEmisionResiliencia
             '[cod. a002]',
             '[500]',
             '[501]',
+            'internal server error',
         ];
     }
 
@@ -301,6 +302,8 @@ final class ArcaWsfeEmisionResiliencia
             'error de conexion db',
             '[cód. a002]',
             '[cod. a002]',
+            // SoapFault HTTP 500 de MTXCA: llega como "autorizarComprobante: Internal Server Error".
+            'internal server error',
         ];
     }
 
@@ -435,9 +438,13 @@ final class ArcaWsfeEmisionResiliencia
      * registrar fallos de numeración), la transacción sigue en PV CAE (yaUsaCaea=false) y debe
      * poder reintentar con forzarPvCaea.
      */
-    public static function debeReintentarTransaccionConCaea(?string $mensaje, bool $yaUsaCaea, ?string $webservice = null): bool
-    {
-        if ($yaUsaCaea) {
+    public static function debeReintentarTransaccionConCaea(
+        ?string $mensaje,
+        bool $yaUsaCaea,
+        ?string $webservice = null,
+        bool $tienePvCaea = true,
+    ): bool {
+        if ($yaUsaCaea || ! $tienePvCaea) {
             return false;
         }
 
@@ -445,7 +452,13 @@ final class ArcaWsfeEmisionResiliencia
             return false;
         }
 
-        $m = strtolower(trim((string) $mensaje));
+        $m = mb_strtolower(trim((string) $mensaje), 'UTF-8');
+        // CAE otorgado por ARCA pero sin respuesta confirmada: el comprobante del PV CAE queda
+        // como hueco (lo anula el proceso de huecos con NC). Se reintenta en PV CAEA para no
+        // dejar al cliente sin factura mientras ARCA está caído.
+        if (str_contains($m, 'el cae fue otorgado')) {
+            return self::esErrorTransporte($mensaje);
+        }
         if ($m !== '' && str_contains($m, 'no pudo numerar comprobate')) {
             return true;
         }

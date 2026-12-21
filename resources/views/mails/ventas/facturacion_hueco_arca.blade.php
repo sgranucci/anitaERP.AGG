@@ -2,6 +2,9 @@
     $cargados = $informe['cargados'] ?? [];
     $errores = $informe['errores'] ?? [];
     $omitidos = $informe['omitidos'] ?? [];
+    $hayMtxca = collect($cargados)->contains(fn ($f) => ($f['modo'] ?? '') === 'mtxca');
+    $hayResumen = collect($cargados)->contains(fn ($f) => ($f['modo'] ?? '') !== 'mtxca');
+    $hayAnulados = collect($cargados)->contains(fn ($f) => ! empty($f['nota_credito']));
 @endphp
 <!doctype html>
 <html lang="es">
@@ -17,10 +20,22 @@
     con el CAE original, imputados al medio del punto de venta cuando el local tiene un solo medio
     (por ejemplo L-MERCADOLIBRE), para poder imprimirlos y cuadrar con ARCA.
 </p>
+@if ($hayResumen)
 <p style="margin:0 0 16px 0;">
     El renglón es un resumen por alícuota de IVA, no los artículos originales.
     <strong>No movió stock y no se replicó en Anita.</strong>
 </p>
+@endif
+@if ($hayMtxca)
+<p style="margin:0 0 16px 0;">
+    Las facturas del punto de venta MTXCA se recuperaron con los artículos que informó ARCA:
+    movieron stock y se grabaron en Anita.
+    @if ($hayAnulados)
+        <strong>Como son duplicados de una venta que se volvió a facturar, cada una quedó anulada con una
+        nota de crédito con CAE propio, en el ERP, en ARCA y en Anita.</strong> No hay que emitir nada.
+    @endif
+</p>
+@endif
 @foreach ($accionesRequeridas as $accion)
 <p style="margin:0 0 16px 0; background:#FFF3CD; padding:10px; border:1px solid #FFECB5;">
     <strong>Acción requerida:</strong> {{ $accion }}
@@ -37,6 +52,9 @@
             <th>Total</th>
             <th>CAE</th>
             <th>Asociado</th>
+            @if ($hayMtxca)
+                <th>Anulada con</th>
+            @endif
             <th></th>
         </tr>
         @foreach ($cargados as $fila)
@@ -47,6 +65,21 @@
                 <td style="text-align:right;">{{ number_format((float) ($fila['total'] ?? 0), 2, ',', '.') }}</td>
                 <td>{{ $fila['cae'] ?? '' }}</td>
                 <td>{{ $fila['asociado'] ?? '' }}</td>
+                @if ($hayMtxca)
+                    <td>
+                        @if (! empty($fila['nota_credito']))
+                            {{ $fila['nota_credito'] }}
+                            @if (! empty($fila['nota_credito_cae']))
+                                (CAE {{ $fila['nota_credito_cae'] }})
+                            @endif
+                            @if (! empty($fila['url_nc_pdf']))
+                                · <a href="{{ $fila['url_nc_pdf'] }}">Imprimir</a>
+                            @endif
+                        @elseif (($fila['modo'] ?? '') === 'mtxca')
+                            {{ $fila['detalle'] ?? '' }}
+                        @endif
+                    </td>
+                @endif
                 <td>
                     @if (! empty($fila['url_pdf']))
                         <a href="{{ $fila['url_pdf'] }}">Imprimir</a>

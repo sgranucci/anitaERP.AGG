@@ -173,7 +173,7 @@
 <div class="card card-outline card-info" id="pedido-carga-contenido">
 	<div class="card-header py-2 d-flex align-items-center justify-content-between">
 		<strong>Artículos del pedido</strong>
-		<small class="text-muted mb-0">Enter avanza; F1 / lupa consultan. Máx. 42 ítems.</small>
+		<small class="text-muted mb-0">Enter avanza; flecha arriba retrocede; F1 / lupa consultan. Máx. 42 ítems.</small>
 	</div>
     <div class="card-body p-2">
 		<div class="table-responsive">

@@ -81,7 +81,8 @@ class GastronomiaDescuentoReporteController extends Controller
                 $vipsRangoCodigosFaltantes = $this->reporteService->codigosVipRangoSinRegistro($filtros);
             }
 
-            if ($request->boolean('refrescar_cache')) {
+            if ($request->boolean('refrescar_cache')
+                || (! $request->filled('page') && ! $request->filled('page_filas'))) {
                 GastronomiaDescuentoReporteCacheSupport::limpiar();
             }
 

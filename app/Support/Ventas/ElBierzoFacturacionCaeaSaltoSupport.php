@@ -38,6 +38,10 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         if (! self::habilitado()) {
             return $emitir($data);
         }
+        // Número forzado (recuperación de un hueco ARCA): el número y su CAE son de ese PV.
+        if ((int) ($data['numerocomprobante_forzado'] ?? 0) > 0) {
+            return $emitir($data);
+        }
 
         $data = self::aplicarTimeoutPosArca($data);
 

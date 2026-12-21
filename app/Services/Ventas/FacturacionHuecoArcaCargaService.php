@@ -13,7 +13,11 @@ use App\Models\Ventas\LocalVenta;
 use App\Models\Ventas\Puntoventa;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
+use App\ApiAnita;
+use App\Services\Arca\ArcaMtxcaFacturaElectronicaService;
 use App\Services\Arca\ArcaWsfeFacturaElectronicaService;
+use App\Support\Ventas\ArcaPuntoventaWebserviceSupport;
+use App\Support\Ventas\FacturacionHuecoArcaMtxcaSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
 use App\Support\Ventas\FacturanteAsientoMedioSupport;
 use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
@@ -31,6 +35,10 @@ use Throwable;
  * Sin ítems del comprobante original, arma un renglón genérico con el neto y el IVA de ARCA.
  * Si el PV es de un local con un solo medio (Mercado Libre → 608) o tiene mapa Facturante,
  * el Debe del asiento va a esa cuenta y no abre cuenta corriente.
+ *
+ * PV WSMTXCA (arca.huecos_facturacion.mtxca): ARCA devuelve los ítems, la factura se
+ * recupera con esos artículos por el circuito de mostrador (stock y Anita) y, con
+ * anular_con_nc, se anula con una NC total que pide CAE en el mismo PV.
  */
 final class FacturacionHuecoArcaCargaService
 {
@@ -42,7 +50,30 @@ final class FacturacionHuecoArcaCargaService
     public function __construct(
         private readonly ArcaWsfeFacturaElectronicaService $arca,
         private readonly FacturacionService $facturacion,
+        private readonly ArcaMtxcaFacturaElectronicaService $arcaMtxca,
+        private readonly FacturacionHuecoArcaAnulacionService $anulacion,
     ) {
+    }
+
+    private static function mtxcaHabilitado(): bool
+    {
+        return (bool) config('arca.huecos_facturacion.mtxca', false);
+    }
+
+    private static function anularConNc(): bool
+    {
+        return self::mtxcaHabilitado() && (bool) config('arca.huecos_facturacion.anular_con_nc', false);
+    }
+
+    private static function esMtxca(Puntoventa $pv): bool
+    {
+        return ArcaPuntoventaWebserviceSupport::esMtxca((string) ($pv->webservice ?? ''));
+    }
+
+    /** Facturas que se anulan con NC; FCE (201/206) queda para el operador. */
+    private static function esFacturaAnulable(int $codigoAfip): bool
+    {
+        return in_array($codigoAfip, [1, 6, 11, 51], true);
     }
 
     /**
@@ -73,10 +104,17 @@ final class FacturacionHuecoArcaCargaService
         $max = max(1, (int) config('arca.huecos_facturacion.max_por_corrida', 40));
 
         $this->ultimoArcaOmitido = [];
+        $resultados = [];
+        if (self::anularConNc() && (int) ($opciones['numero'] ?? 0) <= 0) {
+            foreach ($this->cargadosSinAnular($opciones) as $hueco) {
+                $resultados[] = $this->reintentarAnulacion($hueco, $dryRun);
+            }
+        }
+        $max = max(1, $max - count($resultados));
+
         $candidatos = $this->candidatos($dias, $opciones);
         $pendientes = max(0, count($candidatos) - $max);
         $lote = array_slice($candidatos, 0, $max);
-        $resultados = [];
 
         foreach ($lote as $candidato) {
             $resultados[] = $this->procesar($candidato, $dryRun, $dias);
@@ -109,9 +147,13 @@ final class FacturacionHuecoArcaCargaService
         $punta = max(1, (int) config('arca.huecos_facturacion.punta', 15));
         $nombreReceptor = trim((string) ($opciones['nombre'] ?? ''));
 
+        $webservices = ['wsfev1'];
+        if (self::mtxcaHabilitado()) {
+            $webservices[] = 'wsmtxca';
+        }
         $pvs = Puntoventa::query()
             ->where('modofacturacion', 'C')
-            ->where('webservice', 'wsfev1')
+            ->whereIn('webservice', $webservices)
             ->orderBy('codigo')
             ->get();
 
@@ -198,6 +240,7 @@ final class FacturacionHuecoArcaCargaService
                     ->where('codigo_afip', $codigoAfip)
                     ->whereIn('estado', [
                         FacturacionHuecoArca::CARGADO,
+                        FacturacionHuecoArca::ANULADO,
                         FacturacionHuecoArca::INEXISTENTE,
                         FacturacionHuecoArca::OMITIDO,
                     ])
@@ -297,6 +340,7 @@ final class FacturacionHuecoArcaCargaService
                 ->whereBetween('numerocomprobante', [$maximo + 1, $hasta])
                 ->whereIn('estado', [
                     FacturacionHuecoArca::CARGADO,
+                    FacturacionHuecoArca::ANULADO,
                     FacturacionHuecoArca::INEXISTENTE,
                     FacturacionHuecoArca::OMITIDO,
                 ])
@@ -372,7 +416,7 @@ final class FacturacionHuecoArcaCargaService
             $estadoConsulta = (string) $consulta['estado'];
             $detalleConsulta = (string) ($consulta['detalle'] ?? '');
             $notificarConsulta = $estadoConsulta === FacturacionHuecoArca::ERROR
-                || ($estadoConsulta === FacturacionHuecoArca::OMITIDO && str_contains($detalleConsulta, 'percepciones'));
+                || ($estadoConsulta === FacturacionHuecoArca::OMITIDO && str_contains($detalleConsulta, 'a mano'));
             $extra = isset($consulta['arca']) && is_array($consulta['arca'])
                 ? $this->datosArca($consulta['arca'])
                 : [];
@@ -385,6 +429,10 @@ final class FacturacionHuecoArcaCargaService
         $corte = Carbon::today()->subDays($dias)->toDateString();
         if ($fecha !== '' && $fecha < $corte && empty($candidato['forzado']) && empty($candidato['en_punta'])) {
             return $this->cerrar($base, FacturacionHuecoArca::OMITIDO, 'Fecha ARCA '.$fecha.' anterior a la ventana.', $dryRun, false);
+        }
+
+        if (self::esMtxca($pv)) {
+            return $this->procesarMtxca($pv, $codigoAfip, $numero, $arca, $base, $dryRun);
         }
 
         try {
@@ -419,10 +467,12 @@ final class FacturacionHuecoArcaCargaService
             }
             $total = round(abs((float) ($calculo['totalcomprobante'] ?? 0)), 2);
             $diff = abs($total - (float) $arca['imp_total']);
+            $conNc = self::anularConNc() && self::esFacturaAnulable($codigoAfip);
+
             return $base + $this->datosArca($arca) + [
                 'estado' => $diff <= self::TOLERANCIA_TOTAL ? 'preview' : 'preview_error',
                 'detalle' => $diff <= self::TOLERANCIA_TOTAL
-                    ? 'Se cargaría '.$armado['cliente'].' por '.$total
+                    ? 'Se cargaría '.$armado['cliente'].' por '.$total.($conNc ? ' y se anularía con NC.' : '')
                     : 'El total calculado '.$total.' no cierra con ARCA '.$arca['imp_total'],
                 'total' => $total,
                 'cliente' => $armado['cliente'],
@@ -487,13 +537,26 @@ final class FacturacionHuecoArcaCargaService
             'numero' => $numero,
         ]);
 
-        return $this->cerrar($base + $this->datosArca($arca) + $cargado + [
+        $fila = $base + $this->datosArca($arca) + $cargado + [
             'cliente' => $armado['cliente'],
             'fecha' => $fecha,
             'asociado' => (string) ($arca['asociado'] ?? ''),
             'url_pdf' => urlAppAbsoluta('ventas/listaunafacturapdf/'.$cargado['venta_id']),
             'url_editar' => urlAppAbsoluta('ventas/factura/'.$cargado['venta_id'].'/editar'),
-        ], FacturacionHuecoArca::CARGADO, 'Cargado '.$cargado['codigo'], false, true);
+        ];
+
+        $resultadoCarga = $this->cerrar($fila, FacturacionHuecoArca::CARGADO, 'Cargado '.$cargado['codigo'], false, true);
+
+        if (! self::anularConNc() || ! self::esFacturaAnulable($codigoAfip)) {
+            return $resultadoCarga;
+        }
+
+        $venta = Venta::query()->find($cargado['venta_id']);
+        if ($venta === null) {
+            return $resultadoCarga;
+        }
+
+        return $this->anular($venta, $fila);
     }
 
     /**
@@ -501,6 +564,10 @@ final class FacturacionHuecoArcaCargaService
      */
     private function consultar(Puntoventa $pv, int $codigoAfip, int $numero): array
     {
+        if (self::esMtxca($pv)) {
+            return $this->consultarMtxca($pv, $codigoAfip, $numero);
+        }
+
         $result = $this->arca->feCompConsultar((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip, $numero);
         $errores = $this->erroresArca($result);
         $rg = $result->ResultGet ?? null;
@@ -678,6 +745,468 @@ final class FacturacionHuecoArcaCargaService
         return [
             'payload' => $payload,
             'cliente' => (string) ($receptor['nombre'] ?? $cliente->nombre),
+        ];
+    }
+
+    /**
+     * @return array{estado: string, detalle?: string, arca?: array<string, mixed>}
+     */
+    private function consultarMtxca(Puntoventa $pv, int $codigoAfip, int $numero): array
+    {
+        $leido = FacturacionHuecoArcaMtxcaSupport::leerRespuesta(
+            $this->arcaMtxca->consultarComprobante((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip, $numero)
+        );
+        if ($leido['comprobante'] === null) {
+            return [
+                'estado' => $leido['inexistente'] ? FacturacionHuecoArca::INEXISTENTE : FacturacionHuecoArca::ERROR,
+                'detalle' => $leido['errores'] === [] ? 'ARCA no devolvió el comprobante.' : implode(' | ', $leido['errores']),
+            ];
+        }
+
+        $arca = FacturacionHuecoArcaMtxcaSupport::arcaDesdeComprobante($leido['comprobante']);
+        if ($arca['cae'] === '' || $arca['vto'] === '') {
+            return [
+                'estado' => FacturacionHuecoArca::ERROR,
+                'detalle' => 'ARCA no informó CAE o vencimiento.',
+            ];
+        }
+
+        return [
+            'estado' => 'autorizado',
+            'arca' => $arca,
+        ];
+    }
+
+    /**
+     * Factura MTXCA autorizada en ARCA y ausente en el ERP: se graba con los ítems de ARCA
+     * (stock, percepciones y Anita del circuito de mostrador) y se anula con NC.
+     *
+     * @param  array<string, mixed>  $arca
+     * @param  array<string, mixed>  $base
+     * @return array<string, mixed>
+     */
+    private function procesarMtxca(Puntoventa $pv, int $codigoAfip, int $numero, array $arca, array $base, bool $dryRun): array
+    {
+        $datos = $base + $this->datosArca($arca) + ['modo' => 'mtxca'];
+
+        // Anita también emite en este PV (p. ej. NCP de descuentos): eso no es un hueco del ERP.
+        try {
+            $tipoAnita = $this->tipoEnAnita($pv, $codigoAfip, $numero);
+        } catch (Throwable $e) {
+            return $this->cerrar($datos, FacturacionHuecoArca::ERROR, $e->getMessage(), $dryRun, true);
+        }
+        if ($tipoAnita !== null) {
+            return $this->cerrar($datos, FacturacionHuecoArca::OMITIDO, 'Emitido desde Anita como '.$tipoAnita.'.', $dryRun, false);
+        }
+
+        if (! self::esFacturaAnulable($codigoAfip)) {
+            return $this->cerrar(
+                $datos,
+                FacturacionHuecoArca::OMITIDO,
+                TipotransaccionCodigoAfipSupport::etiqueta($codigoAfip).' autorizado en ARCA, sin registrar en el ERP ni en Anita. Hay que cargarlo a mano.',
+                $dryRun,
+                true,
+            );
+        }
+
+        try {
+            $armado = $this->armarMtxca($pv, $codigoAfip, $numero, $arca);
+            $calculo = $this->facturacion->calculaFacturaGeneral($armado['payload']);
+        } catch (Throwable $e) {
+            return $this->cerrar($datos, FacturacionHuecoArca::ERROR, $e->getMessage(), $dryRun, true);
+        }
+        if (! is_array($calculo) || isset($calculo['error'])) {
+            return $this->cerrar(
+                $datos,
+                FacturacionHuecoArca::ERROR,
+                (string) ($calculo['error'] ?? 'No se pudo calcular el comprobante.'),
+                $dryRun,
+                true,
+            );
+        }
+        $total = round(abs((float) ($calculo['totalcomprobante'] ?? 0)), 2);
+        $datos['cliente'] = $armado['cliente'];
+        if (abs($total - (float) $arca['imp_total']) > self::TOLERANCIA_TOTAL) {
+            return $this->cerrar(
+                $datos,
+                FacturacionHuecoArca::ERROR,
+                sprintf('El total calculado %.2f no cierra con ARCA %.2f.', $total, (float) $arca['imp_total']),
+                $dryRun,
+                true,
+            );
+        }
+
+        if ($dryRun) {
+            $accion = 'Se cargaría '.$armado['cliente'].' por '.number_format($total, 2, ',', '.');
+            if (self::anularConNc()) {
+                $accion .= ' y se anularía con NC';
+            }
+
+            return $datos + [
+                'estado' => 'preview',
+                'detalle' => $accion.'.',
+                'total' => $total,
+                'notificar' => false,
+            ];
+        }
+
+        try {
+            $resultado = $this->facturacion->generaComprobanteGeneral($armado['payload']);
+            if (! is_array($resultado) || ! empty($resultado['error'])) {
+                throw new \RuntimeException((string) ($resultado['mensaje'] ?? $resultado['error'] ?? 'Error al grabar la venta.'));
+            }
+            $venta = Venta::query()->find((int) ($resultado['venta_id'] ?? 0));
+            if ($venta === null) {
+                throw new \RuntimeException('La grabación no devolvió la venta.');
+            }
+        } catch (Throwable $e) {
+            Log::error('facturacion.hueco_arca.carga', [
+                'puntoventa' => $pv->codigo,
+                'codigo_afip' => $codigoAfip,
+                'numero' => $numero,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $this->cerrar($datos, FacturacionHuecoArca::ERROR, $e->getMessage(), false, true);
+        }
+
+        $fila = $datos + $this->datosVenta($venta) + ['asociado' => (string) ($arca['asociado'] ?? '')];
+        try {
+            $pendiente = $resultado['cae_pendiente'] ?? null;
+            if (! is_array($pendiente)) {
+                throw new \RuntimeException('Faltó el CAE pendiente para aplicar el de ARCA.');
+            }
+            $this->facturacion->completarSolicitudCaePendiente(
+                $pendiente,
+                false,
+                [
+                    'cae' => (string) $arca['cae'],
+                    'fechavencimientocae' => (string) $arca['vto'],
+                ],
+                false,
+            );
+            $venta->refresh();
+            $diff = abs(round(abs((float) $venta->total), 2) - (float) $arca['imp_total']);
+            if ($diff > self::TOLERANCIA_TOTAL) {
+                throw new \RuntimeException(sprintf(
+                    'Total ERP %.2f no cierra con ARCA %.2f.',
+                    abs((float) $venta->total),
+                    (float) $arca['imp_total'],
+                ));
+            }
+        } catch (Throwable $e) {
+            Log::error('facturacion.hueco_arca.cae', ['venta_id' => $venta->id, 'error' => $e->getMessage()]);
+
+            return $this->cerrar($fila, FacturacionHuecoArca::ERROR, 'Se grabó '.$venta->codigo.', revisarlo: '.$e->getMessage(), false, true);
+        }
+
+        Log::info('facturacion.hueco_arca.cargado', [
+            'venta_id' => (int) $venta->id,
+            'codigo' => (string) $venta->codigo,
+            'cae' => (string) $venta->cae,
+        ]);
+
+        if (! self::anularConNc()) {
+            return $this->cerrar($fila, FacturacionHuecoArca::CARGADO, 'Cargado '.$venta->codigo, false, true);
+        }
+        $this->cerrar($fila, FacturacionHuecoArca::CARGADO, 'Cargado '.$venta->codigo, false, false);
+
+        return $this->anular($venta, $fila);
+    }
+
+    /**
+     * @param  array<string, mixed>  $arca
+     * @return array{payload: array<string, mixed>, cliente: string}
+     */
+    private function armarMtxca(Puntoventa $pv, int $codigoAfip, int $numero, array $arca): array
+    {
+        try {
+            $cliente = $this->resolverCliente((int) $arca['doc_tipo'], (string) $arca['doc_nro']);
+        } catch (\RuntimeException $e) {
+            $cliente = str_contains($e->getMessage(), 'clientes con el documento')
+                ? $this->clienteDeLaRefacturacion($pv, $arca)
+                : null;
+            if ($cliente === null) {
+                throw $e;
+            }
+        }
+        $tipo = $this->resolverTipo($pv, $codigoAfip);
+        $moneda = $this->resolverMoneda((string) $arca['mon_id']);
+        $letra = $this->letraDesdeCodigoAfip($codigoAfip);
+        $lineas = FacturacionHuecoArcaMtxcaSupport::lineas($arca, $letra !== 'A');
+        $fecha = (string) $arca['fecha'] !== '' ? (string) $arca['fecha'] : Carbon::today()->toDateString();
+        $leyenda = 'Autorizado en ARCA y recuperado porque no había quedado en el ERP.';
+        if ((string) $arca['asociado'] !== '') {
+            $leyenda .= ' '.$arca['asociado'];
+        }
+        $n = count($lineas);
+
+        $payload = [
+            '_sin_guardar_preferencia' => true,
+            'sircip_circuito' => true,
+            'tipotransaccion_id' => (int) $tipo->id,
+            'puntoventa_id' => (int) $pv->id,
+            'fechafactura' => $fecha,
+            'leyendafactura' => mb_substr($leyenda, 0, 240),
+            'cliente_id' => (int) $cliente->id,
+            'moneda_id' => (int) $moneda['id'],
+            'cotizacion' => (int) $moneda['id'] === 1
+                ? 1
+                : ($moneda['cotizacion'] > 0 ? $moneda['cotizacion'] : (float) ($arca['mon_cotiz'] ?: 1)),
+            'descuentopie' => 0,
+            'descuentolinea' => 0,
+            'descuentoimportepie' => 0,
+            'articulo_ids' => array_column($lineas, 'articulo_id'),
+            'concepto_venta_ids' => array_column($lineas, 'concepto_venta_id'),
+            'cantidades' => array_column($lineas, 'cantidad'),
+            'precios' => array_column($lineas, 'precio'),
+            'descuentos' => array_fill(0, $n, 0),
+            'descripcionarticulos' => array_column($lineas, 'detalle'),
+            'impuesto_ids' => array_column($lineas, 'impuesto_id'),
+            'incluyeimpuestos' => array_fill(0, $n, '2'),
+            'numerocomprobante_forzado' => $numero,
+            'letra_forzada' => $letra,
+            'omitir_envio_mail_automatico' => true,
+            'opciones_emision' => [
+                'omitir_solicitud_arca_cae' => true,
+                'fechajornada' => $fecha,
+                'origen_hueco_arca' => true,
+            ],
+        ];
+        $listaNeta = DB::table('listaprecio')->whereIn('incluyeimpuesto', ['2', 'N'])->orderBy('id')->value('id');
+        if ($listaNeta !== null) {
+            $payload['listaprecio_id'] = (int) $listaNeta;
+        }
+        if ((int) ($pv->actividad_arca_id ?? 0) > 0) {
+            $payload['actividad_arca_id'] = (int) $pv->actividad_arca_id;
+        }
+
+        return [
+            'payload' => $payload,
+            'cliente' => (string) $cliente->nombre,
+        ];
+    }
+
+    /**
+     * Documento compartido por varios clientes: el de la venta que se volvió a facturar
+     * (mismo PV, fecha y total), si es uno solo.
+     *
+     * @param  array<string, mixed>  $arca
+     */
+    private function clienteDeLaRefacturacion(Puntoventa $pv, array $arca): ?Cliente
+    {
+        $docNro = (string) $arca['doc_nro'];
+        $formas = [$docNro];
+        if (strlen($docNro) === 11) {
+            $formas[] = substr($docNro, 0, 2).'-'.substr($docNro, 2, 8).'-'.substr($docNro, 10, 1);
+        }
+        $ids = Cliente::query()->whereIn('numerodocumento', $formas)->pluck('id')->all();
+        $total = (float) $arca['imp_total'];
+        $deVentas = Venta::query()
+            ->where('puntoventa_id', $pv->id)
+            ->whereIn('cliente_id', $ids)
+            ->whereDate('fecha', (string) $arca['fecha'])
+            ->whereBetween(DB::raw('ABS(total)'), [$total - self::TOLERANCIA_TOTAL, $total + self::TOLERANCIA_TOTAL])
+            ->distinct()
+            ->pluck('cliente_id')
+            ->all();
+
+        return count($deVentas) === 1 ? Cliente::query()->find((int) $deVentas[0]) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fila
+     * @return array<string, mixed>
+     */
+    private function anular(Venta $factura, array $fila): array
+    {
+        $existente = $this->notaCreditoDeAnulacion($factura);
+        if ($existente !== null) {
+            return $this->cerrar(
+                $fila + $this->datosNotaCredito($existente),
+                FacturacionHuecoArca::ANULADO,
+                'Cargado '.$factura->codigo.' y anulado con '.$existente->codigo.'.',
+                false,
+                true,
+            );
+        }
+
+        try {
+            $nc = $this->anulacion->emitir($factura);
+        } catch (Throwable $e) {
+            Log::error('facturacion.hueco_arca.anulacion', ['venta_id' => $factura->id, 'error' => $e->getMessage()]);
+
+            return $this->cerrar(
+                $fila,
+                FacturacionHuecoArca::CARGADO,
+                'Cargado '.$factura->codigo.'. Falló la NC que lo anula (se reintenta en la próxima corrida): '.$e->getMessage(),
+                false,
+                true,
+            );
+        }
+
+        $notaCredito = Venta::query()->find($nc['venta_id']);
+        Log::info('facturacion.hueco_arca.anulado', ['venta_id' => $factura->id] + $nc);
+
+        return $this->cerrar(
+            $fila + ($notaCredito !== null ? $this->datosNotaCredito($notaCredito) : []),
+            FacturacionHuecoArca::ANULADO,
+            'Cargado '.$factura->codigo.' y anulado con '.$nc['codigo'].($nc['cae'] !== '' ? ' (CAE '.$nc['cae'].')' : '').'.',
+            false,
+            true,
+        );
+    }
+
+    /**
+     * Facturas (WSFE o MTXCA) recuperadas en una corrida anterior cuya NC no salió.
+     *
+     * @param  array{puntoventa?: ?string, tipo?: ?int}  $opciones
+     * @return list<FacturacionHuecoArca>
+     */
+    private function cargadosSinAnular(array $opciones): array
+    {
+        $webservices = self::mtxcaHabilitado() ? ['wsfev1', 'wsmtxca'] : ['wsfev1'];
+        $pvQuery = Puntoventa::query()
+            ->where('modofacturacion', 'C')
+            ->whereIn('webservice', $webservices);
+
+        $pvFiltro = trim((string) ($opciones['puntoventa'] ?? ''));
+        if ($pvFiltro !== '') {
+            $pvQuery->where('codigo', str_pad($pvFiltro, 5, '0', STR_PAD_LEFT));
+        }
+
+        $pvIds = $pvQuery->pluck('id');
+        if ($pvIds->isEmpty()) {
+            return [];
+        }
+
+        $tipo = (int) ($opciones['tipo'] ?? 0);
+
+        return FacturacionHuecoArca::query()
+            ->where('estado', FacturacionHuecoArca::CARGADO)
+            ->whereIn('puntoventa_id', $pvIds)
+            ->whereNotNull('venta_id')
+            ->whereIn('codigo_afip', $tipo > 0 ? [$tipo] : [1, 6, 11, 51])
+            ->orderBy('id')
+            ->get()
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function reintentarAnulacion(FacturacionHuecoArca $hueco, bool $dryRun): array
+    {
+        $pv = Puntoventa::query()->find($hueco->puntoventa_id);
+        $codigoAfip = (int) $hueco->codigo_afip;
+        $base = [
+            'puntoventa_id' => (int) $hueco->puntoventa_id,
+            'puntoventa' => (string) ($pv->codigo ?? ''),
+            'empresa_id' => (int) $hueco->empresa_id,
+            'tipo' => TipotransaccionCodigoAfipSupport::etiqueta($codigoAfip),
+            'codigo_afip' => $codigoAfip,
+            'numero' => (int) $hueco->numerocomprobante,
+            'notificar' => false,
+            'cae' => $hueco->cae,
+            'imp_total' => $hueco->importe,
+            'fecha' => $hueco->fecha_comprobante?->toDateString() ?? '',
+            'modo' => ($pv !== null && self::esMtxca($pv)) ? 'mtxca' : 'resumen',
+        ];
+
+        $factura = Venta::query()->find((int) $hueco->venta_id);
+        if ($factura === null) {
+            return $this->cerrar($base, FacturacionHuecoArca::ERROR, 'La venta recuperada ya no está en el ERP.', $dryRun, true);
+        }
+        $fila = $base + $this->datosVenta($factura);
+
+        if ($dryRun) {
+            try {
+                $existente = $this->notaCreditoDeAnulacion($factura);
+                $detalle = $existente !== null
+                    ? 'Ya tiene la NC '.$existente->codigo.'; se marcaría anulado.'
+                    : 'Se anularía '.$factura->codigo.' con NC por '.number_format($this->anulacion->previsualizar($factura), 2, ',', '.').'.';
+            } catch (Throwable $e) {
+                return $fila + ['estado' => 'preview_error', 'detalle' => $e->getMessage(), 'notificar' => false];
+            }
+
+            return $fila + ['estado' => 'preview', 'detalle' => $detalle, 'notificar' => false];
+        }
+
+        return $this->anular($factura, $fila);
+    }
+
+    private function notaCreditoDeAnulacion(Venta $factura): ?Venta
+    {
+        $totalFactura = round(abs((float) $factura->total), 2);
+        $candidatas = Venta::query()
+            ->where('venta_origen_id', $factura->id)
+            ->orderBy('id')
+            ->get();
+        foreach ($candidatas as $nc) {
+            $tipo = Tipotransaccion::query()->find($nc->tipotransaccion_id);
+            if ($tipo !== null && $tipo->esNotaCredito()
+                && abs(round(abs((float) $nc->total), 2) - $totalFactura) <= self::TOLERANCIA_TOTAL) {
+                return $nc;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * ven_tipo del comprobante en Anita con el mismo tipo ARCA, letra, sucursal y número; null si no está.
+     */
+    private function tipoEnAnita(Puntoventa $pv, int $codigoAfip, int $numero): ?string
+    {
+        $letra = $this->letraDesdeCodigoAfip($codigoAfip);
+        if ($letra === '') {
+            return null;
+        }
+        $respuesta = (new ApiAnita())->apiCall([
+            'acc' => 'list',
+            'tabla' => 'venta',
+            'campos' => 'ven_tipo,ven_letra',
+            'whereArmado' => " WHERE ven_letra = '".$letra."' AND ven_sucursal = "
+                .(int) $pv->codigo.' AND ven_nro = '.$numero.' ',
+        ]);
+        $lectura = ApiAnita::parsearRespuestaLista(is_string($respuesta) ? $respuesta : null);
+        if ($lectura['error_lectura'] !== null) {
+            throw new \RuntimeException('No se pudo verificar en Anita: '.$lectura['error_lectura']);
+        }
+        foreach ($lectura['filas'] as $fila) {
+            $venTipo = trim((string) ($fila->ven_tipo ?? ''));
+            if (TipotransaccionCodigoAfipSupport::codigoAfipDesdeAnitaTipoLetra($venTipo, $letra) === $codigoAfip) {
+                return $venTipo;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datosVenta(Venta $venta): array
+    {
+        return [
+            'venta_id' => (int) $venta->id,
+            'codigo' => (string) $venta->codigo,
+            'total' => round((float) $venta->total, 2),
+            'cliente' => (string) $venta->nombre,
+            'url_pdf' => urlAppAbsoluta('ventas/listaunafacturapdf/'.$venta->id),
+            'url_editar' => urlAppAbsoluta('ventas/factura/'.$venta->id.'/editar'),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datosNotaCredito(Venta $nc): array
+    {
+        return [
+            'nota_credito' => (string) $nc->codigo,
+            'nota_credito_cae' => (string) ($nc->cae ?? ''),
+            'url_nc_pdf' => urlAppAbsoluta('ventas/listaunafacturapdf/'.$nc->id),
         ];
     }
 
@@ -918,10 +1447,11 @@ final class FacturacionHuecoArcaCargaService
 
         $fila['notificar'] = $notificar && ! $repite && in_array($estado, [
             FacturacionHuecoArca::CARGADO,
+            FacturacionHuecoArca::ANULADO,
             FacturacionHuecoArca::ERROR,
             FacturacionHuecoArca::OMITIDO,
         ], true);
-        if ($estado === FacturacionHuecoArca::OMITIDO && ! str_contains($detalle, 'percepciones')) {
+        if ($estado === FacturacionHuecoArca::OMITIDO && ! str_contains($detalle, 'a mano')) {
             $fila['notificar'] = false;
         }
 
@@ -958,7 +1488,7 @@ final class FacturacionHuecoArcaCargaService
         $informe = ['cargados' => [], 'errores' => [], 'omitidos' => []];
         foreach ($avisar as $fila) {
             $estado = (string) ($fila['estado'] ?? '');
-            if ($estado === FacturacionHuecoArca::CARGADO) {
+            if ($estado === FacturacionHuecoArca::CARGADO || $estado === FacturacionHuecoArca::ANULADO) {
                 $informe['cargados'][] = $fila;
             } elseif ($estado === FacturacionHuecoArca::OMITIDO) {
                 $informe['omitidos'][] = $fila;
@@ -1309,6 +1839,10 @@ final class FacturacionHuecoArcaCargaService
         }
 
         try {
+            if (self::esMtxca($pv)) {
+                return $this->arcaMtxca->consultarUltimoComprobanteAutorizado((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip);
+            }
+
             return $this->arca->feCompUltimoAutorizado((int) $pv->empresa_id, (int) $pv->codigo, $codigoAfip);
         } catch (Throwable $e) {
             if (! $this->esRechazoConfiguracionArca($e->getMessage())) {

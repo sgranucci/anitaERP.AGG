@@ -61,7 +61,7 @@ class LibroViajantesReporteController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->resultadoCacheado($filtros, $request->boolean('refrescar_cache'));
+            $resultado = $this->resultadoCacheado($filtros, ! $request->filled('page'));
             $totales = $resultado['totales'];
             $errores = $resultado['errores'] ?? [];
             $avisos = $resultado['avisos'] ?? [];

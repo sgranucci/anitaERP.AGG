@@ -66,7 +66,7 @@ class FacturacionCobranzasReporteController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->resultadoCacheado($filtros, $request->boolean('refrescar_cache'));
+            $resultado = $this->resultadoCacheado($filtros, ! $request->filled('page'));
             $totales = $resultado['totales'];
             $errores = $resultado['errores'] ?? [];
             $avisos = $resultado['avisos'] ?? [];
@@ -172,6 +172,8 @@ class FacturacionCobranzasReporteController extends Controller
     }
 
     /**
+     * Consultar regenera siempre; paginar y exportar reutilizan lo recién generado.
+     *
      * @param  array<string, mixed>  $filtros
      * @return array{
      *   filas: list<array<string, mixed>>,

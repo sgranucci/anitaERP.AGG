@@ -2,7 +2,6 @@
 
 namespace App\Services\Ventas\CotElectronico;
 
-use App\ApiAnita;
 use App\Models\Stock\Articulo_Movimiento;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\CotGuia;
@@ -17,7 +16,6 @@ use App\Support\Ventas\CotGuiaSuburbanoSupport;
 use App\Support\Ventas\CotImporteRemitoSupport;
 use App\Support\Ventas\CuitFormatoValidacionSupport;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Log;
 
 class CotGuiaService
 {
@@ -57,7 +55,7 @@ class CotGuiaService
     }
 
     /**
-     * Resuelve factura por tipo/letra/sucursal/número (ERP venta o Anita comprob).
+     * Resuelve factura por tipo/letra/sucursal/número desde la venta ERP.
      * Acepta tipo/letra/sucursal vacíos: busca por número (y PV si viene).
      *
      * @return array{ok: bool, mensaje?: string, linea?: array<string, mixed>}
@@ -73,11 +71,6 @@ class CotGuiaService
         $desdeErp = $this->resolverDesdeVentaErp($tipo, $letra, $sucursal, $numero);
         if ($desdeErp !== null) {
             return ['ok' => true, 'linea' => $desdeErp];
-        }
-
-        $desdeAnita = $this->resolverDesdeAnitaComprob($tipo, $letra, $sucursal, $numero);
-        if ($desdeAnita !== null) {
-            return ['ok' => true, 'linea' => $desdeAnita];
         }
 
         $etiqueta = $tipo !== '' && $letra !== ''
@@ -139,7 +132,7 @@ class CotGuiaService
 
             $linea = $this->mapearRemitoConsultaALineaGuia($fila);
 
-            // Completa identidad + bultos/pares/valor desde la factura (Anita/ERP).
+            // Completa identidad + bultos/pares/valor desde la factura ERP.
             $resuelto = $this->resolverFactura(
                 (string) $linea['tipo'],
                 (string) $linea['letra'],
@@ -413,7 +406,7 @@ class CotGuiaService
         $importe = (float) ($linea->valor_declarado > 0
             ? $linea->valor_declarado
             : ($datos['valor_declarado'] ?? 0));
-        $resImporte = CotImporteRemitoSupport::resolver(['factura_anita' => $importe]);
+        $resImporte = CotImporteRemitoSupport::resolver(['factura_erp' => $importe]);
 
         $cliente = null;
         $clienteId = (int) ($datos['cliente_id'] ?? 0);
@@ -529,99 +522,9 @@ class CotGuiaService
     }
 
     /**
-     * @return array<string, mixed>|null
+     * Pares: movimientos de la venta ERP.
      */
-    private function resolverDesdeAnitaComprob(string $tipo, string $letra, int $sucursal, int $numero): ?array
-    {
-        $api = new ApiAnita();
-        $where = ' WHERE comp_nro_fact = '.(int) $numero;
-        if ($tipo !== '') {
-            $where .= " AND comp_tipo = '".addslashes($tipo)."'";
-        }
-        if ($letra !== '') {
-            $where .= " AND comp_letra = '".addslashes($letra)."'";
-        }
-        if ($sucursal > 0) {
-            $where .= ' AND comp_sucursal = '.(int) $sucursal;
-        }
-
-        $data = [
-            'acc' => 'list',
-            'sistema' => 'ventas',
-            'tabla' => 'comprob',
-            'campos' => '
-                comp_cliente, comp_tipo, comp_letra, comp_sucursal, comp_nro_fact,
-                comp_remito, comp_fecha, comp_transporte, comp_total,
-                comp_iva, comp_exento, comp_gravado, comp_pedido, comp_entrega
-            ',
-            'whereArmado' => $where,
-        ];
-
-        $parseado = ApiAnita::parsearRespuestaLista($api->apiCall($data));
-        if ($parseado['error_lectura'] !== null || ($parseado['filas'] ?? []) === []) {
-            if ($parseado['error_lectura'] !== null) {
-                Log::warning('cot_guia.anita_comprob', ['mensaje' => $parseado['error_lectura']]);
-            }
-
-            return null;
-        }
-
-        $row = $parseado['filas'][0];
-        $tipo = strtoupper(trim((string) ($row->comp_tipo ?? $tipo)));
-        $letra = strtoupper(trim((string) ($row->comp_letra ?? ($letra !== '' ? $letra : 'A'))));
-        $sucursal = (int) ($row->comp_sucursal ?? $sucursal);
-        $numero = (int) ($row->comp_nro_fact ?? $numero);
-
-        $codigoCliente = trim((string) ($row->comp_cliente ?? ''));
-        $cliente = Cliente::query()
-            ->with(['localidades', 'provincias', 'condicionivas', 'tipodocumentos'])
-            ->where('codigo', ltrim($codigoCliente, '0'))
-            ->orWhere('codigo', $codigoCliente)
-            ->first();
-
-        $codigoTransporte = (int) ($row->comp_transporte ?? 0);
-        $transporte = $codigoTransporte > 0
-            ? Transporte::query()->where('codigo', $codigoTransporte)->orWhere('codigo', (string) $codigoTransporte)->first()
-            : null;
-
-        $importe = (float) ($row->comp_gravado ?? 0) + (float) ($row->comp_exento ?? 0);
-        if ($importe <= 0) {
-            $importe = (float) ($row->comp_total ?? 0);
-        }
-
-        $numeroRemito = (int) ($row->comp_remito ?? 0);
-        if ($numeroRemito < 1) {
-            $numeroRemito = $numero;
-        }
-
-        return [
-            'tipo' => substr($tipo !== '' ? $tipo : 'FAC', 0, 3),
-            'letra' => substr($letra !== '' ? $letra : 'A', 0, 1),
-            'sucursal' => $sucursal,
-            'numero' => $numero,
-            'cliente_codigo' => (string) ($cliente->codigo ?? ltrim($codigoCliente, '0')),
-            'cliente_nombre' => (string) ($cliente->nombre ?? $codigoCliente),
-            'cliente_id' => (int) ($cliente->id ?? 0) ?: null,
-            'bultos' => (float) ($row->comp_pedido ?? 0),
-            'cantidad' => $this->paresDeFactura($tipo, $letra, $sucursal, $numero, null),
-            'valor_declarado' => $importe,
-            'transporte_id' => (int) ($transporte->id ?? 0) ?: null,
-            'transporte_codigo' => (string) ($transporte->codigo ?? $codigoTransporte),
-            'entrega' => trim((string) ($row->comp_entrega ?? '')),
-            'venta_id' => null,
-            'numero_remito' => $numeroRemito,
-            'etiqueta' => sprintf('%s %s-%04d-%08d', $tipo !== '' ? $tipo : 'FAC', $letra !== '' ? $letra : 'A', $sucursal, $numero),
-            'destinatario' => $this->consultaService->destinatarioPublicoDesdeCliente(
-                $cliente,
-                $codigoCliente
-            ),
-        ];
-    }
-
-    /**
-     * Pares: movimientos ERP (si hay) o suma Anita compaux (a-controlrem).
-     */
-    private function paresDeFactura(string $tipo, string $letra, int $sucursal, int $numero, ?int $ventaId): float
+    private function paresDeFactura(?int $ventaId): float
     {
         if ($ventaId !== null && $ventaId > 0) {
             $desdeErp = (float) Articulo_Movimiento::query()
@@ -633,26 +536,7 @@ class CotGuiaService
             }
         }
 
-        return $this->consultaService->paresDesdeCompa($tipo, $letra, $sucursal, $numero);
-    }
-
-    private function letraDesdeAnitaODefault(string $tipo, int $sucursal, int $numero): string
-    {
-        $api = new ApiAnita();
-        $where = " WHERE comp_tipo = '".addslashes($tipo)."'"
-            .' AND comp_sucursal = '.(int) $sucursal
-            .' AND comp_nro_fact = '.(int) $numero;
-        $data = [
-            'acc' => 'list',
-            'sistema' => 'ventas',
-            'tabla' => 'comprob',
-            'campos' => 'comp_letra',
-            'whereArmado' => $where,
-        ];
-        $parseado = ApiAnita::parsearRespuestaLista($api->apiCall($data));
-        $letra = strtoupper(trim((string) ($parseado['filas'][0]->comp_letra ?? '')));
-
-        return $letra !== '' ? substr($letra, 0, 1) : 'A';
+        return 0.0;
     }
 
     private function claveFactura(string $tipo, string $letra, int $sucursal, int $numero): string
@@ -778,13 +662,7 @@ class CotGuiaService
                 (int) ($venta->puntoventas->codigo ?? 0),
                 (int) $venta->numerocomprobante
             );
-        $pares = $this->paresDeFactura(
-            $identidad['tipo'],
-            $identidad['letra'],
-            $identidad['sucursal'],
-            $identidad['numero'],
-            (int) $venta->id
-        );
+        $pares = $this->paresDeFactura((int) $venta->id);
 
         return [
             'tipo' => $identidad['tipo'],

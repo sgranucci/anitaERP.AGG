@@ -442,7 +442,7 @@ class CotElectronicoService
 
         if ($duplicadasEnLote !== []) {
             return 'No se genera el COT: la misma factura está más de una vez en la selección '
-                .'(remito regenerado u origen Anita + ERP). Facturas: '
+                .'(remito regenerado). Facturas: '
                 .implode('; ', $duplicadasEnLote)
                 .'. Desmarcá el remito duplicado o volvé a consultar.';
         }

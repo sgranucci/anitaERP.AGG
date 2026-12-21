@@ -5,7 +5,7 @@ namespace App\Support\Ventas;
 /**
  * Remito Z (F5 / asignar kilos Villafranca).
  * Se persiste en remito.origen = asignakilos (Anita: penm_ref_tipo Z).
- * El COT lo excluye siempre (ERP, pendmae y comprob).
+ * El COT lo excluye siempre.
  */
 final class RemitoZSupport
 {

@@ -3979,6 +3979,7 @@ class FacturacionService
 		}
 
 		if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)
+			&& ! $this->esOrigenHuecoArca($data)
 			&& empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP])
 		) {
 			if ($errorNcCliente = NotaCreditoClienteAprobacionSupport::errorSiNoAutoriza($clientePolitica)) {
@@ -6399,6 +6400,7 @@ class FacturacionService
 
 			// El Bierzo: NC de mostrador apaga «Emite NC». La NCP/NCL de descuento en cobranza no.
 			if ($tipotransaccion->esNotaCredito() && ! $this->esEmisionPos($data)
+				&& ! $this->esOrigenHuecoArca($data)
 				&& empty($data[NotaCreditoPercepcionIibbSupport::FLAG_NCP])
 			) {
 				try {
@@ -10951,7 +10953,7 @@ class FacturacionService
 	 */
 	protected function errorPoliticaComercialFactura($cliente, array $data = [], $tipotransaccion = null): ?array
 	{
-		if ($this->esEmisionPos($data)) {
+		if ($this->esEmisionPos($data) || $this->esOrigenHuecoArca($data)) {
 			return null;
 		}
 
@@ -11076,6 +11078,16 @@ class FacturacionService
 			|| ! empty($op['emision_pos_arca'])
 			|| ! empty($op['origen_estacionamiento'])
 			|| ! empty($op['origen_facturacion_local']);
+	}
+
+	/**
+	 * Recuperación de un hueco ARCA (comprobante ya autorizado) y su NC de anulación:
+	 * no es una venta nueva del operador, no pasa por política comercial ni por «Emite NC».
+	 */
+	private function esOrigenHuecoArca(array $data): bool
+	{
+		return is_array($data['opciones_emision'] ?? null)
+			&& ! empty($data['opciones_emision']['origen_hueco_arca']);
 	}
 
 	/**

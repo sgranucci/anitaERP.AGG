@@ -70,7 +70,7 @@ class CotElectronicoController extends Controller
         if ($consultado || $procesado) {
             $errorCuit = CuitFormatoValidacionSupport::primerErrorEnRepartos($repartos);
 
-            if ($errorCuit === null) {
+            if ($errorCuit === null && ! $procesado) {
                 $preview = $this->service->preview(Carbon::parse($fecha), $repartos);
                 $repartos = $preview['repartos'];
                 $remitos = $preview['remitos'];
@@ -81,10 +81,10 @@ class CotElectronicoController extends Controller
             $claves = array_values(array_filter((array) $request->input('remitos_seleccionados', [])));
             $resultadoProceso = $this->service->procesar(Carbon::parse($fecha), $repartos, $claves);
 
-            if ($resultadoProceso['ok'] ?? false) {
-                $preview = $this->service->preview(Carbon::parse($fecha), $repartos);
-                $remitos = $preview['remitos'];
+            $preview = $this->service->preview(Carbon::parse($fecha), $repartos);
+            $remitos = $preview['remitos'];
 
+            if ($resultadoProceso['ok'] ?? false) {
                 if ($this->debeImprimirAutomaticamente(
                     $resultadoProceso,
                     $ctxImpresion['imprimirAlProcesar'],

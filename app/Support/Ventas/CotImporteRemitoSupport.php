@@ -7,8 +7,8 @@ namespace App\Support\Ventas;
 /**
  * Importe declarado en el COT (valor de la mercadería, sin IVA).
  *
- * En El Bierzo `comprob` suele traer un peso de relleno (gravado 0 + exento 1).
- * p-cot.c usa ven_gravado + ven_gravado_ot + ven_exento de la tabla venta Anita.
+ * El COT usa el neto gravado + exento de la factura ERP. Un importe de relleno
+ * ($1) no se presenta.
  */
 final class CotImporteRemitoSupport
 {

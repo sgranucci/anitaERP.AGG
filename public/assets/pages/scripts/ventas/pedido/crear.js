@@ -453,6 +453,28 @@
 		return null;
 	}
 
+	function obtenerCampoAnteriorPedido(actual) {
+		if (modoPesadaManualActivo() && actual.classList && actual.classList.contains('pesada')) {
+			var camposPesada = obtenerCamposPesadaManual();
+			var indicePesada = camposPesada.indexOf(actual);
+
+			if (indicePesada > 0) {
+				return camposPesada[indicePesada - 1];
+			}
+
+			return null;
+		}
+
+		var campos = obtenerCamposPedidoEnfocables();
+		var indice = campos.indexOf(actual);
+
+		if (indice > 0) {
+			return campos[indice - 1];
+		}
+
+		return null;
+	}
+
 	function avanzarCampoPedidoConEnter(event) {
 		if (event.key !== 'Enter' && event.which !== 13) {
 			return;
@@ -535,6 +557,32 @@
 
 		if (accion) {
 			focuseCampoPedido(accion);
+		}
+	}
+
+	function retrocederCampoPedidoConFlechaArriba(event) {
+		if (event.key !== 'ArrowUp' && event.which !== 38) {
+			return;
+		}
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+			return;
+		}
+		if (hayModalPedidoAbierto()) {
+			return;
+		}
+		if (!esCampoPedidoEnfocable(event.target)) {
+			return;
+		}
+		if (esSelectDescuentoPedido(event.target)) {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+
+		var anterior = obtenerCampoAnteriorPedido(event.target);
+		if (anterior) {
+			focuseCampoPedido(anterior);
 		}
 	}
 
@@ -763,6 +811,7 @@
 		form.addEventListener('keydown', agregarRenglonPedidoConTeclado, true);
 		form.addEventListener('keydown', navegarDescuentoPedidoConFlechas, true);
 		form.addEventListener('keydown', avanzarCampoPedidoConEnter, true);
+		form.addEventListener('keydown', retrocederCampoPedidoConFlechaArriba, true);
 	}
 	
 	function etiquetaLugarEntrega(entrega) {

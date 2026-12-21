@@ -142,7 +142,7 @@
                         </div>
                         <div class="col-lg-7">
                             <p class="form-text mb-0">
-                                Fecha de remitos / facturas Anita. Lee remitos de Anita (comprob + pendmae) y suma los de anitaERP que a&uacute;n no est&eacute;n en el bridge. Seleccione repartos, dominio y CUIT del chofer.
+                                Fecha de facturas / remitos del ERP. Seleccione repartos, dominio y CUIT del chofer.
                             </p>
                         </div>
                     </div>
@@ -226,7 +226,7 @@
                         <hr>
                         <h5 class="mt-3">Remitos facturados</h5>
                         @if (count($remitos) === 0)
-                            <div class="alert alert-warning mb-0">No se encontraron remitos Anita ni anitaERP para la fecha y repartos indicados.</div>
+                            <div class="alert alert-warning mb-0">No se encontraron remitos del ERP para la fecha y repartos indicados.</div>
                         @else
                             <p class="mb-2">
                                 <span class="badge badge-success">{{ $cantidadRemitosPendientes }} pendientes listos para presentar</span>
@@ -240,7 +240,7 @@
                             @if (($cantidadRemitosBloqueados ?? 0) > 0)
                                 <div class="alert alert-warning">
                                     Hay {{ $cantidadRemitosBloqueados }} remito(s) sin importe usable
-                                    (ni factura Anita/ERP ni neto/seguro/líneas del remito).
+                                    (ni factura ERP ni líneas del remito).
                                     Esos remitos no se presentan: el COT no sale con $1 de relleno.
                                 </div>
                             @endif

@@ -51,7 +51,7 @@ class RecepcionProveedorReporteController extends Controller
                 'consolidar_empresas' => ! empty($filtros['consolidar_empresas']),
             ]);
 
-            if ($request->boolean('refrescar_cache')) {
+            if ($request->boolean('refrescar_cache') || ! $request->filled('page')) {
                 RecepcionProveedorReporteCacheSupport::limpiar($filtros);
             }
 

@@ -8,6 +8,9 @@ class FacturacionHuecoArca extends Model
 {
     public const CARGADO = 'cargado';
 
+    /** Factura recuperada y anulada con NC (PV MTXCA). */
+    public const ANULADO = 'anulado';
+
     public const INEXISTENTE = 'inexistente';
 
     public const OMITIDO = 'omitido';

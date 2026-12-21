@@ -437,6 +437,15 @@ def parse_slow_time_line(line: str) -> Optional[datetime]:
     return None
 
 
+RE_MYSQLDUMP_SQL = re.compile(
+    r"^\s*SELECT\s+/\*!\d+\s+SQL_NO_CACHE\s*\*/", re.IGNORECASE
+)
+
+
+def is_mysqldump_sql(sql: str) -> bool:
+    return bool(RE_MYSQLDUMP_SQL.match(sql))
+
+
 def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     try:
         files = rotated_variants(path)
@@ -460,15 +469,20 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
             {"count": 0, "top": []},
         )
 
-    # fingerprint -> stats
+    # fingerprint -> stats (separando app vs mysqldump)
     stats: dict[str, dict] = defaultdict(
         lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
     )
-    total = 0
+    dump_stats: dict[str, dict] = defaultdict(
+        lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
+    )
+    total_app = 0
+    total_dump = 0
+    dump_time_sum = 0.0
     files_read: list[str] = []
 
     def consume(fh: TextIO) -> None:
-        nonlocal total
+        nonlocal total_app, total_dump, dump_time_sum
         current_dt: Optional[datetime] = None
         current_qtime = 0.0
         current_rows = 0
@@ -477,7 +491,7 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         sql_buf: list[str] = []
 
         def flush() -> None:
-            nonlocal total
+            nonlocal total_app, total_dump, dump_time_sum
             if not sql_buf or current_dt is None:
                 return
             if current_dt.date() != target:
@@ -491,8 +505,13 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
             if not sql:
                 return
             fp = normalize_sql(sql)
-            total += 1
-            st = stats[fp]
+            if is_mysqldump_sql(sql):
+                total_dump += 1
+                dump_time_sum += current_qtime
+                st = dump_stats[fp]
+            else:
+                total_app += 1
+                st = stats[fp]
             st["count"] += 1
             st["time_sum"] += current_qtime
             st["time_max"] = max(st["time_max"], current_qtime)
@@ -555,15 +574,21 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
         reverse=True,
     )
+    dump_ranked = sorted(
+        dump_stats.items(),
+        key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
+        reverse=True,
+    )
+    total = total_app + total_dump
 
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Slow log: {path}",
         "Archivos: " + (", ".join(files_read) if files_read else str(path)),
-        f"Consultas > long_query_time en el día: {total}",
-        f"Fingerprints distintos: {len(stats)}",
+        f"Consultas > long_query_time en el día: {total_app} app / {total_dump} mysqldump (total {total})",
+        f"Fingerprints distintos (app): {len(stats)}",
         "",
-        f"Top {top_n} por tiempo total (count × avg):",
+        f"Top {top_n} app por tiempo total (count × avg):",
         "",
     ]
     top_meta = []
@@ -586,10 +611,33 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
             }
         )
 
-    if total == 0:
-        lines.append("(sin consultas lentas ese día, o el log no cubre la fecha)")
+    if total_app == 0:
+        lines.append("(sin consultas lentas de la app ese día, o el log no cubre la fecha)")
 
-    return "\n".join(lines) + "\n", {"count": total, "top": top_meta}
+    if total_dump > 0:
+        lines.extend(
+            [
+                "",
+                f"Backup (mysqldump / SQL_NO_CACHE): {total_dump} consultas, {dump_time_sum:.2f}s totales",
+                "",
+            ]
+        )
+        for i, (fp, st) in enumerate(dump_ranked[:top_n], 1):
+            avg = st["time_sum"] / st["count"] if st["count"] else 0
+            lines.append(
+                f"#{i}  count={st['count']}  sum={st['time_sum']:.2f}s  "
+                f"avg={avg:.2f}s  max={st['time_max']:.2f}s  "
+                f"rows_exam_max={st['rows_max']}"
+            )
+            lines.append(f"    {fp}")
+            lines.append("")
+
+    return "\n".join(lines) + "\n", {
+        "count": total_app,
+        "dump_count": total_dump,
+        "dump_sum": round(dump_time_sum, 2),
+        "top": top_meta,
+    }
 
 
 def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
@@ -731,12 +779,18 @@ def main() -> int:
         resumen.append("  HTTP 404 LAN:")
         for key, n in top_404_lan[:8]:
             resumen.append(f"    {n:4d}  {key}")
+    dump_count = slow_meta.get("dump_count", 0)
+    dump_suffix = (
+        f" (+ {dump_count} mysqldump, {slow_meta.get('dump_sum', 0)}s)"
+        if dump_count
+        else ""
+    )
     resumen.extend(
         [
             "",
             "== Slow queries (>1s) ==",
             f"  Log: {slow_log}",
-            f"  Total: {slow_meta.get('count', 0)}",
+            f"  Total: {slow_meta.get('count', 0)}{dump_suffix}",
         ]
     )
     for i, row in enumerate(slow_meta.get("top", [])[:5], 1):

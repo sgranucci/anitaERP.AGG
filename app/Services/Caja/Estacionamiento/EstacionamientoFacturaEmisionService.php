@@ -299,7 +299,7 @@ final class EstacionamientoFacturaEmisionService
                     'msg' => $e->getMessage(),
                 ]);
 
-                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), false)) {
+                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), false, null, (int) $cfg->puntoventa_caea_id > 0)) {
                     return $this->emitirFacturaDesdeCuenta(
                         $cuenta,
                         $monedaId,

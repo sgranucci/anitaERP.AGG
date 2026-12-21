@@ -92,7 +92,7 @@ final class CotFacturaEmitidaSupport
 
     /**
      * Menor = preferido al fusionar remitos de la misma factura.
-     * ERP gana sobre Anita (remito regenerado tras problemas).
+     * El remito ERP vigente gana si la misma factura quedó en más de una fila.
      *
      * @param  array<string, mixed>  $fila
      */

@@ -43,9 +43,7 @@ class GastronomiaInformeGerenteController extends Controller
 
         $informe = null;
         if (GastronomiaInformeGerenteFiltros::tieneCriteriosAplicados($filtros)) {
-            if ($request->boolean('refrescar_cache')) {
-                GastronomiaInformeGerenteCacheSupport::limpiar($filtros);
-            }
+            GastronomiaInformeGerenteCacheSupport::limpiar($filtros);
             $informe = $this->obtenerInforme($filtros);
         }
 
@@ -149,7 +147,7 @@ class GastronomiaInformeGerenteController extends Controller
     }
 
     /**
-     * Snapshot por firma de filtros: pantalla y export reutilizan sin regenerar.
+     * Snapshot por firma de filtros: la pantalla regenera y el export reutiliza lo último generado.
      *
      * @param  array<string, mixed>  $filtros
      * @return array<string, mixed>
