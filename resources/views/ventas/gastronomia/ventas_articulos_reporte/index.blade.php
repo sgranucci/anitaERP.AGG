@@ -27,6 +27,7 @@
                     <p class="text-muted small mb-3">
                         Ventas facturadas en gastronom&iacute;a por art&iacute;culo de venta (excluye insumos
                         <em>INSUMO GASTRONOMIA</em>): externas, invitaciones y staff seg&uacute;n tipo consumo del descuento.
+                        Las viandas se suman como staff: no generan factura.
                         La nota de cr&eacute;dito resta la cantidad y el importe.
                         P.Vta. lista {{ (int) config('precio.listaprecio_default_id', 1) }};
                         costo lista {{ (int) config('gastronomia.informe_gerente_costo_lista_base', 5000) }} + mes.

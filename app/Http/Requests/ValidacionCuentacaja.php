@@ -39,6 +39,7 @@ class ValidacionCuentacaja extends FormRequest
             'es_tarjeta' => 'nullable|boolean',
             'visible_cierre_caja' => 'nullable|boolean',
             'operativa' => 'nullable|boolean',
+            'sin_retenciones' => 'nullable|boolean',
         ];
     }
 
@@ -48,6 +49,7 @@ class ValidacionCuentacaja extends FormRequest
             'es_tarjeta' => $this->boolean('es_tarjeta'),
             'visible_cierre_caja' => $this->boolean('visible_cierre_caja'),
             'operativa' => $this->boolean('operativa'),
+            'sin_retenciones' => $this->boolean('sin_retenciones'),
         ]);
     }
 
@@ -61,6 +63,7 @@ class ValidacionCuentacaja extends FormRequest
             'es_tarjeta' => 'es tarjeta (pide cupón)',
             'visible_cierre_caja' => 'visible en cierre de caja',
             'operativa' => 'operativa',
+            'sin_retenciones' => 'pago sin retenciones',
         ];
     }
 }

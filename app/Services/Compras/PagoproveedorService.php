@@ -47,6 +47,7 @@ use App\Support\Compras\PagoproveedorMedioCajaTesoreriaSupport;
 use App\Support\Compras\PagoproveedorOpaSobranteSupport;
 use App\Support\Compras\ProveedorAnticipoCuentaContableSupport;
 use App\Support\Compras\ProveedorCbuPagoSupport;
+use App\Support\Compras\Retencion\PagoproveedorCuentaSinRetencionesSupport;
 use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
 use App\Support\Compras\Retencion\PagoproveedorRetencionPersistenciaSupport;
 use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
@@ -158,6 +159,7 @@ class PagoproveedorService
             }
             // Validar asiento ANTES de abrir TX / numerar OP / tocar Anita.
             $this->assertAsientoBalanceadoAntesDeGrabar($data, $estado);
+            PagoproveedorCuentaSinRetencionesSupport::assertMediosValidos($data);
             // Preflight numeradores Anita (solo lectura): evita quemar correlativos si falta retención/OPP.
             $tipoComprobante = $this->resolverTipoComprobanteAlta($data);
             $this->assertNumeradoresAnitaAntesDeGrabar($empresaId, $data, $estado, $tipoComprobante);
@@ -218,7 +220,7 @@ class PagoproveedorService
             ];
             $out = $this->aplicarReplicaEnResultado($out, $replica);
 
-            return $out;
+            return $this->agregarAvisoSinRetenciones($out, $data);
         } catch (\Throwable $e) {
             $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
             Log::{$nivel}('pagoproveedor.guardar.fallo', [
@@ -258,6 +260,7 @@ class PagoproveedorService
                 $estado = (string) ($pagoCandado->estado ?? 'CONFIRMADA');
             }
             $this->assertAsientoBalanceadoAntesDeGrabar($data, $estado);
+            PagoproveedorCuentaSinRetencionesSupport::assertMediosValidos($data);
 
             DB::transaction(function () use ($data, $request, $id) {
                 $pago = $this->pagoproveedorRepository->findOrFail($id);
@@ -309,7 +312,7 @@ class PagoproveedorService
             $out = ['mensaje' => 'ok'];
             $out = $this->aplicarReplicaEnResultado($out, $replica);
 
-            return $out;
+            return $this->agregarAvisoSinRetenciones($out, $data);
         } catch (\Throwable $e) {
             $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
             Log::{$nivel}('pagoproveedor.actualizar.fallo', [
@@ -380,12 +383,58 @@ class PagoproveedorService
 
         if ($pago->estado !== 'PRE CARGA' && $asientoOperacion !== null) {
             $data = $this->resolverAsientoAGrabar($pago, $data, $asientoOperacion);
+            $this->assertAsientoSinRetencionesSiCorresponde($pago, $data);
             $this->assertHayMedioSiAsientoAcreditaTesoreria($pago, $data, $cajaMovimientoId);
             if (empty($data['cuentacontable_ids'])) {
                 throw new Exception('No se pudo armar el asiento contable de la OP (sin líneas).');
             }
             $this->persistirAsiento($pago, $data);
         }
+    }
+
+    /**
+     * Un asiento editado a mano no puede llevar retenciones si el pago es con una cuenta sin retenciones.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function assertAsientoSinRetencionesSiCorresponde(Pagoproveedor $pago, array $data): void
+    {
+        $cuenta = PagoproveedorCuentaSinRetencionesSupport::cuentaDelPago($data);
+        if ($cuenta === null) {
+            return;
+        }
+
+        $idsRetencion = $this->idsCuentasRetencion((int) $pago->empresa_id);
+        foreach ($data['cuentacontable_ids'] ?? [] as $i => $cuentaId) {
+            if (! isset($idsRetencion[(int) $cuentaId])) {
+                continue;
+            }
+            $monto = NumeroDecimalLocalSupport::aFloat($data['debeasientos'][$i] ?? 0)
+                - NumeroDecimalLocalSupport::aFloat($data['haberasientos'][$i] ?? 0);
+            if (abs($monto) >= 0.005) {
+                throw new Exception(
+                    PagoproveedorCuentaSinRetencionesSupport::mensaje($cuenta)
+                    .' El asiento tiene líneas en cuentas de retención: vacíe la grilla del asiento para que se rearme.'
+                );
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $out
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function agregarAvisoSinRetenciones(array $out, array $data): array
+    {
+        $cuenta = PagoproveedorCuentaSinRetencionesSupport::cuentaDelPago($data);
+        if ($cuenta === null) {
+            return $out;
+        }
+
+        $out['aviso'] = trim(PagoproveedorCuentaSinRetencionesSupport::mensaje($cuenta).' '.($out['aviso'] ?? ''));
+
+        return $out;
     }
 
     /**
@@ -778,6 +827,9 @@ class PagoproveedorService
         if (! PagoproveedorAnitaNumeracionSupport::estaHabilitada()) {
             return;
         }
+        if (PagoproveedorCuentaSinRetencionesSupport::cuentaDelPago($data) !== null) {
+            return;
+        }
 
         $tipos = $this->tiposRetencionConImporteDesdeRequest($data);
         if ($tipos === []) {
@@ -817,7 +869,7 @@ class PagoproveedorService
             monedaPagoId: (int) ($data['moneda_id'] ?? 1),
             cotizacionPago: NumeroDecimalLocalSupport::aFloat($data['cotizacion'] ?? 0) ?: null,
             excluirPagoproveedorId: null,
-            overrides: [
+            overrides: PagoproveedorCuentaSinRetencionesSupport::aplicarAOverrides([
                 'retencionganancia_id' => $data['retencionganancia_id'] ?? null,
                 'retencioniva_id' => $data['retencioniva_id'] ?? null,
                 'retencionsuss_id' => $data['retencionsuss_id'] ?? null,
@@ -827,7 +879,7 @@ class PagoproveedorService
                 'calcular_iva' => $data['calcular_iva'] ?? true,
                 'calcular_suss' => $data['calcular_suss'] ?? true,
                 'calcular_iibb' => $data['calcular_iibb'] ?? true,
-            ],
+            ], $data),
             importeNetoFallback: $opaBase['neto_gravado'] ?? (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $data['totalfinalpago'] ?? 0),
             importeIvaFallback: $opaBase['importe_iva'] ?? (float) ($data['importe_iva_retencion'] ?? 0),
             iibbSobreNetoInformado: $opaBase !== null,
@@ -1389,7 +1441,7 @@ class PagoproveedorService
             monedaPagoId: (int) ($pago->moneda_id ?: 1),
             cotizacionPago: (float) ($pago->cotizacion ?: 0) ?: null,
             excluirPagoproveedorId: (int) $pago->id ?: null,
-            overrides: [
+            overrides: PagoproveedorCuentaSinRetencionesSupport::aplicarAOverrides([
                 'retencionganancia_id' => $data['retencionganancia_id'] ?? null,
                 'retencioniva_id' => $data['retencioniva_id'] ?? null,
                 'retencionsuss_id' => $data['retencionsuss_id'] ?? null,
@@ -1399,7 +1451,7 @@ class PagoproveedorService
                 'calcular_iva' => $data['calcular_iva'] ?? true,
                 'calcular_suss' => $data['calcular_suss'] ?? true,
                 'calcular_iibb' => $data['calcular_iibb'] ?? true,
-            ],
+            ], $data),
             importeNetoFallback: $opaBase['neto_gravado']
                 ?? (float) ($data['importe_neto_retencion'] ?? $data['monto'] ?? $pago->monto),
             importeIvaFallback: $opaBase['importe_iva']
@@ -2306,6 +2358,7 @@ class PagoproveedorService
                 $this->assertWscdcAntesDePagar($ccIdsConfirmacion);
 
                 $data = $this->armarDataDesdePagoPersistido($pago);
+                PagoproveedorCuentaSinRetencionesSupport::assertMediosValidos($data);
                 $tipoComprobante = PagoproveedorAnitaNumeracionSupport::normalizarTipoComprobante(
                     (string) ($pago->tipocomprobante ?: 'OPP'),
                     strtoupper((string) ($pago->tipocomprobante ?? '')) === 'OPA'
@@ -2665,12 +2718,22 @@ class PagoproveedorService
             'OPP',
             $esOpa
         );
+        try {
+            PagoproveedorCuentaSinRetencionesSupport::assertMedios(
+                [$cuentacajaId],
+                $chequeraId !== null && $chequeraId > 0
+            );
+        } catch (\InvalidArgumentException $e) {
+            return ['errores' => $e->getMessage()];
+        }
+
         $dataPreflight = [
             'proveedor_id' => $proveedorId,
             'fecha' => $fecha,
             'moneda_id' => $monedaId,
             'cotizacion' => $cotizacion ?? 1,
             'monto' => $monto,
+            'cuentacaja_ids' => [$cuentacajaId],
             'idcuentacorrientes' => [],
             'montoaplicadocomprobantes' => [],
             'monedacomprobante_ids' => [],
@@ -2794,6 +2857,7 @@ class PagoproveedorService
 
                 if ($calcularRetenciones && (bool) config('propuesta_pago.calcular_retenciones_al_ejecutar', true)) {
                     $this->persistirRetenciones($pago, array_merge($data, [
+                        'cuentacaja_ids' => [$cuentacajaId],
                         'importe_neto_retencion' => $monto,
                         'importe_iva_retencion' => 0,
                         'calcular_ganancias' => true,
@@ -2932,6 +2996,12 @@ class PagoproveedorService
             PeriodoContableCierreSupport::ALCANCE_CAJA
         );
 
+        try {
+            PagoproveedorCuentaSinRetencionesSupport::assertMedios([$cuentacajaId], $chequeIds !== []);
+        } catch (\InvalidArgumentException $e) {
+            return ['errores' => $e->getMessage()];
+        }
+
         $monedaId = max(1, (int) config('cotizacion.ID_MONEDA_DEFAULT', 1));
         $tipoComprobante = 'OPP';
         $dataPreflight = [
@@ -2940,6 +3010,7 @@ class PagoproveedorService
             'moneda_id' => $monedaId,
             'cotizacion' => 1,
             'monto' => $programado,
+            'cuentacaja_ids' => [$cuentacajaId],
             'idcuentacorrientes' => [],
             'montoaplicadocomprobantes' => [],
             'monedacomprobante_ids' => [],

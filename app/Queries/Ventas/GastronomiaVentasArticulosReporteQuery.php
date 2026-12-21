@@ -5,12 +5,15 @@ namespace App\Queries\Ventas;
 use App\Support\Stock\ArticuloUsoDescartableSupport;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
+use App\Support\Ventas\GastronomiaVentasArticulosViandaMergeSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Cantidad e importe salen con el signo del comprobante: la factura suma y la nota de crédito resta.
+ * Las viandas no se facturan: se suman como staff para que salgan refrigerios y fruta de personal.
  */
 final class GastronomiaVentasArticulosReporteQuery
 {
@@ -66,13 +69,11 @@ final class GastronomiaVentasArticulosReporteQuery
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'invitacion' THEN ({$cantidad}) ELSE 0 END) as cant_invitacion")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'staff' THEN ({$cantidad}) ELSE 0 END) as cant_staff")
             ->groupBy('ve.articulo_id', 'a.sku', 'a.descripcion')
-            ->havingRaw("ABS(SUM({$cantidad})) > 0.0001")
-            ->orderBy('a.sku')
             ->get();
 
-        $out = [];
+        $facturadas = [];
         foreach ($rows as $row) {
-            $out[] = (object) [
+            $facturadas[] = (object) [
                 'articulo_id' => (int) $row->articulo_id,
                 'sku' => trim((string) $row->sku),
                 'descripcion' => trim((string) $row->descripcion),
@@ -84,7 +85,10 @@ final class GastronomiaVentasArticulosReporteQuery
             ];
         }
 
-        return $out;
+        return GastronomiaVentasArticulosViandaMergeSupport::fusionar(
+            $facturadas,
+            $this->filasViandaStaff($filtros),
+        );
     }
 
     /**
@@ -136,5 +140,62 @@ final class GastronomiaVentasArticulosReporteQuery
                     ],
                 );
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return list<object{articulo_id:int,sku:string,descripcion:string,cant_staff:float}>
+     */
+    private function filasViandaStaff(array $filtros): array
+    {
+        if (! Schema::hasTable('vianda_consumo') || ! Schema::hasTable('vianda_consumo_linea')) {
+            return [];
+        }
+
+        $query = DB::table('vianda_consumo_linea as vcl')
+            ->join('vianda_consumo as vc', 'vc.id', '=', 'vcl.vianda_consumo_id')
+            ->join('articulo as a', 'a.id', '=', 'vcl.articulo_id')
+            ->whereNull('vc.anulado_at');
+
+        $this->aplicarExclusionInsumosYDescartables($query);
+
+        $empresaId = (int) ($filtros['empresa_id'] ?? 0);
+        if ($empresaId > 0) {
+            $query->where('vc.empresa_id', $empresaId);
+        }
+
+        [$desde, $hasta] = GastronomiaVentasArticulosReporteFiltros::normalizarRangoFechas(
+            (string) ($filtros['fecha_desde'] ?? ''),
+            (string) ($filtros['fecha_hasta'] ?? ''),
+        );
+        if ($desde !== '') {
+            $query->where('vc.fecha_jornada', '>=', $desde);
+        }
+        if ($hasta !== '') {
+            $query->where('vc.fecha_jornada', '<=', $hasta);
+        }
+
+        $rows = $query
+            ->select([
+                'vcl.articulo_id',
+                'a.sku',
+                'a.descripcion',
+            ])
+            ->selectRaw('SUM(vcl.cantidad) as cant_staff')
+            ->groupBy('vcl.articulo_id', 'a.sku', 'a.descripcion')
+            ->havingRaw('ABS(SUM(vcl.cantidad)) > 0.0001')
+            ->get();
+
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = (object) [
+                'articulo_id' => (int) $row->articulo_id,
+                'sku' => trim((string) $row->sku),
+                'descripcion' => trim((string) $row->descripcion),
+                'cant_staff' => round((float) ($row->cant_staff ?? 0), 4),
+            ];
+        }
+
+        return $out;
     }
 }

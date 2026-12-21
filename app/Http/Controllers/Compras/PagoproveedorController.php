@@ -9,6 +9,7 @@ use App\Models\Admin\Rol;
 use App\Models\Listado\ListadoEnvioProgramado;
 use App\Models\Listado\ListadoVista;
 use App\Http\Requests\ValidacionPagoproveedor;
+use App\Support\Compras\Retencion\PagoproveedorCuentaSinRetencionesSupport;
 use App\Support\Compras\Retencion\PagoproveedorOpaRetencionBaseSupport;
 use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 use App\Models\Caja\Caja_Movimiento;
@@ -966,6 +967,12 @@ class PagoproveedorController extends Controller
             }
         }
 
+        $mediosPago = [
+            'cuentacaja_ids' => (array) $request->input('cuentacaja_ids', []),
+            'cuentacaja_emitido_ids' => (array) $request->input('cuentacaja_emitido_ids', []),
+        ];
+        $cuentaSinRetenciones = PagoproveedorCuentaSinRetencionesSupport::cuentaDelPago($mediosPago);
+
         $ctx = $this->retencionesPagoContextoBuilder->armarInput(
             proveedor: $proveedor,
             aplicaciones: $aplicaciones,
@@ -974,13 +981,13 @@ class PagoproveedorController extends Controller
             monedaPagoId: (int) ($request->input('moneda_id') ?: 1),
             cotizacionPago: $request->filled('cotizacion') ? (float) $request->input('cotizacion') : null,
             excluirPagoproveedorId: $request->filled('pagoproveedor_id') ? (int) $request->input('pagoproveedor_id') : null,
-            overrides: [
+            overrides: PagoproveedorCuentaSinRetencionesSupport::aplicarAOverrides([
                 'retencionganancia_id' => $request->input('retencionganancia_id'),
                 'retencioniva_id' => $request->input('retencioniva_id'),
                 'retencionsuss_id' => $request->input('retencionsuss_id'),
                 'iibb_provincia_id' => $request->input('iibb_provincia_id'),
                 'iibb_tasa' => $request->input('iibb_tasa'),
-            ],
+            ], $mediosPago),
             importeNetoFallback: $opaBase['neto_gravado'] ?? (float) $request->input('importe_neto', 0),
             importeIvaFallback: $opaBase['importe_iva'] ?? (float) $request->input('importe_iva', 0),
             iibbSobreNetoInformado: $opaBase !== null,
@@ -1038,6 +1045,9 @@ class PagoproveedorController extends Controller
             'bases' => $bases->toArray(),
             'acumulado_ganancias' => $ctx['acumulado_ganancias'],
             'exclusiones' => $ctx['exclusiones'] ?? null,
+            'sin_retenciones' => $cuentaSinRetenciones !== null
+                ? PagoproveedorCuentaSinRetencionesSupport::payload($cuentaSinRetenciones)
+                : null,
             'total' => $resultado->totalRetenciones(),
         ]);
     }
@@ -1559,6 +1569,7 @@ class PagoproveedorController extends Controller
             'para_dep_enum' => Cheque::$enumParaDep,
             'negociable_enum' => Cheque::$enumNegociable,
             'modos' => Pagoproveedor::$enumModoCotizacion,
+            'cuentas_sin_retenciones' => PagoproveedorCuentaSinRetencionesSupport::listaParaFormulario(),
         ];
     }
 }

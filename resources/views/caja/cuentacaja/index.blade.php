@@ -84,6 +84,7 @@ use App\Support\Caja\CuentacajaListadoFiltros; ?>
                             <th style="width:3.5rem;" title="Es tarjeta / pide cupón">Tarj.</th>
                             <th style="width:3.5rem;" title="Visible en el cierre de caja">Cierre</th>
                             <th style="width:3.5rem;" title="Se puede elegir en un movimiento nuevo">Oper.</th>
+                            <th style="width:3.5rem;" title="Pago a proveedores sin retenciones">S/Ret.</th>
                             <th style="min-width:6rem;">Banco</th>
                             <th style="min-width:6rem;">Empresa</th>
                             <th style="min-width:8rem;">Cta. contable</th>
@@ -132,6 +133,9 @@ use App\Support\Caja\CuentacajaListadoFiltros; ?>
                             </td>
                             <td class="text-center small" title="{{ !empty($data->operativa) ? 'Se puede elegir' : 'No se puede elegir en movimientos nuevos' }}">
                                 {{ !empty($data->operativa) ? 'Sí' : 'No' }}
+                            </td>
+                            <td class="text-center small" title="{{ !empty($data->sin_retenciones) ? 'Una OP con esta cuenta no genera retenciones' : 'Retenciones normales' }}">
+                                {{ !empty($data->sin_retenciones) ? 'Sí' : '' }}
                             </td>
                             <td class="small" title="{{ $data->bancos->nombre ?? '' }}">
                                 {{ \Illuminate\Support\Str::limit((string) ($data->bancos->nombre ?? ''), 18) }}

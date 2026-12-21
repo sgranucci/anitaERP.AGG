@@ -1301,6 +1301,7 @@ Route::middleware('auth')->group(function () {
     Route::post('mis-aprobaciones/requisicion-sala/{id}/aprobar', 'Configuracion\MisAprobacionesArbolController@aprobarRequisicionSala')->name('aprobar_requisicion_sala_bandeja');
     Route::post('mis-aprobaciones/requisicion-sala/{id}/rechazar', 'Configuracion\MisAprobacionesArbolController@rechazarRequisicionSala')->name('rechazar_requisicion_sala_bandeja');
     Route::post('mis-aprobaciones/{id}/aprobar', 'Configuracion\MisAprobacionesArbolController@aprobar')->name('aprobar_mis_aprobacion_arbol');
+    Route::post('mis-aprobaciones/{id}/pasar-compras', 'Configuracion\MisAprobacionesArbolController@pasarLegajoACompras')->name('pasar_compras_mis_aprobacion_arbol');
     Route::post('mis-aprobaciones/{id}/rechazar', 'Configuracion\MisAprobacionesArbolController@rechazar')->name('rechazar_mis_aprobacion_arbol');
     Route::post('mis-aprobaciones/{id}/descartar-huerfano', 'Configuracion\MisAprobacionesArbolController@descartarHuerfano')->name('descartar_huerfano_mis_aprobacion_arbol');
     Route::post('mis-aprobaciones/{id}/reenviar', 'Configuracion\MisAprobacionesArbolController@reenviar')->name('reenviar_mis_aprobacion_arbol');
@@ -1325,6 +1326,7 @@ Route::middleware('auth')->group(function () {
     Route::get('configuracion/mis-aprobaciones', 'Configuracion\MisAprobacionesArbolController@index');
     Route::post('configuracion/mis-aprobaciones/limpiar-huerfanos', 'Configuracion\MisAprobacionesArbolController@limpiarHuerfanos');
     Route::post('configuracion/mis-aprobaciones/{id}/aprobar', 'Configuracion\MisAprobacionesArbolController@aprobar');
+    Route::post('configuracion/mis-aprobaciones/{id}/pasar-compras', 'Configuracion\MisAprobacionesArbolController@pasarLegajoACompras');
     Route::post('configuracion/mis-aprobaciones/{id}/rechazar', 'Configuracion\MisAprobacionesArbolController@rechazar');
     Route::post('configuracion/mis-aprobaciones/{id}/descartar-huerfano', 'Configuracion\MisAprobacionesArbolController@descartarHuerfano');
     Route::post('configuracion/mis-aprobaciones/{id}/reenviar', 'Configuracion\MisAprobacionesArbolController@reenviar');

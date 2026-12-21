@@ -388,6 +388,7 @@ class ConceptoSetEfectivoService
         $esVacaciones = in_array('vacaciones', $momentosGrupo, true)
             || in_array('vacaciones_1q', $momentosGrupo, true)
             || in_array('vacaciones_2q', $momentosGrupo, true);
+        $esSac = in_array('sac', $momentosGrupo, true);
         // Ajuste/complementaria/etc.: momentosPermitidosEnGrupo = ['mensual'] sin vacaciones*.
         $esSoloNovedades = $momentosGrupo === ['mensual'] && ! $esVacaciones;
 
@@ -398,15 +399,15 @@ class ConceptoSetEfectivoService
             }
             $momento = (string) $c->momento;
             if (in_array($momento, $momentosGrupo, true)) {
-                // SIEMPRE en vacaciones o en ajuste: solo retenciones/soportes; no sueldo básico.
-                if (($esVacaciones || $esSoloNovedades) && $momento === 'mensual'
+                // SIEMPRE en vacaciones, SAC o en ajuste: solo retenciones/soportes; no sueldo básico.
+                if (($esVacaciones || $esSac || $esSoloNovedades) && $momento === 'mensual'
                     && ! ConceptoMomentoCorrida::permiteMensualComoSoporte((string) $c->tipo, (int) $c->codigo)) {
                     $excluidos[] = [
                         'concepto_id' => $cid,
                         'codigo' => (int) $c->codigo,
                         'descripcion' => (string) $c->descripcion,
                         'motivo' => 'Grupo '.$grupo['codigo'].': momento SIEMPRE omitido en esta corrida (no es retención/soporte)'
-                            .($esSoloNovedades ? '; entra solo por novedad' : ''),
+                            .(($esSoloNovedades || $esSac) ? '; entra solo por novedad' : ''),
                         'etapa' => 'momento_grupo',
                     ];
 

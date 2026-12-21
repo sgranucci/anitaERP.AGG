@@ -198,30 +198,57 @@ class PurgarAuditsCommand extends Command
             return min($cuantas, $restante);
         }
 
+        $maxId = DB::table('audits')
+            ->where('created_at', '<', $limite)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->value('id');
+        if ($maxId === null) {
+            return 0;
+        }
+        $maxId = (int) $maxId;
+
+        $minId = DB::table('audits')->min('id');
+        if ($minId === null || (int) $minId > $maxId) {
+            return 0;
+        }
+
         $borradas = 0;
-        foreach ($tipos as $tipo) {
-            if ($borradas >= $restante) {
+        $cursorId = (int) $minId - 1;
+        $anchoVentana = max($lote * 10, 50000);
+        $tabla = DB::getDriverName() === 'mysql' ? DB::raw('`audits` FORCE INDEX (PRIMARY)') : 'audits';
+
+        // Recorre el rango [minId, maxId] por ventanas acotadas de PK para evitar
+        // filesort y reescaneos sobre filas recientes (> maxId).
+        while ($cursorId < $maxId && $borradas < $restante) {
+            $ventanaFin = min($cursorId + $anchoVentana, $maxId);
+            $tanda = min($lote, $restante - $borradas);
+            if ($tanda <= 0) {
                 break;
             }
-            do {
-                $tanda = min($lote, $restante - $borradas);
-                if ($tanda <= 0) {
-                    break;
-                }
-                // Un tipo por vez usa el índice morph; el DELETE va por PK y suelta el lock antes.
-                $ids = DB::table('audits')
-                    ->where('auditable_type', $tipo)
-                    ->where('created_at', '<', $limite)
-                    ->orderBy('id')
-                    ->limit($tanda)
-                    ->pluck('id')
-                    ->all();
-                $n = $ids === [] ? 0 : (int) DB::table('audits')->whereIn('id', $ids)->delete();
-                $borradas += $n;
-                if ($n > 0 && $pausaMs > 0) {
-                    usleep($pausaMs * 1000);
-                }
-            } while ($n > 0 && $borradas < $restante);
+
+            $ids = DB::table($tabla)
+                ->where('id', '>', $cursorId)
+                ->where('id', '<=', $ventanaFin)
+                ->whereIn('auditable_type', $tipos)
+                ->where('created_at', '<', $limite)
+                ->orderBy('id')
+                ->limit($tanda)
+                ->pluck('id')
+                ->all();
+
+            $n = $ids === [] ? 0 : (int) DB::table('audits')->whereIn('id', $ids)->delete();
+            $borradas += $n;
+
+            if ($ids !== [] && count($ids) === $tanda) {
+                $cursorId = (int) end($ids);
+            } else {
+                $cursorId = $ventanaFin;
+            }
+
+            if ($n > 0 && $pausaMs > 0) {
+                usleep($pausaMs * 1000);
+            }
         }
 
         if ($borradas > 0) {

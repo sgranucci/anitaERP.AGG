@@ -244,6 +244,9 @@ class UserTaskBandejaService
         if (! empty($item['reemplazo_de'])) {
             $campos[] = ['label' => 'Delegación', 'valor' => 'Actuás en reemplazo de '.$item['reemplazo_de']];
         }
+        if (! empty($item['aviso_bloqueo'])) {
+            $campos[] = ['label' => 'Bloqueo', 'valor' => (string) $item['aviso_bloqueo']];
+        }
 
         $historial = $this->historialFuente($fuente, (int) ($item['comprobante_id'] ?? $id), $item);
         $contenido = $this->contenidoDetalle($fuente, $item);
@@ -256,6 +259,7 @@ class UserTaskBandejaService
             'banner_reemplazo' => ! empty($item['reemplazo_de'])
                 ? 'Estás actuando por reemplazo de '.$item['reemplazo_de']
                 : null,
+            'aviso_bloqueo' => $item['aviso_bloqueo'] ?? null,
             'sla_label' => $item['sla_label'] ?? null,
             'sla_estado' => $item['sla_estado'] ?? null,
             'url_ver' => $item['url_ver'] ?? null,
@@ -263,7 +267,10 @@ class UserTaskBandejaService
             'etiqueta_erp' => $item['etiqueta_erp'] ?? null,
             'url_aprobar' => $item['url_aprobar'] ?? null,
             'url_rechazar' => $item['url_rechazar'] ?? null,
+            'url_pasar_compras' => $item['url_pasar_compras'] ?? null,
             'puede_aprobar' => ! empty($item['puede_aprobar']),
+            'puede_pasar_compras' => ! empty($item['puede_pasar_compras']),
+            'aviso_bloqueo' => $item['aviso_bloqueo'] ?? null,
         ];
     }
 

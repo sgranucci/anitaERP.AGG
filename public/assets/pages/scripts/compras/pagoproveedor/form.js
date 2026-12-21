@@ -1085,15 +1085,18 @@
 
     function pintarResumenRetenciones(res) {
         window.ppUltimoCalculoRetenciones = res;
+        var sinRet = res.sin_retenciones || null;
         var $tb = $('#pp-retenciones-grilla tbody').empty();
         ['ganancias', 'iva', 'suss', 'iibb'].forEach(function (k) {
             var r = res[k] || {};
             var meta = RET_META[k];
             var importe = Number(r.importe) || 0;
             var aplica = !!r.aplica && importe > 0;
-            var $tr = $('<tr/>').toggleClass('table-success', aplica);
+            var $tr = $('<tr/>').toggleClass('table-success', aplica).toggleClass('table-warning', !!sinRet);
             $tr.append($('<td/>').text(meta.label));
-            $tr.append($('<td/>').text(etiquetaMotivo(r.motivo)));
+            $tr.append($('<td/>').text(sinRet
+                ? 'No retiene: pago con cuenta ' + $.trim((sinRet.codigo || '') + ' ' + (sinRet.nombre || ''))
+                : etiquetaMotivo(r.motivo)));
             $tr.append($('<td class="text-right text-nowrap"/>').text(baseTxtRetencion(k, r)));
             $tr.append($('<td class="text-right text-nowrap"/>').text(fmt(r.alicuota) + '%'));
             $tr.append($('<td class="text-right text-nowrap font-weight-bold"/>').text(fmt(importe)));
@@ -1117,9 +1120,16 @@
             }
         }
         $('#pp-retenciones-pie').text(pie || '');
-        $('#pp-retenciones-resumen').removeClass('text-muted').html(
-            'Total retenciones: <strong>' + fmt(res.total) + '</strong>'
-        );
+        var $resumen = $('#pp-retenciones-resumen').removeClass('text-muted alert alert-warning py-2');
+        if (sinRet) {
+            $resumen.addClass('alert alert-warning py-2').html(
+                '<i class="fa fa-exclamation-triangle"></i> <strong>Sin retenciones.</strong> '
+                + $('<div>').text(sinRet.mensaje || '').html()
+                + ' Total retenciones: <strong>' + fmt(res.total) + '</strong>'
+            );
+        } else {
+            $resumen.html('Total retenciones: <strong>' + fmt(res.total) + '</strong>');
+        }
         $('#pp-retenciones-json').val(JSON.stringify(res));
         window.ppTotalRetenciones = Number(res.total) || 0;
         if (typeof flModificaAsiento !== 'undefined') {
@@ -1162,7 +1172,10 @@
                 montoaplicadocomprobantes: $form.find('input[name="montoaplicadocomprobantes[]"]').map(function () { return $(this).val(); }).get(),
                 cotizacion_aplicada_dia: $form.find('input[name="cotizacion_aplicada_dia[]"]').map(function () { return $(this).val(); }).get(),
                 cotizacioncomprobantes: $form.find('input[name="cotizacioncomprobantes[]"]').map(function () { return $(this).val(); }).get(),
-                monedacomprobante_ids: $form.find('input[name="monedacomprobante_ids[]"]').map(function () { return $(this).val(); }).get()
+                monedacomprobante_ids: $form.find('input[name="monedacomprobante_ids[]"]').map(function () { return $(this).val(); }).get(),
+                // Una cuenta de caja "sin retenciones" apaga las cuatro retenciones.
+                cuentacaja_ids: $('#tbody-cuenta-table .cuentacaja_id').map(function () { return $(this).val(); }).get(),
+                cuentacaja_emitido_ids: $('#tbody-cheque-emitido-table .cuentacaja_emitido_id').map(function () { return $(this).val(); }).get()
             }
         }).done(function (res) {
             pintarResumenRetenciones(res);
@@ -1175,7 +1188,7 @@
                 }
             }
         }).fail(function (xhr) {
-            $('#pp-retenciones-resumen').addClass('text-muted').text(
+            $('#pp-retenciones-resumen').removeClass('alert alert-warning py-2').addClass('text-muted').text(
                 (xhr.responseJSON && xhr.responseJSON.error) || 'No se pudieron calcular retenciones'
             );
             $('#pp-retenciones-grilla tbody').html(

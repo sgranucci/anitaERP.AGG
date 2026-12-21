@@ -318,9 +318,150 @@ var flModificaAsiento = false;
             .always(terminar);
     }
 
+    function cuentaSinRetencionesPorId(id) {
+        var n = parseInt(id, 10) || 0;
+        if (n <= 0) {
+            return null;
+        }
+        var lista = window.ppCuentasSinRetenciones || [];
+        for (var i = 0; i < lista.length; i++) {
+            if (parseInt(lista[i].id, 10) === n) {
+                return lista[i];
+            }
+        }
+        return null;
+    }
+
+    function etiquetaCuentaSinRetenciones(c) {
+        return $.trim((c.codigo || '') + ' ' + (c.nombre || ''));
+    }
+
+    function idsCuentasEnPantalla($trExcluir) {
+        var ids = [];
+        $('#tbody-cuenta-table tr').each(function () {
+            if ($trExcluir && this === $trExcluir[0]) {
+                return;
+            }
+            var id = parseInt($(this).find('.cuentacaja_id').val() || '0', 10) || 0;
+            if (id > 0) {
+                ids.push(id);
+            }
+        });
+        return ids;
+    }
+
+    function cuentaSinRetencionesEnPantalla($trExcluir) {
+        var ids = idsCuentasEnPantalla($trExcluir);
+        $('#tbody-cheque-emitido-table .cuentacaja_emitido_id').each(function () {
+            var id = parseInt($(this).val() || '0', 10) || 0;
+            if (id > 0) {
+                ids.push(id);
+            }
+        });
+        for (var i = 0; i < ids.length; i++) {
+            var c = cuentaSinRetencionesPorId(ids[i]);
+            if (c) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    function hayChequesEnPantalla() {
+        var hay = false;
+        $('#tbody-cheque-emitido-table .montocheque_emitido, #tbody-cheque-recibido-table .montocheque_recibido').each(function () {
+            if (Math.abs(parseFloat(String($(this).val() || '').replace(',', '.')) || 0) > 0.000001) {
+                hay = true;
+                return false;
+            }
+        });
+        return hay;
+    }
+
+    // Mensaje de error si la cuenta no se puede usar en esta fila por la regla "sin retenciones"; '' si se puede.
+    function motivoRechazoCuentaSinRetenciones($tr, cuentaId) {
+        var id = parseInt(cuentaId, 10) || 0;
+        var existente = cuentaSinRetencionesEnPantalla($tr);
+        if (existente && parseInt(existente.id, 10) !== id) {
+            return 'Esta orden de pago se paga con la cuenta ' + etiquetaCuentaSinRetenciones(existente)
+                + ', que no genera retenciones.\n\n'
+                + 'Con esa cuenta el pago es solo por esa cuenta: no se pueden agregar otras cuentas de caja.';
+        }
+        var nueva = cuentaSinRetencionesPorId(id);
+        if (!nueva) {
+            return '';
+        }
+        var otras = idsCuentasEnPantalla($tr).filter(function (x) { return x !== id; });
+        if (otras.length) {
+            return 'La cuenta ' + etiquetaCuentaSinRetenciones(nueva) + ' paga sin retenciones '
+                + '(no genera Ganancias, IIBB, IVA ni SUSS) y la orden de pago tiene que salir solo por esa cuenta.\n\n'
+                + 'Quite primero las otras cuentas de caja de esta solapa.';
+        }
+        if (hayChequesEnPantalla()) {
+            return 'La cuenta ' + etiquetaCuentaSinRetenciones(nueva) + ' paga sin retenciones '
+                + '(no genera Ganancias, IIBB, IVA ni SUSS) y la orden de pago tiene que salir solo por esa cuenta.\n\n'
+                + 'Quite primero los cheques de la solapa Cheques.';
+        }
+        return '';
+    }
+
+    var BOTONES_BLOQUEADOS_SIN_RET = '#agrega_renglon_cuenta, #agrega_renglon_cheque_emitido, #agrega_renglon_cheque_recibido, #agrega_renglon_cheque_cartera';
+    var ultimaCuentaSinRetencionesId = null;
+
+    function pintarAvisoSinRetenciones(cuenta) {
+        var $aviso = $('#pp-aviso-sin-retenciones');
+        $aviso.toggleClass('d-none', !cuenta);
+        $aviso.find('.pp-aviso-sin-retenciones-texto').text(
+            cuenta ? 'Se paga con la cuenta de caja ' + etiquetaCuentaSinRetenciones(cuenta) + '.' : ''
+        );
+        $(BOTONES_BLOQUEADOS_SIN_RET).each(function () {
+            var $b = $(this);
+            if (cuenta && !$b.prop('disabled')) {
+                $b.prop('disabled', true)
+                    .attr('data-pp-bloqueo-sin-ret', '1')
+                    .attr('title', 'Pago sin retenciones: solo se paga con ' + etiquetaCuentaSinRetenciones(cuenta));
+            } else if (!cuenta && $b.attr('data-pp-bloqueo-sin-ret') === '1') {
+                $b.prop('disabled', false).removeAttr('data-pp-bloqueo-sin-ret').removeAttr('title');
+            }
+        });
+    }
+
+    // Repinta el aviso y, si se puso o se sacó la cuenta sin retenciones, recalcula retenciones y asiento.
+    function refrescarSinRetenciones($trMonto, recalcular) {
+        var cuenta = cuentaSinRetencionesEnPantalla();
+        pintarAvisoSinRetenciones(cuenta);
+        var id = cuenta ? parseInt(cuenta.id, 10) : null;
+        if (id === ultimaCuentaSinRetencionesId) {
+            return;
+        }
+        ultimaCuentaSinRetencionesId = id;
+        if (recalcular === false) {
+            return;
+        }
+        flModificaAsiento = true;
+        if (typeof window.calcularRetencionesPagoproveedor !== 'function') {
+            return;
+        }
+        window.calcularRetencionesPagoproveedor().always(function () {
+            if (cuenta && $trMonto && $trMonto.length && $('#tbody-cuenta-table tr').length === 1) {
+                precargarMontoRestanteEnFila($trMonto, true);
+            }
+            sumaMonto();
+        });
+    }
+
+    window.ppRefrescarSinRetenciones = refrescarSinRetenciones;
+
     function aplicarCuentaEnFila($tr, data) {
         if (!$tr || !$tr.length || !data || !(parseInt(data.id, 10) > 0)) {
-            return;
+            return false;
+        }
+        var rechazo = motivoRechazoCuentaSinRetenciones($tr, data.id);
+        if (rechazo) {
+            alert(rechazo);
+            limpiarCuentaEnFila($tr);
+            refrescarSinRetenciones(null);
+            return false;
         }
         $tr.find('.cuentacaja_id').val(data.id);
         $tr.find('.cuentacaja_id_previa').val(data.id);
@@ -336,6 +477,8 @@ var flModificaAsiento = false;
         precargarMontoRestanteEnFila($tr, false);
         leeCotizacionFila($tr);
         sumaMonto();
+        refrescarSinRetenciones($tr);
+        return true;
     }
 
     function eliminarRenglonCuentaVacio($tr) {
@@ -356,6 +499,7 @@ var flModificaAsiento = false;
         actualizaRenglonesCuenta();
         sumaMonto();
         flModificaAsiento = true;
+        refrescarSinRetenciones(null);
         var $foco = $sig.length ? $sig : $prev;
         if ($foco.length) {
             enfocarCampoPp($foco.find('.codigo')[0]);
@@ -399,9 +543,9 @@ var flModificaAsiento = false;
             { empresa_id: empresaId }
         ).done(function (data) {
             if (data && parseInt(data.id, 10) > 0) {
-                aplicarCuentaEnFila($tr, data);
+                var aplicada = aplicarCuentaEnFila($tr, data);
                 if (typeof onOk === 'function') {
-                    onOk(true);
+                    onOk(aplicada);
                 }
                 return;
             }
@@ -810,6 +954,7 @@ var flModificaAsiento = false;
             actualizaRenglonesCuenta();
             sumaMonto();
             flModificaAsiento = true;
+            refrescarSinRetenciones(null);
         });
 
         activaEventosCuentas(true);
@@ -906,6 +1051,14 @@ var flModificaAsiento = false;
                     codigo: $(this).parents('tr').find('.codigo').text(),
                     moneda_id: $(this).parents('tr').find('.moneda_id').html()
                 };
+                var cuentaSinRetCheque = cuentaSinRetencionesPorId(dataE.id);
+                if (cuentaSinRetCheque) {
+                    alert('La cuenta ' + etiquetaCuentaSinRetenciones(cuentaSinRetCheque) + ' paga sin retenciones '
+                        + 'y no admite cheques. Cárguela en la solapa Cuentas como único medio de pago.');
+                    cuentacajaxcodigoEmitido = null;
+                    $('#consultacuentacajaModal').modal('hide');
+                    return;
+                }
                 if (typeof aplicarCuentaChequeEmitido === 'function') {
                     aplicarCuentaChequeEmitido($trE, dataE, false);
                 } else {
@@ -927,9 +1080,10 @@ var flModificaAsiento = false;
             var nombre = $(this).parents('tr').find('.nombre').html();
             var codigo = $(this).parents('tr').find('.codigo').html();
             var moneda = $(this).parents('tr').find('.moneda_id').html();
+            var aplicadaModal = false;
             if (cuentacajaxcodigo) {
                 var $trModal = cuentacajaxcodigo.parents('tr');
-                aplicarCuentaEnFila($trModal, {
+                aplicadaModal = aplicarCuentaEnFila($trModal, {
                     id: seleccion,
                     codigo: codigo,
                     nombre: nombre,
@@ -939,7 +1093,7 @@ var flModificaAsiento = false;
             $('#consultacuentacajaModal').modal('hide');
             flModificaAsiento = true;
             if (cuentacajaxcodigo) {
-                enfocarCampoPp(cuentacajaxcodigo.parents('tr').find('.monto')[0]);
+                enfocarCampoPp(cuentacajaxcodigo.parents('tr').find(aplicadaModal ? '.monto' : '.codigo')[0]);
             }
         });
 
@@ -990,6 +1144,28 @@ var flModificaAsiento = false;
             });
             if (flErrorMoneda) {
                 return;
+            }
+
+            var cuentaSinRet = cuentaSinRetencionesEnPantalla();
+            if (cuentaSinRet) {
+                var idSinRet = parseInt(cuentaSinRet.id, 10);
+                var otrasCuentas = idsCuentasEnPantalla().filter(function (x) { return x !== idSinRet; });
+                if (otrasCuentas.length || hayChequesEnPantalla()) {
+                    alert('La cuenta ' + etiquetaCuentaSinRetenciones(cuentaSinRet) + ' paga sin retenciones '
+                        + 'y la orden de pago tiene que salir solo por esa cuenta.\n\n'
+                        + (otrasCuentas.length
+                            ? 'Quite las otras cuentas de caja de la solapa Cuentas.'
+                            : 'Quite los cheques de la solapa Cheques.'));
+                    return;
+                }
+                if (Number(window.ppTotalRetenciones || 0) > 0.009) {
+                    alert('El pago es con ' + etiquetaCuentaSinRetenciones(cuentaSinRet)
+                        + ' (sin retenciones) pero en pantalla quedaron retenciones calculadas. '
+                        + 'Se recalculan ahora: revise montos y vuelva a Guardar.');
+                    ultimaCuentaSinRetencionesId = null;
+                    refrescarSinRetenciones($('#tbody-cuenta-table tr').first());
+                    return;
+                }
             }
 
             completarProveedorEmitidos();
@@ -1087,6 +1263,7 @@ var flModificaAsiento = false;
             });
             sincronizarAnombredeChequesEmitidos(false);
             sumaMonto();
+            refrescarSinRetenciones(null, false);
         }, 0);
     });
 }(jQuery));

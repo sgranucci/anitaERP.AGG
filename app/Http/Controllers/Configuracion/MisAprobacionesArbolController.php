@@ -208,7 +208,9 @@ class MisAprobacionesArbolController extends Controller
                 can('aprobar-mis-aprobaciones-arbol');
                 $resultado = $this->misAprobacionesService->aprobar($id, $usuarioId, null);
                 if (empty($resultado['aprobado_ok'])) {
-                    throw new \RuntimeException('ya no estaba pendiente');
+                    $tipo = (string) ($resultado['tipo'] ?? '');
+                    $numero = (string) ($resultado['numero'] ?? $id);
+                    throw new \RuntimeException($this->mensajeAprobacionNoConfirmada($tipo, $numero, $resultado));
                 }
             })(),
             UserTaskBandejaService::FUENTE_INDUMENTARIA => (function () use ($id, $usuarioId) {
@@ -282,7 +284,7 @@ class MisAprobacionesArbolController extends Controller
         $ok = ! empty($resultado['aprobado_ok']);
         $mensaje = $ok
             ? "Aprobación registrada: {$tipo} {$numero}. El circuito del árbol avanzó."
-            : "No se pudo confirmar la aprobación de {$tipo} {$numero} (el pendiente ya no estaba disponible).";
+            : $this->mensajeAprobacionNoConfirmada($tipo, $numero, $resultado);
 
         $this->userTaskBandejaService->invalidarContador();
 
@@ -331,13 +333,37 @@ class MisAprobacionesArbolController extends Controller
         $ok = ! empty($resultado['aprobado_ok']);
         $mensaje = $ok
             ? "Aprobación registrada: {$tipo} {$numero}. El circuito del árbol avanzó."
-            : "No se pudo confirmar la aprobación de {$tipo} {$numero} (el pendiente ya no estaba disponible).";
+            : $this->mensajeAprobacionNoConfirmada($tipo, $numero, $resultado);
 
         $this->userTaskBandejaService->invalidarContador();
 
         return redirect()
             ->to($this->urlRedirect($request))
             ->with($ok ? 'mensaje' : 'error', $mensaje);
+    }
+
+    public function pasarLegajoACompras(Request $request, $id)
+    {
+        can('aprobar-mis-aprobaciones-arbol');
+
+        try {
+            $resultado = $this->misAprobacionesService->pasarLegajoACompras(
+                (int) $id,
+                (int) (auth()->id() ?? 0),
+                $request->input('observacion')
+            );
+        } catch (\Throwable $e) {
+            return redirect()
+                ->to($this->urlRedirect($request))
+                ->with('error', $e->getMessage());
+        }
+
+        $numero = (string) ($resultado['numero'] ?? $id);
+
+        return $this->redirectTrasAccion(
+            $request,
+            'OC '.$numero.' pasada a Compras para completar el legajo.'
+        );
     }
 
     public function rechazar(Request $request, $id)
@@ -723,6 +749,19 @@ class MisAprobacionesArbolController extends Controller
 
         // Fuerza el redirect estándar de can() cuando no tiene ninguna fuente.
         can('aprobar-mis-aprobaciones-arbol');
+    }
+
+    /**
+     * @param  array<string, mixed>  $resultado
+     */
+    private function mensajeAprobacionNoConfirmada(string $tipo, string $numero, array $resultado): string
+    {
+        $errores = trim((string) ($resultado['errores'] ?? ''));
+        if ($errores !== '') {
+            return $errores;
+        }
+
+        return "No se pudo confirmar la aprobación de {$tipo} {$numero} (el pendiente ya no estaba disponible).";
     }
 
     private function urlRedirect(Request $request): string

@@ -348,6 +348,12 @@
                                 Actuás por {{ $p['reemplazo_de'] }}
                             </p>
                         @endif
+                        @if (!empty($p['aviso_bloqueo']))
+                            <p class="anita-inbox-banner-bloqueo">
+                                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                                {{ $p['aviso_bloqueo'] }}
+                            </p>
+                        @endif
                         @php
                             $tieneResumenSp = !empty($p['proveedor']) || !empty($p['concepto']) || !empty($p['detalle']);
                         @endphp
@@ -454,6 +460,17 @@
                                title="Abre la ficha del módulo. Pide permiso de edición o de consulta del ABM; no es el enlace del correo.">
                                 Abrir
                             </a>
+                        @endif
+
+                        @if (!empty($p['puede_pasar_compras']) && !empty($p['url_pasar_compras']))
+                            <form method="post" action="{{ $p['url_pasar_compras'] }}" class="anita-inbox-action-form"
+                                  onsubmit="return confirm('¿Pasar {{ $p['tipo'] }} {{ $p['numero'] }} a Compras para que completen el legajo?');">
+                                @csrf
+                                @include('configuracion.mis_aprobaciones_arbol._filtros_hidden')
+                                <button type="submit" class="anita-inbox-btn anita-inbox-btn--warn">
+                                    Pasar a Compras
+                                </button>
+                            </form>
                         @endif
 
                         @if (!empty($p['puede_aprobar']) && !empty($p['url_aprobar']))
@@ -684,6 +701,9 @@
                     if (d.banner_reemplazo) {
                         html += '<p class="anita-inbox-banner-repl anita-inbox-drawer-banner"><i class="fas fa-user-friends" aria-hidden="true"></i> ' + esc(d.banner_reemplazo) + '</p>';
                     }
+                    if (d.aviso_bloqueo) {
+                        html += '<p class="anita-inbox-banner-bloqueo anita-inbox-drawer-banner"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> ' + esc(d.aviso_bloqueo) + '</p>';
+                    }
                     if (d.sla_label) {
                         var slaClass = 'anita-inbox-tag';
                         if (d.sla_estado === 'vencido') slaClass += ' anita-inbox-tag--sla-vencido';
@@ -715,6 +735,11 @@
                     }
                     if (d.url_ver && d.url_ver !== d.url_erp) {
                         actions += '<a class="anita-inbox-btn anita-inbox-btn--ghost" href="' + esc(d.url_ver) + '" target="_blank" rel="noopener" title="Abre la ficha del módulo. Pide permiso de edición o de consulta del ABM; no es el enlace del correo.">Abrir documento</a>';
+                    }
+                    if (d.puede_pasar_compras && d.url_pasar_compras) {
+                        actions += '<form method="post" action="' + esc(d.url_pasar_compras) + '" class="anita-inbox-action-form" onsubmit="return confirm(\'¿Pasar este legajo a Compras para que completen el paquete?\');">'
+                            + '<input type="hidden" name="_token" value="' + esc(csrf) + '">'
+                            + '<button type="submit" class="anita-inbox-btn anita-inbox-btn--warn">Pasar a Compras</button></form>';
                     }
                     if (d.puede_aprobar && d.url_aprobar) {
                         actions += '<form method="post" action="' + esc(d.url_aprobar) + '" class="anita-inbox-action-form anita-inbox-action-form--primary" onsubmit="return confirm(\'¿Aprobar este pendiente?\');">'

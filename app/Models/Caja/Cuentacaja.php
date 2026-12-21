@@ -17,7 +17,7 @@ class Cuentacaja extends Model implements Auditable
     public const MENSAJE_NO_OPERATIVA = 'La cuenta de caja no está operativa.';
 
     protected $fillable = ['nombre', 'descripcion_operaciones', 'orden', 'codigo', 'tipocuenta', 'es_tarjeta',
-        'visible_cierre_caja', 'operativa',
+        'visible_cierre_caja', 'operativa', 'sin_retenciones',
         'banco_id', 'empresa_id', 'cuentacontable_id', 'moneda_id', 'cbu', 'cuenta_interbanking'];
 
     protected $table = 'cuentacaja';
@@ -27,6 +27,7 @@ class Cuentacaja extends Model implements Auditable
         'es_tarjeta' => 'boolean',
         'visible_cierre_caja' => 'boolean',
         'operativa' => 'boolean',
+        'sin_retenciones' => 'boolean',
     ];
 
     protected $attributes = [
@@ -34,6 +35,7 @@ class Cuentacaja extends Model implements Auditable
         'es_tarjeta' => false,
         'visible_cierre_caja' => false,
         'operativa' => true,
+        'sin_retenciones' => false,
     ];
 
     /**
@@ -47,6 +49,14 @@ class Cuentacaja extends Model implements Auditable
     public function esOperativa(): bool
     {
         return (bool) $this->operativa;
+    }
+
+    /**
+     * Orden de pago con esta cuenta: sin retenciones y sin otros medios de pago.
+     */
+    public function pagaSinRetenciones(): bool
+    {
+        return (bool) $this->sin_retenciones;
     }
 
     /**

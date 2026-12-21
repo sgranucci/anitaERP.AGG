@@ -108,6 +108,18 @@
         return Math.abs(Math.abs(Number(mov.importe) || 0) - imp);
     }
 
+    /** Egreso del mayor (−) solo cruza con débito del banco (−); ingreso con crédito. */
+    function mismoSigno(a, b) {
+        var ia = Number(a) || 0;
+        var ib = Number(b) || 0;
+        if (Math.abs(ia) <= tolerancia || Math.abs(ib) <= tolerancia) return true;
+        return (ia > 0) === (ib > 0);
+    }
+
+    function difImporteFirmado(a, b) {
+        return Math.abs((Number(a) || 0) - (Number(b) || 0));
+    }
+
     function blobTipo(mov, lado) {
         if (lado === 'c') {
             var b = texto(mov.tipo_comp + ' ' + mov.descripcion + ' ' + mov.nro_asiento_fmt + ' ' + mov.nro);
@@ -533,7 +545,8 @@
             if (/^0*$/.test(refM)) refM = '';
             // No sugerir otro cheque distinto solo por importe (salvo canje viejo↔nuevo).
             if (refBase && refM && !refsChequeEquivalentes(refBase, refM)) return;
-            var mismoImp = Math.abs(Math.abs(m.importe) - Math.abs(base.importe)) <= tolerancia;
+            if (!mismoSigno(m.importe, base.importe)) return;
+            var mismoImp = difImporteFirmado(m.importe, base.importe) <= tolerancia;
             var mismaRef = refBase && refM && refsChequeEquivalentes(refBase, refM);
             if (mismoImp || mismaRef) m._sugerido = true;
         });
@@ -567,13 +580,15 @@
             if (/^0*$/.test(refM)) refM = '';
             // Nunca cruzar dos cheques con número distinto (salvo canje viejo↔nuevo).
             if (refBase && refM && !refsChequeEquivalentes(refBase, refM)) return;
-            var d = Math.abs(Math.abs(m.importe) - Math.abs(base.importe));
+            // Un egreso no se sugiere contra un crédito del mismo importe (ni al revés).
+            if (!mismoSigno(m.importe, base.importe)) return;
+            var d = difImporteFirmado(m.importe, base.importe);
             if (refBase && refM && refsChequeEquivalentes(refBase, refM)) {
-                if (!mejorPorRef || d < Math.abs(Math.abs(mejorPorRef.importe) - Math.abs(base.importe))) {
+                if (!mejorPorRef || d < difImporteFirmado(mejorPorRef.importe, base.importe)) {
                     mejorPorRef = m;
                 }
             }
-            // Mismo importe (transferencias iguales): gana la de fecha más cercana.
+            // Mismo importe y mismo signo (transferencias iguales): gana la de fecha más cercana.
             var empate = mejor && Math.abs(d - mejorDiff) <= 0.005
                 && distanciaDias(fechaMov(m, ladoOtra), fechaMov(base, ladoBase))
                     < distanciaDias(fechaMov(mejor, ladoOtra), fechaMov(base, ladoBase));
@@ -584,7 +599,7 @@
         });
         if (mejorPorRef) {
             mejor = mejorPorRef;
-            mejorDiff = Math.abs(Math.abs(mejor.importe) - Math.abs(base.importe));
+            mejorDiff = difImporteFirmado(mejor.importe, base.importe);
         }
         if (!mejor || (mejorDiff > 1 && !mejorPorRef)) {
             return null;
@@ -872,7 +887,7 @@
                 var mc = buscar(estado.contables, p.c);
                 var mb = buscar(estado.banco, p.b);
                 if (mc && mb) {
-                    difMax = Math.max(difMax, Math.abs(Math.abs(Number(mc.importe) || 0) - Math.abs(Number(mb.importe) || 0)));
+                    difMax = Math.max(difMax, difImporteFirmado(mc.importe, mb.importe));
                 }
             });
             listo = difMax <= tolerancia;

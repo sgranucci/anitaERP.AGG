@@ -106,6 +106,22 @@
 	</div>
 </div>
 @php
+	$sinRetencionesForm = (bool) old('sin_retenciones', $data->sin_retenciones ?? false);
+@endphp
+<div class="form-group row">
+	<label for="sin_retenciones" class="col-lg-3 col-form-label text-right">Pago a proveedores</label>
+	<div class="col-lg-8">
+		<div class="form-check mt-2">
+			<input type="checkbox" class="form-check-input" name="sin_retenciones" id="sin_retenciones" value="1"
+				{{ $sinRetencionesForm ? 'checked' : '' }}>
+			<label class="form-check-label" for="sin_retenciones">
+				Pago sin retenciones (no genera Ganancias / IIBB / IVA / SUSS)
+			</label>
+		</div>
+		<small class="form-text text-muted">Una orden de pago con esta cuenta no calcula retenciones y no admite otras cuentas de caja ni cheques: el pago es solo con esta cuenta.</small>
+	</div>
+</div>
+@php
 	$bancoIdForm = old('banco_id', $data->banco_id ?? '');
 	$bancoModelForm = null;
 	if ((int) $bancoIdForm > 0) {

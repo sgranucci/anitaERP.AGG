@@ -3,6 +3,16 @@
     $esEdicionOp = isset($data) && ! empty($data->id);
 @endphp
 <div id="pp-resumen-desembolso" class="px-3 pb-2">
+    <script>window.ppCuentasSinRetenciones = @json($cuentas_sin_retenciones ?? []);</script>
+    <div id="pp-aviso-sin-retenciones" class="alert alert-warning py-2 mb-2 d-none" role="alert" style="color:#5f4b00;">
+        <i class="fa fa-exclamation-triangle"></i>
+        <strong>Pago sin retenciones.</strong>
+        <span class="pp-aviso-sin-retenciones-texto"></span>
+        <div class="small mt-1 mb-0">
+            Esta orden de pago no genera retenciones de Ganancias, IIBB, IVA ni SUSS y solo puede pagarse con esa cuenta:
+            no se aceptan otras cuentas de caja ni cheques. Para retener, quite la cuenta de la solapa Cuentas.
+        </div>
+    </div>
     <div class="row no-gutters">
         <div class="col-6 col-md-2 pr-1 mb-1">
             <div class="border rounded px-2 py-1 h-100" style="background:#eaf2f8;">

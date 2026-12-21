@@ -622,6 +622,10 @@ class CuentacajaRepository implements CuentacajaRepositoryInterface
             $data['operativa'] = filter_var($data['operativa'], FILTER_VALIDATE_BOOLEAN);
         }
 
+        if (array_key_exists('sin_retenciones', $data)) {
+            $data['sin_retenciones'] = filter_var($data['sin_retenciones'], FILTER_VALIDATE_BOOLEAN);
+        }
+
         return $data;
     }
 

@@ -10,6 +10,7 @@ use App\Models\Sala\RequisicionSala;
 use App\Models\Sala\RequisicionSalaEstado;
 use App\Models\Solicitudpago\Solicitudpago;
 use App\Services\Sala\RequisicionSalaArbolIntegracionService;
+use App\Support\Compras\OrdencompraLegajoAprobacionBandejaSupport;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Configuracion\ArbolAprobacionContextoSupport;
 use App\Support\Configuracion\ArbolAprobacionEnlaceSupport;
@@ -129,6 +130,11 @@ class MisAprobacionesArbolService
         $snapshot = $this->arbolaprobacionService->snapshotDocumentoArbol($ref['tipo'], $documento);
         $numero = (string) ($snapshot['numero'] ?? $ref['comprobante_id']);
 
+        $bloqueo = $this->bloqueoPaqueteLegajo($mov, $documento);
+        if ($bloqueo !== null) {
+            throw new RuntimeException($bloqueo['aviso']);
+        }
+
         $resultado = $this->arbolaprobacionService->aprobar(
             $ref['tipo'],
             $ref['comprobante_id'],
@@ -136,6 +142,7 @@ class MisAprobacionesArbolService
             $usuarioId,
             ArbolAprobacionEnlaceSupport::observacionConCanal($observacion, 'bandeja')
         );
+        $this->assertResultadoArbolOk($resultado, 'No se pudo registrar la aprobación.');
 
         $movFresh = Arbolaprobacion_Movimiento::query()->find($mov->id);
         $estadoOk = $movFresh && $movFresh->estado === 'Aprobado';
@@ -146,6 +153,57 @@ class MisAprobacionesArbolService
             'movimiento_id' => (int) $mov->id,
             'aprobado_ok' => $estadoOk,
         ]);
+    }
+
+    /**
+     * Devuelve el legajo a Compras para completar COM / facturas, sin rechazar la OC.
+     *
+     * @return array{numero: string, movimiento_id: int}
+     */
+    public function pasarLegajoACompras(int $movimientoId, int $usuarioId, ?string $observacion = null): array
+    {
+        $mov = $this->movimientoPendienteDeUsuario($movimientoId, $usuarioId);
+        $ref = $this->referenciaMovimiento($mov);
+        $this->assertReferenciaValida($ref);
+
+        if ($ref['tipo'] !== 'OC' || ! OrdencompraLegajoAprobacionBandejaSupport::esMovimientoCircuitoLegajo($mov)) {
+            throw new RuntimeException('Solo se puede pasar a Compras un legajo pendiente de autorización.');
+        }
+
+        $oc = Ordencompra::query()->find($ref['comprobante_id']);
+        if (! $oc) {
+            throw new RuntimeException('La orden de compra ya no existe.');
+        }
+
+        $bloqueo = OrdencompraLegajoAprobacionBandejaSupport::bloqueoPaquete($oc);
+        if ($bloqueo === null) {
+            throw new RuntimeException('El legajo ya tiene el paquete completo. Podés aprobarlo.');
+        }
+
+        $motivo = OrdencompraLegajoAprobacionBandejaSupport::motivoDevolucion($bloqueo, $observacion);
+        $obsMov = \Illuminate\Support\Str::limit(
+            'Devuelto a Compras desde Gastronomía: '.$motivo,
+            255,
+            ''
+        );
+
+        DB::transaction(function () use ($oc, $obsMov, $motivo, $usuarioId) {
+            $this->arbolaprobacionService->anulaMovimientosArbolPendientesAbiertosOrdencompra(
+                (int) $oc->id,
+                $obsMov
+            );
+            app(\App\Services\Compras\OrdencompraDevolverAComprasNotificacionService::class)->devolver(
+                (int) $oc->id,
+                'Falta completar el legajo',
+                $motivo,
+                $usuarioId
+            );
+        });
+
+        return [
+            'numero' => (string) ($oc->numeroordencompra ?? $oc->id),
+            'movimiento_id' => (int) $mov->id,
+        ];
     }
 
     public function rechazar(int $movimientoId, int $usuarioId, ?string $observacion = null): void
@@ -159,13 +217,14 @@ class MisAprobacionesArbolService
             throw new InvalidArgumentException('Indicá el motivo del rechazo.');
         }
 
-        $this->arbolaprobacionService->rechazar(
+        $resultado = $this->arbolaprobacionService->rechazar(
             $ref['tipo'],
             $ref['comprobante_id'],
             $mov->id,
             $usuarioId,
             ArbolAprobacionEnlaceSupport::observacionConCanal($obs, 'bandeja')
         );
+        $this->assertResultadoArbolOk($resultado, 'No se pudo registrar el rechazo.');
     }
 
     /**
@@ -753,6 +812,8 @@ class MisAprobacionesArbolService
         $resumenSp = $this->resumenSolicitudpagoBandeja($ref['tipo'], $documento);
         $resumenOc = $this->resumenOrdencompraBandeja($documento);
         $resumenCp = $this->resumenCompensacionBandeja($ref['tipo'], $documento);
+        $bloqueoLegajo = $this->bloqueoPaqueteLegajo($mov, $documento);
+        $puedeAprobar = $documentoExiste && ! $esAvisoPago && $bloqueoLegajo === null;
 
         return [
             'movimiento_id' => (int) $mov->id,
@@ -769,7 +830,9 @@ class MisAprobacionesArbolService
             'urgencia' => $urgencia,
             'documento_existe' => $documentoExiste,
             'es_aviso_pago' => $esAvisoPago,
-            'puede_aprobar' => $documentoExiste && ! $esAvisoPago,
+            'puede_aprobar' => $puedeAprobar,
+            'aviso_bloqueo' => $bloqueoLegajo['aviso'] ?? null,
+            'puede_pasar_compras' => $bloqueoLegajo !== null,
             'url_ver' => $urlVer,
             'url_editar' => $urlEditar,
             'url_erp' => $urlErp,
@@ -778,6 +841,9 @@ class MisAprobacionesArbolService
                 : null,
             'url_aprobar' => url('mis-aprobaciones/'.$mov->id.'/aprobar'),
             'url_rechazar' => url('mis-aprobaciones/'.$mov->id.'/rechazar'),
+            'url_pasar_compras' => $bloqueoLegajo !== null
+                ? url('mis-aprobaciones/'.$mov->id.'/pasar-compras')
+                : null,
             'url_descartar' => url('mis-aprobaciones/'.$mov->id.'/descartar-huerfano'),
             'url_reenviar' => url('mis-aprobaciones/'.$mov->id.'/reenviar'),
             'reemplazo_de' => $reemplazoDe,
@@ -1150,6 +1216,34 @@ class MisAprobacionesArbolService
     {
         if ($ref['tipo'] === '' || $ref['comprobante_id'] <= 0) {
             throw new RuntimeException('Movimiento sin comprobante asociado.');
+        }
+    }
+
+    private function assertResultadoArbolOk(mixed $resultado, string $fallback): void
+    {
+        if (! is_array($resultado) || ($resultado['mensaje'] ?? '') !== 'error') {
+            return;
+        }
+        $errores = trim((string) ($resultado['errores'] ?? ''));
+        throw new RuntimeException($errores !== '' ? $errores : $fallback);
+    }
+
+    /**
+     * @return array{errores: list<string>, faltan_com: list<string>, aviso: string}|null
+     */
+    private function bloqueoPaqueteLegajo(Arbolaprobacion_Movimiento $mov, mixed $documento): ?array
+    {
+        if (! OrdencompraLegajoAprobacionBandejaSupport::esMovimientoCircuitoLegajo($mov)) {
+            return null;
+        }
+        $oc = $documento instanceof Ordencompra
+            ? $documento
+            : Ordencompra::query()->find((int) ($mov->ordencompra_id ?? 0));
+
+        try {
+            return OrdencompraLegajoAprobacionBandejaSupport::bloqueoPaquete($oc);
+        } catch (\Throwable) {
+            return null;
         }
     }
 }
