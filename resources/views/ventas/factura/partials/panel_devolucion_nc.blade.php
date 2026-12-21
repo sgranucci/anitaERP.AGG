@@ -42,7 +42,7 @@
             </button>
         </div>
         <small class="form-text text-muted">
-            Si no sabe el comprobante, busque por art&iacute;culo del cliente. Al elegir una factura se cargan los &iacute;tems para devolver (parcial o total).
+            Si no sabe el comprobante, busque por art&iacute;culo del cliente (incluye inactivos). Al elegir una factura se cargan los &iacute;tems para devolver (parcial o total).
         </small>
     </div>
 </div>

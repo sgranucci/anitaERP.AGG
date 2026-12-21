@@ -31,6 +31,34 @@ function consultaArticuloFiltrarDepositosUsuario() {
     return false;
 }
 
+function consultaArticuloProcesoNotaCredito() {
+    var form = document.getElementById('formgeneral');
+    if (form && String(form.getAttribute('data-factura-proceso') || '') === 'nc') {
+        return true;
+    }
+    if (typeof window.facturaTipoEsNotaCreditoMostrador === 'function') {
+        try {
+            if (window.facturaTipoEsNotaCreditoMostrador()) {
+                return true;
+            }
+        } catch (eNc) {
+            // El tipo todavía no está resuelto.
+        }
+    }
+    var $tipo = $('#formgeneral #tipotransaccion_id');
+    if ($tipo.length && String($tipo.attr('data-operacion') || '').toUpperCase() === 'C') {
+        return true;
+    }
+    return false;
+}
+
+function consultaArticuloDebeIncluirInactivos() {
+    if ($('#consultaarticuloModal').data('articuloIncluirInactivos')) {
+        return true;
+    }
+    return consultaArticuloProcesoNotaCredito();
+}
+
 function urlLeerArticuloPorSku(sku, queryExtra) {
     var url = carpetaBase + '/stock/leerunarticuloporsku/' + encodeURIComponent(sku || '');
     var parts = [];
@@ -56,7 +84,7 @@ function urlLeerArticuloPorSku(sku, queryExtra) {
     if ($('#consultaarticuloModal').data('articuloOcultarPrecio')) {
         parts.push('ocultar_precio=1');
     }
-    if ($('#consultaarticuloModal').data('articuloIncluirInactivos')) {
+    if (consultaArticuloDebeIncluirInactivos()) {
         parts.push('incluir_inactivos=1');
     }
     if (parts.length) {
@@ -619,7 +647,7 @@ function buscar_datos_articulo(consulta) {
     if ($('#consultaarticuloModal').data('articuloOcultarPrecio')) {
         postData.ocultar_precio = 1;
     }
-    if ($('#consultaarticuloModal').data('articuloIncluirInactivos')) {
+    if (consultaArticuloDebeIncluirInactivos()) {
         postData.incluir_inactivos = 1;
     }
     var empresaIdConsulta = empresaIdConsultaArticulo();

@@ -36,6 +36,14 @@ class TableroDireccionService
 
     private int $sinCotizacion = 0;
 
+    /**
+     * Fecha de salida de producción por OT. Se arma una vez por request:
+     * el tablero la usa en el total, el período anterior, la serie y el ranking.
+     *
+     * @var array<int, string>|null
+     */
+    private ?array $fechasOtSalidaProduccion = null;
+
     /** @var array<int, string> */
     private const MESES = [
         1 => 'ene', 2 => 'feb', 3 => 'mar', 4 => 'abr', 5 => 'may', 6 => 'jun',
@@ -51,6 +59,7 @@ class TableroDireccionService
     {
         $this->cotizacionesAjenas = 0;
         $this->sinCotizacion = 0;
+        $this->fechasOtSalidaProduccion = null;
         $empresaIds = array_values(array_filter(array_map('intval', $empresaIds)));
 
         $desde = $periodo['desde'];
@@ -1494,17 +1503,84 @@ class TableroDireccionService
      */
     private function produccionPares(array $empresaIds, string $desde, string $hasta): Builder
     {
-        $q = DB::query()
-            ->fromSub($this->otSalieronDeProduccion(), 'term')
-            ->join('ordentrabajo_combinacion_talle as oct', 'oct.ordentrabajo_id', '=', 'term.ordentrabajo_id')
+        $ids = $this->idsOtSalieronEntre($desde, $hasta);
+
+        $q = DB::table('ordentrabajo_combinacion_talle as oct')
             ->join('pedido_combinacion_talle as pct', 'pct.id', '=', 'oct.pedido_combinacion_talle_id')
             ->join('pedido_combinacion as pc', 'pc.id', '=', 'pct.pedido_combinacion_id')
-            ->leftJoin('articulo as a', 'a.id', '=', 'pc.articulo_id')
-            ->whereBetween('term.fecha', [$desde, $hasta]);
+            ->leftJoin('articulo as a', 'a.id', '=', 'pc.articulo_id');
+
+        if ($ids === []) {
+            $q->whereRaw('1 = 0');
+        } else {
+            $q->whereIn('oct.ordentrabajo_id', $ids);
+        }
 
         $this->filtrarArticuloEmpresa($q, $empresaIds);
 
         return $q;
+    }
+
+    /**
+     * @return array<int, string> ordentrabajo_id => fecha Y-m-d
+     */
+    private function fechasOtSalieronDeProduccion(): array
+    {
+        if ($this->fechasOtSalidaProduccion !== null) {
+            return $this->fechasOtSalidaProduccion;
+        }
+
+        $mapa = [];
+        foreach ($this->otSalieronDeProduccion()->get() as $fila) {
+            $fecha = substr((string) $fila->fecha, 0, 10);
+            if ($fecha === '' || $fecha <= '1900-01-01') {
+                continue;
+            }
+            $mapa[(int) $fila->ordentrabajo_id] = $fecha;
+        }
+        $this->fechasOtSalidaProduccion = $mapa;
+
+        return $mapa;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function idsOtSalieronEntre(string $desde, string $hasta): array
+    {
+        $ids = [];
+        foreach ($this->fechasOtSalieronDeProduccion() as $otId => $fecha) {
+            if ($fecha >= $desde && $fecha <= $hasta) {
+                $ids[] = $otId;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param  list<int>  $empresaIds
+     * @return array<string, float>
+     */
+    private function paresProducidosPorMes(array $empresaIds, string $desde, string $hasta): array
+    {
+        $fechas = $this->fechasOtSalieronDeProduccion();
+        $filas = $this->produccionPares($empresaIds, $desde, $hasta)
+            ->groupBy('oct.ordentrabajo_id')
+            ->selectRaw('oct.ordentrabajo_id as ordentrabajo_id, SUM(pct.cantidad) as pares')
+            ->get();
+
+        $mapa = [];
+        foreach ($filas as $fila) {
+            $fecha = $fechas[(int) $fila->ordentrabajo_id] ?? null;
+            if ($fecha === null) {
+                continue;
+            }
+            $mes = substr($fecha, 0, 7);
+            $mapa[$mes] = ($mapa[$mes] ?? 0.0) + (float) $fila->pares;
+        }
+
+        return $mapa;
     }
 
     /**
@@ -1595,11 +1671,7 @@ class TableroDireccionService
             'v.fecha',
             'e.cantidad * tt.signo'
         );
-        $producidos = $this->paresPorMes(
-            $this->produccionPares($empresaIds, $inicio, $finDia),
-            'term.fecha',
-            'pct.cantidad'
-        );
+        $producidos = $this->paresProducidosPorMes($empresaIds, $inicio, $finDia);
 
         $serie = [];
         $cursor = Carbon::parse($inicio)->startOfMonth();

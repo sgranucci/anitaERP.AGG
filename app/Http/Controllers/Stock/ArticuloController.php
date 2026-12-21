@@ -1677,7 +1677,7 @@ class ArticuloController extends Controller
         $query = Articulo::select('articulo.id as articulo_id', 'sku', 'descripcion', 'unidadmedida.abreviatura as unidadmedida',
             'categoria.nombre as nombrecategoria', 'articulo.unidadmedida_id as idunidadmedida',
             'articulo.categoria_id as categoria_id', 'articulo.subcategoria_id as subcategoria_id',
-            'articulo.depositoentrega_id as depositoentrega_id')
+            'articulo.depositoentrega_id as depositoentrega_id', 'articulo.estado as estado')
             ->leftJoin('unidadmedida', 'articulo.unidadmedida_id', '=', 'unidadmedida.id')
             ->leftJoin('categoria', 'articulo.categoria_id', '=', 'categoria.id');
 
@@ -1722,12 +1722,11 @@ class ArticuloController extends Controller
             \App\Support\Sala\RequisicionSalaArticuloCatalogoSupport::aplicarFiltroArticulo($query);
         }
 
-        // Movimientos de stock: el artículo se puede cargar aunque el maestro o los
-        // colores estén inactivos (ajuste / alta de saldo). El resto de pantallas sigue
-        // viendo solo activos.
-        $incluirInactivosMovimiento = self::consultaArticuloIncluyeInactivosMovimiento($request);
+        // Movimientos de stock y nota de crédito: el artículo se puede cargar aunque
+        // el maestro esté inactivo. Pedidos, OC y facturas siguen viendo solo activos.
+        $incluirInactivos = self::consultaArticuloIncluyeInactivos($request);
 
-        if (! $incluirInactivosMovimiento) {
+        if (! $incluirInactivos) {
             \App\Support\Stock\ArticuloSeleccionOperativaSupport::aplicarSoloActivos($query);
         }
 
@@ -1735,13 +1734,13 @@ class ArticuloController extends Controller
         // combinación activa O insumos sin combinación. Canal=LOCAL suelto queda para facturación local.
         if ($request->filled('deposito_id')
             && \App\Support\Stock\MovimientoStockFerliSupport::usaCanales()
-            && ! $incluirInactivosMovimiento) {
+            && ! $incluirInactivos) {
             $depId = (int) $request->input('deposito_id');
             \App\Support\Stock\MovimientoStockFerliSupport::aplicarFiltroCatalogo(
                 $query,
                 $depId > 0 ? $depId : null
             );
-        } elseif (! $incluirInactivosMovimiento
+        } elseif (! $incluirInactivos
             && strtoupper(trim((string) $request->input('canal', ''))) === \App\Models\Ventas\Canal::CODIGO_LOCAL
             && \App\Support\Stock\ArticuloEstadoCanalSupport::uiFerliActiva()) {
             \App\Support\Stock\ArticuloEstadoCanalSupport::aplicarSoloActivosEnCanal(
@@ -1848,7 +1847,13 @@ class ArticuloController extends Controller
                 $ocultos = '';
                 for ($i = 0; $i < $cont; $i++) {
                     if ($muestraColumnas[$i]) {
-                        $output['data'] .= '<td class="'.$columnsOut[$i].'">'.e($row[$columnsOut[$i]]).'</td>';
+                        $celda = e($row[$columnsOut[$i]]);
+                        if ($incluirInactivos
+                            && $columnsOut[$i] === 'descripcion'
+                            && strtoupper(trim((string) ($row['estado'] ?? ''))) !== 'ACTIVO') {
+                            $celda .= ' <span class="badge badge-secondary">Inactivo</span>';
+                        }
+                        $output['data'] .= '<td class="'.$columnsOut[$i].'">'.$celda.'</td>';
                     } else {
                         $ocultos .= '<input type="hidden" class="'.$columnsOut[$i].'" value="'.e($row[$columnsOut[$i]]).'">';
                     }
@@ -1895,13 +1900,17 @@ class ArticuloController extends Controller
     }
 
     /**
-     * El formulario de movimientos de stock pide incluir inactivos. Pedidos, OC y
-     * facturación no mandan el flag: siguen viendo solo artículos y colores activos.
+     * Movimientos de stock (Ferli) y nota de crédito piden incluir inactivos.
+     * Pedidos, OC y facturas no mandan el flag: siguen viendo solo artículos activos.
      */
-    private static function consultaArticuloIncluyeInactivosMovimiento(Request $request): bool
+    private static function consultaArticuloIncluyeInactivos(Request $request): bool
     {
         if (! filter_var($request->input('incluir_inactivos'), FILTER_VALIDATE_BOOLEAN)) {
             return false;
+        }
+
+        if (can('generar-nota-de-credito', false)) {
+            return true;
         }
 
         if (! \App\Support\Stock\MovimientoStockFerliSupport::usaCanales()) {
@@ -2050,15 +2059,15 @@ class ArticuloController extends Controller
         }
         $articulo = $this->articuloRepository->findPorSku($sku, $empresaId);
 
-        $incluirInactivosMovimiento = self::consultaArticuloIncluyeInactivosMovimiento($request);
+        $incluirInactivos = self::consultaArticuloIncluyeInactivos($request);
 
-        if (! $incluirInactivosMovimiento
+        if (! $incluirInactivos
             && ! \App\Support\Stock\ArticuloSeleccionOperativaSupport::esSeleccionable($articulo)) {
             return response()->json(null);
         }
 
         if ($articulo
-            && ! $incluirInactivosMovimiento
+            && ! $incluirInactivos
             && $request->filled('deposito_id')
             && \App\Support\Stock\MovimientoStockFerliSupport::usaCanales()) {
             $depId = (int) $request->query('deposito_id', $request->input('deposito_id'));
@@ -2070,7 +2079,7 @@ class ArticuloController extends Controller
             if (! $ok->exists()) {
                 return response()->json(null);
             }
-        } elseif ($articulo && ! $incluirInactivosMovimiento
+        } elseif ($articulo && ! $incluirInactivos
             && strtoupper(trim((string) $request->query('canal', $request->input('canal', '')))) === \App\Models\Ventas\Canal::CODIGO_LOCAL
             && \App\Support\Stock\ArticuloEstadoCanalSupport::uiFerliActiva()
             && ! \App\Support\Ventas\FacturacionLocal\ArticuloCanalSupport::articuloOperativoLocal((int) $articulo->id)) {

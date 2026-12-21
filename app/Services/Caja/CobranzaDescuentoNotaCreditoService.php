@@ -50,6 +50,7 @@ final class CobranzaDescuentoNotaCreditoService
         float $importeCalculado,
         string $fechaCobranza,
         ?string $leyendaUsuario = null,
+        array &$ultimoNumeroPorSerie = [],
     ): array {
         if (! CobranzaDescuentoConfigSupport::habilitado()) {
             throw new InvalidArgumentException('Los descuentos con nota de crédito en cobranza están deshabilitados.');
@@ -167,6 +168,11 @@ final class CobranzaDescuentoNotaCreditoService
             ],
         ];
 
+        $serieKey = $puntoventaId.':'.$tipoNcId.':'.$letra;
+        if (($ultimoNumeroPorSerie[$serieKey] ?? 0) > 0) {
+            $payload['numerocomprobante_forzado'] = $ultimoNumeroPorSerie[$serieKey] + 1;
+        }
+
         // NCL (AFIP 203): asociación FCE obligatoria (obs. 209). venta_id del payload también asocia.
         if ($usarNcl) {
             $payload['fce_comprobante_referenciado'] = $referenciaCompro;
@@ -211,6 +217,11 @@ final class CobranzaDescuentoNotaCreditoService
             throw new Exception(
                 'La nota de crédito '.$ventaNcId.' no dejó CAE pendiente para solicitar tras confirmar la cobranza.'
             );
+        }
+
+        $numeroAsignado = (int) ($caePendiente['numero_comprobante'] ?? $ventaNc->numerocomprobante ?? 0);
+        if ($numeroAsignado > 0) {
+            $ultimoNumeroPorSerie[$serieKey] = $numeroAsignado;
         }
 
         if ($usarNcl) {
@@ -396,6 +407,7 @@ final class CobranzaDescuentoNotaCreditoService
         $empresaId = (int) ($data['empresa_id'] ?? 0);
         $fecha = (string) ($data['fecha'] ?? date('Y-m-d'));
         $emitidos = [];
+        $ultimoNumeroPorSerie = [];
 
         foreach ($descuentos as $desc) {
             if ((int) ($desc['cliente_cuentacorriente_origen_id'] ?? 0) <= 0) {
@@ -411,6 +423,7 @@ final class CobranzaDescuentoNotaCreditoService
                 (float) $desc['importe_calculado'],
                 $fecha,
                 $desc['leyenda'] ?? null,
+                $ultimoNumeroPorSerie,
             );
         }
 
