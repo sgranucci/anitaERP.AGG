@@ -86,9 +86,9 @@ final class TipotransaccionCodigoAfipSupport
         // No usar bases FCE 201–203: NCE Anita exportación no es NCE MiPyME.
         if ($letra === 'E') {
             $baseExport = match ($tipo) {
-                'FAC', 'FAE', 'FAK' => 1,
-                'ND', 'NDB', 'NDR', 'NDT', 'NDP', 'NDA', 'NDJ', 'NDI', 'NDE' => 2,
-                'NC', 'NCD', 'NCK', 'NCA', 'NCG', 'NCP', 'NCR', 'NCJ', 'NCI', 'NCE', 'NCL' => 3,
+                'FAC', 'FAE', 'FAF', 'FAK' => 1,
+                'ND', 'NDB', 'NDR', 'NDT', 'NDP', 'NDA', 'NDJ', 'NDI', 'NDE', 'NDX' => 2,
+                'NC', 'NCD', 'NCK', 'NCA', 'NCG', 'NCP', 'NCR', 'NCJ', 'NCI', 'NCE', 'NCL', 'NCX' => 3,
                 default => 0,
             };
 

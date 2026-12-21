@@ -168,7 +168,13 @@ final class ArcaFceNcMostradorSupport
             return null;
         }
 
-        $tipoAfip = ArcaCaeaAnitaTipoAfipSupport::tipoAfipDesdeAnita((string) $m[1], (string) $m[2]);
+        $tipoAnita = (string) $m[1];
+        $letra = (string) $m[2];
+        // CAEA cubre FE local (FAC/FCE A-B-C). Exportación FAE/FAF letra E → 19/21/20.
+        $tipoAfip = ArcaCaeaAnitaTipoAfipSupport::tipoAfipDesdeAnita($tipoAnita, $letra);
+        if ($tipoAfip <= 0) {
+            $tipoAfip = TipotransaccionCodigoAfipSupport::codigoAfipDesdeAnitaTipoLetra($tipoAnita, $letra);
+        }
         if ($tipoAfip <= 0) {
             return null;
         }

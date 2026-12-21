@@ -109,8 +109,12 @@
 		$("#divcodigoentrega").hide();
 
         var cliente_id = $("#cliente_id").val();
-		if (cliente_id > 0)
+		if (cliente_id > 0) {
         	completarCliente_Entrega(cliente_id);
+			if (typeof asignaDatosCliente === 'function') {
+				asignaDatosCliente(cliente_id, false);
+			}
+		}
 	  });
 
 </script>

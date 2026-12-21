@@ -21,10 +21,13 @@ class LeeCotizacionApi extends Command
                             {--desde= : Con --backfill-vacias o --importar-rango, desde YYYY-MM-DD}
                             {--hasta= : Con --backfill-vacias o --importar-rango, hasta YYYY-MM-DD}';
 
-    protected $description = 'Lee cotización dólar, euro y peso chileno (PCH) oficial BNA (ArgentinaDatos + fallback DolarApi) y la graba en cotizacion / cotizacion_moneda. En Interforming no escribe Anita; en el resto hace alta o actualización en shared, sin borrar el día.';
+    protected $description = 'Lee cotización oficial BNA (ArgentinaDatos + fallback DolarApi) solo de las monedas cargadas en el maestro (dólar, euro, PCH) y la graba en cotizacion / cotizacion_moneda. En Interforming no escribe Anita; en el resto hace alta o actualización en shared, sin borrar el día.';
 
     /** @var array<int, bool> */
     private array $monedaCatalogoCache = [];
+
+    /** @var array<int, object|null> */
+    private array $monedaCatalogoFilaCache = [];
 
     /** @var array<int, true> */
     private array $monedasExtraAvisadas = [];
@@ -77,21 +80,33 @@ class LeeCotizacionApi extends Command
         ));
         $this->avisarMonedasExtraAusentes();
 
+        if (! $this->monedaDolarGrabable()) {
+            $this->error('La moneda dólar (id '.$this->monedaIdDolar().') no está en el maestro. No se leen cotizaciones.');
+
+            return self::FAILURE;
+        }
+
         $serie = $this->leerSerieOficialArgentinaDatos($desde, $hasta);
         if ($serie === null) {
             $this->error('No se pudo leer la serie oficial de ArgentinaDatos.');
 
             return self::FAILURE;
         }
-        $serieEuro = $this->leerSerieOficialArgentinaDatos($desde, $hasta, 'eur', 'argentinadatos-eur-oficial');
-        if ($serieEuro === null) {
-            $this->warn('No se pudo leer la serie del euro. El rango sigue solo con el dólar.');
-            $serieEuro = [];
+        $serieEuro = [];
+        if ($this->monedaExtraGrabable($this->monedaIdEuro())) {
+            $serieEuro = $this->leerSerieOficialArgentinaDatos($desde, $hasta, 'eur', 'argentinadatos-eur-oficial');
+            if ($serieEuro === null) {
+                $this->warn('No se pudo leer la serie del euro. El rango sigue solo con el dólar.');
+                $serieEuro = [];
+            }
         }
-        $seriePch = $this->leerSerieOficialArgentinaDatos($desde, $hasta, 'clp', 'argentinadatos-clp-oficial');
-        if ($seriePch === null) {
-            $this->warn('No se pudo leer la serie del peso chileno. El rango sigue sin PCH.');
-            $seriePch = [];
+        $seriePch = [];
+        if ($this->monedaExtraGrabable($this->monedaIdPch())) {
+            $seriePch = $this->leerSerieOficialArgentinaDatos($desde, $hasta, 'clp', 'argentinadatos-clp-oficial');
+            if ($seriePch === null) {
+                $this->warn('No se pudo leer la serie del peso chileno. El rango sigue sin PCH.');
+                $seriePch = [];
+            }
         }
 
         $diasRango = (int) $desde->diffInDays($hasta) + 1;
@@ -319,6 +334,12 @@ class LeeCotizacionApi extends Command
      */
     private function grabarFecha(Carbon $fecha, bool $tolerarSinDato = false): ?bool
     {
+        if (! $this->monedaDolarGrabable()) {
+            $this->error('La moneda dólar (id '.$this->monedaIdDolar().') no está en el maestro. No se leen cotizaciones.');
+
+            return false;
+        }
+
         $payload = $this->leerCotizacionBna($fecha);
         if ($payload === null) {
             return $tolerarSinDato ? null : false;
@@ -495,7 +516,7 @@ class LeeCotizacionApi extends Command
             return null;
         }
 
-        $moneda = DB::table('moneda')->where('id', $extra['moneda_id'])->first(['nombre', 'abreviatura', 'codigo']);
+        $moneda = $this->monedaCatalogoFila((int) $extra['moneda_id']);
         $texto = $moneda === null
             ? ''
             : strtoupper(trim($moneda->nombre.' '.$moneda->abreviatura.' '.$moneda->codigo));
@@ -548,23 +569,62 @@ class LeeCotizacionApi extends Command
         ];
     }
 
+    private function monedaDolarGrabable(): bool
+    {
+        return $this->monedaCatalogoCoincide($this->monedaIdDolar(), ['DOLAR', 'DÓLAR', 'USD', 'U$S']);
+    }
+
     private function monedaExtraGrabable(int $monedaId): bool
     {
-        return $monedaId > 0
-            && $monedaId !== $this->monedaIdDolar()
-            && $this->monedaCatalogoExiste($monedaId);
+        if ($monedaId <= 0 || $monedaId === $this->monedaIdDolar()) {
+            return false;
+        }
+        if ($monedaId === $this->monedaIdEuro()) {
+            return $this->monedaCatalogoCoincide($monedaId, ['EURO', 'EUR']);
+        }
+        if ($monedaId === $this->monedaIdPch()) {
+            return $this->monedaCatalogoCoincide($monedaId, ['PCH', 'CHILEN', 'CLP']);
+        }
+
+        return $this->monedaCatalogoExiste($monedaId);
+    }
+
+    /**
+     * @param  list<string>  $marcas
+     */
+    private function monedaCatalogoCoincide(int $monedaId, array $marcas): bool
+    {
+        $moneda = $this->monedaCatalogoFila($monedaId);
+        if ($moneda === null) {
+            return false;
+        }
+        $texto = strtoupper(trim($moneda->nombre.' '.$moneda->abreviatura.' '.$moneda->codigo));
+        foreach ($marcas as $marca) {
+            if ($texto !== '' && str_contains($texto, strtoupper($marca))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function monedaCatalogoExiste(int $monedaId): bool
     {
+        return $this->monedaCatalogoFila($monedaId) !== null;
+    }
+
+    private function monedaCatalogoFila(int $monedaId): ?object
+    {
         if ($monedaId <= 0) {
-            return false;
+            return null;
         }
-        if (! array_key_exists($monedaId, $this->monedaCatalogoCache)) {
-            $this->monedaCatalogoCache[$monedaId] = DB::table('moneda')->where('id', $monedaId)->exists();
+        if (! array_key_exists($monedaId, $this->monedaCatalogoFilaCache)) {
+            $fila = DB::table('moneda')->where('id', $monedaId)->first(['id', 'nombre', 'abreviatura', 'codigo']);
+            $this->monedaCatalogoFilaCache[$monedaId] = $fila;
+            $this->monedaCatalogoCache[$monedaId] = $fila !== null;
         }
 
-        return $this->monedaCatalogoCache[$monedaId];
+        return $this->monedaCatalogoFilaCache[$monedaId];
     }
 
     private function avisarMonedasExtraAusentes(): void
@@ -593,6 +653,12 @@ class LeeCotizacionApi extends Command
 
     private function guardarMoneda(int $cotizacionId, int $monedaId, float $venta, float $compra): void
     {
+        if (! $this->monedaCatalogoExiste($monedaId)) {
+            $this->avisarMonedaExtraAusente($monedaId);
+
+            return;
+        }
+
         $existeMoneda = DB::table('cotizacion_moneda')
             ->where('cotizacion_id', $cotizacionId)
             ->where('moneda_id', $monedaId)
@@ -632,12 +698,16 @@ class LeeCotizacionApi extends Command
         ?array $pch = null,
     ): string {
         $linea = "{$accion} {$fechaSql}: USD venta={$venta} compra={$compra} fuente={$fuente}";
-        $linea .= $euro === null
-            ? ' EUR=sin dato'
-            : " EUR venta={$euro['venta']} compra={$euro['compra']} fuente={$euro['fuente']}";
-        $linea .= $pch === null
-            ? ' PCH=sin dato'
-            : " PCH venta={$pch['venta']} compra={$pch['compra']} fuente={$pch['fuente']}";
+        if ($this->monedaExtraGrabable($this->monedaIdEuro())) {
+            $linea .= $euro === null
+                ? ' EUR=sin dato'
+                : " EUR venta={$euro['venta']} compra={$euro['compra']} fuente={$euro['fuente']}";
+        }
+        if ($this->monedaExtraGrabable($this->monedaIdPch())) {
+            $linea .= $pch === null
+                ? ' PCH=sin dato'
+                : " PCH venta={$pch['venta']} compra={$pch['compra']} fuente={$pch['fuente']}";
+        }
 
         return $linea;
     }

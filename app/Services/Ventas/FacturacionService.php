@@ -190,6 +190,7 @@ use App\Support\Ventas\KandikoAnitaVentaTipoSupport;
 use App\Support\Ventas\VentaNumeracionEmpresaSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
+use App\Support\Configuracion\CotizacionVigenteSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
 use App\Support\Ventas\NotaCreditoPercepcionIibbSupport;
@@ -2914,6 +2915,73 @@ class FacturacionService
 		return null;
 	}
 
+	/**
+	 * NC: si el combo no mandó el PV (opción deshabilitada por circuito), usa el de la factura origen.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>
+	 */
+	private function completarPuntoventaDesdeFacturaOrigen(array $data): array
+	{
+		if ((int) ($data['puntoventa_id'] ?? 0) > 0) {
+			return $data;
+		}
+
+		$ventaId = (int) ($data['venta_id'] ?? 0);
+		$tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
+		if ($ventaId <= 0 || ! VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId($tipoId)) {
+			return $data;
+		}
+
+		$pvOrigen = (int) (Venta::query()->whereKey($ventaId)->value('puntoventa_id') ?? 0);
+		if ($pvOrigen > 0) {
+			$data['puntoventa_id'] = $pvOrigen;
+		}
+
+		return $data;
+	}
+
+	/**
+	 * NC: el tipo de cambio es el de la factura que anula, no el vigente del día de la NC.
+	 *
+	 * @param  array<string, mixed>  $data
+	 * @return array<string, mixed>
+	 */
+	private function completarCotizacionDesdeFacturaOrigen(array $data): array
+	{
+		$ventaId = (int) ($data['venta_id'] ?? 0);
+		$tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
+		if ($ventaId <= 0 || ! VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId($tipoId)) {
+			return $data;
+		}
+
+		$origen = Venta::query()->whereKey($ventaId)->first(['moneda_id', 'cotizacion']);
+		if ($origen === null) {
+			return $data;
+		}
+
+		$monedaOrigen = (int) ($origen->moneda_id ?? 0);
+		$monedaNc = (int) ($data['moneda_id'] ?? 0);
+		if ($monedaNc > 0 && $monedaOrigen > 0 && $monedaNc !== $monedaOrigen) {
+			return $data;
+		}
+
+		$cotOrigen = (float) ($origen->cotizacion ?? 0);
+		if ($monedaOrigen <= CotizacionVigenteSupport::MONEDA_LOCAL_ID) {
+			if ($cotOrigen > 0) {
+				$data['cotizacion'] = $cotOrigen;
+			}
+
+			return $data;
+		}
+
+		if ($cotOrigen > CotizacionVigenteSupport::COTIZACION_MINIMA_EXTRANJERA) {
+			$data['cotizacion'] = $cotOrigen;
+		}
+
+		return $data;
+	}
+
 	// Calcula factura general
 
 	/**
@@ -2948,6 +3016,8 @@ class FacturacionService
 		VentaNotaCreditoPrecioLiteralSupport::aplicarImpuestosFacturaOrigen($data);
 		VentaNotaCreditoPrecioLiteralSupport::aplicarDescuentosFacturaOrigen($data);
 		\App\Support\Ventas\FacturacionLocal\FacturacionLocalNcPrecioSupport::normalizarPayloadNc($data);
+		$data = $this->completarPuntoventaDesdeFacturaOrigen($data);
+		$data = $this->completarCotizacionDesdeFacturaOrigen($data);
 
 		if (empty($data['_sin_guardar_preferencia']) && ! $this->esTramoDivisionVillafranca($data)) {
 			UsuarioPreferenciaFacturacionSupport::guardar($data);
@@ -3885,6 +3955,8 @@ class FacturacionService
 		}
 
 		$data = $this->normalizaItemsFacturaGeneralDesdePedido($data);
+		$data = $this->completarPuntoventaDesdeFacturaOrigen($data);
+		$data = $this->completarCotizacionDesdeFacturaOrigen($data);
 
 		if (! $this->esTramoDivisionVillafranca($data)) {
 			UsuarioPreferenciaFacturacionSupport::guardar($data);
@@ -4060,7 +4132,7 @@ class FacturacionService
 				$comprobantesAsociadosMostrador = [];
 			} elseif ($asocParsed === null) {
 				$recibido = mb_substr($refCodigo, 0, 40);
-				return ['error' => 'Comprobante referenciado inválido ("'.$recibido.'"). Ej.: FCE A-00008-00001234 o FAC A-00008-00001234.'];
+				return ['error' => 'Comprobante referenciado inválido ("'.$recibido.'"). Ej.: FAE E-00004-00000724, FCE A-00008-00001234 o FAC A-00008-00001234.'];
 			} elseif (ArcaFceNcMostradorSupport::esTipoFacturaFce((int) $asocParsed['tipo'])) {
 				$referenciaFactura = $refCodigo;
 				$comprobantesAsociadosMostrador = [$asocParsed];

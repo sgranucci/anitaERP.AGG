@@ -66,4 +66,30 @@ final class ArcaFceNcMostradorSupportTest extends TestCase
         self::assertFalse(ArcaFceNcMostradorSupport::exigeAsociacionFce(8));
         self::assertSame(203, ArcaFceNcMostradorSupport::codigoAfipDesdeTipo((object) ['codigo' => '203']));
     }
+
+    public function test_parsea_fae_exportacion_y_fac_local(): void
+    {
+        $fae = ArcaFceNcMostradorSupport::parsearCodigoComprobante('FAE E-00004-724');
+        self::assertNotNull($fae);
+        self::assertSame(19, $fae['tipo']);
+        self::assertSame(4, $fae['ptovta']);
+        self::assertSame(724, $fae['nro']);
+
+        $faf = ArcaFceNcMostradorSupport::parsearCodigoComprobante('FAF E-00004-00000724');
+        self::assertNotNull($faf);
+        self::assertSame(19, $faf['tipo']);
+
+        $fac = ArcaFceNcMostradorSupport::parsearCodigoComprobante('FAC A-00008-00001234');
+        self::assertNotNull($fac);
+        self::assertSame(1, $fac['tipo']);
+        self::assertSame(8, $fac['ptovta']);
+        self::assertSame(1234, $fac['nro']);
+
+        $nceLocal = ArcaFceNcMostradorSupport::parsearCodigoComprobante('NCE A-00008-00000009');
+        self::assertNotNull($nceLocal);
+        self::assertSame(3, $nceLocal['tipo']);
+
+        self::assertNull(ArcaFceNcMostradorSupport::parsearCodigoComprobante('FAE E-00004'));
+        self::assertFalse(ArcaFceNcMostradorSupport::facturaEsFce((object) ['codigo' => 'FAE E-00004-724']));
+    }
 }

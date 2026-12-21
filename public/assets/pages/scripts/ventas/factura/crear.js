@@ -512,6 +512,38 @@
 		return 'Debe elegir un punto de venta.';
 	}
 
+	function codigoDocumentoCircuitoFactura() {
+		return String(
+			window.facturacionCodigoDocumento
+			|| $('#codigofactura').val()
+			|| $('#codigo').val()
+			|| ''
+		);
+	}
+
+	function procesoFacturaUsaPuntoVentaOrigen() {
+		var proceso = ($('#formgeneral').attr('data-factura-proceso') || '');
+		return proceso === 'nc' || proceso === 'nd';
+	}
+
+	function asegurarPuntoVentaOrigenFactura() {
+		if (!procesoFacturaUsaPuntoVentaOrigen()) {
+			return $('#puntoventa_id').val() || '';
+		}
+		var actual = String($('#puntoventa_id').val() || '');
+		var def = String($('#puntoventadefault_id').val() || '');
+		var id = actual || def;
+		if (!id) {
+			return '';
+		}
+		var $opt = $('#puntoventa_id option[value="' + id + '"]');
+		if ($opt.length) {
+			$opt.prop('disabled', false).show();
+			$('#puntoventa_id').val(id).trigger('change.select2');
+		}
+		return String($('#puntoventa_id').val() || id);
+	}
+
 	function anularEmisionConfirmadaCobranza() {
 		if (window.FacturaCobranzaContado && typeof window.FacturaCobranzaContado.anularEmisionConfirmada === 'function') {
 			window.FacturaCobranzaContado.anularEmisionConfirmada();
@@ -525,7 +557,7 @@
 			return;
 		}
 
-		var puntoventaId = $('#puntoventa_id').val();
+		var puntoventaId = asegurarPuntoVentaOrigenFactura();
 		if (!puntoventaId) {
 			var msgPv = mensajeFaltaPuntoVentaFactura();
 			anularEmisionConfirmadaCobranza();
@@ -587,6 +619,9 @@
 		iniciarOverlayProcesoFactura();
 
 		var fd = new FormData(form);
+		if (puntoventaId && !fd.get('puntoventa_id')) {
+			fd.set('puntoventa_id', puntoventaId);
+		}
 		fd.append('ajax_overlay', '1');
 		var retornoFactura = pathRetornoOrigenFactura();
 		if (retornoFactura && !fd.has('retorno_index')) {
@@ -749,7 +784,7 @@
 		}
 
         var tipotransaccion_id = $("#tipotransaccion_id").val();
-		var puntoventa_id = $("#puntoventa_id").val();
+		var puntoventa_id = asegurarPuntoVentaOrigenFactura();
 
         if (tipotransaccion_id == '')
         {
@@ -1053,19 +1088,20 @@
 			if ($('#letra_cliente_factura').length) {
 				$('#letra_cliente_factura').val(window.facturacionLetraCliente);
 			}
-			if (window.FacturacionCircuitoAfip && flCambioCliente) {
+			if (window.FacturacionCircuitoAfip && (flCambioCliente || procesoFacturaUsaPuntoVentaOrigen())) {
 				window.FacturacionCircuitoAfip.aplicar(
 					$('#tipotransaccion_id'),
 					$('#puntoventa_id'),
 					{
 						letraCliente: window.facturacionLetraCliente,
-						codigoDocumento: window.facturacionCodigoDocumento || '',
+						codigoDocumento: codigoDocumentoCircuitoFactura(),
 						ignorarTipoActual: true,
 						exigirEleccionPv: true,
 						preferPvId: $('#puntoventadefault_id').val(),
 						preferTipoId: $('#tipotransacciondefault_id').val()
 					}
 				);
+				asegurarPuntoVentaOrigenFactura();
 			}
 		});
 		
@@ -1421,9 +1457,15 @@
 		// Arma todos los puntos de venta. El circuito muestra u oculta los de exportación (00102 Tierra del Fuego, etc.).
 		selectPuntoVenta.empty();
 		selectPuntoVenta.append('<option value="">-- Seleccionar punto de venta --</option>');
+		if (!window.facturacionCodigoDocumento) {
+			window.facturacionCodigoDocumento = codigoDocumentoCircuitoFactura();
+		}
+		if (!window.facturacionLetraCliente) {
+			window.facturacionLetraCliente = String($('#letra_cliente_factura').val() || '').toUpperCase();
+		}
 		var ctxCircuitoFac = {
 			letraCliente: ($('#letra_cliente_factura').val() || window.facturacionLetraCliente || ''),
-			codigoDocumento: (window.facturacionCodigoDocumento || ''),
+			codigoDocumento: codigoDocumentoCircuitoFactura(),
 			preferPvId: puntoVentaDefault,
 			exigirEleccionPv: true
 		};
@@ -1442,7 +1484,9 @@
 		}
 
 		var esNcFactura = $('#formgeneral').attr('data-factura-proceso') === 'nc';
-		if (esNcFactura && puntoVentaDefault && !selectPuntoVenta.find('option[value="' + puntoVentaDefault + '"]').length) {
+		var esNdFactura = $('#formgeneral').attr('data-factura-proceso') === 'nd';
+		var esNcNdFactura = esNcFactura || esNdFactura;
+		if (esNcNdFactura && puntoVentaDefault && !selectPuntoVenta.find('option[value="' + puntoVentaDefault + '"]').length) {
 			$.each(sel_puntoventa, function (_, item) {
 				if (String(item.id) !== String(puntoVentaDefault)) {
 					return;
@@ -1457,7 +1501,8 @@
 			});
 		}
 
-		if (esNcFactura && puntoVentaDefault && selectPuntoVenta.find('option[value="' + puntoVentaDefault + '"]').length) {
+		if (esNcNdFactura && puntoVentaDefault && selectPuntoVenta.find('option[value="' + puntoVentaDefault + '"]').length) {
+			selectPuntoVenta.find('option[value="' + puntoVentaDefault + '"]').prop('disabled', false).show();
 			selectPuntoVenta.val(String(puntoVentaDefault)).trigger('change.select2');
 			leePuntoVenta(puntoVentaDefault);
 			$.get(carpetaBase + '/ventas/leeunpuntoventa/' + puntoVentaDefault, function (data) {
@@ -1468,7 +1513,7 @@
 					window.restaurarFocoInicialFacturaSiCorresponde();
 				}
 			});
-		} else if (!esNcFactura && puntoVentaDefault) {
+		} else if (!esNcNdFactura && puntoVentaDefault) {
 			selectPuntoVenta.val(puntoVentaDefault);
 			leePuntoVenta(puntoVentaDefault);
 			$.get(carpetaBase + '/ventas/leeunpuntoventa/' + puntoVentaDefault, function (data) {
@@ -1531,13 +1576,14 @@
 			if (window.facturaCircuitoListo && window.FacturacionCircuitoAfip) {
 				window.FacturacionCircuitoAfip.aplicar($('#tipotransaccion_id'), $('#puntoventa_id'), {
 					letraCliente: ($('#letra_cliente_factura').val() || window.facturacionLetraCliente || ''),
-					codigoDocumento: window.facturacionCodigoDocumento || '',
+					codigoDocumento: codigoDocumentoCircuitoFactura(),
 					tipoAbreviatura: $(this).attr('data-abreviatura') || '',
 					tipoCodigo: $(this).attr('data-codigo') || '',
 					exigirEleccionPv: true,
 					preferPvId: $('#puntoventadefault_id').val(),
 					preferTipoId: $(this).val()
 				});
+				asegurarPuntoVentaOrigenFactura();
 			}
 		});
 		$('#puntoventa_id').on('change.conceptoVentaMtxca', function () {
