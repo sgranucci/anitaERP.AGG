@@ -845,6 +845,7 @@ class ClienteController extends Controller
     {
         if (! can('crear-pedidos', false) && ! can('actualizar-pedidos', false)
             && ! can('crear-factura', false) && ! can('editar-factura', false)
+            && ! can('generar-nota-de-credito', false)
             && ! can('crear-cobranza', false) && ! can('editar-cobranza', false)
             && ! can('actualizar-cobranza', false)) {
             can('crear-pedidos');
@@ -889,7 +890,8 @@ class ClienteController extends Controller
     public function validarApocOperacion(Request $request, $id): \Illuminate\Http\JsonResponse
     {
         if (! can('crear-pedidos', false) && ! can('actualizar-pedidos', false)
-            && ! can('crear-factura', false) && ! can('editar-factura', false)) {
+            && ! can('crear-factura', false) && ! can('editar-factura', false)
+            && ! can('generar-nota-de-credito', false)) {
             can('crear-pedidos');
         }
 

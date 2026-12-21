@@ -271,7 +271,12 @@ class FacturacionController extends Controller
      */
     public function crear()
     {
-        can('crear-factura');
+        $pideNc = request('modo') === 'nc';
+        // El botón Nota de crédito del listado entra por crear?modo=nc.
+        // El rol Ventas tiene generar-nota-de-credito y no crear-factura.
+        if (! ($pideNc && can('generar-nota-de-credito', false))) {
+            can('crear-factura');
+        }
 
         $this->armarTablasVista($deposito_query, $cliente_query,
                                 $condicionventa_query, $vendedor_query, $transporte_query,
@@ -300,7 +305,7 @@ class FacturacionController extends Controller
             array_splice($unidadmedida_query, 1, 1);
         }
 
-        $modoNc = request('modo') === 'nc' && can('generar-nota-de-credito', false);
+        $modoNc = $pideNc && can('generar-nota-de-credito', false);
         if ($modoNc) {
             $tipotransaccion_query = $this->tipotransaccionRepository->all(['C'], ['A']);
             $primeroNc = $tipotransaccion_query->first();
@@ -327,6 +332,8 @@ class FacturacionController extends Controller
     {
         if (
             ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('generar-nota-de-credito', false)
             && ! can('editar-pedidos', false)
             && ! can('crear-remitos', false)
             && ! can('editar-remitos', false)
@@ -403,7 +410,11 @@ class FacturacionController extends Controller
 
     public function apiCobranzaContadoConfig(Request $request): JsonResponse
     {
-        if (! can('crear-factura', false) && ! can('editar-factura', false)) {
+        if (
+            ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('generar-nota-de-credito', false)
+        ) {
             can('crear-factura');
         }
 

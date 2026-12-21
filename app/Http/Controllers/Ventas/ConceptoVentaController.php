@@ -248,6 +248,7 @@ class ConceptoVentaController extends Controller
             || can('editar-conceptos-venta', false)
             || can('crear-factura', false)
             || can('editar-factura', false)
+            || can('generar-nota-de-credito', false)
             || can('crear-tipos-transacciones', false)
             || can('editar-tipos-transacciones', false)
             || can('listar-ventas-por-concepto', false)

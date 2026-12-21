@@ -268,7 +268,8 @@ class ContratoVentaController extends Controller
             || can('listar-contrato-venta-cola', false)
             || can('facturar-contrato-venta-cola', false)
             || can('crear-factura', false)
-            || can('editar-factura', false);
+            || can('editar-factura', false)
+            || can('generar-nota-de-credito', false);
     }
 
     /**

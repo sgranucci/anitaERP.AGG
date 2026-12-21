@@ -202,6 +202,7 @@ class CondicionventaController extends Controller
             ! can('listar-condiciones-de-venta', false)
             && ! can('crear-factura', false)
             && ! can('editar-factura', false)
+            && ! can('generar-nota-de-credito', false)
             && ! can('crear-pedidos', false)
             && ! can('editar-pedidos', false)
         ) {
