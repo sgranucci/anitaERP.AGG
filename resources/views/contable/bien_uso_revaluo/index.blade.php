@@ -8,6 +8,8 @@
 <script src="{{ asset('assets/pages/scripts/contable/bien_uso_indice/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/bien_uso_indice/consulta.js')) }}"></script>
 <script src="{{ asset('assets/pages/scripts/contable/centrocosto/consulta.js') }}"></script>
 <script src="{{ asset('assets/pages/scripts/reportes/empresas_checkboxes.js') }}"></script>
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}"></script>
 <script>
 (function () {
     var form = document.getElementById('form-bien-uso-revaluo');
@@ -132,73 +134,43 @@
 
             @if (!empty($consultado) && $filas)
                 <div class="card-body border-top">
+                    @if (!empty($resultado['meta']['advertencias']))
+                        <div class="alert alert-warning py-2 mb-3">
+                            <i class="fa fa-exclamation-triangle mr-1"></i>
+                            @foreach ($resultado['meta']['advertencias'] as $adv)
+                                <div>{{ $adv }}</div>
+                            @endforeach
+                        </div>
+                    @endif
                     @include('includes.exportar-tabla-queryparams', [
                         'ruta' => 'listar_bien_uso_revaluo',
                         'queryparams' => $filtrosQuery ?? [],
                     ])
+                    @php $columnasRevaluo = \App\Support\Contable\BienUsoRevaluoColumnas::definiciones(); @endphp
                     <p class="small text-muted mb-2">
-                        {{ (int) ($resultado['meta']['cantidad'] ?? 0) }} bienes
-                        @if (!empty($resultado['meta']['indice_nombre']))
-                            · Índice: {{ $resultado['meta']['indice_nombre'] }}
-                        @endif
+                        {{ (int) ($resultado['meta']['cantidad'] ?? 0) }} bienes ·
+                        {{ \App\Support\Contable\BienUsoRevaluoColumnas::subtitulo($resultado['meta'] ?? []) }}
+                        · Totales sobre todos los bienes del filtro.
                     </p>
-                    <div class="table-responsive">
-                        <table class="table table-sm table-bordered table-hover" id="tabla-paginada">
-                            <thead style="background:#85C1E9;color:#17202A;">
-                                <tr>
-                                    <th>Código</th>
-                                    <th>Descripción</th>
-                                    <th>V.U.</th>
-                                    <th>Trans.</th>
-                                    <th class="text-right">Valor origen</th>
-                                    <th class="text-right">Amort. acum.</th>
-                                    <th class="text-right">Amort. ej.</th>
-                                    <th class="text-right">Amort. mens.</th>
-                                    <th class="text-right">V. residual</th>
-                                    <th class="text-right">Coef.</th>
-                                    <th class="text-right">V. actual</th>
-                                    <th class="text-right">Incr. revalúo</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($filas as $f)
-                                    <tr>
-                                        <td>
-                                            <a class="text-primary" target="_blank" rel="noopener"
-                                               href="{{ route('editar_bien_uso', ['id' => $f['bien_uso_id'], 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}">
-                                                {{ $f['codigo_bien'] }}
-                                            </a>
-                                        </td>
-                                        <td>{{ $f['descripcion'] }}</td>
-                                        <td>{{ $f['vida_util'] }}</td>
-                                        <td>{{ $f['vida_util_transcurrida'] }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['valor_origen_cierre'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['amort_acum_inicio'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['amort_ejercicio'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['amort_mensual'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['valor_residual_contable'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['coef_act'], 3, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['valor_actual'], 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) $f['incr_revaluo'], 2, ',', '.') }}</td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                            @if (!empty($resultado['totales']))
-                                <tfoot>
-                                    <tr style="font-weight:bold;background:#D6EAF8;">
-                                        <td colspan="4">Totales</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['valor_origen_cierre'] ?? 0), 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['amort_acum_inicio'] ?? 0), 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['amort_ejercicio'] ?? 0), 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['amort_mensual'] ?? 0), 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['valor_residual_contable'] ?? 0), 2, ',', '.') }}</td>
-                                        <td></td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['valor_actual'] ?? 0), 2, ',', '.') }}</td>
-                                        <td class="text-right">{{ number_format((float) ($resultado['totales']['incr_revaluo'] ?? 0), 2, ',', '.') }}</td>
-                                    </tr>
-                                </tfoot>
-                            @endif
-                        </table>
+                    <div class="tabla-ancha-grilla" data-tabla-ancha>
+                        <div class="tabla-ancha-scroll-top" hidden>
+                            <div class="tabla-ancha-scroll-top-inner"></div>
+                        </div>
+                        <div class="tabla-ancha-wrap">
+                            <table class="table table-sm table-bordered table-hover mb-0 tabla-ancha" id="tabla-paginada">
+                                <thead style="background:#85C1E9;color:#17202A;">
+                                    @include('contable.bien_uso_revaluo.partials.fila_columnas', ['columnas' => $columnasRevaluo])
+                                </thead>
+                                <tbody>
+                                    @include('contable.bien_uso_revaluo.partials.filas_datos', [
+                                        'columnas' => $columnasRevaluo,
+                                        'filas' => $filas,
+                                        'totales' => $resultado['totales'] ?? [],
+                                        'modo' => 'pantalla',
+                                    ])
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                     {{ $filas->appends($filtrosQuery ?? [])->links() }}
                 </div>

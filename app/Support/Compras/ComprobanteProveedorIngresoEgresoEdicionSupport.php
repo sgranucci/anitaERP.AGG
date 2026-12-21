@@ -2,7 +2,9 @@
 
 namespace App\Support\Compras;
 
+use App\Models\Caja\Caja_Movimiento;
 use App\Models\Contable\Asiento;
+use App\Support\Caja\IngresoEgresoVisibilidadSupport;
 use Illuminate\Database\Eloquent\Model;
 use RuntimeException;
 
@@ -37,10 +39,38 @@ final class ComprobanteProveedorIngresoEgresoEdicionSupport
             return null;
         }
 
+        if (! IngresoEgresoVisibilidadSupport::movimientoAccesiblePorId($cajaId)) {
+            return null;
+        }
+
         return route('editar_ingresoegreso', [
             'id' => $cajaId,
             'origen' => 'ingresoegreso',
         ]);
+    }
+
+    /**
+     * Cuando la factura se ve en Compras pero el movimiento de caja queda fuera del alcance.
+     */
+    public static function avisoAlcanceMovimiento(Model $comprobante): ?string
+    {
+        $cajaId = (int) ($comprobante->caja_movimiento_id ?? 0);
+        if ($cajaId <= 0 || ! can('editar-ingresos-egresos-caja', false)) {
+            return null;
+        }
+
+        if (IngresoEgresoVisibilidadSupport::movimientoAccesiblePorId($cajaId)) {
+            return null;
+        }
+
+        $existe = Caja_Movimiento::query()
+            ->whereKey($cajaId)
+            ->where(function ($q) {
+                $q->whereNull('cobranza_id')->orWhere('cobranza_id', 0);
+            })
+            ->exists();
+
+        return $existe ? IngresoEgresoVisibilidadSupport::mensajeFueraDeAlcance() : null;
     }
 
     /**

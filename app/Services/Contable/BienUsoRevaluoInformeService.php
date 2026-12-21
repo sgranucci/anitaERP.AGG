@@ -72,6 +72,14 @@ final class BienUsoRevaluoInformeService
         $persistir = (bool) ($filtros['persistir'] ?? true);
 
         $indice = $indiceId ? BienUsoIndice::query()->find($indiceId) : null;
+        $advertencias = [];
+        if ($indice && ! $this->procesador->tieneCoeficiente((int) $indice->id, $periodoBase)) {
+            $advertencias[] = sprintf(
+                'El índice «%s» no tiene coeficiente cargado para el período %s (se usó 1,000 como respaldo). Cargue el coeficiente en Índices de bienes de uso y vuelva a ejecutar el revalúo.',
+                $indice->nombre,
+                $periodoBase
+            );
+        }
 
         $query = $this->queryBienes($filtros);
         /** @var Collection<int, BienUso> $bienes */
@@ -118,6 +126,7 @@ final class BienUsoRevaluoInformeService
                 'fl_mon_origen' => $flMonOrigen,
                 'filtrar_bajas' => $filtrarBajas,
                 'cantidad' => count($filas),
+                'advertencias' => $advertencias,
             ],
         ];
     }
@@ -196,6 +205,7 @@ final class BienUsoRevaluoInformeService
             'amort_ejercicio_act' => 0.0,
             'valor_origen_act' => 0.0,
             'valor_residual_contable_act' => 0.0,
+            'valor_comienzo' => 0.0,
             'valor_actual' => 0.0,
             'incr_revaluo' => 0.0,
         ];

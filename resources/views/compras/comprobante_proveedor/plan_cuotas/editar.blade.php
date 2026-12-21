@@ -47,6 +47,8 @@
                         . El plan de cuotas se cambia en ese movimiento.
                         @if (! empty($url_ingreso_egreso))
                             <a href="{{ $url_ingreso_egreso }}" class="alert-link">Abrir el movimiento</a>
+                        @elseif (! empty($aviso_alcance_ingreso_egreso))
+                            {{ $aviso_alcance_ingreso_egreso }}
                         @endif
                     </div>
                 @elseif (! empty($mensaje_bloqueo))

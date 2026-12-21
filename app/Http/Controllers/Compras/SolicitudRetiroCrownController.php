@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use ZipArchive;
 
 /**
- * Carga de solicitudes de retiro a Interbanking y Banco Francés (p-cargasolret).
+ * Carga de solicitudes de retiro a Interbanking y, para CVU, Francés o Macro (p-cargasolret).
  */
 class SolicitudRetiroCrownController extends Controller
 {
@@ -57,7 +57,11 @@ class SolicitudRetiroCrownController extends Controller
             'fecha' => ['required', 'date'],
             'secuencia' => ['required', 'integer', 'min:1', 'max:99999999'],
             'archivo' => ['required', 'file', 'max:20480'],
+            'banco_cvu' => ['required', 'in:'.implode(',', array_keys(SolicitudRetiroCrownSupport::BANCOS_CVU))],
+            'cuenta_debito_macro' => ['nullable', 'string', 'max:32'],
         ], [
+            'banco_cvu.required' => 'Elija el banco para los CVU.',
+            'banco_cvu.in' => 'Banco para CVU inválido.',
             'cbu_origen.required' => 'Ingrese el CBU de la cuenta origen.',
             'fecha.required' => 'Indique la fecha del archivo.',
             'secuencia.required' => 'Indique la secuencia.',
@@ -81,11 +85,33 @@ class SolicitudRetiroCrownController extends Controller
             return back()->withInput()->with('mensaje_error', 'El archivo está vacío.');
         }
 
+        $bancoCvu = (string) $request->input('banco_cvu');
+        $cuentaDebitoMacro = '';
+        if ($bancoCvu === SolicitudRetiroCrownSupport::BANCO_MACRO) {
+            $cuentaDebitoMacro = preg_replace('/\D+/', '', (string) $request->input('cuenta_debito_macro')) ?? '';
+            if ($cuentaDebitoMacro === '') {
+                $cuentaDebitoMacro = SolicitudRetiroCrownSupport::cuentaDebitoMacroDesdeCbu($cbu['cbu']);
+            }
+            if (strlen($cuentaDebitoMacro) !== 15) {
+                return back()->withInput()->with(
+                    'mensaje_error',
+                    'Cuenta débito Macro: tiene que tener 15 dígitos. Si el CBU origen no es del Macro, cárguela a mano.'
+                );
+            }
+        }
+
         $fechaYmd = InterbankingArchivoPagoFormatoSupport::ymdDesdeFecha((string) $request->input('fecha'));
         $secuencia = (int) $request->input('secuencia');
-        $resultado = SolicitudRetiroCrownSupport::procesar($contenido, $cbu['cbu'], $fechaYmd, $secuencia);
+        $resultado = SolicitudRetiroCrownSupport::procesar(
+            $contenido,
+            $cbu['cbu'],
+            $fechaYmd,
+            $secuencia,
+            $bancoCvu,
+            $cuentaDebitoMacro
+        );
 
-        $creadas = (int) $resultado['cantidad_interbanking'] + (int) $resultado['cantidad_frances'];
+        $creadas = (int) $resultado['cantidad_interbanking'] + (int) $resultado['cantidad_cvu'];
         if ($creadas <= 0) {
             return back()->withInput()->with(
                 'mensaje_error',
@@ -99,13 +125,15 @@ class SolicitudRetiroCrownController extends Controller
             'filas' => $resultado['filas'],
             'omitidas' => $resultado['omitidas'],
             'interbanking' => $resultado['interbanking'],
-            'frances' => $resultado['frances'],
+            'banco_cvu' => $resultado['banco_cvu'],
+            'archivo_cvu' => $resultado['archivo_cvu'],
             'cantidad_datos' => $resultado['cantidad_datos'],
             'cantidad_interbanking' => $resultado['cantidad_interbanking'],
-            'cantidad_frances' => $resultado['cantidad_frances'],
+            'cantidad_cvu' => $resultado['cantidad_cvu'],
             'cantidad_no_autorizadas' => $resultado['cantidad_no_autorizadas'],
             'total_interbanking' => $resultado['total_interbanking'],
-            'total_frances' => $resultado['total_frances'],
+            'total_cvu' => $resultado['total_cvu'],
+            'cuenta_debito_macro' => $cuentaDebitoMacro,
             'secuencia' => $secuencia,
             'fecha' => (string) $request->input('fecha'),
             'cbu_origen' => $cbu['cbu'],
@@ -114,7 +142,42 @@ class SolicitudRetiroCrownController extends Controller
         return redirect()
             ->route('solicitud_retiro_crown')
             ->with('mensaje', 'Listo: '.$creadas.' solicitud(es). Interbanking '
-                .$resultado['cantidad_interbanking'].', Francés '.$resultado['cantidad_frances'].'.');
+                .$resultado['cantidad_interbanking'].', '.self::nombreBancoCvu($resultado['banco_cvu']).' '
+                .$resultado['cantidad_cvu'].'.');
+    }
+
+    private static function nombreBancoCvu(string $banco): string
+    {
+        return $banco === SolicitudRetiroCrownSupport::BANCO_MACRO ? 'Macro' : 'Francés';
+    }
+
+    /**
+     * @param  array<string, mixed>  $guardado
+     * @return array{contenido:string, banco:string, nombre_zip:string, nombre_descarga:string, mime:string}
+     */
+    private static function archivoCvu(array $guardado, string $fecha, string $secuencia): array
+    {
+        $banco = (string) ($guardado['banco_cvu'] ?? SolicitudRetiroCrownSupport::BANCO_FRANCES);
+        // Sesiones generadas antes del selector guardaban solo 'frances'.
+        $contenido = (string) ($guardado['archivo_cvu'] ?? $guardado['frances'] ?? '');
+
+        if ($banco === SolicitudRetiroCrownSupport::BANCO_MACRO) {
+            return [
+                'contenido' => $contenido,
+                'banco' => $banco,
+                'nombre_zip' => 'OPG.TXT',
+                'nombre_descarga' => 'macro_opg_'.$fecha.'_'.$secuencia.'.txt',
+                'mime' => 'text/plain; charset=UTF-8',
+            ];
+        }
+
+        return [
+            'contenido' => $contenido,
+            'banco' => SolicitudRetiroCrownSupport::BANCO_FRANCES,
+            'nombre_zip' => 'frances.csv',
+            'nombre_descarga' => 'frances_'.$fecha.'_'.$secuencia.'.csv',
+            'mime' => 'text/csv; charset=UTF-8',
+        ];
     }
 
     public function descargar(Request $request, string $tipo): Response|BinaryFileResponse|RedirectResponse
@@ -143,16 +206,17 @@ class SolicitudRetiroCrownController extends Controller
             ]);
         }
 
-        if ($tipo === 'frances') {
-            $contenido = (string) ($guardado['frances'] ?? '');
-            if ($contenido === '') {
+        $cvu = self::archivoCvu($guardado, $fecha, $secuencia);
+
+        if ($tipo === 'cvu' || $tipo === 'frances') {
+            if ($cvu['contenido'] === '') {
                 return redirect()->route('solicitud_retiro_crown')
-                    ->with('mensaje_error', 'Esta generación no tiene movimientos para el Francés.');
+                    ->with('mensaje_error', 'Esta generación no tiene movimientos para el '.self::nombreBancoCvu($cvu['banco']).'.');
             }
 
-            return response($contenido, 200, [
-                'Content-Type' => 'text/csv; charset=UTF-8',
-                'Content-Disposition' => 'attachment; filename="frances_'.$fecha.'_'.$secuencia.'.csv"',
+            return response($cvu['contenido'], 200, [
+                'Content-Type' => $cvu['mime'],
+                'Content-Disposition' => 'attachment; filename="'.$cvu['nombre_descarga'].'"',
             ]);
         }
 
@@ -175,12 +239,12 @@ class SolicitudRetiroCrownController extends Controller
         }
 
         $ib = (string) ($guardado['interbanking'] ?? '');
-        $fr = (string) ($guardado['frances'] ?? '');
+        $fr = $cvu['contenido'];
         if ($ib !== '') {
             $zip->addFromString('solretiro.txt', $ib);
         }
         if ($fr !== '') {
-            $zip->addFromString('frances.csv', $fr);
+            $zip->addFromString($cvu['nombre_zip'], $fr);
         }
         $zip->close();
 

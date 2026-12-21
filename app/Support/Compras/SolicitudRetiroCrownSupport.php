@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace App\Support\Compras;
 
 use App\Support\Caja\InterbankingArchivoPagoFormatoSupport;
+use App\Support\Caja\Macro\MacroArchivoPagoFormatoSupport;
 
 /**
  * Carga masiva de solicitudes de retiro (Anita p-cargasolret.c).
  *
  * El CSV (BETSUR o DRO) trae las mismas columnas: operación, monto, estado,
  * nombre, apellido, DNI, CUIT, CBU y banco. Monto en cero no se graba.
- * Banco que empieza con "PROBABLE CVU" sale a frances.csv; el resto, a
- * solretiro.txt (cabecera *U* + renglones *M*, mismo layout que Interbanking).
+ * Banco que empieza con "PROBABLE CVU" sale al banco elegido para CVU:
+ * frances.csv (Francés) u OPG.TXT de Transferencias a Terceros (Macro).
+ * El resto, a solretiro.txt (cabecera *U* + renglones *M*, layout Interbanking).
  */
 final class SolicitudRetiroCrownSupport
 {
@@ -23,28 +25,56 @@ final class SolicitudRetiroCrownSupport
     /** Código de concepto del archivo Francés, fijo en p-cargasolret.c. */
     public const CONCEPTO_FRANCES = 'VAR';
 
+    public const BANCO_FRANCES = 'frances';
+
+    public const BANCO_MACRO = 'macro';
+
+    public const BANCOS_CVU = [
+        self::BANCO_FRANCES => 'Francés (frances.csv)',
+        self::BANCO_MACRO => 'Macro (OPG.TXT)',
+    ];
+
+    public const CODIGO_BCRA_MACRO = 285;
+
+    /** Macro Transferencias a Terceros: sucursal de entrega fija del diseño. */
+    public const MACRO_SUCURSAL_ENTREGA = 302;
+
+    /** Macro Transferencias a Terceros: descripción de la transferencia (VAR, CUO, HAB…). */
+    public const MACRO_CONCEPTO = 'VAR';
+
+    /** Macro: transferencia a otros bancos o billeteras (CVU). No se mezcla con 18 (cuentas Macro). */
+    public const MACRO_MODALIDAD_OTROS_BANCOS = 12;
+
     /**
      * @return array{
      *     filas: list<array<string, mixed>>,
      *     omitidas: list<array{linea:int, motivo:string}>,
      *     interbanking: string,
-     *     frances: string,
+     *     banco_cvu: string,
+     *     archivo_cvu: string,
      *     cantidad_datos: int,
      *     cantidad_interbanking: int,
-     *     cantidad_frances: int,
+     *     cantidad_cvu: int,
      *     cantidad_no_autorizadas: int,
      *     total_interbanking: float,
-     *     total_frances: float
+     *     total_cvu: float
      * }
      */
-    public static function procesar(string $csv, string $cbuOrigen, int $fechaYmd, int $secuencia): array
-    {
+    public static function procesar(
+        string $csv,
+        string $cbuOrigen,
+        int $fechaYmd,
+        int $secuencia,
+        string $bancoCvu = self::BANCO_FRANCES,
+        string $cuentaDebitoMacro = '',
+    ): array {
+        $bancoCvu = $bancoCvu === self::BANCO_MACRO ? self::BANCO_MACRO : self::BANCO_FRANCES;
         $csv = self::normalizarTexto($csv);
         $delimitador = self::delimitador($csv);
         $filas = [];
         $omitidas = [];
         $interbanking = [];
-        $francesLineas = [];
+        $cvuLineas = [];
         $cantidadDatos = 0;
         $noAutorizadas = 0;
         $lineaNro = 0;
@@ -86,12 +116,21 @@ final class SolicitudRetiroCrownSupport
             $nombreArchivo = self::limpiarNombre($nombreOriginal, $apellidoOriginal);
             $cuitOriginal = (string) ($campos[6] ?? '');
             $cuit = self::cuitArchivo($cuitOriginal);
+            if ($esCvu && $bancoCvu === self::BANCO_MACRO && preg_match('/^\d{11}$/', $cuit) !== 1) {
+                $omitidas[] = [
+                    'linea' => $lineaNro,
+                    'motivo' => 'CUIT "'.trim($cuitOriginal).'" inválido (Macro exige 11 dígitos)',
+                ];
+
+                continue;
+            }
+
             $estado = trim((string) ($campos[2] ?? ''));
             if ($estado !== '' && strcasecmp($estado, 'Autorizado') !== 0) {
                 $noAutorizadas++;
             }
 
-            $destino = $esCvu ? 'frances' : 'interbanking';
+            $destino = $esCvu ? $bancoCvu : 'interbanking';
             $filas[] = [
                 'linea' => $lineaNro,
                 'operacion' => trim((string) ($campos[0] ?? '')),
@@ -106,7 +145,9 @@ final class SolicitudRetiroCrownSupport
             ];
 
             if ($esCvu) {
-                $francesLineas[] = self::lineaFrances($nombreArchivo, $cbu, $monto, $cuit);
+                $cvuLineas[] = $bancoCvu === self::BANCO_MACRO
+                    ? self::lineaMacro($nombreArchivo, $cbu, $monto, $cuit, $cuentaDebitoMacro, $fechaYmd)
+                    : self::lineaFrances($nombreArchivo, $cbu, $monto, $cuit);
             } else {
                 $interbanking[] = ['cbu' => $cbu, 'importe' => round($monto, 2)];
             }
@@ -123,8 +164,8 @@ final class SolicitudRetiroCrownSupport
             );
 
         $totalIb = round(array_sum(array_column($interbanking, 'importe')), 2);
-        $totalFr = round(array_sum(array_map(
-            static fn (array $fila): float => $fila['destino'] === 'frances' ? (float) $fila['monto'] : 0.0,
+        $totalCvu = round(array_sum(array_map(
+            static fn (array $fila): float => $fila['destino'] === $bancoCvu ? (float) $fila['monto'] : 0.0,
             $filas
         )), 2);
 
@@ -132,14 +173,63 @@ final class SolicitudRetiroCrownSupport
             'filas' => $filas,
             'omitidas' => $omitidas,
             'interbanking' => $archivoInterbanking,
-            'frances' => implode('', $francesLineas),
+            'banco_cvu' => $bancoCvu,
+            'archivo_cvu' => implode('', $cvuLineas),
             'cantidad_datos' => $cantidadDatos,
             'cantidad_interbanking' => count($interbanking),
-            'cantidad_frances' => count($francesLineas),
+            'cantidad_cvu' => count($cvuLineas),
             'cantidad_no_autorizadas' => $noAutorizadas,
             'total_interbanking' => $totalIb,
-            'total_frances' => $totalFr,
+            'total_cvu' => $totalCvu,
         ];
+    }
+
+    /**
+     * Cuenta débito Macro (15 dígitos) desde un CBU Macro: `3` + sucursal(3) + CBU[10..20].
+     * Vacío si el CBU no es del Macro.
+     */
+    public static function cuentaDebitoMacroDesdeCbu(string $cbu): string
+    {
+        $cbu = CbuSupport::normalizar($cbu);
+        if (strlen($cbu) !== 22 || (int) substr($cbu, 0, 3) !== self::CODIGO_BCRA_MACRO) {
+            return '';
+        }
+
+        return MacroArchivoPagoFormatoSupport::cuentaDebitoDesdeCbu($cbu, (int) substr($cbu, 3, 4));
+    }
+
+    /**
+     * Renglón OPG de Transferencias a Terceros Macro (diseño 2.2), separado por TAB:
+     * tipo doc, CUIT, sucursal, concepto, beneficiario, importe, cuenta débito, CBU/CVU,
+     * modalidad, marca cheque (vacío), fecha pago, fecha diferida y firmantes (vacíos).
+     */
+    public static function lineaMacro(
+        string $nombre,
+        string $cbu,
+        float $monto,
+        string $cuit,
+        string $cuentaDebito,
+        int $fechaYmd,
+    ): string {
+        $nombre = trim(preg_replace('/\s+/', ' ', MacroArchivoPagoFormatoSupport::sanitizarCampoArchivo($nombre)) ?? $nombre);
+
+        return implode(MacroArchivoPagoFormatoSupport::SEP, [
+            '10',
+            $cuit,
+            (string) self::MACRO_SUCURSAL_ENTREGA,
+            self::MACRO_CONCEPTO,
+            substr($nombre, 0, 120),
+            number_format(abs($monto), 2, '.', ''),
+            $cuentaDebito,
+            $cbu,
+            (string) self::MACRO_MODALIDAD_OTROS_BANCOS,
+            '',
+            MacroArchivoPagoFormatoSupport::fechaDdMmYyyy((string) $fechaYmd),
+            '',
+            '',
+            '',
+            '',
+        ])."\r\n";
     }
 
     public static function normalizarTexto(string $contenido): string

@@ -32,6 +32,17 @@ final class IvaVentasListadoFiltros
         self::SUBDIARIO_VENTAS_B => 'Ventas B (consumidor final)',
     ];
 
+    /** Letras que el libro reconoce (misma lista que el subdiario A+B). */
+    public const LETRAS = [
+        'A' => 'A',
+        'B' => 'B',
+        'C' => 'C',
+        'T' => 'T',
+        'E' => 'E',
+        'M' => 'M',
+        'Z' => 'Z',
+    ];
+
     /**
      * @return array<string, mixed>
      */
@@ -53,6 +64,7 @@ final class IvaVentasListadoFiltros
         $puntoventaId = max(0, (int) $request->input('puntoventa_id', 0));
         $puntoventaIds = self::normalizarPuntoventaIds($request->input('puntoventa_ids', []));
         $tipotransaccionId = max(0, (int) $request->input('tipotransaccion_id', 0));
+        $letras = self::normalizarLetras($request->input('letras', []));
 
         $features = IvaVentasFeaturesSupport::all();
         $consultando = $request->boolean('consultar');
@@ -73,6 +85,7 @@ final class IvaVentasListadoFiltros
             'puntoventa_id' => $puntoventaId,
             'puntoventa_ids' => $puntoventaIds,
             'tipotransaccion_id' => $tipotransaccionId,
+            'letras' => $letras,
             'cortar_por_jurisdiccion' => $request->boolean('cortar_por_jurisdiccion'),
             'cortar_por_sucursal_tipo' => $request->boolean('cortar_por_sucursal_tipo'),
             'clasificar_por_host' => $clasificarHost,
@@ -132,6 +145,11 @@ final class IvaVentasListadoFiltros
         $tipotransaccionId = (int) ($filtros['tipotransaccion_id'] ?? 0);
         if ($tipotransaccionId > 0) {
             $out['tipotransaccion_id'] = $tipotransaccionId;
+        }
+
+        $letras = self::letrasDesdeFiltros($filtros);
+        if ($letras !== []) {
+            $out['letras'] = $letras;
         }
 
         if (! empty($filtros['cortar_por_jurisdiccion'])) {
@@ -211,6 +229,11 @@ final class IvaVentasListadoFiltros
             $partes[] = 'Tipo: '.($etiqueta !== '' ? $etiqueta : '#'.$tipoId);
         }
 
+        $letrasTexto = self::formatearLetrasTexto($filtros);
+        if ($letrasTexto !== '') {
+            $partes[] = $letrasTexto;
+        }
+
         if (! empty($filtros['cortar_por_sucursal_tipo'])) {
             $partes[] = 'Listado separado por sucursal y tipo';
         }
@@ -275,5 +298,58 @@ final class IvaVentasListadoFiltros
             self::SUBDIARIO_VENTAS_A_B => in_array($l, ['A', 'B', 'C', 'Z', 'T', 'E', 'M'], true),
             default => true,
         };
+    }
+
+    /**
+     * Vacío = todas las letras. Una o varias = solo esas.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function pasaLetras(string $letra, array $filtros): bool
+    {
+        $letras = self::letrasDesdeFiltros($filtros);
+        if ($letras === []) {
+            return true;
+        }
+
+        return in_array(strtoupper(trim($letra)), $letras, true);
+    }
+
+    public static function formatearLetrasTexto(array $filtros): string
+    {
+        $letras = self::letrasDesdeFiltros($filtros);
+        if ($letras === []) {
+            return '';
+        }
+
+        return 'Letras: '.implode(', ', $letras);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return list<string>
+     */
+    public static function letrasDesdeFiltros(array $filtros): array
+    {
+        return self::normalizarLetras($filtros['letras'] ?? []);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function normalizarLetras(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            $raw = $raw === null || $raw === '' ? [] : [$raw];
+        }
+        $letras = [];
+        foreach ($raw as $letra) {
+            $l = strtoupper(trim((string) $letra));
+            if ($l !== '' && array_key_exists($l, self::LETRAS)) {
+                $letras[] = $l;
+            }
+        }
+
+        return array_values(array_unique($letras));
     }
 }

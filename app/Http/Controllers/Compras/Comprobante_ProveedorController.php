@@ -1783,11 +1783,13 @@ class Comprobante_ProveedorController extends Controller
         $origenIngresoEgreso = $data && ComprobanteProveedorIngresoEgresoEdicionSupport::es($data);
         $urlIngresoEgreso = null;
         $numeroIngresoEgreso = null;
+        $avisoAlcanceIngresoEgreso = null;
         if ($origenIngresoEgreso) {
             $bloqueadoEdicion = true;
             $data->loadMissing('caja_movimientos');
             $numeroIngresoEgreso = optional($data->caja_movimientos)->numerotransaccion;
             $urlIngresoEgreso = ComprobanteProveedorIngresoEgresoEdicionSupport::urlMovimiento($data);
+            $avisoAlcanceIngresoEgreso = ComprobanteProveedorIngresoEgresoEdicionSupport::avisoAlcanceMovimiento($data);
         }
         $edicionCuentasConPagos = $tienePagos
             && $contabilizado
@@ -2155,6 +2157,7 @@ class Comprobante_ProveedorController extends Controller
             'origen_ingreso_egreso' => $origenIngresoEgreso,
             'url_ingreso_egreso' => $urlIngresoEgreso,
             'numero_ingreso_egreso' => $numeroIngresoEgreso,
+            'aviso_alcance_ingreso_egreso' => $avisoAlcanceIngresoEgreso,
             'pagos_comprobante' => $comprobanteId
                 ? $this->pagosVisiblesDelComprobante((int) $comprobanteId)
                 : [],

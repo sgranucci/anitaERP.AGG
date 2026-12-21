@@ -15,6 +15,15 @@
     $resultado = is_array($resultado ?? null) ? $resultado : null;
     $filas = $resultado['filas'] ?? [];
     $omitidas = $resultado['omitidas'] ?? [];
+    $bancosCvu = \App\Support\Compras\SolicitudRetiroCrownSupport::BANCOS_CVU;
+    $bancoCvu = old('banco_cvu', $resultado['banco_cvu'] ?? \App\Support\Compras\SolicitudRetiroCrownSupport::BANCO_FRANCES);
+    $cuentaDebitoMacro = old('cuenta_debito_macro', $resultado['cuenta_debito_macro'] ?? '');
+    $cuentaDebitoMacroSugerida = \App\Support\Compras\SolicitudRetiroCrownSupport::cuentaDebitoMacroDesdeCbu((string) $cbu);
+    $resultadoMacro = ($resultado['banco_cvu'] ?? '') === \App\Support\Compras\SolicitudRetiroCrownSupport::BANCO_MACRO;
+    $nombreBancoResultado = $resultadoMacro ? 'Macro' : 'Francés';
+    $archivoCvuResultado = $resultadoMacro ? 'OPG.TXT' : 'frances.csv';
+    $cantidadCvu = (int) ($resultado['cantidad_cvu'] ?? $resultado['cantidad_frances'] ?? 0);
+    $totalCvu = (float) ($resultado['total_cvu'] ?? $resultado['total_frances'] ?? 0);
 @endphp
 
 <div class="row">
@@ -40,7 +49,8 @@
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
                         Equivalente a Anita <code>p-cargasolret</code>. El CSV de BETSUR o DRO se parte en dos archivos:
-                        <strong>solretiro.txt</strong> para Interbanking (bancos) y <strong>frances.csv</strong> cuando el banco empieza con PROBABLE CVU.
+                        <strong>solretiro.txt</strong> para Interbanking (bancos) y, cuando el banco empieza con PROBABLE CVU,
+                        <strong>frances.csv</strong> (Francés) u <strong>OPG.TXT</strong> (Macro, Transferencias a Terceros) según el banco elegido.
                     </p>
 
                     <div class="form-group row">
@@ -63,6 +73,24 @@
                             <input type="number" name="secuencia" id="secuencia" class="form-control" min="1" max="99999999"
                                    value="{{ $secuencia }}" required>
                             <small class="form-text text-muted">Última usada: {{ (int) ($pref['ultima_secuencia'] ?? 0) }}</small>
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label for="banco_cvu" class="{{ $colLabel }} requerido">Banco para CVU</label>
+                        <div class="col-lg-3">
+                            <select name="banco_cvu" id="banco_cvu" class="form-control" required>
+                                @foreach ($bancosCvu as $clave => $etiqueta)
+                                    <option value="{{ $clave }}" {{ $bancoCvu === $clave ? 'selected' : '' }}>{{ $etiqueta }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <label for="cuenta_debito_macro" class="col-lg-2 control-label text-right pr-2 js-macro-campo">Cuenta débito Macro</label>
+                        <div class="col-lg-3 js-macro-campo">
+                            <input type="text" name="cuenta_debito_macro" id="cuenta_debito_macro" class="form-control" maxlength="32"
+                                   value="{{ $cuentaDebitoMacro }}" autocomplete="off" inputmode="numeric"
+                                   placeholder="{{ $cuentaDebitoMacroSugerida !== '' ? $cuentaDebitoMacroSugerida : '15 dígitos' }}">
+                            <small class="form-text text-muted">Vacío = se arma desde el CBU origen si es del Macro.</small>
                         </div>
                     </div>
 
@@ -95,13 +123,13 @@
                                 <i class="fa fa-download"></i> solretiro.txt
                             </a>
                         @endif
-                        @if ((int) ($resultado['cantidad_frances'] ?? 0) > 0)
-                            <a href="{{ route('descargar_solicitud_retiro_crown', ['tipo' => 'frances']) }}" class="btn btn-outline-primary btn-sm">
-                                <i class="fa fa-download"></i> frances.csv
+                        @if ($cantidadCvu > 0)
+                            <a href="{{ route('descargar_solicitud_retiro_crown', ['tipo' => 'cvu']) }}" class="btn btn-outline-primary btn-sm">
+                                <i class="fa fa-download"></i> {{ $archivoCvuResultado }}
                             </a>
                         @endif
                         <a href="{{ route('descargar_solicitud_retiro_crown', ['tipo' => 'zip']) }}" class="btn btn-primary btn-sm">
-                            <i class="fa fa-file-archive-o"></i> Zip
+                            <i class="fa fa-file-archive-o"></i> Comprimido (zip)
                         </a>
                     </div>
                 </div>
@@ -117,9 +145,9 @@
                             <span class="text-muted">$ {{ number_format((float) ($resultado['total_interbanking'] ?? 0), 2, ',', '.') }}</span>
                         </div>
                         <div class="col-md-3">
-                            <div class="small text-muted">Francés (CVU)</div>
-                            <strong>{{ (int) ($resultado['cantidad_frances'] ?? 0) }}</strong>
-                            <span class="text-muted">$ {{ number_format((float) ($resultado['total_frances'] ?? 0), 2, ',', '.') }}</span>
+                            <div class="small text-muted">{{ $nombreBancoResultado }} (CVU)</div>
+                            <strong>{{ $cantidadCvu }}</strong>
+                            <span class="text-muted">$ {{ number_format($totalCvu, 2, ',', '.') }}</span>
                         </div>
                         <div class="col-md-3">
                             <div class="small text-muted">Omitidas</div>
@@ -169,11 +197,16 @@
                                         <td class="text-right">{{ number_format((float) ($fila['monto'] ?? 0), 2, ',', '.') }}</td>
                                         <td>{{ $fila['estado'] ?? '' }}</td>
                                         <td>
-                                            @if (($fila['destino'] ?? '') === 'frances')
-                                                Francés
-                                            @else
-                                                Interbanking
-                                            @endif
+                                            @switch ($fila['destino'] ?? '')
+                                                @case ('frances')
+                                                    Francés
+                                                    @break
+                                                @case ('macro')
+                                                    Macro
+                                                    @break
+                                                @default
+                                                    Interbanking
+                                            @endswitch
                                         </td>
                                     </tr>
                                 @empty
@@ -215,6 +248,17 @@
         overlay.classList.remove('d-none');
         overlay.style.display = 'flex';
         overlay.setAttribute('aria-hidden', 'false');
+    }
+    var bancoCvu = document.getElementById('banco_cvu');
+    function refrescarMacro() {
+        var esMacro = bancoCvu && bancoCvu.value === 'macro';
+        document.querySelectorAll('.js-macro-campo').forEach(function (el) {
+            el.classList.toggle('d-none', !esMacro);
+        });
+    }
+    if (bancoCvu) {
+        bancoCvu.addEventListener('change', refrescarMacro);
+        refrescarMacro();
     }
     if (form) {
         form.addEventListener('submit', function () {

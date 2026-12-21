@@ -348,6 +348,13 @@ final class BienUsoRevaluoProcesador
             'monto_factura' => $aplicarCoefMoneda($montoFac),
             'fecha_factura' => $fechaFac?->format('Y-m-d'),
             'vida_util' => $vidaUtil,
+            'fecha_alta' => $fechaAlta?->format('d/m/Y'),
+            'rubro' => $bien->rubro
+                ? trim($bien->rubro->codigo.' '.$bien->rubro->nombre)
+                : '',
+            'centrocosto' => $bien->centrocostos
+                ? trim($bien->centrocostos->codigo.' '.$bien->centrocostos->nombre)
+                : '',
             'periodo_alta' => $fechaAlta?->format('Y-m'),
             'anio_alta' => $anioAlta,
             'mes_alta' => $mesAlta,
@@ -394,6 +401,30 @@ final class BienUsoRevaluoProcesador
             'indice_id' => $indiceId,
             'indice_tipo_valor' => $tipoValor,
         ];
+    }
+
+    /**
+     * Indica si existe un coeficiente (> 0) cargado para el índice y período Ym.
+     */
+    public function tieneCoeficiente(int $indiceId, string $periodoYm): bool
+    {
+        $periodoYm = preg_replace('/\D/', '', $periodoYm) ?? '';
+        if (strlen($periodoYm) < 6) {
+            return false;
+        }
+        $anio = (int) substr($periodoYm, 0, 4);
+        $mes = (int) substr($periodoYm, 4, 2);
+        if ($anio < 1900 || $mes < 1 || $mes > 12) {
+            return false;
+        }
+
+        $valor = BienUsoIndiceCoeficiente::query()
+            ->where('bien_uso_indice_id', $indiceId)
+            ->where('anio', $anio)
+            ->where('mes', $mes)
+            ->value('coeficiente');
+
+        return (float) ($valor ?? 0) > 0;
     }
 
     /**

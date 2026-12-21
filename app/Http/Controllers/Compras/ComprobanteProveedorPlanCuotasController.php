@@ -79,6 +79,7 @@ class ComprobanteProveedorPlanCuotasController extends Controller
             'texto_confirmar_unificar' => $resumen['texto_confirmar_unificar'],
             'bloqueado_ingreso_egreso' => ComprobanteProveedorIngresoEgresoEdicionSupport::es($comprobante),
             'url_ingreso_egreso' => ComprobanteProveedorIngresoEgresoEdicionSupport::urlMovimiento($comprobante),
+            'aviso_alcance_ingreso_egreso' => ComprobanteProveedorIngresoEgresoEdicionSupport::avisoAlcanceMovimiento($comprobante),
             'numero_ingreso_egreso' => optional($comprobante->caja_movimientos)->numerotransaccion,
             'percepciones' => $this->percepciones($comprobante),
         ]);

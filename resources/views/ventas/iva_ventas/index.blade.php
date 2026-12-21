@@ -114,6 +114,25 @@
                         </div>
                     </div>
 
+                    @php
+                        $letrasSel = \App\Support\Ventas\IvaVentasListadoFiltros::letrasDesdeFiltros($filtros ?? []);
+                    @endphp
+                    <div class="form-group row">
+                        <label class="{{ $colLabel }}">Letra</label>
+                        <div class="col-lg-10 pt-1">
+                            @foreach ($letra_enum ?? \App\Support\Ventas\IvaVentasListadoFiltros::LETRAS as $letraValor => $letraLabel)
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="checkbox" name="letras[]" id="letra_{{ $letraValor }}"
+                                        value="{{ $letraValor }}" @checked(in_array($letraValor, $letrasSel, true))>
+                                    <label class="form-check-label" for="letra_{{ $letraValor }}">{{ $letraLabel }}</label>
+                                </div>
+                            @endforeach
+                            <p class="text-muted small mb-0 mt-1">
+                                Sin marcar = todas. Puede tildar una o varias letras.
+                            </p>
+                        </div>
+                    </div>
+
                     @include('ventas.partials.campo_consulta_puntoventa', [
                         'prefix' => 'iva_ventas',
                         'layout' => 'form_row',
@@ -318,6 +337,7 @@
                         $statsIva = $resultado['stats'] ?? [];
                         $sinComprobantes = (int) ($statsIva['ventas'] ?? 0) === 0;
                         $exclSubdiario = (int) ($statsIva['excluidas_subdiario'] ?? 0);
+                        $exclLetra = (int) ($statsIva['excluidas_letra'] ?? 0);
                         $exclTipo = (int) ($statsIva['excluidas_tipo'] ?? 0);
                         $ventasPeriodo = (int) ($statsIva['ventas_periodo'] ?? 0);
                     @endphp
@@ -325,6 +345,12 @@
                         <div class="alert alert-info mx-3 mt-3 mb-0">
                             El subdiario se ampli&oacute; autom&aacute;ticamente a <strong>Ventas A y B</strong>
                             porque el filtro anterior no inclu&iacute;a comprobantes del per&iacute;odo (p. ej. facturas letra A).
+                        </div>
+                    @elseif ($sinComprobantes && $exclLetra > 0 && $ventasPeriodo > 0)
+                        <div class="alert alert-warning mx-3 mt-3 mb-0">
+                            Hay {{ $exclLetra }} comprobante(s) en el per&iacute;odo excluido(s) por el filtro de letra
+                            <strong>{{ \App\Support\Ventas\IvaVentasListadoFiltros::formatearLetrasTexto($filtros ?? []) }}</strong>.
+                            Deje las letras sin marcar para ver todas.
                         </div>
                     @elseif ($sinComprobantes && $exclSubdiario > 0 && $ventasPeriodo > 0)
                         <div class="alert alert-warning mx-3 mt-3 mb-0">

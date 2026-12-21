@@ -104,6 +104,7 @@ class IvaVentasReporteController extends Controller
             'features' => IvaVentasFeaturesSupport::all(),
             'orden_enum' => IvaVentasListadoFiltros::ORDENES,
             'subdiario_enum' => IvaVentasListadoFiltros::SUBDIARIOS,
+            'letra_enum' => IvaVentasListadoFiltros::LETRAS,
             'consultado' => $consultado,
             'resultado' => $resultado,
             'filas' => $filas,
@@ -267,6 +268,10 @@ class IvaVentasReporteController extends Controller
         $subdiario = (string) ($filtros['subdiario'] ?? IvaVentasListadoFiltros::SUBDIARIO_VENTAS_A_B);
 
         if ($ventas > 0 || $excluidasSubdiario <= 0 || $subdiario === IvaVentasListadoFiltros::SUBDIARIO_VENTAS_A_B) {
+            return $resultado;
+        }
+        // Si el operador eligió letras, no ampliar el subdiario: el recorte es intencional.
+        if (IvaVentasListadoFiltros::letrasDesdeFiltros($filtros) !== []) {
             return $resultado;
         }
 

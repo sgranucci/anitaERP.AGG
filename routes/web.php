@@ -4820,12 +4820,12 @@ Route::get('compras/tracking-facturas/{id}/pdf', 'Compras\TrackingFacturasContro
 Route::post('compras/tracking-facturas/sincronizar-pagina', 'Compras\TrackingFacturasController@sincronizarPagina')->name('tracking_facturas_sincronizar_pagina');
 Route::get('compras/lista_tracking_facturas/{formato?}/{busqueda?}', 'Compras\TrackingFacturasController@listar')->name('lista_tracking_facturas');
 
-// Crown: solicitudes de retiro (p-cargasolret) → Interbanking + Francés.
+// Crown: solicitudes de retiro (p-cargasolret) → Interbanking + CVU (Francés o Macro).
 Route::get('compras/solicitud-retiro', 'Compras\SolicitudRetiroCrownController@index')->name('solicitud_retiro_crown');
 Route::post('compras/solicitud-retiro', 'Compras\SolicitudRetiroCrownController@generar')->name('generar_solicitud_retiro_crown');
 Route::get('compras/solicitud-retiro/descargar/{tipo}', 'Compras\SolicitudRetiroCrownController@descargar')
     ->name('descargar_solicitud_retiro_crown')
-    ->where('tipo', 'interbanking|frances|zip');
+    ->where('tipo', 'interbanking|cvu|frances|zip');
 
 Route::get('compras/comprobante-proveedor', 'Compras\Comprobante_ProveedorController@index')->name('comprobante_proveedor');
 Route::post('compras/comprobante-proveedor/workbench/vista', 'Compras\Comprobante_ProveedorController@guardarVistaListado')->name('guardar_vista_listado_comprobante_proveedor');

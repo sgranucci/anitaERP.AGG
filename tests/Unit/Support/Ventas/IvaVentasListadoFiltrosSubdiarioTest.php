@@ -38,4 +38,21 @@ final class IvaVentasListadoFiltrosSubdiarioTest extends TestCase
             ));
         }
     }
+
+    public function test_letras_vacias_pasan_todas(): void
+    {
+        $this->assertTrue(IvaVentasListadoFiltros::pasaLetras('A', ['letras' => []]));
+        $this->assertTrue(IvaVentasListadoFiltros::pasaLetras('B', []));
+        $this->assertSame([], IvaVentasListadoFiltros::normalizarLetras(null));
+        $this->assertSame('', IvaVentasListadoFiltros::formatearLetrasTexto(['letras' => []]));
+    }
+
+    public function test_letras_una_o_varias(): void
+    {
+        $this->assertTrue(IvaVentasListadoFiltros::pasaLetras('a', ['letras' => ['A', 'T']]));
+        $this->assertTrue(IvaVentasListadoFiltros::pasaLetras('T', ['letras' => ['A', 'T']]));
+        $this->assertFalse(IvaVentasListadoFiltros::pasaLetras('B', ['letras' => ['A', 'T']]));
+        $this->assertSame(['A', 'T'], IvaVentasListadoFiltros::normalizarLetras(['a', 'T', 'X', 'A']));
+        $this->assertSame('Letras: A, T', IvaVentasListadoFiltros::formatearLetrasTexto(['letras' => ['A', 'T']]));
+    }
 }

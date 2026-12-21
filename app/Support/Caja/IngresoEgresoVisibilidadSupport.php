@@ -352,10 +352,29 @@ final class IngresoEgresoVisibilidadSupport
         return $query->exists();
     }
 
+    public static function mensajeFueraDeAlcance(): string
+    {
+        $alcance = self::etiquetaAlcanceActivo() ?? 'Solo movimientos cargados por usted';
+
+        return 'No puede abrir este ingreso/egreso. Queda fuera del alcance de su usuario ('
+            .$alcance.').';
+    }
+
     public static function abortSiNoAccesible(int $movimientoId): void
     {
-        if (! self::movimientoAccesiblePorId($movimientoId)) {
+        if (self::movimientoAccesiblePorId($movimientoId)) {
+            return;
+        }
+
+        $movimiento = $movimientoId > 0
+            ? Caja_Movimiento::query()->select(['id', 'cobranza_id'])->find($movimientoId)
+            : null;
+
+        // Cobranza POS no pertenece a este ABM: se mantiene 404.
+        if ($movimiento === null || (int) ($movimiento->cobranza_id ?? 0) > 0) {
             abort(404);
         }
+
+        abort(403, self::mensajeFueraDeAlcance());
     }
 }

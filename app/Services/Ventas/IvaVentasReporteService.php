@@ -60,6 +60,7 @@ final class IvaVentasReporteService
         $excluidasPre = 0;
         $excluidasTipo = 0;
         $excluidasSubdiario = 0;
+        $excluidasLetra = 0;
         $excluidasMoneda = 0;
         $excluidasJurisdiccion = 0;
 
@@ -72,6 +73,8 @@ final class IvaVentasReporteService
                     $excluidasTipo++;
                 } elseif ($motivoExclusion === 'subdiario') {
                     $excluidasSubdiario++;
+                } elseif ($motivoExclusion === 'letra') {
+                    $excluidasLetra++;
                 }
                 continue;
             }
@@ -210,6 +213,7 @@ final class IvaVentasReporteService
                 'excluidas_pre' => $excluidasPre,
                 'excluidas_tipo' => $excluidasTipo,
                 'excluidas_subdiario' => $excluidasSubdiario,
+                'excluidas_letra' => $excluidasLetra,
                 'excluidas_moneda' => $excluidasMoneda,
                 'excluidas_jurisdiccion' => $excluidasJurisdiccion,
                 'ventas_periodo' => $ventas->count(),
@@ -317,6 +321,9 @@ final class IvaVentasReporteService
         $subdiario = (string) ($filtros['subdiario'] ?? IvaVentasListadoFiltros::SUBDIARIO_VENTAS_A_B);
         if (! IvaVentasListadoFiltros::pasaSubdiario($letra, $subdiario)) {
             return 'subdiario';
+        }
+        if (! IvaVentasListadoFiltros::pasaLetras($letra, $filtros)) {
+            return 'letra';
         }
 
         return null;

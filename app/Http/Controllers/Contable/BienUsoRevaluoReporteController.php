@@ -23,7 +23,7 @@ class BienUsoRevaluoReporteController extends Controller
 {
     private const PREFERENCIAS_CLAVE = 'bien_uso_revaluo';
 
-    private const SESSION_CACHE = 'bien_uso_revaluo_resultado';
+    private const SESSION_CACHE = 'bien_uso_revaluo_resultado_v2';
 
     public function __construct(
         private readonly BienUsoRevaluoInformeService $informeService,
