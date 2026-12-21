@@ -115,6 +115,96 @@
 		return esWsArca(item.webservice);
 	}
 
+	function esTipoRinFromData($opt) {
+		return norm($opt.data('abreviatura') || $opt.attr('data-abreviatura')) === 'RIN';
+	}
+
+	function esTipoRinItem(item) {
+		return norm(item && item.abreviatura) === 'RIN';
+	}
+
+	function tipoActualEsRin(ctx, $tipoSelect) {
+		ctx = ctx || {};
+		if (ctx.tipoAbreviatura !== undefined) {
+			return norm(ctx.tipoAbreviatura) === 'RIN';
+		}
+		if ($tipoSelect && $tipoSelect.length) {
+			if ($tipoSelect.is('select')) {
+				var $sel = $tipoSelect.find('option:selected');
+				return $sel.length ? esTipoRinFromData($sel) : false;
+			}
+			return norm($tipoSelect.attr('data-abreviatura')) === 'RIN';
+		}
+		var $tipo = $('#tipotransaccion_id');
+		if (!$tipo.length) {
+			return false;
+		}
+		if ($tipo.is('select')) {
+			var $opt = $tipo.find('option:selected');
+			return $opt.length ? esTipoRinFromData($opt) : false;
+		}
+		return norm($tipo.attr('data-abreviatura')) === 'RIN';
+	}
+
+	function esPvCaeOCaeaFromData($opt) {
+		var modo = norm($opt.data('modofacturacion') || $opt.attr('data-modofacturacion'));
+		return modo === 'C' || modo === 'A';
+	}
+
+	function esPvPermitidoRinFromData($opt) {
+		if (esPvExportFromData($opt) || esPvCaeOCaeaFromData($opt)) {
+			return false;
+		}
+		return true;
+	}
+
+	function esPvPermitidoRinItem(item) {
+		if (esPvExportItem(item)) {
+			return false;
+		}
+		var modo = norm(item.modofacturacion);
+		return modo !== 'C' && modo !== 'A';
+	}
+
+	function codigoPvOption($opt) {
+		var codigo = String($opt.data('codigo') || $opt.attr('data-codigo') || '').trim();
+		if (codigo) {
+			return codigo;
+		}
+		var texto = String($opt.text() || '');
+		var corte = texto.indexOf('-');
+		return corte > 0 ? texto.slice(0, corte).trim() : texto.trim();
+	}
+
+	function preferirPvRin($pvSelect) {
+		if (!$pvSelect || !$pvSelect.length) {
+			return;
+		}
+		var actual = String($pvSelect.val() || '');
+		var $actual = actual ? $pvSelect.find('option[value="' + actual + '"]') : $();
+		if ($actual.length && !$actual.prop('disabled')) {
+			return;
+		}
+		var elegido = '';
+		$pvSelect.find('option').each(function () {
+			var $o = $(this);
+			if (elegido || !$o.attr('value') || $o.prop('disabled')) {
+				return;
+			}
+			var codigo = codigoPvOption($o).replace(/^0+/, '') || '0';
+			if (codigo === '2001') {
+				elegido = $o.attr('value');
+			}
+		});
+		if (!elegido) {
+			var $primero = $pvSelect.find('option').filter(function () {
+				return !!$(this).attr('value') && !$(this).prop('disabled');
+			}).first();
+			elegido = $primero.attr('value') || '';
+		}
+		$pvSelect.val(elegido);
+	}
+
 	function documentoEsExport(codigo) {
 		var c = norm(codigo);
 		if (!c) {
@@ -320,14 +410,21 @@
 		} else if ($tipoSelect && $tipoSelect.length) {
 			aplicarTipoEnCampoConsulta($tipoSelect, circuito, ctx);
 		}
+		var esRin = tipoActualEsRin(ctx, $tipoSelect);
 		var pvAntes = $pvSelect && $pvSelect.length ? String($pvSelect.val() || '') : '';
 		filtrarSelect($pvSelect, circuito, function ($o) {
+			if (esRin) {
+				return esPvPermitidoRinFromData($o);
+			}
 			var exp = esPvExportFromData($o);
 			if (circuito === 'exportacion') {
 				return exp;
 			}
 			return !exp && esPvAptoFacturaFromData($o);
 		});
+		if (esRin) {
+			preferirPvRin($pvSelect);
+		}
 
 		if (circuito === 'exportacion' && esSelect) {
 			var tipoOk = ctx.preferTipoId
@@ -356,10 +453,12 @@
 		}
 
 		if ($pvSelect && $pvSelect.length) {
-			var preferOk = ctx.preferPvId
+			var preferOk = !esRin && ctx.preferPvId
 				&& $pvSelect.find('option[value="' + ctx.preferPvId + '"]:not(:disabled)').length;
 			if (preferOk) {
 				$pvSelect.val(String(ctx.preferPvId));
+			} else if (esRin) {
+				preferirPvRin($pvSelect);
 			} else if (ctx.exigirEleccionPv) {
 				var antesOk = pvAntes
 					&& $pvSelect.find('option[value="' + pvAntes + '"]:not(:disabled)').length;
@@ -388,7 +487,8 @@
 			if (circuito === 'exportacion') {
 				return exp;
 			}
-			return !exp && esPvAptoFacturaItem(item);
+			// Manuales quedan en la lista para poder emitir RIN; aplicar() los oculta si el tipo no es RIN.
+			return (!exp && esPvAptoFacturaItem(item)) || esPvPermitidoRinItem(item);
 		});
 		return { circuito: circuito, tipos: tipos, puntoventas: pvs };
 	}
@@ -399,7 +499,8 @@
 	}
 
 	function attrsPvOption(item) {
-		return ' data-modofacturacion="' + (item.modofacturacion || '') + '"'
+		return ' data-codigo="' + (item.codigo || '') + '"'
+			+ ' data-modofacturacion="' + (item.modofacturacion || '') + '"'
 			+ ' data-webservice="' + (item.webservice || '') + '"';
 	}
 
@@ -413,7 +514,30 @@
 		esTipoPermitidoExportItem: esTipoPermitidoExportItem,
 		esPvExportItem: esPvExportItem,
 		esPvAptoFacturaItem: esPvAptoFacturaItem,
+		esTipoRinItem: esTipoRinItem,
+		esPvPermitidoRinItem: esPvPermitidoRinItem,
 		documentoEsExport: documentoEsExport,
 		idsPermitidosPagina: idsPermitidosPagina
 	};
+
+	$(function () {
+		$(document).on('change', '#tipotransaccion_id', function () {
+			var $tipo = $(this);
+			var $pv = $tipo.closest('form, .modal, body').find('#puntoventa_id').first();
+			if (!$pv.length) {
+				$pv = $('#puntoventa_id');
+			}
+			if (!$pv.length || !window.FacturacionCircuitoAfip) {
+				return;
+			}
+			window.FacturacionCircuitoAfip.aplicar($tipo, $pv, {
+				letraCliente: ($('#letra_cliente_factura').val() || window.facturacionLetraCliente || ''),
+				codigoDocumento: (window.facturacionCodigoDocumento || ''),
+				tipoAbreviatura: $tipo.is('select')
+					? ($tipo.find('option:selected').attr('data-abreviatura') || '')
+					: ($tipo.attr('data-abreviatura') || ''),
+				exigirEleccionPv: true
+			});
+		});
+	});
 })(window, window.jQuery);

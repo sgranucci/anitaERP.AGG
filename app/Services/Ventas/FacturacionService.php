@@ -3089,6 +3089,17 @@ class FacturacionService
 				$tipotransaccionCalculo = null;
 			}
 		}
+		if (! $this->esEmisionPos($data)) {
+			$mensajeRin = FacturacionCircuitoAfipSupport::mensajeErrorSiInvalido(
+				$puntoventa,
+				$tipotransaccionCalculo,
+				null,
+				null,
+			);
+			if ($mensajeRin !== null && FacturacionCircuitoAfipSupport::esTipoRin($tipotransaccionCalculo)) {
+				return ['error' => $mensajeRin];
+			}
+		}
 		$conceptoVentaIdsInput = $data['concepto_venta_ids'] ?? [];
 		if (! is_array($conceptoVentaIdsInput)) {
 			$conceptoVentaIdsInput = [];
@@ -9476,7 +9487,10 @@ class FacturacionService
 			return null;
 		}
 
-		$this->asegurarPuntoventaFacturaPreferencia($data);
+		// RIN usa PV manual. La preferencia de factura reescribe ese PV a uno CAE.
+		if (! FacturacionCircuitoAfipSupport::esTipoRin($tipotransaccion)) {
+			$this->asegurarPuntoventaFacturaPreferencia($data);
+		}
 
 		$puntoventa = $this->puntoventaRepository->find($data['puntoventa_id'] ?? 0);
 		$letra = FacturacionCircuitoAfipSupport::letraClienteDesdeModelo($cliente);

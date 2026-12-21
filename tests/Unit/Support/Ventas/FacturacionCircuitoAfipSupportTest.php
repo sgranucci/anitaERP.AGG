@@ -194,4 +194,39 @@ final class FacturacionCircuitoAfipSupportTest extends TestCase
         $this->assertCount(1, $filtrados);
         $this->assertSame('00010', $filtrados[0]->codigo);
     }
+
+    public function test_rin_rechaza_pv_cae_y_acepta_manual(): void
+    {
+        $pvCae = (object) [
+            'codigo' => '00012',
+            'nombre' => 'Factura electronica FCA',
+            'modofacturacion' => 'C',
+            'webservice' => 'wsfev1',
+        ];
+        $pvCaea = (object) [
+            'codigo' => '00030',
+            'nombre' => 'CAEA',
+            'modofacturacion' => 'A',
+            'webservice' => 'wsfev1',
+        ];
+        $pvManual = (object) [
+            'codigo' => '02001',
+            'nombre' => 'Remito interno',
+            'modofacturacion' => 'M',
+            'webservice' => null,
+        ];
+        $rin = (object) ['abreviatura' => 'RIN', 'codigo' => '010', 'nombre' => 'REMITO INTERNO'];
+
+        $this->assertNotNull(FacturacionCircuitoAfipSupport::mensajeErrorSiInvalido($pvCae, $rin, 'A', null, 0));
+        $this->assertNotNull(FacturacionCircuitoAfipSupport::mensajeErrorSiInvalido($pvCaea, $rin, 'A', null, 0));
+        $this->assertNull(FacturacionCircuitoAfipSupport::mensajeErrorSiInvalido($pvManual, $rin, 'A', null, 0));
+
+        $filtrados = FacturacionCircuitoAfipSupport::filtrarPuntoventasPorCircuito(
+            [$pvCae, $pvCaea, $pvManual],
+            FacturacionCircuitoAfipSupport::CIRCUITO_LOCAL,
+            $rin
+        );
+        $this->assertCount(1, $filtrados);
+        $this->assertSame('02001', $filtrados[0]->codigo);
+    }
 }

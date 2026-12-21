@@ -228,6 +228,39 @@ final class FacturacionCircuitoAfipSupport
         return strtoupper(trim((string) $modo)) === 'C';
     }
 
+    public static function esTipoRin(?object $tipo): bool
+    {
+        return strtoupper(trim((string) ($tipo->abreviatura ?? ''))) === 'RIN';
+    }
+
+    /** Punto de venta con CAE (C) o CAEA (A). */
+    public static function esPuntoventaCaeOCaea(?object $puntoventa): bool
+    {
+        if (! $puntoventa) {
+            return false;
+        }
+
+        $modo = strtoupper(trim((string) ($puntoventa->modofacturacion ?? '')));
+
+        return $modo === 'C' || $modo === 'A';
+    }
+
+    /**
+     * RIN numera en el ERP y no pide CAE. Admite PV manual; no CAE, CAEA ni exportación.
+     */
+    public static function esPuntoventaPermitidoRin(?object $puntoventa): bool
+    {
+        if (! $puntoventa) {
+            return false;
+        }
+
+        if (self::esPuntoventaExportacion($puntoventa) || self::esPuntoventaCaeOCaea($puntoventa)) {
+            return false;
+        }
+
+        return true;
+    }
+
     /**
      * Mensaje de error o null si la combinación es válida.
      */
@@ -240,6 +273,18 @@ final class FacturacionCircuitoAfipSupport
     ): ?string {
         if (! $puntoventa || ! $tipotransaccion) {
             return null;
+        }
+
+        if (self::esTipoRin($tipotransaccion)) {
+            if (self::esPuntoventaPermitidoRin($puntoventa)) {
+                return null;
+            }
+
+            $pvLabel = trim((string) ($puntoventa->codigo ?? '')).' '.trim((string) ($puntoventa->nombre ?? ''));
+
+            return 'El remito interno (RIN) no puede usar un punto de venta CAE o CAEA'
+                .($pvLabel !== ' ' ? " («{$pvLabel}»)." : '.')
+                .' Use un punto de venta manual.';
         }
 
         $circuito = self::resolverCircuito($puntoventa, $tipotransaccion, $letraCliente, $codigoDocumento);
@@ -299,10 +344,17 @@ final class FacturacionCircuitoAfipSupport
      * @param  iterable<int, object>  $puntoventas
      * @return list<object>
      */
-    public static function filtrarPuntoventasPorCircuito(iterable $puntoventas, string $circuito): array
+    public static function filtrarPuntoventasPorCircuito(iterable $puntoventas, string $circuito, ?object $tipotransaccion = null): array
     {
         $out = [];
+        $esRin = self::esTipoRin($tipotransaccion);
         foreach ($puntoventas as $pv) {
+            if ($esRin) {
+                if (self::esPuntoventaPermitidoRin($pv)) {
+                    $out[] = $pv;
+                }
+                continue;
+            }
             $esExp = self::esPuntoventaExportacion($pv);
             if ($circuito === self::CIRCUITO_EXPORTACION) {
                 if ($esExp) {
