@@ -27,6 +27,16 @@ trait PuntoventaTrait {
 		'wsfex_v1' => 'WSFEX v1 — Factura de exportación (ARCA SOAP)',
 	];
 
+	public const ORIGEN_EMISION_ERP = 'erp';
+
+	public const ORIGEN_EMISION_EXTERNO = 'externo';
+
+	/** Quién emite el comprobante. El control de huecos ARCA solo recorre origen ERP. */
+	public static $enumOrigenEmision = [
+		self::ORIGEN_EMISION_ERP => 'Origen ERP',
+		self::ORIGEN_EMISION_EXTERNO => 'Origen externo',
+	];
+
 	/** Cantidad de dígitos del número de punto de venta ante ARCA/AFIP. */
 	public const CODIGO_ARCA_DIGITOS = 5;
 

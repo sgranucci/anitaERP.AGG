@@ -21,6 +21,8 @@
 @php
     use App\Support\Ventas\PuntoventaListadoFiltros;
     $muestraIvaVentas = \Illuminate\Support\Facades\Schema::hasColumn('puntoventa', 'iva_ventas');
+    $muestraOrigenEmision = \Illuminate\Support\Facades\Schema::hasColumn('puntoventa', 'origen_emision');
+    $origenEmisionEnum = $origenEmisionEnum ?? \App\Models\Ventas\Puntoventa::$enumOrigenEmision;
 @endphp
 
 @section('contenido')
@@ -92,6 +94,9 @@
                             <th>Localidad</th>
                             <th>Provincia</th>
                             <th>Modo Facturación</th>
+                            @if ($muestraOrigenEmision)
+                            <th>Origen de emisión</th>
+                            @endif
                             @if ($muestraIvaVentas)
                             <th>IVA ventas</th>
                             @endif
@@ -110,6 +115,9 @@
                             <td>{{ $data->localidades->nombre ?? '' }}</td>
                             <td>{{ $data->provincias->nombre ?? '' }}</td>
                             <td>{{ $modofacturacionEnum[$data->modofacturacion] ?? $data->modofacturacion }}</td>
+                            @if ($muestraOrigenEmision)
+                            <td>{{ $origenEmisionEnum[$data->origen_emision ?? 'erp'] ?? ($data->origen_emision ?: 'Origen ERP') }}</td>
+                            @endif
                             @if ($muestraIvaVentas)
                             <td>{{ ! empty($data->iva_ventas) ? 'Sí' : 'No' }}</td>
                             @endif

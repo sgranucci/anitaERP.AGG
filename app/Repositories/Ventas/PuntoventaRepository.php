@@ -290,6 +290,9 @@ class PuntoventaRepository implements PuntoventaRepositoryInterface
         if (! Schema::hasColumn('puntoventa', 'es_remito')) {
             unset($data['es_remito']);
         }
+        if (! Schema::hasColumn('puntoventa', 'origen_emision')) {
+            unset($data['origen_emision']);
+        }
 
         return $data;
     }

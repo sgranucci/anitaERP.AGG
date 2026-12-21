@@ -66,13 +66,15 @@ class PuntoventaController extends Controller
 
         $estadoEnum = Puntoventa::$enumEstado;
         $modofacturacionEnum = Puntoventa::$enumModoFacturacion;
+        $origenEmisionEnum = Puntoventa::$enumOrigenEmision;
         $empresasArca = $this->empresasArcaQuery();
         $filtrosQuery = PuntoventaListadoFiltros::paraQueryString($filtros);
-        $camposFiltro = PuntoventaListadoFiltros::CAMPOS;
+        $camposFiltro = PuntoventaListadoFiltros::camposDisponibles();
 
         return view('ventas.puntoventa.index', compact(
             'datas',
             'modofacturacionEnum',
+            'origenEmisionEnum',
             'estadoEnum',
             'sinPuntosCargados',
             'empresasArca',
@@ -625,12 +627,15 @@ class PuntoventaController extends Controller
         // Catálogo ARCA: se carga en background vía form.js (sessionStorage + endpoint JSON).
         $puntosArca = [];
 
+        $origenEmisionEnum = Puntoventa::$enumOrigenEmision;
+
         return compact(
             'data',
             'pais_query',
             'provincia_query',
             'empresa_query',
             'modofacturacionEnum',
+            'origenEmisionEnum',
             'estadoEnum',
             'actividad_arca_query',
             'webserviceEnum',

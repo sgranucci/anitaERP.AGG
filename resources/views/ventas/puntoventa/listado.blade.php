@@ -7,6 +7,8 @@
     $logosCabecera = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($datas);
     $totalFilas = is_countable($datas) ? count($datas) : 0;
     $modofacturacionEnum = Puntoventa::$enumModoFacturacion;
+    $origenEmisionEnum = Puntoventa::$enumOrigenEmision;
+    $muestraOrigenEmision = \Illuminate\Support\Facades\Schema::hasColumn('puntoventa', 'origen_emision');
     $estadoEnum = Puntoventa::$enumEstado;
 @endphp
 <!DOCTYPE html>
@@ -72,6 +74,9 @@
 				<th style="width: 12%;">Localidad</th>
 				<th style="width: 10%;">Provincia</th>
 				<th style="width: 10%;">Modo</th>
+				@if ($muestraOrigenEmision)
+				<th style="width: 8%;">Origen</th>
+				@endif
 				<th style="width: 6%;">IVA ventas</th>
 				<th style="width: 8%;">Estado</th>
 			</tr>
@@ -87,6 +92,9 @@
 					<td>{{ $data->localidades->nombre ?? '' }}</td>
 					<td>{{ $data->provincias->nombre ?? '' }}</td>
 					<td>{{ $modofacturacionEnum[$data->modofacturacion] ?? $data->modofacturacion }}</td>
+					@if ($muestraOrigenEmision)
+					<td>{{ $origenEmisionEnum[$data->origen_emision ?? 'erp'] ?? ($data->origen_emision ?: 'Origen ERP') }}</td>
+					@endif
 					<td>{{ ! empty($data->iva_ventas) ? 'Sí' : 'No' }}</td>
 					<td>{{ $estadoEnum[$data->estado] ?? $data->estado }}</td>
 				</tr>

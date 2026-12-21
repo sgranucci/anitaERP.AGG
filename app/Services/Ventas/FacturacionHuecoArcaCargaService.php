@@ -37,8 +37,9 @@ use Throwable;
  * el Debe del asiento va a esa cuenta y no abre cuenta corriente.
  *
  * PV WSMTXCA (arca.huecos_facturacion.mtxca): ARCA devuelve los ítems, la factura se
- * recupera con esos artículos por el circuito de mostrador (stock y Anita) y, con
- * anular_con_nc, se anula con una NC total que pide CAE en el mismo PV.
+ * recupera con esos artículos por el circuito de mostrador (stock y Anita).
+ * anular_con_nc es independiente: anula con una NC total la factura recuperada
+ * (WSFE o MTXCA) y pide CAE en el mismo PV.
  */
 final class FacturacionHuecoArcaCargaService
 {
@@ -62,7 +63,7 @@ final class FacturacionHuecoArcaCargaService
 
     private static function anularConNc(): bool
     {
-        return self::mtxcaHabilitado() && (bool) config('arca.huecos_facturacion.anular_con_nc', false);
+        return (bool) config('arca.huecos_facturacion.anular_con_nc', false);
     }
 
     private static function esMtxca(Puntoventa $pv): bool
@@ -151,9 +152,11 @@ final class FacturacionHuecoArcaCargaService
         if (self::mtxcaHabilitado()) {
             $webservices[] = 'wsmtxca';
         }
-        $pvs = Puntoventa::query()
+        $pvsQuery = Puntoventa::query()
             ->where('modofacturacion', 'C')
-            ->whereIn('webservice', $webservices)
+            ->whereIn('webservice', $webservices);
+        $this->aplicarFiltroOrigenErp($pvsQuery);
+        $pvs = $pvsQuery
             ->orderBy('codigo')
             ->get();
 
@@ -396,6 +399,13 @@ final class FacturacionHuecoArcaCargaService
             'numero' => $numero,
             'notificar' => false,
         ];
+
+        if (! $pv->esOrigenEmisionErp()) {
+            return $base + [
+                'estado' => 'omitido',
+                'detalle' => 'El punto de venta tiene origen externo: no entra al control de huecos.',
+            ];
+        }
 
         $ya = $this->ventaYaGrabada($pv, $codigoAfip, $numero);
         if ($ya !== null) {
@@ -1069,6 +1079,7 @@ final class FacturacionHuecoArcaCargaService
         $pvQuery = Puntoventa::query()
             ->where('modofacturacion', 'C')
             ->whereIn('webservice', $webservices);
+        $this->aplicarFiltroOrigenErp($pvQuery);
 
         $pvFiltro = trim((string) ($opciones['puntoventa'] ?? ''));
         if ($pvFiltro !== '') {
@@ -1098,6 +1109,19 @@ final class FacturacionHuecoArcaCargaService
     private function reintentarAnulacion(FacturacionHuecoArca $hueco, bool $dryRun): array
     {
         $pv = Puntoventa::query()->find($hueco->puntoventa_id);
+        if ($pv !== null && ! $pv->esOrigenEmisionErp()) {
+            return [
+                'puntoventa_id' => (int) $hueco->puntoventa_id,
+                'puntoventa' => (string) $pv->codigo,
+                'empresa_id' => (int) $hueco->empresa_id,
+                'tipo' => TipotransaccionCodigoAfipSupport::etiqueta((int) $hueco->codigo_afip),
+                'codigo_afip' => (int) $hueco->codigo_afip,
+                'numero' => (int) $hueco->numerocomprobante,
+                'notificar' => false,
+                'estado' => 'omitido',
+                'detalle' => 'El punto de venta tiene origen externo: no entra al control de huecos.',
+            ];
+        }
         $codigoAfip = (int) $hueco->codigo_afip;
         $base = [
             'puntoventa_id' => (int) $hueco->puntoventa_id,
@@ -1795,6 +1819,24 @@ final class FacturacionHuecoArcaCargaService
         }
 
         return null;
+    }
+
+    /**
+     * Huecos solo recorre PV emitidos por anitaERP. Sin la columna, el barrido sigue igual que antes.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Ventas\Puntoventa>  $query
+     */
+    private function aplicarFiltroOrigenErp($query): void
+    {
+        if (! Schema::hasColumn('puntoventa', 'origen_emision')) {
+            return;
+        }
+
+        $query->where(function ($q) {
+            $q->where('origen_emision', Puntoventa::ORIGEN_EMISION_ERP)
+                ->orWhereNull('origen_emision')
+                ->orWhere('origen_emision', '');
+        });
     }
 
     /**

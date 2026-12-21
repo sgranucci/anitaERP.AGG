@@ -11,6 +11,7 @@ use App\Models\Configuracion\Pais;
 use App\Models\Configuracion\Empresa;
 use App\Models\Configuracion\Actividad_Arca;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 use OwenIt\Auditing\Contracts\Auditable;
 
 class Puntoventa extends Model implements Auditable
@@ -21,7 +22,7 @@ class Puntoventa extends Model implements Auditable
     use \OwenIt\Auditing\Auditable;
     protected $fillable = ['nombre', 'codigo', 'empresa_id', 'domicilio', 'localidad_id', 
                             'provincia_id', 'pais_id', 'codigopostal', 'email', 'telefono', 
-                            'leyenda', 'modofacturacion', 'estado', 'webservice', 'iva_ventas', 'es_remito', 'pathafip', 'actividad_arca_id',
+                            'leyenda', 'modofacturacion', 'estado', 'webservice', 'origen_emision', 'iva_ventas', 'es_remito', 'pathafip', 'actividad_arca_id',
                             'division', 'numeropoliza', 'puntoventa_remito'];
     protected $table = 'puntoventa';
 
@@ -41,6 +42,27 @@ class Puntoventa extends Model implements Auditable
                 $puntoventa->codigo = $normalizado;
             }
         });
+
+        static::saving(function (Puntoventa $puntoventa): void {
+            if (! Schema::hasColumn('puntoventa', 'origen_emision')) {
+                unset($puntoventa->origen_emision);
+
+                return;
+            }
+            $origen = strtolower(trim((string) ($puntoventa->origen_emision ?? '')));
+            if ($origen === '' || ! array_key_exists($origen, self::$enumOrigenEmision)) {
+                $puntoventa->origen_emision = self::ORIGEN_EMISION_ERP;
+            } else {
+                $puntoventa->origen_emision = $origen;
+            }
+        });
+    }
+
+    public function esOrigenEmisionErp(): bool
+    {
+        $origen = strtolower(trim((string) ($this->origen_emision ?? '')));
+
+        return $origen === '' || $origen === self::ORIGEN_EMISION_ERP;
     }
 
     public function localidades()

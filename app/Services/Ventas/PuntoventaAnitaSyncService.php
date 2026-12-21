@@ -193,6 +193,7 @@ class PuntoventaAnitaSyncService
                 if (in_array($modoActual, ['C', 'A'], true) && $modoAnita === 'M') {
                     $datos['modofacturacion'] = $modoActual;
                 }
+                unset($datos['origen_emision']);
                 $this->puntoventaRepository->update($datos, $existente->id, false);
                 DB::commit();
 

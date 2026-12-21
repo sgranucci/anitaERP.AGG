@@ -17,6 +17,11 @@
     }
     $webserviceActual = old('webservice', $data->webservice ?? '');
     $modofacturacionActual = old('modofacturacion', $data->modofacturacion ?? '');
+    $origenEmisionActual = old('origen_emision', $data->origen_emision ?? \App\Models\Ventas\Puntoventa::ORIGEN_EMISION_ERP);
+    if ($origenEmisionActual === null || $origenEmisionActual === '') {
+        $origenEmisionActual = \App\Models\Ventas\Puntoventa::ORIGEN_EMISION_ERP;
+    }
+    $origenEmisionEnum = $origenEmisionEnum ?? \App\Models\Ventas\Puntoventa::$enumOrigenEmision;
     $paisActual = (int) old('pais_id', $data->pais_id ?? config('puntoventa_anita.default_pais_id', 1));
     $esRemitoMarcado = old('es_remito');
     if ($esRemitoMarcado === null) {
@@ -160,6 +165,25 @@
                     </select>
                 </div>
             </div>
+            @if (\Illuminate\Support\Facades\Schema::hasColumn('puntoventa', 'origen_emision'))
+            <div class="form-group row">
+                <label for="origen_emision" class="col-lg-3 control-label text-right pr-2">Origen de emisión</label>
+                <div class="col-lg-4">
+                    <select name="origen_emision" id="origen_emision" class="form-control">
+                        @foreach($origenEmisionEnum as $value => $etiqueta)
+                            <option value="{{ $value }}"
+                                @if($value === $origenEmisionActual) selected @endif>
+                                {{ $etiqueta }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <small class="form-text text-muted">
+                        Origen ERP: el comprobante lo emite anitaERP y entra al control de huecos ARCA.
+                        Origen externo: lo emite otro sistema y el control de huecos no lo recorre.
+                    </small>
+                </div>
+            </div>
+            @endif
             @if (\Illuminate\Support\Facades\Schema::hasColumn('puntoventa', 'iva_ventas'))
             <div class="form-group row mb-0">
                 <div class="col-lg-3"></div>

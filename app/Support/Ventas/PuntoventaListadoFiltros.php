@@ -8,6 +8,7 @@ use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Listado\FiltrosListadoRequest;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Filtros del listado de puntos de venta.
@@ -28,6 +29,7 @@ class PuntoventaListadoFiltros
         'localidad' => ['column' => 'localidad.nombre', 'type' => 'texto', 'label' => 'Localidad'],
         'provincia' => ['column' => 'provincia.nombre', 'type' => 'texto', 'label' => 'Provincia'],
         'modofacturacion' => ['column' => 'puntoventa.modofacturacion', 'type' => 'texto', 'label' => 'Modo facturación'],
+        'origen_emision' => ['column' => 'puntoventa.origen_emision', 'type' => 'texto', 'label' => 'Origen de emisión'],
         'estado' => ['column' => 'puntoventa.estado', 'type' => 'texto', 'label' => 'Estado'],
     ];
 
@@ -49,6 +51,7 @@ class PuntoventaListadoFiltros
         'localidad.nombre',
         'provincia.nombre',
         'puntoventa.modofacturacion',
+        'puntoventa.origen_emision',
         'puntoventa.estado',
         'puntoventa.telefono',
         'puntoventa.email',
@@ -86,7 +89,7 @@ class PuntoventaListadoFiltros
         }
 
         $campo = (string) $request->input('filtro_campo', 'nombre');
-        if (! isset(self::CAMPOS[$campo])) {
+        if (! isset(self::CAMPOS[$campo]) || ! self::campoDisponible($campo)) {
             $campo = 'nombre';
         }
 
@@ -221,7 +224,7 @@ class PuntoventaListadoFiltros
             if ($id !== false) {
                 $q->orWhere('puntoventa.id', (int) $id);
             }
-            foreach (self::COLUMNAS_TEXTO_GLOBAL as $col) {
+            foreach (self::columnasTextoGlobal() as $col) {
                 $q->orWhere($col, 'like', $like);
                 if ($operador === 'contiene' && self::usaCoincidenciaFlexibleEnColumna($col)) {
                     CoincidenciaFlexibleTexto::aplicar(
@@ -246,6 +249,9 @@ class PuntoventaListadoFiltros
      */
     private static function aplicarEnCampo(Builder $query, string $campoKey, string $operador, string $valor): void
     {
+        if (! self::campoDisponible($campoKey)) {
+            $campoKey = 'nombre';
+        }
         $def = self::CAMPOS[$campoKey] ?? self::CAMPOS['nombre'];
         $type = $def['type'];
         $column = (string) $def['column'];
@@ -373,5 +379,43 @@ class PuntoventaListadoFiltros
             'entero' => self::OPERADORES_ENTERO,
             default => self::OPERADORES_TEXTO,
         };
+    }
+
+    /**
+     * @return array<string, array{column: string, type: string, label: string}>
+     */
+    public static function camposDisponibles(): array
+    {
+        $campos = self::CAMPOS;
+        if (! Schema::hasColumn('puntoventa', 'origen_emision')) {
+            unset($campos['origen_emision']);
+        }
+
+        return $campos;
+    }
+
+    private static function campoDisponible(string $campoKey): bool
+    {
+        if ($campoKey === 'origen_emision') {
+            return Schema::hasColumn('puntoventa', 'origen_emision');
+        }
+
+        return isset(self::CAMPOS[$campoKey]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function columnasTextoGlobal(): array
+    {
+        $columnas = self::COLUMNAS_TEXTO_GLOBAL;
+        if (! Schema::hasColumn('puntoventa', 'origen_emision')) {
+            $columnas = array_values(array_filter(
+                $columnas,
+                static fn (string $col): bool => $col !== 'puntoventa.origen_emision'
+            ));
+        }
+
+        return $columnas;
     }
 }

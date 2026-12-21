@@ -26,6 +26,13 @@ class ValidacionPuntoventa extends FormRequest
             'es_remito' => $this->boolean('es_remito'),
         ]);
 
+        $origen = strtolower(trim((string) $this->input('origen_emision', '')));
+        if ($origen === '' || ! array_key_exists($origen, Puntoventa::$enumOrigenEmision)) {
+            $this->merge(['origen_emision' => Puntoventa::ORIGEN_EMISION_ERP]);
+        } else {
+            $this->merge(['origen_emision' => $origen]);
+        }
+
         $codigo = $this->input('codigo');
         if ($codigo === null || $codigo === '') {
             return;
@@ -92,6 +99,7 @@ class ValidacionPuntoventa extends FormRequest
             ],
             'empresa_id' => 'required|integer|exists:empresa,id',
             'webservice' => ['nullable', Rule::in(array_keys(Puntoventa::$enumWebservice))],
+            'origen_emision' => ['sometimes', 'nullable', Rule::in(array_keys(Puntoventa::$enumOrigenEmision))],
             'iva_ventas' => 'sometimes|boolean',
             'es_remito' => 'sometimes|boolean',
         ];

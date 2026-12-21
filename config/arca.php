@@ -271,7 +271,7 @@ return [
         'mails_cc' => env('ARCA_HUECOS_FACTURACION_MAILS_CC', ''),
         // PV WSMTXCA: la factura se recupera con los ítems de ARCA, mueve stock y se replica en Anita.
         'mtxca' => filter_var(env('ARCA_HUECOS_FACTURACION_MTXCA', false), FILTER_VALIDATE_BOOLEAN),
-        // Tras recuperar una factura MTXCA, emitirle una NC total (ERP, ARCA y Anita).
+        // Tras recuperar una factura (WSFE o MTXCA), emitirle una NC total (ERP, ARCA y Anita).
         'anular_con_nc' => filter_var(env('ARCA_HUECOS_FACTURACION_ANULAR_CON_NC', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
