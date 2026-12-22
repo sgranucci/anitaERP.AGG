@@ -9,6 +9,7 @@ use App\Models\Sueldos\Empleado_Sueldos;
 use App\Models\Sueldos\Grupo_Concepto_Item_Sueldos;
 use App\Models\Sueldos\Grupo_Concepto_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
+use App\Support\Sueldos\ConceptoAjusteRedondeoSupport;
 use App\Support\Sueldos\ConceptoElegibilidadCatalogo;
 use App\Support\Sueldos\ConceptoMomentoCorrida;
 use App\Support\Sueldos\NovedadSueldosCatalogo;
@@ -189,7 +190,8 @@ class ConceptoSetEfectivoService
                 ], true);
                 $soporte = ConceptoMomentoCorrida::permiteMensualComoSoporte(
                     (string) $c->tipo,
-                    (int) $c->codigo
+                    (int) $c->codigo,
+                    ConceptoAjusteRedondeoSupport::esConcepto($c)
                 );
                 if ($porNovedadOExplicito || $soporte) {
                     return true;
@@ -219,6 +221,9 @@ class ConceptoSetEfectivoService
 
             return false;
         })->values();
+
+        // Anita liquida el redondeo fuera del grupo (p-liquidacion.c / REDON(tg)).
+        $conceptos = $this->incorporarAjusteRedondeo($conceptos, $meta, $excluidos);
 
         $this->completarExcluidos($excluidos);
 
@@ -381,7 +386,7 @@ class ConceptoSetEfectivoService
     ): array {
         $momentos = Concepto_Sueldos::query()
             ->whereIn('id', $conceptoIds)
-            ->get(['id', 'codigo', 'descripcion', 'momento', 'tipo'])
+            ->get(['id', 'codigo', 'descripcion', 'momento', 'tipo', 'formula'])
             ->keyBy('id');
 
         $ok = [];
@@ -401,7 +406,11 @@ class ConceptoSetEfectivoService
             if (in_array($momento, $momentosGrupo, true)) {
                 // SIEMPRE en vacaciones, SAC o en ajuste: solo retenciones/soportes; no sueldo básico.
                 if (($esVacaciones || $esSac || $esSoloNovedades) && $momento === 'mensual'
-                    && ! ConceptoMomentoCorrida::permiteMensualComoSoporte((string) $c->tipo, (int) $c->codigo)) {
+                    && ! ConceptoMomentoCorrida::permiteMensualComoSoporte(
+                        (string) $c->tipo,
+                        (int) $c->codigo,
+                        ConceptoAjusteRedondeoSupport::esConcepto($c)
+                    )) {
                     $excluidos[] = [
                         'concepto_id' => $cid,
                         'codigo' => (int) $c->codigo,
@@ -502,8 +511,48 @@ class ConceptoSetEfectivoService
     }
 
     /**
-     * @param  list<array{concepto_id: int, codigo: int, descripcion: string, motivo: string, etapa?: string}>  $excluidos
+     * El redondeo no está en los grupos: Anita lo calcula al final de p-liquidacion.
+     * Respeta exclusión explícita del legajo.
+     *
+     * @param  Collection<int, Concepto_Sueldos>  $conceptos
+     * @param  array<int, array<string, mixed>>  $meta
+     * @param  list<array<string, mixed>>  $excluidos
+     * @return Collection<int, Concepto_Sueldos>
      */
+    private function incorporarAjusteRedondeo(Collection $conceptos, array &$meta, array $excluidos): Collection
+    {
+        $ya = [];
+        foreach ($conceptos as $c) {
+            $ya[(int) $c->id] = true;
+        }
+        $excluidosExplicitos = [];
+        foreach ($excluidos as $e) {
+            if (($e['etapa'] ?? '') === 'explicito') {
+                $excluidosExplicitos[(int) ($e['concepto_id'] ?? 0)] = true;
+            }
+        }
+
+        $faltan = ConceptoAjusteRedondeoSupport::conceptosActivos();
+
+        foreach ($faltan as $c) {
+            $cid = (int) $c->id;
+            if (isset($ya[$cid]) || isset($excluidosExplicitos[$cid])) {
+                continue;
+            }
+            $conceptos->push($c);
+            $ya[$cid] = true;
+            $meta[$cid] = [
+                'origen' => ConceptoElegibilidadCatalogo::ORIGEN_SISTEMA,
+                'detalle' => 'Ajuste por redondeo (Anita lo liquida fuera del grupo)',
+            ];
+        }
+
+        return $conceptos->sortBy([
+            ['orden', 'asc'],
+            ['codigo', 'asc'],
+        ])->values();
+    }
+
     private function completarExcluidos(array &$excluidos): void
     {
         $faltantes = collect($excluidos)->where('codigo', 0)->pluck('concepto_id')->unique()->all();

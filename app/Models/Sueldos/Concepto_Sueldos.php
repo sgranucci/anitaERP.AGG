@@ -33,6 +33,7 @@ class Concepto_Sueldos extends Model implements Auditable
         'unidad_medida',
         'activo',
         'formula_local_protegida',
+        'es_ajuste_redondeo',
         'orden',
     ];
 
@@ -46,6 +47,7 @@ class Concepto_Sueldos extends Model implements Auditable
         'mes_retroactivo' => 'integer',
         'activo' => 'boolean',
         'formula_local_protegida' => 'boolean',
+        'es_ajuste_redondeo' => 'boolean',
         'orden' => 'integer',
     ];
 

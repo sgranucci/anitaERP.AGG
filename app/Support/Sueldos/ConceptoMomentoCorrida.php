@@ -152,12 +152,15 @@ class ConceptoMomentoCorrida
 
     /**
      * Retención/aporte/contribución/descuento, informativos AS (35xx y bases de
-     * neto/bruto) o bases/redondeo (999/1000/1501/1502/3000).
+     * neto/bruto) o bases/redondeo (999/1000/1501/1502 y el concepto marcado como ajuste).
      * Usado en vacaciones y en corridas “solo novedades” (ajuste, etc.): el pack
      * AS tiene que entrar al set para que el asiento cuadre al cerrar.
      */
-    public static function permiteMensualComoSoporte(string $tipoConcepto, int $codigoConcepto): bool
-    {
+    public static function permiteMensualComoSoporte(
+        string $tipoConcepto,
+        int $codigoConcepto,
+        bool $esAjusteRedondeo = false
+    ): bool {
         if (in_array($tipoConcepto, ['retencion', 'aporte', 'contribucion', 'descuento'], true)) {
             return true;
         }
@@ -165,8 +168,11 @@ class ConceptoMomentoCorrida
         if ($tipoConcepto === 'informativo') {
             return true;
         }
+        if ($esAjusteRedondeo) {
+            return true;
+        }
 
-        return in_array($codigoConcepto, [999, 1000, 1501, 1502, 3000], true);
+        return in_array($codigoConcepto, [999, 1000, 1501, 1502], true);
     }
 
     /**

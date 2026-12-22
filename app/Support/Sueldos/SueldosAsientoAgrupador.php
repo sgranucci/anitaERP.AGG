@@ -11,6 +11,7 @@ use App\Models\Sueldos\Liquidacion_Recibo_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
 use App\Support\Contable\CuentaAutomaticaClaves;
 use App\Support\Contable\CuentaAutomaticaResolver;
+use App\Support\Sueldos\ConceptoAjusteRedondeoSupport;
 
 /**
  * Detalle de la corrida → líneas por cuenta + centro de costo + D/H.
@@ -535,10 +536,7 @@ final class SueldosAsientoAgrupador
 
     private static function cuentaRedondeoId(int $empresaId): ?int
     {
-        $concepto = Concepto_Sueldos::query()
-            ->where('codigo', 3000)
-            ->first(['id', 'codigo', 'descripcion', 'tipo']);
-        if ($concepto !== null) {
+        foreach (ConceptoAjusteRedondeoSupport::conceptosIdentificados() as $concepto) {
             $resuelto = SueldosAsientoMapeoSupport::resolver($empresaId, $concepto);
             $id = (int) ($resuelto['cuenta_debe_id'] ?? 0);
             if ($id > 0) {

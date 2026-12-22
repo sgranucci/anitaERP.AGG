@@ -77,7 +77,9 @@ class ConceptoMomentoCorridaTest extends TestCase
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('retencion', 1510));
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('no_remunerativo', 1000));
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('remunerativo', 999));
-        $this->assertTrue(ConceptoMomentoCorrida::permiteMensualEnVacaciones('no_remunerativo', 3000));
+        $this->assertTrue(ConceptoMomentoCorrida::permiteMensualComoSoporte('no_remunerativo', 3000, true));
+        $this->assertTrue(ConceptoMomentoCorrida::permiteMensualComoSoporte('no_remunerativo', 999999, true));
+        $this->assertFalse(ConceptoMomentoCorrida::permiteMensualComoSoporte('no_remunerativo', 3000));
         $this->assertFalse(ConceptoMomentoCorrida::permiteMensualEnVacaciones('remunerativo', 110));
         $this->assertTrue(ConceptoMomentoCorrida::permiteMensualComoSoporte('contribucion', 3100));
         $this->assertFalse(ConceptoMomentoCorrida::permiteMensualComoSoporte('remunerativo', 170));

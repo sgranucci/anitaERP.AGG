@@ -26,5 +26,8 @@ class ConceptoAnitaMapeoInfohabTest extends TestCase
         $this->assertSame('no_remunerativo', ConceptoAnitaMapeo::tipo(83, 2, 0, $rangos));
         $this->assertSame('remunerativo', ConceptoAnitaMapeo::tipo(1, 1, 0, $rangos));
         $this->assertSame('informativo', ConceptoAnitaMapeo::tipo(1001, 2, 1, $rangos));
+        $this->assertSame('no_remunerativo', ConceptoAnitaMapeo::tipo(999999, 2, 0, $rangos, true));
+        $this->assertSame('contribucion', ConceptoAnitaMapeo::tipo(999999, 2, 0, $rangos));
+        $this->assertFalse(ConceptoAnitaMapeo::esContribucionEmpleador(999999, 0, $rangos, true));
     }
 }

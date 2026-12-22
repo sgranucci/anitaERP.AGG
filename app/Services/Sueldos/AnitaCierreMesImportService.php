@@ -28,6 +28,7 @@ use App\Repositories\Sueldos\Obrasocial_SueldosRepositoryInterface;
 use App\Repositories\Sueldos\Sindicato_SueldosRepositoryInterface;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Sueldos\AnitaAuxLiquidacionSupport;
+use App\Support\Sueldos\ConceptoAnitaMapeo;
 use App\Support\Sueldos\CategoriaOrigenBases;
 use App\Support\Sueldos\LiquidacionDetalleTotalesSupport;
 use App\Support\Sueldos\NovedadSueldosCatalogo;
@@ -779,7 +780,7 @@ class AnitaCierreMesImportService
                 'total_contribuciones' => $tot['contrib'],
                 'total_asignaciones' => $tot['asig'],
                 'neto' => $tot['neto'],
-                'redondeo' => 0,
+                'redondeo' => ConceptoAnitaMapeo::importeAjusteRedondeo($dtos),
                 'neto_a_pagar' => $tot['neto'],
                 'estado' => 'calculado',
                 'origen' => Liquidacion_Recibo_Sueldos::ORIGEN_AUXHIST,

@@ -6,6 +6,7 @@ use App\Models\Sueldos\Concepto_Sueldos;
 use App\Models\Sueldos\Liquidacion_Detalle_Sueldos;
 use App\Models\Sueldos\Liquidacion_Recibo_Sueldos;
 use App\Models\Sueldos\Liquidacion_Sueldos;
+use App\Support\Sueldos\ConceptoAnitaMapeo;
 use App\Support\Sueldos\LiquidacionDetalleTotalesSupport;
 use Illuminate\Support\Facades\DB;
 
@@ -104,6 +105,7 @@ class LiquidacionReclasificarDetalleService
                         }
                     }
                     $lineas[] = [
+                        'codigo' => $codigo,
                         'tipo' => $tipoNuevo,
                         'importe' => (float) $det->importe,
                         'va_recibo' => (bool) $det->va_recibo,
@@ -111,6 +113,7 @@ class LiquidacionReclasificarDetalleService
                 }
 
                 $tot = LiquidacionDetalleTotalesSupport::totalesRecibo($lineas);
+                $redondeoNuevo = ConceptoAnitaMapeo::importeAjusteRedondeo($lineas);
                 $netoAntes += (float) $recibo->neto_a_pagar;
                 $netoDespues += (float) $tot['neto'];
                 $descAntes += (float) $recibo->total_descuentos;
@@ -122,7 +125,8 @@ class LiquidacionReclasificarDetalleService
                     || abs((float) $recibo->total_no_remunerativo - $tot['norem']) > 0.009
                     || abs((float) $recibo->total_descuentos - $tot['desc']) > 0.009
                     || abs((float) $recibo->neto_a_pagar - $tot['neto']) > 0.009
-                    || abs((float) $recibo->total_bruto - $tot['bruto']) > 0.009;
+                    || abs((float) $recibo->total_bruto - $tot['bruto']) > 0.009
+                    || abs((float) $recibo->redondeo - $redondeoNuevo) > 0.009;
 
                 if ($reciboCambia) {
                     $recibosCambiados++;
@@ -148,6 +152,7 @@ class LiquidacionReclasificarDetalleService
                         $recibo->total_asignaciones = $tot['asig'];
                         $recibo->neto = $tot['neto'];
                         $recibo->neto_a_pagar = $tot['neto'];
+                        $recibo->redondeo = $redondeoNuevo;
                         $recibo->save();
                     }
                 }

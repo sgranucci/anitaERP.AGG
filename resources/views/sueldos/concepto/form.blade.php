@@ -215,6 +215,12 @@ use App\Support\Sueldos\RubroCostoLaboral;
                            title="La actualización de fórmulas desde Anita, la retraducción y la sincronización no pisan este concepto.">Fórmula protegida (no la pisa Anita)</label>
                 </div>
                 <div class="custom-control custom-checkbox">
+                    <input type="checkbox" class="custom-control-input" name="es_ajuste_redondeo" id="es_ajuste_redondeo" value="1"
+                           {{ old('es_ajuste_redondeo', $data->es_ajuste_redondeo ?? false) ? 'checked' : '' }}>
+                    <label class="custom-control-label" for="es_ajuste_redondeo"
+                           title="Anita lo liquida fuera del grupo: ajusta el neto al peso. El código puede variar según el cliente.">Ajuste por redondeo</label>
+                </div>
+                <div class="custom-control custom-checkbox">
                     <input type="checkbox" class="custom-control-input" name="activo" id="activo" value="1"
                            {{ old('activo', $data->activo ?? true) ? 'checked' : '' }}>
                     <label class="custom-control-label" for="activo">Activo</label>

@@ -8,6 +8,7 @@ use App\Models\Sueldos\Concepto_Formula_Sueldos;
 use App\Models\Sueldos\Concepto_Sueldos;
 use App\Support\Sueldos\AnitaInfohabRangos;
 use App\Support\Sueldos\AnitaInfohabRangosSupport;
+use App\Support\Sueldos\ConceptoAjusteRedondeoSupport;
 use App\Support\Sueldos\ConceptoAnitaMapeo;
 use App\Support\Sueldos\ReciboBaseCalculoSupport;
 use App\Support\Sueldos\RubroCostoLaboral;
@@ -89,6 +90,7 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         return DB::transaction(function () use ($data) {
             $registro = $this->model->create($this->normalizar($data, null));
             $this->sincronizarOverrides($registro->id, $data['acumuladores_override'] ?? []);
+            ConceptoAjusteRedondeoSupport::olvidarCache();
 
             return $registro->fresh(['acumuladoresOverride']);
         });
@@ -100,6 +102,7 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             $registro = $this->model->findOrFail($id);
             $registro->update($this->normalizar($data, $registro));
             $this->sincronizarOverrides((int) $id, $data['acumuladores_override'] ?? []);
+            ConceptoAjusteRedondeoSupport::olvidarCache();
 
             return $registro->fresh(['acumuladoresOverride']);
         });
@@ -357,6 +360,8 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             });
         });
 
+        ConceptoAjusteRedondeoSupport::olvidarCache();
+
         return $resultado;
     }
 
@@ -375,7 +380,6 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         $codigo = (int) $row->hab_codigo;
         $habTipo = (int) ($row->hab_tipo ?? 1);
         $habVaRecibo = $row->hab_va_recibo ?? 0;
-        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos);
         $momento = ConceptoAnitaMapeo::momento((int) ($row->hab_momento ?? 1));
 
         $lineasTexto = [];
@@ -383,6 +387,8 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         foreach ($lineasHabformula as $l) {
             $lineasTexto[] = $l['formula'];
         }
+        $esRedondeo = ConceptoAjusteRedondeoSupport::esDesdeAnita($row, $lineasTexto);
+        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos, $esRedondeo);
 
         if ($lineasTexto === []) {
             foreach ([
@@ -407,7 +413,9 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         $formulaCantidad = null;
         $formulaValor = null;
 
-        if ($lineasTexto !== []) {
+        if ($esRedondeo) {
+            $formula = ConceptoAnitaMapeo::FORMULA_AJUSTE_REDONDEO;
+        } elseif ($lineasTexto !== []) {
             try {
                 $trad = $traductor->traducirConcepto($lineasTexto);
                 if ($trad->traducible && ($trad->formula !== null || $trad->formulaCantidad !== null || $trad->formulaValor !== null)) {
@@ -427,7 +435,7 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             }
         }
 
-        return [
+        $payload = [
             'codigo' => $codigo,
             'descripcion' => $this->recortar(trim((string) $row->hab_desc), 60),
             'tipo' => $tipo,
@@ -437,7 +445,9 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             'formula' => $formula,
             'formula_cantidad' => $formulaCantidad,
             'formula_valor' => $formulaValor,
-            'va_recibo' => ConceptoAnitaMapeo::vaRecibo($habVaRecibo),
+            'va_recibo' => $esRedondeo
+                ? true
+                : ConceptoAnitaMapeo::vaRecibo($habVaRecibo),
             'mes_retroactivo' => (int) ($row->hab_retroactivo ?? 0),
             'leyenda_recibo' => null,
             'concepto_afip' => null,
@@ -453,11 +463,19 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             'orden' => $codigo,
             '_lineas_raw' => $lineasTexto,
         ];
+        if ($esRedondeo && Schema::hasColumn('concepto_sueldos', 'formula_local_protegida')) {
+            $payload['formula_local_protegida'] = true;
+        }
+        if ($esRedondeo && Schema::hasColumn('concepto_sueldos', 'es_ajuste_redondeo')) {
+            $payload['es_ajuste_redondeo'] = true;
+        }
+
+        return $payload;
     }
 
     /**
      * En conceptos ya persistidos (fórmulas omitidas) igual refresca tipo / va_recibo
-     * según infohab + haberes. No toca fórmulas.
+     * según infohab + haberes. El redondeo sí actualiza la fórmula ERP.
      */
     private function actualizarClasificacionDesdeAnita(
         Concepto_Sueldos $concepto,
@@ -467,14 +485,18 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         $codigo = (int) $row->hab_codigo;
         $habTipo = (int) ($row->hab_tipo ?? 1);
         $habVaRecibo = $row->hab_va_recibo ?? 0;
-        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos);
+        $esRedondeo = ConceptoAjusteRedondeoSupport::esDesdeAnita($row)
+            || ConceptoAjusteRedondeoSupport::esConcepto($concepto);
+        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos, $esRedondeo);
         $sumaA = ConceptoAnitaMapeo::sumaA($tipo);
-        $vaRecibo = ConceptoAnitaMapeo::vaRecibo($habVaRecibo);
+        $vaRecibo = $esRedondeo
+            ? true
+            : ConceptoAnitaMapeo::vaRecibo($habVaRecibo);
         $rubro = $tipo === 'contribucion'
             ? RubroCostoLaboral::inferirDesdeDescripcion((string) ($row->hab_desc ?? $concepto->descripcion))
             : null;
 
-        $dirty = false;
+        $dirty = ConceptoAnitaMapeo::sincronizarMaestroAjusteRedondeo($concepto, $esRedondeo);
         if ((string) $concepto->tipo !== $tipo) {
             $concepto->tipo = $tipo;
             $dirty = true;
@@ -873,6 +895,10 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         if (array_key_exists('formula_local_protegida', $data)
             && Schema::hasColumn('concepto_sueldos', 'formula_local_protegida')) {
             $payload['formula_local_protegida'] = (bool) $data['formula_local_protegida'];
+        }
+        if (array_key_exists('es_ajuste_redondeo', $data)
+            && Schema::hasColumn('concepto_sueldos', 'es_ajuste_redondeo')) {
+            $payload['es_ajuste_redondeo'] = (bool) $data['es_ajuste_redondeo'];
         }
 
         return $payload;

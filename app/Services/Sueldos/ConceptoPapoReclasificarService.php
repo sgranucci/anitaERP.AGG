@@ -5,6 +5,7 @@ namespace App\Services\Sueldos;
 use App\ApiAnita;
 use App\Models\Sueldos\Concepto_Sueldos;
 use App\Support\Sueldos\AnitaInfohabRangosSupport;
+use App\Support\Sueldos\ConceptoAjusteRedondeoSupport;
 use App\Support\Sueldos\ConceptoAnitaMapeo;
 use App\Support\Sueldos\ReciboBaseCalculoSupport;
 use App\Support\Sueldos\RubroCostoLaboral;
@@ -98,8 +99,12 @@ class ConceptoPapoReclasificarService
 
                 $habTipo = (int) ($row->hab_tipo ?? 1);
                 $habVa = $row->hab_va_recibo ?? 0;
-                $tipoNuevo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVa, $rangos);
-                $vaNuevo = ConceptoAnitaMapeo::vaRecibo($habVa);
+                $esRedondeo = ConceptoAjusteRedondeoSupport::esDesdeAnita($row)
+                    || ConceptoAjusteRedondeoSupport::esConcepto($concepto);
+                $tipoNuevo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVa, $rangos, $esRedondeo);
+                $vaNuevo = $esRedondeo
+                    ? true
+                    : ConceptoAnitaMapeo::vaRecibo($habVa);
                 $rubro = $tipoNuevo === 'contribucion'
                     ? RubroCostoLaboral::inferirDesdeDescripcion((string) ($row->hab_desc ?? $concepto->descripcion))
                     : null;
@@ -134,6 +139,9 @@ class ConceptoPapoReclasificarService
                 }
                 if (($concepto->rubro_costo_laboral ?? null) !== $rubro) {
                     $concepto->rubro_costo_laboral = $rubro;
+                    $dirty = true;
+                }
+                if (ConceptoAnitaMapeo::sincronizarMaestroAjusteRedondeo($concepto, $esRedondeo)) {
                     $dirty = true;
                 }
 

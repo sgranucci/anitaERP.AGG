@@ -15,7 +15,7 @@ namespace App\Support\Sueldos;
  * Interforming (infohab real): haber 1–100, retención 101–200, asignación 201–300, papo 301.
  *
  * Dentro de papo–uapo, hab_va_recibo diferencia:
- *   != 1 → va al recibo Anexo III (contribución empleador, salvo código 3000)
+ *   != 1 → va al recibo Anexo III (contribución empleador, salvo el ajuste por redondeo)
  *   == 1 → solo reportes / AS / bases (no imprime ni afecta neto)
  *
  * Nota: el help de a-concepto.c dice "1=va al recibo", pero l-recibolargo.c
@@ -51,7 +51,10 @@ class ConceptoAnitaMapeo
 
     public const RANGO_UAPO = 999999;
 
-    /** Excluido de es_contribucion_empleador() en l-recibolargo_anexoIII.fc */
+    /**
+     * Histórico: la migración 2026_11_25 corrige la fórmula del 3000 en clientes
+     * Biyemas. El runtime identifica el redondeo con {@see ConceptoAjusteRedondeoSupport}.
+     */
     public const CODIGO_AJUSTE_REDONDEO = 3000;
 
     /**
@@ -59,6 +62,86 @@ class ConceptoAnitaMapeo
      * TG se resuelve como acum("NETO") virtual (REM+NOREM+ASIG−DESC).
      */
     public const FORMULA_AJUSTE_REDONDEO = 'redondear(techo(acum("NETO")) - acum("NETO"), 2)';
+
+    public static function esAjusteRedondeo(int $codigo): bool
+    {
+        return ConceptoAjusteRedondeoSupport::esCodigo($codigo);
+    }
+
+    /**
+     * Importe de redondeo en renglones ya liquidados.
+     *
+     * @param  iterable<int, array<string, mixed>|object>  $lineas
+     */
+    public static function importeAjusteRedondeo(iterable $lineas): float
+    {
+        $suma = 0.0;
+        foreach ($lineas as $l) {
+            if (ConceptoAjusteRedondeoSupport::esConcepto($l)) {
+                $importe = is_array($l)
+                    ? (float) ($l['importe'] ?? 0)
+                    : (float) ($l->importe ?? 0);
+                $suma += $importe;
+
+                continue;
+            }
+            $codigo = is_array($l)
+                ? (int) ($l['codigo'] ?? $l['concepto_codigo'] ?? 0)
+                : (int) ($l->codigo ?? $l->concepto_codigo ?? 0);
+            if (! self::esAjusteRedondeo($codigo)) {
+                continue;
+            }
+            $importe = is_array($l)
+                ? (float) ($l['importe'] ?? 0)
+                : (float) ($l->importe ?? 0);
+            $suma += $importe;
+        }
+
+        return round($suma, 2);
+    }
+
+    /**
+     * Fuerza fórmula ERP y protección local: Anita trae VA:=0 / hab_formula_valor=0
+     * porque el redondeo lo calcula p-liquidacion.c, no habformula.
+     */
+    public static function sincronizarMaestroAjusteRedondeo(object $concepto, bool $forzar = false): bool
+    {
+        if (! $forzar
+            && ! ConceptoAjusteRedondeoSupport::esConcepto($concepto)
+            && ! self::esAjusteRedondeo((int) ($concepto->codigo ?? 0))) {
+            return false;
+        }
+
+        $dirty = false;
+        if ((string) ($concepto->formula ?? '') !== self::FORMULA_AJUSTE_REDONDEO) {
+            $concepto->formula = self::FORMULA_AJUSTE_REDONDEO;
+            $dirty = true;
+        }
+        if (filled($concepto->formula_cantidad ?? null)) {
+            $concepto->formula_cantidad = null;
+            $dirty = true;
+        }
+        if (filled($concepto->formula_valor ?? null)) {
+            $concepto->formula_valor = null;
+            $dirty = true;
+        }
+        if (property_exists($concepto, 'formula_local_protegida')
+            || isset($concepto->formula_local_protegida)) {
+            if (! (bool) ($concepto->formula_local_protegida ?? false)) {
+                $concepto->formula_local_protegida = true;
+                $dirty = true;
+            }
+        }
+        if (property_exists($concepto, 'es_ajuste_redondeo')
+            || isset($concepto->es_ajuste_redondeo)) {
+            if (! (bool) ($concepto->es_ajuste_redondeo ?? false)) {
+                $concepto->es_ajuste_redondeo = true;
+                $dirty = true;
+            }
+        }
+
+        return $dirty;
+    }
 
     public static function momento(int $habMomento): string
     {
@@ -72,9 +155,14 @@ class ConceptoAnitaMapeo
         int $codigo,
         int $habTipo,
         mixed $habVaRecibo = 0,
-        ?AnitaInfohabRangos $rangos = null
+        ?AnitaInfohabRangos $rangos = null,
+        bool $esAjusteRedondeo = false
     ): string {
         $rangos ??= AnitaInfohabRangos::biyemasDefault();
+
+        if ($esAjusteRedondeo) {
+            return self::tipoEnRangoPapo($codigo, $habTipo, $habVaRecibo, true);
+        }
 
         if ($habTipo === 3) {
             return 'informativo';
@@ -99,10 +187,14 @@ class ConceptoAnitaMapeo
     /**
      * papo–uapo: contribución al recibo vs auxiliar solo-reporte.
      */
-    public static function tipoEnRangoPapo(int $codigo, int $habTipo, mixed $habVaRecibo): string
-    {
-        // Código 3000: imprime en conceptos liquidados (norem), no en CE.
-        if ($codigo === self::CODIGO_AJUSTE_REDONDEO) {
+    public static function tipoEnRangoPapo(
+        int $codigo,
+        int $habTipo,
+        mixed $habVaRecibo,
+        bool $esAjusteRedondeo = false
+    ): string {
+        // Redondeo: imprime en conceptos liquidados (norem), no en CE.
+        if ($esAjusteRedondeo) {
             return $habTipo === 2 ? 'no_remunerativo' : 'remunerativo';
         }
 
@@ -158,13 +250,14 @@ class ConceptoAnitaMapeo
     public static function esContribucionEmpleador(
         int $codigo,
         mixed $habVaRecibo,
-        ?AnitaInfohabRangos $rangos = null
+        ?AnitaInfohabRangos $rangos = null,
+        bool $esAjusteRedondeo = false
     ): bool {
         $rangos ??= AnitaInfohabRangos::biyemasDefault();
         if (! $rangos->enPapo($codigo)) {
             return false;
         }
-        if ($codigo === self::CODIGO_AJUSTE_REDONDEO || $codigo === 999999) {
+        if ($esAjusteRedondeo) {
             return false;
         }
 
