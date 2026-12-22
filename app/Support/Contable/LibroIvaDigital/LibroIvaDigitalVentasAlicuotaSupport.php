@@ -147,4 +147,49 @@ final class LibroIvaDigitalVentasAlicuotaSupport
 
         return $filtradas !== [] ? $filtradas : $alicuotas;
     }
+
+    /**
+     * Neto con alícuota y sin línea de IVA liquidado.
+     *
+     * Si el total del comprobante ya es ese neto, el documento se emitió sin impuesto:
+     * el importe va a exento y no se inventa el 21 %. Si el total cierra con neto + IVA,
+     * se reconstruye la línea faltante.
+     *
+     * @return array{neto: float, iva: float, tasa: float, exento: float}
+     */
+    public static function completarAlicuotaSinIvaLiquidado(
+        float $neto,
+        float $tasa,
+        float $importeTotal,
+    ): array {
+        $neto = round($neto, 2);
+        $tasa = round($tasa, 3);
+        $importeTotal = round(abs($importeTotal), 2);
+        $ivaCalculado = ($tasa > 0 && $neto > 0) ? round($neto * ($tasa / 100), 2) : 0.0;
+
+        if ($ivaCalculado > 0.005 && abs($importeTotal - $neto) <= 0.05) {
+            return [
+                'neto' => 0.0,
+                'iva' => 0.0,
+                'tasa' => 0.0,
+                'exento' => $neto,
+            ];
+        }
+
+        if ($ivaCalculado > 0.005 && abs($importeTotal - ($neto + $ivaCalculado)) <= 0.05) {
+            return [
+                'neto' => $neto,
+                'iva' => $ivaCalculado,
+                'tasa' => $tasa,
+                'exento' => 0.0,
+            ];
+        }
+
+        return [
+            'neto' => $neto,
+            'iva' => 0.0,
+            'tasa' => $tasa,
+            'exento' => 0.0,
+        ];
+    }
 }

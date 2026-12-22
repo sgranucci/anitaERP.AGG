@@ -70,6 +70,20 @@ final class TransferenciaCrownImpuestoConceptosTest extends TestCase
         $this->assertNull($this->buscar($filas, 'Iva 21.000%'));
     }
 
+    public function test_gravado_sin_iva_liquidado_queda_exento(): void
+    {
+        $filas = TransferenciaCrownImpuestoConceptos::filas([
+            'gravado21' => 637185.78,
+            'iva21' => 0,
+            'total' => 637185.78,
+        ]);
+
+        $this->assertSame(637185.78, $this->linea($filas, 'Exento')['importe']);
+        $this->assertSame(637185.78, $this->linea($filas, 'Total')['importe']);
+        $this->assertNull($this->buscar($filas, 'Gravado al 21.000%'));
+        $this->assertNull($this->buscar($filas, 'Iva 21.000%'));
+    }
+
     /**
      * @param  list<array{concepto: string, tasa: float, base: float, importe: float}>  $filas
      * @return array{concepto: string, tasa: float, base: float, importe: float}

@@ -35,6 +35,14 @@ final class PxsolVoucherNormalizer
         if ($total <= 0 && ($neto + $iva) > 0) {
             $total = round($neto + $iva, 2);
         }
+        $exento = 0.0;
+        $gravado21 = $neto;
+        // Comprobante autorizado con IVA 0: el subtotal no es neto gravado al 21 %.
+        if ($iva <= 0.005 && $neto > 0.005) {
+            $exento = $total > 0.005 ? $total : $neto;
+            $gravado21 = 0.0;
+            $iva = 0.0;
+        }
         $doc = preg_replace('/\D+/', '', (string) ($voucher['document_number'] ?? '')) ?? '';
         $cae = trim((string) ($voucher['cae'] ?? ''));
         $vtoCae = self::fechaYmd((string) ($voucher['cae_expire_date'] ?? ''));
@@ -62,13 +70,13 @@ final class PxsolVoucherNormalizer
             'nombre' => trim((string) ($voucher['social_reason'] ?? '')),
             'cotizacion' => $cotizacion,
             'moneda' => '1',
-            'gravado21' => $neto,
+            'gravado21' => $gravado21,
             'iva21' => $iva,
             'gravado105' => 0.0,
             'iva105' => 0.0,
             'gravado27' => 0.0,
             'iva27' => 0.0,
-            'exento' => 0.0,
+            'exento' => $exento,
             'noi' => 0.0,
             'percepcion_iva' => 0.0,
             'otros' => 0.0,

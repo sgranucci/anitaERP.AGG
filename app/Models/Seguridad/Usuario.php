@@ -152,8 +152,12 @@ class Usuario extends Authenticatable implements Auditable
 
     public static function fotoArchivoValido(mixed $foto): ?string
     {
-        $foto = trim((string) $foto);
-        if ($foto === '' || strcasecmp($foto, 'NULL') === 0) {
+        $foto = self::nombreFotoSeguro($foto);
+        if ($foto === null) {
+            return null;
+        }
+
+        if (! Storage::disk('public')->exists('imagenes/fotos_usuarios/'.$foto)) {
             return null;
         }
 
@@ -162,16 +166,29 @@ class Usuario extends Authenticatable implements Auditable
 
     public static function eliminarFoto(?string $actual): void
     {
-        $actual = self::fotoArchivoValido($actual);
+        $actual = self::nombreFotoSeguro($actual);
         if ($actual) {
             Storage::disk('public')->delete("imagenes/fotos_usuarios/$actual");
         }
     }
 
+    private static function nombreFotoSeguro(mixed $foto): ?string
+    {
+        $foto = trim((string) $foto);
+        if ($foto === '' || strcasecmp($foto, 'NULL') === 0) {
+            return null;
+        }
+        if (basename($foto) !== $foto || str_contains($foto, '..')) {
+            return null;
+        }
+
+        return $foto;
+    }
+
     public static function setFoto($request, $actual = false)
     {
         if ($request->foto_up) {
-            $actual = self::fotoArchivoValido(is_string($actual) ? $actual : null);
+            $actual = self::nombreFotoSeguro(is_string($actual) ? $actual : null);
             if ($actual) {
                 Storage::disk('public')->delete("imagenes/fotos_usuarios/$actual");
             }

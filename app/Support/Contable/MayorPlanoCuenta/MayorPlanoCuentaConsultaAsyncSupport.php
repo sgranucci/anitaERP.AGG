@@ -2,7 +2,6 @@
 
 namespace App\Support\Contable\MayorPlanoCuenta;
 
-use App\Support\Contable\MayorFuenteConsultaSupport;
 use App\Support\Contable\MayorPlanoCuentaListadoFiltros;
 use Carbon\Carbon;
 
@@ -12,11 +11,12 @@ use Carbon\Carbon;
 final class MayorPlanoCuentaConsultaAsyncSupport
 {
     /**
-     * Cola + mail solo si:
-     * - fuente Anita (ERP nativo sale en pantalla: es rápido),
+     * Cola + mail si:
      * - período largo (rango de fechas > umbral; modo mes nunca), y
      * - selección de cuentas amplia (todas las cuentas, lista grande o rango de códigos grande).
      *
+     * Un mes de todas las cuentas entra en pantalla. Un rango largo de todas las cuentas
+     * (ERP o Anita) son cientos de miles de renglones: va por mail con el Excel.
      * Con pocas cuentas / rango chico, aunque sea ene–ago, sigue en pantalla para analizar y exportar.
      *
      * @param  array<string, mixed>  $filtros
@@ -24,14 +24,6 @@ final class MayorPlanoCuentaConsultaAsyncSupport
     public static function debeEncolar(array $filtros): bool
     {
         if (! (bool) config('contable.mayor_plano_cuenta.async_habilitado', true)) {
-            return false;
-        }
-
-        // Fuente ERP: asientos locales; no encolar (respuesta inmediata en pantalla).
-        $fuente = MayorFuenteConsultaSupport::normalizarModo(
-            $filtros['fuente_mayor'] ?? MayorFuenteConsultaSupport::MODO_ERP
-        );
-        if ($fuente === MayorFuenteConsultaSupport::MODO_ERP) {
             return false;
         }
 

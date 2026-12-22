@@ -541,7 +541,18 @@ class LibroIvaDigitalVentasGenerador
                 continue;
             }
             if ($iva <= 0 && $neto > 0 && $tasa > 0) {
-                $iva = round($neto * ((float) $tasa / 100), 2);
+                $completado = LibroIvaDigitalVentasAlicuotaSupport::completarAlicuotaSinIvaLiquidado(
+                    $neto,
+                    (float) $tasa,
+                    $importeTotal,
+                );
+                $neto = $completado['neto'];
+                $iva = $completado['iva'];
+                $tasa = $completado['tasa'];
+                $exento += $completado['exento'];
+            }
+            if ($neto <= 0 && $iva <= 0) {
+                continue;
             }
             $filasAlicuota[] = [
                 'neto' => $neto,

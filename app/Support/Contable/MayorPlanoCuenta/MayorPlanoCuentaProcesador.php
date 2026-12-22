@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Motor del mayor analítico por cuenta (l-mayor.c): ctamov + subdiario opcional.
  * Fuente ERP = asientos vivos; fuente Anita = bridge.
- * Saldo inicial ERP: si hay APE (ejercicio anterior cerrado) acumula asientos desde 01/01;
- * si no, usa snapshot mensual (y cae a asientos si el snapshot no sirve).
+ * Saldo inicial ERP: snapshot mensual (cuentacontable_saldo_mes), también con APE.
+ * Si el snapshot no sirve, o hay filtro/agrupación por centro de costo, acumula asientos.
  */
 class MayorPlanoCuentaProcesador
 {
@@ -122,43 +122,28 @@ class MayorPlanoCuentaProcesador
                     $inicioEjercicio,
                 );
                 $fechaSaldoDesde = (int) ($diagSaldo['fecha_saldo_desde'] ?? $inicioEjercicio);
-                $ejercicioAnteriorCerrado = (bool) ($diagSaldo['ejercicio_anterior_cerrado'] ?? false);
 
-                if ($ejercicioAnteriorCerrado) {
-                    // APE en el ejercicio: el origen ya está en asientos desde 01/01.
-                    $planSaldo = [
-                        'usar_saldos_mes' => false,
-                        'por_codigo' => [],
-                        'fuente' => 'movimientos',
-                        'movimientos_restados' => 0,
-                        'fecha_saldo_movimientos_desde' => $fechaSaldoDesde,
-                        'advertencias' => [],
-                    ];
-                    $saldosInicialesPorCuenta = [];
-                    $omitirCargaSaldoErpCompleto = false;
+                // El APE ya está en el agregado mensual. Recorrer asientos desde el 01/01
+                // para el saldo inicial hacía ~1 min un mayor de un día sin cuenta.
+                $planSaldo = $this->planSaldoInicialDesdeSaldosMes(
+                    $empresaIds,
+                    $fechaDesde,
+                    $fechaSaldoDesde,
+                    $cuentaDesde,
+                    $cuentaHasta,
+                    $cuentas,
+                    $monedaReporteId,
+                    $soloMonedaOrigen,
+                    $incluyeSubdiario,
+                    $modoInclusionAsientos,
+                    $requiereGranoCentrocosto,
+                );
+                $saldosInicialesPorCuenta = $planSaldo['por_codigo'];
+                $omitirCargaSaldoErpCompleto = (bool) ($planSaldo['usar_saldos_mes'] ?? false);
+                $fechaSaldoMovimientosDesde = (int) ($planSaldo['fecha_saldo_movimientos_desde'] ?? $fechaSaldoDesde);
+                if (! $omitirCargaSaldoErpCompleto) {
+                    // Snapshot no usable → acumular asientos desde la fecha de saldo.
                     $fechaSaldoMovimientosDesde = $fechaSaldoDesde;
-                } else {
-                    // Sin APE: no hay piso de apertura → snapshot (si el grano lo permite).
-                    $planSaldo = $this->planSaldoInicialDesdeSaldosMes(
-                        $empresaIds,
-                        $fechaDesde,
-                        $fechaSaldoDesde,
-                        $cuentaDesde,
-                        $cuentaHasta,
-                        $cuentas,
-                        $monedaReporteId,
-                        $soloMonedaOrigen,
-                        $incluyeSubdiario,
-                        $modoInclusionAsientos,
-                        $requiereGranoCentrocosto,
-                    );
-                    $saldosInicialesPorCuenta = $planSaldo['por_codigo'];
-                    $omitirCargaSaldoErpCompleto = (bool) ($planSaldo['usar_saldos_mes'] ?? false);
-                    $fechaSaldoMovimientosDesde = (int) ($planSaldo['fecha_saldo_movimientos_desde'] ?? $fechaSaldoDesde);
-                    if (! $omitirCargaSaldoErpCompleto) {
-                        // Snapshot no usable → acumular asientos desde la fecha de saldo (piso 01/01/26).
-                        $fechaSaldoMovimientosDesde = $fechaSaldoDesde;
-                    }
                 }
             } else {
                 $diagSaldo = $this->reader->diagnosticarSaldoInicial(
@@ -228,9 +213,14 @@ class MayorPlanoCuentaProcesador
 
         $leyendasPago = MayorPlanoCuentaPagoLeyendaIndex::desdeFilas($pago);
 
+        $ctamovFilas = count($datos['ctamov'] ?? []);
+        $subdiarioFilas = count($datos['subdiario'] ?? []);
+        $ctamovNorm = $datos['ctamov'] ?? [];
+        $subdiarioNorm = $datos['subdiario'] ?? [];
+        unset($datos['ctamov'], $datos['subdiario']);
         $movimientos = $this->normalizarMovimientos(
-            $datos['ctamov'] ?? [],
-            $datos['subdiario'] ?? [],
+            $ctamovNorm,
+            $subdiarioNorm,
             $incluyeSubdiarioEfectivo,
             $leyendasPago,
             $monedaConverter,
@@ -245,6 +235,7 @@ class MayorPlanoCuentaProcesador
 
         $movimientos = $resolverOc->aplicarAMovimientos($movimientos);
         $statsOc['movimientos_oc_resueltos'] = $resolverOc->cantidadMovimientosResueltos();
+        unset($ctamovNorm, $subdiarioNorm);
 
         $cuentasSeccion = $this->cuentasEnRango($movimientos, $cuentaDesde, $cuentaHasta, $cuentas);
         if ($saldosInicialesPorCuenta !== []) {
@@ -261,6 +252,27 @@ class MayorPlanoCuentaProcesador
             $cuentasSeccion = array_values(array_unique($cuentasSeccion));
             sort($cuentasSeccion);
         }
+
+        $pagoFilas = count($pago);
+        $erpAsientosFilas = (int) ($datos['timings']['erp_asientos_filas'] ?? 0);
+        $erpAsientosMovimientosOrigen = (int) ($datos['timings']['erp_asientos_movimientos_origen'] ?? 0);
+        $erpAsientosGrupos = (int) ($datos['timings']['erp_asientos_grupos'] ?? 0);
+        $fuenteErpHasta = (int) ($datos['fuente_erp_hasta'] ?? 0);
+        $tramoErpDesde = (int) ($datos['tramo_erp_desde'] ?? 0);
+        $tramoErpHasta = (int) ($datos['tramo_erp_hasta'] ?? 0);
+        $tramoAnitaDesdeMeta = (int) ($datos['tramo_anita_desde'] ?? 0);
+        $tramoAnitaHastaMeta = (int) ($datos['tramo_anita_hasta'] ?? 0);
+        $fuenteEtiqueta = (string) ($datos['fuente_etiqueta'] ?? '');
+        unset($pago, $auxpag);
+
+        // Un mayor de todas las cuentas en varios meses son cientos de miles de renglones.
+        // Agrupar por cuenta evita filtrar el listado entero en cada sección y suelta el crudo.
+        $movimientosPorCuenta = [];
+        foreach ($movimientos as $mov) {
+            $movimientosPorCuenta[(int) ($mov['cuenta'] ?? 0)][] = $mov;
+        }
+        unset($movimientos);
+
         $secciones = [];
         $totalDebe = 0.0;
         $totalHaber = 0.0;
@@ -269,7 +281,7 @@ class MayorPlanoCuentaProcesador
         foreach ($cuentasSeccion as $cuenta) {
             $argumentosCuenta = [
                 $cuenta,
-                $movimientos,
+                $movimientosPorCuenta[$cuenta] ?? [],
                 $fechaDesde,
                 $fechaHasta,
                 $omitirCargaSaldoErpCompleto ? $fechaSaldoMovimientosDesde : $fechaSaldoDesde,
@@ -283,6 +295,7 @@ class MayorPlanoCuentaProcesador
                 ? $this->procesarCuentaAgrupada(...$argumentosCuenta)
                 : $this->procesarCuenta(...$argumentosCuenta);
 
+            unset($movimientosPorCuenta[$cuenta]);
             if ($seccion === null) {
                 continue;
             }
@@ -292,6 +305,7 @@ class MayorPlanoCuentaProcesador
             $totalHaber += (float) ($seccion['total_haber'] ?? 0);
             $totalLineas += (int) ($seccion['cantidad_lineas'] ?? 0);
         }
+        unset($movimientosPorCuenta);
 
         $timings['total_ms'] = round((microtime(true) - $t0) * 1000, 1);
         $timings['cargo_pago_auxpag'] = $cargoPagoAuxpag;
@@ -329,13 +343,13 @@ class MayorPlanoCuentaProcesador
                 'centrocostos_meta' => $centrocostoFiltro->metaTexto(),
                 'agrupar_por_cc' => $agruparPorCc,
                 'incluir_sin_cc' => $centrocostoFiltro->incluirSinCc(),
-                'fuente_erp_hasta' => (int) ($datos['fuente_erp_hasta'] ?? 0),
-                'tramo_erp_desde' => (int) ($datos['tramo_erp_desde'] ?? 0),
-                'tramo_erp_hasta' => (int) ($datos['tramo_erp_hasta'] ?? 0),
-                'tramo_anita_desde' => (int) ($datos['tramo_anita_desde'] ?? 0),
-                'tramo_anita_hasta' => (int) ($datos['tramo_anita_hasta'] ?? 0),
+                'fuente_erp_hasta' => $fuenteErpHasta,
+                'tramo_erp_desde' => $tramoErpDesde,
+                'tramo_erp_hasta' => $tramoErpHasta,
+                'tramo_anita_desde' => $tramoAnitaDesdeMeta,
+                'tramo_anita_hasta' => $tramoAnitaHastaMeta,
                 'fuente_mayor' => $this->fuenteMayorModo,
-                'fuente_etiqueta' => (string) ($datos['fuente_etiqueta'] ?? ''),
+                'fuente_etiqueta' => $fuenteEtiqueta,
                 'saldo_inicial_fuente' => (string) ($planSaldo['fuente'] ?? 'movimientos'),
                 'saldo_inicial_usar_saldos_mes' => $omitirCargaSaldoErpCompleto,
             ],
@@ -348,12 +362,12 @@ class MayorPlanoCuentaProcesador
             ],
             'errores_bridge' => $erroresBridge,
             'stats' => array_merge([
-                'ctamov_filas' => count($datos['ctamov'] ?? []),
-                'subdiario_filas' => count($datos['subdiario'] ?? []),
-                'erp_asientos_filas' => (int) ($datos['timings']['erp_asientos_filas'] ?? 0),
-                'erp_asientos_movimientos_origen' => (int) ($datos['timings']['erp_asientos_movimientos_origen'] ?? 0),
-                'erp_asientos_grupos' => (int) ($datos['timings']['erp_asientos_grupos'] ?? 0),
-                'pago_filas' => count($pago),
+                'ctamov_filas' => $ctamovFilas,
+                'subdiario_filas' => $subdiarioFilas,
+                'erp_asientos_filas' => $erpAsientosFilas,
+                'erp_asientos_movimientos_origen' => $erpAsientosMovimientosOrigen,
+                'erp_asientos_grupos' => $erpAsientosGrupos,
+                'pago_filas' => $pagoFilas,
                 'pago_leyendas_indexadas' => $leyendasPago->cantidadClaves(),
                 'saldo_mes_cuentas' => count($saldosInicialesPorCuenta),
                 'saldo_mes_movimientos_restados' => (int) ($planSaldo['movimientos_restados'] ?? 0),
@@ -566,7 +580,7 @@ class MayorPlanoCuentaProcesador
     }
 
     /**
-     * Snapshot mensual para saldo inicial cuando el ejercicio anterior no está cerrado (sin APE).
+     * Snapshot mensual para el saldo inicial. El APE del ejercicio ya está dentro del agregado.
      * No aplica con filtro/agrupación por centro de costo (el mayor debe abrir por CC con asientos).
      *
      * @param  list<int>  $empresaIds
@@ -696,7 +710,7 @@ class MayorPlanoCuentaProcesador
      * @return list<array<string, mixed>>
      */
     private function normalizarMovimientos(
-        array $ctamov,
+        array &$ctamov,
         array $subdiario,
         bool $incluyeSubdiario,
         MayorPlanoCuentaPagoLeyendaIndex $leyendasPago,
@@ -727,15 +741,18 @@ class MayorPlanoCuentaProcesador
             }
         }
 
-        foreach ($ctamov as $linea) {
+        foreach ($ctamov as $i => $linea) {
             $nroCtamov = (int) ($linea->ctav_nro_asiento ?? 0);
             if ($nroCtamov > 0 && isset($nrosEnSubdiario[$nroCtamov])) {
+                unset($ctamov[$i]);
                 continue;
             }
             if ($omitirResumenCtamov && AnitaAsientoImportService::esAsientoResumenSubdiario($linea)) {
+                unset($ctamov[$i]);
                 continue;
             }
             $mov = $this->desdeCtamov($linea, $leyendasPago);
+            unset($ctamov[$i], $linea);
             if ($mov !== null && $this->movimientoAplica($mov, $monedaConverter, $monedaReporteId, $soloMonedaOrigen, $modoInclusionAsientos, $cuentaDesde, $cuentaHasta, $cuentas, $centrocostoFiltro)) {
                 $movs[] = $mov;
             }

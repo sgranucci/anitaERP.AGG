@@ -57,7 +57,6 @@ class SumasSaldosProcesador
             'periodo_desde' => $periodoDesde,
             'periodo_hasta' => $periodoDesde,
             'consolidar_empresas' => true,
-            'filtro_cuentas' => SumasSaldosListadoFiltros::CUENTAS_CON_MOVIMIENTO,
             'modo_inclusion_asientos' => 'todos',
             'moneda_id' => CuentacontableSaldoMesSupport::monedaLocalId(),
             'solo_moneda_origen' => false,
@@ -70,6 +69,9 @@ class SumasSaldosProcesador
             'periodo_desde' => $periodoDesde,
             'periodo_hasta' => $periodoDesde,
             'consolidar_empresas' => true,
+            // El mayor lista cuentas con saldo aunque el mes todavía no se movió.
+            // "con movimiento" las saca porque el debe/haber del período viene en cero.
+            'filtro_cuentas' => SumasSaldosListadoFiltros::CUENTAS_TODAS,
         ]);
 
         if ($this->requiereAsientosPorMoneda($filtrosBase)) {
@@ -91,7 +93,11 @@ class SumasSaldosProcesador
             if ($codigo <= 0) {
                 continue;
             }
-            $porCodigo[$codigo] = round((float) ($fila['saldo_mes_anterior'] ?? 0), 2);
+            $saldo = round((float) ($fila['saldo_mes_anterior'] ?? 0), 2);
+            if (abs($saldo) < 0.005) {
+                continue;
+            }
+            $porCodigo[$codigo] = $saldo;
         }
 
         $cuentas = array_values(array_filter(array_map('intval', $filtrosBase['cuentas'] ?? []), fn (int $c) => $c > 0));

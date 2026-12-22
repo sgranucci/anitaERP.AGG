@@ -10,6 +10,7 @@ use App\Services\Contable\AnitaAsientoImportService;
 use App\Support\Contable\AsientoAnitaMetadatosSupport;
 use App\Support\Contable\AsientoOrigenProcesoSupport;
 use App\Support\Database\SqlDialectSupport;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -131,115 +132,89 @@ final class MayorPlanoCuentaErpAsientoReader
         $columnasFk = $this->columnasFkDisponibles();
         $columnasAnita = $this->columnasAnitaDisponibles();
 
-        $query = DB::table('asiento_movimiento as am')
-            ->join('asiento as a', 'a.id', '=', 'am.asiento_id')
-            ->join('cuentacontable as cc', 'cc.id', '=', 'am.cuentacontable_id')
-            ->leftJoin('tipoasiento as t', 't.id', '=', 'a.tipoasiento_id')
-            ->leftJoin('centrocosto as cco', 'cco.id', '=', 'am.centrocosto_id')
-            ->leftJoin('moneda as m', 'm.id', '=', 'am.moneda_id');
-        if (Schema::hasColumn('asiento_movimiento', 'cheque_id') && Schema::hasTable('cheque')) {
-            $query->leftJoin('cheque as chq', 'chq.id', '=', 'am.cheque_id');
-        }
-        $query->whereIn('a.empresa_id', $empresaIds)
-            ->whereBetween('a.fecha', [$desdeIso, $hastaIso])
-            ->when($idsCuenta !== null, fn ($q) => $q->whereIn('am.cuentacontable_id', $idsCuenta))
-            ->orderBy('a.fecha')
-            ->orderBy('a.numeroasiento')
-            ->orderBy('a.id')
-            ->orderBy('am.id')
-            ->select(array_merge([
-                'a.id as asiento_id',
-                'a.empresa_id',
-                'a.numeroasiento',
-                'a.fecha',
-                'a.observacion as asiento_obs',
-                't.abreviatura as tipo_asiento',
-                'am.id as mov_id',
-                'am.cuentacontable_id',
-                'am.centrocosto_id',
-                'am.moneda_id',
-                'am.monto',
-                'am.cotizacion',
-                'am.observacion as mov_obs',
-                'am.comprobante_proveedor_id as mov_comprobante_proveedor_id',
-                'cc.codigo as cuenta_codigo',
-                'cco.codigo as ccosto_codigo',
-                'm.codigo as moneda_codigo',
-            ], $this->columnasChequeMovimiento(),
-                array_map(fn (string $columna) => 'a.'.$columna, array_merge($columnasFk, $columnasAnita)),
-                $this->columnasDocumentoMovimiento()));
-
         $modulo = MayorPlanoCuentaModuloFiltroSupport::normalizar($moduloMovimientos);
-        if ($modulo !== '') {
-            MayorPlanoCuentaModuloFiltroSupport::aplicarFiltroErpQuery($query, $modulo, $columnasAnita);
-        }
 
         $linea = 0;
         $movimientosOrigen = 0;
         $gruposAsiento = [];
         $asientoActualId = 0;
         $requiereEmisoresBridge = false;
-        foreach ($query->cursor() as $row) {
-            $rowAsientoId = (int) $row->asiento_id;
-            if ($asientoActualId > 0 && $rowAsientoId !== $asientoActualId) {
-                $this->volcarGruposAsiento(
-                    $gruposAsiento,
-                    $ctamov,
-                    $linea,
-                    $requiereEmisoresBridge,
-                    $columnasFk,
-                );
-                $gruposAsiento = [];
-            }
-            $asientoActualId = $rowAsientoId;
+        // Un rango largo sin cuenta ordenaba cientos de miles de renglones de una vez.
+        // Por mes el índice empresa+fecha alcanza y el orden se conserva al concatenar.
+        foreach ($this->tramosMensualesIso($desdeIso, $hastaIso) as [$tramoDesde, $tramoHasta]) {
+            $query = $this->consultaMovimientosErp(
+                $empresaIds,
+                $tramoDesde,
+                $tramoHasta,
+                $idsCuenta,
+                $columnasFk,
+                $columnasAnita,
+                $modulo,
+            );
+            foreach ($query->cursor() as $row) {
+                $rowAsientoId = (int) $row->asiento_id;
+                if ($asientoActualId > 0 && $rowAsientoId !== $asientoActualId) {
+                    $this->volcarGruposAsiento(
+                        $gruposAsiento,
+                        $ctamov,
+                        $linea,
+                        $requiereEmisoresBridge,
+                        $columnasFk,
+                    );
+                    $gruposAsiento = [];
+                }
+                $asientoActualId = $rowAsientoId;
 
-            $cuenta = (int) preg_replace('/\D/', '', (string) $row->cuenta_codigo);
-            if ($cuenta <= 0) {
-                continue;
-            }
-            if ($cuentasSet !== null && ! isset($cuentasSet[$cuenta])) {
-                continue;
-            }
-            if ($cuentaDesde > 0 && $cuenta < $cuentaDesde) {
-                continue;
-            }
-            if ($cuentaHasta > 0 && $cuenta > $cuentaHasta) {
-                continue;
-            }
+                $cuenta = (int) preg_replace('/\D/', '', (string) $row->cuenta_codigo);
+                if ($cuenta <= 0) {
+                    continue;
+                }
+                if ($cuentasSet !== null && ! isset($cuentasSet[$cuenta])) {
+                    continue;
+                }
+                if ($cuentaDesde > 0 && $cuenta < $cuentaDesde) {
+                    continue;
+                }
+                if ($cuentaHasta > 0 && $cuenta > $cuentaHasta) {
+                    continue;
+                }
 
-            $monto = (float) $row->monto;
-            if (abs($monto) < 0.00005) {
-                continue;
-            }
+                $monto = (float) $row->monto;
+                if (abs($monto) < 0.00005) {
+                    continue;
+                }
 
-            $movimientosOrigen++;
-            $obsAsiento = trim((string) ($row->asiento_obs ?? ''));
-            $comprobante = AsientoAnitaMetadatosSupport::desdeObservacion($obsAsiento);
-            $origenPersistido = trim((string) ($row->anita_origen ?? ''));
-            $origen = $origenPersistido !== '' ? $origenPersistido : $comprobante['origen'];
-            $esDetalleImportado = AsientoAnitaMetadatosSupport::esDetalle($origen);
+                $movimientosOrigen++;
+                $obsAsiento = trim((string) ($row->asiento_obs ?? ''));
+                $comprobante = AsientoAnitaMetadatosSupport::desdeObservacion($obsAsiento);
+                $origenPersistido = trim((string) ($row->anita_origen ?? ''));
+                $origen = $origenPersistido !== '' ? $origenPersistido : $comprobante['origen'];
+                $esDetalleImportado = AsientoAnitaMetadatosSupport::esDetalle($origen);
 
-            $claveGrupo = $this->claveAgrupacionMovimiento($row, $rowAsientoId, $monto, $esDetalleImportado);
-            if (! isset($gruposAsiento[$claveGrupo])) {
-                $gruposAsiento[$claveGrupo] = [
-                    'row' => $row,
-                    'cuenta' => $cuenta,
-                    'monto' => 0.0,
-                    'observacion' => '',
-                ];
+                $claveGrupo = $this->claveAgrupacionMovimiento($row, $rowAsientoId, $monto, $esDetalleImportado);
+                if (! isset($gruposAsiento[$claveGrupo])) {
+                    $gruposAsiento[$claveGrupo] = [
+                        'row' => $row,
+                        'cuenta' => $cuenta,
+                        'monto' => 0.0,
+                        'observacion' => '',
+                    ];
+                }
+                $gruposAsiento[$claveGrupo]['monto'] += $monto;
+                if ($gruposAsiento[$claveGrupo]['observacion'] === '') {
+                    $gruposAsiento[$claveGrupo]['observacion'] = trim((string) ($row->mov_obs ?? ''));
+                }
             }
-            $gruposAsiento[$claveGrupo]['monto'] += $monto;
-            if ($gruposAsiento[$claveGrupo]['observacion'] === '') {
-                $gruposAsiento[$claveGrupo]['observacion'] = trim((string) ($row->mov_obs ?? ''));
-            }
+            $this->volcarGruposAsiento(
+                $gruposAsiento,
+                $ctamov,
+                $linea,
+                $requiereEmisoresBridge,
+                $columnasFk,
+            );
+            $gruposAsiento = [];
+            $asientoActualId = 0;
         }
-        $this->volcarGruposAsiento(
-            $gruposAsiento,
-            $ctamov,
-            $linea,
-            $requiereEmisoresBridge,
-            $columnasFk,
-        );
 
         $subhistEmisores = 0;
         $cutoffErp = $this->fuenteErpHastaYmd();
@@ -736,5 +711,93 @@ final class MayorPlanoCuentaErpAsientoReader
         $s = str_pad((string) $ymd, 8, '0', STR_PAD_LEFT);
 
         return substr($s, 0, 4).'-'.substr($s, 4, 2).'-'.substr($s, 6, 2);
+    }
+
+    /**
+     * Arranca por asiento (empresa + fecha) para usar asiento_empresa_fecha_idx.
+     * Sin cuenta, partir de asiento_movimiento terminaba en scan y filesort.
+     *
+     * @param  list<int>  $empresaIds
+     * @param  list<int>|null  $idsCuenta
+     * @param  list<string>  $columnasFk
+     * @param  list<string>  $columnasAnita
+     */
+    private function consultaMovimientosErp(
+        array $empresaIds,
+        string $desdeIso,
+        string $hastaIso,
+        ?array $idsCuenta,
+        array $columnasFk,
+        array $columnasAnita,
+        string $modulo,
+    ): Builder {
+        $query = DB::table('asiento as a')
+            ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id')
+            ->join('cuentacontable as cc', 'cc.id', '=', 'am.cuentacontable_id')
+            ->leftJoin('tipoasiento as t', 't.id', '=', 'a.tipoasiento_id')
+            ->leftJoin('centrocosto as cco', 'cco.id', '=', 'am.centrocosto_id')
+            ->leftJoin('moneda as m', 'm.id', '=', 'am.moneda_id');
+        if (Schema::hasColumn('asiento_movimiento', 'cheque_id') && Schema::hasTable('cheque')) {
+            $query->leftJoin('cheque as chq', 'chq.id', '=', 'am.cheque_id');
+        }
+        $query->whereIn('a.empresa_id', $empresaIds)
+            ->whereBetween('a.fecha', [$desdeIso, $hastaIso])
+            ->when($idsCuenta !== null, fn ($q) => $q->whereIn('am.cuentacontable_id', $idsCuenta))
+            ->orderBy('a.fecha')
+            ->orderBy('a.numeroasiento')
+            ->orderBy('a.id')
+            ->orderBy('am.id')
+            ->select(array_merge([
+                'a.id as asiento_id',
+                'a.empresa_id',
+                'a.numeroasiento',
+                'a.fecha',
+                'a.observacion as asiento_obs',
+                't.abreviatura as tipo_asiento',
+                'am.id as mov_id',
+                'am.cuentacontable_id',
+                'am.centrocosto_id',
+                'am.moneda_id',
+                'am.monto',
+                'am.cotizacion',
+                'am.observacion as mov_obs',
+                'am.comprobante_proveedor_id as mov_comprobante_proveedor_id',
+                'cc.codigo as cuenta_codigo',
+                'cco.codigo as ccosto_codigo',
+                'm.codigo as moneda_codigo',
+            ], $this->columnasChequeMovimiento(),
+                array_map(fn (string $columna) => 'a.'.$columna, array_merge($columnasFk, $columnasAnita)),
+                $this->columnasDocumentoMovimiento()));
+
+        if ($modulo !== '') {
+            MayorPlanoCuentaModuloFiltroSupport::aplicarFiltroErpQuery($query, $modulo, $columnasAnita);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return list<array{0: string, 1: string}>
+     */
+    private function tramosMensualesIso(string $desdeIso, string $hastaIso): array
+    {
+        $desde = \DateTimeImmutable::createFromFormat('!Y-m-d', $desdeIso);
+        $hasta = \DateTimeImmutable::createFromFormat('!Y-m-d', $hastaIso);
+        if (! $desde || ! $hasta || $hasta < $desde) {
+            return [[$desdeIso, $hastaIso]];
+        }
+
+        $tramos = [];
+        $cursor = $desde;
+        while ($cursor <= $hasta) {
+            $finMes = $cursor->modify('last day of this month');
+            if ($finMes > $hasta) {
+                $finMes = $hasta;
+            }
+            $tramos[] = [$cursor->format('Y-m-d'), $finMes->format('Y-m-d')];
+            $cursor = $finMes->modify('+1 day');
+        }
+
+        return $tramos;
     }
 }

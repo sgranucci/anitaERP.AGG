@@ -1058,4 +1058,43 @@ class LibroIvaDigitalVentasAlicuotaSupportTest extends TestCase
             'fecha_vencimiento' => '00000000',
         ], $overrides);
     }
+
+    public function test_total_igual_al_neto_no_inventa_iva_21(): void
+    {
+        $comp = LibroIvaDigitalVentasAlicuotaSupport::completarAlicuotaSinIvaLiquidado(
+            637185.78,
+            21.0,
+            637185.78,
+        );
+
+        $this->assertSame(0.0, $comp['neto']);
+        $this->assertSame(0.0, $comp['iva']);
+        $this->assertSame(637185.78, $comp['exento']);
+    }
+
+    public function test_si_el_total_incluye_iva_reconstruye_la_linea_faltante(): void
+    {
+        $comp = LibroIvaDigitalVentasAlicuotaSupport::completarAlicuotaSinIvaLiquidado(
+            526599.81,
+            21.0,
+            637185.78,
+        );
+
+        $this->assertSame(526599.81, $comp['neto']);
+        $this->assertSame(110585.97, $comp['iva']);
+        $this->assertSame(0.0, $comp['exento']);
+    }
+
+    public function test_cortesia_centavo_no_pasa_a_exento_por_redondeo(): void
+    {
+        $comp = LibroIvaDigitalVentasAlicuotaSupport::completarAlicuotaSinIvaLiquidado(
+            0.01,
+            21.0,
+            0.01,
+        );
+
+        $this->assertSame(0.01, $comp['neto']);
+        $this->assertSame(0.0, $comp['iva']);
+        $this->assertSame(0.0, $comp['exento']);
+    }
 }

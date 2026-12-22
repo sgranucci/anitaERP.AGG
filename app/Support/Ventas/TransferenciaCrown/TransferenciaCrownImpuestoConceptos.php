@@ -31,10 +31,16 @@ final class TransferenciaCrownImpuestoConceptos
         }
 
         $lineas = [];
+        $exentoSinIva = 0.0;
         foreach (self::alicotas() as [$tasa, $claveGravado, $claveIva]) {
             $gravado = round(abs((float) ($fila[$claveGravado] ?? 0)), 2);
             $iva = round(abs((float) ($fila[$claveIva] ?? 0)), 2);
             if ($gravado == 0.0 && $iva == 0.0) {
+                continue;
+            }
+            // PXSOL puede emitir FAC A con IVA 0 y subtotal = total. Eso no es gravado al 21 %.
+            if ($gravado != 0.0 && $iva == 0.0) {
+                $exentoSinIva += $gravado;
                 continue;
             }
             $etiqueta = number_format($tasa, 3, '.', '').'%';
@@ -46,7 +52,7 @@ final class TransferenciaCrownImpuestoConceptos
             }
         }
 
-        $exento = round(abs((float) ($fila['exento'] ?? 0)), 2);
+        $exento = round(abs((float) ($fila['exento'] ?? 0)) + $exentoSinIva, 2);
         if ($exento != 0.0) {
             $lineas[] = self::linea('Exento', 0.0, 0.0, $exento);
         }

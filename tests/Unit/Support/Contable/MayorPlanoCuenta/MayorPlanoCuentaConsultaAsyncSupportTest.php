@@ -34,9 +34,9 @@ class MayorPlanoCuentaConsultaAsyncSupportTest extends TestCase
         ];
     }
 
-    public function test_fuente_erp_no_encola_aunque_periodo_largo_y_cuentas_amplias(): void
+    public function test_fuente_erp_encola_periodo_largo_y_cuentas_amplias(): void
     {
-        $this->assertFalse(
+        $this->assertTrue(
             MayorPlanoCuentaConsultaAsyncSupport::debeEncolar(
                 $this->filtrosPeriodoLargoTodasCuentas(MayorFuenteConsultaSupport::MODO_ERP)
             )
@@ -52,10 +52,33 @@ class MayorPlanoCuentaConsultaAsyncSupportTest extends TestCase
         );
     }
 
-    public function test_sin_fuente_asume_erp_y_no_encola(): void
+    public function test_sin_fuente_asume_erp_y_encola_si_periodo_largo(): void
     {
         $filtros = $this->filtrosPeriodoLargoTodasCuentas(MayorFuenteConsultaSupport::MODO_ERP);
         unset($filtros['fuente_mayor']);
+
+        $this->assertTrue(MayorPlanoCuentaConsultaAsyncSupport::debeEncolar($filtros));
+    }
+
+    public function test_modo_mes_no_encola_aunque_sean_todas_las_cuentas(): void
+    {
+        $this->assertFalse(
+            MayorPlanoCuentaConsultaAsyncSupport::debeEncolar([
+                'modo_periodo' => 'mes',
+                'mes' => 11,
+                'anio' => 2026,
+                'fuente_mayor' => MayorFuenteConsultaSupport::MODO_ERP,
+                'cuentas' => [],
+                'cuenta_desde' => 0,
+                'cuenta_hasta' => 0,
+            ])
+        );
+    }
+
+    public function test_periodo_largo_con_pocas_cuentas_no_encola(): void
+    {
+        $filtros = $this->filtrosPeriodoLargoTodasCuentas(MayorFuenteConsultaSupport::MODO_ERP);
+        $filtros['cuentas'] = [330303000];
 
         $this->assertFalse(MayorPlanoCuentaConsultaAsyncSupport::debeEncolar($filtros));
     }

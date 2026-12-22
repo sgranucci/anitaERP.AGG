@@ -190,14 +190,14 @@
 
             url = url.replace('__ID__', String(entityId));
 
-            // Comprobante usa URL fija + body; ABM proveedor/cliente suele llevar el id en la URL (__ID__).
+            // El id va siempre en el body. No inferirlo de la URL: APP_URL puede
+            // contener el mismo número (p. ej. 192.168.1.3 y proveedor id 2) y el
+            // POST del comprobante llegaba sin proveedor_id → «Proveedor no indicado.»
             var body = {};
-            if (url.indexOf(String(entityId)) === -1) {
-                if (cfg.esCliente) {
-                    body.cliente_id = entityId;
-                } else {
-                    body.proveedor_id = entityId;
-                }
+            if (cfg.esCliente) {
+                body.cliente_id = entityId;
+            } else {
+                body.proveedor_id = entityId;
             }
 
             if (xhrActivo) {
