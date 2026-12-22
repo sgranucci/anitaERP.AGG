@@ -1,0 +1,286 @@
+<?php
+
+namespace App\Http\Controllers\Produccion;
+
+use App\Http\Controllers\Controller;
+use App\Models\Produccion\PlanProduccionCalculoDist;
+use App\Models\Produccion\PlanProduccionCalculoNota;
+use App\Models\Produccion\PlanProduccionCatalogo;
+use App\Models\Produccion\PlanProduccionColumna;
+use App\Models\Produccion\PlanProduccionFeriado;
+use App\Models\Produccion\PlanProduccionSemana;
+use App\Services\Produccion\PlanProduccionService;
+use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Reportes\DompdfListadoSupport;
+use Illuminate\Http\Request;
+
+class PlanProduccionController extends Controller
+{
+    public function __construct(private PlanProduccionService $service) {}
+
+    public function index()
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+        if (! $this->service->tablasListas()) {
+            return view('produccion.planificacion.sin_tablas');
+        }
+
+        $semanas = PlanProduccionSemana::query()
+            ->with('responsable:id,nombre')
+            ->orderByDesc('fecha_desde')
+            ->paginate(12);
+
+        return view('produccion.planificacion.index', compact('semanas'));
+    }
+
+    public function crear(Request $request)
+    {
+        $this->asegurarEntorno();
+        can('crear-plan-produccion');
+        $fecha = (string) $request->input('fecha', now()->toDateString());
+        $semana = $this->service->crearSemana($fecha, auth()->id());
+
+        return redirect()->route('plan_produccion_organizacion', $semana->id)
+            ->with('mensaje', 'Semana lista para cargar.');
+    }
+
+    public function organizacion(int $id)
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+        $semana = $this->semana($id);
+
+        return view('produccion.planificacion.organizacion', $this->datosOrganizacion($semana));
+    }
+
+    public function guardarOrganizacion(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        try {
+            $this->service->guardarOrganizacion(
+                $semana,
+                (array) $request->input('n', []),
+                (array) $request->input('feriado', []),
+                $request->input('observacion')
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('errores', [$e->getMessage()]);
+        }
+
+        return redirect()->route('plan_produccion_organizacion', $semana->id)->with('mensaje', 'Organización guardada.');
+    }
+
+    public function actualizarAnita(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        if (! $semana->esBorrador()) {
+            return back()->with('errores', ['La semana está confirmada.']);
+        }
+        $this->service->actualizarDesdeAnita($semana, $request->boolean('pisar'));
+
+        return back()->with('mensaje', 'Venta y stock actualizados desde Anita.');
+    }
+
+    public function propuesta(int $id)
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+        $semana = $this->semana($id);
+
+        return view('produccion.planificacion.propuesta', $this->datosPropuesta($semana));
+    }
+
+    public function guardarPropuesta(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        try {
+            $this->service->guardarPropuesta($semana, (array) $request->input('n', []), (array) $request->input('feriado', []));
+        } catch (\RuntimeException $e) {
+            return back()->with('errores', [$e->getMessage()]);
+        }
+
+        return redirect()->route('plan_produccion_propuesta', $semana->id)->with('mensaje', 'Propuesta guardada.');
+    }
+
+    public function calculo(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+        $semana = $this->semana($id);
+        $fechas = $this->service->fechasSemana($semana);
+        $fecha = (string) $request->query('fecha', $fechas[0]);
+        if (! in_array($fecha, $fechas, true)) {
+            $fecha = $fechas[0];
+        }
+
+        return view('produccion.planificacion.calculo', $this->datosCalculo($semana, $fecha));
+    }
+
+    public function guardarCalculo(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        $fecha = (string) $request->input('fecha');
+        try {
+            $this->service->guardarCalculo(
+                $semana,
+                $fecha,
+                (array) $request->input('piezas', []),
+                (array) $request->input('picadas', []),
+                (array) $request->input('dist', []),
+                (array) $request->input('nota', [])
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('errores', [$e->getMessage()]);
+        }
+
+        return redirect()->route('plan_produccion_calculo', ['id' => $semana->id, 'fecha' => $fecha])
+            ->with('mensaje', 'Cálculo diario guardado.');
+    }
+
+    public function confirmar(int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        try {
+            $this->service->confirmar($semana);
+        } catch (\RuntimeException $e) {
+            return back()->with('errores', [$e->getMessage()]);
+        }
+
+        return back()->with('mensaje', 'Semana confirmada.');
+    }
+
+    public function reabrir(int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $this->service->reabrir($this->semana($id));
+
+        return back()->with('mensaje', 'Semana reabierta.');
+    }
+
+    public function pdf(int $id, string $hoja)
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+        $semana = $this->semana($id);
+        $vista = match ($hoja) {
+            'propuesta' => 'produccion.planificacion.pdf_propuesta',
+            'calculo' => 'produccion.planificacion.pdf_calculo',
+            default => 'produccion.planificacion.pdf_organizacion',
+        };
+        $datos = match ($hoja) {
+            'propuesta' => $this->datosPropuesta($semana),
+            'calculo' => $this->datosCalculo($semana, (string) request('fecha', $this->service->fechasSemana($semana)[0])),
+            default => $this->datosOrganizacion($semana),
+        };
+        $html = view($vista, $datos)->render();
+        $ruta = storage_path('pdf/listados/plan_produccion_'.$hoja.'_'.$semana->id.'.pdf');
+        DompdfListadoSupport::guardarLegalLandscape($html, $ruta, [
+            'titulo_corto' => 'Producción '.$semana->fecha_desde->format('d/m/Y'),
+        ]);
+
+        return response()->download($ruta);
+    }
+
+    private function semana(int $id): PlanProduccionSemana
+    {
+        if (! $this->service->tablasListas()) {
+            abort(503, 'Falta crear las tablas de planificación. Pedí correr la migración.');
+        }
+        $semana = PlanProduccionSemana::query()->findOrFail($id);
+        $this->service->asegurarNumeros($semana);
+
+        return $semana;
+    }
+
+    /** @return array<string, mixed> */
+    private function datosOrganizacion(PlanProduccionSemana $semana): array
+    {
+        $mapa = $this->service->mapaNumeros($semana->id);
+
+        return [
+            'semana' => $semana,
+            'fechas' => $this->service->fechasSemana($semana),
+            'feriados' => $this->feriados($semana),
+            'catalogo' => PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get(),
+            'mapa' => $mapa,
+            'service' => $this->service,
+            'puedeEditar' => $semana->esBorrador() && can('editar-plan-produccion', false),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function datosPropuesta(PlanProduccionSemana $semana): array
+    {
+        return [
+            'semana' => $semana,
+            'fechas' => $this->service->fechasSemana($semana),
+            'feriados' => $this->feriados($semana),
+            'columnas' => PlanProduccionColumna::query()->where('activo', true)->orderBy('orden')->get(),
+            'mapa' => $this->service->mapaNumeros($semana->id),
+            'service' => $this->service,
+            'puedeEditar' => $semana->esBorrador() && can('editar-plan-produccion', false),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function datosCalculo(PlanProduccionSemana $semana, string $fecha): array
+    {
+        $catalogo = PlanProduccionCatalogo::query()
+            ->where('activo', true)
+            ->where('abre_calculo', true)
+            ->orderBy('orden')
+            ->get()
+            ->groupBy('bloque_calculo');
+
+        return [
+            'semana' => $semana,
+            'fecha' => $fecha,
+            'fechas' => $this->service->fechasSemana($semana),
+            'grupos' => $catalogo,
+            'mapa' => $this->service->mapaNumeros($semana->id),
+            'service' => $this->service,
+            'distribucion' => PlanProduccionCalculoDist::query()
+                ->where('semana_id', $semana->id)
+                ->whereDate('fecha', $fecha)
+                ->orderBy('id')
+                ->get()
+                ->groupBy('catalogo_id'),
+            'notas' => PlanProduccionCalculoNota::query()
+                ->where('semana_id', $semana->id)
+                ->whereDate('fecha', $fecha)
+                ->get()
+                ->keyBy('linea'),
+            'puedeEditar' => $semana->esBorrador() && can('editar-plan-produccion', false),
+            'productoFoco' => (int) request('catalogo', 0),
+        ];
+    }
+
+    /** @return list<string> */
+    private function feriados(PlanProduccionSemana $semana): array
+    {
+        return PlanProduccionFeriado::query()
+            ->where('semana_id', $semana->id)
+            ->pluck('fecha')
+            ->map(fn ($fecha) => $fecha instanceof \DateTimeInterface ? $fecha->format('Y-m-d') : (string) $fecha)
+            ->all();
+    }
+
+    private function asegurarEntorno(): void
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            abort(404);
+        }
+    }
+}

@@ -31,7 +31,7 @@
 				<tbody id="tbody-tabla-pesada">     
 					@if (isset($pedido))
 			 		@if (count($pedido->pedido_articulo_cajas) > 0) 
-						@foreach (old('items', $pedido->pedido_articulo_cajas->count() ? $pedido->pedido_articulo_cajas : ['']) as $pesada)
+						@foreach ($pedido->pedido_articulo_cajas as $pesada)
 							<tr class="item-pesada">
 								<td>
 									<input type="text" class="form-control numerocajapesada" name="numerocajapesadas[]" value="{{$pesada->numerocaja}}" readonly>

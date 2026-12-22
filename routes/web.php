@@ -3357,6 +3357,21 @@ Route::post('ventas/calcula_factura_general', 'Ventas\FacturacionController@calc
  * Tareas
  */
 
+Route::get('produccion/planificacion', 'Produccion\PlanProduccionController@index')->name('plan_produccion');
+Route::post('produccion/planificacion', 'Produccion\PlanProduccionController@crear')->name('crear_plan_produccion');
+Route::get('produccion/planificacion/{id}/organizacion', 'Produccion\PlanProduccionController@organizacion')->name('plan_produccion_organizacion')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/organizacion', 'Produccion\PlanProduccionController@guardarOrganizacion')->name('guardar_plan_produccion_organizacion')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/anita', 'Produccion\PlanProduccionController@actualizarAnita')->name('actualizar_anita_plan_produccion')->whereNumber('id');
+Route::get('produccion/planificacion/{id}/propuesta', 'Produccion\PlanProduccionController@propuesta')->name('plan_produccion_propuesta')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/propuesta', 'Produccion\PlanProduccionController@guardarPropuesta')->name('guardar_plan_produccion_propuesta')->whereNumber('id');
+Route::get('produccion/planificacion/{id}/calculo', 'Produccion\PlanProduccionController@calculo')->name('plan_produccion_calculo')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/calculo', 'Produccion\PlanProduccionController@guardarCalculo')->name('guardar_plan_produccion_calculo')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/confirmar', 'Produccion\PlanProduccionController@confirmar')->name('confirmar_plan_produccion')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/reabrir', 'Produccion\PlanProduccionController@reabrir')->name('reabrir_plan_produccion')->whereNumber('id');
+Route::get('produccion/planificacion/{id}/pdf/{hoja}', 'Produccion\PlanProduccionController@pdf')->name('plan_produccion_pdf')->whereNumber('id');
+Route::get('produccion/configuracion-planificacion', 'Produccion\PlanProduccionConfigController@index')->name('plan_produccion_config');
+Route::post('produccion/configuracion-planificacion', 'Produccion\PlanProduccionConfigController@guardar')->name('guardar_plan_produccion_config');
+
 Route::get('produccion/tarea', 'Produccion\TareaController@index')->name('tarea');
 Route::get('produccion/tarea/crear', 'Produccion\TareaController@crear')->name('crear_tarea');
 Route::post('produccion/tarea/consultatarea', 'Produccion\TareaController@consultaTarea')->name('consulta_tarea');

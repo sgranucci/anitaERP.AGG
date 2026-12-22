@@ -3,7 +3,7 @@
     use App\Support\Stock\ArticuloListadoColumnas;
 
     $cfg = $cfg ?? null;
-    $alinea = is_array($cfg) ? ($cfg['alinea'] ?? 'izquierda') : (in_array($key, ['saldo', 'precio_proveedor'], true) ? 'derecha' : 'izquierda');
+    $alinea = is_array($cfg) ? ($cfg['alinea'] ?? 'izquierda') : (in_array($key, ['saldo', 'precio_proveedor', 'unidadesxenvase', 'peso', 'coeficienteconversion', 'formula'], true) ? 'derecha' : 'izquierda');
     $cls = trim(ListadoGrillaConfigSupport::claseAlineacion($alinea).' lw-col');
     $titleTexto = ArticuloListadoColumnas::valorCelda($articulo, $key);
 @endphp

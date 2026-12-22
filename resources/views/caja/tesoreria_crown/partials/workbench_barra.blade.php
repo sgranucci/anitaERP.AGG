@@ -20,9 +20,7 @@
             <option value="">Vista estándar</option>
             @foreach ($vistasListado ?? [] as $vista)
                 <option value="{{ $vista->id }}" @selected((int) ($vistaActiva->id ?? 0) === (int) $vista->id)>
-                    {{ $vista->nombre }}
-                    @if ($vista->es_default) ★ @endif
-                    @if ($vista->compartida) (compartida) @endif
+                    @include('includes.listado.vista_option_label', ['vista' => $vista])
                 </option>
             @endforeach
         </select>

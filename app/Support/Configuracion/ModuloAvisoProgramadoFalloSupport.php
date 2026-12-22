@@ -42,8 +42,8 @@ final class ModuloAvisoProgramadoFalloSupport
             return;
         }
 
-        $detalle = trim((string) ($resultado['error'] ?: $resultado['salida'] ?: 'sin detalle'));
-        $detalle = mb_substr($detalle, 0, 500);
+        $detalle = self::detalleFallo($resultado);
+        $detalle = mb_substr($detalle, 0, 4000);
         $titulo = 'Falló tarea programada: '.$tipo->nombre;
         $cuerpo = 'Clave '.$clave.' · origen '.$origen.' · comando '.$comando
             ."\nExit ".(int) $resultado['exit'].': '.$detalle;
@@ -85,6 +85,28 @@ final class ModuloAvisoProgramadoFalloSupport
                 ]);
             }
         }
+    }
+
+    /**
+     * @param  array{exit?: int, salida?: string, error?: string|null}  $resultado
+     */
+    private static function detalleFallo(array $resultado): string
+    {
+        $error = trim((string) ($resultado['error'] ?? ''));
+        if ($error !== '') {
+            return $error;
+        }
+
+        $salida = trim((string) ($resultado['salida'] ?? ''));
+        if ($salida === '') {
+            return 'sin detalle';
+        }
+
+        if (preg_match('/(?:^|\n)(Fallo[\s\S]*)$/u', $salida, $m)) {
+            return trim($m[1]);
+        }
+
+        return $salida;
     }
 
     /**

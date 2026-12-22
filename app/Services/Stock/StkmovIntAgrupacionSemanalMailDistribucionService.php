@@ -7,6 +7,7 @@ use App\Mail\Stock\StkmovIntAgrupacionSemanalMail;
 use App\Models\Configuracion\ModuloAvisoTipo;
 use App\Services\Configuracion\ModuloAvisoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Mail\MailSmtpErrorSupport;
 use App\Support\Stock\StkmovIntAgrupacionReporteFiltros;
 use App\Support\Stock\StkmovIntAgrupacionReporteSupport;
 use App\Support\Stock\StkmovIntAgrupacionSemanalMailSupport;
@@ -151,13 +152,12 @@ class StkmovIntAgrupacionSemanalMailDistribucionService
             $base['mail_destino'] = implode(', ', $destinos)
                 .($cc !== [] ? ' (cc: '.implode(', ', $cc).')' : '');
         } catch (\Throwable $e) {
-            Log::error('stock:distribuir-stkmov-int-agrupacion-semanal-mail falló', [
+            Log::error('stock:distribuir-stkmov-int-agrupacion-semanal-mail falló', array_merge([
                 'perfil' => $perfil,
                 'desde' => $desde,
                 'hasta' => $hasta,
-                'error' => $e->getMessage(),
-            ]);
-            $base['mail_error'] = $e->getMessage();
+            ], MailSmtpErrorSupport::contexto($e)));
+            $base['mail_error'] = MailSmtpErrorSupport::detalle($e);
         }
 
         return $base;

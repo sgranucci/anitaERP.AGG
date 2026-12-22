@@ -66,6 +66,11 @@ class ArticuloListadoFiltros
         'proveedor_art' => ['column' => 'art_prov.proveedor_nombre', 'type' => 'texto', 'label' => 'Proveedor'],
         'precio_proveedor' => ['column' => 'art_prov.precio_min', 'type' => 'decimal', 'label' => 'Precio proveedor'],
         'nofactura' => ['column' => 'articulo.nofactura', 'type' => 'texto', 'label' => 'Facturable (0/1)'],
+        'skualternativo' => ['column' => 'articulo.skualternativo', 'type' => 'texto', 'label' => 'SKU Alt./Insumo'],
+        'unidadesxenvase' => ['column' => 'articulo.unidadesxenvase', 'type' => 'decimal', 'label' => 'Unidades x envase'],
+        'peso' => ['column' => 'articulo.peso', 'type' => 'decimal', 'label' => 'Peso'],
+        'coeficienteconversion' => ['column' => 'articulo.coeficienteconversion', 'type' => 'decimal', 'label' => 'Coeficiente de conversión'],
+        'formula' => ['column' => 'articulo.formula', 'type' => 'entero', 'label' => 'Fórmula'],
         'fecha_alta' => ['column' => 'articulo.created_at', 'type' => 'fecha', 'label' => 'Fecha de alta'],
         'fecha_modificacion' => ['column' => 'articulo.updated_at', 'type' => 'fecha', 'label' => 'Fecha de modificación'],
     ];
@@ -493,13 +498,14 @@ class ArticuloListadoFiltros
                     self::camposQbeDisponibles(),
                     static fn (string $op, string $campo): string => self::normalizarOperador($op, $campo)
                 ),
-                static function (Builder $q, array $criterio): void {
+                static function (Builder $q, array $criterio, string $boolean = 'and'): void {
                     self::aplicarEnCampo(
                         $q,
                         (string) ($criterio['campo'] ?? 'descripcion'),
                         (string) ($criterio['op'] ?? 'contiene'),
                         (string) ($criterio['valor'] ?? ''),
-                        (string) ($criterio['valor_hasta'] ?? '')
+                        (string) ($criterio['valor_hasta'] ?? ''),
+                        $boolean
                     );
                 }
             );
@@ -732,8 +738,16 @@ class ArticuloListadoFiltros
     /**
      * @param  Builder<\App\Models\Stock\Articulo>  $query
      */
-    private static function aplicarEnCampo(Builder $query, string $campoKey, string $operador, string $valor, string $valorHasta): void
+    private static function aplicarEnCampo(Builder $query, string $campoKey, string $operador, string $valor, string $valorHasta, string $boolean = 'and'): void
     {
+        if ($boolean === ListadoQbeSupport::LOGIC_OR) {
+            $query->orWhere(function (Builder $q) use ($campoKey, $operador, $valor, $valorHasta) {
+                self::aplicarEnCampo($q, $campoKey, $operador, $valor, $valorHasta, ListadoQbeSupport::LOGIC_AND);
+            });
+
+            return;
+        }
+
         if (ListadoRelacionCatalogo::aplica(ArticuloListadoColumnas::RECURSO, $campoKey)) {
             ListadoRelacionCatalogo::aplicar(
                 $query,

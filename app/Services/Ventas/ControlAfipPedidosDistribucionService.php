@@ -7,6 +7,7 @@ use App\Mail\Ventas\ControlAfipPedidosResumenMail;
 use App\Models\Configuracion\ModuloAvisoTipo;
 use App\Services\Configuracion\ModuloAvisoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Mail\MailSmtpErrorSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Ventas\ControlAfipPedidosMailSupport;
 use Illuminate\Support\Facades\Log;
@@ -103,8 +104,8 @@ class ControlAfipPedidosDistribucionService
                 $base['mail_resumen_enviado'] = true;
                 $base['mail_resumen_destino'] = implode(', ', $destinos);
             } catch (\Throwable $e) {
-                Log::error('control_afip_pedidos: fallo mail resumen', ['error' => $e->getMessage()]);
-                $base['mail_resumen_error'] = $e->getMessage();
+                Log::error('control_afip_pedidos: fallo mail resumen', MailSmtpErrorSupport::contexto($e));
+                $base['mail_resumen_error'] = MailSmtpErrorSupport::detalle($e);
             }
         }
 

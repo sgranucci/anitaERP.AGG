@@ -17,8 +17,11 @@ use RuntimeException;
  */
 final class KilosPedidosAnitaBridgeReader
 {
-    /** Estados Anita de cabecera a excluir (como SUSPENDIDO / ANULADO en l-pedkilo). */
-    private const ESTADOS_EXCLUIDOS = ['A', 'S'];
+    /**
+     * Estados Anita de cabecera a excluir (SUSPENDIDO / ANULADO en l-pedkilo).
+     * En El Bierzo penm_estado es numérico: 4 suspendido, 7 anulado. A/S son el legado.
+     */
+    private const ESTADOS_EXCLUIDOS = ['A', 'S', '4', '7'];
 
     /** Tamaño de lote para `penv_nro IN (...)` (equilibrio bridge vs. volumen). */
     private const LOTE_NROS = 30;

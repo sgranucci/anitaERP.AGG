@@ -6,6 +6,7 @@ use App\Mail\Ventas\KilosPedidosMail;
 use App\Models\Configuracion\ModuloAvisoTipo;
 use App\Services\Configuracion\ModuloAvisoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Mail\MailSmtpErrorSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Ventas\KilosPedidosMailPerfiles;
 use Carbon\Carbon;
@@ -120,12 +121,11 @@ class KilosPedidosMailDistribucionService
             $base['mail_enviado'] = true;
             $base['mail_destino'] = implode(', ', $destinos);
         } catch (\Throwable $e) {
-            Log::error('ventas:distribuir-kilos-pedidos-mail falló', [
+            Log::error('ventas:distribuir-kilos-pedidos-mail falló', array_merge([
                 'perfil' => $perfilClave,
                 'fecha' => $filtros['fecha_desde'],
-                'error' => $e->getMessage(),
-            ]);
-            $base['mail_error'] = $e->getMessage();
+            ], MailSmtpErrorSupport::contexto($e)));
+            $base['mail_error'] = MailSmtpErrorSupport::detalle($e);
         }
 
         return $base;

@@ -1160,9 +1160,7 @@ Bandeja de legajos
                                 <option value="">Vista estándar</option>
                                 @foreach (($vistasListado ?? []) as $vistaGuardada)
                                     <option value="{{ $vistaGuardada->id }}" @if (($vistaActiva ?? null) && (int) $vistaActiva->id === (int) $vistaGuardada->id) selected @endif>
-                                        {{ $vistaGuardada->nombre }}
-                                        @if ($vistaGuardada->es_default) ★ @endif
-                                        @if ($vistaGuardada->compartida) (compartida) @endif
+                                        @include('includes.listado.vista_option_label', ['vista' => $vistaGuardada])
                                     </option>
                                 @endforeach
                             </select>

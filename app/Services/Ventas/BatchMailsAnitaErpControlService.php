@@ -5,6 +5,7 @@ namespace App\Services\Ventas;
 use App\Mail\Ventas\BatchMailsAnitaErpControlMail;
 use App\Services\Stock\StkmovIntMailMergeService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Mail\MailSmtpErrorSupport;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -188,11 +189,10 @@ class BatchMailsAnitaErpControlService
             $base['mail_enviado'] = true;
             $base['mail_destino'] = implode(', ', $destinos);
         } catch (\Throwable $e) {
-            Log::error('ventas:control-batch-mails-anita-erp falló', [
+            Log::error('ventas:control-batch-mails-anita-erp falló', array_merge([
                 'fecha' => $fecha,
-                'error' => $e->getMessage(),
-            ]);
-            $base['mail_error'] = $e->getMessage();
+            ], MailSmtpErrorSupport::contexto($e)));
+            $base['mail_error'] = MailSmtpErrorSupport::detalle($e);
         }
 
         return $base;
