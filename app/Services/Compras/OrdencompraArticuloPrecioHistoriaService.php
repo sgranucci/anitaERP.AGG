@@ -94,7 +94,7 @@ class OrdencompraArticuloPrecioHistoriaService
         $filas = Ordencompra_Articulo_Precio_Historia::query()
             ->where('ordencompra_id', $ordencompraId)
             ->with([
-                'articulos:id,sku,nombre',
+                'articulos:id,sku,descripcion',
                 'usuarios:id,nombre',
                 'recepcion_proveedores:id,numerorecepcion,anita_tipo,anita_letra,anita_sucursal,anita_nro,tipo',
             ])
@@ -109,7 +109,7 @@ class OrdencompraArticuloPrecioHistoriaService
                 'id' => (int) $fila->id,
                 'fecha' => $fila->fecha?->format('Y-m-d H:i:s'),
                 'sku' => $fila->articulos?->sku,
-                'descripcion' => $fila->articulos?->nombre,
+                'descripcion' => $fila->articulos?->descripcion,
                 'precio_anterior' => (float) $fila->precio_anterior,
                 'precio_nuevo' => (float) $fila->precio_nuevo,
                 'origen' => (string) $fila->origen,

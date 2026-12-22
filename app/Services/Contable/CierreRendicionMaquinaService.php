@@ -48,6 +48,8 @@ class CierreRendicionMaquinaService
     public function listar(array $filtros, bool $paginar = true): LengthAwarePaginator|Collection
     {
         $q = RendicionMaquina::query()
+            ->select('rendicion_maquina.*')
+            ->leftJoin('empresa', 'empresa.id', '=', 'rendicion_maquina.empresa_id')
             ->with([
                 'empresa:id,nombre',
                 'asiento:id,numeroasiento,fecha',
@@ -55,8 +57,8 @@ class CierreRendicionMaquinaService
                 'valores.cuentacaja',
                 'gastos',
             ])
-            ->orderByDesc('fecha')
-            ->orderByDesc('id');
+            ->orderByDesc('rendicion_maquina.fecha')
+            ->orderByDesc('rendicion_maquina.id');
 
         CierreRendicionMaquinaListadoFiltros::aplicar($q, $filtros);
 

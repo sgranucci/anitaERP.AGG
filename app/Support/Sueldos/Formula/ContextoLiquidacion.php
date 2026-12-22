@@ -53,7 +53,7 @@ class ContextoLiquidacion implements EntornoFormula
     /** @var array<int, float> Valor2 de novedades de la corrida/período actual. */
     private array $novedadesV2 = [];
 
-    /** @var list<array{periodo: int, cod: int, v1: float, v2: float}> Histórico de novedades del empleado. */
+    /** @var list<array{periodo: int, cod: int, v1: float, v2: float, liq_id: int}> Histórico de novedades del empleado. */
     private array $novedadesHist = [];
 
     /**
@@ -502,6 +502,7 @@ class ContextoLiquidacion implements EntornoFormula
                         'cod' => $cod,
                         'v1' => $v1,
                         'v2' => $v2,
+                        'liq_id' => (int) ($r->liquidacion_id ?? 0),
                     ];
                 }
                 // Para recurrentes: también registrar el período de la corrida en curso
@@ -516,6 +517,7 @@ class ContextoLiquidacion implements EntornoFormula
                         'cod' => $cod,
                         'v1' => $v1,
                         'v2' => $v2,
+                        'liq_id' => (int) ($r->liquidacion_id ?? 0),
                     ];
                 }
             }
@@ -744,11 +746,32 @@ class ContextoLiquidacion implements EntornoFormula
         if ($conceptoCodigo <= 0 || $periodoYm <= 0) {
             return 0.0;
         }
+        // SAC: IC(441,0) es el aguinaldo ya liquidado en OTRAS corridas del período.
+        // La fórmula 1000 suma IM(441) aparte; si IC devolviera la novedad/importe
+        // de esta misma corrida, el tope del SAC se cuenta dos veces (Perdomo 12/2026:
+        // base 108.263,73 = mitad del tope − SAC, en vez del SAC completo).
+        if ($cual === 1
+            && $conceptoCodigo === 441
+            && $periodoYm === $this->periodoYm
+            && $this->tipoCorrida === 'sac'
+        ) {
+            return $this->importeConceptoOtrasCorridasPeriodo(441);
+        }
         // Primero el mapa histórico ya expandido.
         $suma = 0.0;
         $vioHist = false;
         foreach ($this->novedadesHist as $h) {
             if ($h['cod'] === $conceptoCodigo && $h['periodo'] === $periodoYm) {
+                // En el período de esta corrida, IC no toma novedades de OTRA liquidación
+                // (el SAC 441 del mismo mes no tiene que inflar el 1000 de la mensual).
+                $liqNov = (int) ($h['liq_id'] ?? 0);
+                if ($periodoYm === $this->periodoYm
+                    && $liqNov > 0
+                    && $this->liquidacionId > 0
+                    && $liqNov !== $this->liquidacionId
+                ) {
+                    continue;
+                }
                 $suma += $cual === 2 ? $h['v2'] : $h['v1'];
                 $vioHist = true;
             }
@@ -1163,12 +1186,14 @@ class ContextoLiquidacion implements EntornoFormula
             case 'detraccion':
             case 'detraccion_lsd':
                 // Ley 27.430 art. 4. Reemplaza la fórmula Anita del 1002.
+                // En SAC el cupo es la mitad del mensual (3501,84 si el mes es 7003,68).
                 return LsdDetraccionSupport::importeParaFormula(
                     $this->parametros,
                     (int) round((float) ($this->vars['periodo.dias_trabajados'] ?? $this->vars['periodo.dias'] ?? 30)),
                     (int) ($this->vars['empleado.modalidad_sijp'] ?? 0),
                     (string) ($this->vars['empleado.condicion_sijp'] ?? '01'),
                     (float) ($this->acum['REM'] ?? 0),
+                    $this->tipoCorrida,
                 );
             case 'base_categoria':
             case 'im_concepto_rem':
@@ -1319,12 +1344,20 @@ class ContextoLiquidacion implements EntornoFormula
             return 0.0;
         }
 
+        // Ley 27.430: el SAC detrae la mitad del cupo mensual. El 1002 de la
+        // mensual y el del SAC son cupos distintos (diciembre: 7003,68 y 3501,84).
+        $esDetraccionSac = $codigoConcepto === 1002 && $this->tipoCorrida === 'sac';
+        if ($esDetraccionSac) {
+            $factor = round($factor / 2, 2);
+        }
+
         // Ya calculado en esta corrida.
         if (isset($this->conceptos[$codigoConcepto]) && abs($this->conceptos[$codigoConcepto]) > 0.0000001) {
             return 0.0;
         }
 
         // Otras corridas del mismo período / mismo legajo.
+        // El 1002 de SAC no consume el cupo de la mensual, ni al revés.
         if ($this->empleadoId > 0 && $this->periodoYm > 0) {
             try {
                 $ya = (float) DB::table('liquidacion_detalle_sueldos as d')
@@ -1334,6 +1367,8 @@ class ContextoLiquidacion implements EntornoFormula
                     ->where('d.concepto_codigo', $codigoConcepto)
                     ->where('l.periodo', (string) $this->periodoYm)
                     ->when($this->liquidacionId > 0, fn ($q) => $q->where('l.id', '!=', $this->liquidacionId))
+                    ->when($codigoConcepto === 1002 && $this->tipoCorrida === 'sac', fn ($q) => $q->where('l.tipo', 'sac'))
+                    ->when($codigoConcepto === 1002 && $this->tipoCorrida !== 'sac', fn ($q) => $q->where('l.tipo', '!=', 'sac'))
                     ->sum('d.importe');
                 if (abs($ya) > 0.0000001) {
                     return 0.0;
@@ -1344,6 +1379,29 @@ class ContextoLiquidacion implements EntornoFormula
         }
 
         return $factor;
+    }
+
+    /**
+     * Importe del concepto en otras liquidaciones del mismo período (no esta corrida).
+     */
+    private function importeConceptoOtrasCorridasPeriodo(int $conceptoCodigo): float
+    {
+        if ($conceptoCodigo <= 0 || $this->empleadoId <= 0 || $this->periodoYm <= 0) {
+            return 0.0;
+        }
+        try {
+            return (float) DB::table('liquidacion_detalle_sueldos as d')
+                ->join('liquidacion_sueldos as l', 'l.id', '=', 'd.liquidacion_id')
+                ->where('d.empleado_id', $this->empleadoId)
+                ->where('d.concepto_codigo', $conceptoCodigo)
+                ->where('l.periodo', (string) $this->periodoYm)
+                ->where('l.estado', '!=', 'anulada')
+                ->when($this->liquidacionId > 0, fn ($q) => $q->where('l.id', '!=', $this->liquidacionId))
+                ->when($this->empresaId, fn ($q) => $q->where('l.empresa_id', $this->empresaId))
+                ->sum('d.importe');
+        } catch (\Throwable $e) {
+            return 0.0;
+        }
     }
 
     /**

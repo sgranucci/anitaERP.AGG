@@ -45,6 +45,7 @@ use App\Support\Configuracion\OcArbolTriggerEvaluators\OcArbolTriggerEvaluatorRe
 use App\Support\Configuracion\ReArbolRamaCatalog;
 use App\Support\Configuracion\ReArbolRamaSupport;
 use App\Support\Configuracion\ReArbolTriggerResolver;
+use App\Support\Database\DbContencionSupport;
 use App\Support\Sala\RequisicionSalaTransferenciaLaboratorioDeferred;
 use Auth;
 use Carbon\Carbon;
@@ -1147,8 +1148,44 @@ class ArbolaprobacionService
             'usuario_id' => (int) $usuario_id,
         ]);
 
+        try {
+            return DbContencionSupport::ejecutarConReintento(
+                fn () => $this->aprobarEnTransaccion(
+                    $tipocomprobante,
+                    $comprobante_id,
+                    $aprobacion_id,
+                    $usuario_id,
+                    $observacion
+                ),
+                [
+                    'max_intentos' => 4,
+                    'espera_inicial_ms' => 80,
+                    'contexto' => 'arbol.aprobacion',
+                ]
+            );
+        } catch (\Exception $e) {
+            if ($tipocomprobante === 'RS') {
+                RequisicionSalaTransferenciaLaboratorioDeferred::descartarPendientes();
+            }
+
+            $this->logArbolAprobacion('aprobacion_error', [
+                'tipocomprobante' => $tipocomprobante,
+                'comprobante_id' => (int) $comprobante_id,
+                'movimiento_id' => (int) $aprobacion_id,
+                'usuario_id' => (int) $usuario_id,
+                'error' => $e->getMessage(),
+            ], 'error');
+
+            return ['mensaje' => 'error', 'errores' => $e->getMessage()];
+        }
+    }
+
+    private function aprobarEnTransaccion($tipocomprobante, $comprobante_id, $aprobacion_id, $usuario_id, ?string $observacion = null): array
+    {
         DB::beginTransaction();
         try {
+            $movimientoPre = Arbolaprobacion_Movimiento::findOrFail($aprobacion_id);
+            $this->bloquearMovimientosMismoNivelYComprobante($movimientoPre);
             $movimientoPre = Arbolaprobacion_Movimiento::findOrFail($aprobacion_id);
 
             if (strtoupper((string) $tipocomprobante) === 'SP') {
@@ -1188,35 +1225,13 @@ class ArbolaprobacionService
                 return $this->commitAprobacion($tipocomprobante);
             }
 
-            // Invalida el resto de los usuarios del mismo nivel/comprobante.
-            $q = Arbolaprobacion_Movimiento::where('arbolaprobacion_id', $movimientoPre->arbolaprobacion_id)
-                ->where('nivel', $movimientoPre->nivel)
-                ->where('estado', $nombrePendiente)
-                ->where('id', '!=', $aprobacion_id);
-            if ($movimientoPre->requisicion_id) {
-                $q->where('requisicion_id', $movimientoPre->requisicion_id);
-            } elseif ($movimientoPre->requisicion_sala_id) {
-                $q->where('requisicion_sala_id', $movimientoPre->requisicion_sala_id);
-            } elseif ($movimientoPre->ordenventa_id) {
-                $q->where('ordenventa_id', $movimientoPre->ordenventa_id);
-            } elseif ($movimientoPre->pedido_id) {
-                $q->where('pedido_id', $movimientoPre->pedido_id);
-            } elseif ($movimientoPre->solicitudpago_id) {
-                $q->where('solicitudpago_id', $movimientoPre->solicitudpago_id);
-            } elseif ($movimientoPre->propuesta_pago_id) {
-                $q->where('propuesta_pago_id', $movimientoPre->propuesta_pago_id);
-            } elseif ($movimientoPre->articulo_id) {
-                $q->where('articulo_id', $movimientoPre->articulo_id);
-            } elseif ($movimientoPre->compensacion_id) {
-                $q->where('compensacion_id', $movimientoPre->compensacion_id);
-            } elseif ($movimientoPre->ordencompra_id) {
-                $q->where('ordencompra_id', $movimientoPre->ordencompra_id);
-            }
-            $q->update([
-                'fechaproceso' => Carbon::now(),
-                'estado' => $nombreSinEfecto,
-                'observacion' => 'Sin efecto (otro usuario aprobó el nivel)',
-            ]);
+            $this->invalidarPendientesHermanosNivel(
+                $movimientoPre,
+                (int) $aprobacion_id,
+                $nombrePendiente,
+                $nombreSinEfecto,
+                'Sin efecto (otro usuario aprobó el nivel)'
+            );
 
             if ($tipocomprobante === 'RE') {
                 $arbol = $this->arbolaprobacionRepository->find($movimientoPre->arbolaprobacion_id);
@@ -1418,20 +1433,89 @@ class ArbolaprobacionService
             );
         } catch (\Exception $e) {
             DB::rollback();
-            if ($tipocomprobante === 'RS') {
-                RequisicionSalaTransferenciaLaboratorioDeferred::descartarPendientes();
-            }
-
-            $this->logArbolAprobacion('aprobacion_error', [
-                'tipocomprobante' => $tipocomprobante,
-                'comprobante_id' => (int) $comprobante_id,
-                'movimiento_id' => (int) $aprobacion_id,
-                'usuario_id' => (int) $usuario_id,
-                'error' => $e->getMessage(),
-            ], 'error');
-
-            return ['mensaje' => 'error', 'errores' => $e->getMessage()];
+            throw $e;
         }
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<Arbolaprobacion_Movimiento>
+     */
+    private function queryMovimientosMismoNivelYComprobante(Arbolaprobacion_Movimiento $movimiento)
+    {
+        $q = Arbolaprobacion_Movimiento::query()
+            ->where('arbolaprobacion_id', $movimiento->arbolaprobacion_id)
+            ->where('nivel', $movimiento->nivel);
+
+        if ($movimiento->requisicion_id) {
+            $q->where('requisicion_id', $movimiento->requisicion_id);
+        } elseif ($movimiento->requisicion_sala_id) {
+            $q->where('requisicion_sala_id', $movimiento->requisicion_sala_id);
+        } elseif ($movimiento->ordenventa_id) {
+            $q->where('ordenventa_id', $movimiento->ordenventa_id);
+        } elseif ($movimiento->pedido_id) {
+            $q->where('pedido_id', $movimiento->pedido_id);
+        } elseif ($movimiento->solicitudpago_id) {
+            $q->where('solicitudpago_id', $movimiento->solicitudpago_id);
+        } elseif ($movimiento->propuesta_pago_id) {
+            $q->where('propuesta_pago_id', $movimiento->propuesta_pago_id);
+        } elseif ($movimiento->articulo_id) {
+            $q->where('articulo_id', $movimiento->articulo_id);
+        } elseif ($movimiento->compensacion_id) {
+            $q->where('compensacion_id', $movimiento->compensacion_id);
+        } elseif ($movimiento->ordencompra_id) {
+            $q->where('ordencompra_id', $movimiento->ordencompra_id);
+        }
+
+        return $q;
+    }
+
+    /**
+     * Toma los movimientos del nivel en orden de PK para que dos aprobaciones
+     * concurrentes no se crucen (el UPDATE masivo por árbol+nivel barría cientos de filas).
+     */
+    private function bloquearMovimientosMismoNivelYComprobante(Arbolaprobacion_Movimiento $movimiento): void
+    {
+        $ids = $this->queryMovimientosMismoNivelYComprobante($movimiento)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        if ($ids === []) {
+            return;
+        }
+
+        Arbolaprobacion_Movimiento::query()
+            ->whereIn('id', $ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+    }
+
+    private function invalidarPendientesHermanosNivel(
+        Arbolaprobacion_Movimiento $movimiento,
+        int $movimientoActualId,
+        string $nombrePendiente,
+        string $nombreSinEfecto,
+        string $observacion
+    ): void {
+        $ids = $this->queryMovimientosMismoNivelYComprobante($movimiento)
+            ->where('estado', $nombrePendiente)
+            ->where('id', '!=', $movimientoActualId)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+        if ($ids === []) {
+            return;
+        }
+
+        Arbolaprobacion_Movimiento::query()
+            ->whereIn('id', $ids)
+            ->where('estado', $nombrePendiente)
+            ->update([
+                'fechaproceso' => Carbon::now(),
+                'estado' => $nombreSinEfecto,
+                'observacion' => $observacion,
+            ]);
     }
 
     private function commitAprobacion(string $tipocomprobante): array
@@ -2195,8 +2279,32 @@ class ArbolaprobacionService
 
     public function rechazar($tipocomprobante, $comprobante_id, $aprobacion_id, $usuario_id, $observacion)
     {
+        try {
+            return DbContencionSupport::ejecutarConReintento(
+                fn () => $this->rechazarEnTransaccion(
+                    $tipocomprobante,
+                    $comprobante_id,
+                    $aprobacion_id,
+                    $usuario_id,
+                    $observacion
+                ),
+                [
+                    'max_intentos' => 4,
+                    'espera_inicial_ms' => 80,
+                    'contexto' => 'arbol.rechazo',
+                ]
+            );
+        } catch (\Exception $e) {
+            return ['mensaje' => 'error', 'errores' => $e->getMessage()];
+        }
+    }
+
+    private function rechazarEnTransaccion($tipocomprobante, $comprobante_id, $aprobacion_id, $usuario_id, $observacion)
+    {
         DB::beginTransaction();
         try {
+            $movimientoPre = Arbolaprobacion_Movimiento::findOrFail($aprobacion_id);
+            $this->bloquearMovimientosMismoNivelYComprobante($movimientoPre);
             $movimientoPre = Arbolaprobacion_Movimiento::findOrFail($aprobacion_id);
 
             $nombrePendiente = Arbolaprobacion_Movimiento::$enumEstado[array_search('P', array_column(Arbolaprobacion_Movimiento::$enumEstado, 'valor'))]['nombre'];
@@ -2217,35 +2325,13 @@ class ArbolaprobacionService
                 return;
             }
 
-            // Invalida el resto de los usuarios del mismo nivel/comprobante.
-            $q = Arbolaprobacion_Movimiento::where('arbolaprobacion_id', $movimientoPre->arbolaprobacion_id)
-                ->where('nivel', $movimientoPre->nivel)
-                ->where('estado', $nombrePendiente)
-                ->where('id', '!=', $aprobacion_id);
-            if ($movimientoPre->requisicion_id) {
-                $q->where('requisicion_id', $movimientoPre->requisicion_id);
-            } elseif ($movimientoPre->requisicion_sala_id) {
-                $q->where('requisicion_sala_id', $movimientoPre->requisicion_sala_id);
-            } elseif ($movimientoPre->ordenventa_id) {
-                $q->where('ordenventa_id', $movimientoPre->ordenventa_id);
-            } elseif ($movimientoPre->pedido_id) {
-                $q->where('pedido_id', $movimientoPre->pedido_id);
-            } elseif ($movimientoPre->solicitudpago_id) {
-                $q->where('solicitudpago_id', $movimientoPre->solicitudpago_id);
-            } elseif ($movimientoPre->propuesta_pago_id) {
-                $q->where('propuesta_pago_id', $movimientoPre->propuesta_pago_id);
-            } elseif ($movimientoPre->articulo_id) {
-                $q->where('articulo_id', $movimientoPre->articulo_id);
-            } elseif ($movimientoPre->compensacion_id) {
-                $q->where('compensacion_id', $movimientoPre->compensacion_id);
-            } elseif ($movimientoPre->ordencompra_id) {
-                $q->where('ordencompra_id', $movimientoPre->ordencompra_id);
-            }
-            $q->update([
-                'fechaproceso' => Carbon::now(),
-                'estado' => $nombreSinEfecto,
-                'observacion' => 'Sin efecto (otro usuario rechazó el nivel)',
-            ]);
+            $this->invalidarPendientesHermanosNivel(
+                $movimientoPre,
+                (int) $aprobacion_id,
+                $nombrePendiente,
+                $nombreSinEfecto,
+                'Sin efecto (otro usuario rechazó el nivel)'
+            );
 
             // Actualiza comprobantes
             switch ($tipocomprobante) {
@@ -2338,8 +2424,7 @@ class ArbolaprobacionService
             );
         } catch (\Exception $e) {
             DB::rollback();
-
-            return ['mensaje' => 'error', 'errores' => $e->getMessage()];
+            throw $e;
         }
     }
 

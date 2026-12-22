@@ -348,7 +348,8 @@ class ComprobanteProveedorAsientoService
     }
 
     /**
-     * Empuja ctamov (delete+insert por numeroasiento). Antes limpia por clave del comprobante.
+     * Empuja ctamov (delete+insert por numeroasiento). Antes limpia por clave del comprobante
+     * (tipo/letra/sucursal/nro + fecha de IVA).
      *
      * @param  array<string, mixed>  $payloadAnita
      */
@@ -429,6 +430,7 @@ class ComprobanteProveedorAsientoService
         $sucursal = (int) ($comprobante->sucursal ?? 0);
         $nro = (int) ($comprobante->numerocomprobante ?? 0);
         $empresaId = (int) ($comprobante->empresa_id ?? 0);
+        $fechaIva = ComprobanteProveedorFechaContableSupport::fechaYmd($comprobante);
 
         if ($empresaId > 0 && $tipo !== '' && $letra !== '' && $nro > 0) {
             $this->asientoRepository->eliminarCtamovAnitaPorComprobante(
@@ -437,6 +439,7 @@ class ComprobanteProveedorAsientoService
                 $letra,
                 $sucursal,
                 $nro,
+                $fechaIva,
             );
         }
 

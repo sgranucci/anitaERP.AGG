@@ -15,7 +15,8 @@ use App\Support\Sueldos\Formula\ParametroSueldosResolver;
  *  - Prorratea por min(días, 30) / 30.
  *  - No supera la base SIPA previa a la detracción.
  *  - Si hay MINIMO_SIPA, base_10 no queda por debajo de ese piso.
- *  - Tope mensual del período: una sola detracción legal (no se duplica entre liqs).
+ *  - Tope mensual del período: una sola detracción legal de la mensual (no se duplica entre liqs).
+ *  - SAC: mitad del cupo mensual, independiente de la mensual del mismo mes.
  *  - 67 % tiempo parcial: solo si DETRACCION_MODALIDADES_PARCIAL lista el código AFIP.
  *    En este ERP la modalidad 8/14 de Anita no es “tiempo parcial AFIP”; no se asume.
  */
@@ -142,13 +143,19 @@ class LsdDetraccionSupport
 
     /**
      * Cupo de esta liquidación (prorrateado por días).
+     * En SAC el cupo es la mitad del mensual: no se mezcla con el de la mensual.
      *
-     * @param  array{condicion_sijp?: string, modalidad_sijp?: int, dias?: int}  $ctx
+     * @param  array{condicion_sijp?: string, modalidad_sijp?: int, dias?: int, tipo_corrida?: string}  $ctx
      */
     public static function cupoLiquidacion(ParametroSueldosResolver $parametros, array $ctx = []): float
     {
+        $cupo = self::cupoMensual($parametros, $ctx);
+        if (($ctx['tipo_corrida'] ?? '') === 'sac') {
+            return round($cupo / 2, 2);
+        }
+
         return self::prorratear(
-            self::cupoMensual($parametros, $ctx),
+            $cupo,
             (int) ($ctx['dias'] ?? 30)
         );
     }
@@ -181,10 +188,11 @@ class LsdDetraccionSupport
     }
 
     /**
-     * Tras acumular liquidaciones del mismo período, no superar el cupo mensual.
+     * Tras acumular liquidaciones del mismo período, no superar el cupo.
+     * Mensual + SAC del mismo mes: cupo mensual + mitad (p. ej. 7003,68 + 3501,84).
      *
      * @param  array<string, float|int>  $bases
-     * @param  array{condicion_sijp?: string, modalidad_sijp?: int}  $ctx
+     * @param  array{condicion_sijp?: string, modalidad_sijp?: int, sac_en_periodo?: bool}  $ctx
      * @return array<string, float|int>
      */
     public static function limitarTopeMensual(
@@ -194,6 +202,9 @@ class LsdDetraccionSupport
     ): array {
         $det = (float) ($bases['importe_detraer'] ?? 0);
         $cupo = self::cupoMensual($parametros, $ctx);
+        if (! empty($ctx['sac_en_periodo'])) {
+            $cupo = round($cupo + ($cupo / 2), 2);
+        }
         if ($det <= $cupo + 0.004) {
             return $bases;
         }
@@ -220,11 +231,13 @@ class LsdDetraccionSupport
         int $modalidadSijp,
         string $condicionSijp,
         float $baseRemunerativa,
+        string $tipoCorrida = 'mensual',
     ): float {
         $ctx = [
             'condicion_sijp' => $condicionSijp,
             'modalidad_sijp' => $modalidadSijp,
             'dias' => $dias,
+            'tipo_corrida' => $tipoCorrida,
         ];
         $res = self::resolver(
             $baseRemunerativa,

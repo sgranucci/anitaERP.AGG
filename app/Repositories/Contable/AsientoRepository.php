@@ -494,6 +494,7 @@ class AsientoRepository implements AsientoRepositoryInterface
         string $letra,
         int $sucursal,
         int $nro,
+        string $fecha = '',
     ): void {
         if ($empresaId <= 0 || $nro <= 0) {
             return;
@@ -505,24 +506,69 @@ class AsientoRepository implements AsientoRepositoryInterface
             return;
         }
 
+        $fecha = trim($fecha);
+        $fechaAnita = 0;
+        if ($fecha !== '') {
+            $fechaAnita = $this->fechaCtamovAnita($fecha);
+            if ($fechaAnita <= 0) {
+                Log::warning('asiento_ctamov.borrado_comprobante_sin_fecha_iva', [
+                    'empresa_id' => $empresaId,
+                    'tipo' => $tipo,
+                    'letra' => $letra,
+                    'sucursal' => $sucursal,
+                    'nro' => $nro,
+                    'fecha' => $fecha,
+                ]);
+
+                return;
+            }
+        }
+
         $empresa = $this->empresaRepository->findPorId($empresaId);
         $codigoEmpresa = $empresa ? $empresa->codigo : $empresaId;
+
+        $where = " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
+            ." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
+            ." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
+            .' AND ctav_sucursal = '.(int) $sucursal
+            .' AND ctav_nro = '.(int) $nro;
+        if ($fechaAnita > 0) {
+            $where .= ' AND ctav_fecha = '.$fechaAnita;
+        }
 
         $apiAnita = new ApiAnita();
         $data = [
             'acc' => 'delete',
             'tabla' => $this->tableAnita[0],
             'sistema' => 'contab',
-            'whereArmado' => " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
-                ." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
-                ." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
-                .' AND ctav_sucursal = '.(int) $sucursal
-                .' AND ctav_nro = '.(int) $nro,
+            'whereArmado' => $where,
         ];
         if (isset($this->path_sistema)) {
             $data['path_sistema'] = $this->path_sistema;
         }
         $apiAnita->apiCallEscritura($data);
+    }
+
+    /**
+     * ctav_fecha de Anita: entero Ymd. Acepta Y-m-d o Ymd.
+     */
+    private function fechaCtamovAnita(string $fecha): int
+    {
+        $fecha = trim($fecha);
+        if ($fecha === '') {
+            return 0;
+        }
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $fecha) === 1) {
+            return (int) str_replace('-', '', substr($fecha, 0, 10));
+        }
+
+        $digitos = preg_replace('/\D+/', '', $fecha) ?? '';
+        if (strlen($digitos) !== 8) {
+            return 0;
+        }
+
+        return (int) $digitos;
     }
 
     public function delete($id)
@@ -1502,6 +1548,25 @@ class AsientoRepository implements AsientoRepositoryInterface
 			return;
 		}
 
+		// Factura de proveedor: el número lo pone el emisor y se suma la fecha de IVA.
+		// COM / venta: el número es nuestro; la clave sigue sin fecha.
+		$fechaAnita = 0;
+		if ((int) ($request['comprobante_proveedor_id'] ?? 0) > 0) {
+			$fechaAnita = $this->fechaCtamovAnita((string) ($request['fecha'] ?? ''));
+			if ($fechaAnita <= 0) {
+				return;
+			}
+		}
+
+		$where = " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
+			." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
+			." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
+			.' AND ctav_sucursal = '.(int) $sucursal
+			.' AND ctav_nro = '.(int) $nro;
+		if ($fechaAnita > 0) {
+			$where .= ' AND ctav_fecha = '.$fechaAnita;
+		}
+
 		$apiAnita = new ApiAnita();
 		$data = [
 			'acc' => 'list',
@@ -1509,11 +1574,7 @@ class AsientoRepository implements AsientoRepositoryInterface
 			'sistema' => 'contab',
 			// descripción al final: no corre campos contables si el texto trae |
 			'campos' => 'ctav_nro_asiento,ctav_nro_linea,ctav_cuenta,ctav_d_h,ctav_importe,ctav_desc_mov',
-			'whereArmado' => " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
-				." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
-				." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
-				.' AND ctav_sucursal = '.(int) $sucursal
-				.' AND ctav_nro = '.(int) $nro,
+			'whereArmado' => $where,
 		];
 		if (isset($this->path_sistema)) {
 			$data['path_sistema'] = $this->path_sistema;

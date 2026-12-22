@@ -61,7 +61,8 @@ class RendicionGastronomiaAuditoriaAnita extends Command
         ));
         $this->comment('Criterio: neto = facturas − NC (ERP, rendg Z−NC, asientos ya netos). Incluye estacionamiento por PV.');
 
-        $hayProblemas = false;
+        $hayAlertaReal = false;
+        $hayFalloTecnico = false;
 
         foreach ($fechas as $fecha) {
             $informeMail = [
@@ -82,7 +83,7 @@ class RendicionGastronomiaAuditoriaAnita extends Command
                         'empresa_id' => $empresaId,
                         'exception' => $e,
                     ]);
-                    $hayProblemas = true;
+                    $hayFalloTecnico = true;
 
                     continue;
                 }
@@ -156,10 +157,10 @@ class RendicionGastronomiaAuditoriaAnita extends Command
                 }
 
                 if (! empty($informe['resumen']['requiere_alerta'])) {
-                    $hayProblemas = true;
                     if (($informe['resumen']['clasificacion_alerta'] ?? '') === 'aviso_caja_pendiente') {
                         $this->comment('Sin reparación Anita todavía: esperar presentación de jornada en Caja y reauditar.');
                     } else {
+                        $hayAlertaReal = true;
                         $jornada = $service->resolverJornada($empresaId, $fecha);
                         if ($jornada !== null) {
                             $this->line('Reparación sugerida: php artisan rendicion-gastronomia:reparar-jornada-anita --jornada='.$jornada->id.' --dry-run');
@@ -184,12 +185,12 @@ class RendicionGastronomiaAuditoriaAnita extends Command
                     $this->info('Correo enviado a '.($mail['destino'] ?? ''));
                 } elseif (($mail['error'] ?? '') !== 'Sin alertas y email_si_ok deshabilitado') {
                     $this->error('No se pudo enviar correo: '.($mail['error'] ?? 'error desconocido'));
-                    $hayProblemas = true;
+                    $hayFalloTecnico = true;
                 }
             }
         }
 
-        return $hayProblemas ? self::FAILURE : self::SUCCESS;
+        return ($hayAlertaReal || $hayFalloTecnico) ? self::FAILURE : self::SUCCESS;
     }
 
     private function fmt(mixed $valor): string

@@ -567,10 +567,20 @@ class LsdGeneradorPresentacionService
             $dias = 30;
         }
         $emp = $recibo->empleado;
+        $tipoCorrida = (string) (optional($recibo->liquidacion)->tipo ?? '');
+        if ($tipoCorrida === '' && (int) $recibo->liquidacion_id > 0) {
+            $tipoCorrida = (string) (Liquidacion_Sueldos::query()->where('id', $recibo->liquidacion_id)->value('tipo') ?? '');
+        }
+        $sacEnPeriodo = $tipoCorrida === 'sac';
+        if (! $sacEnPeriodo && is_array($previas)) {
+            $sacEnPeriodo = $this->periodoTieneSacCerrado($recibo, $periodo);
+        }
         $ctxDetraccion = [
             'condicion_sijp' => (string) ($emp?->condicion_sijp ?? '01'),
             'modalidad_sijp' => (int) ($emp?->modalidad_sijp ?? 0),
             'dias' => $dias,
+            'tipo_corrida' => $tipoCorrida,
+            'sac_en_periodo' => $sacEnPeriodo,
         ];
         $calc = LsdBasesImponiblesSupport::calcular(
             $lineas,
@@ -638,9 +648,26 @@ class LsdGeneradorPresentacionService
         ];
     }
 
-    /**
-     * @return array<int, array<string, float>>
-     */
+    private function periodoTieneSacCerrado(Liquidacion_Recibo_Sueldos $recibo, int $periodo): bool
+    {
+        $empresaId = (int) (optional($recibo->liquidacion)->empresa_id ?? 0);
+        if ($empresaId <= 0 && (int) $recibo->liquidacion_id > 0) {
+            $empresaId = (int) (Liquidacion_Sueldos::query()->where('id', $recibo->liquidacion_id)->value('empresa_id') ?? 0);
+        }
+        if ($empresaId <= 0 || $periodo <= 0) {
+            return false;
+        }
+
+        return Liquidacion_Sueldos::query()
+            ->where('empresa_id', $empresaId)
+            ->where('periodo_anio', intdiv($periodo, 100))
+            ->where('periodo_mes', $periodo % 100)
+            ->where('tipo', 'sac')
+            ->where('id', '!=', (int) $recibo->liquidacion_id)
+            ->whereIn('estado', ['cerrada', 'contabilizada', 'pagada'])
+            ->exists();
+    }
+
     private function basesAcumuladasPeriodo(int $empresaId, int $periodo, int $exceptoLiqId): array
     {
         $liqIds = Liquidacion_Sueldos::query()
