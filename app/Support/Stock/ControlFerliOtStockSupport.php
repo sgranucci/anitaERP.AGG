@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\DB;
  *
  * El saldo canónico de cada bucket es OtBucketSaldoSupport (suma de talles, sin la
  * factura ni la devolución de un compañero de OT). Se compara contra lo que muestran
- * o validan Stock por OT, el picking, el control de egresos, el consumo de OT stock
- * y el modal F1, y se listan los datos que dejan el saldo mal armado.
+ * o validan Stock por OT, el picking (solo depósitos de fábrica: el picking no toma
+ * locales), el control de egresos, el consumo de OT stock y el modal F1, y se listan
+ * los datos que dejan el saldo mal armado.
  */
 final class ControlFerliOtStockSupport
 {
@@ -960,7 +961,8 @@ final class ControlFerliOtStockSupport
     private function controlarValidadores(array $buckets): void
     {
         $reporte = $this->saldosReporte();
-        // Stock por OT y picking dejan afuera los depósitos no vendibles (PDONA): ahí no se comparan.
+        // Stock por OT deja afuera los depósitos no vendibles (PDONA): ahí no se compara.
+        // El picking, además, no toma locales ni copias Anita «(local …)».
         $noVendibles = array_fill_keys(DepmaeDisponibleVentaSupport::idsNoVendibles(), true);
         foreach ($reporte as $k => $saldoReporte) {
             if (! isset($buckets[$k]) && $saldoReporte > self::TOLERANCIA) {
@@ -987,10 +989,12 @@ final class ControlFerliOtStockSupport
                     $this->registrar('reporte_vs_canonico', $saldo - $saldoReporte, $etiqueta + ['reporte' => $saldoReporte]);
                 }
 
-                $picking = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
-                $saldoPicking = (float) ($picking[$depositoId]['saldo'] ?? 0);
-                if (abs($saldoPicking - $saldo) > self::TOLERANCIA) {
-                    $this->registrar('picking_vs_canonico', $saldo - $saldoPicking, $etiqueta + ['picking' => $saldoPicking]);
+                if (PedidoPickingFerliSupport::depositoPermitidoParaPicking($depositoId)) {
+                    $picking = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
+                    $saldoPicking = (float) ($picking[$depositoId]['saldo'] ?? 0);
+                    if (abs($saldoPicking - $saldo) > self::TOLERANCIA) {
+                        $this->registrar('picking_vs_canonico', $saldo - $saldoPicking, $etiqueta + ['picking' => $saldoPicking]);
+                    }
                 }
             }
 

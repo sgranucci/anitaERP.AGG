@@ -1,10 +1,10 @@
 <tr>
 	<td>
-		<img src="{{ asset('storage/imagenes/fotos_articulos/'.$foto[0]) }}" width="200" height="200" />
+		<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[0] ?? null, $sku[0] ?? null, $codigo[0] ?? null) }}" width="200" height="200" />
 	</td>
 	<td>
-		@if (($foto[1] ?? '') != '')
-			<img src="{{ asset('storage/imagenes/fotos_articulos/'.$foto[1]) }}" width="200" height="200" />
+		@if (\App\Support\Stock\ArticuloCombinacionFotoSupport::nombreArchivoValido($foto[1] ?? null))
+			<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[1] ?? null, $sku[1] ?? null, $codigo[1] ?? null) }}" width="200" height="200" />
 		@endif
 	</td>
 </tr>

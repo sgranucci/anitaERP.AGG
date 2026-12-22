@@ -401,7 +401,7 @@ class CombinacionController extends Controller
 
 		// Graba combinacion
         $combinacion = Combinacion::where('id', $request->id);
-        $combinacion->update([
+        $datosTecnica = [
                 'plvista_id' => $request->plvista_id,
                 'plarmado_id' => $request->plarmado_id,
                 'fondo_id' => $request->fondo_id,
@@ -412,8 +412,11 @@ class CombinacionController extends Controller
 				'plvista_27_33' => $request->plvista_27_33,
 				'plvista_34_40' => $request->plvista_34_40,
 				'plvista_41_45' => $request->plvista_41_45,
-				'foto' => ($nombre_foto != NULL ? $nombre_foto.'.jpg' : NULL),
-            ]);
+            ];
+        if ($fotoGrabada) {
+            $datosTecnica['foto'] = $nombre_foto.'.jpg';
+        }
+        $combinacion->update($datosTecnica);
 
         if ($fotoGrabada) {
             $comboIdx = Combinacion::query()
@@ -620,8 +623,10 @@ class CombinacionController extends Controller
         $Avioart->eliminarAnita($combinacion->articulos->sku, $combinacion->codigo);
 
 		// Elimina foto
-		if ($combinacion->foto != '')
-        	Storage::disk('public')->delete("imagenes/fotos_articulos/$combinacion->foto");
+		$fotoDisco = \App\Support\Stock\ArticuloCombinacionFotoSupport::nombreArchivoValido($combinacion->foto ?? null);
+		if ($fotoDisco !== null) {
+        	Storage::disk('public')->delete('imagenes/fotos_articulos/'.$fotoDisco);
+		}
 
         if (Combinacion::destroy($id)) {
     		return response()->json(['mensaje' => 'ok']);

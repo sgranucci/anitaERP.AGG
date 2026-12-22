@@ -63,7 +63,7 @@
 		@endif
         <tr>
 			<td>
-				<img src="{{ asset('storage/imagenes/fotos_articulos/'.$data['foto']) }}" width="220" height="220" />
+				<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($data['foto'] ?? null, $data['sku'] ?? null, $data['codigo'] ?? null) }}" width="220" height="220" />
 			</td>
 			<td>
 			<small>

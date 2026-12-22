@@ -15,6 +15,7 @@ use App\Support\Ventas\Ferli\FerliL8AltasBloqueadasSupport;
 use App\Support\Ventas\Ferli\OrdentrabajoStockAsociacionSupport;
 use App\Support\Ventas\ClienteProvinciaIibbSupport;
 use App\Support\Ventas\PedidoPickingFerliSupport;
+use App\Support\Ventas\PedidoPrefacturaDescuentoSupport;
 use App\Models\Ventas\Cliente_Entrega;
 use App\Services\Stock\Articulo_MovimientoService;
 use App\Services\Stock\PrecioServiceFerli;
@@ -663,7 +664,7 @@ class PedidoServiceFerli
 		$pedido = $data[0];
 		$itemsId = explode(',', (string) $items_id);
 
-		return $this->emitirPreFactura($pedido, $itemsId, $descuentoLinea);
+		return $this->emitirPreFactura($pedido, $itemsId, PedidoPrefacturaDescuentoSupport::normalizar($descuentoLinea));
 	}
 
 	/**
@@ -732,7 +733,7 @@ class PedidoServiceFerli
 			}
 		}
 
-		return $this->emitirPreFactura($pedido, $ids, $descuentoLinea, $pickingCodigo, $pedidosEtiqueta);
+		return $this->emitirPreFactura($pedido, $ids, PedidoPrefacturaDescuentoSupport::normalizar($descuentoLinea), $pickingCodigo, $pedidosEtiqueta);
 	}
 
 	/**
@@ -741,6 +742,7 @@ class PedidoServiceFerli
 	private function emitirPreFactura($pedido, array $itemsId, $descuentoLinea = null, int $pickingCodigo = 0, string $pedidosEtiqueta = '')
 	{
 		ini_set('memory_limit', '512M');
+		$descuentoLinea = PedidoPrefacturaDescuentoSupport::normalizar($descuentoLinea);
 
 		$id = $pedido->id;
 		$nombreCliente = preg_replace('/[^\w\-]+/', '_', (string) optional($pedido->clientes)->nombre);

@@ -46,7 +46,7 @@
 				<div class="form-group row">
     				<label for="foto" class="col-lg-3 col-form-label">Foto</label>
     				<div class="col-lg-8">
-        				<input type="file" name="foto_up" id="foto" data-initial-preview="{{isset($combinacion->foto) ? asset("storage/imagenes/fotos_articulos/$combinacion->foto") : ''}}" accept="image/*"/>
+        				<input type="file" name="foto_up" id="foto" data-initial-preview="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($combinacion->foto ?? null, $combinacion->articulos->sku ?? null, $combinacion->codigo ?? null) }}" accept="image/*"/>
     				</div>
 				</div>
 			</div>

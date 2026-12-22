@@ -74,25 +74,44 @@ class Fondo extends Model implements Auditable
     }
 
 	public function guardarAnita($request, $id, $sku, $codigo) {
+        $codigo = (int) $codigo;
+        if ($codigo < 1) {
+            throw new \RuntimeException('El código de fondo Anita tiene que ser mayor a 0.');
+        }
+
         $apiAnita = new ApiAnita();
+        $nombre = str_replace("'", "''", (string) $request->nombre);
+        $skuAnita = str_pad(trim((string) $sku), 13, '0', STR_PAD_LEFT);
 
         $data = array( 'tabla' => 'fondo', 'acc' => 'insert',
             'campos' => ' fon_fondo, fon_desc, fon_articulo ',
-            'valores' => " '".$codigo."', '".$request->nombre."', '".str_pad($sku, 13, "0", STR_PAD_LEFT)."'"
+            'valores' => " ".$codigo.", '".$nombre."', '".$skuAnita."'"
         );
         $apiAnita->apiCallEscritura($data);
 	}
 
 	public function actualizarAnita($request, $id, $sku, $codigo) {
+        $codigo = (int) $codigo;
+        if ($codigo < 1) {
+            throw new \RuntimeException('El fondo no tiene código Anita; no se actualiza Informix.');
+        }
+
         $apiAnita = new ApiAnita();
+        $nombre = str_replace("'", "''", (string) $request->nombre);
+        $skuAnita = str_pad(trim((string) $sku), 13, '0', STR_PAD_LEFT);
 		$data = array( 'acc' => 'update', 'tabla' => 'fondo', 'valores' => " fon_desc = '".
-					$request->nombre."', fon_articulo = '".str_pad($sku, 13, "0", STR_PAD_LEFT)."' ", 'whereArmado' => " WHERE fon_fondo = '".$codigo."' " );
+					$nombre."', fon_articulo = '".$skuAnita."' ", 'whereArmado' => " WHERE fon_fondo = ".$codigo." " );
         $apiAnita->apiCallEscritura($data);
 	}
 
 	public function eliminarAnita($id) {
+        $codigo = (int) $id;
+        if ($codigo < 1) {
+            return;
+        }
+
         $apiAnita = new ApiAnita();
-        $data = array( 'acc' => 'delete', 'tabla' => 'fondo', 'whereArmado' => " WHERE fon_fondo = '".$id."' " );
+        $data = array( 'acc' => 'delete', 'tabla' => 'fondo', 'whereArmado' => " WHERE fon_fondo = ".$codigo." " );
         $apiAnita->apiCallEscritura($data);
 	}
 }

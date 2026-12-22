@@ -28,6 +28,7 @@ use App\Support\Ventas\PedidoImpresionErpLogSupport;
 use App\Support\Ventas\PedidoOrigenSupport;
 use App\Models\Ventas\Pedido;
 use App\Support\Ventas\PedidoItemCierreFaltaStockSupport;
+use App\Support\Ventas\PedidoPrefacturaDescuentoSupport;
 use App\Support\Ventas\PuntoventaEmpresaSupport;
 use App\Services\Configuracion\ImpuestoService;
 use App\Services\Stock\Articulo_MovimientoService;
@@ -534,6 +535,7 @@ class PedidoService
 		$nombre_pdf = $this->nombreArchivoPdfPedido($id, $pedido);
 
 		$itemsId = explode(",", $items_id);
+		$descuentoLinea = PedidoPrefacturaDescuentoSupport::normalizar($descuentoLinea);
 
 		// Arma tablas para calculo de impuestos
 		// Lee el cliente

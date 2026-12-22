@@ -1449,6 +1449,13 @@
 
 		});
 		descuentoLinea = prompt("Ingrese descuento de linea: ");
+		if (descuentoLinea === null) {
+			return;
+		}
+		descuentoLinea = String(descuentoLinea).trim();
+		if (descuentoLinea === '' || descuentoLinea.toLowerCase() === 'null') {
+			descuentoLinea = '0';
+		}
 
 		let listarUri = carpetaBase+'/ventas/listarprefactura/'+pedidoId+'/'+checksId+'/'+descuentoLinea;
 		document.location.href= listarUri;

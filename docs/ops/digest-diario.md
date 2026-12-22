@@ -25,6 +25,7 @@ Cada mañana a las **09:15 hora Argentina** se genera el resumen del **día ante
 - Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail` (hora en `deploy/cron/anitaERP-ops-digest` y `OPS_DIGEST_HORA_MAIL`).
 - El resumen lista las URLs de **HTTP 500** (método + path) cuando hay.
 - El resumen separa **HTTP 404** de LAN (app) y externos (scanners). El top de 404 LAN va en el mail.
+- En Ferli, LAN incluye `160.132.*` (oficina) y `30.30.30.*` (POS/planta), además de `10/8`, `192.168/16` y `172.16/12`.
 
 ## Tráfico Apache (access logs)
 

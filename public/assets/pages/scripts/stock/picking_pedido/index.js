@@ -337,6 +337,10 @@
             if (descuento === null) {
                 return;
             }
+            descuento = String(descuento).trim();
+            if (descuento === '' || descuento.toLowerCase() === 'null') {
+                descuento = '0';
+            }
             var base = $(this).attr('href') || '';
             var qs = ids.map(function (id) {
                 return 'pedido_combinacion_id[]=' + encodeURIComponent(id);

@@ -14,8 +14,8 @@ final class ArticuloCombinacionFotoSupport
     {
         $candidatos = [];
 
-        $foto = trim((string) $foto);
-        if ($foto !== '') {
+        $foto = self::nombreArchivoValido($foto);
+        if ($foto !== null) {
             $candidatos[] = $foto;
             if (! str_contains($foto, '.')) {
                 $candidatos[] = $foto.'.jpg';
@@ -59,8 +59,9 @@ final class ArticuloCombinacionFotoSupport
     {
         $listado = self::listadoDirectorio();
         $candidatos = [];
-        $foto = ltrim(str_replace(['\\', '..'], ['/', ''], trim((string) $foto)), '/');
-        if ($foto !== '' && strtoupper($foto) !== 'NULL') {
+        $foto = self::nombreArchivoValido($foto);
+        if ($foto !== null) {
+            $foto = ltrim(str_replace(['\\', '..'], ['/', ''], $foto), '/');
             $candidatos[] = $foto;
             if (! str_contains($foto, '.')) {
                 $candidatos[] = $foto.'.jpg';
@@ -86,6 +87,43 @@ final class ArticuloCombinacionFotoSupport
     public static function rutaDesdeNombreEnDisco(string $nombre): string
     {
         return storage_path('app/public/imagenes/fotos_articulos').DIRECTORY_SEPARATOR.$nombre;
+    }
+
+    /**
+     * Nombre de archivo usable. El maestro Ferli guarda el texto NULL cuando no hay foto.
+     */
+    public static function nombreArchivoValido(mixed $foto): ?string
+    {
+        $foto = trim((string) ($foto ?? ''));
+        if ($foto === '' || strcasecmp($foto, 'NULL') === 0) {
+            return null;
+        }
+
+        return $foto;
+    }
+
+    /**
+     * URL para <img> en pantallas: archivo en disco, o el candidato sku-codigo.jpg.
+     */
+    public static function urlParaVista(?string $foto, ?string $sku = null, ?string $codigoCombinacion = null): string
+    {
+        $url = self::urlPublica($foto, $sku, $codigoCombinacion);
+        if ($url !== null && $url !== '') {
+            return $url;
+        }
+
+        $nombre = self::nombreArchivoValido($foto);
+        if ($nombre !== null) {
+            return asset('storage/imagenes/fotos_articulos/'.$nombre);
+        }
+
+        $sku = trim((string) $sku);
+        $codigo = trim((string) $codigoCombinacion);
+        if ($sku !== '' && $codigo !== '') {
+            return asset('storage/imagenes/fotos_articulos/'.$sku.'-'.$codigo.'.jpg');
+        }
+
+        return '';
     }
 
     /**

@@ -266,6 +266,22 @@ def access_line_date(ts: str) -> Optional[date]:
         return None
 
 
+def _empresa_instalacion() -> str:
+    env = (os.environ.get("EMPRESA") or "").strip().strip('"').strip("'")
+    if env:
+        return env
+    ruta = ROOT / ".env"
+    if not ruta.is_file():
+        return ""
+    try:
+        for linea in ruta.read_text(encoding="utf-8", errors="replace").splitlines():
+            if linea.startswith("EMPRESA="):
+                return linea.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        return ""
+    return ""
+
+
 def ip_es_lan(ip: str) -> bool:
     if ip in ("::1", "localhost"):
         return True
@@ -274,6 +290,10 @@ def ip_es_lan(ip: str) -> bool:
     if ip.startswith("172."):
         partes = ip.split(".")
         if len(partes) >= 2 and partes[1].isdigit() and 16 <= int(partes[1]) <= 31:
+            return True
+    # Ferli: oficina por 160.132.* y POS/planta por 30.30.30.*
+    if "FERLI" in _empresa_instalacion().upper():
+        if ip.startswith("160.132.") or ip.startswith("30.30.30."):
             return True
     return False
 

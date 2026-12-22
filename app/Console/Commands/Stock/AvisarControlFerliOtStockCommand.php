@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
  * Ferli: corre el control de stock por lote/OT y manda el resumen por mail.
  * Disparo y destinatarios: Configuración → Avisos por módulo (stock / control_ferli_ot).
  * Los locales descuentan por artículo: sus buckets de lote negativos no se cuentan.
+ * El picking solo se compara en depósitos de fábrica: no toma stock de locales.
  * Los controles por movimiento miran los últimos «días» del aviso (parametro_dias); vacío = todo.
  */
 class AvisarControlFerliOtStockCommand extends Command

@@ -840,7 +840,11 @@ final class CombinacionBusquedaFotoService
 
     private function urlFotoPublica(string $foto): ?string
     {
-        $foto = ltrim(str_replace(['\\', '..'], ['/', ''], trim($foto)), '/');
+        $foto = ArticuloCombinacionFotoSupport::nombreArchivoValido($foto);
+        if ($foto === null) {
+            return null;
+        }
+        $foto = ltrim(str_replace(['\\', '..'], ['/', ''], $foto), '/');
         if ($foto === '') {
             return null;
         }

@@ -398,9 +398,12 @@
         <div class="form-group row">
             <label for="foto" class="col-lg-3 col-form-label text-right pr-2">Foto</label>
             <div class="col-lg-5">
-                <input type="file" name="foto_up" id="foto" data-initial-preview="{{isset($producto->foto) ? asset("storage/imagenes/fotos_articulos/$producto->foto") : ''}}" accept="image/*"/>
-                @if ($producto->foto ?? '')
-                    <img src="{{ asset("storage/imagenes/fotos_articulos/$producto->foto") }}" alt="Foto del artículo" style="max-width: 200px;">
+                @php
+                    $fotoArticuloUrl = \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($producto->foto ?? null, $producto->sku ?? null, null);
+                @endphp
+                <input type="file" name="foto_up" id="foto" data-initial-preview="{{ $fotoArticuloUrl }}" accept="image/*"/>
+                @if ($fotoArticuloUrl !== '')
+                    <img src="{{ $fotoArticuloUrl }}" alt="Foto del artículo" style="max-width: 200px;">
                 @endif
             </div>
         </div>      
