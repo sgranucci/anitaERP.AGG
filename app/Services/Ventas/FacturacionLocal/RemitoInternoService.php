@@ -51,6 +51,8 @@ class RemitoInternoService
                 'empresa:id,nombre',
                 'lineas' => static fn ($q) => $q->orderBy('orden'),
                 'lineas.articulo:id,sku,descripcion',
+                'medios' => static fn ($q) => $q->orderBy('orden'),
+                'medios.cuentacaja:id,codigo,nombre',
                 'movimientoStock:id,created_at',
                 'cajaMovimiento:id,caja_movimiento_revertido_por_id',
             ])

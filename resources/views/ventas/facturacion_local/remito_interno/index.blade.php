@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/includes/listado-filtros.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/filtro.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/remito_interno/filtro.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/remito_interno/filtro.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}"></script>
 @if (can('cambiar-medio-pago-facturacion-local', false))
     <script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/cuentacaja/consulta.js')) ?: time() }}"></script>
@@ -17,6 +17,7 @@
 @php
     use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoFiltros;
+    use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoPresentacionSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoMedioPagoUiSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
     $limpiarUrl = route('facturacion_local_remitos_internos');
@@ -77,6 +78,26 @@
                 $tipoActivo = (string) ($filtros['tipo'] ?? '');
             @endphp
             <div class="px-3 py-2 border-bottom bg-light">
+                <div class="d-flex flex-wrap align-items-end mb-2">
+                    <span class="small text-muted mr-2 mb-1">Día</span>
+                    <div class="mr-2 mb-1">
+                        <label class="small mb-0 d-block" for="filtro_fecha_desde">Desde</label>
+                        <input type="date" name="filtro_fecha_desde" id="filtro_fecha_desde"
+                               form="form-filtros-ri" class="form-control form-control-sm"
+                               value="{{ $filtros['fecha_desde'] ?? '' }}">
+                    </div>
+                    <div class="mr-2 mb-1">
+                        <label class="small mb-0 d-block" for="filtro_fecha_hasta">Hasta</label>
+                        <input type="date" name="filtro_fecha_hasta" id="filtro_fecha_hasta"
+                               form="form-filtros-ri" class="form-control form-control-sm"
+                               value="{{ $filtros['fecha_hasta'] ?? '' }}">
+                    </div>
+                    <button type="submit" form="form-filtros-ri" class="btn btn-sm btn-primary mb-1 mr-2"
+                            data-aplicar-filtros-panel="1">
+                        Aplicar día
+                    </button>
+                    <span class="small text-muted mb-1">Para un solo día, completá Desde o repetí la misma fecha.</span>
+                </div>
                 <div class="d-flex flex-wrap align-items-center mb-2">
                     <span class="small text-muted mr-2">Tipo</span>
                     <a href="{{ route('facturacion_local_remitos_internos', $qSinTipo) }}"
@@ -140,6 +161,7 @@
                                 <th>Destinatario</th>
                                 <th>Depósito</th>
                                 <th>Artículos</th>
+                                <th>Forma de pago</th>
                                 <th class="text-right">Total</th>
                                 <th>Acciones</th>
                             </tr>
@@ -149,7 +171,7 @@
                             <tr>
                                 <td>{{ RemitoInternoTiposSupport::normalizar((string) $data->tipo) }}</td>
                                 <td>{{ $data->numero }}</td>
-                                <td>{{ optional($data->fecha)->format('d/m/Y') }}</td>
+                                <td class="text-nowrap">{{ RemitoInternoListadoPresentacionSupport::fechaConHora($data) }}</td>
                                 <td>{{ RemitoInternoEstadosSupport::etiqueta($data->estado) }}</td>
                                 <td>{{ trim(($data->localVenta->codigo ?? '').' '.($data->localVenta->nombre ?? '')) }}</td>
                                 <td>{{ $data->destinatario ?: '—' }}</td>
@@ -160,6 +182,7 @@
                                         'separator' => '<br>',
                                     ])
                                 </td>
+                                <td class="small">{{ RemitoInternoListadoPresentacionSupport::textoFormaPago($data) }}</td>
                                 <td class="text-right text-nowrap">{{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}</td>
                                 <td class="text-nowrap">
                                     @if (can('ver-remito-interno-facturacion-local', false))
@@ -184,7 +207,7 @@
                             </tr>
                             @empty
                             <tr>
-                                <td colspan="10" class="text-center text-muted py-4">Sin remitos internos.</td>
+                                <td colspan="11" class="text-center text-muted py-4">Sin remitos internos.</td>
                             </tr>
                             @endforelse
                         </tbody>
