@@ -391,8 +391,10 @@ class Concepto_SueldosController extends Controller
 
         $r = $svc->reclasificarDesdeAnita();
         $u = $svc->precargarUnidadesMedida();
-        $msg = 'Reclasificación papo: Anita '.$r['leidos_anita']
+        $msg = 'Reclasificación infohab: Anita '.$r['leidos_anita']
             .' · actualizados '.$r['actualizados']
+            .' · → retención '.($r['a_retencion'] ?? 0)
+            .' · → asignación '.($r['a_asignacion'] ?? 0)
             .' · → contribución '.$r['a_contribucion']
             .' · → informativo '.$r['a_informativo']
             .' · va_recibo corregidos '.$r['va_recibo_corregidos']

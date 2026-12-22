@@ -5,11 +5,14 @@ namespace App\Support\Sueldos;
 /**
  * Mapeo Anita (haberes) → campos del ERP (concepto_sueldos).
  *
- * Rangos desde infohab (Biyemas):
+ * Los rangos salen de infohab del cliente (AnitaInfohabRangosSupport).
+ * Defaults = Biyemas / AGG, por si el bridge no está disponible en un test:
  *   phab–uhab 1–1000 remuneración
  *   pret–uret 1001–2000 retención
  *   pasi–uasi 2001–2999 asignación
  *   papo–uapo 3000–999999 p/listados (contribuciones + auxiliares)
+ *
+ * Interforming (infohab real): haber 1–100, retención 101–200, asignación 201–300, papo 301.
  *
  * Dentro de papo–uapo, hab_va_recibo diferencia:
  *   != 1 → va al recibo Anexo III (contribución empleador, salvo código 3000)
@@ -33,7 +36,7 @@ class ConceptoAnitaMapeo
         8 => 'vacaciones_2q',
     ];
 
-    /** Defaults alineados a infohab Biyemas (sobreescribibles vía sync). */
+    /** Defaults alineados a infohab Biyemas. El sync lee infohab del cliente. */
     public const RANGO_REM_HASTA = 1000;
 
     public const RANGO_RETENCION_DESDE = 1001;
@@ -65,25 +68,31 @@ class ConceptoAnitaMapeo
     /**
      * Tipo ERP a partir del código (infohab), hab_tipo y hab_va_recibo.
      */
-    public static function tipo(int $codigo, int $habTipo, mixed $habVaRecibo = 0): string
-    {
+    public static function tipo(
+        int $codigo,
+        int $habTipo,
+        mixed $habVaRecibo = 0,
+        ?AnitaInfohabRangos $rangos = null
+    ): string {
+        $rangos ??= AnitaInfohabRangos::biyemasDefault();
+
         if ($habTipo === 3) {
             return 'informativo';
         }
 
-        if ($codigo >= self::RANGO_PAPO && $codigo <= self::RANGO_UAPO) {
+        if ($rangos->enPapo($codigo)) {
             return self::tipoEnRangoPapo($codigo, $habTipo, $habVaRecibo);
         }
 
-        if ($codigo >= self::RANGO_ASIGNACION_DESDE && $codigo <= self::RANGO_ASIGNACION_HASTA) {
+        if ($rangos->enAsignacion($codigo)) {
             return 'asignacion';
         }
 
-        if ($codigo >= self::RANGO_RETENCION_DESDE && $codigo <= self::RANGO_RETENCION_HASTA) {
+        if ($rangos->enRetencion($codigo)) {
             return 'retencion';
         }
 
-        // Debajo de pret: tipo Anita 2 = sin descuentos → no remunerativo; 1 = remunerativo.
+        // Dentro de phab–uhab: tipo Anita 2 = no remunerativo; 1 = remunerativo.
         return $habTipo === 2 ? 'no_remunerativo' : 'remunerativo';
     }
 
@@ -146,9 +155,13 @@ class ConceptoAnitaMapeo
     /**
      * ¿Es contribución empleador para sección CE / torta? (espejo Anita).
      */
-    public static function esContribucionEmpleador(int $codigo, mixed $habVaRecibo): bool
-    {
-        if ($codigo < self::RANGO_PAPO || $codigo > self::RANGO_UAPO) {
+    public static function esContribucionEmpleador(
+        int $codigo,
+        mixed $habVaRecibo,
+        ?AnitaInfohabRangos $rangos = null
+    ): bool {
+        $rangos ??= AnitaInfohabRangos::biyemasDefault();
+        if (! $rangos->enPapo($codigo)) {
             return false;
         }
         if ($codigo === self::CODIGO_AJUSTE_REDONDEO || $codigo === 999999) {

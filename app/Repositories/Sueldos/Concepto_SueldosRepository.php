@@ -6,6 +6,8 @@ use App\ApiAnita;
 use App\Models\Sueldos\Concepto_Acumulador_Sueldos;
 use App\Models\Sueldos\Concepto_Formula_Sueldos;
 use App\Models\Sueldos\Concepto_Sueldos;
+use App\Support\Sueldos\AnitaInfohabRangos;
+use App\Support\Sueldos\AnitaInfohabRangosSupport;
 use App\Support\Sueldos\ConceptoAnitaMapeo;
 use App\Support\Sueldos\ReciboBaseCalculoSupport;
 use App\Support\Sueldos\RubroCostoLaboral;
@@ -231,6 +233,14 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             'errores' => [],
         ];
 
+        try {
+            $rangos = AnitaInfohabRangosSupport::leerDesdeAnita();
+        } catch (\Throwable $e) {
+            $resultado['errores'][] = $e->getMessage();
+
+            return $resultado;
+        }
+
         $api = new ApiAnita();
         $parsedHaberes = ApiAnita::parsearRespuestaLista($api->apiCall([
             'acc' => 'list',
@@ -285,12 +295,14 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             $parsedHaberes,
             $formulasPorCodigo,
             $traductor,
+            $rangos,
             &$resultado
         ) {
             Concepto_Formula_Sueldos::withoutAuditing(function () use (
                 $parsedHaberes,
                 $formulasPorCodigo,
                 $traductor,
+                $rangos,
                 &$resultado
             ) {
                 foreach ($parsedHaberes['filas'] as $row) {
@@ -309,19 +321,21 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
                             ->exists();
 
                     if ($existente !== null && $tieneLineasAnita) {
+                        $this->actualizarClasificacionDesdeAnita($existente, $row, $rangos);
                         $resultado['omitidos']++;
 
                         continue;
                     }
 
                     if ($existente !== null && $this->esFormulaProtegida($existente)) {
+                        $this->actualizarClasificacionDesdeAnita($existente, $row, $rangos);
                         $resultado['protegidos'][] = $codigo;
                         $resultado['omitidos']++;
 
                         continue;
                     }
 
-                    $payload = $this->payloadDesdeAnita($row, $formulasPorCodigo[$codigo] ?? [], $traductor, $resultado);
+                    $payload = $this->payloadDesdeAnita($row, $formulasPorCodigo[$codigo] ?? [], $traductor, $resultado, $rangos);
                     $lineasRaw = $payload['_lineas_raw'];
                     unset($payload['_lineas_raw']);
 
@@ -355,12 +369,13 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
         object $row,
         array $lineasHabformula,
         AnitaFormulaTraductor $traductor,
-        array &$resultado
+        array &$resultado,
+        ?AnitaInfohabRangos $rangos = null
     ): array {
         $codigo = (int) $row->hab_codigo;
         $habTipo = (int) ($row->hab_tipo ?? 1);
         $habVaRecibo = $row->hab_va_recibo ?? 0;
-        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo);
+        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos);
         $momento = ConceptoAnitaMapeo::momento((int) ($row->hab_momento ?? 1));
 
         $lineasTexto = [];
@@ -438,6 +453,47 @@ class Concepto_SueldosRepository implements Concepto_SueldosRepositoryInterface
             'orden' => $codigo,
             '_lineas_raw' => $lineasTexto,
         ];
+    }
+
+    /**
+     * En conceptos ya persistidos (fórmulas omitidas) igual refresca tipo / va_recibo
+     * según infohab + haberes. No toca fórmulas.
+     */
+    private function actualizarClasificacionDesdeAnita(
+        Concepto_Sueldos $concepto,
+        object $row,
+        AnitaInfohabRangos $rangos
+    ): void {
+        $codigo = (int) $row->hab_codigo;
+        $habTipo = (int) ($row->hab_tipo ?? 1);
+        $habVaRecibo = $row->hab_va_recibo ?? 0;
+        $tipo = ConceptoAnitaMapeo::tipo($codigo, $habTipo, $habVaRecibo, $rangos);
+        $sumaA = ConceptoAnitaMapeo::sumaA($tipo);
+        $vaRecibo = ConceptoAnitaMapeo::vaRecibo($habVaRecibo);
+        $rubro = $tipo === 'contribucion'
+            ? RubroCostoLaboral::inferirDesdeDescripcion((string) ($row->hab_desc ?? $concepto->descripcion))
+            : null;
+
+        $dirty = false;
+        if ((string) $concepto->tipo !== $tipo) {
+            $concepto->tipo = $tipo;
+            $dirty = true;
+        }
+        if (($concepto->suma_a ?? null) !== $sumaA) {
+            $concepto->suma_a = $sumaA;
+            $dirty = true;
+        }
+        if ((bool) $concepto->va_recibo !== $vaRecibo) {
+            $concepto->va_recibo = $vaRecibo;
+            $dirty = true;
+        }
+        if (($concepto->rubro_costo_laboral ?? null) !== $rubro) {
+            $concepto->rubro_costo_laboral = $rubro;
+            $dirty = true;
+        }
+        if ($dirty) {
+            $concepto->save();
+        }
     }
 
     /**
