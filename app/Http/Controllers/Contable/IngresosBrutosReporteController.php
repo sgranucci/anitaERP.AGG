@@ -13,6 +13,7 @@ use App\Services\Contable\IngresosBrutos\IngresosBrutosLiquidacionArbaService;
 use App\Services\Contable\IngresosBrutos\IngresosBrutosReporteService;
 use App\Services\Contable\IngresosBrutos\IngresosBrutosSolicitudpagoArbaService;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosAgenteOpcionesSupport;
+use App\Support\Contable\IngresosBrutos\IngresosBrutosConciliacionPendienteSupport;
 use App\Support\Contable\IngresosBrutos\IngresosBrutosListadoFiltros;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use Illuminate\Http\Request;
@@ -94,6 +95,11 @@ class IngresosBrutosReporteController extends Controller
                     $arbaLiquidacion,
                 );
             }
+            $resultado['conciliacion'] = IngresosBrutosConciliacionPendienteSupport::aplicar(
+                (array) ($resultado['conciliacion'] ?? []),
+                $arba,
+                (array) ($resultado['registros'] ?? []),
+            );
         }
 
         $provincia = null;
@@ -202,6 +208,15 @@ class IngresosBrutosReporteController extends Controller
         }
 
         $resultado = $this->reporteService->generar($filtros);
+        if (IngresosBrutosLiquidacionArbaService::esArbaLiquidable($filtros) && $this->arbaDisponible()) {
+            $decisiones = session()->get(IngresosBrutosLiquidacionArbaService::claveDecisiones($filtros), []);
+            $arbaExport = $this->liquidacionArba->calcular($filtros, $resultado, is_array($decisiones) ? $decisiones : []);
+            $resultado['conciliacion'] = IngresosBrutosConciliacionPendienteSupport::aplicar(
+                (array) ($resultado['conciliacion'] ?? []),
+                $arbaExport,
+                (array) ($resultado['registros'] ?? []),
+            );
+        }
         $registros = $resultado['registros'] ?? [];
         $totales = $resultado['totales'] ?? [];
         $conciliacion = $resultado['conciliacion'] ?? [];

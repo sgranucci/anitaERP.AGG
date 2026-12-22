@@ -30,7 +30,9 @@ final class IngresosBrutosRetencionSignoSupport
         $detalle = trim($detalle);
 
         return preg_match('/^DEV\s+RET\b/iu', $detalle) === 1
-            || preg_match('/\bDEVOLUC(?:I[OÓ]N)?(?:\s+DE)?\s+IIBB\b/iu', $detalle) === 1;
+            || preg_match('/\bDEVOLUC(?:I[OÓ]N)?(?:\s+DE)?\s+IIBB\b/iu', $detalle) === 1
+            // "devolucion de retenciones IIBB mal ejecutadas" (I/E 05/11/2026, asiento 369441).
+            || preg_match('/\bDEVOLUC(?:I[OÓ]N)?\s+(?:DE\s+)?(?:LAS\s+)?RETENCIONES?\s+(?:DE\s+)?(?:IIBB|INGRESOS\s+BRUTOS)\b/iu', $detalle) === 1;
     }
 
     /**

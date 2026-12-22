@@ -60,6 +60,12 @@
                                 <td>
                                     {{ $item['nombre'] ?? '' }}
                                     <div class="small text-muted">Saldo de ejercicio (col. P Anita)</div>
+                                    @if ((float) ($item['pendiente_neteo'] ?? 0) > 0.001)
+                                        <div class="small text-muted">
+                                            Incluye pendiente de neteo {{ number_format((float) $item['pendiente_neteo'], 2, ',', '.') }}
+                                            (anulación de una quincena anterior; el saldo del mayor no se modifica)
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="small">
                                     @forelse ($item['cuentas'] ?? [] as $cuenta)
@@ -139,6 +145,12 @@
                     Control del período: misma suma IIBB vs solo movimientos del mayor en el rango (retenciones emitidas), sin arrastrar el saldo desde principio de ejercicio ni pagos ARBA.
                 </span>
                 Diferencia: IIBB − mayor. Si |diferencia| ≤ $ {{ number_format((float) ($conciliacion['tolerancia'] ?? 100), 2, ',', '.') }} → OK.
+                @php
+                    $pendienteNeteoCuadro = (float) ($conciliacion['items'][0]['pendiente_neteo'] ?? 0);
+                @endphp
+                @if ($pendienteNeteoCuadro > 0.001)
+                    El pendiente de neteo de anulaciones de quincenas anteriores se resta de la diferencia, igual que en la liquidación ARBA.
+                @endif
             </p>
 
             <div class="collapse border-top" id="iibb-conciliacion-movs">

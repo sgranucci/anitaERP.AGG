@@ -631,7 +631,23 @@ final class IngresosBrutosRetencionesDatosService
                     ->whereBetween('fecha', [$fechaDesde, $fechaHasta])
                     // PAGADA/CONCILIADA son OP ya confirmadas que avanzaron en banco;
                     // si solo se pide CONFIRMADA, desaparecen del listado ARBA al conciliar.
-                    ->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS);
+                    // REVERTIDA de una quincena posterior: el certificado ya presentado
+                    // sigue en el listado de su fecha. El AOP no entra (estado REVERTIDA
+                    // y origen cargado); la anulación se netea en la quincena del reverso.
+                    ->where(function ($estado) use ($fechaHasta) {
+                        $estado->whereIn('estado', PagoproveedorImputacionApSupport::ESTADOS_ACTIVOS)
+                            ->orWhere(function ($rev) use ($fechaHasta) {
+                                $rev->where('estado', 'REVERTIDA')
+                                    ->whereNull('pagoproveedor_origen_id')
+                                    ->where(function ($tipo) {
+                                        $tipo->whereNull('tipocomprobante')
+                                            ->orWhere('tipocomprobante', '!=', 'AOP');
+                                    })
+                                    ->whereHas('pagoproveedor_revertido_por', function ($aop) use ($fechaHasta) {
+                                        $aop->whereDate('fecha', '>', $fechaHasta);
+                                    });
+                            });
+                    });
             })
             ->with(['pagoproveedores.proveedores'])
             ->get();
