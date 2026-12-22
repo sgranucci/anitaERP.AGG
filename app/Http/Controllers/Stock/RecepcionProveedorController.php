@@ -263,6 +263,7 @@ class RecepcionProveedorController extends Controller
             && ! $request->has('empresa_todas')
             && ! $request->has('estado')
             && ! $request->has('estado_todas')
+            && ! $request->has('diferencia')
         ) {
             $vistaActiva = ListadoVistaSupport::defaultDelUsuario($recurso, $usuarioId)
                 ?? ListadoVistaSupport::defaultDelRol($recurso, (int) session('rol_id'));

@@ -9,6 +9,7 @@ use App\Models\Compras\Ordencompra_Historia;
 use App\Models\Stock\Recepcion_Proveedor;
 use App\Models\Stock\Recepcion_Proveedor_Articulo;
 use App\Support\Compras\OrdencompraArticuloPrecioHistoriaOrigen;
+use App\Support\Compras\OrdencompraPrecioCambioSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 
@@ -18,7 +19,7 @@ class OrdencompraArticuloPrecioHistoriaService
         Ordencompra_Articulo $ocArt,
         float $precioAnterior,
         float $precioNuevo,
-        Recepcion_Proveedor $recepcion,
+        ?Recepcion_Proveedor $recepcion,
         ?Recepcion_Proveedor_Articulo $linea,
         string $origen,
         ?string $comentario = null,
@@ -35,13 +36,35 @@ class OrdencompraArticuloPrecioHistoriaService
             'articulo_id' => (int) ($ocArt->articulo_id ?? 0) ?: null,
             'precio_anterior' => $precioAnterior,
             'precio_nuevo' => $precioNuevo,
-            'recepcion_proveedor_id' => (int) $recepcion->id,
+            'recepcion_proveedor_id' => $recepcion !== null ? (int) $recepcion->id : null,
             'recepcion_proveedor_articulo_id' => $linea !== null ? (int) $linea->id : null,
             'origen' => $origen,
             'comentario' => $comentarioFinal !== '' ? $comentarioFinal : null,
             'usuario_id' => $this->resolverUsuarioId($usuarioId, $recepcion),
             'fecha' => Carbon::now(),
         ]);
+    }
+
+    public function registrarEdicionOc(
+        Ordencompra_Articulo $ocArt,
+        float $precioAnterior,
+        float $precioNuevo,
+        ?int $usuarioId = null,
+    ): ?Ordencompra_Articulo_Precio_Historia {
+        if (abs($precioAnterior - $precioNuevo) <= 0.00005) {
+            return null;
+        }
+
+        return $this->registrar(
+            $ocArt,
+            $precioAnterior,
+            $precioNuevo,
+            null,
+            null,
+            OrdencompraArticuloPrecioHistoriaOrigen::EDICION_OC,
+            'Cambio de precio al guardar la orden de compra',
+            $usuarioId,
+        );
     }
 
     /**
@@ -107,6 +130,7 @@ class OrdencompraArticuloPrecioHistoriaService
             $rec = $fila->recepcion_proveedores;
             $items[] = [
                 'id' => (int) $fila->id,
+                'ordencompra_articulo_id' => (int) $fila->ordencompra_articulo_id,
                 'fecha' => $fila->fecha?->format('Y-m-d H:i:s'),
                 'sku' => $fila->articulos?->sku,
                 'descripcion' => $fila->articulos?->descripcion,
@@ -122,10 +146,76 @@ class OrdencompraArticuloPrecioHistoriaService
             ];
         }
 
+        foreach (OrdencompraPrecioCambioSupport::cambiosAuditoriaPorOrdencompra($ordencompraId) as $cambio) {
+            if ($this->cambioAuditoriaYaEnHistoria($cambio, $items)) {
+                continue;
+            }
+            $items[] = [
+                'id' => 0,
+                'ordencompra_articulo_id' => (int) $cambio['ordencompra_articulo_id'],
+                'fecha' => $cambio['fecha'],
+                'sku' => $cambio['sku'],
+                'descripcion' => $cambio['descripcion'],
+                'precio_anterior' => (float) $cambio['precio_anterior'],
+                'precio_nuevo' => (float) $cambio['precio_nuevo'],
+                'origen' => OrdencompraArticuloPrecioHistoriaOrigen::EDICION_OC,
+                'origen_etiqueta' => OrdencompraArticuloPrecioHistoriaOrigen::etiqueta(
+                    OrdencompraArticuloPrecioHistoriaOrigen::EDICION_OC
+                ),
+                'comentario' => 'Cambio de precio al guardar la orden de compra',
+                'usuario' => $cambio['usuario'],
+                'recepcion_id' => null,
+                'recepcion_documento' => null,
+                'recepcion_url' => null,
+            ];
+        }
+
+        usort($items, static function (array $a, array $b): int {
+            $cmp = strcmp((string) ($b['fecha'] ?? ''), (string) ($a['fecha'] ?? ''));
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+
+            return strcmp((string) ($a['sku'] ?? ''), (string) ($b['sku'] ?? ''));
+        });
+
         return $items;
     }
 
-    private function resolverUsuarioId(?int $usuarioId, Recepcion_Proveedor $recepcion): int
+    /**
+     * @param  array{ordencompra_articulo_id: int, precio_anterior: float, precio_nuevo: float, fecha: string}  $cambio
+     * @param  list<array<string, mixed>>  $historia
+     */
+    private function cambioAuditoriaYaEnHistoria(array $cambio, array $historia): bool
+    {
+        $lineaId = (int) $cambio['ordencompra_articulo_id'];
+        $fechaCambio = strtotime((string) $cambio['fecha']) ?: 0;
+        foreach ($historia as $fila) {
+            if ((int) ($fila['ordencompra_articulo_id'] ?? 0) !== $lineaId) {
+                continue;
+            }
+            if (! OrdencompraPrecioCambioSupport::mismoPrecioGrabado(
+                (float) ($fila['precio_anterior'] ?? 0),
+                (float) $cambio['precio_anterior']
+            )) {
+                continue;
+            }
+            if (! OrdencompraPrecioCambioSupport::mismoPrecioGrabado(
+                (float) ($fila['precio_nuevo'] ?? 0),
+                (float) $cambio['precio_nuevo']
+            )) {
+                continue;
+            }
+            $fechaHist = strtotime((string) ($fila['fecha'] ?? '')) ?: 0;
+            if ($fechaCambio === 0 || $fechaHist === 0 || abs($fechaCambio - $fechaHist) <= 300) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function resolverUsuarioId(?int $usuarioId, ?Recepcion_Proveedor $recepcion): int
     {
         if ($usuarioId !== null && $usuarioId > 0) {
             return $usuarioId;
@@ -136,7 +226,7 @@ class OrdencompraArticuloPrecioHistoriaService
             return (int) $authId;
         }
 
-        return (int) ($recepcion->creousuario_id ?? 1);
+        return (int) ($recepcion?->creousuario_id ?? 1);
     }
 
     private function documentoRecepcion(Recepcion_Proveedor $rec): string

@@ -156,6 +156,12 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                 @else
                     <input type="hidden" name="estado" value="{{ $estadoActual }}">
                 @endif
+                @php
+                    $diferenciasHidden = RecepcionProveedorListadoFiltros::normalizarDiferencias((array) ($filtros['diferencias'] ?? []));
+                @endphp
+                @if ($diferenciasHidden !== [])
+                    <input type="hidden" name="diferencia" value="{{ implode(',', $diferenciasHidden) }}">
+                @endif
                 @if ($vistaActiva ?? null)
                     <input type="hidden" name="vista_id" value="{{ $vistaActiva->id }}">
                 @elseif (! empty($filtros['vista_estandar']))

@@ -5,6 +5,7 @@ namespace App\Services\Compras;
 use App\Models\Compras\Ordencompra;
 use App\Models\Stock\Recepcion_Proveedor;
 use App\Services\Stock\RecepcionProveedorImportarDesdeAnitaService;
+use App\Support\Compras\OrdencompraRecepcionTraAsociadaSupport;
 use App\Support\Stock\RecepcionProveedorDiferenciaSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
 use App\Support\Stock\RecepcionProveedorPrecioPendienteSupport;
@@ -44,6 +45,7 @@ class OrdencompraRecepcionesListadoService
                 'monedas',
                 'creousuarios',
                 'recepcion_proveedor_articulos.articulos',
+                'recepcion_proveedor_articulos.unidadesmedida',
             ])
             ->where('ordencompra_id', $ordencompraId)
             ->orderBy('fecha')
@@ -117,6 +119,8 @@ class OrdencompraRecepcionesListadoService
             ];
         }
 
+        OrdencompraRecepcionTraAsociadaSupport::adjuntar($recepciones, $items);
+
         return [
             'recepciones' => $items,
             'resumen' => [
@@ -187,19 +191,26 @@ class OrdencompraRecepcionesListadoService
             $lineas[] = [
                 'id' => (int) $linea->id,
                 'ordencompra_articulo_id' => $ocArtId > 0 ? $ocArtId : null,
+                'articulo_id' => (int) ($linea->articulo_id ?? 0) ?: null,
                 'sku' => $linea->articulos?->sku,
                 'descripcion' => $linea->articulos?->nombre ?? $linea->articulos?->descripcion,
                 'tipo_linea' => $tipoLinea,
                 'cantidad' => (float) $linea->cantidad,
+                'cantidad_stock' => (float) ($linea->cantidad_stock ?? 0),
                 'cantidad_rechazada' => (float) ($linea->cantidad_rechazada ?? 0),
+                'unidad_medida' => $linea->unidadesmedida?->abreviatura ?? $linea->unidadesmedida?->nombre,
+                'coeficienteconversion' => (float) ($linea->coeficienteconversion ?? 1),
                 'precio_ordencompra_snapshot' => $precioOcSnap > 0 ? $precioOcSnap : null,
                 'precio_recepcion' => $precioRec,
+                'precio_stock' => $linea->precio_stock !== null ? (float) $linea->precio_stock : null,
                 'precio_solicitado' => $precioSolicitado,
                 'precio_oc_actual' => $precioOcActual,
                 'fl_precio_diferencia' => $tieneDiff,
                 'fl_cantidad_diferencia' => (bool) $linea->fl_cantidad_diferencia,
                 'comentario_precio' => $linea->comentario_precio,
                 'pendiente_aplicar_precio_oc' => $pendienteAplicar,
+                'tras' => [],
+                'tra_cantidad' => 0,
             ];
         }
 

@@ -41,6 +41,7 @@ use App\Support\Compras\OrdencompraEstados;
 use App\Support\Compras\OrdencompraLegajoDevueltoSupport;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Compras\OrdencompraLegajoNcImputacionSupport;
+use App\Support\Compras\OrdencompraNovedadSupport;
 use App\Support\Compras\OrdencompraTotalesResumen;
 use App\Support\Compras\OrdencompraTratamientoMovimientosSupport;
 use App\Support\Compras\OrdencompraSolicitanteSupport;
@@ -662,7 +663,15 @@ class OrdencompraGestionService
         DB::beginTransaction();
         try {
             $this->ordencompraRepository->update($cab, $id);
-            $this->ordencompraArticuloRepository->syncFromRequest(array_merge($payload, ['fecha' => $cab['fecha']]), $id);
+            OrdencompraNovedadSupport::registrarCambiosCabecera(
+                $existente,
+                $cab,
+                Auth::id() ? (int) Auth::id() : null,
+            );
+            $this->ordencompraArticuloRepository->syncFromRequest(array_merge($payload, [
+                'fecha' => $cab['fecha'],
+                'registrar_novedades' => true,
+            ]), $id);
             $this->sincronizarImportacionCarpeta($id, $payload);
             $this->marcarPresupuestoElegidoSiAplica($payload, (int) ($cab['requisicion_id'] ?? 0));
             $this->sincronizarComprobantesCuotas($id, $payload, Auth::user()->id);
@@ -1576,6 +1585,11 @@ class OrdencompraGestionService
         }
 
         $this->ordencompraRepository->update(['pct_anticipo' => $pctNuevo], (int) $existente->id);
+        OrdencompraNovedadSupport::registrarCambiosCabecera(
+            $existente,
+            ['pct_anticipo' => $pctNuevo],
+            Auth::id() ? (int) Auth::id() : null,
+        );
 
         return ['mensaje' => 'ok', 'id' => (int) $existente->id];
     }

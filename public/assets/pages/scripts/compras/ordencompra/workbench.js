@@ -148,7 +148,7 @@
             var base = $(this).data('base-url') || window.location.pathname;
             var params = new URLSearchParams();
             var $form = $('#form-filtros-ordencompra');
-            ['empresa_id', 'empresa_todas', 'sala_id', 'sala_todas', 'presupuesto', 'estado'].forEach(function (name) {
+            ['empresa_id', 'empresa_todas', 'sala_id', 'sala_todas', 'presupuesto', 'cambio_precio', 'cambio_cantidad', 'cambio_items', 'cambio_condiciones', 'estado'].forEach(function (name) {
                 var v = $form.find('[name="' + name + '"]').val();
                 if (v) {
                     params.set(name, v);

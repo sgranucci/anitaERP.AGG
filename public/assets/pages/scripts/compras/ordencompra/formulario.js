@@ -2506,8 +2506,12 @@ $(function () {
 		ocLimpiarCantidadAlternativaHint($clone);
 		ocLimpiarPesoLinea($clone);
 		$clone.find('.linea-articulo-proveedor-id,.linea-codigo-articulo-proveedor,.linea-coef-conversion,.linea-um-compra-abrev').val('');
-		$clone.find('.linea-proveedor-etiqueta').text('—').attr('title', '');
+		$clone.find('.linea-proveedor-etiqueta').text('').attr('title', '');
 		$clone.find('.linea-conversion-hint').addClass('d-none').html('');
+		$clone.removeClass('oc-linea-precio-modificado').attr('data-precio-original', '');
+		$clone.find('.precio-linea').removeAttr('data-precio-original');
+		$clone.find('td.oc-col-precio').removeClass('oc-precio-modificado');
+		$clone.find('.oc-precio-original-leyenda').addClass('d-none').attr('data-tuvo-cambio', '0');
 		$cloneSub.addClass('oc-meta-vacia');
 		$tbody.append($clone);
 		$tbody.append($cloneSub);
@@ -2594,9 +2598,48 @@ $(function () {
 		} else if ($(this).hasClass('oc-peso-unitario')) {
 			ocActualizarPesoTotalHint($tr);
 			return;
+		} else if ($(this).hasClass('precio-linea')) {
+			ocRefrescarMarcaPrecio($tr);
 		}
 		ocScheduleTotales();
 	});
+
+	function ocFmtPrecioOriginal(valor) {
+		var n = parseFloat(valor);
+		if (!isFinite(n)) {
+			return '';
+		}
+		return n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 4 });
+	}
+
+	function ocRefrescarMarcaPrecio($tr) {
+		if (!$tr || !$tr.length) {
+			return;
+		}
+		var origRaw = $tr.attr('data-precio-original');
+		if (origRaw === undefined || origRaw === null || origRaw === '') {
+			origRaw = $tr.find('.precio-linea').attr('data-precio-original');
+		}
+		if (origRaw === undefined || origRaw === null || origRaw === '') {
+			return;
+		}
+		var original = parseFloat(origRaw);
+		var actual = parseFloat($tr.find('.precio-linea').val());
+		if (!isFinite(original) || !isFinite(actual)) {
+			return;
+		}
+		var distinto = Math.abs(actual - original) > 0.00005;
+		var $ley = $tr.find('.oc-precio-original-leyenda');
+		var tuvoCambio = String($ley.attr('data-tuvo-cambio') || '') === '1';
+		var marcar = distinto || tuvoCambio;
+		$tr.toggleClass('oc-linea-precio-modificado', marcar);
+		$tr.find('td.oc-col-precio').toggleClass('oc-precio-modificado', marcar);
+		if (marcar) {
+			$ley.removeClass('d-none').text('Orig. ' + ocFmtPrecioOriginal(original));
+		} else {
+			$ley.addClass('d-none');
+		}
+	}
 
 	$(document).on('change', '#tabla-articulos-ordencompra .codigoarticulo', function () {
 		var sku = ($(this).val() || '').trim();
@@ -2932,26 +2975,79 @@ $(function () {
 		return badges.join('');
 	}
 
+	function ocFmtFechaIso(valor) {
+		var s = String(valor || '');
+		var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+		return m ? (m[3] + '/' + m[2] + '/' + m[1]) : ocEsc(s);
+	}
+
+	function ocRenderTraLinea(tras) {
+		if (!tras || !tras.length) {
+			return '<p class="small text-muted mb-0">No hay TRA confirmadas de este artículo en el depósito de la COM hasta la siguiente recepción.</p>';
+		}
+		var html = '<table class="table table-sm table-bordered mb-0 bg-white oc-rec-tra-tabla"><thead><tr>'
+			+ '<th>TRA</th><th>Fecha</th><th>Origen</th><th>Destino</th>'
+			+ '<th>SKU origen</th><th>UM</th><th class="text-right">Cant. orig.</th><th class="text-right">Costo orig.</th>'
+			+ '<th>SKU destino</th><th>UM dest.</th><th class="text-right">Cant. dest.</th><th class="text-right">Costo dest.</th>'
+			+ '<th class="text-right">Coef.</th><th>Fórmula</th></tr></thead><tbody>';
+		tras.forEach(function (t) {
+			var codigo = ocEsc(t.codigo || ('#' + t.id));
+			if (t.url_consulta) {
+				codigo = '<a href="' + ocEsc(t.url_consulta) + '" class="text-primary" target="_blank" rel="noopener">' + codigo + '</a>';
+			}
+			html += '<tr>'
+				+ '<td class="text-nowrap">' + codigo + '</td>'
+				+ '<td class="text-nowrap">' + ocFmtFechaIso(t.fecha) + '</td>'
+				+ '<td>' + ocEsc(t.deposito_origen) + '</td>'
+				+ '<td>' + ocEsc(t.deposito_destino) + '</td>'
+				+ '<td>' + ocEsc(t.sku_origen) + '</td>'
+				+ '<td>' + ocEsc(t.um_origen) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(t.cantidad_origen) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(t.precio_costo_origen) + '</td>'
+				+ '<td>' + ocEsc(t.sku_destino) + '</td>'
+				+ '<td>' + ocEsc(t.um_destino) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(t.cantidad_destino) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(t.precio_costo_destino) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(t.coeficienteconversion) + '</td>'
+				+ '<td>' + (t.fl_conversion_formula ? 'Sí' : 'No') + '</td>'
+				+ '</tr>';
+		});
+		html += '</tbody></table>';
+		return html;
+	}
+
 	function ocRenderLineasRecepcion(lineas) {
 		if (!lineas || !lineas.length) {
 			return '<p class="small text-muted mb-0">Sin líneas.</p>';
 		}
 		var html = '<table class="table table-sm table-bordered mb-0 bg-white"><thead class="thead-light"><tr>'
-			+ '<th>SKU</th><th>Descripción</th><th class="text-right">Cant.</th>'
+			+ '<th style="width:4.5rem;">TRA</th>'
+			+ '<th>SKU</th><th>Descripción</th><th class="text-right">Cant.</th><th>UM</th><th class="text-right">Coef.</th>'
 			+ '<th class="text-right">Precio OC (snap.)</th><th class="text-right">Precio OC actual</th>'
-			+ '<th class="text-right">Precio recep.</th><th class="text-right">Precio solicitado</th><th>Obs. precio</th></tr></thead><tbody>';
+			+ '<th class="text-right">Precio recep.</th><th class="text-right">Precio stock</th>'
+			+ '<th class="text-right">Precio solicitado</th><th>Obs. precio</th></tr></thead><tbody>';
 		lineas.forEach(function (l) {
 			var rowClass = l.fl_precio_diferencia ? 'table-warning' : '';
+			var nTra = parseInt(l.tra_cantidad || 0, 10) || 0;
+			var traId = 'oc-rec-tra-' + (l.id || '');
+			var btnTra = '<button type="button" class="btn btn-outline-secondary btn-xs oc-toggle-rec-tra" aria-expanded="false"'
+				+ ' data-target="#' + traId + '" title="Ver TRA de este artículo">'
+				+ '<i class="fa fa-plus-square-o"></i> ' + nTra + '</button>';
 			html += '<tr class="' + rowClass + '">'
+				+ '<td class="text-center align-middle">' + btnTra + '</td>'
 				+ '<td>' + ocEsc(l.sku) + '</td>'
 				+ '<td>' + ocEsc(l.descripcion) + '</td>'
 				+ '<td class="text-right">' + ocFmtNumero(l.cantidad) + '</td>'
+				+ '<td>' + ocEsc(l.unidad_medida) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(l.coeficienteconversion) + '</td>'
 				+ '<td class="text-right">' + ocFmtNumero(l.precio_ordencompra_snapshot) + '</td>'
 				+ '<td class="text-right">' + ocFmtNumero(l.precio_oc_actual) + '</td>'
 				+ '<td class="text-right font-weight-bold">' + ocFmtNumero(l.precio_recepcion) + '</td>'
+				+ '<td class="text-right">' + ocFmtNumero(l.precio_stock) + '</td>'
 				+ '<td class="text-right">' + ocFmtNumero(l.precio_solicitado) + '</td>'
 				+ '<td class="small">' + ocEsc(l.comentario_precio) + '</td>'
-				+ '</tr>';
+				+ '</tr>'
+				+ '<tr id="' + traId + '" class="oc-rec-tra-detalle d-none"><td colspan="12">' + ocRenderTraLinea(l.tras) + '</td></tr>';
 		});
 		html += '</tbody></table>';
 		return html;
@@ -3015,7 +3111,7 @@ $(function () {
 				$tb.append(
 					'<tr class="oc-rec-fila-cabecera" data-target="#' + detalleId + '">'
 					+ '<td class="text-center align-middle">'
-					+ '<button type="button" class="btn btn-link btn-sm p-0 oc-toggle-rec-detalle" aria-expanded="false" data-target="#' + detalleId + '" title="Ver detalle de líneas">'
+					+ '<button type="button" class="btn btn-link btn-sm p-0 oc-toggle-rec-detalle" aria-expanded="false" data-target="#' + detalleId + '" title="Ver artículos de esta COM y las TRA de cada uno">'
 					+ '<i class="fa fa-plus-square-o"></i></button></td>'
 					+ '<td>' + ocEsc(r.documento) + (r.anita_ref ? ' <span class="small text-muted">(' + ocEsc(r.anita_ref) + ')</span>' : '') + '</td>'
 					+ '<td>' + ocEsc(r.fecha) + '</td>'
@@ -3029,6 +3125,9 @@ $(function () {
 					+ '<tr id="' + detalleId + '" class="oc-rec-detalle d-none"><td></td><td colspan="8">' + ocRenderLineasRecepcion(r.lineas) + '</td></tr>'
 				);
 			});
+			if (recepciones.length === 1) {
+				$tb.find('.oc-toggle-rec-detalle').first().trigger('click');
+			}
 		}).fail(function () {
 			$tb.empty().append('<tr><td colspan="9" class="text-danger">No se pudo cargar el listado de recepciones.</td></tr>');
 		});
@@ -3041,6 +3140,18 @@ $(function () {
 	});
 
 	$(document).on('click', '.oc-toggle-rec-detalle', function (e) {
+		e.preventDefault();
+		e.stopPropagation();
+		var $btn = $(this);
+		var target = $btn.data('target');
+		var $det = $(target);
+		var abierto = !$det.hasClass('d-none');
+		$det.toggleClass('d-none', abierto);
+		$btn.attr('aria-expanded', abierto ? 'false' : 'true');
+		$btn.find('i').toggleClass('fa-plus-square-o', abierto).toggleClass('fa-minus-square-o', !abierto);
+	});
+
+	$(document).on('click', '.oc-toggle-rec-tra', function (e) {
 		e.preventDefault();
 		e.stopPropagation();
 		var $btn = $(this);

@@ -117,6 +117,20 @@
     }
     $items = $items ?? [];
 
+    $mostrarTraRecepcion = $recepcion
+        && ($recepcion->tipo ?? '') === 'RECEPCION'
+        && ($recepcion->estado ?? '') === 'CONFIRMADA'
+        && ! ($modoDevolucion ?? false);
+    if ($mostrarTraRecepcion) {
+        $mapaTraPorLinea = \App\Support\Compras\OrdencompraRecepcionTraAsociadaSupport::mapaPorLinea($recepcion);
+        foreach ($items as $idxItemTra => $itemTra) {
+            $lineaIdTra = (int) ($itemTra['id'] ?? 0);
+            $trasLinea = $mapaTraPorLinea[$lineaIdTra] ?? [];
+            $items[$idxItemTra]['tras'] = $trasLinea;
+            $items[$idxItemTra]['tra_cantidad'] = count($trasLinea);
+        }
+    }
+
     $urlConsultaOc = static function (?int $ordencompraId): ?string {
         if (! $ordencompraId) {
             return null;
@@ -598,6 +612,17 @@
     #tbody-items-recepcion.rp-vista-solo-remito tr[data-rp-ocultable-oc="1"] {
         display: none !important;
     }
+    #tabla-items-recepcion .col-tra { width: 4.2rem; }
+    #tbody-items-recepcion tr.item-recepcion-tra-detalle > td {
+        background: #f8fbfd;
+        padding: .45rem .6rem;
+    }
+    #tbody-items-recepcion .rp-tra-tabla thead th {
+        background: #d6eaf8;
+        color: #17202A;
+        font-size: .75rem;
+        white-space: nowrap;
+    }
 </style>
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
     <div class="d-flex align-items-center flex-wrap">
@@ -636,6 +661,9 @@
         <thead style="background:#85C1E9;color:#17202A;">
             <tr>
                 <th class="col-num">#</th>
+                @if (!empty($mostrarTraRecepcion))
+                <th class="col-tra" title="TRA confirmadas de este art&iacute;culo desde esta COM hasta la siguiente COM del mismo art&iacute;culo y dep&oacute;sito">TRA</th>
+                @endif
                 <th class="col-art">Art.</th>
                 <th class="col-desc">Descripci&oacute;n</th>
                 @if (\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo())
@@ -662,7 +690,7 @@
                 <th class="col-mon" title="Moneda / cotizaci&oacute;n">Mon./Cot.</th>
                 <th class="col-dep" title="Dep&oacute;sito">Dep.</th>
                 @if(!($modoDevolucion ?? false))
-                <th class="col-acc" title="Pendiente o cierre OC (opcional si la l&iacute;nea queda sin cantidad)">OC</th>
+                <th class="col-acc" title="Estado de la l&iacute;nea en la orden de compra: Recibida, Pendiente o Cierra saldo">L&iacute;nea OC</th>
                 @endif
             </tr>
         </thead>
@@ -732,7 +760,7 @@
     #tabla-items-recepcion .col-importe { width: 7.75rem; min-width: 7.25rem; }
     #tabla-items-recepcion .col-mon { width: 5rem; }
     #tabla-items-recepcion .col-dep { width: 6.5rem; max-width: 8rem; }
-    #tabla-items-recepcion .col-acc { width: 4.5rem; min-width: 4.25rem; }
+    #tabla-items-recepcion .col-acc { width: 7.25rem; min-width: 6.75rem; }
     #tabla-items-recepcion .item-accion-oc-select { font-size: 0.7rem; padding: 0.1rem 0.15rem; height: calc(1.5em + 0.35rem); }
     #tabla-items-recepcion .input-qty-recepcion,
     #tabla-items-recepcion .input-precio-recepcion,
@@ -924,6 +952,7 @@
 
 <script>
     window.recepcionProveedorItemsInicial = @json($items);
+    window.recepcionProveedorMostrarTra = @json(! empty($mostrarTraRecepcion));
     window.recepcionProveedorGrabaLoteAnita = @json(\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo());
     window.recepcionProveedorPesoBulto = @json(\App\Support\Configuracion\EntornoEmpresaSupport::esElBierzo());
     window.recepcionProveedorModoDevolucion = @json($modoDevolucion ?? false);

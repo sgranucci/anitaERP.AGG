@@ -572,6 +572,7 @@
         Requiere proveedor en cabecera. Si el art&iacute;culo tiene cat&aacute;logo <code>articulo_proveedor</code> para ese proveedor,
         se completan nombre, precio de lista, UM de compra y coeficiente (conversi&oacute;n a stock al recibir).
         Sin cat&aacute;logo, se usan datos del maestro.
+        Si un precio cambi&oacute; respecto del original, el rengl&oacute;n muestra el original debajo del precio actual.
     </p>
     <style>
         #tabla-articulos-ordencompra tr.item-ordencompra-articulo-sub td {
@@ -663,8 +664,27 @@
             width: 100% !important;
             max-width: none !important;
         }
-        #tabla-articulos-ordencompra.oc-layout-compacto .descripcionarticulo {
+        #tabla-articulos-ordencompra .descripcionarticulo {
             width: 100%;
+            min-width: 10rem;
+        }
+        #tabla-articulos-ordencompra td.oc-col-descripcion {
+            min-width: 12rem;
+        }
+        #tabla-articulos-ordencompra td.oc-precio-modificado {
+            background: #fff3cd;
+        }
+        #tabla-articulos-ordencompra .oc-precio-original-leyenda {
+            display: block;
+            margin-top: 2px;
+            font-size: 0.7rem;
+            line-height: 1.15;
+            color: #8a6417;
+            white-space: nowrap;
+        }
+        #tabla-articulos-ordencompra .linea-conversion-hint small {
+            display: block;
+            margin-top: 2px;
         }
         #tabla-articulos-ordencompra.oc-layout-compacto .codigoarticulo {
             width: 5.5rem !important;
@@ -708,7 +728,17 @@
         $ocLayoutCompacto = ($ocMostrarPesoArticulo || $ocEntregaSemanal) && ! $ocPedirPartidaCapex;
         $ocCcDestinoEnCabecera = $ocLayoutCompacto;
         $ocCotizacionEnCabecera = $ocLayoutCompacto;
-        $ocColspanMetaArticulos = $soloLectura ? 16 : 17;
+        $ocCambioPrecioPorLinea = [];
+        $ocLineasPrecioModificado = 0;
+        if (isset($data) && $data && (int) ($data->id ?? 0) > 0) {
+            $ocCambioPrecioPorLinea = \App\Support\Compras\OrdencompraPrecioCambioSupport::resumenPorOrdencompra($data);
+            foreach ($ocCambioPrecioPorLinea as $filaCambioPrecio) {
+                if (! empty($filaCambioPrecio['modificado']) || ! empty($filaCambioPrecio['tuvo_cambio'])) {
+                    $ocLineasPrecioModificado++;
+                }
+            }
+        }
+        $ocColspanMetaArticulos = $soloLectura ? 15 : 16;
         if (! $ocPedirPartidaCapex) {
             $ocColspanMetaArticulos -= 2;
         }
@@ -726,9 +756,8 @@
         }
         if ($ocLayoutCompacto) {
             $ocW = [
-                'articulo' => '7%',
-                'descripcion' => '30%',
-                'prov_um' => '5%',
+                'articulo' => '8%',
+                'descripcion' => '34%',
                 'color' => '5%',
                 'talle' => '4%',
                 'cant' => '5%',
@@ -745,9 +774,8 @@
             ];
         } elseif ($ocPedirPartidaCapex) {
             $ocW = [
-                'articulo' => '8%',
-                'descripcion' => '12%',
-                'prov_um' => '5%',
+                'articulo' => '9%',
+                'descripcion' => '20%',
                 'color' => '5%',
                 'talle' => '4%',
                 'cant' => '5%',
@@ -768,9 +796,8 @@
             ];
         } else {
             $ocW = [
-                'articulo' => '9%',
-                'descripcion' => '18%',
-                'prov_um' => '6%',
+                'articulo' => '10%',
+                'descripcion' => '26%',
                 'color' => '6%',
                 'talle' => '5%',
                 'cant' => '5%',
@@ -800,6 +827,12 @@
         Este comprobante usa stock por color y talle: todas las líneas deben tener color y talle.
     </div>
     <input type="hidden" name="modo_stock_color_talle" id="modo_stock_color_talle" value="{{ $modoStockColorTalleInicial }}">
+    @if ($ocLineasPrecioModificado > 0)
+        <div class="alert alert-warning py-2 small mb-2">
+            Hay {{ $ocLineasPrecioModificado }} &iacute;tem(s) con precio modificado.
+            En cada rengl&oacute;n marcado se muestra el precio original. El detalle de cada cambio est&aacute; en Historia precios.
+        </div>
+    @endif
     <div class="table-responsive">
     <table class="table table-sm table-bordered{{ $ocLayoutCompacto ? ' oc-layout-compacto' : '' }}" id="tabla-articulos-ordencompra"
         data-oc-cc-destino-default="{{ $centrocostoDefaultDestino }}"
@@ -813,7 +846,6 @@
             <tr>
                 <th style="width: {{ $ocW['articulo'] }};">Artículo</th>
                 <th class="oc-col-descripcion" style="width: {{ $ocW['descripcion'] }};">Descripción</th>
-                <th style="width: {{ $ocW['prov_um'] }};" class="text-nowrap" title="Solo si el artículo tiene filas en articulo_proveedor: UM compra y coef. del catálogo">Prov./UM</th>
                 <th class="ms-col-color-talle" style="width: {{ $ocW['color'] }}; display:none;">Color</th>
                 <th class="ms-col-color-talle" style="width: {{ $ocW['talle'] }}; display:none;">Talle</th>
                 <th style="width: {{ $ocW['cant'] }};">Cant.</th>
@@ -1007,8 +1039,17 @@
                         $_entregasCount = count($_entregasDecoded);
                     }
                     $_cantConEntregas = $ocEntregaSemanal && $_entregasCount > 0;
+                    $_linIdCambioPrecio = (int) ($linea->id ?? 0);
+                    $_cambioPrecioLin = $ocCambioPrecioPorLinea[$_linIdCambioPrecio] ?? null;
+                    $_precioLineaActual = (float) old('precios.'.$idx, $linea->precio ?? 0);
+                    $_precioOriginalLin = $_cambioPrecioLin['original'] ?? $_precioLineaActual;
+                    $_precioModificadoLin = $_cambioPrecioLin !== null && (
+                        ! empty($_cambioPrecioLin['modificado'])
+                        || ! empty($_cambioPrecioLin['tuvo_cambio'])
+                        || abs($_precioLineaActual - (float) $_precioOriginalLin) > 0.00005
+                    );
                 @endphp
-                <tr class="item-ordencompra-articulo" data-maneja-stock-color-talle="{{ $_manejaColorTalle ? '1' : '0' }}">
+                <tr class="item-ordencompra-articulo{{ $_precioModificadoLin ? ' oc-linea-precio-modificado' : '' }}" data-maneja-stock-color-talle="{{ $_manejaColorTalle ? '1' : '0' }}" data-precio-original="{{ $_cambioPrecioLin !== null ? $_precioOriginalLin : '' }}">
                     <td>
                         <input type="hidden" class="ordencompra_articulo_id" name="ordencompra_articulo_ids[]" value="{{ old('ordencompra_articulo_ids.'.$idx, $linea->id ?? '') }}">
                         <input type="hidden" class="articulo_id" name="articulo_ids[]" value="{{ old('articulo_ids.'.$idx, $linea->articulo_id ?? '') }}">
@@ -1062,9 +1103,7 @@
                     <td class="oc-col-descripcion">
                         <input type="text" class="descripcionarticulo form-control" name="descripcionarticulos[]"
                             value="{{ $_descLineaOc }}" readonly title="{{ $_descLineaOc }}">
-                    </td>
-                    <td class="align-middle px-1">
-                        <small class="linea-proveedor-etiqueta text-muted d-block text-truncate" style="max-width: 6.5rem;" title="{{ e($_provEtiq) }}">{{ $_provEtiq !== '' ? $_provEtiq : '—' }}</small>
+                        <small class="linea-proveedor-etiqueta d-none" title="{{ e($_provEtiq) }}">{{ $_provEtiq }}</small>
                         <div class="linea-conversion-hint{{ ($_apUm !== '' && (float) $_apCoef > 0) ? '' : ' d-none' }}">
                             @if ($_apUm !== '' && (float) $_apCoef > 0)
                                 <small class="text-muted" title="Al recibir: stock = cantidad compra × coef">{{ $_apUm }} ×{{ rtrim(rtrim(number_format((float) $_apCoef, 6, '.', ''), '0'), '.') }} → stock</small>
@@ -1121,9 +1160,17 @@
                             @endif
                         </span>
                     </td>
-                    <td>
+                    <td class="oc-col-precio{{ $_precioModificadoLin ? ' oc-precio-modificado' : '' }}">
                         <input type="number" step="0.0001" name="precios[]" class="form-control precio-linea"
-                            value="{{ old('precios.'.$idx, $linea->precio ?? '0') }}" {{ $soloLectura ? 'readonly' : '' }}>
+                            value="{{ old('precios.'.$idx, $linea->precio ?? '0') }}" {{ $soloLectura ? 'readonly' : '' }}
+                            @if ($_cambioPrecioLin !== null)
+                                data-precio-original="{{ $_precioOriginalLin }}"
+                            @endif>
+                        <small class="oc-precio-original-leyenda{{ $_precioModificadoLin ? '' : ' d-none' }}"
+                            data-tuvo-cambio="{{ $_precioModificadoLin ? '1' : '0' }}"
+                            title="Precio original de la l&iacute;nea">
+                            Orig. {{ \App\Support\Compras\OrdencompraPrecioCambioSupport::formatearPrecio((float) $_precioOriginalLin) }}
+                        </small>
                     </td>
                     <td>
                         <select name="moneda_linea_ids[]" class="form-control oc-moneda-linea" {{ $soloLectura ? 'disabled' : '' }}>
@@ -1566,11 +1613,17 @@
 
     <div id="oc-solapa-recepciones" class="oc-solapa" style="display:none;">
         <div id="oc-recepciones-resumen" class="alert alert-light border small mb-2 d-none"></div>
+        <p class="small text-muted mb-2">
+            Abrí la COM en la columna <strong>Artículos</strong> para ver cada ítem.
+            En cada artículo, el botón <strong>TRA</strong> muestra las transferencias confirmadas de ese artículo
+            desde el depósito de la recepción, desde la fecha de la COM hasta la siguiente COM del mismo artículo y depósito.
+            Sirve para controlar costo, coeficiente y cambio de unidad de medida.
+        </p>
         <div class="table-responsive">
             <table class="table table-bordered table-sm table-hover" id="tabla-recepciones-oc">
                 <thead style="background-color:#85C1E9;color:#17202A;">
                     <tr>
-                        <th style="width:2.5rem;" title="Expandir detalle de líneas">Det.</th>
+                        <th style="width:3.2rem;" title="Abrir artículos de la COM y las TRA de cada artículo">Artículos</th>
                         <th>Documento</th>
                         <th>Fecha</th>
                         <th>Estado</th>
@@ -1589,7 +1642,8 @@
 
     <div id="oc-solapa-historia-precios" class="oc-solapa" style="display:none;">
         <p class="small text-muted mb-2">
-            Cambios de precio en ítems de la OC aplicados al confirmar una recepción o manualmente desde la solapa Recepciones.
+            Cambios de precio en ítems de la OC: edición de la orden, confirmación de recepción o aplicación manual desde Recepciones.
+            Incluye los cambios anteriores al registro de historia, tomados de la auditoría. El precio original de cada ítem también se ve en la solapa Artículos.
         </p>
         <div class="table-responsive">
             <table class="table table-bordered table-sm" id="tabla-historia-precios-oc">

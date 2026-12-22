@@ -14,14 +14,62 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 /**
- * Filtros del listado de recepciones de proveedor (workbench: chips Empresa + Estado,
- * búsqueda rápida y consulta avanzada QBE).
+ * Filtros del listado de recepciones de proveedor (workbench: chips Empresa + Estado
+ * + Diferencia, búsqueda rápida y consulta avanzada QBE).
  */
 class RecepcionProveedorListadoFiltros
 {
     public const MODO_TODOS = 'todos';
 
     public const MODO_QBE = 'qbe';
+
+    public const DIFERENCIA_CUALQUIERA = 'cualquiera';
+
+    /** @var array<string, array{label: string, title: string, column: string, btn: string, outline: string}> */
+    public const DIFERENCIAS = [
+        'precio_oc' => [
+            'label' => '$ OC',
+            'title' => 'Precios de remito distintos a la OC (Compras notificado)',
+            'column' => 'recepcion_proveedor.fl_precio_pendiente_aprobacion',
+            'btn' => 'btn-info',
+            'outline' => 'btn-outline-info',
+        ],
+        'precio' => [
+            'label' => 'P Precio',
+            'title' => 'Diferencia de precio',
+            'column' => 'recepcion_proveedor.fl_precio_diferencia',
+            'btn' => 'btn-warning',
+            'outline' => 'btn-outline-warning',
+        ],
+        'cantidad' => [
+            'label' => 'C Cantidad',
+            'title' => 'Diferencia de cantidad',
+            'column' => 'recepcion_proveedor.fl_diferencia_cantidad',
+            'btn' => 'btn-warning',
+            'outline' => 'btn-outline-warning',
+        ],
+        'extra' => [
+            'label' => 'A Extra',
+            'title' => 'Artículo extra o sustituto',
+            'column' => 'recepcion_proveedor.fl_articulo_extra',
+            'btn' => 'btn-info',
+            'outline' => 'btn-outline-info',
+        ],
+        'faltante' => [
+            'label' => 'F Faltante',
+            'title' => 'Faltante de OC',
+            'column' => 'recepcion_proveedor.fl_faltante_oc',
+            'btn' => 'btn-danger',
+            'outline' => 'btn-outline-danger',
+        ],
+        'laboratorio' => [
+            'label' => 'LAB',
+            'title' => 'Recepción de laboratorio',
+            'column' => 'recepcion_proveedor.fl_laboratorio',
+            'btn' => 'btn-primary',
+            'outline' => 'btn-outline-primary',
+        ],
+    ];
 
     /** @var array<string, string> */
     public const OPERADORES_TEXTO_QBE = ComprobanteProveedorListadoFiltros::OPERADORES_TEXTO_QBE;
@@ -49,12 +97,14 @@ class RecepcionProveedorListadoFiltros
     {
         [$empresaId, $empresaScope] = self::resolverEmpresaExterna($request, $empresaDefault);
         $estado = self::resolverEstadoExterno($request);
+        $diferencias = self::resolverDiferenciasExternas($request);
 
         if (FiltrosListadoRequest::solicitudLimpiaFiltros($request)) {
             return array_merge(self::filtrosVacios(), [
                 'empresa_id' => $empresaId,
                 'empresa_scope' => $empresaScope,
                 'estado' => $estado,
+                'diferencias' => $diferencias,
                 '_limpiar' => true,
             ]);
         }
@@ -90,6 +140,7 @@ class RecepcionProveedorListadoFiltros
             'empresa_id' => $empresaId,
             'empresa_scope' => $empresaScope,
             'estado' => $estado,
+            'diferencias' => $diferencias,
             'qbe' => $qbe,
             'sort' => $sort,
             'agrupar' => $agrupar,
@@ -181,6 +232,65 @@ class RecepcionProveedorListadoFiltros
     }
 
     /**
+     * @return list<string>
+     */
+    private static function resolverDiferenciasExternas(Request $request): array
+    {
+        $raw = $request->input('diferencia', []);
+        if (is_string($raw)) {
+            $raw = preg_split('/[,\s]+/', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        return self::normalizarDiferencias($raw);
+    }
+
+    /**
+     * @param  list<mixed>|array<int|string, mixed>  $raw
+     * @return list<string>
+     */
+    public static function normalizarDiferencias(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $item) {
+            $codigo = strtolower(trim((string) $item));
+            if ($codigo === '' || $codigo === 'todas') {
+                continue;
+            }
+            if ($codigo === self::DIFERENCIA_CUALQUIERA) {
+                return [self::DIFERENCIA_CUALQUIERA];
+            }
+            if (isset(self::DIFERENCIAS[$codigo]) && ! in_array($codigo, $out, true)) {
+                $out[] = $codigo;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<string>  $diferencias
+     */
+    public static function etiquetaDiferencias(array $diferencias): string
+    {
+        $diferencias = self::normalizarDiferencias($diferencias);
+        if ($diferencias === []) {
+            return '';
+        }
+        if ($diferencias === [self::DIFERENCIA_CUALQUIERA]) {
+            return 'Cualquiera';
+        }
+        $partes = [];
+        foreach ($diferencias as $codigo) {
+            $partes[] = self::DIFERENCIAS[$codigo]['label'] ?? $codigo;
+        }
+
+        return implode(', ', $partes);
+    }
+
+    /**
      * Criterios de texto (búsqueda rápida o QBE), sin los chips externos.
      */
     public static function tieneCriteriosTexto(array $filtros): bool
@@ -209,6 +319,7 @@ class RecepcionProveedorListadoFiltros
             'empresa_id' => null,
             'empresa_scope' => 'una',
             'estado' => RecepcionProveedorEstados::FILTRO_TODOS,
+            'diferencias' => [],
             'qbe' => ListadoQbeSupport::vacio(),
             'sort' => [],
             'agrupar' => [],
@@ -279,7 +390,20 @@ class RecepcionProveedorListadoFiltros
     }
 
     /**
-     * Empresa + estado (chips externos). Limpiar texto no los pierde.
+     * @return array<string, string>
+     */
+    public static function paraQueryStringDiferencia(array $filtros): array
+    {
+        $diferencias = self::normalizarDiferencias((array) ($filtros['diferencias'] ?? []));
+        if ($diferencias === []) {
+            return [];
+        }
+
+        return ['diferencia' => implode(',', $diferencias)];
+    }
+
+    /**
+     * Empresa + estado + diferencia (chips externos). Limpiar texto no los pierde.
      *
      * @return array<string, int|string>
      */
@@ -288,6 +412,7 @@ class RecepcionProveedorListadoFiltros
         return array_merge(
             self::paraQueryStringEmpresa($filtros),
             self::paraQueryStringEstado($filtros),
+            self::paraQueryStringDiferencia($filtros),
         );
     }
 
@@ -304,6 +429,7 @@ class RecepcionProveedorListadoFiltros
             'empresa_id' => $base['empresa_id'] ?? null,
             'empresa_scope' => $base['empresa_scope'] ?? 'una',
             'estado' => $base['estado'] ?? RecepcionProveedorEstados::FILTRO_TODOS,
+            'diferencias' => self::normalizarDiferencias((array) ($base['diferencias'] ?? [])),
         ];
         $campos = self::camposOrdenables();
         $ordenVista = ListadoOrdenamientoSupport::normalizar($desdeVista['sort'] ?? $desdeVista['orden'] ?? [], $campos);
@@ -372,6 +498,8 @@ class RecepcionProveedorListadoFiltros
             $query->where('recepcion_proveedor.estado', $estado);
         }
 
+        self::aplicarDiferencias($query, (array) ($filtros['diferencias'] ?? []));
+
         if (! self::tieneCriteriosTexto($filtros)) {
             return;
         }
@@ -384,6 +512,37 @@ class RecepcionProveedorListadoFiltros
         }
 
         self::aplicarBusquedaGlobal($query, trim((string) ($filtros['valor'] ?? '')));
+    }
+
+    /**
+     * @param  Builder<\App\Models\Stock\Recepcion_Proveedor>  $query
+     * @param  list<string>|array<int|string, mixed>  $diferencias
+     */
+    private static function aplicarDiferencias(Builder $query, array $diferencias): void
+    {
+        $diferencias = self::normalizarDiferencias($diferencias);
+        if ($diferencias === []) {
+            return;
+        }
+
+        if ($diferencias === [self::DIFERENCIA_CUALQUIERA]) {
+            $query->where(function (Builder $q): void {
+                foreach (self::DIFERENCIAS as $meta) {
+                    $q->orWhere($meta['column'], true);
+                }
+            });
+
+            return;
+        }
+
+        $query->where(function (Builder $q) use ($diferencias): void {
+            foreach ($diferencias as $codigo) {
+                $col = self::DIFERENCIAS[$codigo]['column'] ?? null;
+                if ($col !== null) {
+                    $q->orWhere($col, true);
+                }
+            }
+        });
     }
 
     /**

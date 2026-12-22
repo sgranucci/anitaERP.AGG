@@ -211,7 +211,6 @@ $(function () {
             @endif
 
             @include('compras.ordencompra.partials.resumen_index')
-            @include('compras.ordencompra.partials.segmentos_estado')
 
             @if (! ($workbenchListo ?? false))
                 <div class="alert alert-warning lw-aviso-migracion mb-0 mx-3 mt-2">
@@ -239,6 +238,18 @@ $(function () {
                 @endif
                 @if ($presupuestoActivo !== '')
                     <input type="hidden" name="presupuesto" value="{{ $presupuestoActivo }}">
+                @endif
+                @if (($filtros['cambio_precio'] ?? '') === '1')
+                    <input type="hidden" name="cambio_precio" value="1">
+                @endif
+                @if (($filtros['cambio_cantidad'] ?? '') === '1')
+                    <input type="hidden" name="cambio_cantidad" value="1">
+                @endif
+                @if (($filtros['cambio_items'] ?? '') === '1')
+                    <input type="hidden" name="cambio_items" value="1">
+                @endif
+                @if (($filtros['cambio_condiciones'] ?? '') === '1')
+                    <input type="hidden" name="cambio_condiciones" value="1">
                 @endif
                 @if ($estadoActual !== '')
                     <input type="hidden" name="estado" value="{{ $estadoActual }}">

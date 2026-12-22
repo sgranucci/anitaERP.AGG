@@ -205,28 +205,38 @@
 }
 
 .oc-ui .oc-empresas {
-    padding: 4px 20px 12px;
+    padding: 2px 16px 8px;
     background: transparent;
     border-bottom: none;
 }
 
 .oc-ui .oc-empresas.card-body {
-    padding: 4px 20px 12px;
+    padding: 2px 16px 8px;
+}
+
+.oc-ui .oc-filtros-fila {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
 }
 
 .oc-ui .oc-empresas .oc-seg {
     overflow: visible;
 }
 
-.oc-ui .oc-empresas .oc-emp-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--oc-ink-soft);
-    margin-right: 8px;
+.oc-ui .oc-seg-compact > a {
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.oc-ui .oc-seg > a.oc-novedad {
+    background: #d89b2e;
+    color: #fff;
 }
 
 .oc-ui .oc-empresas-export {
+    margin-left: auto;
     white-space: nowrap;
 }
 
@@ -359,6 +369,29 @@
     word-break: normal;
 }
 
+.oc-ui.lw-workbench #tabla-paginada th.oc-col-numero,
+.oc-ui.lw-workbench #tabla-paginada td.oc-col-numero {
+    white-space: normal;
+    width: 7.6rem;
+    max-width: 8.4rem;
+    vertical-align: top;
+}
+
+.oc-ui .oc-grilla .oc-numero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 3px;
+    margin-top: 2px;
+    max-width: 8.2rem;
+}
+
+.oc-ui .oc-grilla .oc-numero-meta .oc-meta {
+    display: inline;
+    margin: 0;
+    white-space: nowrap;
+}
+
 .oc-ui .oc-grilla tbody tr:nth-child(odd) {
     background: var(--oc-cream);
 }
@@ -442,6 +475,15 @@
     display: block;
     font-size: 11px;
     color: var(--oc-ink-faint);
+}
+
+.oc-ui .oc-badge-cambio-precio {
+    display: inline-block;
+    margin: 0;
+    padding: 1px 4px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
 }
 
 .oc-ui .oc-acciones {
@@ -633,6 +675,22 @@
     cursor: pointer;
     outline: none;
     color: #17202A;
+}
+
+.oc-ui .oc-rec-tra-detalle > td {
+    background: #f8fbfd;
+    padding: .45rem .6rem;
+}
+
+.oc-ui .oc-rec-tra-tabla thead th {
+    background: #d6eaf8;
+    color: #17202A;
+    font-size: .75rem;
+    white-space: nowrap;
+}
+
+.oc-ui .oc-toggle-rec-tra {
+    white-space: nowrap;
 }
 
 @media (max-width: 1199px) {

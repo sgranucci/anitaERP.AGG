@@ -88,7 +88,8 @@
     function colspanTablaItems() {
         var extraLote = window.recepcionProveedorGrabaLoteAnita ? 2 : 0;
         var extraPeso = window.recepcionProveedorPesoBulto ? 1 : 0;
-        var base = (esModoDevolucion() ? 10 : COLSPAN_TABLA_ITEMS) + extraLote + extraPeso;
+        var extraTra = mostrarColumnaTra() ? 1 : 0;
+        var base = (esModoDevolucion() ? 10 : COLSPAN_TABLA_ITEMS) + extraLote + extraPeso + extraTra;
         if ($('#tabla-items-recepcion th.ms-col-color-talle:visible').length > 0) {
             return base + 2;
         }
@@ -280,6 +281,74 @@
 
     function escHtml(s) {
         return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    function mostrarColumnaTra() {
+        return !!window.recepcionProveedorMostrarTra && !esModoDevolucion();
+    }
+
+    function fmtNumeroTra(valor) {
+        if (valor == null || valor === '') {
+            return '';
+        }
+        var n = parseFloat(valor);
+        if (isNaN(n)) {
+            return escHtml(valor);
+        }
+        return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    }
+
+    function fmtFechaTra(valor) {
+        var s = String(valor || '');
+        var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        return m ? (m[3] + '/' + m[2] + '/' + m[1]) : escHtml(s);
+    }
+
+    function htmlDetalleTra(item) {
+        var tras = item && item.tras ? item.tras : [];
+        if (!tras.length) {
+            return '<p class="small text-muted mb-0">No hay TRA confirmadas de este art&iacute;culo en el dep&oacute;sito de la COM hasta la siguiente recepci&oacute;n.</p>';
+        }
+        var html = '<table class="table table-sm table-bordered mb-0 bg-white rp-tra-tabla"><thead><tr>'
+            + '<th>TRA</th><th>Fecha</th><th>Origen</th><th>Destino</th>'
+            + '<th>SKU origen</th><th>UM</th><th class="text-right">Cant. orig.</th><th class="text-right">Costo orig.</th>'
+            + '<th>SKU destino</th><th>UM dest.</th><th class="text-right">Cant. dest.</th><th class="text-right">Costo dest.</th>'
+            + '<th class="text-right">Coef.</th><th>F&oacute;rmula</th></tr></thead><tbody>';
+        tras.forEach(function (t) {
+            var codigo = escHtml(t.codigo || ('#' + t.id));
+            if (t.url_consulta) {
+                codigo = '<a href="' + escHtml(t.url_consulta) + '" class="text-primary" target="_blank" rel="noopener">' + codigo + '</a>';
+            }
+            html += '<tr>'
+                + '<td class="text-nowrap">' + codigo + '</td>'
+                + '<td class="text-nowrap">' + fmtFechaTra(t.fecha) + '</td>'
+                + '<td>' + escHtml(t.deposito_origen) + '</td>'
+                + '<td>' + escHtml(t.deposito_destino) + '</td>'
+                + '<td>' + escHtml(t.sku_origen) + '</td>'
+                + '<td>' + escHtml(t.um_origen) + '</td>'
+                + '<td class="text-right">' + fmtNumeroTra(t.cantidad_origen) + '</td>'
+                + '<td class="text-right">' + fmtNumeroTra(t.precio_costo_origen) + '</td>'
+                + '<td>' + escHtml(t.sku_destino) + '</td>'
+                + '<td>' + escHtml(t.um_destino) + '</td>'
+                + '<td class="text-right">' + fmtNumeroTra(t.cantidad_destino) + '</td>'
+                + '<td class="text-right">' + fmtNumeroTra(t.precio_costo_destino) + '</td>'
+                + '<td class="text-right">' + fmtNumeroTra(t.coeficienteconversion) + '</td>'
+                + '<td>' + (t.fl_conversion_formula ? 'S&iacute;' : 'No') + '</td>'
+                + '</tr>';
+        });
+        html += '</tbody></table>';
+        return html;
+    }
+
+    function htmlCeldaTra(item, idx) {
+        if (!mostrarColumnaTra()) {
+            return '';
+        }
+        var nTra = parseInt(item.tra_cantidad || 0, 10) || 0;
+        return '<td class="align-middle text-center col-tra">'
+            + '<button type="button" class="btn btn-outline-secondary btn-xs rp-toggle-tra" data-idx="' + idx + '"'
+            + ' aria-expanded="false" title="Ver TRA de este art&iacute;culo">'
+            + '<i class="fa fa-plus-square-o"></i> ' + nTra + '</button></td>';
     }
 
     function empresaIdRecepcion() {
@@ -697,7 +766,7 @@
     function htmlCeldaAccionOc(item, idx, soloLectura) {
         if (!mostrarSelectorAccionOcEnGrilla(item)) {
             if (cantidadTotalRecibida(item) > 0.000001) {
-                return '<span class="text-muted small" title="Recibir en este remito">Rec.</span>';
+                return '<span class="text-muted small" title="Esta línea de la OC se recibió con cantidad en este remito">Recibida</span>';
             }
 
             return '';
@@ -706,10 +775,10 @@
         var val = accion === 'CERRAR' ? 'CERRAR' : (accion === 'PENDIENTE' ? 'PENDIENTE' : '');
         if (soloLectura) {
             if (val === 'CERRAR') {
-                return '<span class="badge badge-secondary">Cierra</span>';
+                return '<span class="badge badge-secondary" title="Cierra el saldo pendiente de esta línea en la OC">Cierra saldo</span>';
             }
             if (val === 'PENDIENTE') {
-                return '<span class="badge badge-light border">Pend.</span>';
+                return '<span class="badge badge-light border" title="La línea queda pendiente para otra entrega">Pendiente</span>';
             }
 
             return '<span class="text-muted">—</span>';
@@ -717,8 +786,8 @@
         var html = '<select class="form-control form-control-sm item-accion-oc-select px-1" ';
         html += 'title="Opcional: si no hay cantidad, puede marcar pendiente o cierre antes de guardar">';
         html += '<option value=""' + (val === '' ? ' selected' : '') + '>—</option>';
-        html += '<option value="PENDIENTE"' + (val === 'PENDIENTE' ? ' selected' : '') + '>Pend.</option>';
-        html += '<option value="CERRAR"' + (val === 'CERRAR' ? ' selected' : '') + '>Cierra</option>';
+        html += '<option value="PENDIENTE"' + (val === 'PENDIENTE' ? ' selected' : '') + '>Pendiente</option>';
+        html += '<option value="CERRAR"' + (val === 'CERRAR' ? ' selected' : '') + '>Cierra saldo</option>';
         html += '</select>';
 
         return html;
@@ -2482,6 +2551,7 @@
             var maxDevolucion = parseFloat(item.cantidad_recepcionada_origen || 0) || 0;
             var html = '<tr class="item-recepcion-linea' + extraClass + ' ' + rowClass + '" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + '>';
             html += '<td class="align-middle">' + (idx + 1) + htmlCamposOcultosLinea(item, idx, depId, tipo) + '</td>';
+            html += htmlCeldaTra(item, idx);
             html += '<td class="align-middle">' + htmlCeldaArticulo(item, idx) + '</td>';
             html += '<td class="align-middle"><input type="text" class="descripcionarticulo form-control form-control-sm" value="' + escHtml(item.descripcion || '') + '" readonly title="' + escHtml(item.descripcion || '') + '">';
             html += htmlFechaEntregaLinea(item);
@@ -2526,6 +2596,10 @@
                 html += '</td>';
             }
             html += '</tr>';
+            if (mostrarColumnaTra()) {
+                html += '<tr class="item-recepcion-tra-detalle d-none" data-idx="' + idx + '"' + attrOcultableRestoOc(item) + '>'
+                    + '<td colspan="' + colspanTablaItems() + '">' + htmlDetalleTra(item) + '</td></tr>';
+            }
             if (!esModoDevolucion()) {
                 html += htmlFilaComentarioPrecio(item, idx, precioDiff || !!item.comentario_precio);
                 html += htmlFilaComentarioDiferencia(item, idx, lineaRequiereComentarioDiferencia(item)
@@ -2912,6 +2986,17 @@
     };
 
     $(function () {
+        $(document).on('click', '.rp-toggle-tra', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var idx = parseInt($(this).data('idx'), 10);
+            var $det = $('#tbody-items-recepcion tr.item-recepcion-tra-detalle[data-idx="' + idx + '"]');
+            var abierto = !$det.hasClass('d-none');
+            $det.toggleClass('d-none', abierto);
+            $(this).attr('aria-expanded', abierto ? 'false' : 'true');
+            $(this).find('i').toggleClass('fa-plus-square-o', abierto).toggleClass('fa-minus-square-o', !abierto);
+        });
+
         if (typeof activa_eventos_consultadeposito === 'function') {
             activa_eventos_consultadeposito();
         }

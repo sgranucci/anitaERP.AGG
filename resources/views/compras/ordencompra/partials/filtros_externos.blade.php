@@ -1,4 +1,6 @@
 @php
+    use App\Support\Compras\OrdencompraEstados;
+    use App\Support\Compras\OrdencompraListadoFiltros;
     use App\Support\Compras\OrdencompraUiConfigSupport;
     use App\Support\Configuracion\EntornoEmpresaSupport;
 
@@ -8,102 +10,123 @@
     $salaScope = $filtros['sala_scope'] ?? 'todas';
     $salaActual = (int) ($filtros['sala_id'] ?? 0);
     $presupuestoActivo = (string) ($filtros['presupuesto'] ?? '');
+    $cambioPrecioActivo = (string) ($filtros['cambio_precio'] ?? '');
+    $cambioCantidadActivo = (string) ($filtros['cambio_cantidad'] ?? '');
+    $cambioItemsActivo = (string) ($filtros['cambio_items'] ?? '');
+    $cambioCondicionesActivo = (string) ($filtros['cambio_condiciones'] ?? '');
+    $estadoActivo = OrdencompraListadoFiltros::normalizarEstadoExterno($filtros['estado'] ?? '');
+    $porEstado = $resumen['por_estado'] ?? [];
     $pedirPresupuesto = OrdencompraUiConfigSupport::pedirPartidaCapex();
     $baseQ = $filtrosQuery ?? [];
     $rutaIndex = $rutaIndex ?? 'consultar_ordencompra';
 
-    $urlEmpresa = function ($id) use ($baseQ, $rutaIndex) {
+    $urlCon = function (array $cambios) use ($baseQ, $rutaIndex) {
         $q = $baseQ;
-        unset($q['empresa_id'], $q['empresa_todas'], $q['page']);
-        if ($id === 'todas') {
-            $q['empresa_todas'] = 1;
-        } else {
-            $q['empresa_id'] = $id;
+        unset($q['page']);
+        foreach ($cambios as $clave => $valor) {
+            unset($q[$clave]);
+            if ($valor !== null && $valor !== '') {
+                $q[$clave] = $valor;
+            }
         }
 
         return route($rutaIndex, $q);
     };
 
-    $urlSala = function ($id) use ($baseQ, $rutaIndex) {
-        $q = $baseQ;
-        unset($q['sala_id'], $q['sala_todas'], $q['page']);
-        if ($id === 'todas') {
-            $q['sala_todas'] = 1;
-        } else {
-            $q['sala_id'] = $id;
-        }
-
-        return route($rutaIndex, $q);
+    $urlEmpresa = function ($id) use ($urlCon) {
+        return $id === 'todas'
+            ? $urlCon(['empresa_id' => null, 'empresa_todas' => 1])
+            : $urlCon(['empresa_todas' => null, 'empresa_id' => $id]);
     };
 
-    $urlPresupuesto = function (string $valor) use ($baseQ, $rutaIndex) {
-        $q = $baseQ;
-        unset($q['presupuesto'], $q['page']);
-        if ($valor !== '') {
-            $q['presupuesto'] = $valor;
-        }
-
-        return route($rutaIndex, $q);
+    $urlSala = function ($id) use ($urlCon) {
+        return $id === 'todas'
+            ? $urlCon(['sala_id' => null, 'sala_todas' => 1])
+            : $urlCon(['sala_todas' => null, 'sala_id' => $id]);
     };
 
-    // Todas las instalaciones: chips de empresa solo con >1 asignada en sesión.
     $mostrarEmpresas = \App\Support\Configuracion\EmpresaFiltroExternoSupport::mostrarChips();
     $mostrarSalas = $esCrown && ($sala_query ?? collect())->count() > 0;
-    $mostrarPresupuesto = $pedirPresupuesto;
     $mostrarExport = ! empty($exportRuta);
+
+    $segmentos = [
+        '' => 'Todas',
+        OrdencompraEstados::PENDIENTE => 'Pendientes',
+        OrdencompraEstados::APROBADA => 'Aprobadas',
+        OrdencompraEstados::CUMPLIDA => 'Cumplidas',
+        OrdencompraEstados::SUSPENDIDA => 'Suspendidas',
+        OrdencompraEstados::CERRADA => 'Cerradas',
+    ];
+    $novedades = [
+        'cambio_precio' => ['activo' => $cambioPrecioActivo, 'label' => 'Precio', 'title' => 'Órdenes con precio modificado'],
+        'cambio_cantidad' => ['activo' => $cambioCantidadActivo, 'label' => 'Cantidad', 'title' => 'Órdenes con cantidad modificada después del alta'],
+        'cambio_items' => ['activo' => $cambioItemsActivo, 'label' => 'Ítems', 'title' => 'Órdenes con ítems agregados, quitados o reemplazados'],
+        'cambio_condiciones' => ['activo' => $cambioCondicionesActivo, 'label' => 'Condiciones', 'title' => 'Órdenes con proveedor, pago, descuento o anticipo modificado'],
+    ];
 @endphp
-@if ($mostrarEmpresas || $mostrarSalas || $mostrarPresupuesto || $mostrarExport)
-<div class="oc-empresas card-body py-2 border-bottom bg-white">
-    <div class="d-flex flex-wrap align-items-center">
+<div class="oc-empresas oc-filtros-chips card-body">
+    <div class="oc-filtros-fila">
+        <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro por estado">
+            @foreach ($segmentos as $clave => $label)
+                @php
+                    $conteo = $clave === '' ? ($resumen['total'] ?? null) : ($porEstado[$clave] ?? 0);
+                @endphp
+                <a href="{{ $urlCon(['estado' => $clave]) }}"
+                   class="{{ $estadoActivo === $clave ? 'oc-activo' : '' }}"
+                   title="{{ $clave === '' ? 'Ver todas las órdenes' : 'Filtrar por '.$label }}">
+                    {{ $label }}
+                    @if ($conteo !== null)
+                        <span class="oc-conteo">{{ number_format((int) $conteo, 0, ',', '.') }}</span>
+                    @endif
+                </a>
+            @endforeach
+        </div>
+
         @if ($mostrarSalas)
-        <div class="mb-1 mr-2">
-            <span class="text-muted small mr-2 oc-emp-label"><i class="fa fa-map-marker"></i> Sala:</span>
-            <div class="btn-group btn-group-sm flex-wrap oc-seg" role="group" aria-label="Filtro de sala">
-                @foreach ($sala_query as $sala)
-                    <a href="{{ $urlSala($sala->id) }}"
-                       class="btn {{ ($salaScope !== 'todas' && $salaActual === (int) $sala->id) ? 'btn-info oc-activo' : 'btn-outline-info' }}">
-                        {{ $sala->codigo }}
-                    </a>
-                @endforeach
-                <a href="{{ $urlSala('todas') }}"
-                   class="btn {{ $salaScope === 'todas' ? 'btn-primary oc-activo' : 'btn-outline-primary' }}">
-                    Todas las salas
+        <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de sala">
+            @foreach ($sala_query as $sala)
+                <a href="{{ $urlSala($sala->id) }}"
+                   class="{{ ($salaScope !== 'todas' && $salaActual === (int) $sala->id) ? 'oc-activo' : '' }}">
+                    {{ $sala->codigo }}
                 </a>
-            </div>
+            @endforeach
+            <a href="{{ $urlSala('todas') }}" class="{{ $salaScope === 'todas' ? 'oc-activo' : '' }}">Salas</a>
         </div>
         @endif
+
         @if ($mostrarEmpresas)
-        <div class="mb-1 mr-2">
-            <span class="text-muted small mr-2 oc-emp-label"><i class="fa fa-building"></i> Empresa:</span>
-            <div class="btn-group btn-group-sm flex-wrap oc-seg" role="group" aria-label="Filtro de empresa">
-                @foreach ($empresa_query as $emp)
-                    <a href="{{ $urlEmpresa($emp->id) }}"
-                       class="btn {{ ($empresaScope !== 'todas' && $empresaActual === (int) $emp->id) ? 'btn-info oc-activo' : 'btn-outline-info' }}">
-                        {{ $emp->nombre }}
-                    </a>
-                @endforeach
-                <a href="{{ $urlEmpresa('todas') }}"
-                   class="btn {{ $empresaScope === 'todas' ? 'btn-primary oc-activo' : 'btn-outline-primary' }}">
-                    Todas mis empresas
+        <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de empresa">
+            @foreach ($empresa_query as $emp)
+                <a href="{{ $urlEmpresa($emp->id) }}"
+                   class="{{ ($empresaScope !== 'todas' && $empresaActual === (int) $emp->id) ? 'oc-activo' : '' }}">
+                    {{ $emp->nombre }}
                 </a>
-            </div>
+            @endforeach
+            <a href="{{ $urlEmpresa('todas') }}" class="{{ $empresaScope === 'todas' ? 'oc-activo' : '' }}">Empresas</a>
         </div>
         @endif
-        @if ($mostrarPresupuesto)
-        <div class="mb-1 mr-2">
-            <span class="text-muted small mr-2 oc-emp-label"><i class="fa fa-calculator"></i> Presupuesto:</span>
-            <div class="btn-group btn-group-sm flex-wrap oc-seg" role="group" aria-label="Filtro de partida de presupuesto">
-                <a href="{{ $urlPresupuesto('') }}"
-                   class="btn {{ $presupuestoActivo === '' ? 'btn-primary oc-activo' : 'btn-outline-primary' }}">Todas</a>
-                <a href="{{ $urlPresupuesto('con') }}"
-                   class="btn {{ $presupuestoActivo === 'con' ? 'btn-info oc-activo' : 'btn-outline-info' }}">Con partida</a>
-                <a href="{{ $urlPresupuesto('sin') }}"
-                   class="btn {{ $presupuestoActivo === 'sin' ? 'btn-info oc-activo' : 'btn-outline-info' }}">Sin partida</a>
-            </div>
+
+        @if ($pedirPresupuesto)
+        <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de partida de presupuesto">
+            <a href="{{ $urlCon(['presupuesto' => null]) }}" class="{{ $presupuestoActivo === '' ? 'oc-activo' : '' }}">Presup.</a>
+            <a href="{{ $urlCon(['presupuesto' => 'con']) }}" class="{{ $presupuestoActivo === 'con' ? 'oc-activo' : '' }}">Con partida</a>
+            <a href="{{ $urlCon(['presupuesto' => 'sin']) }}" class="{{ $presupuestoActivo === 'sin' ? 'oc-activo' : '' }}">Sin partida</a>
         </div>
         @endif
+
+        <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de novedades">
+            @foreach ($novedades as $clave => $chip)
+                @php $prendido = $chip['activo'] === '1'; @endphp
+                <a href="{{ $urlCon([$clave => $prendido ? null : '1']) }}"
+                   class="{{ $prendido ? 'oc-activo oc-novedad' : '' }}"
+                   title="{{ $chip['title'] }}">
+                    {{ $chip['label'] }}
+                </a>
+            @endforeach
+        </div>
+
         @if ($mostrarExport)
-        <div class="mb-1 ml-auto oc-empresas-export">
+        <div class="oc-empresas-export">
             @include('includes.exportar-tabla-queryparams', [
                 'ruta' => $exportRuta,
                 'queryparams' => $exportQueryparams ?? $filtrosQuery ?? [],
@@ -113,4 +136,3 @@
         @endif
     </div>
 </div>
-@endif

@@ -16,6 +16,8 @@ use App\Support\Compras\OrdencompraEstados;
 use App\Support\Compras\OrdencompraCircuitoRelacion;
 use App\Support\Compras\OrdencompraListadoColumnas;
 use App\Support\Compras\OrdencompraListadoFiltros;
+use App\Support\Compras\OrdencompraNovedadSupport;
+use App\Support\Compras\OrdencompraPrecioCambioSupport;
 use App\Support\Listado\ListadoAgrupacionSupport;
 use App\Support\Listado\ListadoColumnaEtiquetaSupport;
 use App\Support\Listado\ListadoCortesSupport;
@@ -143,6 +145,8 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
                 'pageName' => 'page',
             ]);
             $this->aplicarMontoLineasListado($result->getCollection());
+            OrdencompraPrecioCambioSupport::hidratarFilasListado($result->getCollection());
+            OrdencompraNovedadSupport::hidratarFilasListado($result->getCollection());
 
             return $result;
         }
@@ -151,6 +155,8 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
 
         $collection = $q->get();
         $this->aplicarMontoLineasListado($collection);
+        OrdencompraPrecioCambioSupport::hidratarFilasListado($collection);
+        OrdencompraNovedadSupport::hidratarFilasListado($collection);
 
         return $collection;
     }
@@ -226,6 +232,8 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
         foreach ($collection as $oc) {
             OrdencompraTotalesCabecera::aplicarAtributosVirtuales($oc, $this->cotizacionQuery);
         }
+        OrdencompraPrecioCambioSupport::hidratarFilasListado($collection);
+        OrdencompraNovedadSupport::hidratarFilasListado($collection);
 
         return $collection;
     }
@@ -255,6 +263,10 @@ class OrdencompraRepository implements OrdencompraRepositoryInterface
                 'sala_id' => null,
                 'sala_scope' => 'todas',
                 'presupuesto' => '',
+                'cambio_precio' => '',
+                'cambio_cantidad' => '',
+                'cambio_items' => '',
+                'cambio_condiciones' => '',
                 'estado' => '',
             ];
         }
