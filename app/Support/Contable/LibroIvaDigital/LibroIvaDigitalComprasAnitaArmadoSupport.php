@@ -171,7 +171,8 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
         string $abreviatura = '',
         string $cuitVendedor = '',
     ): array {
-        $conceptos = LibroIvaDigitalComprasImportesSupport::conceptosSinDuplicar($conceptos);
+        // concmov se lee por nro. interno: dos renglones con el mismo concepto e
+        // importe son el neto/IVA partido por centro de costo, no un join duplicado.
         $esGastoBancario = in_array(self::normalizarAbreviaturaTipo($abreviatura), ['ICO', 'IDO'], true);
         $noIntegra = 0.0;
         $exento = 0.0;

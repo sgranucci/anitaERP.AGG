@@ -83,9 +83,177 @@ class LibroIvaDigitalComprasGenerador
         /** @var array<string, true> $cbtesUsados */
         $cbtesUsados = [];
 
-        // Anita es el libro de compras (Portal). El ERP solo aporta lo que no está en Anita:
-        // si se prioriza ERP, un comprobante con conceptos incompletos tapa el concmov de Anita
-        // y faltan gravado y NC (el cruce de ~11 M / ~7 M de IVA).
+        // El ERP es el libro de compras. Anita solo completa comprobantes que no están en el ERP.
+        // El tilde «Completar compras solo en Anita» conserva ese hueco.
+
+        $this->queryCompras($empresaId, $desde, $hasta)
+            ->with([
+                'proveedores.tipoempresas',
+                'proveedores.condicionivas',
+                'tipotransaccion_compras',
+                'monedas',
+                'comprobante_proveedor_conceptos.concepto_ivacompras.impuestos',
+            ])
+            ->orderBy('comprobante_proveedor.fechaiva')
+            ->orderBy('comprobante_proveedor.sucursal')
+            ->orderBy('comprobante_proveedor.numerocomprobante')
+            ->lazy(100)
+            ->each(function (Comprobante_Proveedor $cp) use (
+                &$lineasCbte,
+                &$lineasAlicuotas,
+                &$conteo,
+                &$totalImporte,
+                &$totalIva,
+                &$clavesUsadas,
+                &$nrosInternosUsados,
+                &$cbtesUsados,
+                $prorrateoGlobal,
+                $preferirFechaIva,
+                &$registros,
+                &$omitidosSinCuit,
+                &$omitidosCuitInformante,
+                &$omitidosDetalle,
+                &$lineasImportacionServicios,
+                &$registrosImportacionServicios,
+                &$desviadosImportacionServicios,
+                &$lineasCbteImportacionBienes,
+                &$lineasAlicuotasImportacionBienes,
+                &$registrosImportacionBienes,
+                &$despachosUsados,
+                &$desviadosImportacionBienes,
+                &$desviadosFacturaImportacion,
+                &$omitidosSinDespacho,
+                $cuitInformante,
+            ): void {
+                $nroInterno = (int) ($cp->anita_nro_interno ?? 0);
+                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
+                    return;
+                }
+                $clave = $this->claveErp($cp);
+                if ($clave !== '' && isset($clavesUsadas[$clave])) {
+                    return;
+                }
+                // El comprobante ya está en el ERP: Anita no lo vuelve a informar aunque el armado falle.
+                if ($clave !== '') {
+                    $clavesUsadas[$clave] = true;
+                }
+                if ($nroInterno > 0) {
+                    $nrosInternosUsados[$nroInterno] = true;
+                }
+
+                $registro = $this->armarRegistroCompra($cp, $prorrateoGlobal, $preferirFechaIva);
+                if ($registro === null) {
+                    return;
+                }
+                if (isset($cbtesUsados[$this->claveCbte($registro)])) {
+                    return;
+                }
+
+                if ($clave !== '') {
+                    $clavesUsadas[$clave] = true;
+                }
+                if ($nroInterno > 0) {
+                    $nrosInternosUsados[$nroInterno] = true;
+                }
+
+                $tipoCbte = (string) ($registro['cabecera']['tipo_comprobante'] ?? '');
+                $registro['iva_simple']['restitucion'] = (bool) ($registro['iva_simple']['restitucion'] ?? false)
+                    || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipoCbte);
+
+                if (! LibroIvaDigitalComprasCuitSupport::tieneCuitVendedor($registro)) {
+                    $omitidosSinCuit++;
+                    $omitidosDetalle[] = $this->filaOmitido(
+                        $registro,
+                        'sin_cuit',
+                        'Sin CUIT de vendedor (ARCA exige código 80)',
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+
+                    return;
+                }
+                if (LibroIvaDigitalComprasCuitSupport::esCuitInformante($registro, $cuitInformante)) {
+                    $omitidosCuitInformante++;
+                    $omitidosDetalle[] = $this->filaOmitido(
+                        $registro,
+                        'cuit_informante',
+                        'CUIT del vendedor igual al CUIT del informante',
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+
+                    return;
+                }
+                if (LibroIvaDigitalMapeosSupport::esDespachoImportacion($cp->tipotransaccion_compras)) {
+                    $despacho = LibroIvaDigitalDespachoImportacionSupport::desdeComprobanteProveedor($cp);
+                    $this->desviarAImportacionBienes(
+                        $registro,
+                        $despacho,
+                        $prorrateoGlobal,
+                        $lineasCbteImportacionBienes,
+                        $lineasAlicuotasImportacionBienes,
+                        $registrosImportacionBienes,
+                        $despachosUsados,
+                        $omitidosDetalle,
+                        $desviadosImportacionBienes,
+                        $omitidosSinDespacho,
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+
+                    return;
+                }
+                if (LibroIvaDigitalMapeosSupport::esFacturaImportacion($cp->tipotransaccion_compras)) {
+                    $this->desviarFacturaImportacionExterior(
+                        $registro,
+                        $omitidosDetalle,
+                        $desviadosFacturaImportacion,
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+
+                    return;
+                }
+                if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
+                    $this->desviarAImportacionServicios(
+                        $registro,
+                        $lineasImportacionServicios,
+                        $registrosImportacionServicios,
+                        $omitidosDetalle,
+                        $desviadosImportacionServicios,
+                        'erp',
+                        (string) ($cp->proveedores->codigo ?? ''),
+                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
+                        (string) ($cp->letra ?? ''),
+                    );
+                    $cbtesUsados[$this->claveCbte($registro)] = true;
+
+                    return;
+                }
+
+                $this->acumularRegistro(
+                    $registro,
+                    abs((float) $cp->total),
+                    $lineasCbte,
+                    $lineasAlicuotas,
+                    $registros,
+                    $conteo,
+                    $totalImporte,
+                    $totalIva,
+                );
+                $cbtesUsados[$this->claveCbte($registro)] = true;
+            });
+
         if ($completarAnita) {
             foreach ($this->comprasAnitaBridgeReader->listarPeriodo($empresaId, $desde, $hasta) as $fila) {
                 $compra = $fila['compra'];
@@ -101,6 +269,12 @@ class LibroIvaDigitalComprasGenerador
                     ComprobanteProveedorUnicidadSupport::esMarcaFce($compra['com_es_fce'] ?? 'N'),
                 );
                 $nroInterno = (int) ($compra['com_nro_interno'] ?? 0);
+                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
+                    continue;
+                }
+                if ($clave !== '' && isset($clavesUsadas[$clave])) {
+                    continue;
+                }
 
                 if ($tipo !== null
                     && ! LibroIvaDigitalComprasAnitaArmadoSupport::esTipoInformableIvaCompras($tipo, $letraAnita)) {
@@ -120,6 +294,9 @@ class LibroIvaDigitalComprasGenerador
                     $preferirFechaIva,
                 );
                 if ($registro === null) {
+                    continue;
+                }
+                if (isset($cbtesUsados[$this->claveCbte($registro)])) {
                     continue;
                 }
 
@@ -240,167 +417,6 @@ class LibroIvaDigitalComprasGenerador
                 $conteoAnita++;
             }
         }
-
-        $this->queryCompras($empresaId, $desde, $hasta)
-            ->with([
-                'proveedores.tipoempresas',
-                'proveedores.condicionivas',
-                'tipotransaccion_compras',
-                'monedas',
-                'comprobante_proveedor_conceptos.concepto_ivacompras.impuestos',
-            ])
-            ->orderBy('comprobante_proveedor.fechaiva')
-            ->orderBy('comprobante_proveedor.sucursal')
-            ->orderBy('comprobante_proveedor.numerocomprobante')
-            ->lazy(100)
-            ->each(function (Comprobante_Proveedor $cp) use (
-                &$lineasCbte,
-                &$lineasAlicuotas,
-                &$conteo,
-                &$totalImporte,
-                &$totalIva,
-                &$clavesUsadas,
-                &$nrosInternosUsados,
-                &$cbtesUsados,
-                $prorrateoGlobal,
-                $preferirFechaIva,
-                &$registros,
-                &$omitidosSinCuit,
-                &$omitidosCuitInformante,
-                &$omitidosDetalle,
-                &$lineasImportacionServicios,
-                &$registrosImportacionServicios,
-                &$desviadosImportacionServicios,
-                &$lineasCbteImportacionBienes,
-                &$lineasAlicuotasImportacionBienes,
-                &$registrosImportacionBienes,
-                &$despachosUsados,
-                &$desviadosImportacionBienes,
-                &$desviadosFacturaImportacion,
-                &$omitidosSinDespacho,
-                $cuitInformante,
-            ): void {
-                $nroInterno = (int) ($cp->anita_nro_interno ?? 0);
-                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
-                    return;
-                }
-                $clave = $this->claveErp($cp);
-                if ($clave !== '' && isset($clavesUsadas[$clave])) {
-                    return;
-                }
-
-                $registro = $this->armarRegistroCompra($cp, $prorrateoGlobal, $preferirFechaIva);
-                if ($registro === null) {
-                    return;
-                }
-                if (isset($cbtesUsados[$this->claveCbte($registro)])) {
-                    return;
-                }
-
-                if ($clave !== '') {
-                    $clavesUsadas[$clave] = true;
-                }
-                if ($nroInterno > 0) {
-                    $nrosInternosUsados[$nroInterno] = true;
-                }
-
-                $tipoCbte = (string) ($registro['cabecera']['tipo_comprobante'] ?? '');
-                $registro['iva_simple']['restitucion'] = (bool) ($registro['iva_simple']['restitucion'] ?? false)
-                    || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipoCbte);
-
-                if (! LibroIvaDigitalComprasCuitSupport::tieneCuitVendedor($registro)) {
-                    $omitidosSinCuit++;
-                    $omitidosDetalle[] = $this->filaOmitido(
-                        $registro,
-                        'sin_cuit',
-                        'Sin CUIT de vendedor (ARCA exige código 80)',
-                        'erp',
-                        (string) ($cp->proveedores->codigo ?? ''),
-                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
-                        (string) ($cp->letra ?? ''),
-                    );
-
-                    return;
-                }
-                if (LibroIvaDigitalComprasCuitSupport::esCuitInformante($registro, $cuitInformante)) {
-                    $omitidosCuitInformante++;
-                    $omitidosDetalle[] = $this->filaOmitido(
-                        $registro,
-                        'cuit_informante',
-                        'CUIT del vendedor igual al CUIT del informante',
-                        'erp',
-                        (string) ($cp->proveedores->codigo ?? ''),
-                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
-                        (string) ($cp->letra ?? ''),
-                    );
-
-                    return;
-                }
-                if (LibroIvaDigitalMapeosSupport::esDespachoImportacion($cp->tipotransaccion_compras)) {
-                    $despacho = LibroIvaDigitalDespachoImportacionSupport::desdeComprobanteProveedor($cp);
-                    $this->desviarAImportacionBienes(
-                        $registro,
-                        $despacho,
-                        $prorrateoGlobal,
-                        $lineasCbteImportacionBienes,
-                        $lineasAlicuotasImportacionBienes,
-                        $registrosImportacionBienes,
-                        $despachosUsados,
-                        $omitidosDetalle,
-                        $desviadosImportacionBienes,
-                        $omitidosSinDespacho,
-                        'erp',
-                        (string) ($cp->proveedores->codigo ?? ''),
-                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
-                        (string) ($cp->letra ?? ''),
-                    );
-                    $cbtesUsados[$this->claveCbte($registro)] = true;
-
-                    return;
-                }
-                if (LibroIvaDigitalMapeosSupport::esFacturaImportacion($cp->tipotransaccion_compras)) {
-                    $this->desviarFacturaImportacionExterior(
-                        $registro,
-                        $omitidosDetalle,
-                        $desviadosFacturaImportacion,
-                        'erp',
-                        (string) ($cp->proveedores->codigo ?? ''),
-                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
-                        (string) ($cp->letra ?? ''),
-                    );
-                    $cbtesUsados[$this->claveCbte($registro)] = true;
-
-                    return;
-                }
-                if (LibroIvaDigitalComprasCuitSupport::esCuitPaisRegistro($registro)) {
-                    $this->desviarAImportacionServicios(
-                        $registro,
-                        $lineasImportacionServicios,
-                        $registrosImportacionServicios,
-                        $omitidosDetalle,
-                        $desviadosImportacionServicios,
-                        'erp',
-                        (string) ($cp->proveedores->codigo ?? ''),
-                        (string) ($cp->tipotransaccion_compras->abreviatura ?? ''),
-                        (string) ($cp->letra ?? ''),
-                    );
-                    $cbtesUsados[$this->claveCbte($registro)] = true;
-
-                    return;
-                }
-
-                $this->acumularRegistro(
-                    $registro,
-                    abs((float) $cp->total),
-                    $lineasCbte,
-                    $lineasAlicuotas,
-                    $registros,
-                    $conteo,
-                    $totalImporte,
-                    $totalIva,
-                );
-                $cbtesUsados[$this->claveCbte($registro)] = true;
-            });
 
         $totalesPortal = LibroIvaDigitalIvaSimpleSupport::creditoDesdeRegistrosLibro(
             array_merge($registros, $registrosImportacionBienes),

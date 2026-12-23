@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Totales abiertos por actividad ARCA para IVA Simple (DJ).
  * Débito: actividad de venta.actividad_arca_id o, si falta, puntoventa.actividad_arca_id.
- * Crédito: mismas compras que el Libro (Anita primero, ERP solo si no está en Anita).
+ * Crédito: mismas compras que el Libro (ERP primero, Anita solo si no está en el ERP).
  */
 class LibroIvaDigitalIvaSimpleGenerador
 {
@@ -449,6 +449,96 @@ class LibroIvaDigitalIvaSimpleGenerador
         /** @var array<int, true> $nrosInternosUsados */
         $nrosInternosUsados = [];
 
+        LibroIvaDigitalComprasAnitaArmadoSupport::restringirQueryTiposInformables(
+            Comprobante_Proveedor::query()
+                ->where('comprobante_proveedor.empresa_id', $empresaId)
+                ->whereBetween('comprobante_proveedor.fechaiva', [$desde, $hasta])
+                ->where('comprobante_proveedor.estado', '<>', ComprobanteProveedorEstados::ANULADO)
+        )
+            ->with([
+                'proveedores',
+                'tipotransaccion_compras',
+                'monedas',
+                'comprobante_proveedor_conceptos.concepto_ivacompras.impuestos',
+            ])
+            ->orderBy('comprobante_proveedor.fechaiva')
+            ->lazy(100)
+            ->each(function (Comprobante_Proveedor $cp) use (
+                &$acumCredito,
+                &$acumRestitucion,
+                &$clavesUsadas,
+                &$nrosInternosUsados,
+                $prorrateoGlobal,
+                $coeficienteIvaIndirecto,
+            ): void {
+                $nroInterno = (int) ($cp->anita_nro_interno ?? 0);
+                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
+                    return;
+                }
+                $clave = $this->claveErp($cp);
+                if ($clave !== '' && isset($clavesUsadas[$clave])) {
+                    return;
+                }
+                // El comprobante ya está en el ERP: Anita no lo vuelve a informar.
+                if ($clave !== '') {
+                    $clavesUsadas[$clave] = true;
+                }
+                if ($nroInterno > 0) {
+                    $nrosInternosUsados[$nroInterno] = true;
+                }
+
+                $letra = strtoupper((string) ($cp->letra ?: 'A'));
+                if (! LibroIvaDigitalComprasAnitaArmadoSupport::esTipoInformableIvaCompras(
+                    $cp->tipotransaccion_compras,
+                    $letra,
+                )) {
+                    return;
+                }
+                $tipoAbrevErp = (string) ($cp->tipotransaccion_compras->abreviatura ?? '');
+                $totales = LibroIvaDigitalConceptoIvacompraSupport::desglosarComprobante(
+                    $cp->comprobante_proveedor_conceptos,
+                    $letra,
+                    $tipoAbrevErp,
+                );
+                $codigoMoneda = LibroIvaDigitalMapeosSupport::codigoMonedaAfip(
+                    $cp->monedas->codigo ?? null,
+                    $cp->monedas->nombre ?? null,
+                );
+                $coeficiente = LibroIvaDigitalComprasAnitaArmadoSupport::coeficienteDesdeErp(
+                    (int) ($cp->moneda_id ?? 1),
+                    $cp->cotizacion,
+                    (string) ($cp->fechaiva ?: $cp->fechacomprobante),
+                    $codigoMoneda,
+                );
+                $totales = LibroIvaDigitalComprasImportesSupport::aplicarCoeficiente($totales, $coeficiente);
+                $codigoAfip = (string) ($cp->tipotransaccion_compras->codigoafip ?? '001');
+                $tipoCbte = LibroIvaDigitalMapeosSupport::tipoComprobanteCompras(
+                    $codigoAfip,
+                    $letra,
+                    (bool) ($cp->es_fce ?? false),
+                );
+                $esNc = LibroIvaDigitalComprasAnitaArmadoSupport::esNotaCreditoTipo($cp->tipotransaccion_compras)
+                    || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipoCbte);
+                foreach ($totales['alicuotas'] as $row) {
+                    $this->acumularFilaCredito(
+                        $acumCredito,
+                        $acumRestitucion,
+                        $row,
+                        $prorrateoGlobal,
+                        $esNc,
+                        $tipoAbrevErp,
+                        $coeficienteIvaIndirecto,
+                    );
+                }
+
+                if ($clave !== '') {
+                    $clavesUsadas[$clave] = true;
+                }
+                if ($nroInterno > 0) {
+                    $nrosInternosUsados[$nroInterno] = true;
+                }
+            });
+
         if ($completarAnita) {
             foreach ($this->comprasAnitaBridgeReader->listarPeriodo($empresaId, $desde, $hasta) as $fila) {
                 $compra = $fila['compra'];
@@ -464,6 +554,12 @@ class LibroIvaDigitalIvaSimpleGenerador
                     ComprobanteProveedorUnicidadSupport::esMarcaFce($compra['com_es_fce'] ?? 'N'),
                 );
                 $nroInterno = (int) ($compra['com_nro_interno'] ?? 0);
+                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
+                    continue;
+                }
+                if ($clave !== '' && isset($clavesUsadas[$clave])) {
+                    continue;
+                }
 
                 if ($tipo !== null
                     && ! LibroIvaDigitalComprasAnitaArmadoSupport::esTipoInformableIvaCompras($tipo, $letraAnita)) {
@@ -524,89 +620,6 @@ class LibroIvaDigitalIvaSimpleGenerador
                 }
             }
         }
-
-        LibroIvaDigitalComprasAnitaArmadoSupport::restringirQueryTiposInformables(
-            Comprobante_Proveedor::query()
-                ->where('comprobante_proveedor.empresa_id', $empresaId)
-                ->whereBetween('comprobante_proveedor.fechaiva', [$desde, $hasta])
-                ->where('comprobante_proveedor.estado', '<>', ComprobanteProveedorEstados::ANULADO)
-        )
-            ->with([
-                'proveedores',
-                'tipotransaccion_compras',
-                'monedas',
-                'comprobante_proveedor_conceptos.concepto_ivacompras.impuestos',
-            ])
-            ->orderBy('comprobante_proveedor.fechaiva')
-            ->lazy(100)
-            ->each(function (Comprobante_Proveedor $cp) use (
-                &$acumCredito,
-                &$acumRestitucion,
-                &$clavesUsadas,
-                &$nrosInternosUsados,
-                $prorrateoGlobal,
-                $coeficienteIvaIndirecto,
-            ): void {
-                $nroInterno = (int) ($cp->anita_nro_interno ?? 0);
-                if ($nroInterno > 0 && isset($nrosInternosUsados[$nroInterno])) {
-                    return;
-                }
-                $clave = $this->claveErp($cp);
-                if ($clave !== '' && isset($clavesUsadas[$clave])) {
-                    return;
-                }
-
-                $letra = strtoupper((string) ($cp->letra ?: 'A'));
-                if (! LibroIvaDigitalComprasAnitaArmadoSupport::esTipoInformableIvaCompras(
-                    $cp->tipotransaccion_compras,
-                    $letra,
-                )) {
-                    return;
-                }
-                $tipoAbrevErp = (string) ($cp->tipotransaccion_compras->abreviatura ?? '');
-                $totales = LibroIvaDigitalConceptoIvacompraSupport::desglosarComprobante(
-                    $cp->comprobante_proveedor_conceptos,
-                    $letra,
-                    $tipoAbrevErp,
-                );
-                $codigoMoneda = LibroIvaDigitalMapeosSupport::codigoMonedaAfip(
-                    $cp->monedas->codigo ?? null,
-                    $cp->monedas->nombre ?? null,
-                );
-                $coeficiente = LibroIvaDigitalComprasAnitaArmadoSupport::coeficienteDesdeErp(
-                    (int) ($cp->moneda_id ?? 1),
-                    $cp->cotizacion,
-                    (string) ($cp->fechaiva ?: $cp->fechacomprobante),
-                    $codigoMoneda,
-                );
-                $totales = LibroIvaDigitalComprasImportesSupport::aplicarCoeficiente($totales, $coeficiente);
-                $codigoAfip = (string) ($cp->tipotransaccion_compras->codigoafip ?? '001');
-                $tipoCbte = LibroIvaDigitalMapeosSupport::tipoComprobanteCompras(
-                    $codigoAfip,
-                    $letra,
-                    (bool) ($cp->es_fce ?? false),
-                );
-                $esNc = LibroIvaDigitalComprasAnitaArmadoSupport::esNotaCreditoTipo($cp->tipotransaccion_compras)
-                    || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipoCbte);
-                foreach ($totales['alicuotas'] as $row) {
-                    $this->acumularFilaCredito(
-                        $acumCredito,
-                        $acumRestitucion,
-                        $row,
-                        $prorrateoGlobal,
-                        $esNc,
-                        $tipoAbrevErp,
-                        $coeficienteIvaIndirecto,
-                    );
-                }
-
-                if ($clave !== '') {
-                    $clavesUsadas[$clave] = true;
-                }
-                if ($nroInterno > 0) {
-                    $nrosInternosUsados[$nroInterno] = true;
-                }
-            });
 
         $credito = LibroIvaDigitalIvaSimpleSupport::lineasDesdeAcumuladoCredito($acumCredito, false);
         $restitucion = LibroIvaDigitalIvaSimpleSupport::lineasDesdeAcumuladoCredito($acumRestitucion, true);

@@ -162,7 +162,8 @@ final class LibroIvaDigitalComprasImportesSupport
     }
 
     /**
-     * El mismo concepto+importe repetido (join por número de comprobante) duplica la alícuota.
+     * Conservado para lecturas viejas. El Libro de compras ya no lo usa: el mismo
+     * concepto+importe repetido es el neto partido por centro de costo y hay que sumarlo.
      *
      * @param  list<array{concepto?: int, importe?: float}>  $conceptos
      * @return list<array{concepto?: int, importe?: float}>
@@ -191,7 +192,7 @@ final class LibroIvaDigitalComprasImportesSupport
     {
         $tipo = str_pad((string) ($registro['cabecera']['tipo_comprobante'] ?? ''), 3, '0', STR_PAD_LEFT);
         if (in_array($tipo, LibroIvaDigitalVentasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true)
-            || in_array($tipo, LibroIvaDigitalComprasAlicuotaSupport::TIPOS_B, true)) {
+            || in_array($tipo, LibroIvaDigitalComprasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true)) {
             return 'no_integra_neto';
         }
 

@@ -37,7 +37,7 @@ class LibroIvaDigitalController extends Controller
         if (($request->boolean('consultar') || $request->boolean('mostrado')) && $filtros['empresa_id'] && $filtros['periodo']) {
             $this->prepararRuntime(true);
             ignore_user_abort(true);
-            $resultado = $this->libroIvaDigitalService->generarYCachear(
+            $resultado = $this->libroIvaDigitalService->generarCompacto(
                 (int) $filtros['empresa_id'],
                 (int) $filtros['anio'],
                 (int) $filtros['mes'],
@@ -77,7 +77,11 @@ class LibroIvaDigitalController extends Controller
 
         $zipPath = $this->libroIvaDigitalService->crearZipDescarga($resultado, (int) $filtros['empresa_id']);
 
-        return $this->respuestaZip($request, $zipPath);
+        return $this->respuestaZip(
+            $request,
+            $zipPath,
+            $this->libroIvaDigitalService->nombreZipDescarga($resultado, (int) $filtros['empresa_id']),
+        );
     }
 
     public function exportarIvaSimple(Request $request): BinaryFileResponse
@@ -103,12 +107,18 @@ class LibroIvaDigitalController extends Controller
 
         $zipPath = $this->libroIvaDigitalService->crearZipIvaSimple($resultado, (int) $filtros['empresa_id']);
 
-        return $this->respuestaZip($request, $zipPath);
+        return $this->respuestaZip(
+            $request,
+            $zipPath,
+            $this->libroIvaDigitalService->nombreZipDescarga($resultado, (int) $filtros['empresa_id'], 'iva_simple'),
+        );
     }
 
-    private function respuestaZip(Request $request, string $zipPath): BinaryFileResponse
+    private function respuestaZip(Request $request, string $zipPath, string $nombreDescarga): BinaryFileResponse
     {
-        $respuesta = response()->download($zipPath, basename($zipPath))->deleteFileAfterSend(false);
+        $respuesta = response()->download($zipPath, $nombreDescarga)->deleteFileAfterSend(true);
+        $respuesta->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate');
+        $respuesta->headers->set('Pragma', 'no-cache');
         $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $request->query('descarga_token', '')) ?? '';
         if ($token !== '') {
             $respuesta->headers->setCookie(Cookie::create(

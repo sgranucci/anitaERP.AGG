@@ -126,12 +126,12 @@ class LibroIvaDigitalService
     }
 
     /**
-     * Arma el libro y deja solo lo que usa la pantalla y el ZIP.
+     * Arma el libro de nuevo y deja solo lo que usan la pantalla y el ZIP.
      *
      * @param  array{por_fecha_jornada?: bool, prorrateo_cf_global?: bool, completar_compras_anita?: bool, completar_fsl_anita?: bool}  $opciones
      * @return array<string, mixed>
      */
-    public function generarYCachear(int $empresaId, int $anio, int $mes, array $opciones = []): array
+    public function generarCompacto(int $empresaId, int $anio, int $mes, array $opciones = []): array
     {
         return LibroIvaDigitalCacheSupport::compactar(
             $this->generar($empresaId, $anio, $mes, $opciones),
@@ -139,12 +139,14 @@ class LibroIvaDigitalService
     }
 
     /**
+     * Cada descarga vuelve a armar el libro. No reutiliza un ZIP anterior.
+     *
      * @param  array{por_fecha_jornada?: bool, prorrateo_cf_global?: bool, completar_compras_anita?: bool, completar_fsl_anita?: bool}  $opciones
      * @return array<string, mixed>
      */
     public function obtenerParaExportar(int $empresaId, int $anio, int $mes, array $opciones = []): array
     {
-        return $this->generarYCachear($empresaId, $anio, $mes, $opciones);
+        return $this->generarCompacto($empresaId, $anio, $mes, $opciones);
     }
 
     /**
@@ -274,6 +276,11 @@ class LibroIvaDigitalService
         return $this->crearZip($resultado, $empresaId, $archivos, 'libro_iva_digital');
     }
 
+    public function nombreZipDescarga(array $resultado, int $empresaId, string $prefijoZip = 'libro_iva_digital'): string
+    {
+        return $this->nombreZip($resultado, $empresaId, $prefijoZip);
+    }
+
     /**
      * @param  array<string, mixed>  $resultado
      */
@@ -293,19 +300,13 @@ class LibroIvaDigitalService
      */
     private function crearZip(array $resultado, int $empresaId, array $archivos, string $prefijoZip): string
     {
-        $periodo = (string) ($resultado['periodo']['etiqueta'] ?? date('Y-m'));
-        $sufijoFecha = ! empty($resultado['opciones']['por_fecha_jornada']) ? '_jornada' : '';
-        $sufijoProrrateo = ! empty($resultado['opciones']['prorrateo_cf_global']) ? '_prorrateo' : '';
-        $sufijoComprasFecha = ! empty($resultado['opciones']['compras_fecha_iva']) ? '_fechaiva' : '';
-        $dir = storage_path('framework/cache');
-        if (! is_dir($dir)) {
-            throw new \RuntimeException('No existe el directorio de caché de Laravel.');
+        $dir = storage_path('app/tmp');
+        if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
+            throw new \RuntimeException('No se pudo crear el directorio temporal del Libro IVA Digital.');
         }
 
-        $zipPath = $dir.'/'.$prefijoZip.'_'.$empresaId.'_'.$periodo.$sufijoFecha.$sufijoProrrateo.$sufijoComprasFecha.'.zip';
-        if (file_exists($zipPath)) {
-            @unlink($zipPath);
-        }
+        $zipPath = $dir.'/'.$this->nombreZip($resultado, $empresaId, $prefijoZip);
+        $zipPath = substr($zipPath, 0, -4).'_'.bin2hex(random_bytes(8)).'.zip';
 
         $zip = new ZipArchive();
         if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
@@ -318,5 +319,18 @@ class LibroIvaDigitalService
         $zip->close();
 
         return $zipPath;
+    }
+
+    /**
+     * @param  array<string, mixed>  $resultado
+     */
+    private function nombreZip(array $resultado, int $empresaId, string $prefijoZip): string
+    {
+        $periodo = (string) ($resultado['periodo']['etiqueta'] ?? date('Y-m'));
+        $sufijoFecha = ! empty($resultado['opciones']['por_fecha_jornada']) ? '_jornada' : '';
+        $sufijoProrrateo = ! empty($resultado['opciones']['prorrateo_cf_global']) ? '_prorrateo' : '';
+        $sufijoComprasFecha = ! empty($resultado['opciones']['compras_fecha_iva']) ? '_fechaiva' : '';
+
+        return $prefijoZip.'_'.$empresaId.'_'.$periodo.$sufijoFecha.$sufijoProrrateo.$sufijoComprasFecha.'.zip';
     }
 }

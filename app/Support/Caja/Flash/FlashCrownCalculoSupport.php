@@ -9,6 +9,7 @@ use App\Models\Caja\TesoreriaCrownResultadoOnline;
 use App\Models\Configuracion\Sala;
 use App\Support\Caja\TesoreriaCrownAnexo1Calculo;
 use App\Support\Caja\TesoreriaCrownAnexo2Calculo;
+use App\Support\Caja\TesoreriaCrownBetsurApuestasSupport;
 use Carbon\Carbon;
 use Throwable;
 
@@ -53,7 +54,7 @@ final class FlashCrownCalculoSupport
             return $cero;
         }
 
-        return [
+        return TesoreriaCrownBetsurApuestasSupport::netearOnlineSiBetsurIncluyeApuestas([
             'ol_att' => (int) ($global->attendance ?? 0),
             'ol_drop' => round((float) ($global->drop ?? 0), 2),
             'ol_coin_in' => round((float) ($global->apostado ?? 0), 2),
@@ -67,7 +68,7 @@ final class FlashCrownCalculoSupport
             'ad_coin_in' => round((float) ($global->ad_apostado ?? 0), 2),
             'ad_cage_bal' => round((float) ($global->ad_pagado ?? 0), 2),
             'ad_win' => round((float) ($global->ad_resultado ?? 0), 2),
-        ];
+        ], $fecha);
     }
 
     /**

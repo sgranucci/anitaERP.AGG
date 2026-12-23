@@ -147,13 +147,12 @@
                                        id="completar_compras_anita" value="1"
                                        @checked(! empty($filtros['completar_compras_anita']))>
                                 <label class="form-check-label" for="completar_compras_anita">
-                                    Priorizar compras Anita (libro / Portal)
+                                    Completar compras solo en Anita
                                 </label>
                             </div>
                             <small class="form-text text-muted mb-2 d-block">
-                                Lee el libro de Anita de una sola vez (<code>compra</code> con <code>concmov</code>,
-                                por <code>com_fecha_iva</code>). Por ahora no completa con comprobantes que est&eacute;n
-                                s&oacute;lo en el ERP.
+                                El libro de compras sale del ERP. Con el tilde se agregan los comprobantes
+                                del per&iacute;odo que est&eacute;n en Anita y no en el ERP.
                             </small>
 
                             <input type="hidden" name="completar_fsl_anita" value="0">
@@ -190,7 +189,7 @@
                                     <i class="fa fa-download"></i> Solo IVA Simple (CSV)
                                 </a>
                                 <small class="form-text text-muted d-inline-block ml-1">
-                                    El ZIP vuelve a armar el libro. En BSA septiembre tarda cerca de un minuto.
+                                    Cada descarga arma el libro de nuevo. En BSA septiembre tarda cerca de un minuto.
                                 </small>
                             @endif
                         </div>
@@ -222,7 +221,7 @@
                             CF computable = IVA del comprobante
                         @endif
                         @if (! empty($resultado['opciones']['completar_compras_anita']) || ! empty($resultado['compras']['resumen']['completar_compras_anita']))
-                            ; compras le&iacute;das de Anita
+                            ; compras del ERP, completadas con las que solo est&aacute;n en Anita
                         @endif
                         @if (! empty($resultado['opciones']['completar_fsl_anita']) || ! empty($resultado['ventas']['resumen']['completar_fsl_anita']))
                             ; FSL m&aacute;quinas completadas desde Anita
@@ -508,9 +507,9 @@
                             El CSV de crédito solo admite gravado + IVA. Las NC van en <strong>Neto NC</strong>
                             e <strong>IVA restitución</strong> (Portal = gravado − NC).
                             En el TXT, las facturas C (monotributo) van en no gravado para que
-                            el total cierre; el tipo 011-016 las identifica. En este resumen
+                            el total cierre; el tipo 011-016 y la FCE C 211-216 las identifican. En este resumen
                             quedan en <strong>Monotributo</strong> para cruzar con el Libro IVA
-                            Compras de Anita (Portal suele sumarlas en «No gravado + exento»).
+                            Compras (el Portal suele sumarlas en «No gravado + exento»).
                             El descuento exento (p. ej. Edesur) netea y conserva el signo.
                             Las retenciones SIRTAC de liquidaciones FISE / medio de cobro
                             van a Otros tributos, no a esta columna.

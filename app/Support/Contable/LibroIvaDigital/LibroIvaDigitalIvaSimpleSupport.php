@@ -343,7 +343,8 @@ final class LibroIvaDigitalIvaSimpleSupport
             $abreviaturaTipo = (string) ($meta['abreviatura_tipo'] ?? '');
             $restitucion = (bool) ($meta['restitucion'] ?? false)
                 || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipo);
-            $esTipoC = in_array($tipo, LibroIvaDigitalVentasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true);
+            $esTipoC = in_array($tipo, LibroIvaDigitalVentasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true)
+                || in_array($tipo, LibroIvaDigitalComprasAlicuotaSupport::TIPOS_C, true);
 
             $exento = (float) ($cabecera['operaciones_exentas'] ?? 0);
             $noIntegra = (float) ($cabecera['no_integra_neto'] ?? 0);

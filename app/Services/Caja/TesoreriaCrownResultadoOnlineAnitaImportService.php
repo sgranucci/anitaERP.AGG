@@ -8,6 +8,7 @@ use App\Models\Caja\TesoreriaCrownJornada;
 use App\Models\Caja\TesoreriaCrownResultadoOnline;
 use App\Models\Caja\TesoreriaCrownSlot;
 use App\Models\Configuracion\Sala;
+use App\Support\Caja\TesoreriaCrownBetsurApuestasSupport;
 use App\Support\Caja\TesoreriaCrownPoderPublicoGenerador;
 use App\Support\Caja\TesoreriaCrownResultadoOnlineCalculo;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -215,6 +216,8 @@ class TesoreriaCrownResultadoOnlineAnitaImportService
         $actual = TesoreriaCrownCasinoOnline::deFecha($fecha);
         if ($actual) {
             // Conserva apuestas deportivas ya cargadas a mano.
+            // Anita suc. 68 trae Betsur + apuestas: se graba Betsur neto.
+            $payload = TesoreriaCrownBetsurApuestasSupport::netearPayloadImport($payload, $actual);
             $actual->fill($payload)->save();
 
             return;
