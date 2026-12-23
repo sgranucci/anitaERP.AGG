@@ -34,6 +34,18 @@ class GastronomiaMovimientoStockSupportMensajeErrorEmisionTest extends TestCase
         self::assertStringContainsString('Reintentar con CAEA no corrige', $msg);
     }
 
+    public function test_rechazo_padron_cuit_con_dni_se_explica_sin_jerga_arca(): void
+    {
+        $e = new RuntimeException(
+            'WSFE — comprobante no autorizado. Resultado: R | [10015] Factura B (CbteDesde igual a CbteHasta), DocTipo: 80, DocNro 34255150 no se encuentra registrado en los padrones de AFIP y no corresponde a una cuit pais.'
+        );
+        $msg = S::mensajeErrorEmision($e);
+
+        self::assertStringContainsString('es un DNI, no un CUIT', $msg);
+        self::assertStringContainsString('ficha del cliente', $msg);
+        self::assertStringNotContainsString('CbteDesde', $msg);
+    }
+
     public function test_excepcion_de_sistema_se_formatea_para_operador(): void
     {
         $e = new RuntimeException("SOAP-ERROR: Encoding: object has no 'Id' property");

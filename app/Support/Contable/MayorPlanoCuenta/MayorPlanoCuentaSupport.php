@@ -243,6 +243,16 @@ class MayorPlanoCuentaSupport
         return strtoupper(trim($tipoAsiento)) === self::TIPO_ASIENTO_APERTURA;
     }
 
+    /**
+     * En el mayor, el APE del día va primero en la cuenta. El número de asiento
+     * de apertura suele ser posterior a otros movimientos del 01/01; Contaduría
+     * necesita el saldo de apertura en la primera línea.
+     */
+    public static function ordenAperturaPrimero(string $tipoAsiento): int
+    {
+        return self::esAsientoApertura($tipoAsiento) ? 0 : 1;
+    }
+
     public static function modoExcluyeCierre(string $modoInclusion): bool
     {
         return match ($modoInclusion) {

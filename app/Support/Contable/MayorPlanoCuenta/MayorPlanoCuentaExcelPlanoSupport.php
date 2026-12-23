@@ -57,11 +57,13 @@ class MayorPlanoCuentaExcelPlanoSupport
                 return [
                     (string) ($a['centrocosto_codigo'] ?? ''),
                     (int) ($a['fecha'] ?? 0),
+                    MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($a['tipo_asiento'] ?? '')),
                     (int) ($a['cuenta'] ?? 0),
                     (int) ($a['nro_asiento'] ?? 0),
                 ] <=> [
                     (string) ($b['centrocosto_codigo'] ?? ''),
                     (int) ($b['fecha'] ?? 0),
+                    MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($b['tipo_asiento'] ?? '')),
                     (int) ($b['cuenta'] ?? 0),
                     (int) ($b['nro_asiento'] ?? 0),
                 ];
@@ -70,11 +72,13 @@ class MayorPlanoCuentaExcelPlanoSupport
             return [
                 (int) ($a['cuenta'] ?? 0),
                 (int) ($a['fecha'] ?? 0),
+                MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($a['tipo_asiento'] ?? '')),
                 (string) ($a['centrocosto_codigo'] ?? ''),
                 (int) ($a['nro_asiento'] ?? 0),
             ] <=> [
                 (int) ($b['cuenta'] ?? 0),
                 (int) ($b['fecha'] ?? 0),
+                MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($b['tipo_asiento'] ?? '')),
                 (string) ($b['centrocosto_codigo'] ?? ''),
                 (int) ($b['nro_asiento'] ?? 0),
             ];

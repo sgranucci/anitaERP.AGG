@@ -9,9 +9,9 @@ use App\Http\Requests\ActualizarRetenciongananciaRequest;
 use App\Models\Compras\Retencionganancia;
 use App\Repositories\Compras\RetenciongananciaRepositoryInterface;
 use App\Repositories\Compras\Retencionganancia_EscalaRepositoryInterface;
+use App\Support\Compras\Retencion\RetencionGananciasEscalaGrabacionSupport;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
-use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class RetenciongananciaController extends Controller
 {
@@ -64,27 +64,11 @@ class RetenciongananciaController extends Controller
     {
         $retencionganancia = $this->retenciongananciaRepository->create($request->all());
 
-		if ($retencionganancia)
-		{
-    		$desdeMontos = $request->input('desdemontos', []);
-    		$hastaMontos = $request->input('hastamontos', []);
-            $montoRetenciones = $request->input('montoretenciones', []);
-            $porcentajeRetenciones = $request->input('porcentajeretenciones', []);
-            $excedentes = $request->input('excedentes', []);
-    		for ($i_cuota=0; $i_cuota < count($desdeMontos); $i_cuota++) {
-        		if ($hastaMontos[$i_cuota] > 0)
-				{
-        			$retencionganancia_escala = $this->retencionganancia_escalaRepository->create([
-					  									'retencionganancia_id' => $retencionganancia->id,
-            											'desdemonto' => $desdeMontos[$i_cuota], 
-														'hastamonto' => $hastaMontos[$i_cuota], 
-														'montoretencion' => $montoRetenciones[$i_cuota],
-														'porcentajeretencion' => $porcentajeRetenciones[$i_cuota],
-                                                        'excedentes' => $excedentes[$i_cuota],
-														]);
-        		}
-    		}
-		}
+        if ($retencionganancia) {
+            DB::transaction(function () use ($retencionganancia, $request) {
+                $this->grabarEscalas((int) $retencionganancia->id, $request);
+            });
+        }
 
     	return redirect('compras/retencionganancia')->with('mensaje', 'Retencion de ganancias creada con exito');
 	}
@@ -115,30 +99,44 @@ class RetenciongananciaController extends Controller
     {
         can('actualizar-retencion-de-ganancias');
 
-		$this->retenciongananciaRepository->update($request->all(), $id);
+        $this->retenciongananciaRepository->update($request->all(), $id);
 
-		$retencionganancia_escala = $this->retencionganancia_escalaRepository->deletePorRetencionganancia($id);
-
-        $desdeMontos = $request->input('desdemontos', []);
-		$hastaMontos = $request->input('hastamontos', []);
-		$montoRetenciones = $request->input('montoretenciones', []);
-		$porcentajeRetenciones = $request->input('porcentajeretenciones', []);
-        $excedentes = $request->input('excedentes', []);
-		for ($i_cuota=0; $i_cuota < count($desdeMontos); $i_cuota++) {
-			if ($hastaMontos[$i_cuota] > 0) 
-			{
-				$retencionganancia_escala = $this->retencionganancia_escalaRepository->create([
-													'retencionganancia_id' => $id,
-													'desdemonto' => $desdeMontos[$i_cuota], 
-													'hastamonto' => $hastaMontos[$i_cuota], 
-													'montoretencion' => $montoRetenciones[$i_cuota],
-													'porcentajeretencion' => $porcentajeRetenciones[$i_cuota],
-                                                    'excedentes' => $excedentes[$i_cuota],
-													]);
-			}
-		}
+        DB::transaction(function () use ($request, $id) {
+            $this->retencionganancia_escalaRepository->deletePorRetencionganancia($id);
+            $this->grabarEscalas((int) $id, $request);
+        });
 
 		return redirect('compras/retencionganancia')->with('mensaje', 'Retencion de ganancias actualizada con exito');
+    }
+
+    private function grabarEscalas(int $retenciongananciaId, Request $request): void
+    {
+        $desdeMontos = $request->input('desdemontos', []);
+        $hastaMontos = $request->input('hastamontos', []);
+        $montoRetenciones = $request->input('montoretenciones', []);
+        $porcentajeRetenciones = $request->input('porcentajeretenciones', []);
+        $excedentes = $request->input('excedentes', []);
+
+        for ($i = 0; $i < count($desdeMontos); $i++) {
+            $desde = $desdeMontos[$i] ?? 0;
+            $hasta = $hastaMontos[$i] ?? 0;
+            $retiene = $montoRetenciones[$i] ?? 0;
+            $porcentaje = $porcentajeRetenciones[$i] ?? 0;
+            $excedente = $excedentes[$i] ?? 0;
+
+            if (! RetencionGananciasEscalaGrabacionSupport::filaParaErp($desde, $hasta, $retiene, $porcentaje, $excedente)) {
+                continue;
+            }
+
+            $this->retencionganancia_escalaRepository->create([
+                'retencionganancia_id' => $retenciongananciaId,
+                'desdemonto' => RetencionGananciasEscalaGrabacionSupport::numero($desde),
+                'hastamonto' => RetencionGananciasEscalaGrabacionSupport::numero($hasta),
+                'montoretencion' => RetencionGananciasEscalaGrabacionSupport::numero($retiene),
+                'porcentajeretencion' => RetencionGananciasEscalaGrabacionSupport::numero($porcentaje),
+                'excedente' => RetencionGananciasEscalaGrabacionSupport::numero($excedente),
+            ]);
+        }
     }
 
     /**

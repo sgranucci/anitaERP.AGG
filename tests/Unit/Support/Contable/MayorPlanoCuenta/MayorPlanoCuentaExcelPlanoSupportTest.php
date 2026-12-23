@@ -81,6 +81,19 @@ class MayorPlanoCuentaExcelPlanoSupportTest extends TestCase
         $this->assertSame([200, 100, 100], array_column($porCc, 'cuenta'));
     }
 
+    public function test_ordenar_pone_el_ape_primero_en_la_misma_fecha(): void
+    {
+        $filas = [
+            ['cuenta' => 211010009, 'centrocosto_codigo' => '', 'fecha' => 20260101, 'nro_asiento' => 345588, 'tipo_asiento' => 'CONT'],
+            ['cuenta' => 211010009, 'centrocosto_codigo' => '', 'fecha' => 20260101, 'nro_asiento' => 345629, 'tipo_asiento' => 'CONT'],
+            ['cuenta' => 211010009, 'centrocosto_codigo' => '', 'fecha' => 20260101, 'nro_asiento' => 363883, 'tipo_asiento' => 'APE'],
+            ['cuenta' => 211010009, 'centrocosto_codigo' => '', 'fecha' => 20260109, 'nro_asiento' => 345100, 'tipo_asiento' => 'MAQ'],
+        ];
+
+        $ordenado = MayorPlanoCuentaExcelPlanoSupport::ordenar($filas, 'cuenta');
+        $this->assertSame([363883, 345588, 345629, 345100], array_column($ordenado, 'nro_asiento'));
+    }
+
     public function test_dimension_orden_por_cc_si_agrupa_o_solo_filtra_cc(): void
     {
         $this->assertSame('centrocosto', MayorPlanoCuentaExcelPlanoSupport::dimensionOrden([

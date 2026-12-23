@@ -100,6 +100,11 @@ final class GastronomiaMovimientoStockSupport
             return self::mensajeContencionBaseDatos($msg);
         }
 
+        $receptor = ArcaReceptorDocumentoSupport::traducirRechazoArca($msg);
+        if ($receptor !== null) {
+            return $receptor;
+        }
+
         return \App\Support\Ventas\ArcaWsfeEmisionResiliencia::formatearMensajeOperador(
             $msg,
             null,

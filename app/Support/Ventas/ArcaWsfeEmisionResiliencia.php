@@ -612,6 +612,11 @@ final class ArcaWsfeEmisionResiliencia
 
     private static function mensajeDatos(string $detalle, bool $intentoCaea): string
     {
+        $traducido = ArcaReceptorDocumentoSupport::traducirRechazoArca($detalle);
+        if ($traducido !== null) {
+            return $traducido;
+        }
+
         $prefijo = $intentoCaea
             ? 'ARCA rechazó el comprobante CAEA por datos inválidos. '
             : 'ARCA rechazó el comprobante por datos inválidos. ';

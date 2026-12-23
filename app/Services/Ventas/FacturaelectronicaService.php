@@ -18,6 +18,7 @@ use App\Services\Arca\ArcaWsfeCaeaService;
 use App\Services\Arca\ArcaWsfeFacturaElectronicaService;
 use App\Services\Arca\ArcaWsfexFacturaElectronicaService;
 use App\Support\Ventas\ArcaFceNcMostradorSupport;
+use App\Support\Ventas\ArcaReceptorDocumentoSupport;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
 use App\Support\Ventas\ArcaPuntoventaWebserviceSupport;
 use App\Support\Ventas\ArcaMtxcaComprobanteTotalesSupport;
@@ -267,6 +268,17 @@ class FacturaElectronicaService
 	{
 		$webservice = (string) ($puntoventa->webservice ?? '');
 		$soapTimeoutPos = ArcaWsfeEmisionResiliencia::soapTimeoutPosParaOpciones($opciones, $webservice);
+
+		if (! ArcaPuntoventaWebserviceSupport::esWsfex($webservice) && isset($datos['tipodoc'])) {
+			$errorDoc = ArcaReceptorDocumentoSupport::errorSiInvalido(
+				(int) $datos['tipodoc'],
+				$datos['numerodocumento'] ?? '',
+				isset($datos['nombrecliente']) ? (string) $datos['nombrecliente'] : null,
+			);
+			if ($errorDoc !== null) {
+				return ['Error' => $errorDoc];
+			}
+		}
 
 		if ($this->debeUsarSoapMtxca($puntoventa)) {
 			$empresaId = (int) ($puntoventa->empresa_id ?? 0);

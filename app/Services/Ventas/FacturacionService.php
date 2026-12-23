@@ -117,6 +117,7 @@ use App\Support\Ventas\VentaEmisionCajaPiezaSupport;
 use App\Support\Stock\UnidadesCajaPiezaSupport;
 use App\Support\Ventas\ArcaCaeaAnitaTipoAfipSupport;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
+use App\Support\Ventas\ArcaReceptorDocumentoSupport;
 use App\Support\Ventas\ArcaFceDatosAdicionalesSupport;
 use App\Support\Ventas\ArcaFceNcMostradorSupport;
 use App\Support\Ventas\ClienteAnitaZonamultSupport;
@@ -543,6 +544,10 @@ class FacturacionService
 		$letra = 'Z';
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
+
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
 
 		// Trae el pedido
 		$pedido_query = $this->pedidoQuery->leePedidoporId($data['pedido_id']);
@@ -1886,10 +1891,10 @@ class FacturacionService
 					$msg = $e->getMessage();
 					if ($e instanceof QueryException
 						&& str_contains($msg, 'venta_codigo_afip_puntoventa_numerocomprobante_unique')) {
-						$msg = 'Ya existe un comprobante con ese punto de venta, tipo AFIP y número. Reintente.';
+						return ['error' => 'Ya existe un comprobante con ese punto de venta, tipo AFIP y número. Reintente.'];
 					}
 
-					return ['error' => $msg];
+					return $this->errorFacturacionParaOperador($e);
 				}
 			}
 
@@ -2227,6 +2232,10 @@ class FacturacionService
 		$letra = 'Z';
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
+
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
 
 		// Trae la orden de venta
 		$ordenventa = $this->ordenventaService->leeOrdenVenta($ordenventa_id);
@@ -3061,6 +3070,10 @@ class FacturacionService
 		$letra = 'Z';
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
+
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
 
 		// Letra B: no IIBB ni perc. IVA 3 % (RG 5329). La perc. RG 2126 de no categorizado sí va.
 		// El Bierzo: CABA 901 se cobra igual en letra B (padrón o tasa de descarte).
@@ -12832,6 +12845,16 @@ class FacturacionService
 		?bool $grabarVencaeAnita = null,
 	) {
 		$replicaVencaeAnita = $grabarVencaeAnita ?? $this->replicaVentaAdministrativaEnAnita();
+		if (strtoupper((string) $letra) !== 'E' && isset($dataCAE['tipodoc'])) {
+			$errorDoc = ArcaReceptorDocumentoSupport::errorSiInvalido(
+				(int) $dataCAE['tipodoc'],
+				$dataCAE['numerodocumento'] ?? '',
+				isset($dataCAE['nombrecliente']) ? (string) $dataCAE['nombrecliente'] : null,
+			);
+			if ($errorDoc !== null) {
+				throw new \Exception($errorDoc);
+			}
+		}
 		// Solicita CAE o CAEA
 		$flGrabaCae = false;
 		switch($puntoventa->modofacturacion)
@@ -12903,7 +12926,11 @@ class FacturacionService
 							);
 						}
 					} else {
-						throw new Exception('No pudo asignar CAE. '.$msgError);
+						throw new Exception(
+							ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
+								? $msgError
+								: 'No pudo asignar CAE. '.$msgError
+						);
 					}
 				}
 
@@ -13094,8 +13121,51 @@ class FacturacionService
 	private function errorFacturacionParaOperador(\Throwable $e, ?string $siNoEsTransporte = null): array
 	{
 		$aviso = ArcaWsfeEmisionResiliencia::mensajeOperadorSiTransporte($e->getMessage());
+		if ($aviso !== null) {
+			return ['error' => $aviso];
+		}
 
-		return ['error' => $aviso ?? ($siNoEsTransporte ?? $e->getMessage())];
+		$original = $siNoEsTransporte ?? $e->getMessage();
+
+		return ['error' => ArcaReceptorDocumentoSupport::mensajeParaOperador($original)];
+	}
+
+	/**
+	 * @param  array<string, mixed>  $data
+	 * @return array{error: string}|null
+	 */
+	private function errorReceptorDocumentoArcaSiCorresponde($cliente, array $data, string $letra): ?array
+	{
+		if (strtoupper($letra) === 'E') {
+			return null;
+		}
+
+		$tipo = (int) ($cliente->tipodocumentos?->codigoexterno ?? 99);
+		$nro = (string) ($cliente->numerodocumento ?? '');
+		$nombre = trim((string) ($cliente->nombre ?? ''));
+		$codigo = trim((string) ($cliente->codigo ?? ''));
+
+		if (! empty($data['arca_receptor']) && is_array($data['arca_receptor'])) {
+			$ar = $data['arca_receptor'];
+			if (isset($ar['tipodoc'])) {
+				$tipo = (int) $ar['tipodoc'];
+			}
+			if (isset($ar['numerodocumento'])) {
+				$nro = (string) $ar['numerodocumento'];
+			}
+			if (! empty($ar['nombre'])) {
+				$nombre = (string) $ar['nombre'];
+			}
+		}
+
+		$etiqueta = trim($codigo !== '' ? $codigo.' — '.$nombre : $nombre);
+		$error = ArcaReceptorDocumentoSupport::errorSiInvalido(
+			$tipo,
+			$nro,
+			$etiqueta !== '' ? $etiqueta : null,
+		);
+
+		return $error !== null ? ['error' => $error] : null;
 	}
 
 	/**
@@ -13353,6 +13423,11 @@ class FacturacionService
 		}
 		if ($cliente->numerodocumento == null) {
 			return ['error' => 'No tiene Documento'];
+		}
+
+		$letraRemitoDoc = (string) (optional($cliente->condicionivas)->letra ?? 'A');
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, $letraRemitoDoc)) {
+			return $errorDoc;
 		}
 
 		$remito = app(\App\Services\Ventas\RemitoService::class)->leeRemito($data['remito_id'] ?? 0);
