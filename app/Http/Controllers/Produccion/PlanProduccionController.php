@@ -7,7 +7,6 @@ use App\Models\Produccion\PlanProduccionCalculoDist;
 use App\Models\Produccion\PlanProduccionCalculoNota;
 use App\Models\Produccion\PlanProduccionCatalogo;
 use App\Models\Produccion\PlanProduccionColumna;
-use App\Models\Produccion\PlanProduccionFeriado;
 use App\Models\Produccion\PlanProduccionSemana;
 use App\Services\Produccion\PlanProduccionService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -63,7 +62,6 @@ class PlanProduccionController extends Controller
             $this->service->guardarOrganizacion(
                 $semana,
                 (array) $request->input('n', []),
-                (array) $request->input('feriado', []),
                 $request->input('observacion')
             );
         } catch (\RuntimeException $e) {
@@ -101,7 +99,7 @@ class PlanProduccionController extends Controller
         can('editar-plan-produccion');
         $semana = $this->semana($id);
         try {
-            $this->service->guardarPropuesta($semana, (array) $request->input('n', []), (array) $request->input('feriado', []));
+            $this->service->guardarPropuesta($semana, (array) $request->input('n', []));
         } catch (\RuntimeException $e) {
             return back()->with('errores', [$e->getMessage()]);
         }
@@ -114,7 +112,7 @@ class PlanProduccionController extends Controller
         $this->asegurarEntorno();
         can('listar-plan-produccion');
         $semana = $this->semana($id);
-        $fechas = $this->service->fechasSemana($semana);
+        $fechas = $this->service->fechasOrganizacion($semana);
         $fecha = (string) $request->query('fecha', $fechas[0]);
         if (! in_array($fecha, $fechas, true)) {
             $fecha = $fechas[0];
@@ -181,7 +179,7 @@ class PlanProduccionController extends Controller
         };
         $datos = match ($hoja) {
             'propuesta' => $this->datosPropuesta($semana),
-            'calculo' => $this->datosCalculo($semana, (string) request('fecha', $this->service->fechasSemana($semana)[0])),
+            'calculo' => $this->datosCalculo($semana, (string) request('fecha', $this->service->fechasOrganizacion($semana)[0])),
             default => $this->datosOrganizacion($semana),
         };
         $html = view($vista, $datos)->render();
@@ -211,8 +209,9 @@ class PlanProduccionController extends Controller
 
         return [
             'semana' => $semana,
-            'fechas' => $this->service->fechasSemana($semana),
+            'fechas' => $this->service->fechasOrganizacion($semana),
             'feriados' => $this->feriados($semana),
+            'feriadoNombres' => $this->feriadoNombres($semana),
             'catalogo' => PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get(),
             'mapa' => $mapa,
             'service' => $this->service,
@@ -227,6 +226,7 @@ class PlanProduccionController extends Controller
             'semana' => $semana,
             'fechas' => $this->service->fechasSemana($semana),
             'feriados' => $this->feriados($semana),
+            'feriadoNombres' => $this->feriadoNombres($semana),
             'columnas' => PlanProduccionColumna::query()->where('activo', true)->orderBy('orden')->get(),
             'mapa' => $this->service->mapaNumeros($semana->id),
             'service' => $this->service,
@@ -247,7 +247,7 @@ class PlanProduccionController extends Controller
         return [
             'semana' => $semana,
             'fecha' => $fecha,
-            'fechas' => $this->service->fechasSemana($semana),
+            'fechas' => $this->service->fechasOrganizacion($semana),
             'grupos' => $catalogo,
             'mapa' => $this->service->mapaNumeros($semana->id),
             'service' => $this->service,
@@ -263,6 +263,8 @@ class PlanProduccionController extends Controller
                 ->get()
                 ->keyBy('linea'),
             'puedeEditar' => $semana->esBorrador() && can('editar-plan-produccion', false),
+            'feriados' => $this->feriados($semana),
+            'feriadoNombres' => $this->feriadoNombres($semana),
             'productoFoco' => (int) request('catalogo', 0),
         ];
     }
@@ -270,11 +272,15 @@ class PlanProduccionController extends Controller
     /** @return list<string> */
     private function feriados(PlanProduccionSemana $semana): array
     {
-        return PlanProduccionFeriado::query()
-            ->where('semana_id', $semana->id)
-            ->pluck('fecha')
-            ->map(fn ($fecha) => $fecha instanceof \DateTimeInterface ? $fecha->format('Y-m-d') : (string) $fecha)
-            ->all();
+        return array_keys($this->feriadoNombres($semana));
+    }
+
+    /** @return array<string, string> */
+    private function feriadoNombres(PlanProduccionSemana $semana): array
+    {
+        $fechas = $this->service->fechasOrganizacion($semana);
+
+        return $this->service->feriadosDelSistema($fechas[0], $fechas[count($fechas) - 1]);
     }
 
     private function asegurarEntorno(): void

@@ -28,14 +28,14 @@
         <p class="text-muted">Los carros de cada línea salen de la organización. Si se corrigen acá, quedan como valor de la línea y no los pisa un nuevo guardado de la organización.</p>
         <form method="post" action="{{ route('guardar_plan_produccion_propuesta', $semana->id) }}" data-pp-grilla="1" id="form-prop">
             @csrf
-            <div class="mb-2">
-                @foreach ($fechas as $i => $fecha)
-                    <label class="mr-2 mb-0">
-                        <input type="checkbox" name="feriado[]" value="{{ $fecha }}" @if (in_array($fecha, $feriados, true)) checked @endif @if (! $puedeEditar) disabled @endif>
-                        Feriado {{ \App\Services\Produccion\PlanProduccionService::DIAS[$i] }} {{ \Carbon\Carbon::parse($fecha)->format('d/m') }}
-                    </label>
-                @endforeach
-            </div>
+            <p class="text-muted mb-2">Los feriados salen de @if (can('listar-feriado', false))<a href="{{ route('feriado') }}" target="_blank" rel="noopener">Configuración → Feriados</a>@else Configuración → Feriados @endif. El día feriado queda marcado y no se carga.
+                @php $feriadosSemana = array_values(array_intersect($fechas, $feriados)); @endphp
+                @if ($feriadosSemana === [])
+                    Esta semana no hay feriados cargados.
+                @else
+                    {{ collect($feriadosSemana)->map(fn ($f) => \Carbon\Carbon::parse($f)->format('d/m').(! empty($feriadoNombres[$f]) ? ' '.$feriadoNombres[$f] : ''))->implode(' · ') }}
+                @endif
+            </p>
             @foreach ($bloques as $bloque => $titulo)
                 <h5 class="mt-3">{{ $titulo }}</h5>
                 <div class="tabla-ancha-grilla mb-3" data-tabla-ancha>
@@ -75,7 +75,7 @@
                                 @foreach ($fechas as $i => $fecha)
                                     @php $esFeriado = in_array($fecha, $feriados, true); @endphp
                                     <tr class="{{ $esFeriado ? 'pp-feriado' : '' }}">
-                                        <td>{{ \App\Services\Produccion\PlanProduccionService::DIAS[$i] }} {{ \Carbon\Carbon::parse($fecha)->format('d/m') }}</td>
+                                        <td class="pp-dia-nombre">{{ $service->etiquetaDia($fecha, $i) }}@if ($esFeriado)<span class="pp-feriado-marca">Feriado{{ ! empty($feriadoNombres[$fecha]) ? ' · '.$feriadoNombres[$fecha] : '' }}</span>@endif</td>
                                         @foreach ($columnas->where('bloque', $bloque) as $col)
                                             @php $clave = $service->claveColumna($col->codigo, $fecha, 'carros_dia'); @endphp
                                             <td>

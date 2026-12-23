@@ -33,9 +33,9 @@
                 <td>{{ $fmt($service->valor($mapa, $service->claveColumna($col->codigo, null, 'carros'))) }}</td>
             @endforeach
         </tr>
-        @foreach ($fechas as $fecha)
-            <tr>
-                <td>{{ \Carbon\Carbon::parse($fecha)->format('d/m') }}</td>
+        @foreach ($fechas as $i => $fecha)
+            <tr @if (in_array($fecha, $feriados ?? [], true)) style="background:#fcf3cf;" @endif>
+                <td>{{ $service->etiquetaDia($fecha, $i) }}{{ in_array($fecha, $feriados ?? [], true) ? ' · Feriado' : '' }}</td>
                 @foreach ($columnas as $col)
                     <td>{{ $fmt($service->valor($mapa, $service->claveColumna($col->codigo, $fecha, 'carros_dia'))) }}</td>
                 @endforeach

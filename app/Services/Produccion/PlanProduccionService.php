@@ -2,13 +2,14 @@
 
 namespace App\Services\Produccion;
 
+use App\Models\Configuracion\Feriado;
 use App\Models\Produccion\PlanProduccionCalculoDist;
 use App\Models\Produccion\PlanProduccionCalculoNota;
 use App\Models\Produccion\PlanProduccionCatalogo;
 use App\Models\Produccion\PlanProduccionColumna;
-use App\Models\Produccion\PlanProduccionFeriado;
 use App\Models\Produccion\PlanProduccionNumero;
 use App\Models\Produccion\PlanProduccionSemana;
+use App\Support\Produccion\PlanProduccionGrupoSupport;
 use App\Support\Produccion\PlanProduccionAnitaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,12 @@ use Illuminate\Support\Facades\Schema;
 
 class PlanProduccionService
 {
-    public const DIAS = ['L', 'M', 'X', 'J', 'V', 'S'];
+    /** Letras de la planilla de papel: martes y miércoles van los dos como M. */
+    public const DIAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+
+    public const DIAS_NOMBRE = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+
+    public const DIAS_CORTO = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
     public function tablasListas(): bool
     {
@@ -38,9 +44,41 @@ class PlanProduccionService
     /** @return list<string> fechas Y-m-d de lunes a sábado */
     public function fechasSemana(PlanProduccionSemana $semana): array
     {
+        return array_slice($this->fechasOrganizacion($semana), 0, 6);
+    }
+
+    public function etiquetaDia(string $fecha, int $indice): string
+    {
+        $nombre = self::DIAS_NOMBRE[$indice] ?? '';
+
+        return trim($nombre.' '.Carbon::parse($fecha)->format('d/m'));
+    }
+
+    /**
+     * Feriados del sistema (Configuración → Feriados), no una marca de la semana.
+     *
+     * @return array<string, string> fecha Y-m-d => nombre
+     */
+    public function feriadosDelSistema(string $desde, string $hasta): array
+    {
+        if (! Schema::hasTable('feriado')) {
+            return [];
+        }
+        $mapa = [];
+        foreach (Feriado::query()->whereDate('fecha', '>=', $desde)->whereDate('fecha', '<=', $hasta)->orderBy('fecha')->get(['fecha', 'nombre']) as $fila) {
+            $fecha = Carbon::parse($fila->fecha)->format('Y-m-d');
+            $mapa[$fecha] = trim((string) $fila->nombre);
+        }
+
+        return $mapa;
+    }
+
+    /** @return list<string> fechas Y-m-d de lunes a domingo, como la hoja de organización */
+    public function fechasOrganizacion(PlanProduccionSemana $semana): array
+    {
         $fechas = [];
         $dia = $semana->fecha_desde->copy();
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < 7; $i++) {
             $fechas[] = $dia->toDateString();
             $dia->addDay();
         }
@@ -73,10 +111,10 @@ class PlanProduccionService
         $fechas = $this->fechasSemana($semana);
         $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get();
         foreach ($catalogo as $item) {
-            foreach (['venta', 'stock', 'unidades', 'carros'] as $concepto) {
+            foreach (['venta', 'stock', 'unidades', 'carros', 'carros_adelantados'] as $concepto) {
                 $this->numero($semana->id, $this->claveCatalogo($item->id, null, $concepto), $item->id, null, null, $concepto);
             }
-            foreach ($fechas as $fecha) {
+            foreach ($this->fechasOrganizacion($semana) as $fecha) {
                 $this->numero($semana->id, $this->claveCatalogo($item->id, $fecha, 'carros_dia'), $item->id, null, $fecha, 'carros_dia');
                 if ($item->abre_calculo) {
                     $this->numero($semana->id, $this->claveCatalogo($item->id, $fecha, 'piezas'), $item->id, null, $fecha, 'piezas');
@@ -124,17 +162,16 @@ class PlanProduccionService
 
     /**
      * @param  array<string, mixed>  $valores  clave => valor
-     * @param  list<string>  $feriados
      */
-    public function guardarOrganizacion(PlanProduccionSemana $semana, array $valores, array $feriados, ?string $observacion): void
+    public function guardarOrganizacion(PlanProduccionSemana $semana, array $valores, ?string $observacion): void
     {
         $this->assertBorrador($semana);
-        DB::transaction(function () use ($semana, $valores, $feriados, $observacion) {
+        DB::transaction(function () use ($semana, $valores, $observacion) {
             foreach ($valores as $clave => $valor) {
                 $this->guardarValor($semana->id, (string) $clave, $valor);
             }
+            $this->igualarGrupos($semana, $valores);
             $this->sincronizarCarrosDesdeArticulos($semana);
-            $this->guardarFeriados($semana, $feriados);
             $semana->observacion = $observacion;
             $semana->save();
         });
@@ -142,16 +179,14 @@ class PlanProduccionService
 
     /**
      * @param  array<string, mixed>  $valores
-     * @param  list<string>  $feriados
      */
-    public function guardarPropuesta(PlanProduccionSemana $semana, array $valores, array $feriados): void
+    public function guardarPropuesta(PlanProduccionSemana $semana, array $valores): void
     {
         $this->assertBorrador($semana);
-        DB::transaction(function () use ($semana, $valores, $feriados) {
+        DB::transaction(function () use ($semana, $valores) {
             foreach ($valores as $clave => $valor) {
                 $this->guardarValor($semana->id, (string) $clave, $valor);
             }
-            $this->guardarFeriados($semana, $feriados);
         });
     }
 
@@ -164,6 +199,10 @@ class PlanProduccionService
     public function guardarCalculo(PlanProduccionSemana $semana, string $fecha, array $piezas, array $picadas, array $distribucion, array $notas): void
     {
         $this->assertBorrador($semana);
+        $fechas = $this->fechasOrganizacion($semana);
+        if (isset($this->feriadosDelSistema($fechas[0], $fechas[count($fechas) - 1])[$fecha])) {
+            throw new \RuntimeException('El '.Carbon::parse($fecha)->format('d/m/Y').' es feriado. No se carga cálculo ese día.');
+        }
         DB::transaction(function () use ($semana, $fecha, $piezas, $picadas, $distribucion, $notas) {
             foreach ($piezas as $catalogoId => $valor) {
                 $catalogoId = (int) $catalogoId;
@@ -264,14 +303,35 @@ class PlanProduccionService
     private function sincronizarCarrosDesdeArticulos(PlanProduccionSemana $semana): void
     {
         $mapa = $this->mapaNumeros($semana->id);
-        $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->whereNotNull('columna_codigo')->get();
-        $fechas = $this->fechasSemana($semana);
+        $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get();
+        $fechas = $this->fechasOrganizacion($semana);
         $porColumna = [];
+        $gruposContados = [];
         foreach ($catalogo as $item) {
-            $codigo = (string) $item->columna_codigo;
-            $porColumna[$codigo]['semana'] = ($porColumna[$codigo]['semana'] ?? 0) + (float) ($this->valor($mapa, $this->claveCatalogo($item->id, null, 'carros')) ?? 0);
+            $grupo = PlanProduccionGrupoSupport::grupoCarrosDe(
+                PlanProduccionGrupoSupport::claveDeFila($item->sku, $item->nombre)
+            );
+            if ($grupo !== null) {
+                if (! isset($gruposContados[$grupo])) {
+                    $gruposContados[$grupo] = true;
+                    $codigoGrupo = PlanProduccionGrupoSupport::columnaDeGrupoCarros($grupo);
+                    if ($codigoGrupo) {
+                        $porColumna[$codigoGrupo]['semana'] = ($porColumna[$codigoGrupo]['semana'] ?? 0)
+                            + (float) ($this->valorGrupo($mapa, $catalogo, $grupo, 'carros') ?? 0);
+                    }
+                }
+            } elseif ($item->columna_codigo && ! PlanProduccionGrupoSupport::carrosSemanaSoloPlanilla($item->sku)) {
+                $codigo = (string) $item->columna_codigo;
+                $porColumna[$codigo]['semana'] = ($porColumna[$codigo]['semana'] ?? 0)
+                    + (float) ($this->valor($mapa, $this->claveCatalogo($item->id, null, 'carros')) ?? 0);
+            }
+            if (! $item->columna_codigo) {
+                continue;
+            }
+            $codigoDia = (string) $item->columna_codigo;
             foreach ($fechas as $fecha) {
-                $porColumna[$codigo][$fecha] = ($porColumna[$codigo][$fecha] ?? 0) + (float) ($this->valor($mapa, $this->claveCatalogo($item->id, $fecha, 'carros_dia')) ?? 0);
+                $porColumna[$codigoDia][$fecha] = ($porColumna[$codigoDia][$fecha] ?? 0)
+                    + (float) ($this->valor($mapa, $this->claveCatalogo($item->id, $fecha, 'carros_dia')) ?? 0);
             }
         }
         foreach ($porColumna as $codigo => $totales) {
@@ -290,6 +350,63 @@ class PlanProduccionService
                 }
             }
         }
+    }
+
+    /** @param  array<string, mixed>  $valores */
+    private function igualarGrupos(PlanProduccionSemana $semana, array $valores): void
+    {
+        $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get();
+        foreach (['carros' => 'grupoCarrosDe', 'carros_adelantados' => 'grupoAdelantadosDe', 'unidades' => 'grupoUnidadesDe'] as $concepto => $metodo) {
+            $hechos = [];
+            foreach ($catalogo as $item) {
+                $grupo = PlanProduccionGrupoSupport::{$metodo}(
+                    PlanProduccionGrupoSupport::claveDeFila($item->sku, $item->nombre)
+                );
+                if ($grupo === null || isset($hechos[$grupo])) {
+                    continue;
+                }
+                $hechos[$grupo] = true;
+                $miembros = $catalogo->filter(function ($otro) use ($metodo, $grupo) {
+                    return PlanProduccionGrupoSupport::{$metodo}(
+                        PlanProduccionGrupoSupport::claveDeFila($otro->sku, $otro->nombre)
+                    ) === $grupo;
+                })->values();
+                $primero = $miembros->first();
+                if (! $primero) {
+                    continue;
+                }
+                $clave = $this->claveCatalogo($primero->id, null, $concepto);
+                if (! array_key_exists($clave, $valores)) {
+                    continue;
+                }
+                foreach ($miembros as $miembro) {
+                    $this->guardarValor($semana->id, $this->claveCatalogo($miembro->id, null, $concepto), $valores[$clave]);
+                }
+            }
+        }
+    }
+
+    /** @param  \Illuminate\Support\Collection<int, PlanProduccionCatalogo>  $catalogo */
+    public function valorGrupo(?array $mapa, $catalogo, string $grupo, string $concepto): ?float
+    {
+        $metodo = match ($concepto) {
+            'carros_adelantados' => 'grupoAdelantadosDe',
+            'unidades' => 'grupoUnidadesDe',
+            default => 'grupoCarrosDe',
+        };
+        foreach ($catalogo as $item) {
+            if (PlanProduccionGrupoSupport::{$metodo}(
+                PlanProduccionGrupoSupport::claveDeFila($item->sku, $item->nombre)
+            ) !== $grupo) {
+                continue;
+            }
+            $valor = $this->valor($mapa, $this->claveCatalogo($item->id, null, $concepto));
+            if ($valor !== null) {
+                return $valor;
+            }
+        }
+
+        return null;
     }
 
     private function guardarValor(int $semanaId, string $clave, mixed $valor): void
@@ -337,24 +454,6 @@ class PlanProduccionService
             'fecha' => $fecha,
             'concepto' => $concepto,
         ]);
-    }
-
-    /** @param  list<string>  $feriados */
-    private function guardarFeriados(PlanProduccionSemana $semana, array $feriados): void
-    {
-        $validas = $this->fechasSemana($semana);
-        PlanProduccionFeriado::query()->where('semana_id', $semana->id)->get()
-            ->each(fn (PlanProduccionFeriado $fila) => $fila->delete());
-        foreach ($feriados as $fecha) {
-            $fecha = trim((string) $fecha);
-            if (! in_array($fecha, $validas, true)) {
-                continue;
-            }
-            PlanProduccionFeriado::query()->create([
-                'semana_id' => $semana->id,
-                'fecha' => $fecha,
-            ]);
-        }
     }
 
     private function assertBorrador(PlanProduccionSemana $semana): void

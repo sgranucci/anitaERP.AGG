@@ -10,6 +10,25 @@
 }
 .pp-grid td, .pp-grid th { vertical-align: middle; white-space: nowrap; }
 .pp-grid .pp-prod { white-space: normal; min-width: 14rem; }
+.pp-org.tabla-ancha {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 62rem;
+}
+.pp-org .pp-c-cod { width: 3.4%; }
+.pp-org .pp-c-peso { width: 4.2%; }
+.pp-org .pp-c-prod { width: 23%; }
+.pp-org .pp-c-num { width: 6.5%; }
+.pp-org .pp-c-adel { width: 5.6%; }
+.pp-org .pp-c-unid { width: 5.2%; }
+.pp-org .pp-c-carros { width: 4.6%; }
+.pp-org .pp-c-dia { width: 5.2%; }
+.pp-org .pp-c-total { width: 4.6%; }
+.pp-org .pp-prod {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
+}
 .pp-sug { display: block; color: #5d6d7e; font-size: .72rem; font-weight: 400; }
 .pp-link {
     display: inline-block;
@@ -18,7 +37,130 @@
     font-size: .75rem;
 }
 .pp-feriado { background: #fcf3cf; }
+.pp-dia-nombre { font-weight: 700; white-space: nowrap; min-width: 8.6rem; }
+.pp-feriado-marca { display: block; font-size: .68rem; font-weight: 700; color: #9a7d0a; }
+.pp-dia-fecha { display: block; font-weight: 600; font-size: .62rem; }
 .pp-bloque td { background: #eaf2f8; font-weight: 700; }
 .pp-diff { color: #922b21; font-weight: 700; }
 .pp-ok { color: #196f3d; }
 .pp-dia { text-align: center; }
+.pp-hoja-titulo {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 2px solid #17202A;
+    margin-bottom: .6rem;
+    padding-bottom: .25rem;
+    font-size: 1.05rem;
+}
+.pp-org { font-size: .82rem; }
+.pp-org thead th {
+    background: #f4f6f7;
+    color: #17202A;
+    text-align: center;
+    font-size: .66rem;
+    font-weight: 700;
+    line-height: 1.05;
+    border: 1px solid #17202A;
+    padding: .15rem .08rem;
+    white-space: normal;
+}
+/* Tres filas de cabecera: cada una queda debajo de la anterior al scrollear.
+   Si todas usan top:0, unidades y carros se montan sobre ACTUAL. */
+.pp-org.tabla-ancha thead tr:nth-child(1) th {
+    top: 0;
+    z-index: 7;
+}
+.pp-org.tabla-ancha thead tr:nth-child(2) th {
+    top: var(--pp-h1, 1.35rem);
+    z-index: 6;
+}
+.pp-org.tabla-ancha thead tr:nth-child(2) th[rowspan] {
+    top: var(--pp-h1, 1.35rem);
+    z-index: 7;
+}
+.pp-org.tabla-ancha thead tr:nth-child(3) th {
+    top: var(--pp-h2, 3.1rem);
+    z-index: 6;
+}
+.pp-org thead tr.pp-grupos th {
+    font-size: .72rem;
+    letter-spacing: .04em;
+    padding: .22rem .1rem;
+}
+.pp-org thead tr.pp-grupos th:nth-child(1) { background: #e5e8eb; }
+.pp-org thead tr.pp-grupos th:nth-child(2) { background: #fdecea; }
+.pp-org thead tr.pp-grupos th:nth-child(3) { background: #d4e6f1; }
+.pp-org thead th.pp-g-venta,
+.pp-org td.pp-g-venta { background: #fff8f7; }
+.pp-org thead th.pp-g-stock,
+.pp-org td.pp-g-stock { background: #f7fbfe; }
+.pp-org thead th.pp-g-prod,
+.pp-org thead th.pp-g-dia,
+.pp-org thead th.pp-g-total { background: #eaf3f9; }
+.pp-org thead th.pp-g-dia.pp-feriado,
+.pp-org td.pp-feriado { background: #fcf3cf; }
+.pp-org td.pp-g-venta,
+.pp-org th.pp-g-venta,
+.pp-org td.pp-g-prod,
+.pp-org th.pp-g-prod,
+.pp-org td.pp-g-total,
+.pp-org th.pp-g-total { border-left: 2px solid #17202A; }
+.pp-org td {
+    border: 1px solid #5d6d7e;
+    padding: .05rem .15rem;
+    height: 1.35rem;
+}
+.pp-org .pp-prod { font-size: .8rem; }
+.pp-org input.pp-num {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: 0 .05rem;
+    font-weight: 600;
+    font-size: .78rem;
+}
+.pp-grid input.pp-venta { color: #c0392b; }
+.pp-grid input.pp-stock { color: #1a5276; }
+.pp-org td.pp-unido-inicio,
+.pp-org td.pp-unido-medio,
+.pp-org td.pp-unido-fin { background: #f8fbfd; }
+.pp-org td.pp-unido-inicio {
+    border-bottom-color: #f8fbfd;
+    position: relative;
+    overflow: visible;
+}
+.pp-org td.pp-unido-medio {
+    border-top-color: #f8fbfd;
+    border-bottom-color: #f8fbfd;
+}
+.pp-org td.pp-unido-fin { border-top-color: #f8fbfd; }
+.pp-org td.pp-unido-inicio input.pp-num,
+.pp-org td.pp-unido-inicio .pp-unido-texto {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    text-align: center;
+    background: transparent;
+}
+.pp-org td.pp-unido-inicio .pp-unido-texto {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pp-proceso td { font-weight: 700; }
+.pp-org .pp-bloque td { background: #fff; font-weight: 700; }
+.pp-org tr.pp-bloque td.pp-g-venta,
+.pp-org tr.pp-bloque td.pp-g-stock {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.05;
+    font-size: .66rem;
+    height: auto;
+    padding: .12rem .08rem;
+}
