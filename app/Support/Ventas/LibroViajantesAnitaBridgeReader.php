@@ -18,9 +18,10 @@ use Illuminate\Support\Facades\Log;
 final class LibroViajantesAnitaBridgeReader
 {
     // El Bierzo: CUIT = ven_cuit_cli (no ven_cuit_cliente del .def histórico).
+    // Nombre y dirección al final: el bridge parte por | sin respetar escape.
     private const VENTA_CAMPOS = 'ven_cliente,ven_tipo,ven_letra,ven_sucursal,ven_nro,ven_fecha,ven_monto,'
-        .'ven_gravado,ven_gravado_ot,ven_exento,ven_logistica,ven_cod_mon,ven_cotizacion,ven_nombre_cliente,'
-        .'ven_cuit_cli,ven_direccion_cli,ven_vendedor,ven_terminal,ven_empresa';
+        .'ven_gravado,ven_gravado_ot,ven_exento,ven_logistica,ven_cod_mon,ven_cotizacion,'
+        .'ven_vendedor,ven_terminal,ven_empresa,ven_cuit_cli,ven_nombre_cliente,ven_direccion_cli';
 
     /**
      * Campos auxpag reales El Bierzo (CobranzaAnitaCheBanEsquemaSupport).
@@ -29,6 +30,12 @@ final class LibroViajantesAnitaBridgeReader
     private const AUXPAG_CAMPOS = 'axp_pro,axp_fecha,axp_rec,axp_tipo,axp_nro,axp_tipo_ap,'
         .'axp_monto_ap,axp_cod_mon_co,axp_letra_comp,axp_sucursal,axp_vendedor,'
         .'axp_letra_cob,axp_sucursal_cob';
+
+    private const CLIMAE_CAMPOS = 'clim_cliente,clim_cuit,clim_nombre';
+
+    // stkv_nro_orden: l-viajante recorre mkstkmov3 y el último precio vale para el renglón bonificado.
+    private const STKMOV_CAMPOS = 'stkv_tipo,stkv_letra,stkv_sucursal,stkv_nro,stkv_nro_orden,stkv_articulo,'
+        .'stkv_cantidad,stkv_precio,stkv_cod_impuesto,stkv_descuento,stkv_dto_gral';
 
     public function __construct(
         private readonly ApiAnita $api = new ApiAnita,
@@ -191,6 +198,119 @@ final class LibroViajantesAnitaBridgeReader
         }
 
         return $index;
+    }
+
+    /**
+     * @param  list<string>  $codigosCliente  padded 6
+     * @param  list<string>  $errores
+     * @return array<string, array<string, mixed>> clim_cliente => fila
+     */
+    public function indexarClimae(array $codigosCliente, array &$errores = []): array
+    {
+        $codigosCliente = array_values(array_unique(array_filter(array_map(
+            static fn ($c) => ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita((string) $c),
+            $codigosCliente,
+        ))));
+        if ($codigosCliente === []) {
+            return [];
+        }
+
+        $index = [];
+        foreach (array_chunk($codigosCliente, 40) as $chunk) {
+            $in = implode(',', array_map(fn ($c) => "'".$this->esc($c)."'", $chunk));
+            $filas = $this->listar(
+                'ventas',
+                'climae',
+                self::CLIMAE_CAMPOS,
+                ' WHERE clim_cliente IN ('.$in.')',
+                'clim_cliente',
+                $errores,
+                'libro-viajante-climae',
+            );
+            foreach ($filas as $fila) {
+                $cod = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita(
+                    (string) ($fila['clim_cliente'] ?? ''),
+                );
+                if ($cod !== '') {
+                    $index[$cod] = $fila;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * Líneas stkmov de los comprobantes (NCB/NDB de bonificación en liquidación).
+     *
+     * @param  list<array{tipo:string,letra:string,sucursal:int,nro:int}>  $claves
+     * @param  list<string>  $errores
+     * @return array<string, list<array<string, mixed>>> claveDocumento => líneas
+     */
+    public function indexarStkmovPorClave(array $claves, array &$errores = []): array
+    {
+        if ($claves === []) {
+            return [];
+        }
+
+        $porTipo = [];
+        foreach ($claves as $c) {
+            $tipo = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($c['tipo'] ?? ''));
+            $nro = (int) ($c['nro'] ?? 0);
+            if ($tipo === '' || $nro <= 0) {
+                continue;
+            }
+            $porTipo[$tipo][$nro] = true;
+        }
+
+        $index = [];
+        foreach ($porTipo as $tipo => $nrosSet) {
+            $nros = array_keys($nrosSet);
+            foreach (array_chunk($nros, 80) as $chunk) {
+                $where = " WHERE stkv_tipo = '".$this->esc($tipo)."' AND stkv_nro IN ("
+                    .implode(',', array_map('intval', $chunk)).')';
+                $filas = $this->listar(
+                    'ventas',
+                    'stkmov',
+                    self::STKMOV_CAMPOS,
+                    $where,
+                    'stkv_tipo, stkv_nro, stkv_nro_orden',
+                    $errores,
+                    'libro-viajante-stkmov',
+                );
+                foreach ($filas as $fila) {
+                    $t = ClienteCuentacorrienteAnitaImportClaveSupport::tipo((string) ($fila['stkv_tipo'] ?? ''));
+                    $letra = ClienteCuentacorrienteAnitaImportClaveSupport::letra((string) ($fila['stkv_letra'] ?? ''));
+                    $suc = (int) ($fila['stkv_sucursal'] ?? 0);
+                    $nro = (int) ($fila['stkv_nro'] ?? 0);
+                    $clave = ClienteCuentacorrienteAnitaImportClaveSupport::claveDocumento($t, $letra, $suc, $nro);
+                    $index[$clave][] = $fila;
+                }
+            }
+        }
+
+        foreach ($index as $clave => $lineas) {
+            $ordenados = [];
+            foreach ($lineas as $i => $linea) {
+                $ordenados[] = ['i' => $i, 'linea' => $linea];
+            }
+            usort($ordenados, static function (array $a, array $b): int {
+                $cmp = ((int) ($a['linea']['stkv_nro_orden'] ?? 0)) <=> ((int) ($b['linea']['stkv_nro_orden'] ?? 0));
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+
+                return $a['i'] <=> $b['i'];
+            });
+            $index[$clave] = array_map(static fn (array $x) => $x['linea'], $ordenados);
+        }
+
+        return $index;
+    }
+
+    private function esc(string $valor): string
+    {
+        return str_replace("'", "''", $valor);
     }
 
     private function whereEmpresaCampo(string $campo, int $empresaAnita): string

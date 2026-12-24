@@ -1241,6 +1241,7 @@ class FacturacionService
 							$empresa->nroinscripcion,
 							$codigoTipoTransaccion,
 							$puntoventa,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
 						);
 					}
 					break;
@@ -1789,7 +1790,9 @@ class FacturacionService
 						PedidoFacturacionProfiler::etapa('arca_caea_inicio');
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							$deferAnitaPedido && $replicaAnitaPedido, [], false, false, $replicaAnitaPedido);
+							$deferAnitaPedido && $replicaAnitaPedido,
+							ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
+							false, false, $replicaAnitaPedido);
 						PedidoFacturacionProfiler::etapa('arca_caea_fin');
 
 						if ($omitirAnitaAsiento && ! $deferAnitaPedido && $replicaAnitaPedido) {
@@ -2454,7 +2457,7 @@ class FacturacionService
 						$puntoventa,
 					);
 					if (is_array($numero)) {
-						return $numero;
+						return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico($numero);
 					}
 					break;
 				case 'A':
@@ -2742,7 +2745,9 @@ class FacturacionService
 						self::borraAnita(substr($venta['codigo'], 0, 3), $letra, 
 											$puntoventa->codigo, $venta['numerocomprobante'], $empresa->codigo);
 
-					return $this->errorFacturacionParaOperador($e);
+					return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico(
+						$this->errorFacturacionParaOperador($e)
+					);
 				}
 			}
 		}
@@ -4988,7 +4993,7 @@ class FacturacionService
 			};
 		}
 
-		return $this->emitirFacturaOtDesdeDataFactura(
+		return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico($this->emitirFacturaOtDesdeDataFactura(
 			$data,
 			$dataFactura,
 			$cliente,
@@ -5003,7 +5008,7 @@ class FacturacionService
 			$pedidos_combinacion_id,
 			$ordenestrabajo_id,
 			$hookConsumoOt
-		);
+		));
 	}
 
 	/**
@@ -5518,7 +5523,8 @@ class FacturacionService
 					{
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							true, [], false, false, $this->replicaFacturacionAdministrativaEnAnita());
+							true, ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
+							false, false, $this->replicaFacturacionAdministrativaEnAnita());
 					}
 
 					// Remito físico ERP (Ferli OT / Bierzo FAC): misma regla que facturación por pedido.
@@ -6403,7 +6409,9 @@ class FacturacionService
 						// Solicita CAE/CAEA en ARCA (último paso del flujo estándar).
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							$deferVencaeAnita, [], false, ! empty($data['omitir_envio_mail_automatico']),
+							$deferVencaeAnita,
+							ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap(is_array($opcionesEmision) ? $opcionesEmision : null),
+							false, ! empty($data['omitir_envio_mail_automatico']),
 							$this->replicaFacturacionAdministrativaEnAnita() && ! $omitirSincronizacionAnita);
 						if ($deferVencaeAnita) {
 							$vencaePendiente = $this->armarVencaePendienteDesdeCaePendiente([
@@ -12916,6 +12924,7 @@ class FacturacionService
 							$codigoTipoTransaccion,
 							$puntoventa,
 							(int) $numeroComprobante,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
 						);
 						if ($caeRecuperado !== null) {
 							$cae = $caeRecuperado;
@@ -13116,13 +13125,20 @@ class FacturacionService
 	}
 
 	/**
-	 * @return array{error: string}
+	 * El aviso al operador no puede tapar el texto de ARCA: el salto a CAEA
+	 * clasifica `error_tecnico`. `error` sigue siendo lo que ve la pantalla.
+	 *
+	 * @return array{error: string, error_tecnico?: string}
 	 */
 	private function errorFacturacionParaOperador(\Throwable $e, ?string $siNoEsTransporte = null): array
 	{
-		$aviso = ArcaWsfeEmisionResiliencia::mensajeOperadorSiTransporte($e->getMessage());
+		$tecnico = trim($e->getMessage());
+		$aviso = ArcaWsfeEmisionResiliencia::mensajeOperadorSiTransporte($tecnico);
 		if ($aviso !== null) {
-			return ['error' => $aviso];
+			return [
+				'error' => $aviso,
+				'error_tecnico' => $tecnico,
+			];
 		}
 
 		$original = $siNoEsTransporte ?? $e->getMessage();
@@ -13173,7 +13189,7 @@ class FacturacionService
 	 *
 	 * @return array{cae:string,fechavencimientocae:string}|null
 	 */
-	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante): ?array
+	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante, array $opcionesTimeout = []): ?array
 	{
 		if (! FacturacionCircuitoAfipSupport::esModoEmisionArcaOnline($puntoventa->modofacturacion ?? null)) {
 			return null;
@@ -13184,6 +13200,7 @@ class FacturacionService
 				$empresa->nroinscripcion,
 				$codigoTipoTransaccion,
 				$puntoventa,
+				$opcionesTimeout,
 			);
 		} catch (\Throwable $e) {
 			return null;
@@ -13198,6 +13215,7 @@ class FacturacionService
 			$codigoTipoTransaccion,
 			$puntoventa,
 			$numeroComprobante,
+			$opcionesTimeout,
 		);
 
 		if (! is_array($consulta) || empty($consulta['cae'])) {

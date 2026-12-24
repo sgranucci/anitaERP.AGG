@@ -731,20 +731,25 @@ class FacturaElectronicaService
 		];
 	}
 
-	public function consultaCompEnviado($nroinscripcion, $tipotransaccion, $puntoventa, $numero)
+	public function consultaCompEnviado($nroinscripcion, $tipotransaccion, $puntoventa, $numero, array $opciones = [])
 	{
 		if ($this->debeUsarSoapWsfe($puntoventa) || $this->debeUsarSoapMtxca($puntoventa) || $this->debeUsarSoapWsfex($puntoventa)) {
 			$empresaId = (int) ($puntoventa->empresa_id ?? 0);
 			if ($empresaId < 1) {
 				return -1;
 			}
+			$soapTimeoutPos = ArcaWsfeEmisionResiliencia::soapTimeoutPosParaOpciones(
+				$opciones,
+				(string) ($puntoventa->webservice ?? ''),
+			);
 
 			if ($this->debeUsarSoapMtxca($puntoventa)) {
 				return $this->arcaMtxcaFacturaElectronicaService->consultaComprobanteEmitido(
 					$empresaId,
 					(int) $puntoventa->codigo,
 					(int) $tipotransaccion,
-					(int) $numero
+					(int) $numero,
+					$soapTimeoutPos,
 				);
 			}
 
@@ -753,7 +758,8 @@ class FacturaElectronicaService
 					$empresaId,
 					(int) $puntoventa->codigo,
 					(int) $tipotransaccion,
-					(int) $numero
+					(int) $numero,
+					$soapTimeoutPos,
 				);
 			}
 
@@ -761,7 +767,8 @@ class FacturaElectronicaService
 				$empresaId,
 				(int) $puntoventa->codigo,
 				(int) $tipotransaccion,
-				(int) $numero
+				(int) $numero,
+				$soapTimeoutPos,
 			);
 		}
 

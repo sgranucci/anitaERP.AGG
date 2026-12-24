@@ -730,6 +730,7 @@
         $ocCotizacionEnCabecera = $ocLayoutCompacto;
         $ocCambioPrecioPorLinea = [];
         $ocLineasPrecioModificado = 0;
+        $ocLineasConRecepcionFlip = [];
         if (isset($data) && $data && (int) ($data->id ?? 0) > 0) {
             $ocCambioPrecioPorLinea = \App\Support\Compras\OrdencompraPrecioCambioSupport::resumenPorOrdencompra($data);
             foreach ($ocCambioPrecioPorLinea as $filaCambioPrecio) {
@@ -737,6 +738,9 @@
                     $ocLineasPrecioModificado++;
                 }
             }
+            $ocLineasConRecepcionFlip = array_flip(
+                \App\Support\Compras\OrdencompraLineaRecepcionSupport::idsLineasConRecepcion((int) $data->id)
+            );
         }
         $ocColspanMetaArticulos = $soloLectura ? 15 : 16;
         if (! $ocPedirPartidaCapex) {
@@ -1040,6 +1044,7 @@
                     }
                     $_cantConEntregas = $ocEntregaSemanal && $_entregasCount > 0;
                     $_linIdCambioPrecio = (int) ($linea->id ?? 0);
+                    $_lineaConRecepcion = $_linIdCambioPrecio > 0 && isset($ocLineasConRecepcionFlip[$_linIdCambioPrecio]);
                     $_cambioPrecioLin = $ocCambioPrecioPorLinea[$_linIdCambioPrecio] ?? null;
                     $_precioLineaActual = (float) old('precios.'.$idx, $linea->precio ?? 0);
                     $_precioOriginalLin = $_cambioPrecioLin['original'] ?? $_precioLineaActual;
@@ -1049,7 +1054,7 @@
                         || abs($_precioLineaActual - (float) $_precioOriginalLin) > 0.00005
                     );
                 @endphp
-                <tr class="item-ordencompra-articulo{{ $_precioModificadoLin ? ' oc-linea-precio-modificado' : '' }}" data-maneja-stock-color-talle="{{ $_manejaColorTalle ? '1' : '0' }}" data-precio-original="{{ $_cambioPrecioLin !== null ? $_precioOriginalLin : '' }}">
+                <tr class="item-ordencompra-articulo{{ $_precioModificadoLin ? ' oc-linea-precio-modificado' : '' }}" data-maneja-stock-color-talle="{{ $_manejaColorTalle ? '1' : '0' }}" data-precio-original="{{ $_cambioPrecioLin !== null ? $_precioOriginalLin : '' }}" data-oc-linea-con-recepcion="{{ ! empty($_lineaConRecepcion) ? '1' : '0' }}">
                     <td>
                         <input type="hidden" class="ordencompra_articulo_id" name="ordencompra_articulo_ids[]" value="{{ old('ordencompra_articulo_ids.'.$idx, $linea->id ?? '') }}">
                         <input type="hidden" class="articulo_id" name="articulo_ids[]" value="{{ old('articulo_ids.'.$idx, $linea->articulo_id ?? '') }}">
@@ -1254,9 +1259,15 @@
                     </td>
                     @if (!$soloLectura)
                         <td class="text-center">
-                            <button type="button" title="Eliminar línea" class="btn-accion-tabla eliminar_ordencompra_articulo tooltipsC">
-                                <i class="fa fa-times-circle text-danger"></i>
-                            </button>
+                            @if (! empty($_lineaConRecepcion))
+                                <button type="button" title="No se puede quitar: la l&iacute;nea ya est&aacute; en una recepci&oacute;n" class="btn-accion-tabla eliminar_ordencompra_articulo tooltipsC" disabled>
+                                    <i class="fa fa-times-circle text-muted"></i>
+                                </button>
+                            @else
+                                <button type="button" title="Eliminar línea" class="btn-accion-tabla eliminar_ordencompra_articulo tooltipsC">
+                                    <i class="fa fa-times-circle text-danger"></i>
+                                </button>
+                            @endif
                         </td>
                     @endif
                 </tr>

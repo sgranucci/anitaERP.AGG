@@ -30,15 +30,17 @@
                 <input type="hidden" name="consultar" value="1">
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
-                        Mismo listado que Anita (l-stkmovint, x agrupación). Suma el stock de
-                        Villafranca y de El Bierzo. Entran todas las facturas y notas de crédito.
+                        Mismo listado que Anita (l-stkmovint, x agrupación). Entran todas las facturas y notas de crédito.
+                        La línea elige si se lee Bierzo, Villafranca o ambos.
                     </p>
+                    @include('stock.stkmov_int_agrupacion_reporte.partials.chips_linea')
                     @if (! empty($error))
                         <div class="alert alert-warning">{{ $error }}</div>
                     @endif
                     @if (! empty($aviso))
                         <div class="alert alert-warning">{{ $aviso }}</div>
                     @endif
+                    <input type="hidden" name="linea" id="linea" value="{{ $filtros['linea'] ?? 'todos' }}">
                     <div class="form-group row">
                         <label for="fecha_desde" class="col-lg-2 control-label text-right pr-2">Desde</label>
                         <div class="col-lg-3">
@@ -74,6 +76,7 @@
                 <div class="card-body pt-0">
                     @if ($totales)
                         <div class="mb-2">
+                            <span class="badge badge-info mr-1">Línea: {{ \App\Support\Stock\StkmovIntAgrupacionReporteFiltros::etiquetaLinea($filtros['linea'] ?? null) }}</span>
                             <span class="badge badge-info mr-1">Artículos: {{ (int) ($totales['articulos'] ?? 0) }}</span>
                             <span class="badge badge-dark mr-1">Saldo kg: {{ number_format((float) ($totales['saldo'] ?? 0), 2, ',', '.') }}</span>
                             <span class="badge badge-secondary mr-1">Total: {{ number_format((float) ($totales['total'] ?? 0), 2, ',', '.') }}</span>
@@ -115,7 +118,7 @@
     'tituloId' => 'stkmov-int-agr-titulo',
     'subtituloId' => 'stkmov-int-agr-subtitulo',
     'titulo' => 'Consultando movimientos…',
-    'subtitulo' => 'Lee Anita Villafranca y Bierzo. Puede demorar. No cierre la página.',
+    'subtitulo' => 'Lee Anita según la línea elegida. Puede demorar. No cierre la página.',
 ])
 @endsection
 

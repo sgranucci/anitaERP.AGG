@@ -848,7 +848,9 @@ function leeUnCliente(cliente_id, codigocliente, avisar)
                     }
 
                     clienteInvalidoAvisadoClave = '';
-                    $('#codigocliente').removeAttr('data-cliente-invalido');
+                    $('#codigocliente').removeAttr('data-cliente-invalido').removeClass('is-invalid').removeAttr('title')
+                        .off('input.clienteNoEncontrado');
+                    $('#nombrecliente').removeClass('text-danger');
                     aplicarDatosClienteEnFormulario();
                     window.__clienteAvisosIniciales = data.avisos || [];
                     if (window.clienteAvisos && typeof window.clienteAvisos.mostrar === 'function') {
@@ -883,6 +885,7 @@ function leeUnCliente(cliente_id, codigocliente, avisar)
                 $('#codigocliente').focus();
             }
         }).fail(function(jqXHR, textStatus, errorThrown) {
+                var mensajeNoEncontrado = (jqXHR && jqXHR.responseJSON && jqXHR.responseJSON.mensaje) || '';
                 if (typeof window.limpiarSeleccionClienteOperacion === 'function') {
                     window.limpiarSeleccionClienteOperacion();
                 } else {
@@ -891,6 +894,17 @@ function leeUnCliente(cliente_id, codigocliente, avisar)
                     if (typeof window.invalidarEstadoPadronOperacion === 'function') {
                         window.invalidarEstadoPadronOperacion();
                     }
+                }
+                if (mensajeNoEncontrado !== '' && !(cliente_id > 0)) {
+                    $('#codigocliente').val(codigocliente)
+                        .attr('data-cliente-invalido', '1')
+                        .addClass('is-invalid')
+                        .attr('title', mensajeNoEncontrado)
+                        .one('input.clienteNoEncontrado', function () {
+                            $(this).removeClass('is-invalid').removeAttr('title');
+                            $('#nombrecliente').removeClass('text-danger').val('');
+                        });
+                    $('#nombrecliente').val(mensajeNoEncontrado).addClass('text-danger');
                 }
                 $('#codigocliente').focus();
         }).always(function () {

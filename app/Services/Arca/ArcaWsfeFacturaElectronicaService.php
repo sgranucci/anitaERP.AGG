@@ -189,13 +189,13 @@ class ArcaWsfeFacturaElectronicaService
     /**
      * Consulta un comprobante ya emitido (verificación post-FECAESolicitar).
      */
-    public function feCompConsultar(int $empresaId, int $ptoVta, int $cbteTipo, int $cbteNro): object
+    public function feCompConsultar(int $empresaId, int $ptoVta, int $cbteTipo, int $cbteNro, ?int $soapTimeoutSeconds = null): object
     {
         $this->assertTransporteSoap();
         $cuit = $this->cuitEmisor($empresaId);
         $ctx = $this->resolveWsaaContext($empresaId);
         $ts = $this->wsaa->getTokenSign((string) config('arca_wsfe.wsaa_service_id'), $ctx);
-        $client = $this->soapClient();
+        $client = $this->soapClient($soapTimeoutSeconds);
 
         try {
             $raw = $client->FECompConsultar([
@@ -594,11 +594,11 @@ class ArcaWsfeFacturaElectronicaService
      *
      * @return array{cae: string, fechavencimientocae: string}|int -1 si no hay match autorizado
      */
-    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero): array|int
+    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero, ?int $soapTimeoutSeconds = null): array|int
     {
         $this->assertTransporteSoap();
         try {
-            $result = $this->feCompConsultar($empresaId, $ptoVta, $cbteTipo, $numero);
+            $result = $this->feCompConsultar($empresaId, $ptoVta, $cbteTipo, $numero, $soapTimeoutSeconds);
         } catch (Exception $e) {
             return -1;
         }

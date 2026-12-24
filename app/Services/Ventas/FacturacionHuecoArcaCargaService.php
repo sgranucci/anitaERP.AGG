@@ -373,8 +373,10 @@ final class FacturacionHuecoArcaCargaService
     {
         $base = $codigoAfip >= 200 && $codigoAfip < 250 ? $codigoAfip - 200 : $codigoAfip;
 
+        // Facturas primero: en El Bierzo las NC del PV 10 son NCP de Anita y, si van
+        // adelante, el cupo diario no llega a una FAC autorizada que el ERP no grabó.
         return match (true) {
-            in_array($base, [3, 8, 13, 53], true) => 0,
+            in_array($base, [1, 6, 11, 51], true) => 0,
             in_array($base, [2, 7, 12, 52], true) => 1,
             default => 2,
         };

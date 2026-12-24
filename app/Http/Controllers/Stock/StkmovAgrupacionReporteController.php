@@ -149,7 +149,7 @@ class StkmovAgrupacionReporteController extends Controller
     {
         $signos = StkmovAgrupacionReporteSupport::signosDe($filtros['comprobantes'] ?? []);
         $filtros['comprobantes'] = array_keys($signos);
-        $firma = md5(json_encode($filtros).'|'.json_encode($signos));
+        $firma = md5(json_encode($filtros).'|'.json_encode($signos).'|grupos-venta-00G|sin-pv-villafranca');
         $cache = session('stkmov_agrupacion_reporte');
         if (is_array($cache) && ($cache['firma'] ?? '') === $firma && is_array($cache['resultado'] ?? null)) {
             return $cache['resultado'];

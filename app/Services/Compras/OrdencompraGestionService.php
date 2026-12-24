@@ -47,6 +47,7 @@ use App\Support\Compras\OrdencompraTratamientoMovimientosSupport;
 use App\Support\Compras\OrdencompraSolicitanteSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
 use App\Support\Compras\ProveedorOperativoComprasSupport;
+use App\Support\Database\DbContencionSupport;
 use App\Support\Compras\RequisicionLineasOcSupport;
 use App\Support\Compras\SuscripcionSupport;
 use App\Support\Compras\ValidacionPresupuestoPartidaCapexLineas;
@@ -56,6 +57,7 @@ use App\Support\Stock\SurmarSupport;
 use Auth;
 use Carbon\Carbon;
 use DB;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -706,6 +708,15 @@ class OrdencompraGestionService
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
+
+            if ($e instanceof QueryException
+                && DbContencionSupport::esViolacionClaveForanea($e, 'ordencompra_articulo')
+            ) {
+                return [
+                    'mensaje' => 'error',
+                    'errores' => 'No se puede quitar un renglón de la orden de compra que ya está vinculado a una recepción. Recargue la orden, deje esas líneas y vuelva a grabar.',
+                ];
+            }
 
             return ['mensaje' => 'error', 'errores' => $e->getMessage()];
         }

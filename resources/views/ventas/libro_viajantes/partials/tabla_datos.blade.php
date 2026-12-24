@@ -102,7 +102,7 @@
                     $ventaId = (int) ($fila['venta_id'] ?? 0);
                     $cobranzaId = (int) ($fila['cobranza_id'] ?? 0);
                 @endphp
-                @if ($puedeVerVenta && $ventaId > 0 && ($fila['seccion'] ?? '') !== 'cobranzas')
+                @if ($puedeVerVenta && $ventaId > 0)
                     <a class="text-primary" target="_blank" rel="noopener"
                         href="{{ route('editar_factura', ['id' => $ventaId, 'origen' => 'modal_consulta', 'vista' => 'consulta']) }}">
                         {{ $fila['numero'] ?? '' }}

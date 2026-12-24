@@ -350,6 +350,27 @@ class ClienteRepository implements ClienteRepositoryInterface
         return $cliente;
     }
 
+	public function motivoNoEncontradoPorCodigo($codigo): string
+	{
+		$codigo = trim((string) $codigo);
+		$cliente = $this->model->with('vendedores:id,nombre')
+			->where('codigo', $codigo)
+			->first(['id', 'codigo', 'vendedor_id']);
+
+		if ($cliente === null) {
+			return 'No existe el cliente con código '.$codigo.'.';
+		}
+
+		$vendedores = $this->vendedorRepository->leeVendedoresAsociados();
+		if (count($vendedores) > 0 && ! in_array((int) $cliente->vendedor_id, array_map('intval', $vendedores), true)) {
+			$nombreVendedor = $cliente->vendedores->nombre ?? ('id '.$cliente->vendedor_id);
+
+			return 'El cliente '.$codigo.' es del vendedor '.$nombreVendedor.', que no está asociado a su usuario.';
+		}
+
+		return 'No se encontró el cliente con código '.$codigo.'.';
+	}
+
 	public function findPorCodigo($codigo)
     {
 		// Filtra vendedores

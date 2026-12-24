@@ -36,11 +36,11 @@ final class ElBierzoFacturacionCaeaSaltoSupport
     public static function ejecutarConReintento(array $data, callable $emitir, ?callable $resolverIds = null): mixed
     {
         if (! self::habilitado()) {
-            return $emitir($data);
+            return self::sinErrorTecnico($emitir($data));
         }
         // Número forzado (recuperación de un hueco ARCA): el número y su CAE son de ese PV.
         if ((int) ($data['numerocomprobante_forzado'] ?? 0) > 0) {
-            return $emitir($data);
+            return self::sinErrorTecnico($emitir($data));
         }
 
         $data = self::aplicarTimeoutPosArca($data);
@@ -48,7 +48,7 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         $originalId = (int) ($data['puntoventa_id'] ?? 0);
         $ids = ($resolverIds ?? [self::class, 'resolverIdsDesdeBd'])($originalId);
         if ($ids === null || (int) $ids['caea_id'] <= 0) {
-            return $emitir($data);
+            return self::sinErrorTecnico($emitir($data));
         }
 
         $webservice = self::normalizarWebservice($ids['webservice'] ?? null);
@@ -62,7 +62,13 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         $resultado = $emitir($data);
 
         $mensajeError = self::mensajeError($resultado);
-        if ($mensajeError !== null && ArcaWsfeEmisionResiliencia::esErrorTransporte($mensajeError)) {
+        if (
+            $mensajeError !== null
+            && (
+                ArcaWsfeEmisionResiliencia::esErrorTransporte($mensajeError)
+                || ArcaWsfeEmisionResiliencia::esMensajeOperadorTransporte($mensajeError)
+            )
+        ) {
             ArcaWsfeEmisionResiliencia::notificarFallaTransporteEmision(
                 $mensajeError,
                 $webservice,
@@ -73,13 +79,9 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         if (
             $mensajeError === null
             || (int) $ids['caea_id'] === (int) $ids['cae_id']
-            || ! ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea(
-                $mensajeError,
-                $usaCaea,
-                $webservice,
-            )
+            || ! self::debeReintentarEnCaea($mensajeError, $usaCaea, $webservice)
         ) {
-            return $resultado;
+            return self::sinErrorTecnico($resultado);
         }
 
         Log::warning('facturacion.el_bierzo.reintento_caea', [
@@ -91,7 +93,26 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         $data['puntoventa_id'] = (int) $ids['caea_id'];
         $resultadoCaea = $emitir($data);
 
-        return self::anexarAvisoCaea($resultadoCaea, (int) $ids['caea_id']);
+        return self::anexarAvisoCaea(self::sinErrorTecnico($resultadoCaea), (int) $ids['caea_id']);
+    }
+
+    /**
+     * El aviso al operador no clasifica como transporte. Si el catch ya lo reescribió
+     * y no dejó el texto de ARCA, igual se salta a CAEA: ese aviso solo sale por caída.
+     */
+    private static function debeReintentarEnCaea(string $mensajeError, bool $usaCaea, ?string $webservice): bool
+    {
+        if (ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea(
+            $mensajeError,
+            $usaCaea,
+            $webservice,
+        )) {
+            return true;
+        }
+
+        return ! $usaCaea
+            && ArcaWsfeEmisionResiliencia::reintentarCaeaSiFallaComunicacion($webservice)
+            && ArcaWsfeEmisionResiliencia::esMensajeOperadorTransporte($mensajeError);
     }
 
     /**
@@ -192,6 +213,14 @@ final class ElBierzoFacturacionCaeaSaltoSupport
             return null;
         }
 
+        $tecnico = $resultado['error_tecnico'] ?? null;
+        if (is_string($tecnico)) {
+            $t = trim($tecnico);
+            if ($t !== '') {
+                return $t;
+            }
+        }
+
         $err = $resultado['error'] ?? null;
         if (! is_string($err)) {
             return null;
@@ -199,6 +228,21 @@ final class ElBierzoFacturacionCaeaSaltoSupport
         $t = trim($err);
 
         return $t !== '' ? $t : null;
+    }
+
+    /**
+     * El operador y el JSON de facturación solo ven `error`.
+     *
+     * @param  mixed  $resultado
+     * @return mixed
+     */
+    public static function sinErrorTecnico(mixed $resultado)
+    {
+        if (is_array($resultado)) {
+            unset($resultado['error_tecnico']);
+        }
+
+        return $resultado;
     }
 
     public static function normalizarWebservice(?string $webservice): ?string

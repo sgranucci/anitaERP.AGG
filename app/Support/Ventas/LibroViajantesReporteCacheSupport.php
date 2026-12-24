@@ -32,7 +32,7 @@ final class LibroViajantesReporteCacheSupport
     {
         $userId = (int) (auth()->id() ?? 0);
 
-        return 'libro_viajantes_reporte_v1_'.$userId.'_'.self::firma($filtros);
+        return 'libro_viajantes_reporte_v2_'.$userId.'_'.self::firma($filtros);
     }
 
     /**

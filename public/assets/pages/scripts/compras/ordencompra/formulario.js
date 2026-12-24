@@ -2509,6 +2509,10 @@ $(function () {
 		$clone.find('.linea-proveedor-etiqueta').text('').attr('title', '');
 		$clone.find('.linea-conversion-hint').addClass('d-none').html('');
 		$clone.removeClass('oc-linea-precio-modificado').attr('data-precio-original', '');
+		$clone.attr('data-oc-linea-con-recepcion', '0');
+		$clone.find('.eliminar_ordencompra_articulo').prop('disabled', false)
+			.attr('title', 'Eliminar línea')
+			.find('i').removeClass('text-muted').addClass('text-danger');
 		$clone.find('.precio-linea').removeAttr('data-precio-original');
 		$clone.find('td.oc-col-precio').removeClass('oc-precio-modificado');
 		$clone.find('.oc-precio-original-leyenda').addClass('d-none').attr('data-tuvo-cambio', '0');
@@ -2554,6 +2558,10 @@ $(function () {
 		var $tbody = $('#tabla-articulos-ordencompra tbody');
 		var $rows = $tbody.find('tr.item-ordencompra-articulo');
 		var $tr = $(this).closest('tr.item-ordencompra-articulo');
+		if (($tr.attr('data-oc-linea-con-recepcion') || '0') === '1') {
+			alert('No se puede quitar esta línea: ya está vinculada a una recepción.');
+			return;
+		}
 		var $sub = $tr.next('tr.item-ordencompra-articulo-sub');
 		if ($rows.length > 1) {
 			$sub.remove();

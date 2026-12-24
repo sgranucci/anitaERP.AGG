@@ -374,6 +374,8 @@ final class ArcaWsfeEmisionResiliencia
         return self::clasificarError($mensaje) === self::CLASE_TRANSPORTE;
     }
 
+    public const MENSAJE_OPERADOR_TRANSPORTE = 'ARCA no responde el servicio de factura electrónica. No se emitió la factura. Puede reintentar en unos minutos.';
+
     /**
      * Texto para el operador cuando ARCA no respondió. null si el error es de datos o de sistema.
      */
@@ -383,7 +385,12 @@ final class ArcaWsfeEmisionResiliencia
             return null;
         }
 
-        return 'ARCA no responde el servicio de factura electrónica. No se emitió la factura. Puede reintentar en unos minutos.';
+        return self::MENSAJE_OPERADOR_TRANSPORTE;
+    }
+
+    public static function esMensajeOperadorTransporte(?string $mensaje): bool
+    {
+        return trim((string) $mensaje) === self::MENSAJE_OPERADOR_TRANSPORTE;
     }
 
     public static function esErrorDatos(?string $mensaje): bool
@@ -488,6 +495,25 @@ final class ArcaWsfeEmisionResiliencia
         $desdeConfig = (int) config($configKey.'.soap_timeout_pos', 0);
 
         return $desdeConfig > 0 ? max(5, $desdeConfig) : null;
+    }
+
+    /**
+     * Subconjunto de opciones_emision que decide el timeout SOAP del CAE.
+     *
+     * @param  array<string, mixed>|null  $opcionesEmision
+     * @return array<string, mixed>
+     */
+    public static function opcionesTimeoutSoap(?array $opcionesEmision): array
+    {
+        if (! is_array($opcionesEmision)) {
+            return [];
+        }
+
+        return array_intersect_key($opcionesEmision, array_flip([
+            'emision_pos_arca',
+            'aplicar_timeout_pos_arca',
+            'soap_timeout_arca_pos',
+        ]));
     }
 
     /**

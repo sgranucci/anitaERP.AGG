@@ -8,9 +8,11 @@ use App\Models\Compras\Requisicion_Articulo;
 use App\Services\Compras\OrdencompraArticuloPrecioHistoriaService;
 use App\Support\Compras\AhorroLineaSupport;
 use App\Models\Stock\Articulo;
+use App\Support\Compras\OrdencompraLineaRecepcionSupport;
 use App\Support\Compras\OrdencompraNovedadSupport;
 use App\Support\Compras\OrdencompraPrecioCambioSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
+use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Support\Stock\ArticuloStockColorTalleSupport;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -34,12 +36,16 @@ class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryIn
         $usuarioNovedad = Auth::id() ? (int) Auth::id() : null;
 
         if (! isset($data['articulo_ids']) || ! is_array($data['articulo_ids'])) {
+            $lineasBaja = $this->model->where('ordencompra_id', $ordencompra_id)->get();
+            OrdencompraLineaRecepcionSupport::assertPuedeQuitarLineas(
+                $lineasBaja->pluck('id')->map(static fn ($id) => (int) $id)->all()
+            );
             if ($registrarNovedades) {
-                foreach ($this->model->where('ordencompra_id', $ordencompra_id)->get() as $lineaBaja) {
+                foreach ($lineasBaja as $lineaBaja) {
                     OrdencompraNovedadSupport::registrarBajaLinea($lineaBaja, $usuarioNovedad);
                 }
             }
-            $this->model->where('ordencompra_id', $ordencompra_id)->delete();
+            EloquentAuditDeleteSupport::each($this->model->where('ordencompra_id', $ordencompra_id));
 
             return;
         }
@@ -176,12 +182,16 @@ class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryIn
         if (! empty($idsAConservar)) {
             $queryEliminar->whereNotIn('id', $idsAConservar);
         }
+        $lineasBaja = $queryEliminar->get();
+        OrdencompraLineaRecepcionSupport::assertPuedeQuitarLineas(
+            $lineasBaja->pluck('id')->map(static fn ($id) => (int) $id)->all()
+        );
         if ($registrarNovedades) {
-            foreach ($queryEliminar->get() as $lineaBaja) {
+            foreach ($lineasBaja as $lineaBaja) {
                 OrdencompraNovedadSupport::registrarBajaLinea($lineaBaja, $usuarioNovedad);
             }
         }
-        $queryEliminar->delete();
+        EloquentAuditDeleteSupport::each($queryEliminar);
 
         foreach ($aActualizar as $id => $payload) {
             $registro = $this->model->where('id', $id)->where('ordencompra_id', $ordencompra_id)->first();

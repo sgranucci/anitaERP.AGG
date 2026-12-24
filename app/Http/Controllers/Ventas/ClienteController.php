@@ -1303,8 +1303,16 @@ class ClienteController extends Controller
 
     public function leeUnClientePorCodigo($cliente_id)
     {
+        try {
+            $cliente = $this->clienteRepository->findPorCodigo($cliente_id);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'mensaje' => $this->clienteRepository->motivoNoEncontradoPorCodigo($cliente_id),
+            ], 404);
+        }
+
         return $this->clienteConAvisos(
-            ClientePoliticaComercialSupport::anexarPayloadAlCliente($this->clienteRepository->findPorCodigo($cliente_id))
+            ClientePoliticaComercialSupport::anexarPayloadAlCliente($cliente)
         );
 	}
 

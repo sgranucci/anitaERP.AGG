@@ -231,11 +231,11 @@ class ArcaWsfexFacturaElectronicaService
     /**
      * @return array{cae: string, fechavencimientocae: string}|int -1 si no hay match autorizado
      */
-    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero): array|int
+    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero, ?int $soapTimeoutSeconds = null): array|int
     {
         $this->assertTransporteSoap();
         try {
-            $result = $this->fexGetCmp($empresaId, $ptoVta, $cbteTipo, $numero);
+            $result = $this->fexGetCmp($empresaId, $ptoVta, $cbteTipo, $numero, $soapTimeoutSeconds);
         } catch (Exception) {
             return -1;
         }
