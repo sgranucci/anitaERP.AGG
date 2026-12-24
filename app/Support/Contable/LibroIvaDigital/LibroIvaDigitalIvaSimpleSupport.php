@@ -214,8 +214,80 @@ final class LibroIvaDigitalIvaSimpleSupport
      *     detalle_restitucion: list<array<string, mixed>>
      * }
      */
+    /**
+     * Una factura B consolidada por día se abre en sus partes para separar la actividad de cada factura.
+     *
+     * @param  list<array<string, mixed>>  $registros
+     * @return list<array<string, mixed>>
+     */
+    private static function aplanarPartesIvaSimple(array $registros): array
+    {
+        $salida = [];
+        foreach ($registros as $registro) {
+            if (empty($registro['partes_iva_simple']) || ! is_array($registro['partes_iva_simple'])) {
+                $salida[] = $registro;
+
+                continue;
+            }
+
+            $partes = $registro['partes_iva_simple'];
+
+            // El grupo consolidado redondea por alícuota. La diferencia con el detalle por factura
+            // se asigna a la factura de mayor neto de esa alícuota: el total queda igual al libro.
+            $consolidado = [];
+            foreach ($registro['alicuotas'] ?? [] as $al) {
+                $c = (string) ($al['alicuota_iva'] ?? '');
+                if ($c === '') {
+                    continue;
+                }
+                $consolidado[$c]['neto'] = ($consolidado[$c]['neto'] ?? 0.0) + (float) ($al['neto_gravado'] ?? 0);
+                $consolidado[$c]['iva'] = ($consolidado[$c]['iva'] ?? 0.0) + (float) ($al['impuesto_liquidado'] ?? 0);
+            }
+            $sumaPartes = [];
+            foreach ($partes as $p) {
+                foreach ($p['alicuotas'] as $al) {
+                    $c = (string) ($al['alicuota_iva'] ?? '');
+                    $sumaPartes[$c]['neto'] = ($sumaPartes[$c]['neto'] ?? 0.0) + (float) ($al['neto_gravado'] ?? 0);
+                    $sumaPartes[$c]['iva'] = ($sumaPartes[$c]['iva'] ?? 0.0) + (float) ($al['impuesto_liquidado'] ?? 0);
+                }
+            }
+            foreach ($consolidado as $c => $tot) {
+                $dNeto = round($tot['neto'] - ($sumaPartes[$c]['neto'] ?? 0.0), 2);
+                $dIva = round($tot['iva'] - ($sumaPartes[$c]['iva'] ?? 0.0), 2);
+                if (abs($dNeto) < 0.005 && abs($dIva) < 0.005) {
+                    continue;
+                }
+                $mejor = null;
+                $max = -INF;
+                foreach ($partes as $pi => $p) {
+                    foreach ($p['alicuotas'] as $ai => $al) {
+                        if ((string) ($al['alicuota_iva'] ?? '') === $c && (float) ($al['neto_gravado'] ?? 0) > $max) {
+                            $max = (float) ($al['neto_gravado'] ?? 0);
+                            $mejor = [$pi, $ai];
+                        }
+                    }
+                }
+                if ($mejor !== null) {
+                    $partes[$mejor[0]]['alicuotas'][$mejor[1]]['neto_gravado'] = (float) ($partes[$mejor[0]]['alicuotas'][$mejor[1]]['neto_gravado'] ?? 0) + $dNeto;
+                    $partes[$mejor[0]]['alicuotas'][$mejor[1]]['impuesto_liquidado'] = (float) ($partes[$mejor[0]]['alicuotas'][$mejor[1]]['impuesto_liquidado'] ?? 0) + $dIva;
+                }
+            }
+
+            foreach ($partes as $parte) {
+                $salida[] = [
+                    'iva_simple' => $parte['iva_simple'] ?? [],
+                    'cabecera' => $parte['cabecera'] ?? [],
+                    'alicuotas' => $parte['alicuotas'] ?? [],
+                ];
+            }
+        }
+
+        return $salida;
+    }
+
     public static function debitoDesdeRegistrosLibro(array $registros): array
     {
+        $registros = self::aplanarPartesIvaSimple($registros);
         $acum = [];
         $acumRest = [];
         $acumExento = [];

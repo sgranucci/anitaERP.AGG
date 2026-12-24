@@ -1771,7 +1771,7 @@ class ComprobanteProveedorAsientoService
                 && str_contains($msgPreview, 'No hay conceptos con monto');
             // Alta sin conceptos: ruido esperado si el browser aún dispara preview; no saturar el log.
             if (! $esAltaVacia) {
-                Log::warning('comprobante_proveedor.asiento_preview_error', [
+                Log::info('comprobante_proveedor.asiento_preview_error', [
                     'comprobante_id' => (int) ($comprobante->id ?? 0),
                     'total' => (float) ($comprobante->total ?? 0),
                     'modo_carga' => (string) ($comprobante->modo_carga ?? ''),

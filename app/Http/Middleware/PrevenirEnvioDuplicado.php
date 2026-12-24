@@ -172,7 +172,7 @@ class PrevenirEnvioDuplicado
         // Ventana deslizante: mientras siga golpeando, sigue bloqueado.
         Cache::put($clave, now()->toDateTimeString(), $ventana);
 
-        Log::warning('envio_duplicado.bloqueado', [
+        Log::info('envio_duplicado.bloqueado', [
             'usuario_id' => Auth::id(),
             'metodo' => $request->method(),
             'path' => $request->path(),

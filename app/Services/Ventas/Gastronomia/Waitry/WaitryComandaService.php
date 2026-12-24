@@ -2,9 +2,11 @@
 
 namespace App\Services\Ventas\Gastronomia\Waitry;
 
+use App\Models\Stock\Articulo;
 use App\Models\Ventas\CuentaGastronomia;
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\WaitryComandaEnvio;
+use App\Services\Stock\ArticuloWaitrySyncService;
 use App\Support\Ventas\Waitry\WaitryComandaOrderItemsSupport;
 use App\Support\Ventas\Waitry\WaitryDisplayIdSupport;
 use App\Support\Ventas\Waitry\WaitryExternalClientIdSupport;
@@ -31,6 +33,7 @@ final class WaitryComandaService
         private readonly WaitryComandaEnvioService $envioService,
         private readonly WaitryPaymentPayloadSupport $paymentPayloadSupport,
         private readonly WaitryMediosPagoFromVentaSupport $mediosPagoFromVentaSupport,
+        private readonly ArticuloWaitrySyncService $articuloWaitrySyncService,
     ) {
     }
 
@@ -194,6 +197,15 @@ final class WaitryComandaService
 
             return ['ok' => false, 'mensaje' => $e->getMessage()];
         }
+
+        if (($payload['orderItems'] ?? []) === []) {
+            $this->envioService->marcarOmitido($envio, 'Sin ítems de cocina (artículos no preparar).');
+            Log::info('waitry.comanda.omitida_sin_preparar', ['venta_id' => $ventaId]);
+
+            return ['ok' => true, 'omitida' => true, 'mensaje' => 'Waitry: la venta no tiene ítems de cocina.'];
+        }
+
+        $this->asegurarCatalogoWaitry($payload['orderItems']);
 
         $this->envioService->marcarEnviando($envio);
 
@@ -505,6 +517,49 @@ final class WaitryComandaService
             'ok' => false,
             'mensaje' => 'externalId de respuesta ('.$recibido.') no coincide con venta '.$esperado,
         ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $orderItems
+     */
+    private function asegurarCatalogoWaitry(array $orderItems): void
+    {
+        $skus = [];
+        foreach ($orderItems as $item) {
+            $sku = mb_strtoupper(trim((string) ($item['item']['externalId'] ?? '')), 'UTF-8');
+            if ($sku !== '') {
+                $skus[$sku] = true;
+            }
+            foreach ($item['orderItemVariations'] ?? [] as $variacion) {
+                $skuVar = mb_strtoupper(trim((string) ($variacion['externalId'] ?? '')), 'UTF-8');
+                if ($skuVar !== '') {
+                    $skus[$skuVar] = true;
+                }
+            }
+        }
+
+        foreach (array_keys($skus) as $sku) {
+            $articulo = Articulo::query()->where('sku', $sku)->first();
+            if ($articulo === null) {
+                continue;
+            }
+            try {
+                $alta = $this->articuloWaitrySyncService->asegurarAltaCatalogo($articulo);
+                if (! ($alta['ok'] ?? false)) {
+                    Log::warning('waitry.catalogo.alta_previa_fallo', [
+                        'sku' => $sku,
+                        'articulo_id' => (int) $articulo->id,
+                        'mensaje' => $alta['mensaje'] ?? '',
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('waitry.catalogo.alta_previa_fallo', [
+                    'sku' => $sku,
+                    'articulo_id' => (int) $articulo->id,
+                    'mensaje' => $e->getMessage(),
+                ]);
+            }
+        }
     }
 
     /**

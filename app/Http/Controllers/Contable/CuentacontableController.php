@@ -20,6 +20,7 @@ use App\Support\Contable\CuentacontableListadoFiltros;
 use App\Support\Listado\QueryRetornoListado;
 use DB;
 use Illuminate\Database\Eloquent\Builder;
+use App\Support\Contable\LibroIvaDigital\LibroIvaConfigGastoSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -170,6 +171,7 @@ class CuentacontableController extends Controller
             if ($cuentacontable) {
                 $this->cuentacontable_centrocostoRepository->create($request->all(), $cuentacontable->id);
                 $this->asegurarGemeloTotalizadora($payload);
+                LibroIvaConfigGastoSupport::guardarCuenta((int) $cuentacontable->empresa_id, (string) $cuentacontable->codigo, $request);
             }
             DB::commit();
         } catch (\Exception $e) {
@@ -222,6 +224,8 @@ class CuentacontableController extends Controller
         try {
             $this->cuentacontableRepository->update($this->payloadCuenta($request), $id);
             $this->cuentacontable_centrocostoRepository->update($request->all(), $id);
+            $cuenta = DB::table('cuentacontable')->where('id', $id)->first(['empresa_id', 'codigo']);
+            LibroIvaConfigGastoSupport::guardarCuenta((int) ($cuenta->empresa_id ?? 0), (string) ($cuenta->codigo ?? ''), $request);
             DB::commit();
         } catch (\Exception $e) {
             DB::rollback();

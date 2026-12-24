@@ -48,6 +48,8 @@
     $mostrarEmpresas = \App\Support\Configuracion\EmpresaFiltroExternoSupport::mostrarChips();
     $mostrarSalas = $esCrown && ($sala_query ?? collect())->count() > 0;
     $mostrarExport = ! empty($exportRuta);
+    $mostrarEstadoOc = $mostrarEstadoOc ?? true;
+    $mostrarNovedadesOc = $mostrarNovedadesOc ?? true;
 
     $segmentos = [
         '' => 'Todas',
@@ -66,6 +68,7 @@
 @endphp
 <div class="oc-empresas oc-filtros-chips card-body">
     <div class="oc-filtros-fila">
+        @if ($mostrarEstadoOc)
         <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro por estado">
             @foreach ($segmentos as $clave => $label)
                 @php
@@ -81,6 +84,7 @@
                 </a>
             @endforeach
         </div>
+        @endif
 
         @if ($mostrarSalas)
         <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de sala">
@@ -114,6 +118,7 @@
         </div>
         @endif
 
+        @if ($mostrarNovedadesOc)
         <div class="oc-seg oc-seg-compact" role="group" aria-label="Filtro de novedades">
             @foreach ($novedades as $clave => $chip)
                 @php $prendido = $chip['activo'] === '1'; @endphp
@@ -124,6 +129,7 @@
                 </a>
             @endforeach
         </div>
+        @endif
 
         @if ($mostrarExport)
         <div class="oc-empresas-export">

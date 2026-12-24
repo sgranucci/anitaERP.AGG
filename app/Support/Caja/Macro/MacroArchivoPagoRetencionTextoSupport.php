@@ -98,8 +98,10 @@ final class MacroArchivoPagoRetencionTextoSupport
 
     /**
      * Comprobantes aplicados (tipo 90), igual que p-enviamacro.
+     * El banco imprime estas líneas en cuerpo chico: se deja el número completo,
+     * la moneda y columnas alineadas para que se lean en el aviso de pago.
      *
-     * @param  list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float}>  $comps
+     * @param  list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float,moneda?:string}>  $comps
      * @return list<array<string,mixed>>
      */
     public static function desdeComprobantes(string $ordenPago, array $comps, string $usuario): array
@@ -109,20 +111,76 @@ final class MacroArchivoPagoRetencionTextoSupport
         }
         $lineas = [
             'COMPROBANTES APLICADOS',
-            'Nro.de documento    Importe Bruto',
+            sprintf('%-24s %14s %-6s', 'Nro. documento', 'Importe bruto', 'Moneda'),
         ];
         foreach ($comps as $c) {
             $lineas[] = sprintf(
-                '%3.3s%s-%05d-%08d %.2f',
-                $c['tipo_apli'],
-                ($c['letra'] !== '' ? $c['letra'] : ' '),
-                (int) $c['sucursal'],
-                (int) $c['nro'],
-                (float) $c['monto_ap']
+                '%-24s %14s %-6s',
+                self::nroDocumentoComprobante($c),
+                number_format((float) $c['monto_ap'], 2, '.', ''),
+                self::monedaTexto((string) ($c['moneda'] ?? ''))
             );
         }
 
         return self::partirLineasComoAnita($ordenPago, self::TIPO_COMPROBANTES, $lineas, $usuario);
+    }
+
+    /**
+     * @param  array{tipo_apli?:string,letra?:string,sucursal?:int,nro?:int}  $c
+     */
+    public static function nroDocumentoComprobante(array $c): string
+    {
+        $tipo = strtoupper(substr(trim((string) ($c['tipo_apli'] ?? 'FAC')), 0, 3));
+        if ($tipo === '') {
+            $tipo = 'FAC';
+        }
+        $letra = strtoupper(substr(trim((string) ($c['letra'] ?? '')), 0, 1));
+        if ($letra === '') {
+            $letra = ' ';
+        }
+
+        return sprintf(
+            '%s %s-%05d-%08d',
+            $tipo,
+            $letra,
+            (int) ($c['sucursal'] ?? 0),
+            (int) ($c['nro'] ?? 0)
+        );
+    }
+
+    public static function monedaDesdeCodigoAnita(int $codMon): string
+    {
+        return match ($codMon) {
+            2 => 'USD',
+            3 => 'EUR',
+            default => $codMon > 1 ? (string) $codMon : 'ARS',
+        };
+    }
+
+    public static function monedaDesdeErp(?int $monedaId, string $abreviatura = ''): string
+    {
+        $abr = strtoupper(trim($abreviatura));
+        if ($monedaId === 2 || in_array($abr, ['DOL', 'USD', 'U$S'], true)) {
+            return 'USD';
+        }
+        if ($monedaId === 3 || $abr === 'EUR') {
+            return 'EUR';
+        }
+        if ($monedaId === 4 || $abr === 'DCA') {
+            return 'USD';
+        }
+        if ($abr !== '' && ! in_array($abr, ['PES', 'ARS', '$'], true)) {
+            return substr($abr, 0, 6);
+        }
+
+        return 'ARS';
+    }
+
+    private static function monedaTexto(string $moneda): string
+    {
+        $moneda = strtoupper(trim($moneda));
+
+        return $moneda !== '' ? substr($moneda, 0, 6) : 'ARS';
     }
 
     /**

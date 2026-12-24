@@ -4,6 +4,7 @@ namespace App\Support\Ventas;
 
 use App\ApiAnita;
 use App\Models\Configuracion\Provincia;
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -246,6 +247,17 @@ final class ClienteAnitaZonamultSupport
         try {
             $api = new ApiAnita;
             $sistema = (string) config('cliente_anita.sistema', 'ventas');
+            // AGG: zonamult solo tiene zonm_codigo. Pedir zonm_jurisdiccion / zonm_codjur
+            // dispara UNLOAD 217 aunque después se use el fallback de config.
+            if (EntornoEmpresaSupport::esAgg()) {
+                if (! self::zonamultLegibleSinJurisdiccion($api, $sistema)) {
+                    Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', [
+                        'error' => 'AGG: zonamult sin filas de zonm_codigo',
+                    ]);
+                }
+
+                return [];
+            }
             // Bierzo/Crown: zonm_jurisdiccion (sin zonm_codjur). Otros: zonm_codjur.
             // No probar el 2.º par si el 1.º listó OK (aunque sin jurisdicción AFIP usable):
             // eso disparaba UNLOAD 217 Column (zonm_codjur) not found + reintentos bridge.
@@ -296,7 +308,15 @@ final class ClienteAnitaZonamultSupport
             }
 
             if ($filas === [] && $ultimoError !== null && ! $algunParListoOk) {
-                Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', ['error' => $ultimoError]);
+                // AGG: zonamult solo tiene zonm_codigo (sin jurisdicción). El mapa
+                // cliente_anita.zonamult_por_jurisdiccion cubre clim_zonamult.
+                if (self::zonamultLegibleSinJurisdiccion($api, $sistema)) {
+                    Log::info('ClienteAnitaZonamult: zonamult sin columna de jurisdicción; se usará fallback config', [
+                        'error' => $ultimoError,
+                    ]);
+                } else {
+                    Log::warning('ClienteAnitaZonamult: no se pudo leer zonamult', ['error' => $ultimoError]);
+                }
             }
 
             foreach ($filas as $fila) {
@@ -318,6 +338,25 @@ final class ClienteAnitaZonamultSupport
     private static function esErrorColumnaInexistente(string $error): bool
     {
         return (bool) preg_match('/Column\s*\([^)]+\)\s*not found/i', $error);
+    }
+
+    private static function zonamultLegibleSinJurisdiccion(ApiAnita $api, string $sistema): bool
+    {
+        try {
+            $raw = (string) $api->apiCall([
+                'acc' => 'list',
+                'sistema' => $sistema,
+                'tabla' => 'zonamult',
+                'campos' => 'zonm_codigo',
+            ]);
+            if (ApiAnita::extraerMensajeError($raw) !== null) {
+                return false;
+            }
+
+            return ApiAnita::decodificarListaFilas($raw) !== [];
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

@@ -3209,11 +3209,13 @@ $(function () {
         if (contabilizado) {
             return;
         }
+        // Aunque el tipo no genere asiento (FAI, FAM, NDA, etc.) el total de cabecera
+        // tiene que seguir a los conceptos: es readonly y V04 lo compara al grabar.
+        sincronizarTotalesDesdeConceptos();
         if (!tipoActualGeneraAsiento()) {
             $('#cp-asiento-avisos-banner').addClass('d-none').empty();
             return;
         }
-        sincronizarTotalesDesdeConceptos();
         marcarAvisosConceptosLocales();
         renderBannerCoherenciaConceptos(validarCoherenciaConceptosPantalla());
         var espera = typeof esperaMs === 'number' ? esperaMs : PREVIEW_DEBOUNCE_MS;
@@ -4140,6 +4142,9 @@ $(function () {
         // (data-contabilizado=1) y el return temprano descartaba la cuenta del neto.
         sincronizarCuentasAsientoAConceptos();
         sincronizarDebeGastoHiddenDesdeTabla();
+        // El total es readonly y sale de los conceptos. En tipos sin asiento el preview
+        // no lo recalcula: si no se vuelca acá, se graba 0 y el Libro IVA corta por V04.
+        sincronizarTotalesDesdeConceptos();
         if (contabilizado || String($form.attr('data-edicion-cuentas-con-pagos') || '') === '1') {
             return;
         }
@@ -4186,7 +4191,7 @@ $(function () {
         var accionContabilizar = submitter
             && String($(submitter).attr('name') || '') === 'accion'
             && String($(submitter).val() || '') === 'contabilizar';
-        if (accionContabilizar && !tieneOrdenCompra() && modo !== 'ASIGNA_RECEPCION') {
+        if (accionContabilizar && tipoActualGeneraAsiento() && !tieneOrdenCompra() && modo !== 'ASIGNA_RECEPCION') {
             var hayDebeGastoConCuenta = false;
             leerDebeGastoDesdeTabla().forEach(function (l) {
                 if ((parseInt(l.cuenta_id, 10) || 0) > 0) {
@@ -4691,10 +4696,36 @@ $(function () {
         return hay;
     }
 
+    function tipoActualNumeracionAutomatica() {
+        var tipoId = parseInt(String($('#tipotransaccion_compra_id').val() || '0'), 10) || 0;
+        if (typeof window.cpTipoNumeracionAutomatica === 'function') {
+            return window.cpTipoNumeracionAutomatica(tipoId);
+        }
+        return false;
+    }
+
+    function aplicarUiNumeracionAutomaticaPorTipo() {
+        var esAlta = !window.cpEsEdicion;
+        var auto = esAlta && tipoActualNumeracionAutomatica();
+        var $suc = $('#sucursal');
+        var $nro = $('#numerocomprobante');
+        var $hint = $('#cp-numeracion-auto-hint');
+        if (auto) {
+            $suc.prop('required', false).attr('placeholder', '0');
+            $nro.prop('required', false).attr('placeholder', 'Auto');
+            $hint.removeClass('d-none');
+        } else {
+            $suc.prop('required', true).removeAttr('placeholder');
+            $nro.prop('required', true).removeAttr('placeholder');
+            $hint.addClass('d-none');
+        }
+    }
+
     function alCambiarTipoComprobante(tipoId) {
         actualizarAbreviaturaTipoComprobante();
         aplicarExcepcionComPorTipo();
         aplicarUiAsientoPorTipo();
+        aplicarUiNumeracionAutomaticaPorTipo();
         // El tipo nuevo trae sus conceptos (FGA → FNS). Si ese tipo no tiene
         // conceptos cargados, se dejan los renglones que ya estaban.
         precargarConceptosPorTipo(tipoId, true);
@@ -4710,6 +4741,7 @@ $(function () {
     actualizarAbreviaturaTipoComprobante();
     aplicarExcepcionComPorTipo();
     aplicarUiAsientoPorTipo();
+    aplicarUiNumeracionAutomaticaPorTipo();
 
     $(document).on('cp:tipotransaccion-compra-elegido', function (e, tipoId) {
         alCambiarTipoComprobante(tipoId);

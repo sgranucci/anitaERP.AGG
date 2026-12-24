@@ -119,9 +119,19 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | Señal en digest | Causa | Estado |
 |---|---|---|
 | `retmov` + `acumulado_ganancias…retv_empresa` | Crown sin columna `retv_empresa` | Mitigado (`AnitaRetencionEsquemaSupport`) |
-| `zonamult` / `zonm_codjur` | Esquema sin `zonm_codjur` | Mitigado (fallback config; retries en debug) |
 | `venibr delete` 206 “not in the database” | Modo mínimo gastro no graba `venibr`; IFX sala no tiene la tabla | Mitigado: `borraAnita` omite tablas del modo mínimo |
 | `anita_bridge.list_csv_faltante_reintento` | Reintento UNLOAD/cmd_sql | Mitigado: log a `debug` (no entra en warning+) |
+
+### Warnings Laravel (AGG / 2026-12-23)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| `zonamult` / `zonm_codjur` | AGG: `zonamult` solo tiene `zonm_codigo`. Fallback `cliente_anita.zonamult_por_jurisdiccion` | En AGG el probe pide solo `zonm_codigo`; no consulta columnas de jurisdicción |
+| `waitry.comanda.warning` items not added | SKU sin alta Waitry, `waitry_preparar=0` (V0950) o variación de insumo | Omite no-preparar, insumos a notas, alta de catálogo antes del push |
+| Interbanking `date-since no es esperado` | `dia`/`diferidos` no aceptan fechas | UI y `leeMovimientos` solo las mandan en `anteriores`/`zughus` |
+| SMTP `421` sesión ~10 min | Exchange corta idle | Cierra el transporte tras cada envío (`CerrarSmtpTrasEnvio`) |
+| `estacionamiento.ticket_factura.fallo` + TERM | `ncjetdirect` ejecuta `clear` sin TERM en PHP-FPM | `TERM=dumb` en el proceso |
+| `gastronomia.factura.cortesia_total_normalizado` | Cortesía 100 % redondeaba a $0 | `calculaFacturaGeneral` fuerza ±$0,01 antes del CAE |
 
 ### Warnings Laravel (El Bierzo / 2026-12)
 

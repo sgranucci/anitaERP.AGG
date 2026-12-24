@@ -670,6 +670,13 @@ return [
     })(),
 
     /**
+     * Suspensión temporal del prorrateo (porcentaje objetivo = 0 %) por rango inclusivo de fecha_jornada (Y-m-d).
+     * Vacío = sin suspensión. Aplica a proceso manual y automático, pisando BD/mapa/default solo en esas jornadas.
+     */
+    'cierre_jornada_porcentaje_cero_desde' => env('GASTRONOMIA_CIERRE_JORNADA_PORCENTAJE_CERO_DESDE'),
+    'cierre_jornada_porcentaje_cero_hasta' => env('GASTRONOMIA_CIERRE_JORNADA_PORCENTAJE_CERO_HASTA'),
+
+    /**
      * Auto-sanado del Informe Z desde el proceso (idempotente).
      * Regenera el Z cuando el recomputo coincide con la venta Waitry del cierre (MP/QR)
      * o, si ya hay asientos, con el MP contabilizado (comandas tardías / factura ERP).

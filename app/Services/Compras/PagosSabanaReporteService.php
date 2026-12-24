@@ -1577,17 +1577,27 @@ class PagosSabanaReporteService
      */
     private function resolverTipoMedio(string $abrevFp, array $desglose): string
     {
+        $tieneCheque = abs((float) ($desglose['ch_propios'] ?? 0)) >= 0.005
+            || abs((float) ($desglose['ch_terceros'] ?? 0)) >= 0.005;
+        if ($tieneCheque) {
+            return 'CHQ';
+        }
+
+        $tieneTransferencia = abs((float) ($desglose['transferencia'] ?? 0)) >= 0.005;
+        $tieneEfectivo = abs((float) ($desglose['efectivo'] ?? 0)) >= 0.005;
+
+        if ($tieneEfectivo && ! $tieneTransferencia) {
+            return 'EFE';
+        }
+        if ($tieneTransferencia) {
+            return 'TRF';
+        }
+
         return match ($abrevFp) {
             'T' => 'TRF',
             'C', 'V' => 'CHQ',
             'E' => 'EFE',
-            default => match (true) {
-                abs((float) ($desglose['ch_propios'] ?? 0)) >= 0.005
-                    || abs((float) ($desglose['ch_terceros'] ?? 0)) >= 0.005 => 'CHQ',
-                abs((float) ($desglose['efectivo'] ?? 0)) >= 0.005
-                    && abs((float) ($desglose['transferencia'] ?? 0)) < 0.005 => 'EFE',
-                default => 'TRF',
-            },
+            default => 'TRF',
         };
     }
 

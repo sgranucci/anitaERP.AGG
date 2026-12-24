@@ -726,4 +726,92 @@
     function borraRenglonExclusionPercepcion(event) {
         event.preventDefault();
         $(this).parents('tr').remove();
-    }    
+    }
+
+    function csrfCliente() {
+        return $('meta[name="csrf-token"]').attr('content') || '';
+    }
+
+    function mostrarErrorRecodificar(mensaje) {
+        var $error = $('#recodificar-error');
+        if (!mensaje) {
+            $error.addClass('d-none').text('');
+            return;
+        }
+        $error.removeClass('d-none').text(mensaje);
+    }
+
+    function alternarModoRecodificar() {
+        var manual = $('#recodificar-modo').val() === 'manual';
+        $('#recodificar-bloque-secuencia').toggleClass('d-none', manual);
+        $('#recodificar-bloque-manual').toggleClass('d-none', !manual);
+    }
+
+    $(document)
+        .off('click.recodificarCliente', '#btn-recodificar-cliente')
+        .on('click.recodificarCliente', '#btn-recodificar-cliente', function (e) {
+            e.preventDefault();
+            mostrarErrorRecodificar('');
+            $('#recodificar-codigo-actual').text($('#codigo').val() || '');
+            $('#recodificar-modo').val('secuencia');
+            $('#recodificar-codigo-manual').val('');
+            alternarModoRecodificar();
+            $('#modal-recodificar-cliente').modal('show');
+        });
+
+    $(document)
+        .off('change.recodificarCliente', '#recodificar-modo')
+        .on('change.recodificarCliente', '#recodificar-modo', alternarModoRecodificar);
+
+    $(document)
+        .off('click.recodificarCliente', '#btn-confirmar-recodificar-cliente')
+        .on('click.recodificarCliente', '#btn-confirmar-recodificar-cliente', function (e) {
+            e.preventDefault();
+            var $btn = $(this);
+            if ($btn.data('busy')) {
+                return;
+            }
+            var clienteId = parseInt($('#form-general').attr('data-cliente-id') || '0', 10) || 0;
+            if (clienteId <= 0) {
+                mostrarErrorRecodificar('No se pudo determinar el cliente.');
+                return;
+            }
+            var modo = $('#recodificar-modo').val() || 'secuencia';
+            var payload = {
+                modo: modo,
+                secuencia_codigo: $('#recodificar-secuencia').val() || '',
+                codigo: ($('#recodificar-codigo-manual').val() || '').toString().trim()
+            };
+            if (modo === 'manual' && payload.codigo === '') {
+                mostrarErrorRecodificar('Indique el código nuevo.');
+                return;
+            }
+            $btn.data('busy', 1).prop('disabled', true);
+            mostrarErrorRecodificar('');
+            $.ajax({
+                url: carpetaBase + '/ventas/cliente/' + clienteId + '/recodificar',
+                method: 'POST',
+                data: payload,
+                headers: { 'X-CSRF-TOKEN': csrfCliente() }
+            }).done(function (resp) {
+                if (!resp || !resp.ok) {
+                    mostrarErrorRecodificar((resp && resp.mensaje) ? String(resp.mensaje) : 'No se pudo recodificar.');
+                    return;
+                }
+                $('#codigo').val(resp.codigo);
+                $('#modal-recodificar-cliente').modal('hide');
+                window.location.reload();
+            }).fail(function (xhr) {
+                var msg = 'No se pudo recodificar.';
+                if (xhr && xhr.responseJSON && xhr.responseJSON.mensaje) {
+                    msg = String(xhr.responseJSON.mensaje);
+                } else if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
+                    msg = String(xhr.responseJSON.message);
+                } else if (xhr && xhr.status === 403) {
+                    msg = 'No tiene permiso para recodificar el cliente.';
+                }
+                mostrarErrorRecodificar(msg);
+            }).always(function () {
+                $btn.data('busy', 0).prop('disabled', false);
+            });
+        });    

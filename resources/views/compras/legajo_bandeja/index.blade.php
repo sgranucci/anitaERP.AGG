@@ -5,6 +5,7 @@ Bandeja de legajos
 
 @section('styles')
 <link rel="stylesheet" href="{{ asset('assets/css/listado-workbench.css') }}?v={{ filemtime(public_path('assets/css/listado-workbench.css')) }}">
+<link rel="stylesheet" href="{{ asset('assets/css/compras/ordencompra-ui.css') }}?v={{ @filemtime(public_path('assets/css/compras/ordencompra-ui.css')) ?: time() }}">
 <link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <link rel="stylesheet" href="{{ asset('assets/pages/css/compras/ordencompra/asignar_factura_legajo.css') }}?v={{ @filemtime(public_path('assets/pages/css/compras/ordencompra/asignar_factura_legajo.css')) ?: time() }}">
 @include('includes.tabs-activas-estilos')
@@ -1089,7 +1090,7 @@ Bandeja de legajos
 <div class="row bandeja-legajos-row">
     <div class="col-lg-12">
         @include('includes.mensaje')
-        <div class="card card-info lw-workbench shadow-sm">
+        <div class="card card-info lw-workbench oc-ui shadow-sm">
             <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Bandeja de legajos</h3>
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end" style="gap:.35rem;">
@@ -1215,6 +1216,8 @@ Bandeja de legajos
                         'empresa_query' => $empresa_query ?? collect(),
                         'exportRuta' => 'listar_legajo_compra',
                         'exportQueryparams' => $filtrosQuery ?? [],
+                        'mostrarEstadoOc' => false,
+                        'mostrarNovedadesOc' => false,
                     ])
                     @include('compras.legajo_bandeja.partials.chips_circuito')
                     @include('compras.legajo_bandeja.partials.workbench_qbe')

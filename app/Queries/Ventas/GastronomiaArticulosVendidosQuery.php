@@ -9,6 +9,7 @@ use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
 use App\Support\Stock\RecuentoMovimientosArticuloSupport;
 use App\Support\Ventas\GastronomiaArticulosVendidosListadoFiltros;
+use App\Support\Ventas\GastronomiaPromoComponenteLineaSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
 use App\Support\Ventas\GastronomiaVentaDetalleSupport;
 use Carbon\Carbon;
@@ -165,6 +166,7 @@ class GastronomiaArticulosVendidosQuery
             ->whereBetween('v.fechajornada', [$fechaDesde, $fechaHasta]);
 
         $this->aplicarExclusionInsumos($rows);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($rows);
 
         $cantidadExpr = self::cantidadExpr();
         $importeExpr = self::importeExpr();
@@ -269,6 +271,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
 
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
@@ -297,6 +300,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
         $valor = trim((string) ($filtros['valor'] ?? ''));
@@ -392,6 +396,7 @@ class GastronomiaArticulosVendidosQuery
         $this->aplicarJoinsDeposito($query, $filtros);
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
 
         $query
             ->select([
@@ -664,6 +669,7 @@ class GastronomiaArticulosVendidosQuery
             ->leftJoin('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id');
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
         $this->aplicarFiltrosEstructuralesSinDeposito($query, $filtros);
 
         return $query

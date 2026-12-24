@@ -1393,10 +1393,16 @@ function serializarChequesReemplazo() {
         if (origenAnulado !== 'E' && origenAnulado !== 'R') {
             origenAnulado = String($(this).find('.origen_reemplazo').val() || 'R').toUpperCase();
         }
+        var nroAnulado = String($(this).find('.numerocheque_anulado_buscar').val() || '').trim();
+        if (nroAnulado === '') {
+            nroAnulado = String($(this).find('.numerocheque_anulado').val() || '').replace(/\s*\(.*$/, '').trim();
+        }
         datos.push({
             cheque_anulado_id: idAnulado,
             origen_anulado: origenAnulado,
             origen_reemplazo: $(this).find('.origen_reemplazo').val(),
+            numerocheque_anulado: nroAnulado,
+            numerocheque_reemplazo: String($(this).find('.numerocheque_reemplazo').val() || '').trim(),
             monto_anulado: parseFloat($(this).find('.montocheque_reemplazo').val()) || 0,
             monto_reemplazo: parseFloat($(this).find('.montocheque_reemplazo').val()) || 0,
             moneda_ids: $(this).find('.moneda_reemplazo_id').val(),

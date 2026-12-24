@@ -142,12 +142,14 @@
             limit: $('#ib_limit').val() || '100',
             page: $('#ib_page').val() || '0'
         };
+        var tipoMov = String(params.movement_type || '');
+        var aceptaFechas = tipoMov === 'anteriores' || tipoMov === 'zughus';
         var ds = $('#ib_date_since').val();
         var du = $('#ib_date_until').val();
-        if (ds) {
+        if (aceptaFechas && ds) {
             params.date_since = ds;
         }
-        if (du) {
+        if (aceptaFechas && du) {
             params.date_until = du;
         }
 
@@ -377,6 +379,14 @@
             leeMovimientosInterbanking();
         });
 
+        $(document).on('change', '#ib_movimiento_tipo', function () {
+            var acepta = this.value === 'anteriores' || this.value === 'zughus';
+            $('#ib_date_since, #ib_date_until').prop('disabled', !acepta);
+            if (!acepta) {
+                $('#ib_date_since, #ib_date_until').val('');
+            }
+        });
+
         $(document).on('click', '#ib_transferencias_consultar', function () {
             leeTransferenciasInterbanking();
         });
@@ -388,8 +398,8 @@
         var account_name = $tr.find('.account_name').text().trim();
         $(this).find('.modal-title').text('Movimientos Interbanking — ' + account_number + (account_name ? ' — ' + account_name : ''));
         $('#ib_movimiento_tipo').val('dia');
-        $('#ib_date_since').val('');
-        $('#ib_date_until').val('');
+        $('#ib_date_since').val('').prop('disabled', true);
+        $('#ib_date_until').val('').prop('disabled', true);
         $('#ib_limit').val('100');
         $('#ib_page').val('0');
         leeMovimientosInterbanking();

@@ -419,6 +419,24 @@ class ComprobanteProveedorPersistenciaService
             }
         }
 
+        if (\App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::esAutomaticaDesdeTipoId(
+            (int) $payload['tipotransaccion_compra_id']
+        )) {
+            if (trim((string) ($payload['letra'] ?? '')) === '') {
+                $payload['letra'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::LETRA_DEFAULT;
+            }
+            if ($request->input('sucursal') === null || $request->input('sucursal') === '') {
+                $payload['sucursal'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::SUCURSAL_DEFAULT;
+            }
+            if ((int) ($payload['numerocomprobante'] ?? 0) <= 0) {
+                $payload['numerocomprobante'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::siguienteNumero(
+                    (int) $payload['empresa_id'],
+                    (int) $payload['tipotransaccion_compra_id'],
+                    (int) $payload['sucursal'],
+                );
+            }
+        }
+
         ComprobanteProveedorUnicidadSupport::assertUnico(
             (int) $payload['empresa_id'],
             (int) $payload['tipotransaccion_compra_id'],
@@ -974,8 +992,7 @@ class ComprobanteProveedorPersistenciaService
             'fechaiva' => $request->input('fechaiva'),
             'fechavencimiento' => $request->input('fechavencimiento'),
             'fecharecepcion' => $request->input('fecharecepcion'),
-            'subtotal' => MontoEsArSupport::parse($request->input('subtotal', 0)),
-            'total' => MontoEsArSupport::parse($request->input('total', 0)),
+            ...$this->totalesCabeceraDesdeRequest($request),
             'moneda_id' => (int) $request->input('moneda_id', 1),
             'cotizacion' => ComprobanteProveedorCotizacionSupport::cotizacionParaGrabar(
                 (int) $request->input('moneda_id', 1),
@@ -997,6 +1014,52 @@ class ComprobanteProveedorPersistenciaService
             'origen_entrada' => $origen,
             'pararevisar' => $request->boolean('pararevisar'),
         ];
+    }
+
+    /**
+     * El total y el subtotal de pantalla son readonly. Si llegan en 0 y hay conceptos con importe,
+     * se toma la suma de los renglones para no grabar una cabecera vacía.
+     *
+     * @return array{subtotal: float, total: float}
+     */
+    private function totalesCabeceraDesdeRequest(Request $request): array
+    {
+        $subtotal = MontoEsArSupport::parse($request->input('subtotal', 0));
+        $total = MontoEsArSupport::parse($request->input('total', 0));
+        $ids = array_values((array) $request->input('concepto_ivacompra_ids', []));
+        $montos = array_values((array) $request->input('montos', []));
+        $suma = 0.0;
+        $sumaNeto = 0.0;
+        $idsConsulta = [];
+        foreach ($ids as $id) {
+            if ((int) $id > 0) {
+                $idsConsulta[] = (int) $id;
+            }
+        }
+        $tipos = $idsConsulta === []
+            ? []
+            : DB::table('concepto_ivacompra')->whereIn('id', array_unique($idsConsulta))->pluck('tipoconcepto', 'id')->all();
+        foreach ($ids as $i => $id) {
+            $id = (int) $id;
+            if ($id <= 0) {
+                continue;
+            }
+            $monto = MontoEsArSupport::parse($montos[$i] ?? 0);
+            $suma += $monto;
+            if (ComprobanteProveedorConceptoIvaTipos::esNeto((string) ($tipos[$id] ?? ''))) {
+                $sumaNeto += $monto;
+            }
+        }
+        $suma = round($suma, 2);
+        $sumaNeto = round($sumaNeto, 2);
+        if (abs($total) < 0.005 && abs($suma) >= 0.005) {
+            $total = $suma;
+        }
+        if (abs($subtotal) < 0.005 && abs($sumaNeto) >= 0.005) {
+            $subtotal = $sumaNeto;
+        }
+
+        return ['subtotal' => $subtotal, 'total' => $total];
     }
 
     /**

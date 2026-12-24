@@ -13,6 +13,7 @@
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
+        @include('includes.form-error')
         <div class="card card-info">
             <div class="card-header">
                 <h3 class="card-title">Presentación Libro IVA Digital — cierre de mes</h3>
@@ -197,6 +198,49 @@
                 </form>
 
                     @if ($consultado && $resultado)
+                    @php
+                        $conBorradorLid = ($borrador ?? null) !== null || ($borrador_error ?? null) !== null;
+                        $tabActivaLid = ! $conBorradorLid || ($tab_activa ?? 'borrador') === 'detalle' ? 'detalle' : 'borrador';
+                    @endphp
+                    @if ($conBorradorLid)
+                    <ul class="nav nav-tabs mb-3" id="tabs-libro-iva-digital" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link {{ $tabActivaLid === 'borrador' ? 'active' : '' }}"
+                               id="tab-lid-borrador"
+                               data-toggle="tab"
+                               href="#pane-lid-borrador"
+                               role="tab"
+                               aria-controls="pane-lid-borrador"
+                               aria-selected="{{ $tabActivaLid === 'borrador' ? 'true' : 'false' }}">
+                                <i class="fa fa-clipboard-check"></i> Borrador
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {{ $tabActivaLid === 'detalle' ? 'active' : '' }}"
+                               id="tab-lid-detalle"
+                               data-toggle="tab"
+                               href="#pane-lid-detalle"
+                               role="tab"
+                               aria-controls="pane-lid-detalle"
+                               aria-selected="{{ $tabActivaLid === 'detalle' ? 'true' : 'false' }}">
+                                <i class="fa fa-table"></i> Detalle y archivos
+                            </a>
+                        </li>
+                    </ul>
+                    @endif
+                    <div class="tab-content" id="tabs-libro-iva-digital-content">
+                        @if ($conBorradorLid)
+                        <div class="tab-pane fade {{ $tabActivaLid === 'borrador' ? 'show active' : '' }}"
+                             id="pane-lid-borrador" role="tabpanel" aria-labelledby="tab-lid-borrador">
+                            @if ($borrador_error)
+                                <div class="alert alert-danger">{{ $borrador_error }}</div>
+                            @else
+                                @include('contable.libro_iva_digital._borrador', ['b' => $borrador])
+                            @endif
+                        </div>
+                        @endif
+                        <div class="tab-pane fade {{ $tabActivaLid === 'detalle' ? 'show active' : '' }}"
+                             id="pane-lid-detalle" role="tabpanel" aria-labelledby="tab-lid-detalle">
                     <p class="text-muted small mb-2">
                         Ventas filtradas por
                         @if (! empty($resultado['opciones']['por_fecha_jornada']) || ! empty($resultado['ventas']['resumen']['por_fecha_jornada']))
@@ -609,6 +653,8 @@
                         &laquo;Va al IVA ventas&raquo;; no exige CAE; incluye letra T / TurIVA
                         cuando el tipo va al IVA ventas).
                     </p>
+                        </div>
+                    </div>
                 @elseif ($consultado)
                     <p class="text-muted">No se generaron datos para los filtros indicados.</p>
                 @endif
@@ -785,6 +831,48 @@
             }, 500);
             iframe.src = urlConToken(url, token);
         }
+
+        document.addEventListener('click', function (event) {
+            var btn = event.target.closest('.btn-copiar-importe-arca');
+            if (!btn) {
+                return;
+            }
+            var valor = btn.getAttribute('data-valor') || '';
+            var avisar = function () {
+                var orig = btn.innerHTML;
+                btn.innerHTML = '<i class="fa fa-check"></i> Copiado';
+                window.setTimeout(function () {
+                    btn.innerHTML = orig;
+                }, 1200);
+            };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(valor).then(avisar);
+                return;
+            }
+            var campo = document.createElement('textarea');
+            campo.value = valor;
+            campo.style.position = 'fixed';
+            campo.style.opacity = '0';
+            document.body.appendChild(campo);
+            campo.select();
+            try {
+                document.execCommand('copy');
+                avisar();
+            } finally {
+                document.body.removeChild(campo);
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var fila = event.target.closest('.lid-fila-credito');
+            if (!fila) {
+                return;
+            }
+            var detalle = document.getElementById(fila.getAttribute('data-detalle'));
+            if (detalle) {
+                detalle.classList.toggle('d-none');
+            }
+        });
 
         ocultarProcesoOverlay();
         window.addEventListener('pageshow', ocultarProcesoOverlay);

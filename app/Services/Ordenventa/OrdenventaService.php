@@ -13,6 +13,7 @@ use App\Services\Configuracion\ArbolaprobacionService;
 use App\Models\Configuracion\Arbolaprobacion_Movimiento;
 use App\Models\Ordenventa\Ordenventa_Estado;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Ordenventa\OrdenventaConceptosTotalesSupport;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
@@ -89,6 +90,10 @@ class OrdenventaService
 	public function guardaOrdenventa($request, $origen = null)
 	{
 		$data = $this->completaImportes($request->all());
+		$errorConceptos = OrdenventaConceptosTotalesSupport::errorSiNoCierran($data);
+		if ($errorConceptos !== null) {
+			return ['mensaje' => 'error', 'errores' => $errorConceptos];
+		}
 
    		// Crea estado
 	   	$data['fechas'][] = Carbon::now();
@@ -148,6 +153,10 @@ class OrdenventaService
     public function actualizaOrdenventa($request, $id, $origen = null)
     {
 		$data = $this->completaImportes($request->all());
+		$errorConceptos = OrdenventaConceptosTotalesSupport::errorSiNoCierran($data);
+		if ($errorConceptos !== null) {
+			return ['mensaje' => 'error', 'errores' => $errorConceptos];
+		}
 		$nombreSolicitada = Ordenventa_Estado::$enumEstado[array_search('S', array_column(Ordenventa_Estado::$enumEstado, 'valor'))]['nombre'];
 
 		if (($data['estado'] ?? '') === $nombreSolicitada) {

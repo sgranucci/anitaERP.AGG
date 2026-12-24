@@ -82,6 +82,20 @@ final class RequisicionSalaTransferenciaLaboratorioPreflightSupport
         }
 
         $lineas = RequisicionSalaLineasLaboratorioSupport::payloadLineasTransferencia($req);
+        try {
+            RequisicionSalaNpuTransferenciaSupport::validarPertenencia($lineas);
+        } catch (\RuntimeException $e) {
+            return [
+                'aplica' => true,
+                'viable' => false,
+                'controla_stock' => null,
+                'mensaje_resumen' => $e->getMessage(),
+                'lineas_detalle' => [],
+                'deposito_laboratorio_id' => $depositoLabId,
+                'deposito_origen_es_centro_consumo' => false,
+                'mensaje_informativo' => '',
+            ];
+        }
         $eval = app(TransferenciaMercaderiaService::class)->evaluarSaldosTransferenciaDesdePayload(
             $depositoOrigenId,
             $depositoLabId,

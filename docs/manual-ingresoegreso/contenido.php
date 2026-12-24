@@ -323,6 +323,7 @@ return [
                 'Al grabar: se crea el comprobante proveedor ligado al I/E y las líneas al Debe del asiento (DTC además acredita cupones al Haber).',
                 'Anular o revertir el I/E borra esas facturas origen I/E (para no bloquear recargas por unicidad fiscal).',
                 'Moneda y cotización del comprobante: las de la operación (§8).',
+                'Controles del Libro IVA Digital al grabar (empresas con Borrador activo): no se pueden agregar ni quitar comprobantes de un mes ya marcado Presentado en ARCA; si el movimiento usa cuentas de IVA o percepción sin cargar los datos del comprobante en la solapa Comprobantes sale Error V06; si un gasto configurado como «lleva IVA» se carga sin IVA (o con otra alícuota) sale Alerta V09; si el banco y concepto tuvieron IVA en meses anteriores y este movimiento no, sale Alerta V11.',
             ],
         ],
         [

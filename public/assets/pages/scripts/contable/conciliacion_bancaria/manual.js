@@ -371,17 +371,53 @@
         });
     }
 
+    var cacheLegajosCanje = null;
+
+    function legajoCanje(mov) {
+        return String((mov && mov.canje_legajo) || '');
+    }
+
+    /** Legajos llamados por texto, importe o por el movimiento tildado. */
+    function legajosCanjeLlamados() {
+        var q = texto(document.getElementById('filtro-texto').value);
+        var imp = importeFiltro();
+        var foco = focoHash ? (focoLado + ':' + focoHash) : '';
+        var clave = q + '|' + (imp === null ? '' : String(imp)) + '|' + foco;
+        if (cacheLegajosCanje && cacheLegajosCanje.clave === clave) return cacheLegajosCanje.set;
+        var set = {};
+        function mirar(lista, lado) {
+            (lista || []).forEach(function (m) {
+                var leg = legajoCanje(m);
+                if (!leg) return;
+                if (focoHash && m.hash === focoHash && lado === focoLado) set[leg] = true;
+                if (q && (blobTipo(m, lado).indexOf(q) !== -1 || leg.indexOf(q) !== -1)) set[leg] = true;
+                if (imp !== null && difImporte(m, imp) <= 0.02) set[leg] = true;
+            });
+        }
+        mirar(estado.contables, 'c');
+        mirar(estado.banco, 'b');
+        cacheLegajosCanje = { clave: clave, set: set };
+        return set;
+    }
+
+    function enLegajoCanjeLlamado(mov) {
+        var leg = legajoCanje(mov);
+        return !!(leg && legajosCanjeLlamados()[leg]);
+    }
+
     function pasa(mov, lado, ignorarConciliados) {
         var q = texto(document.getElementById('filtro-texto').value);
         var blob = blobTipo(mov, lado);
         var parejaAop = lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(mov);
-        if (q && blob.indexOf(q) === -1 && !parejaAop) return false;
+        var delLegajo = enLegajoCanjeLlamado(mov);
+        if (q && blob.indexOf(q) === -1 && !parejaAop && !delLegajo) return false;
         var fFiltro = fechaFiltro();
         // Si el texto encuentra el movimiento (número de cheque, ANULA, AOP) o es el cheque
         // original de esa anulación, se muestra aunque caiga en otro día.
         // Un importe escrito busca en todo el mes (como Interbanking): la fecha elegida no lo esconde.
+        // OP canjeada / canje: el legajo entero (pago, canje y banco) también ignora la fecha.
         var importeManda = importeFiltro() !== null;
-        var textoManda = (q !== '' && lado === 'c' && blob.indexOf(q) !== -1) || parejaAop || importeManda;
+        var textoManda = (q !== '' && lado === 'c' && blob.indexOf(q) !== -1) || parejaAop || importeManda || delLegajo;
         if (fFiltro && !textoManda) {
             var fMov = fechaMov(mov, lado);
             // Con "Incluir anteriores": ambos lados muestran el día elegido y los pendientes de días previos
@@ -392,12 +428,13 @@
                 return false;
             }
         }
-        if (!pasaTipo(mov, lado)) return false;
+        if (!delLegajo && !pasaTipo(mov, lado)) return false;
         // Buscando "aop" o "anula" se trae el conjunto completo (anulación + original), conciliado o no:
         // la marca "ya conciliado" avisa cuál está en un cruce.
+        // El legajo de un canje también se muestra completo, aunque una pata ya esté conciliada.
         var buscaAnulacion = lado === 'c' && (esBusquedaAop(q) || /\banula\b/.test(q))
             && (esAnulacion(mov) || esOriginalDeAnulacion(mov));
-        if (!ignorarConciliados && !parejaAop && !buscaAnulacion && document.getElementById('solo-pendientes').checked) {
+        if (!ignorarConciliados && !parejaAop && !buscaAnulacion && !delLegajo && document.getElementById('solo-pendientes').checked) {
             var usados = lado === 'c' ? mapHashesC : mapHashesB;
             if (usados[mov.hash]) return false;
         }
@@ -700,6 +737,9 @@
         if (lado === 'c' && esCanjeContable(mov) && !esAnulacion(mov)) {
             marca += ' <span class="badge badge-info" title="Canje: cruzá las dos patas Debe/Haber sin banco">CANJE</span>';
         }
+        if (mov.canje_legajo && enLegajoCanjeLlamado(mov)) {
+            marca += ' <span class="badge badge-primary" title="Mismo legajo: OP, canje y banco">legajo ' + escapar(mov.canje_legajo) + '</span>';
+        }
         if (lado === 'c' && mov.cheque_ref && mov.cheque_vigente
             && digitosRef(mov.cheque_ref) !== digitosRef(mov.cheque_vigente)
             && !/^0*$/.test(digitosRef(mov.cheque_vigente))) {
@@ -812,7 +852,28 @@
             return;
         }
         ladoLbl.textContent = lado === 'c' ? 'anitaERP' : 'Banco';
-        panel.innerHTML = htmlDetalleKv(filasDetalleMov(mov, lado));
+        panel.innerHTML = htmlDetalleKv(filasDetalleMov(mov, lado)) + htmlLegajoCanje(mov);
+    }
+
+    function htmlLegajoCanje(mov) {
+        var leg = legajoCanje(mov);
+        if (!leg) return '';
+        var filas = [];
+        (estado.contables || []).forEach(function (m) {
+            if (legajoCanje(m) !== leg) return;
+            var estadoTxt = mapHashesC[m.hash] ? 'conciliado' : 'pendiente';
+            filas.push('<li>' + escapar((m.fecha_fmt || '') + ' ' + (m.tipo_comp || '') + ' ' + (m.nro || '') + ' ' + dinero(m.importe))
+                + ' <span class="text-muted">' + estadoTxt + '</span></li>');
+        });
+        (estado.banco || []).forEach(function (m) {
+            if (legajoCanje(m) !== leg) return;
+            var estadoTxt = mapHashesB[m.hash] ? 'conciliado' : 'pendiente';
+            filas.push('<li>Banco ' + escapar(String(m.process_date || '').substring(0, 10) + ' ' + (m.code_description_ib || '') + ' ' + dinero(m.importe))
+                + ' <span class="text-muted">' + estadoTxt + '</span></li>');
+        });
+        if (!filas.length) return '';
+        return '<div class="mt-2"><div class="small font-weight-bold text-muted mb-1">Legajo del canje ' + escapar(leg) + '</div>'
+            + '<ul class="small mb-0 pl-3">' + filas.join('') + '</ul></div>';
     }
 
     function filaPorHash(lado, hash) {
@@ -1090,7 +1151,7 @@
             Object.keys(mapa).forEach(function (h) {
                 if (!mapa[h]) return;
                 var m = buscar(fuente, h);
-                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || (lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(m)))) return;
+                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || enLegajoCanjeLlamado(m) || (lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(m)))) return;
                 delete mapa[h];
                 parejas.forEach(function (p) {
                     if ((lado === 'c' ? p.c : p.b) !== h) return;
@@ -1106,6 +1167,7 @@
 
     function pintar() {
         chequesAopCache = null;
+        cacheLegajosCanje = null;
         soltarSeleccionFueraDeTexto();
         var imp = importeFiltro();
         var cont = listaVisible('c');
@@ -1269,6 +1331,9 @@
             resaltarParAnulacionVinculo(hash);
             resaltarParCanje(hash);
         }
+        if (!activoAntes && mapa[hash]) {
+            sugerirLegajoCanje(lado, hash);
+        }
         // Solo al tildar (no al destildar): sugiere y tilda el mejor del otro lado. Enter confirma.
         if (!multi && !activoAntes
             && ((countSel(selC) === 1 && countSel(selB) === 0) || (countSel(selB) === 1 && countSel(selC) === 0))) {
@@ -1293,6 +1358,19 @@
             if (refAnulacion(m) !== ref) return;
             m._sugerido = true;
             selC[m.hash] = true;
+        });
+    }
+
+    /** Al tildar una OP canjeada o un canje, deja a la vista el resto del legajo. */
+    function sugerirLegajoCanje(lado, hash) {
+        var base = buscar(lado === 'c' ? estado.contables : estado.banco, hash);
+        var leg = legajoCanje(base);
+        if (!leg) return;
+        (estado.contables || []).forEach(function (m) {
+            if (legajoCanje(m) === leg && !mapHashesC[m.hash]) m._sugerido = true;
+        });
+        (estado.banco || []).forEach(function (m) {
+            if (legajoCanje(m) === leg && !mapHashesB[m.hash]) m._sugerido = true;
         });
     }
 

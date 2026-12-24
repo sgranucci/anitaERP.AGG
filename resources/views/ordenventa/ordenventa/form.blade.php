@@ -38,7 +38,7 @@
                         @endforeach
                     </select>
                     <span class="input-group-text">#</span>
-                    <input type="text" name="subtotal" id="subtotal" class="col-lg-3 form-control text-right" placeholder="Bruto" aria-label="Subtotal bruto" title="Bruto, sin percepciones ni IVA" value="{{ number_format((float) $ovSubtotal, 2, '.', '') }}" required>
+                    <input type="text" name="subtotal" id="subtotal" class="col-lg-3 form-control text-right" placeholder="Bruto" aria-label="Subtotal bruto" title="Se arma con la suma de los conceptos" value="{{ number_format((float) $ovSubtotal, 2, '.', '') }}" readonly required>
                     <input type="hidden" name="monto" id="monto" value="{{ number_format($ovTotal, 2, '.', '') }}">
                 </div>
             </div>
@@ -88,8 +88,9 @@
             <table class="table" id="ordenventa-concepto-table">
                 <thead>
                     <tr>
-                        <th style="width: 25%;">Concepto</th>
-                        <th style="width: 50%;">Detalle</th>
+                        <th style="width: 22%;">Concepto</th>
+                        <th style="width: 14%;">Tipo de IVA</th>
+                        <th style="width: 38%;">Detalle</th>
                         <th style="width: 7%;">Cantidad</th>
                         <th style="width: 15%;">Monto total</th>
                         <th></th>
@@ -102,15 +103,15 @@
                             <tr>
                                 <td>
                                     <input type="hidden" name="conceptos[]" class="form-control iiconcepto" readonly value="{{ $loop->index+1 }}" />
-                                    <select name="concepto_ordenventa_ids[]" id="concepto_ordenventa_id" data-placeholder="Concepto" class="form-control required" data-fouc required>
-                                        @foreach($concepto_ordenventa_query as $key => $value)
-                                            @if( (int) $value->id == (int) old('concepto_ordenventa_id', $concepto->concepto_ordenventa_id ?? ''))
-                                                <option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>    
-                                            @else
-                                                <option value="{{ $value->id }}">{{ $value->nombre }}</option>    
-                                            @endif
-                                        @endforeach
+                                    <select name="concepto_ordenventa_ids[]" id="concepto_ordenventa_id" data-placeholder="Concepto" class="form-control required concepto_ordenventa_id" data-fouc required>
+                                        @include('ordenventa.ordenventa.partials.opciones_concepto', [
+                                            'conceptoSelId' => (int) old('concepto_ordenventa_id', $concepto->concepto_ordenventa_id ?? 0),
+                                        ])
                                     </select>
+                                </td>
+                                <td>
+                                    <input type="text" class="form-control tipoivaconcepto" readonly
+                                        value="{{ \App\Support\Ordenventa\ConceptoOrdenventaIvaSupport::etiqueta($concepto->concepto_ordenventas ?? null) }}">
                                 </td>
                                 <td>
                                     <textarea id="detalle" name="detalleconceptos[]" class="form-control required" rows="3" required placeholder="Detalle ...">{{old('detalle', $concepto->detalle ?? '')}}</textarea>
@@ -149,11 +150,11 @@
             </div>
             <div class="form-group row justify-content-end mb-2">
                 <label for="percepcion" class="col-lg-4 col-form-label text-right">Percepciones</label>
-                <input type="text" name="percepcion" id="percepcion" class="col-lg-4 form-control text-right" value="{{ number_format((float) $ovPercepcion, 2, '.', '') }}" title="Se calculan al elegir el cliente, sobre el bruto">
+                <input type="text" name="percepcion" id="percepcion" class="col-lg-4 form-control text-right" value="{{ number_format((float) $ovPercepcion, 2, '.', '') }}" readonly title="Se calculan al elegir el cliente, sobre los conceptos">
             </div>
             <div class="form-group row justify-content-end mb-2">
                 <label for="iva" class="col-lg-4 col-form-label text-right">IVA</label>
-                <input type="text" name="iva" id="iva" class="col-lg-4 form-control text-right" value="{{ number_format((float) $ovIva, 2, '.', '') }}" title="Se calcula al elegir el cliente, sobre el bruto">
+                <input type="text" name="iva" id="iva" class="col-lg-4 form-control text-right" value="{{ number_format((float) $ovIva, 2, '.', '') }}" readonly title="Se calcula al elegir el cliente, sobre los conceptos">
             </div>
             <div class="form-group row justify-content-end mb-2">
                 <label for="totalordenventa" class="col-lg-4 col-form-label text-right"><strong>TOTAL</strong></label>

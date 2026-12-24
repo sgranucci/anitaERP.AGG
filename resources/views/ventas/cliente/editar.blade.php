@@ -192,6 +192,7 @@
             </form>
             @include('compras.proveedor.arca-cuit-entry-modal')
             @include('includes.compras.arca_apoc_validacion_modal')
+            @include('ventas.cliente.partials.recodificar_modal')
         </div>
     </div>
     @if (config('suitecrm.habilitado'))

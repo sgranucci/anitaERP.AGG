@@ -137,6 +137,87 @@ final class RecepcionProveedorDevolucionDisponibleSupport
     }
 
     /**
+     * Comprobantes de proveedor (no anulados) vinculados a la recepción origen.
+     *
+     * @return list<array{id:int, etiqueta:string, estado:string}>
+     */
+    public static function facturasCargadasDeOrigen(int $origenId): array
+    {
+        if ($origenId <= 0) {
+            return [];
+        }
+
+        $rows = DB::table('comprobante_proveedor_recepcion as cpr')
+            ->join('comprobante_proveedor as cp', 'cp.id', '=', 'cpr.comprobante_proveedor_id')
+            ->leftJoin('tipotransaccion_compra as t', 't.id', '=', 'cp.tipotransaccion_compra_id')
+            ->where('cpr.recepcion_proveedor_id', $origenId)
+            ->where(static function ($q): void {
+                $q->whereNull('cp.estado')
+                    ->orWhereRaw('UPPER(TRIM(cp.estado)) != ?', ['ANULADA']);
+            })
+            ->orderBy('cp.id')
+            ->get([
+                'cp.id',
+                'cp.letra',
+                'cp.sucursal',
+                'cp.numerocomprobante',
+                'cp.estado',
+                't.abreviatura',
+            ]);
+
+        $out = [];
+        foreach ($rows as $row) {
+            $abrev = trim((string) ($row->abreviatura ?? 'FC'));
+            $letra = trim((string) ($row->letra ?? ''));
+            $etiqueta = sprintf(
+                '%s %s %04d-%d (#%d, %s)',
+                $abrev,
+                $letra,
+                (int) ($row->sucursal ?? 0),
+                (int) ($row->numerocomprobante ?? 0),
+                (int) $row->id,
+                strtoupper(trim((string) ($row->estado ?? ''))) ?: 'SIN ESTADO'
+            );
+            $out[] = [
+                'id' => (int) $row->id,
+                'etiqueta' => $etiqueta,
+                'estado' => strtoupper(trim((string) ($row->estado ?? ''))),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array{id:int, etiqueta:string, estado:string}>  $facturas
+     */
+    public static function assertListaSinFacturasCargadas(array $facturas, int $numeroRecepcion = 0): void
+    {
+        if ($facturas === []) {
+            return;
+        }
+
+        $lista = implode(', ', array_map(
+            static fn (array $f): string => (string) ($f['etiqueta'] ?? ('#'.($f['id'] ?? 0))),
+            $facturas
+        ));
+        $ref = $numeroRecepcion > 0 ? ' COM #'.$numeroRecepcion : '';
+
+        throw new \RuntimeException(
+            'No se puede devolver la recepción'.$ref.': ya tiene factura(s) cargada(s) ('.$lista.'). '
+            .'Primero debe borrar la factura cargada para poder devolver la recepción y luego volver a cargarla.'
+        );
+    }
+
+    public static function assertOrigenSinFacturasCargadas(Recepcion_Proveedor $origen): void
+    {
+        self::assertListaSinFacturasCargadas(
+            self::facturasCargadasDeOrigen((int) $origen->id),
+            (int) ($origen->numerorecepcion ?? $origen->id)
+        );
+    }
+
+    /**
      * Ajusta ítems del formulario de devolución al saldo neto aún devolvible.
      *
      * @param  list<array<string, mixed>>  $items

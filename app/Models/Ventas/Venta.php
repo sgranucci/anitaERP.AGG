@@ -14,6 +14,7 @@ use App\Models\Ordenventa\Ordenventa;
 use App\Models\Caja\Caja_Movimiento;
 use App\Models\Caja\Cobranza;
 use App\Models\Seguridad\Usuario;
+use App\Support\Contable\LibroIvaDigital\LibroIvaPeriodoPresentadoSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use OwenIt\Auditing\Contracts\Auditable;
 
@@ -244,6 +245,10 @@ class Venta extends Model implements Auditable
     protected static function boot()
 	{
 		parent::boot();
+
+		static::creating(fn ($venta) => LibroIvaPeriodoPresentadoSupport::verificarVenta($venta, 'alta'));
+		static::updating(fn ($venta) => LibroIvaPeriodoPresentadoSupport::verificarVenta($venta, 'actualizar'));
+		static::deleting(fn ($venta) => LibroIvaPeriodoPresentadoSupport::verificarVenta($venta, 'eliminar'));
 
 		static::deleting(function ($venta) {
 			EloquentAuditDeleteSupport::each($venta->venta_impuestos()->getQuery());

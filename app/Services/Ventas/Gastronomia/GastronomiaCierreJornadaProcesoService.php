@@ -969,7 +969,7 @@ final class GastronomiaCierreJornadaProcesoService
             $clasificacion['movimientos'],
         );
         $totalFacturacion = round((float) ($clasificacion['total_facturacion'] ?? 0), 2);
-        $objetivo = CierreJornadaProcesoConfigSupport::resolverPorcentajeParaEmpresa($empresaId);
+        $objetivo = CierreJornadaProcesoConfigSupport::resolverPorcentajeParaEmpresa($empresaId, $fecha);
         $ajuste = CierreJornadaProcesoRedistribucionSupport::resolverPorcentajeQueEntra(
             $totalFacturacion,
             $recodificable,

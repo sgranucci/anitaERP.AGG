@@ -38,6 +38,7 @@ use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPendienteSuppo
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPendientesCpromaeSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPeriodoLockSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReclaSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCanjeLegajoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReferenciaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReglasSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaResidualReglaSupport;
@@ -551,12 +552,31 @@ class ConciliacionBancariaService
             $cuentacajaId,
         );
 
+        $t['contables'] = $this->sumarOriginalesDeCanje(
+            $t['contables'],
+            $empresaId,
+            $cuentacajaId,
+            $mes,
+            $anio,
+        );
         $t['contables'] = array_map(
             fn (array $mov) => $this->filaTableroContable($mov, $mapaVigente),
             $t['contables'],
         );
         $t['banco'] = array_map(fn (array $mov) => $this->filaTableroBanco($mov), $t['banco']);
         $t['canje_alias'] = $mapaVigente;
+        $hashesBanco = [];
+        foreach ($t['hashes_banco'] ?? [] as $hashBanco) {
+            $hashesBanco[(string) $hashBanco] = true;
+        }
+        $legajo = ConciliacionBancariaCanjeLegajoSupport::anotar(
+            $t['contables'],
+            $t['banco'],
+            $mapaVigente,
+            $hashesBanco,
+        );
+        $t['contables'] = $legajo['contables'];
+        $t['banco'] = $legajo['banco'];
 
         return $t;
     }
@@ -1446,6 +1466,91 @@ class ConciliacionBancariaService
             'cheque_ref' => $chequeRef ?? '',
             'cheque_vigente' => $chequeVigente,
         ];
+    }
+
+    /**
+     * Si el mes trae un canje y la OP/cheque original es de un mes anterior,
+     * la suma aunque "Incluir anteriores" esté apagado. Si no, al buscar el canje no aparece el pago.
+     *
+     * @param  list<array<string, mixed>>  $contables
+     * @return list<array<string, mixed>>
+     */
+    private function sumarOriginalesDeCanje(
+        array $contables,
+        int $empresaId,
+        int $cuentacajaId,
+        int $mes,
+        int $anio,
+    ): array {
+        $faltan = ConciliacionBancariaCanjeLegajoSupport::chequesCanjeSinOriginal($contables);
+        if ($faltan === []) {
+            return $contables;
+        }
+
+        $cuentacaja = Cuentacaja::query()->with('cuentacontables')->find($cuentacajaId);
+        $cuentaContable = $cuentacaja?->cuentacontables;
+        if (! $cuentaContable) {
+            return $contables;
+        }
+        $codigoCuenta = MayorPlanoCuentaSupport::parsearCodigoCuenta((string) $cuentaContable->codigo);
+        if ($codigoCuenta <= 0) {
+            return $contables;
+        }
+
+        $fechaDesde = Carbon::createFromDate($anio, $mes, 1)->startOfDay();
+        $lookback = ConciliacionBancariaReglasSupport::historicoLookbackMeses();
+        $fechaDesdeHistorico = $fechaDesde->copy()->subMonths($lookback)->startOfDay();
+        $fechaHastaHistorico = $fechaDesde->copy()->subDay()->endOfDay();
+        if ($fechaHastaHistorico->lt($fechaDesdeHistorico)) {
+            return $contables;
+        }
+
+        $resHist = $this->mayorPlanoService->generarDesdeFiltros([
+            'empresa_ids' => [$empresaId],
+            'moneda_id' => (int) ($cuentacaja->moneda_id ?? 1),
+            'modo_periodo' => 'rango',
+            'mes' => $mes,
+            'anio' => $anio,
+            'fecha_desde' => $fechaDesdeHistorico->toDateString(),
+            'fecha_hasta' => $fechaHastaHistorico->toDateString(),
+            'solo_moneda_origen' => false,
+            'incluye_subdiario' => true,
+            'modo_inclusion_asientos' => 'sin_cierre_ni_inflacion',
+            'cuenta_desde' => $codigoCuenta,
+            'cuenta_hasta' => $codigoCuenta,
+            'filtro_texto' => '',
+        ]);
+        $hist = $this->extraerMovimientosContables(
+            $this->mayorPlanoService->aplanarFilas($resHist, [], false),
+            $cuentacajaId,
+        );
+
+        $vistos = [];
+        foreach ($contables as $mov) {
+            $vistos[(string) ($mov['hash'] ?? '')] = true;
+        }
+        $faltanMap = array_fill_keys($faltan, true);
+        foreach ($hist as $mov) {
+            $hash = (string) ($mov['hash'] ?? '');
+            if ($hash === '' || isset($vistos[$hash])) {
+                continue;
+            }
+            $esOriginal = false;
+            foreach (array_keys($faltanMap) as $cheque) {
+                if (ConciliacionBancariaCanjeLegajoSupport::movimientoEsOriginalDeCheque($mov, (string) $cheque)) {
+                    $esOriginal = true;
+                    break;
+                }
+            }
+            if (! $esOriginal) {
+                continue;
+            }
+            $mov['anterior'] = true;
+            $contables[] = $mov;
+            $vistos[$hash] = true;
+        }
+
+        return $contables;
     }
 
     /**

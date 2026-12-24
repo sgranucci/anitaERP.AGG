@@ -362,6 +362,9 @@ final class PagoproveedorDevolverRetencionesService
             $origen->loadMissing(['proveedores']);
             $nombreProv = (string) ($origen->proveedores?->nombre ?? 'Proveedor');
             $dataCheque = [
+                'empresa_id' => (int) $hija->empresa_id,
+                'fecha' => $fechaOp,
+                'caja_id' => $hija->caja_id,
                 'numerocheque_emitidos' => [
                     trim((string) ($payload['numerocheque'] ?? '')) !== ''
                         ? (string) $payload['numerocheque']

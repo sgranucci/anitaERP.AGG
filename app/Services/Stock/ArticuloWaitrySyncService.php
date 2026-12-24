@@ -50,6 +50,32 @@ final class ArticuloWaitrySyncService
     }
 
     /**
+     * Alta de catálogo si el SKU todavía no está vigente en Waitry.
+     * No reenvía si el último estado exitoso ya es alta.
+     *
+     * @return array{ok:bool,mensaje:string}
+     */
+    public function asegurarAltaCatalogo(Articulo $articulo): array
+    {
+        $sku = mb_strtoupper(trim((string) $articulo->sku), 'UTF-8');
+        if (! GastronomiaSkuCatalogoSupport::skuPermitido($sku)) {
+            return ['ok' => true, 'mensaje' => 'SKU fuera del catálogo Waitry.'];
+        }
+
+        $decision = $this->decisionSala((int) $articulo->id, self::EMPRESA_CATALOGO);
+        if (($decision['vigente'] ?? null) === ArticuloWaitryEnvio::ALTA) {
+            return ['ok' => true, 'mensaje' => 'Ya está en Waitry.'];
+        }
+
+        $resultado = $this->ejecutar($articulo, ArticuloWaitryEnvio::ALTA);
+
+        return [
+            'ok' => (bool) ($resultado['ok'] ?? false),
+            'mensaje' => (string) ($resultado['mensaje'] ?? ''),
+        ];
+    }
+
+    /**
      * @return array{ok:bool,mensaje:string,salas:list<array<string,mixed>>}
      */
     public function ejecutar(Articulo $articulo, string $operacion): array

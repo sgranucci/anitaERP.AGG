@@ -48,11 +48,13 @@ class Asiento extends Model implements Auditable
                             'anita_sistema', 'anita_tipo', 'anita_letra',
                             'anita_sucursal', 'anita_nro', 'anita_emisor',
                             'usuario_id', 'estado_aprobacion', 'cuentas_no_autorizadas',
-                            'aprobador_id', 'aprobado_el', 'rechazado_el', 'motivo_rechazo'];
+                            'aprobador_id', 'aprobado_el', 'rechazado_el', 'motivo_rechazo',
+                            'es_liquidacion_iva'];
 
     protected $casts = [
         'aprobado_el' => 'datetime',
         'rechazado_el' => 'datetime',
+        'es_liquidacion_iva' => 'boolean',
     ];
 
     protected $table = 'asiento';

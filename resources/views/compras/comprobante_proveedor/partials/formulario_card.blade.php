@@ -651,7 +651,9 @@ window.cpProveedorSuspendidoSeveridad = @json($cpSuspendidoSeveridad);
 <script type="application/json" id="cp-conceptos-cuenta-meta">@json($conceptos_cuenta_meta ?? [])</script>
 <script type="application/json" id="cp-tipos-asiento-contable">@json($tipos_asiento_contable ?? [])</script>
 <script type="application/json" id="cp-tipos-genera-bien-de-uso">@json($tipos_genera_bien_de_uso ?? [])</script>
+<script type="application/json" id="cp-tipos-numeracion-automatica">@json($tipos_numeracion_automatica ?? [])</script>
 <script>
+window.cpEsEdicion = {{ ! empty($esEdicion) ? 'true' : 'false' }};
 window.cpAbrirSolapaComAlInicio = false;
 window.cpCentrocostoOcId = {{ (int) \App\Support\Compras\ComprobanteProveedorCentrocostoSupport::resolverDesdeOc($data->ordencompras ?? null) }};
 window.cpTiposAsientoContable = (function () {
@@ -670,6 +672,23 @@ window.cpTiposGeneraBienDeUso = (function () {
         return {};
     }
 })();
+window.cpTiposNumeracionAutomatica = (function () {
+    try {
+        var el = document.getElementById('cp-tipos-numeracion-automatica');
+        return el ? JSON.parse(el.textContent || '{}') : {};
+    } catch (e) {
+        return {};
+    }
+})();
+window.cpTipoNumeracionAutomatica = function (tipoId) {
+    var id = parseInt(String(tipoId || '0'), 10) || 0;
+    if (id <= 0) {
+        return false;
+    }
+    var mapa = window.cpTiposNumeracionAutomatica || {};
+    var flag = String(mapa[id] || mapa[String(id)] || 'N').toUpperCase();
+    return flag === 'S';
+};
 window.cpConfirmContabilizarConAsiento = @json($textoConfirmContabilizarConAsiento);
 window.cpConfirmContabilizarSinAsiento = @json($textoConfirmContabilizarSinAsiento);
 window.cpConfirmGuardarYContabilizarConAsiento = @json($textoConfirmGuardarYContabilizarConAsiento);

@@ -2738,7 +2738,7 @@ class OrdencompraLegajoBandejaPaqueteService
                 try {
                     $this->precargaDesdeFacturaAnita($oc, $docId);
                 } catch (\Throwable $e) {
-                    Log::warning('bandeja.scan_pdf_precarga', [
+                    Log::info('bandeja.scan_pdf_precarga', [
                         'oc' => (int) $oc->id,
                         'documento' => $docId,
                         'error' => $e->getMessage(),

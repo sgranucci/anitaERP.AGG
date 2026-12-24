@@ -271,6 +271,9 @@
                     <input type="number" name="numerocomprobante" id="numerocomprobante" class="form-control text-right"
                         value="{{ old('numerocomprobante', $data->numerocomprobante ?? '') }}" required style="flex:1; min-width:7rem;">
                 </div>
+                <small id="cp-numeracion-auto-hint" class="form-text text-info d-none">
+                    Numeración automática correlativa al guardar (si se deja vacío, el sistema asigna el siguiente número).
+                </small>
             </div>
         </div>
         <div class="form-group row">

@@ -241,7 +241,7 @@ class PagoproveedorService
             if (isset($reservaNumero) && empty($reservaNumero->confirmado)) {
                 $this->devolverNumeroOpSiNoUsado($reservaNumero);
             }
-            $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
+            $nivel = $e instanceof \InvalidArgumentException ? 'info' : 'error';
             Log::{$nivel}('pagoproveedor.guardar.fallo', [
                 'mensaje' => $e->getMessage(),
                 'archivo' => $e->getFile(),
@@ -335,7 +335,7 @@ class PagoproveedorService
 
             return $this->agregarAvisoSinRetenciones($out, $data);
         } catch (\Throwable $e) {
-            $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
+            $nivel = $e instanceof \InvalidArgumentException ? 'info' : 'error';
             Log::{$nivel}('pagoproveedor.actualizar.fallo', [
                 'id' => $id,
                 'mensaje' => $e->getMessage(),

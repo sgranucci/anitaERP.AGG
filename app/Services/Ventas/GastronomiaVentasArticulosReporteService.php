@@ -6,6 +6,7 @@ use App\Models\Stock\Listaprecio;
 use App\Queries\Ventas\GastronomiaVentasArticulosReporteQuery;
 use App\Services\Stock\PrecioService;
 use App\Support\Ventas\Gastronomia\GastronomiaInformeGerenteCostoListaSupport;
+use App\Support\Ventas\GastronomiaVentasArticulosCostoSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\LengthAwarePaginator as PaginatorImpl;
@@ -71,10 +72,21 @@ final class GastronomiaVentasArticulosReporteService
                 $cacheVenta,
             );
 
+            $cantExternaParcial = (float) ($fila->cant_externa_parcial ?? 0);
             $cantInterna = round((float) $fila->cant_invitacion + (float) $fila->cant_staff, 4);
-            $ventaInternaCosto = round($cantInterna * $costoUnit, 2);
+            // Precio a venta interna: sin cambios (lo usa el Libro IVA Digital para invitaciones).
             $ventaInternaPrecioVta = round($cantInterna * $precioVenta, 2);
-            $ventaExternaCosto = round((float) $fila->cant_externa * $costoUnit, 2);
+            $ventaInternaCosto = GastronomiaVentasArticulosCostoSupport::ventaInternaCosto(
+                (float) $fila->cant_invitacion,
+                (float) $fila->cant_staff,
+                $cantExternaParcial,
+                $costoUnit,
+            );
+            $ventaExternaCosto = GastronomiaVentasArticulosCostoSupport::ventaExternaCosto(
+                (float) $fila->cant_externa,
+                $cantExternaParcial,
+                $costoUnit,
+            );
 
             $row = [
                 'articulo_id' => $articuloId,
@@ -87,6 +99,7 @@ final class GastronomiaVentasArticulosReporteService
                 'importe_externa' => (float) $fila->importe_externa,
                 'cant_invitacion' => (float) $fila->cant_invitacion,
                 'cant_staff' => (float) $fila->cant_staff,
+                'cant_externa_parcial' => $cantExternaParcial,
                 'venta_interna_costo' => $ventaInternaCosto,
                 'venta_interna_precio_vta' => $ventaInternaPrecioVta,
                 'venta_externa_costo' => $ventaExternaCosto,

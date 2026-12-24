@@ -1035,7 +1035,7 @@ final class WaitryOrdenesExternasService
         }
 
         if ($errores !== []) {
-            Log::warning('waitry.importacion_parcial', [
+            Log::info('waitry.importacion_parcial', [
                 'waitry_order_id' => $waitryOrderId,
                 'cuenta_id' => $cuenta->id,
                 'errores' => $errores,

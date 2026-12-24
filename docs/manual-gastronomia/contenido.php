@@ -244,6 +244,7 @@ return [
             'items' => [
                 'Filtros inteligentes: SKU, descripción, categoría, empresa, rango de fechas jornada.',
                 'Exportación PDF/Excel/CSV con logos y estilo unificado del ERP.',
+                'Promos y candado al 30/11/2026: a partir del 01/12/2026, los renglones a $0 posteriores a un ítem con precio en la misma factura se consideran componentes de promo y no suman cantidad ni costo (queda solo el artículo padre). Hasta el 30/11/2026 se mantiene el criterio anterior para no alterar reportes ni liquidaciones ya cerradas.',
             ],
         ],
         [

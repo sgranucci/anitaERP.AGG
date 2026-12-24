@@ -56,6 +56,11 @@ final class NcjetdirectSalidaSupport
 
         $process = Process::fromShellCommandline($comando);
         $process->setTimeout($timeoutSegundos ?? (int) config('gastronomia.ticket_comando_timeout_segundos', 30));
+        // ncjetdirect ejecuta `clear`; PHP-FPM no trae TERM y el script ensucia stderr.
+        $term = getenv('TERM');
+        if (! is_string($term) || trim($term) === '') {
+            $process->setEnv(['TERM' => 'dumb']);
+        }
         $process->run();
 
         $exitCode = (int) ($process->getExitCode() ?? 1);

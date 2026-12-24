@@ -10,6 +10,7 @@ use App\Http\Requests\ValidacionConceptogasto;
 use App\Repositories\Caja\ConceptogastoRepositoryInterface;
 use App\Repositories\Caja\Conceptogasto_CuentacontableRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
+use App\Support\Contable\LibroIvaDigital\LibroIvaConfigGastoSupport;
 use DB;
 
 class ConceptogastoController extends Controller
@@ -77,6 +78,7 @@ class ConceptogastoController extends Controller
                                                         ]);
                 }
             }
+            LibroIvaConfigGastoSupport::guardarConcepto((int) $conceptogasto->id, $request);
             DB::commit();
         } catch (\Exception $e) {
             DB::rollback();
@@ -131,6 +133,7 @@ class ConceptogastoController extends Controller
                                                         ]);
                 }
             }
+            LibroIvaConfigGastoSupport::guardarConcepto((int) $id, $request);
             DB::commit();
         } catch (\Exception $e) {
             DB::rollback();

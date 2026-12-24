@@ -32,7 +32,9 @@ final class GastronomiaAnaliticoPrecioCeroSupport
         }
 
         $cerosSinInvitacion = [];
+        $ceros = [];
         foreach ($detalle as $fila) {
+            $fila->es_componente_promo = false;
             $precio = abs((float) ($fila->precio_unitario ?? 0));
             if ($precio > self::TOLERANCIA_PRECIO) {
                 $fila->observacion_precio = '';
@@ -40,6 +42,7 @@ final class GastronomiaAnaliticoPrecioCeroSupport
                 continue;
             }
 
+            $ceros[] = $fila;
             $tipoDesc = trim((string) ($fila->tipo_descuento ?? ''));
             if ((int) ($fila->descuento_gastronomia_id ?? 0) > 0 || $tipoDesc !== '') {
                 $fila->observacion_precio = $tipoDesc !== ''
@@ -53,11 +56,11 @@ final class GastronomiaAnaliticoPrecioCeroSupport
             $cerosSinInvitacion[] = $fila;
         }
 
-        if ($cerosSinInvitacion === []) {
+        if ($ceros === []) {
             return;
         }
 
-        $ventaIds = collect($cerosSinInvitacion)
+        $ventaIds = collect($ceros)
             ->map(static fn ($f) => (int) ($f->venta_id ?? 0))
             ->filter(static fn (int $id) => $id > 0)
             ->unique()
@@ -66,23 +69,31 @@ final class GastronomiaAnaliticoPrecioCeroSupport
 
         $padresPorEmisionId = self::resolverPadresPromoPorEmisionId($ventaIds);
 
-        foreach ($cerosSinInvitacion as $fila) {
+        foreach ($ceros as $fila) {
             $padre = $padresPorEmisionId[(int) ($fila->id ?? 0)] ?? null;
             if ($padre === null) {
+                continue;
+            }
+
+            $fila->es_componente_promo = true;
+            $fila->promo_padre_articulo_id = (int) ($padre->articulo_id ?? 0);
+            $fila->promo_padre_sku = trim((string) ($padre->sku ?? ''));
+            $fila->promo_padre_descripcion = trim((string) ($padre->descripcion ?? ''));
+        }
+
+        foreach ($cerosSinInvitacion as $fila) {
+            if (empty($fila->es_componente_promo)) {
                 $fila->observacion_precio = 'Precio cero';
 
                 continue;
             }
 
-            $sku = trim((string) ($padre->sku ?? ''));
-            $nombre = trim((string) ($padre->descripcion ?? ''));
+            $sku = trim((string) ($fila->promo_padre_sku ?? ''));
+            $nombre = trim((string) ($fila->promo_padre_descripcion ?? ''));
             $etiqueta = trim($sku.($sku !== '' && $nombre !== '' ? ' — ' : '').$nombre);
             $fila->observacion_precio = $etiqueta !== ''
                 ? 'Componente de promo: '.$etiqueta
                 : 'Componente de promo';
-            $fila->promo_padre_articulo_id = (int) ($padre->articulo_id ?? 0);
-            $fila->promo_padre_sku = $sku;
-            $fila->promo_padre_descripcion = $nombre;
         }
     }
 

@@ -1132,6 +1132,14 @@ Route::delete('configuracion/impuesto/{id}', 'Configuracion\ImpuestoController@e
 Route::get('contable/libro-iva-digital', 'Contable\LibroIvaDigitalController@index')->name('libro_iva_digital');
 Route::get('contable/libro-iva-digital/exportar', 'Contable\LibroIvaDigitalController@exportar')->name('exportar_libro_iva_digital');
 Route::get('contable/libro-iva-digital/exportar-iva-simple', 'Contable\LibroIvaDigitalController@exportarIvaSimple')->name('exportar_iva_simple_libro_iva_digital');
+Route::post('contable/libro-iva-digital/borrador/corregir', 'Contable\LibroIvaDigitalBorradorController@corregir')->name('libro_iva_borrador_corregir');
+Route::post('contable/libro-iva-digital/borrador/aprobar-alerta', 'Contable\LibroIvaDigitalBorradorController@aprobarAlerta')->name('libro_iva_borrador_aprobar_alerta');
+Route::post('contable/libro-iva-digital/borrador/confirmar', 'Contable\LibroIvaDigitalBorradorController@confirmar')->name('libro_iva_borrador_confirmar');
+Route::post('contable/libro-iva-digital/borrador/reabrir', 'Contable\LibroIvaDigitalBorradorController@reabrir')->name('libro_iva_borrador_reabrir');
+Route::post('contable/libro-iva-digital/borrador/presentado', 'Contable\LibroIvaDigitalBorradorController@marcarPresentado')->name('libro_iva_borrador_presentado');
+Route::post('contable/libro-iva-digital/borrador/vincular', 'Contable\LibroIvaDigitalBorradorController@vincular')->name('libro_iva_borrador_vincular');
+Route::get('contable/libro-iva-digital/borrador/zip', 'Contable\LibroIvaDigitalBorradorController@descargarZip')->name('libro_iva_borrador_zip');
+Route::get('contable/libro-iva-digital/borrador/archivo', 'Contable\LibroIvaDigitalBorradorController@descargarArchivo')->name('libro_iva_borrador_archivo');
 Route::get('contable/sircip-ddjj', 'Contable\SircipDdjjController@index')->name('sircip_ddjj');
 Route::get('contable/sircip-ddjj/exportar', 'Contable\SircipDdjjController@exportar')->name('exportar_sircip_ddjj');
 
@@ -1482,15 +1490,15 @@ Route::get('contable/asiento/crearimportacion', 'Contable\AsientoImportControlle
 Route::post('contable/asiento/importar/preview', 'Contable\AsientoImportController@preview')->name('asiento_import_preview');
 Route::post('contable/asiento/importar', 'Contable\AsientoImportController@importar')->name('importar_asiento');
 Route::post('contable/asiento/pegar-excel', 'Contable\AsientoImportController@pegar')->name('asiento_pegar_excel');
-Route::post('contable/asiento', 'Contable\AsientoController@guardar')->name('guardar_asiento');
+Route::post('contable/asiento', 'Contable\AsientoController@guardar')->name('guardar_asiento')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':asiento');
 Route::get('contable/asiento/{id}/editar', 'Contable\AsientoController@editar')->name('editar_asiento')->middleware('modo.consulta');
-Route::put('contable/actualizarasiento/{id}', 'Contable\AsientoController@actualizar')->name('actualizar_asiento')->middleware('modo.consulta');
-Route::delete('contable/asiento/{id}', 'Contable\AsientoController@eliminar')->name('eliminar_asiento');
+Route::put('contable/actualizarasiento/{id}', 'Contable\AsientoController@actualizar')->name('actualizar_asiento')->middleware(['modo.consulta', \App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':asiento']);
+Route::delete('contable/asiento/{id}', 'Contable\AsientoController@eliminar')->name('eliminar_asiento')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':asiento_eliminar');
 Route::get('contable/listaasiento/{formato?}/{busqueda?}', 'Contable\AsientoController@listar')->name('lista_asiento');
 Route::get('contable/asiento/{id}/imprimir-pdf', 'Contable\AsientoController@imprimirPdf')->name('imprimir_pdf_asiento');
 Route::get('contable/asiento/{id}/imprimir-excel', 'Contable\AsientoController@imprimirExcel')->name('imprimir_excel_asiento');
-Route::post('contable/copiar_asiento', 'Contable\AsientoController@copiarAsiento')->name('copiar_asiento');
-Route::post('contable/revertir_asiento', 'Contable\AsientoController@revertirAsiento')->name('revertir_asiento');
+Route::post('contable/copiar_asiento', 'Contable\AsientoController@copiarAsiento')->name('copiar_asiento')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':asiento_copiar');
+Route::post('contable/revertir_asiento', 'Contable\AsientoController@revertirAsiento')->name('revertir_asiento')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':asiento_copiar');
 Route::post('contable/asiento/consulta-ordencompra', 'Contable\AsientoReferenciaConsultaController@consultaOrdencompra')->name('asiento_consulta_ordencompra');
 Route::get('contable/asiento/resolver-ordencompra', 'Contable\AsientoReferenciaConsultaController@resolverOrdencompra')->name('asiento_resolver_ordencompra');
 Route::post('contable/asiento/consulta-comprobante-proveedor', 'Contable\AsientoReferenciaConsultaController@consultaComprobanteProveedor')->name('asiento_consulta_comprobante_proveedor');
@@ -3125,6 +3133,7 @@ Route::delete('ventas/cliente/{cliente_id}/suitecrm-notas/{nota_id}', 'Ventas\Cl
 Route::get('ventas/auditoria-notas-suitecrm', 'Ventas\SuitecrmNotaAuditoriaController@index')->name('auditoria_notas_suitecrm')->middleware('modo.consulta');
 Route::get('ventas/listar-auditoria-notas-suitecrm/{formato?}', 'Ventas\SuitecrmNotaAuditoriaController@exportar')->name('listar_auditoria_notas_suitecrm');
 Route::put('ventas/cliente/{id}', 'Ventas\ClienteController@actualizar')->name('actualizar_cliente')->middleware('modo.consulta');
+Route::post('ventas/cliente/{id}/recodificar', 'Ventas\ClienteController@recodificar')->name('recodificar_cliente');
 Route::delete('ventas/cliente/{id}', 'Ventas\ClienteController@eliminar')->name('eliminar_cliente');
 Route::get('ventas/leercliente_entrega/{cliente_id}', 'Ventas\ClienteController@leerCliente_Entrega')->name('leer_cliente_entrega');
 Route::get('ventas/leercliente/{cliente_id}', 'Ventas\ClienteController@leerCliente')->name('leer_cliente');
@@ -4476,10 +4485,10 @@ Route::post('caja/ingresoegreso/workbench/columnas', 'Caja\IngresoEgresoControll
 Route::post('caja/ingresoegreso/workbench/etiquetas', 'Caja\IngresoEgresoController@guardarEtiquetasListado')->name('guardar_etiquetas_listado_ingresoegreso');
 Route::post('caja/ingresoegreso/workbench/enviar', 'Caja\IngresoEgresoController@enviarListado')->name('enviar_listado_ingresoegreso');
 Route::post('caja/ingresoegreso/workbench/envio/{id}/baja', 'Caja\IngresoEgresoController@bajaEnvioProgramado')->name('baja_envio_ingresoegreso')->whereNumber('id');
-Route::post('caja/ingresoegreso', 'Caja\IngresoEgresoController@guardar')->name('guardar_ingresoegreso');
+Route::post('caja/ingresoegreso', 'Caja\IngresoEgresoController@guardar')->name('guardar_ingresoegreso')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':ingresoegreso');
 Route::get('caja/ingresoegreso/{id}/imprimir-pdf', 'Caja\IngresoEgresoController@imprimir')->name('imprimir_ingresoegreso');
 Route::get('caja/ingresoegreso/{id}/{origen?}/editar', 'Caja\IngresoEgresoController@editar')->name('editar_ingresoegreso');
-Route::put('caja/actualizaringresoegreso/{id}', 'Caja\IngresoEgresoController@actualizar')->name('actualizar_ingresoegreso');
+Route::put('caja/actualizaringresoegreso/{id}', 'Caja\IngresoEgresoController@actualizar')->name('actualizar_ingresoegreso')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':ingresoegreso');
 Route::delete('caja/ingresoegreso/{id}/{origen?}', 'Caja\IngresoEgresoController@eliminar')->name('eliminar_ingresoegreso');
 Route::post('caja/ingresoegreso/{id}/anular-fisicamente', 'Caja\IngresoEgresoController@anularFisicamente')->name('anular_fisicamente_ingresoegreso');
 Route::get('caja/listaingresoegreso/{formato?}/{busqueda?}', 'Caja\IngresoEgresoController@listar')->name('lista_ingresoegreso');
@@ -4872,11 +4881,11 @@ Route::get('compras/comprobante-proveedor/api/aviso-factura-anita', 'Compras\Com
 Route::get('compras/comprobante-proveedor/api/verificar-duplicado-cabecera', 'Compras\Comprobante_ProveedorController@apiVerificarDuplicadoCabecera')->name('comprobante_proveedor_verificar_duplicado_cabecera');
 Route::post('compras/comprobante-proveedor/api/constatar-wscdc', 'Compras\Comprobante_ProveedorController@apiConstatarWscdc')->name('comprobante_proveedor_constatar_wscdc');
 Route::get('compras/comprobante-proveedor/api/sincronizar-oc-com', 'Compras\Comprobante_ProveedorController@apiSincronizarOcComAlta')->name('comprobante_proveedor_sincronizar_oc_com');
-Route::post('compras/comprobante-proveedor', 'Compras\Comprobante_ProveedorController@guardar')->name('guardar_comprobante_proveedor');
+Route::post('compras/comprobante-proveedor', 'Compras\Comprobante_ProveedorController@guardar')->name('guardar_comprobante_proveedor')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':comprobante_proveedor');
 Route::get('compras/comprobante-proveedor/{id}/editar', 'Compras\Comprobante_ProveedorController@editar')->name('editar_comprobante_proveedor')->middleware('modo.consulta');
-Route::put('compras/comprobante-proveedor/{id}', 'Compras\Comprobante_ProveedorController@actualizar')->name('actualizar_comprobante_proveedor');
-Route::delete('compras/comprobante-proveedor/{id}', 'Compras\Comprobante_ProveedorController@eliminar')->name('eliminar_comprobante_proveedor');
-Route::delete('compras/comprobante-proveedor/{id}/con-precarga', 'Compras\Comprobante_ProveedorController@eliminarConPrecarga')->name('eliminar_comprobante_proveedor_con_precarga');
+Route::put('compras/comprobante-proveedor/{id}', 'Compras\Comprobante_ProveedorController@actualizar')->name('actualizar_comprobante_proveedor')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':comprobante_proveedor');
+Route::delete('compras/comprobante-proveedor/{id}', 'Compras\Comprobante_ProveedorController@eliminar')->name('eliminar_comprobante_proveedor')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':comprobante_proveedor_eliminar');
+Route::delete('compras/comprobante-proveedor/{id}/con-precarga', 'Compras\Comprobante_ProveedorController@eliminarConPrecarga')->name('eliminar_comprobante_proveedor_con_precarga')->middleware(\App\Http\Middleware\LibroIvaDigitalControlGrabacion::class.':comprobante_proveedor_eliminar');
 // put/patch: el form de edición spoofea `_method`, y el preview serializa el form completo.
 Route::match(['get', 'post', 'put', 'patch'], 'compras/comprobante-proveedor/preview-asiento', 'Compras\Comprobante_ProveedorController@previewAsientoContable')->name('preview_asiento_comprobante_proveedor_nuevo');
 Route::match(['get', 'post', 'put', 'patch'], 'compras/comprobante-proveedor/{id}/preview-asiento', 'Compras\Comprobante_ProveedorController@previewAsientoContable')->name('preview_asiento_comprobante_proveedor');

@@ -84,6 +84,7 @@ use App\Support\Ventas\ClienteDocumentoUnicoSupport;
 use App\Support\Ventas\ClienteHabilitacionAbmSupport;
 use App\Support\Ventas\ClienteAvisoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
+use App\Support\Ventas\ClienteCodigoRecodificarSupport;
 use App\Support\Ventas\ClienteEtiquetaBierzoSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Services\Ventas\ClienteEtiquetaBierzoImpresionService;
@@ -1335,6 +1336,41 @@ class ClienteController extends Controller
             'ok' => true,
             'emitenotadecredito' => $resultado['emitenotadecredito'] ?? '',
             'aviso' => $resultado['aviso'] ?? null,
+        ]);
+    }
+
+    public function recodificar(Request $request, int $id)
+    {
+        can('actualizar-clientes');
+
+        if (! ClienteCodigoRecodificarSupport::habilitada()) {
+            abort(404);
+        }
+
+        $datos = $request->validate([
+            'modo' => 'required|in:secuencia,manual',
+            'secuencia_codigo' => 'nullable|in:administracion,gastronomia,gastronomia_2500',
+            'codigo' => 'nullable|string|max:20',
+        ]);
+
+        try {
+            $resultado = ClienteCodigoRecodificarSupport::recodificar(
+                $id,
+                (string) $datos['modo'],
+                $datos['secuencia_codigo'] ?? null,
+                $datos['codigo'] ?? null
+            );
+        } catch (\Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'codigo_anterior' => $resultado['codigo_anterior'],
+            'codigo' => $resultado['codigo'],
         ]);
     }
 

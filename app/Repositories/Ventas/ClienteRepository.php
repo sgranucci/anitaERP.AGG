@@ -93,6 +93,8 @@ class ClienteRepository implements ClienteRepositoryInterface
 		) {
 			if (ClienteCodigoSecuenciaSupport::esPedidoGastronomia($secuencia)) {
 				$data['codigo'] = ClienteCodigoSecuenciaSupport::proximoGastronomia(true);
+			} elseif (ClienteCodigoSecuenciaSupport::esPedidoGastronomia2500($secuencia)) {
+				$data['codigo'] = ClienteCodigoSecuenciaSupport::proximoGastronomia2500(true);
 			} elseif (ClienteCodigoEmpleadoBierzoSupport::esPedidoEmpleado($secuencia)) {
 				$data['codigo'] = ClienteCodigoEmpleadoBierzoSupport::reservarSiguiente();
 			} else {
@@ -2652,23 +2654,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 		}
 
 		if (config('app.empresa') == 'AGG') {
-			$apiAnita = new ApiAnita();
-			$data = [
-				'acc' => 'list',
-				'tabla' => $this->tableAnita[0],
-				'sistema' => 'ventas',
-				'campos' => " max(clim_cliente) as $this->keyFieldAnita ",
-				'whereArmado' => " WHERE clim_cliente[1,3] = 'ERP' ",
-			];
-			$dataAnita = json_decode($apiAnita->apiCall($data));
-			$rawAnita = '';
-			if (is_array($dataAnita) && isset($dataAnita[0]->{$this->keyFieldAnita})) {
-				$rawAnita = (string) $dataAnita[0]->{$this->keyFieldAnita};
-			}
-			$numeroAnita = $rawAnita !== ''
-				? (int) filter_var($rawAnita, FILTER_SANITIZE_NUMBER_INT)
-				: 0;
-			$codigo = ClienteCodigoSecuenciaSupport::proximoCodigoAdministracion($numeroAnita);
+			$codigo = ClienteCodigoSecuenciaSupport::proximoAdministracion();
 
 			return;
 		}

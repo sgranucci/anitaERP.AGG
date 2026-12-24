@@ -48,12 +48,15 @@ use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Models\Ventas\Remito;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
+use App\Support\Ventas\Gastronomia\FacturaCortesiaMinimoSupport;
 use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
 use App\Support\Ventas\ArcaFacturaQrSupport;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\QrCodePngSupport;
 use App\Models\Configuracion\Impuesto;
+use App\Models\Ordenventa\Concepto_Ordenventa;
+use App\Support\Ordenventa\ConceptoOrdenventaIvaSupport;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Combinacion;
 use App\Models\Stock\Categoria;
@@ -2142,10 +2145,12 @@ class FacturacionService
 
 	/**
 	 * IVA y percepciones del cliente sobre el bruto de la orden (precio sin impuesto).
+	 * Cada renglón usa el tipo de IVA del concepto: gravado, exento o no gravado.
 	 *
+	 * @param  list<array<string, mixed>>  $lineas
 	 * @return array{iva: float, percepcion: float, bruto: float, total: float}|array{error: string}
 	 */
-	public function calculaImpuestosBrutoOrdenventa(int $clienteId, int $empresaId, string $fecha, float $bruto): array
+	public function calculaImpuestosBrutoOrdenventa(int $clienteId, int $empresaId, string $fecha, float $bruto, array $lineas = []): array
 	{
 		$cliente = $this->clienteQuery->traeClienteporId($clienteId);
 		if (! $cliente) {
@@ -2153,17 +2158,11 @@ class FacturacionService
 		}
 
 		$bruto = round($bruto, 2);
-		$dataFactura = [[
-			'precio' => $bruto,
-			'preciosindescuento' => $bruto,
-			'cantidad' => 1,
-			'descuento' => 0,
-			'descuentointegrado' => '',
-			'descuentofinal' => 0,
-			'incluyeimpuesto' => 'N',
-			'impuesto_id' => config('ordenventa.IMPUESTO_ID'),
-			'moneda_id' => 1,
-		]];
+		$dataFactura = $this->itemsCalculoImpuestoOrdenventa($lineas, $bruto);
+		if ($dataFactura === []) {
+			return ['error' => 'No hay conceptos para calcular impuestos'];
+		}
+
 		$datosCliente = [
 			'condicioniva_id' => $cliente->condicioniva_id,
 			'numerodocumento' => $cliente->numerodocumento,
@@ -2184,7 +2183,7 @@ class FacturacionService
 			if (str_starts_with($nombre, 'Iva')) {
 				$iva += $importe;
 			}
-			if ($nombre === 'Exento' || str_contains($nombre, 'Gravado')) {
+			if ($nombre === 'Exento' || $nombre === 'No Gravado' || str_starts_with($nombre, 'Gravado')) {
 				$neto += $importe;
 			}
 		}
@@ -2198,6 +2197,63 @@ class FacturacionService
 			'bruto' => round($neto > 0 ? $neto : $bruto, 2),
 			'total' => $total,
 		];
+	}
+
+	/**
+	 * @param  list<array<string, mixed>>  $lineas
+	 * @return list<array<string, mixed>>
+	 */
+	private function itemsCalculoImpuestoOrdenventa(array $lineas, float $bruto): array
+	{
+		$ids = [];
+		foreach ($lineas as $linea) {
+			$id = (int) ($linea['concepto_ordenventa_id'] ?? 0);
+			if ($id > 0) {
+				$ids[$id] = $id;
+			}
+		}
+
+		$conceptos = $ids === []
+			? collect()
+			: Concepto_Ordenventa::query()->with('impuesto')->whereIn('id', array_values($ids))->get()->keyBy('id');
+
+		$items = [];
+		foreach ($lineas as $linea) {
+			$cantidad = (float) str_replace(',', '.', (string) ($linea['cantidad'] ?? 0));
+			$precio = (float) str_replace(',', '.', (string) ($linea['monto'] ?? $linea['precio'] ?? 0));
+			if ($cantidad == 0.0 || $precio == 0.0) {
+				continue;
+			}
+
+			$concepto = $conceptos->get((int) ($linea['concepto_ordenventa_id'] ?? 0));
+			$iva = ConceptoOrdenventaIvaSupport::desdeConcepto($concepto instanceof Concepto_Ordenventa ? $concepto : null);
+
+			$items[] = [
+				'precio' => $precio,
+				'preciosindescuento' => $precio,
+				'cantidad' => $cantidad,
+				'descuento' => 0,
+				'descuentointegrado' => '',
+				'descuentofinal' => 0,
+				'incluyeimpuesto' => 'N',
+				'impuesto_id' => $iva['impuesto_id'],
+				'tratamiento_fiscal' => $iva['tratamiento_fiscal'],
+				'incluye_percepcion_iva' => ConceptoOrdenventaIvaSupport::incluyePercepcionIva(
+					$concepto instanceof Concepto_Ordenventa ? $concepto : null
+				),
+				'incluye_percepcion_iibb' => ConceptoOrdenventaIvaSupport::incluyePercepcionIibb(
+					$concepto instanceof Concepto_Ordenventa ? $concepto : null
+				),
+				'moneda_id' => 1,
+			];
+		}
+
+		if ($items !== []) {
+			return $items;
+		}
+
+		// Sin renglones no se usa el total de cabecera: el bruto sale de los conceptos.
+		return [];
 	}
 
 	// Calcula la factura por orden de venta
@@ -2275,7 +2331,7 @@ class FacturacionService
 			$coeficienteCuota = $precioUnitario / $ordenventa->monto;
 
 		$moneda_id = $ordenventa->moneda_id;
-		$impuesto_id = config('ordenventa.IMPUESTO_ID');
+		$impuesto_id = ConceptoOrdenventaIvaSupport::impuestoIdPorDefecto();
 		// El concepto es el bruto de la OV. El IVA y las percepciones van aparte.
 		$incluyeimpuesto = 'N';
 
@@ -2293,6 +2349,8 @@ class FacturacionService
 				}
 			}
 
+			$ivaConcepto = ConceptoOrdenventaIvaSupport::desdeConcepto($concepto->concepto_ordenventas);
+
 			$dataFactura[] = [
 				"precio" => $concepto->monto * $coeficienteCuota,
 				"preciosindescuento" => $concepto->monto * $coeficienteCuota,
@@ -2302,7 +2360,10 @@ class FacturacionService
 				"descuentofinal" => $this->descuentoPie,
 				"descuentointegradofinal" => '',
 				"incluyeimpuesto" => $incluyeimpuesto,
-				"impuesto_id" => $impuesto_id,
+				"impuesto_id" => $ivaConcepto['impuesto_id'],
+				"tratamiento_fiscal" => $ivaConcepto['tratamiento_fiscal'],
+				"incluye_percepcion_iva" => ConceptoOrdenventaIvaSupport::incluyePercepcionIva($concepto->concepto_ordenventas),
+				"incluye_percepcion_iibb" => ConceptoOrdenventaIvaSupport::incluyePercepcionIibb($concepto->concepto_ordenventas),
 				'moneda_id' => $moneda_id,
 				'ordenventa_id' => $ordenventa_id,
 				'concepto_ordenventa_id' => $concepto->concepto_ordenventa_id,
@@ -3954,6 +4015,15 @@ class FacturacionService
 
 		// Arma total de comprobante
 		$totalComprobante = $this->impuestoService->buscaValor($conceptosTotales, 'concepto', 'Total', 'importe');
+
+		$calculoCortesia = FacturaCortesiaMinimoSupport::aplicarSiCorresponde($data, [
+			'datosfactura' => $dataFactura,
+			'datoscliente' => $datosCliente,
+			'totalcomprobante' => $totalComprobante,
+			'conceptostotales' => $conceptosTotales,
+		]);
+		$totalComprobante = $calculoCortesia['totalcomprobante'];
+		$conceptosTotales = $calculoCortesia['conceptostotales'];
 
 		return $this->conSugerenciaTipoPreview(
 			['datosfactura' => $dataFactura, 'datoscliente' => $datosCliente, 'totalcomprobante' => $totalComprobante,
@@ -9612,7 +9682,7 @@ class FacturacionService
 			->where('numerocomprobante', $numero)
 			->exists();
 		if ($ocupado) {
-			Log::warning('facturacion.numeracion.preview_ocupado', [
+			Log::info('facturacion.numeracion.preview_ocupado', [
 				'puntoventa_id' => $puntoventaId,
 				'codigo_afip' => $codigoAfip,
 				'numerocomprobante' => $numero,

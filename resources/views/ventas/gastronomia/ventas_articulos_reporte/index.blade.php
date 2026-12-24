@@ -29,6 +29,7 @@
                         <em>INSUMO GASTRONOMIA</em>): externas, invitaciones y staff seg&uacute;n tipo consumo del descuento.
                         Las viandas se suman como staff: no generan factura.
                         La nota de cr&eacute;dito resta la cantidad y el importe.
+                        Los componentes de promo facturados a precio 0 no suman cantidad ni costo: quedan en el art&iacute;culo de la promo.
                         P.Vta. lista {{ (int) config('precio.listaprecio_default_id', 1) }};
                         costo lista {{ (int) config('gastronomia.informe_gerente_costo_lista_base', 5000) }} + mes.
                     </p>

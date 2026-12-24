@@ -2152,6 +2152,7 @@ class Comprobante_ProveedorController extends Controller
             'generaAsientoTipo' => $generaAsientoTipo,
             'tipos_asiento_contable' => TipotransaccionCompraAsientoSupport::mapaDesdeColeccion($tiposCompra),
             'tipos_genera_bien_de_uso' => TipotransaccionCompraBienUsoSupport::mapaDesdeColeccion($tiposCompra),
+            'tipos_numeracion_automatica' => \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::mapaDesdeColeccion($tiposCompra),
             'tiene_pagos' => $tienePagos,
             'edicion_cuentas_con_pagos' => $edicionCuentasConPagos,
             'origen_ingreso_egreso' => $origenIngresoEgreso,

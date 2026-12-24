@@ -745,6 +745,7 @@ class LibroIvaDigitalComprasGenerador
             'proveedor_codigo' => $proveedorCodigo,
             'tipo_abrev' => $tipoAbrev,
             'letra' => strtoupper(substr(trim($letra), 0, 1)),
+            'comprobante_id' => (int) ($registro['comprobante_id'] ?? 0),
         ];
     }
 
@@ -906,6 +907,7 @@ class LibroIvaDigitalComprasGenerador
         ]);
         $registro['iva_importacion'] = (float) ($totales['iva_importacion'] ?? 0);
         $registro['tasa_iva_importacion'] = (float) ($totales['tasa_iva_importacion'] ?? 21);
+        $registro['comprobante_id'] = (int) $cp->id;
         $registro['iva_simple'] = [
             'restitucion' => LibroIvaDigitalComprasAnitaArmadoSupport::esNotaCreditoTipo($cp->tipotransaccion_compras),
             'abreviatura_tipo' => LibroIvaDigitalComprasAnitaArmadoSupport::normalizarAbreviaturaTipo(

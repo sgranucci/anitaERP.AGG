@@ -219,7 +219,7 @@ class OrdencompraLegajoBandejaService
     {
         if (($filtros['modo'] ?? OrdencompraListadoFiltros::MODO_TODOS) === OrdencompraListadoFiltros::MODO_TODOS) {
             $valor = trim((string) ($filtros['valor'] ?? ''));
-            if ($valor !== '' && ctype_digit($valor)) {
+            if ($valor !== '' && OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($valor) !== null) {
                 return true;
             }
         }
@@ -228,7 +228,7 @@ class OrdencompraLegajoBandejaService
             if ($v === '') {
                 continue;
             }
-            if ($campo === 'nro_cliente' || ctype_digit($v)) {
+            if ($campo === 'nro_cliente' || OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($v) !== null) {
                 return true;
             }
         }
@@ -696,10 +696,11 @@ class OrdencompraLegajoBandejaService
 
         $valor = trim((string) ($filtros['valor'] ?? ''));
         $modo = $filtros['modo'] ?? OrdencompraListadoFiltros::MODO_TODOS;
+        $nroDocTexto = OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($valor);
 
-        // Solo dígitos: igualdad indexada. Sin LIKE ni EXISTS correlacionados (cuelgan el COUNT).
-        if ($modo === OrdencompraListadoFiltros::MODO_TODOS && $valor !== '' && ctype_digit($valor)) {
-            $id = (int) $valor;
+        // Solo dígitos o formato AFIP: igualdad indexada. Sin LIKE ni EXISTS correlacionados (cuelgan el COUNT).
+        if ($modo === OrdencompraListadoFiltros::MODO_TODOS && $nroDocTexto !== null) {
+            $id = $nroDocTexto;
             $ocIdsDoc = $this->ocIdsPorNumeroDocumentoExacto($id);
             $query->where(function ($q) use ($id, $ocIdsDoc) {
                 $q->where('ordencompra.id', $id)
@@ -816,18 +817,18 @@ class OrdencompraLegajoBandejaService
     {
         $nroOc = trim((string) ($filtros['nro_oc'] ?? ''));
         if ($nroOc !== '') {
-            $soloDigitos = preg_replace('/\D+/', '', $nroOc) ?? '';
-            if ($soloDigitos !== '' && ctype_digit($soloDigitos)) {
-                $query->where('ordencompra.numeroordencompra', (int) $soloDigitos);
+            $nOc = OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($nroOc);
+            if ($nOc !== null) {
+                $query->where('ordencompra.numeroordencompra', $nOc);
             } else {
                 $query->where('ordencompra.numeroordencompra', 'like', '%'.$nroOc.'%');
             }
         }
         $nroFac = trim((string) ($filtros['nro_factura'] ?? ''));
         if ($nroFac !== '') {
-            $digitos = preg_replace('/\D+/', '', $nroFac) ?: '';
-            if ($digitos !== '' && ctype_digit($digitos)) {
-                $idsFac = $this->ocIdsPorFacturaExacta((int) $digitos);
+            $nFac = OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($nroFac);
+            if ($nFac !== null) {
+                $idsFac = $this->ocIdsPorFacturaExacta($nFac);
                 $query->whereIn('ordencompra.id', $idsFac !== [] ? $idsFac : [0]);
             } else {
                 $query->where(function ($q) use ($nroFac) {
@@ -837,14 +838,16 @@ class OrdencompraLegajoBandejaService
         }
         $nroCom = trim((string) ($filtros['nro_com'] ?? ''));
         if ($nroCom !== '') {
-            if (ctype_digit($nroCom)) {
-                $n = (int) $nroCom;
+            $nCom = OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($nroCom);
+            if ($nCom !== null) {
+                $n = $nCom;
+                $nroComExacto = (string) $n;
                 $ids = \Illuminate\Support\Facades\DB::table('recepcion_proveedor')
                     ->where('tipo', Recepcion_Proveedor::TIPO_RECEPCION)
-                    ->where(function ($w) use ($n, $nroCom) {
+                    ->where(function ($w) use ($n, $nroComExacto) {
                         $w->where('id', $n)
                             ->orWhere('anita_nro', $n)
-                            ->orWhere('numerorecepcion', $nroCom);
+                            ->orWhere('numerorecepcion', $nroComExacto);
                     })
                     ->where('ordencompra_id', '>', 0)
                     ->limit(200)
@@ -862,16 +865,18 @@ class OrdencompraLegajoBandejaService
         }
         $nroOp = trim((string) ($filtros['nro_op'] ?? ''));
         if ($nroOp !== '') {
-            if (ctype_digit($nroOp)) {
-                $n = (int) $nroOp;
+            $nOp = OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto($nroOp);
+            if ($nOp !== null) {
+                $n = $nOp;
+                $nroOpExacto = (string) $n;
                 $ids = \Illuminate\Support\Facades\DB::table('proveedor_cuentacorriente as pcc')
                     ->join('comprobante_proveedor as cp', 'cp.id', '=', 'pcc.comprobante_proveedor_id')
                     ->join('pagoproveedor as pp', 'pp.id', '=', 'pcc.pagoproveedor_id')
                     ->where('pcc.pagoproveedor_id', '>', 0)
-                    ->where(function ($w) use ($n, $nroOp) {
+                    ->where(function ($w) use ($n, $nroOpExacto) {
                         $w->where('pp.id', $n)
                             ->orWhere('pp.numerotransaccion', $n)
-                            ->orWhere('pp.numerotransaccion', $nroOp);
+                            ->orWhere('pp.numerotransaccion', $nroOpExacto);
                     })
                     ->where('cp.ordencompra_id', '>', 0)
                     ->limit(200)

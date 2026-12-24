@@ -75,6 +75,26 @@ class IngresoEgresoCanjeChequeSupportTest extends TestCase
         $this->assertStringContainsString('Banco Macro', $texto);
     }
 
+    public function test_pata_asiento_distingue_anulacion_y_transferencia(): void
+    {
+        $this->assertSame(
+            'Canje: anula ch. propio N° 82020303',
+            IngresoEgresoCanjeChequeSupport::observacionAsientoPata('E', '82020303', true, 'T')
+        );
+        $this->assertSame(
+            'Canje: transferencia reemplazo de ch. propio N° 82020303',
+            IngresoEgresoCanjeChequeSupport::observacionAsientoPata('E', '82020303', false, 'T')
+        );
+        $this->assertSame(
+            'Canje: ch. propio N° 82048538 reemplazado por Ch N° 82048654',
+            IngresoEgresoCanjeChequeSupport::observacionAsientoPata('E', '82048538', false, 'E', '82048654')
+        );
+        $this->assertSame(
+            'Canje: anula ch. terceros N° 12345678',
+            IngresoEgresoCanjeChequeSupport::observacionAsientoPata('R', '12345678', true, 'R')
+        );
+    }
+
     public function test_detalle_incluye_cheque_vigente_en_reemplazo(): void
     {
         $texto = IngresoEgresoCanjeChequeSupport::detalleDeterministico([

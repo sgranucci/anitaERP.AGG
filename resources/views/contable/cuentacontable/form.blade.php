@@ -145,6 +145,10 @@
                 </select>
             </div>
         </div>
+        @include('includes.contable.libro_iva_config_gasto', [
+            'lidGasto' => \App\Support\Contable\LibroIvaDigital\LibroIvaConfigGastoSupport::deCuenta($data->empresa_id ?? null, $data->codigo ?? null),
+            'soloLectura' => $soloLectura,
+        ])
         <div class="form-group row">
             <label for="cuentacontable_difcambio_id" class="col-lg-3 col-form-label">Dif. de cambio</label>
             <div class="col-lg-8">

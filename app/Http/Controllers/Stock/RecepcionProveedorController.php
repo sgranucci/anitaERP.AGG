@@ -1005,6 +1005,7 @@ class RecepcionProveedorController extends Controller
         }
 
         try {
+            RecepcionProveedorDevolucionDisponibleSupport::assertOrigenSinFacturasCargadas($recepcion);
             RecepcionProveedorDevolucionDisponibleSupport::assertOrigenTieneDisponible($recepcion);
         } catch (\Throwable $e) {
             return redirect('stock/recepcion-proveedor/'.$id.'/editar')

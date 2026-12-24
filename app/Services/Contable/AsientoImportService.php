@@ -10,9 +10,11 @@ use App\Repositories\Contable\TipoasientoRepositoryInterface;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Archivo\TextoUtf8Support;
 use App\Support\Contable\AsientoBalanceSupport;
+use App\Services\Contable\LibroIvaDigital\LibroIvaValidacionGrabacionService;
 use App\Support\Contable\AsientoImportColumnasSupport;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class AsientoImportService
@@ -53,7 +55,8 @@ class AsientoImportService
         ?string $modoImporte = null,
         ?string $colMonto = null,
         ?string $colDh = null,
-        ?string $csvSeparador = null
+        ?string $csvSeparador = null,
+        bool $esLiquidacionIva = false
     ): array {
         if ($empresaId <= 0 || ! $this->empresaRepository->empresaIdPermitida($empresaId)) {
             throw new \InvalidArgumentException('Empresa no válida o no asignada al usuario.');
@@ -430,6 +433,8 @@ class AsientoImportService
             return $moneda ? (string) $moneda->codigo : (string) $monedaId;
         }, $payloadMovimientos['moneda_ids']);
 
+        $this->validarLibroIva($empresaId, $fecha, $observacion, $payloadMovimientos, $esLiquidacionIva);
+
         DB::beginTransaction();
         try {
             $payloadAnita['omitir_anita'] = true;
@@ -608,5 +613,51 @@ class AsientoImportService
         $valor = trim((string) $valor);
 
         return $valor !== '' ? $valor : $default;
+    }
+
+    /**
+     * Libro IVA Digital: período presentado y V08 (asiento manual en cuentas de IVA), igual que en el alta manual.
+     */
+    private function validarLibroIva(int $empresaId, string $fecha, ?string $observacion, array $movimientos, bool $esLiquidacionIva): void
+    {
+        $validacion = app(LibroIvaValidacionGrabacionService::class);
+        try {
+            $r = $validacion->asiento([
+                'empresa_id' => $empresaId,
+                'fecha' => $fecha,
+                'observacion' => (string) $observacion,
+                'es_liquidacion_iva' => $esLiquidacionIva,
+                'cuentacontable_ids' => $movimientos['cuentacontable_ids'],
+                'debes' => $movimientos['debes'],
+                'haberes' => $movimientos['haberes'],
+                'observaciones' => $movimientos['observaciones'],
+            ]);
+            $resultado = $validacion->separar($r['config'] ?? null, $r['bloqueos'], $r['items']);
+        } catch (Throwable $e) {
+            Log::error('libro_iva_digital.control_importacion_asiento', [
+                'error' => $e->getMessage(),
+                'linea' => $e->getFile().':'.$e->getLine(),
+            ]);
+
+            throw new \InvalidArgumentException(
+                'No se pudo validar el Libro IVA Digital. El asiento no se importó. Reintentá; si sigue, avisá a sistemas.'
+            );
+        }
+        if ($resultado['bloqueos'] !== []) {
+            Log::warning('libro_iva_digital.grabacion_bloqueada', [
+                'contexto' => 'asiento_import',
+                'motivos' => $resultado['bloqueos'],
+                'usuario_id' => auth()->id(),
+            ]);
+            throw new \InvalidArgumentException(implode("\n", $resultado['bloqueos']));
+        }
+        if ($resultado['avisos'] !== []) {
+            Log::warning('libro_iva_digital.grabacion_aviso', [
+                'contexto' => 'asiento_import',
+                'avisos' => $resultado['avisos'],
+                'usuario_id' => auth()->id(),
+            ]);
+            session()->flash('advertencias', $resultado['avisos']);
+        }
     }
 }

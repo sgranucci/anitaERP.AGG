@@ -33,7 +33,7 @@ final class AsientoCtamovRollbackSupport
                     $empresaId,
                     $numeroAsiento,
                 );
-                Log::warning('asiento_ctamov.compensado_tras_rollback', [
+                Log::info('asiento_ctamov.compensado_tras_rollback', [
                     'empresa_id' => $empresaId,
                     'numeroasiento' => $numeroAsiento,
                 ]);

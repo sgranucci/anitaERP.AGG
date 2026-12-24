@@ -40,9 +40,22 @@ final class LibroIvaDigitalVentasAgrupacionSupport
 
         /** @var array<string, array{neto: float, iva: float, alicuota_iva: string}> $alicuotasPorCodigo */
         $alicuotasPorCodigo = [];
+        /** Detalle por factura para IVA Simple: una B consolidada puede mezclar actividades (p. ej. gastronomía y estacionamiento). */
+        $partesIvaSimple = [];
 
         foreach ($registros as $registro) {
             $c = $registro['cabecera'];
+            $partesIvaSimple[] = [
+                'iva_simple' => is_array($registro['iva_simple'] ?? null) ? $registro['iva_simple'] : [],
+                'cabecera' => [
+                    'tipo_comprobante' => (string) ($c['tipo_comprobante'] ?? ''),
+                    'operaciones_exentas' => (float) ($c['operaciones_exentas'] ?? 0),
+                ],
+                'alicuotas' => array_values(array_filter(
+                    $registro['alicuotas'] ?? [],
+                    static fn (array $a): bool => (string) ($a['alicuota_iva'] ?? '') !== '',
+                )),
+            ];
             $numero = (int) ($c['numero_comprobante'] ?? 0);
             $numeroDesde = min($numeroDesde, $numero);
             $numeroHasta = max($numeroHasta, $numero);
@@ -104,6 +117,13 @@ final class LibroIvaDigitalVentasAgrupacionSupport
         ]);
         if (isset($registros[0]['iva_simple']) && is_array($registros[0]['iva_simple'])) {
             $consolidado['iva_simple'] = $registros[0]['iva_simple'];
+        }
+        $actividades = array_unique(array_map(
+            static fn (array $parte): string => (string) ($parte['iva_simple']['actividad_codigo'] ?? ''),
+            $partesIvaSimple,
+        ));
+        if (count($actividades) > 1) {
+            $consolidado['partes_iva_simple'] = $partesIvaSimple;
         }
 
         return $consolidado;

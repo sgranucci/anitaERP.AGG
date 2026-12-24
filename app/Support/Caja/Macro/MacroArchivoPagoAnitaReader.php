@@ -16,7 +16,7 @@ final class MacroArchivoPagoAnitaReader
 {
     private const AUXPAG_CAMPOS = 'axp_pro,axp_fecha,axp_rec,axp_tipo,axp_nro,axp_tipo_ap,axp_monto_ap,'
         .'axp_sucursal,axp_empresa,axp_cbu,axp_banco,axp_fecha_co,axp_nro_interno,'
-        .'axp_letra_comp';
+        .'axp_letra_comp,axp_cod_mon_co';
 
     private const PROPAGO_CAMPOS = 'prop_proveedor,prop_cbu,prop_forma_pago,prop_cod_banco,prop_cuit,prop_e_mail_conf';
 

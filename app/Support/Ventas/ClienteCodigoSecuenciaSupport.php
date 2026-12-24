@@ -2,20 +2,24 @@
 
 namespace App\Support\Ventas;
 
+use App\ApiAnita;
 use App\Models\Ventas\Cliente;
 use App\Support\Database\SqlDialectSupport;
 use RuntimeException;
 
 /**
- * AGG: dos numeraciones de cliente.
+ * AGG: tres numeraciones de cliente.
  * Administración sigue ERP### (Anita + el mayor ya cargado en el ERP).
- * Gastronomía sigue la serie numérica 7000–7999 (clientes internos).
+ * Gastronomía 7000–7999: clientes internos / directorio.
+ * Gastronomía 2500–2599: invitaciones, eventos y centros internos.
  */
 final class ClienteCodigoSecuenciaSupport
 {
     public const ADMINISTRACION = 'administracion';
 
     public const GASTRONOMIA = 'gastronomia';
+
+    public const GASTRONOMIA_2500 = 'gastronomia_2500';
 
     public static function habilitada(): bool
     {
@@ -24,21 +28,33 @@ final class ClienteCodigoSecuenciaSupport
             && self::hasta() >= self::desde();
     }
 
+    public static function habilitada2500(): bool
+    {
+        return config('app.empresa') === 'AGG'
+            && self::desde2500() > 0
+            && self::hasta2500() >= self::desde2500();
+    }
+
     public static function esPedidoGastronomia(?string $secuencia): bool
     {
         return self::habilitada()
             && trim((string) $secuencia) === self::GASTRONOMIA;
     }
 
+    public static function esPedidoGastronomia2500(?string $secuencia): bool
+    {
+        return self::habilitada2500()
+            && trim((string) $secuencia) === self::GASTRONOMIA_2500;
+    }
+
     public static function esGastronomia(?string $codigo): bool
     {
-        if (! self::habilitada() || ! ctype_digit(trim((string) $codigo))) {
-            return false;
-        }
+        return self::codigoEnRango($codigo, self::desde(), self::hasta(), self::habilitada());
+    }
 
-        $numero = (int) $codigo;
-
-        return $numero >= self::desde() && $numero <= self::hasta();
+    public static function esGastronomia2500(?string $codigo): bool
+    {
+        return self::codigoEnRango($codigo, self::desde2500(), self::hasta2500(), self::habilitada2500());
     }
 
     public static function esAdministracionErp(?string $codigo): bool
@@ -46,25 +62,33 @@ final class ClienteCodigoSecuenciaSupport
         return (bool) preg_match('/^ERP\d+$/i', trim((string) $codigo));
     }
 
-    /**
-     * El selector se muestra al crear y al editar un código ERP o de la serie gastronomía.
-     */
-    public static function muestraSelector(?string $codigo, bool $esAlta): bool
+    public static function secuenciaDeCodigo(?string $codigo): string
     {
-        if (! self::habilitada()) {
-            return false;
+        if (self::esGastronomia($codigo)) {
+            return self::GASTRONOMIA;
+        }
+        if (self::esGastronomia2500($codigo)) {
+            return self::GASTRONOMIA_2500;
         }
 
-        if ($esAlta) {
-            return true;
-        }
-
-        return self::esGastronomia($codigo) || self::esAdministracionErp($codigo);
+        return self::ADMINISTRACION;
     }
 
     /**
-     * Solo un código ERP puede pasar a la serie de gastronomía.
-     * Un 70xx ya asignado no se renumera.
+     * El selector se muestra al crear. En edición el código se cambia con Recodificar.
+     */
+    public static function muestraSelector(?string $codigo, bool $esAlta): bool
+    {
+        if (! self::habilitada() && ! self::habilitada2500()) {
+            return false;
+        }
+
+        return $esAlta;
+    }
+
+    /**
+     * Solo un código ERP puede pasar a la serie de gastronomía 7000 desde el combo de edición.
+     * El resto de los cambios de código van por Recodificar.
      */
     public static function debeReasignarAGastronomia(?string $codigoActual, ?string $secuencia): bool
     {
@@ -79,38 +103,58 @@ final class ClienteCodigoSecuenciaSupport
             throw new RuntimeException('La secuencia de clientes de gastronomía no está habilitada.');
         }
 
-        $desde = self::desde();
-        $hasta = self::hasta();
-        $cast = SqlDialectSupport::castEntero('codigo');
+        return self::proximoEnRango(self::desde(), self::hasta(), $bloquear, 'gastronomía');
+    }
 
-        $consulta = Cliente::withTrashed()
-            ->whereRaw(SqlDialectSupport::coincideRegex('codigo'), ['^[0-9]+$'])
-            ->whereRaw($cast.' BETWEEN ? AND ?', [$desde, $hasta]);
-        if ($bloquear) {
-            $consulta->lockForUpdate();
+    public static function proximoGastronomia2500(bool $bloquear = false): string
+    {
+        if (! self::habilitada2500()) {
+            throw new RuntimeException('La secuencia de clientes de gastronomía 2500 no está habilitada.');
         }
-        $ocupados = $consulta->pluck('codigo');
 
-        $maximo = $desde - 1;
-        foreach ($ocupados as $codigo) {
-            $numero = (int) $codigo;
-            if ($numero > $maximo) {
-                $maximo = $numero;
+        return self::proximoEnRango(self::desde2500(), self::hasta2500(), $bloquear, 'gastronomía 2500');
+    }
+
+    public static function proximoAdministracion(): string
+    {
+        $numeroAnita = 0;
+        try {
+            $apiAnita = new ApiAnita;
+            $dataAnita = json_decode($apiAnita->apiCall([
+                'acc' => 'list',
+                'tabla' => 'climae',
+                'sistema' => 'ventas',
+                'campos' => 'max(clim_cliente) as clim_cliente',
+                'whereArmado' => " WHERE clim_cliente[1,3] = 'ERP' ",
+            ]));
+            $rawAnita = '';
+            if (is_array($dataAnita) && isset($dataAnita[0]->clim_cliente)) {
+                $rawAnita = (string) $dataAnita[0]->clim_cliente;
             }
+            $numeroAnita = $rawAnita !== ''
+                ? (int) filter_var($rawAnita, FILTER_SANITIZE_NUMBER_INT)
+                : 0;
+        } catch (\Throwable) {
+            $numeroAnita = 0;
         }
 
-        $siguiente = $maximo + 1;
-        while ($siguiente <= $hasta && self::codigoOcupado((string) $siguiente)) {
-            $siguiente++;
+        return self::proximoCodigoAdministracion($numeroAnita);
+    }
+
+    public static function proximoDeSecuencia(string $secuencia, bool $bloquear = false): string
+    {
+        $secuencia = trim($secuencia);
+        if ($secuencia === self::GASTRONOMIA) {
+            return self::proximoGastronomia($bloquear);
+        }
+        if ($secuencia === self::GASTRONOMIA_2500) {
+            return self::proximoGastronomia2500($bloquear);
+        }
+        if ($secuencia === self::ADMINISTRACION) {
+            return self::proximoAdministracion();
         }
 
-        if ($siguiente > $hasta) {
-            throw new RuntimeException(
-                'No hay códigos libres en la secuencia de gastronomía ('.$desde.'–'.$hasta.').'
-            );
-        }
-
-        return (string) $siguiente;
+        throw new RuntimeException('Secuencia de cliente inválida.');
     }
 
     /**
@@ -145,9 +189,101 @@ final class ClienteCodigoSecuenciaSupport
         return $maximo;
     }
 
-    private static function codigoOcupado(string $codigo): bool
+    public static function codigoOcupado(string $codigo, ?int $exceptoClienteId = null): bool
     {
-        return Cliente::withTrashed()->where('codigo', $codigo)->exists();
+        $codigo = trim($codigo);
+        if ($codigo === '') {
+            return false;
+        }
+
+        $consulta = Cliente::withTrashed();
+        if ($exceptoClienteId !== null && $exceptoClienteId > 0) {
+            $consulta->where('id', '!=', $exceptoClienteId);
+        }
+
+        if (ctype_digit($codigo)) {
+            $numero = (int) $codigo;
+            $variantes = ClienteAnitaColisionSupport::variantesCodigoNumerico($numero);
+            if ($variantes === []) {
+                return false;
+            }
+
+            return $consulta->whereIn('codigo', $variantes)->exists();
+        }
+
+        return $consulta->where('codigo', $codigo)->exists();
+    }
+
+    public static function normalizarCodigo(string $codigo): string
+    {
+        $codigo = trim($codigo);
+        if ($codigo === '') {
+            throw new RuntimeException('Indique el código nuevo.');
+        }
+        if (strlen($codigo) > 10) {
+            throw new RuntimeException('El código no puede superar 10 caracteres.');
+        }
+        if (preg_match('/^ERP\d+$/i', $codigo)) {
+            return 'ERP'.str_pad((string) ((int) substr($codigo, 3)), 3, '0', STR_PAD_LEFT);
+        }
+        if (ctype_digit($codigo)) {
+            $numero = (int) $codigo;
+            if ($numero <= 0) {
+                throw new RuntimeException('El código numérico tiene que ser mayor a cero.');
+            }
+
+            return (string) $numero;
+        }
+        if (! preg_match('/^[A-Za-z0-9]+$/', $codigo)) {
+            throw new RuntimeException('El código solo admite letras y números.');
+        }
+
+        return strtoupper($codigo);
+    }
+
+    private static function proximoEnRango(int $desde, int $hasta, bool $bloquear, string $etiqueta): string
+    {
+        $cast = SqlDialectSupport::castEntero('codigo');
+
+        $consulta = Cliente::withTrashed()
+            ->whereRaw(SqlDialectSupport::coincideRegex('codigo'), ['^[0-9]+$'])
+            ->whereRaw($cast.' BETWEEN ? AND ?', [$desde, $hasta]);
+        if ($bloquear) {
+            $consulta->lockForUpdate();
+        }
+        $ocupados = $consulta->pluck('codigo');
+
+        $maximo = $desde - 1;
+        foreach ($ocupados as $codigo) {
+            $numero = (int) $codigo;
+            if ($numero > $maximo) {
+                $maximo = $numero;
+            }
+        }
+
+        $siguiente = $maximo + 1;
+        while ($siguiente <= $hasta && self::codigoOcupado((string) $siguiente)) {
+            $siguiente++;
+        }
+
+        if ($siguiente > $hasta) {
+            throw new RuntimeException(
+                'No hay códigos libres en la secuencia de '.$etiqueta.' ('.$desde.'–'.$hasta.').'
+            );
+        }
+
+        return (string) $siguiente;
+    }
+
+    private static function codigoEnRango(?string $codigo, int $desde, int $hasta, bool $habilitada): bool
+    {
+        if (! $habilitada || $desde <= 0 || ! ctype_digit(trim((string) $codigo))) {
+            return false;
+        }
+
+        $numero = (int) $codigo;
+
+        return $numero >= $desde && $numero <= $hasta;
     }
 
     private static function desde(): int
@@ -158,5 +294,15 @@ final class ClienteCodigoSecuenciaSupport
     private static function hasta(): int
     {
         return (int) config('cliente.SECUENCIA_GASTRONOMIA_HASTA', 0);
+    }
+
+    private static function desde2500(): int
+    {
+        return (int) config('cliente.SECUENCIA_GASTRONOMIA_2500_DESDE', 0);
+    }
+
+    private static function hasta2500(): int
+    {
+        return (int) config('cliente.SECUENCIA_GASTRONOMIA_2500_HASTA', 0);
     }
 }

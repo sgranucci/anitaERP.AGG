@@ -59,6 +59,7 @@ return [
                 'Excepciones: (1) apertura programada activa para su usuario y ese alcance; (2) permiso especial de operar en período cerrado; (3) facturación electrónica WSFE/CAE (la fecha la valida AFIP/ARCA). Facturación manual o CAEA sí aplica el cierre.',
                 'Si hay un cierre general y otro por módulo, prevalece el más restrictivo (la fecha hasta más reciente entre ambos).',
                 'La fecha que se valida es la que define el período de cada proceso: en facturas de proveedor es la fecha de IVA (la factura puede tener fecha anterior), en facturación es la fecha de jornada y en el resto es la fecha del comprobante o del movimiento.',
+                'Bloqueo adicional por Libro IVA Digital presentado: en empresas con la solapa Borrador activa, marcar un mes como Presentado en ARCA bloquea (de forma independiente al cierre de período) altas, cambios y bajas de comprobantes de proveedor con fecha de IVA en ese mes, movimientos de caja que agreguen o quiten comprobantes de ese mes y asientos que muevan cuentas de IVA. Para corregir hay que Reabrir el período desde el Libro IVA Digital.',
             ],
             'tabla' => [
                 'caption' => 'Ejemplo práctico (agenda de agosto)',

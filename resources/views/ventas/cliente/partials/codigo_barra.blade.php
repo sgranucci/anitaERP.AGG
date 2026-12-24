@@ -4,6 +4,7 @@
     use App\Support\Ventas\ClienteNumeradorErpSupport;
     use App\Support\Ventas\ClienteCodigoEmpleadoBierzoSupport;
     use App\Support\Ventas\ClienteCodigoSecuenciaSupport;
+    use App\Support\Ventas\ClienteCodigoRecodificarSupport;
 
     $esCliente = isset($data) && $data instanceof Cliente;
     $codigoActual = trim((string) ($esCliente ? ($data->codigo ?? '') : ''));
@@ -11,18 +12,25 @@
     $codigoEditable = ClienteAnitaNumeracionSupport::codigoManual();
     $esAlta = ! $esCliente;
     $mostrarSecuencia = ClienteCodigoSecuenciaSupport::muestraSelector($codigoActual, $esAlta);
-    $secuenciaSel = old('secuencia_codigo');
-    if ($secuenciaSel === null) {
-        $secuenciaSel = ($esCliente && ClienteCodigoSecuenciaSupport::esGastronomia($codigoActual))
-            ? ClienteCodigoSecuenciaSupport::GASTRONOMIA
-            : ClienteCodigoSecuenciaSupport::ADMINISTRACION;
+    $secuenciaSel = old('secuencia_codigo', ClienteCodigoSecuenciaSupport::ADMINISTRACION);
+    if (! in_array($secuenciaSel, [
+        ClienteCodigoSecuenciaSupport::ADMINISTRACION,
+        ClienteCodigoSecuenciaSupport::GASTRONOMIA,
+        ClienteCodigoSecuenciaSupport::GASTRONOMIA_2500,
+    ], true)) {
+        $secuenciaSel = ClienteCodigoSecuenciaSupport::ADMINISTRACION;
     }
-    $proximoGastro = $mostrarSecuencia ? ClienteCodigoSecuenciaSupport::proximoGastronomia() : '';
-    $actualEsGastro = $esCliente && ClienteCodigoSecuenciaSupport::esGastronomia($codigoActual);
-    if ($mostrarSecuencia && $secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA && ! $actualEsGastro) {
+    $proximoGastro = $mostrarSecuencia && ClienteCodigoSecuenciaSupport::habilitada()
+        ? ClienteCodigoSecuenciaSupport::proximoGastronomia()
+        : '';
+    $proximoGastro2500 = $mostrarSecuencia && ClienteCodigoSecuenciaSupport::habilitada2500()
+        ? ClienteCodigoSecuenciaSupport::proximoGastronomia2500()
+        : '';
+    if ($mostrarSecuencia && $secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA) {
         $codigoCliente = $proximoGastro;
-    }
-    if ($esAlta && $mostrarSecuencia && $secuenciaSel !== ClienteCodigoSecuenciaSupport::GASTRONOMIA) {
+    } elseif ($mostrarSecuencia && $secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA_2500) {
+        $codigoCliente = $proximoGastro2500;
+    } elseif ($esAlta && $mostrarSecuencia) {
         $codigoCliente = '';
     }
 
@@ -52,6 +60,10 @@
         $codigoCliente = $proximoCliente;
     }
     $codigoIndicativo = $esAlta && ($proximoCliente !== '' || $proximoEmpleado !== '');
+    $puedeRecodificar = ! $esAlta
+        && ClienteCodigoRecodificarSupport::habilitada()
+        && empty($soloLecturaConsulta)
+        && can('actualizar-clientes', false);
 @endphp
 @if ($mostrarSecuencia)
     <div class="d-inline-flex align-items-center ml-2 mr-1">
@@ -60,29 +72,35 @@
                 id="secuencia_codigo"
                 form="form-general"
                 class="form-control form-control-sm"
-                style="width: auto; min-width: 11rem;"
-                title="Administración sigue ERP. Gastronomía sigue 7000, 7001…"
+                style="width: auto; min-width: 14rem;"
+                title="Administración sigue ERP. Gastronomía 7000+ o 2500+ según el tipo de cliente interno."
                 data-proximo-gastro="{{ $proximoGastro }}"
-                data-codigo-actual="{{ $codigoActual }}"
-                data-es-alta="{{ $esAlta ? '1' : '0' }}"
-                data-actual-gastro="{{ $actualEsGastro ? '1' : '0' }}">
+                data-proximo-gastro-2500="{{ $proximoGastro2500 }}">
             <option value="{{ ClienteCodigoSecuenciaSupport::ADMINISTRACION }}"
-                @if ($actualEsGastro)
-                    disabled
-                @endif
                 @if ($secuenciaSel === ClienteCodigoSecuenciaSupport::ADMINISTRACION)
                     selected
                 @endif
             >
                 Administración (ERP)
             </option>
-            <option value="{{ ClienteCodigoSecuenciaSupport::GASTRONOMIA }}"
-                @if ($secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA)
-                    selected
-                @endif
-            >
-                Gastronomía (7000+)
-            </option>
+            @if (ClienteCodigoSecuenciaSupport::habilitada())
+                <option value="{{ ClienteCodigoSecuenciaSupport::GASTRONOMIA }}"
+                    @if ($secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA)
+                        selected
+                    @endif
+                >
+                    Gastronomía (7000+)
+                </option>
+            @endif
+            @if (ClienteCodigoSecuenciaSupport::habilitada2500())
+                <option value="{{ ClienteCodigoSecuenciaSupport::GASTRONOMIA_2500 }}"
+                    @if ($secuenciaSel === ClienteCodigoSecuenciaSupport::GASTRONOMIA_2500)
+                        selected
+                    @endif
+                >
+                    Gastronomía (2500+)
+                </option>
+            @endif
         </select>
     </div>
 @endif
@@ -125,7 +143,7 @@
            value="{{ $codigoCliente }}"
            placeholder="{{ $codigoEditable || $codigoIndicativo ? '' : 'Automático' }}"
            autocomplete="off"
-           title="{{ $codigoIndicativo ? 'Indicativo. Se confirma al guardar.' : 'Código Anita del cliente' }}"
+           title="{{ $codigoIndicativo ? 'Indicativo. Se confirma al guardar.' : 'Código del cliente en el ERP' }}"
            @if (! $codigoEditable)
                readonly
            @endif
@@ -133,6 +151,14 @@
                required
            @endif
     >
+    @if ($puedeRecodificar)
+        <button type="button"
+                id="btn-recodificar-cliente"
+                class="btn btn-outline-light btn-sm ml-2"
+                title="Cambiar el código. En el ERP es un campo propio: ya no se sincroniza con Anita.">
+            Recodificar
+        </button>
+    @endif
 </div>
 @if ($mostrarSecuenciaEmpleado)
     <script>
@@ -156,11 +182,14 @@
 @endif
 @if ($mostrarSecuencia)
     <span class="d-block w-100 small font-weight-normal mt-1" style="opacity:.95;">
-        @if ($actualEsGastro)
-            Este cliente está en la serie de gastronomía. El próximo libre es {{ $proximoGastro }}.
-        @else
-            Administración sigue ERP. Gastronomía sigue 7000, 7001… Al elegir Gastronomía el código pasa a {{ $proximoGastro }}.
+        Administración sigue ERP. Gastronomía 7000+ es directorio/internos. Gastronomía 2500+ es invitaciones y eventos
+        @if ($proximoGastro !== '')
+            (próximo 7000+: {{ $proximoGastro }})
         @endif
+        @if ($proximoGastro2500 !== '')
+            (próximo 2500+: {{ $proximoGastro2500 }})
+        @endif
+        .
     </span>
     <script>
     (function () {
@@ -170,15 +199,17 @@
             return;
         }
         var proximoGastro = sel.getAttribute('data-proximo-gastro') || '';
-        var codigoActual = sel.getAttribute('data-codigo-actual') || '';
-        var esAlta = sel.getAttribute('data-es-alta') === '1';
-        var actualGastro = sel.getAttribute('data-actual-gastro') === '1';
+        var proximoGastro2500 = sel.getAttribute('data-proximo-gastro-2500') || '';
         sel.addEventListener('change', function () {
             if (sel.value === 'gastronomia') {
-                cod.value = actualGastro ? codigoActual : proximoGastro;
+                cod.value = proximoGastro;
                 return;
             }
-            cod.value = esAlta ? '' : codigoActual;
+            if (sel.value === 'gastronomia_2500') {
+                cod.value = proximoGastro2500;
+                return;
+            }
+            cod.value = '';
         });
     })();
     </script>

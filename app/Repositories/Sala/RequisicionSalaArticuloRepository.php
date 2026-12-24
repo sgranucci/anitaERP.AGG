@@ -4,6 +4,7 @@ namespace App\Repositories\Sala;
 
 use App\Models\Sala\RequisicionSalaArticulo;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Sala\RequisicionSalaNpuTransferenciaSupport;
 
 class RequisicionSalaArticuloRepository implements RequisicionSalaArticuloRepositoryInterface
 {
@@ -57,6 +58,18 @@ class RequisicionSalaArticuloRepository implements RequisicionSalaArticuloReposi
         $idsAConservar = [];
 
         $n = count($data['articulo_ids']);
+        $lineasNpu = [];
+        for ($i = 0; $i < $n; $i++) {
+            $articuloIdNpu = (int) ($data['articulo_ids'][$i] ?? 0);
+            if ($articuloIdNpu > 0) {
+                $lineasNpu[] = [
+                    'articulo_id' => $articuloIdNpu,
+                    'numeroparte' => $data['numeropartes'][$i] ?? '',
+                ];
+            }
+        }
+        RequisicionSalaNpuTransferenciaSupport::validarPertenencia($lineasNpu);
+
         for ($i = 0; $i < $n; $i++) {
             $articulo_id = $data['articulo_ids'][$i] ?? null;
             if ($articulo_id === null || $articulo_id === '') {
@@ -110,6 +123,18 @@ class RequisicionSalaArticuloRepository implements RequisicionSalaArticuloReposi
 
         $idsEntrantes = $data['requisicion_sala_articulo_ids'];
         $n = count($idsEntrantes);
+        $lineasNpu = [];
+        for ($i = 0; $i < $n; $i++) {
+            $articuloIdNpu = isset($data['articulo_ids'][$i]) && $data['articulo_ids'][$i] !== ''
+                ? (int) $data['articulo_ids'][$i]
+                : 0;
+            $lineasNpu[] = [
+                'articulo_id' => $articuloIdNpu,
+                'numeroparte' => $data['numeropartes'][$i] ?? '',
+            ];
+        }
+        RequisicionSalaNpuTransferenciaSupport::validarPertenencia($lineasNpu);
+
         for ($i = 0; $i < $n; $i++) {
             $idLinea = $idsEntrantes[$i] ?? null;
             $idLinea = ($idLinea === null || $idLinea === '') ? null : (int) $idLinea;

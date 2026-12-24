@@ -4,6 +4,7 @@ namespace App\Queries\Ventas;
 
 use App\Support\Stock\ArticuloUsoDescartableSupport;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
+use App\Support\Ventas\GastronomiaPromoComponenteLineaSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
 use App\Support\Ventas\GastronomiaVentasArticulosViandaMergeSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Cantidad e importe salen con el signo del comprobante: la factura suma y la nota de crédito resta.
  * Las viandas no se facturan: se suman como staff para que salgan refrigerios y fruta de personal.
+ * Los renglones a $0 posteriores a un ítem con precio son componentes de promo: no suman cantidad ni costo.
  */
 final class GastronomiaVentasArticulosReporteQuery
 {
@@ -37,6 +39,18 @@ final class GastronomiaVentasArticulosReporteQuery
     }
 
     /**
+     * Parte externa de los descuentos porcentuales parciales (ej. comedor 20%: 80% es externo).
+     * Solo se usa para el costo. La cantidad de la línea sigue entera en invitación/staff,
+     * así que las cantidades y el Libro IVA (precio a venta interna) no cambian.
+     */
+    private function sqlCantExternaParcial(string $cantidad): string
+    {
+        return "SUM(CASE WHEN cg.descuento_gastronomia_id IS NOT NULL
+            AND dg.tipovalor = 'P' AND dg.valor > 0 AND dg.valor < 100
+            THEN ({$cantidad}) * (1 - dg.valor / 100) ELSE 0 END) as cant_externa_parcial";
+    }
+
+    /**
      * @param  array<string, mixed>  $filtros
      * @return list<object{
      *   articulo_id:int,
@@ -46,7 +60,8 @@ final class GastronomiaVentasArticulosReporteQuery
      *   cant_externa:float,
      *   importe_externa:float,
      *   cant_invitacion:float,
-     *   cant_staff:float
+     *   cant_staff:float,
+     *   cant_externa_parcial:float
      * }>
      */
     public function filasAgregadas(array $filtros): array
@@ -68,6 +83,7 @@ final class GastronomiaVentasArticulosReporteQuery
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'externa' THEN ({$importe}) ELSE 0 END) as importe_externa")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'invitacion' THEN ({$cantidad}) ELSE 0 END) as cant_invitacion")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'staff' THEN ({$cantidad}) ELSE 0 END) as cant_staff")
+            ->selectRaw($this->sqlCantExternaParcial($cantidad))
             ->groupBy('ve.articulo_id', 'a.sku', 'a.descripcion')
             ->get();
 
@@ -82,6 +98,7 @@ final class GastronomiaVentasArticulosReporteQuery
                 'importe_externa' => round((float) ($row->importe_externa ?? 0), 2),
                 'cant_invitacion' => round((float) ($row->cant_invitacion ?? 0), 4),
                 'cant_staff' => round((float) ($row->cant_staff ?? 0), 4),
+                'cant_externa_parcial' => round((float) ($row->cant_externa_parcial ?? 0), 4),
             ];
         }
 
@@ -106,6 +123,7 @@ final class GastronomiaVentasArticulosReporteQuery
             ->leftJoin('descuento_gastronomia as dg', 'dg.id', '=', 'cg.descuento_gastronomia_id');
 
         $this->aplicarExclusionInsumosYDescartables($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
 
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
         if ($empresaId > 0) {

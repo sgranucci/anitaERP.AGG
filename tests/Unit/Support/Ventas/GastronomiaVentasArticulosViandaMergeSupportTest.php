@@ -63,6 +63,18 @@ class GastronomiaVentasArticulosViandaMergeSupportTest extends TestCase
         self::assertSame('V0971', $filas[1]->sku);
     }
 
+    public function test_conserva_la_parte_externa_de_descuentos_parciales(): void
+    {
+        $factura = $this->factura(30, 'V0102', 'REFRIGERIO', 3, 0, 0, 0, 3);
+        $factura->cant_externa_parcial = 2.4;
+
+        $filas = GastronomiaVentasArticulosViandaMergeSupport::fusionar([$factura], []);
+
+        self::assertCount(1, $filas);
+        self::assertSame(2.4, $filas[0]->cant_externa_parcial);
+        self::assertSame(3.0, $filas[0]->cant_staff);
+    }
+
     private function factura(
         int $id,
         string $sku,

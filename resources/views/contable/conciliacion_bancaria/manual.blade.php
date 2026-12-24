@@ -93,7 +93,8 @@
                     </div>
                     <div>
                         <label class="mb-0 small" for="filtro-texto">Texto</label>
-                        <input type="text" id="filtro-texto" class="form-control form-control-sm" placeholder="Detalle, tipo, comprobante" style="width:200px;">
+                        <input type="text" id="filtro-texto" class="form-control form-control-sm" placeholder="Detalle, tipo, comprobante" style="width:200px;"
+                               title="OP, cheque o canje: trae el legajo completo (pago, canje y banco).">
                     </div>
                     <div>
                         <label class="mb-0 small" for="filtro-importe">Importe</label>
@@ -247,6 +248,7 @@
                     <kbd>S</kbd> sugerir · <kbd>Enter</kbd> conciliar · <kbd>Esc</kbd> limpiar · <kbd>Ctrl</kbd>+clic multi · <kbd>Ctrl</kbd>+<kbd>A</kbd> todos los visibles.
                     En un EGR de gastos/acuerdos, al tildarlo se arman solos los débitos del extracto que suman igual.
                     Al tildar un movimiento se tilda solo el mejor par del otro lado; confirmá con Enter (no concilia solo).
+                    Si tildás o buscás una OP canjeada o un canje, aparece el legajo: la OP, las dos patas del canje y el débito del banco.
                     Varios cheques o transferencias a la vez: tildá el casillero (o Ctrl+clic) en cada uno y se trae su contrapartida (mismo número de cheque o importe); un solo Enter guarda cada par por separado.
                     Multi-match: Ctrl+clic para N:M; si las sumas coinciden, se guarda el grupo.
                     Banco: el código de la barra cambia la cuenta sin volver atrás (Enter aplica, F1 busca).

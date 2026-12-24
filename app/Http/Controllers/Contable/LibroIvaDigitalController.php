@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Contable;
 
 use App\Http\Controllers\Controller;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
+use App\Services\Contable\LibroIvaDigital\LibroIvaDigitalBorradorService;
 use App\Services\Contable\LibroIvaDigitalService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
@@ -18,6 +19,7 @@ class LibroIvaDigitalController extends Controller
     public function __construct(
         private readonly LibroIvaDigitalService $libroIvaDigitalService,
         private readonly EmpresaRepositoryInterface $empresaRepository,
+        private readonly LibroIvaDigitalBorradorService $borradorService,
     ) {
     }
 
@@ -34,10 +36,28 @@ class LibroIvaDigitalController extends Controller
             $this->persistirPreferencias($filtros);
         }
 
+        $borrador = null;
+        $borradorError = null;
         if (($request->boolean('consultar') || $request->boolean('mostrado')) && $filtros['empresa_id'] && $filtros['periodo']) {
             $this->prepararRuntime(true);
             ignore_user_abort(true);
-            $resultado = $this->libroIvaDigitalService->generarCompacto(
+            $config = $this->borradorService->config((int) $filtros['empresa_id']);
+            if ($config !== null && $config['activo']) {
+                try {
+                    $obtenido = $this->borradorService->obtener(
+                        (int) $filtros['empresa_id'],
+                        (int) $filtros['anio'],
+                        (int) $filtros['mes'],
+                        $this->opcionesDesdeFiltros($filtros),
+                    );
+                    $borrador = $obtenido['calculo'];
+                    $resultado = $obtenido['resultado'];
+                } catch (\Throwable $e) {
+                    report($e);
+                    $borradorError = 'No se pudo calcular el borrador: '.$e->getMessage();
+                }
+            }
+            $resultado ??= $this->libroIvaDigitalService->generarCompacto(
                 (int) $filtros['empresa_id'],
                 (int) $filtros['anio'],
                 (int) $filtros['mes'],
@@ -51,6 +71,9 @@ class LibroIvaDigitalController extends Controller
             'filtros' => $filtros,
             'consultado' => $consultado,
             'resultado' => $resultado,
+            'borrador' => $borrador,
+            'borrador_error' => $borradorError,
+            'tab_activa' => $request->query('tab') === 'detalle' ? 'detalle' : 'borrador',
         ]);
     }
 
