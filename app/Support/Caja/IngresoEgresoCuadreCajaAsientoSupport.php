@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Caja;
 
+use App\Support\Caja\IngresoEgresoAsientoPesosSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use InvalidArgumentException;
@@ -150,6 +151,9 @@ final class IngresoEgresoCuadreCajaAsientoSupport
 
         $montos = array_values((array) ($data['montos'] ?? []));
         $cuentacajaIds = array_values((array) ($data['cuentacaja_ids'] ?? []));
+        $monedaIds = array_values((array) ($data['moneda_ids'] ?? []));
+        $cotizaciones = array_values((array) ($data['cotizaciones'] ?? []));
+        $mezclaMonedas = IngresoEgresoAsientoPesosSupport::cajaTieneMonedasMezcladas($data);
         $n = max(count($montos), count($cuentacajaIds));
 
         for ($i = 0; $i < $n; $i++) {
@@ -158,6 +162,15 @@ final class IngresoEgresoCuadreCajaAsientoSupport
                 continue;
             }
             $monto = NumeroDecimalLocalSupport::aFloat($montos[$i] ?? 0);
+            if ($mezclaMonedas) {
+                $monedaLin = (int) ($monedaIds[$i] ?? 1);
+                $monto = IngresoEgresoAsientoPesosSupport::aPesos(
+                    $monto,
+                    $monedaLin > 0 ? $monedaLin : 1,
+                    $cotizaciones[$i] ?? 1,
+                    $data['fecha'] ?? null
+                );
+            }
             if ($monto >= 0) {
                 $debe += $monto;
             } else {

@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Support\Caja\IngresoEgresoCanjeChequeSupport;
 use App\Support\Caja\IngresoEgresoCotizacionMonedaSupport;
 use App\Support\Caja\IngresoEgresoCuadreCajaAsientoSupport;
+use App\Support\Caja\IngresoEgresoMonedaCuentaSupport;
 use App\Support\Caja\IngresoEgresoOperacionVariaSupport;
 use App\Support\Caja\IngresoEgresoSolicitudpagoSupport;
 use App\Support\Caja\IngresoEgresoTransferenciaSupport;
@@ -71,6 +72,12 @@ class ValidacionIngresoEgreso extends FormRequest
                 IngresoEgresoTransferenciaSupport::assertCuentasDeLaEmpresa($this->all());
             } catch (InvalidArgumentException $e) {
                 $validator->errors()->add('cuentacaja_ids', $e->getMessage());
+            }
+
+            try {
+                IngresoEgresoMonedaCuentaSupport::assertMonedaDeLaCuenta($this->all());
+            } catch (InvalidArgumentException $e) {
+                $validator->errors()->add('moneda_ids', $e->getMessage());
             }
 
             try {

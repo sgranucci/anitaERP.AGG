@@ -277,7 +277,7 @@ final class IngresoEgresoComprobanteIvaValidacionSupport
 
         foreach ($lineasCaja as $linea) {
             $montoRaw = is_array($linea) ? ($linea['montos'] ?? $linea['monto'] ?? 0) : ($linea->montos ?? $linea->monto ?? 0);
-            $monto = round(abs(NumeroDecimalLocalSupport::aFloat($montoRaw)), 2);
+            $monto = abs(NumeroDecimalLocalSupport::aFloat($montoRaw));
             if ($monto <= 0) {
                 continue;
             }

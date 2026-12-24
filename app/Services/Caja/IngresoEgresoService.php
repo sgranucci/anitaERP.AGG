@@ -28,6 +28,7 @@ use Carbon\Carbon;
 use App\Support\Contable\CuentacontableEmpresaHomologacionSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Caja\AsientoMonedaDesdeOperacionSupport;
+use App\Support\Caja\IngresoEgresoAsientoPesosSupport;
 use App\Support\Caja\IngresoEgresoAsientoComprobanteRefSupport;
 use App\Support\Caja\IngresoEgresoAsientoDescripcionSupport;
 use App\Support\Caja\IngresoEgresoAsientoFacturasSupport;
@@ -40,6 +41,7 @@ use App\Support\Caja\IngresoEgresoLiquidacionTarjetaSupport;
 use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Caja\IngresoEgresoBancoAsientoSupport;
 use App\Support\Caja\IngresoEgresoCuadreCajaAsientoSupport;
+use App\Support\Caja\IngresoEgresoMonedaCuentaSupport;
 use App\Support\Caja\IngresoEgresoGrabacionTimingSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use App\Support\Compras\ProveedorCbuPagoSupport;
@@ -138,6 +140,7 @@ class IngresoEgresoService
 			$data = $this->aplicarPagoSolicitudEnRequest($request);
 			$this->normalizarImportesEnDataYRequest($request, $data);
 			$this->aplicarCbuPagoEnRequest($request, $data);
+			IngresoEgresoMonedaCuentaSupport::assertMonedaDeLaCuenta($data);
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
 			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, null);
@@ -356,6 +359,7 @@ class IngresoEgresoService
 			$data = $this->aplicarPagoSolicitudEnRequest($request);
 			$this->normalizarImportesEnDataYRequest($request, $data);
 			$this->aplicarCbuPagoEnRequest($request, $data);
+			IngresoEgresoMonedaCuentaSupport::assertMonedaDeLaCuenta($data);
 			IngresoEgresoTransferenciaSupport::assertBalanceado($data);
 			IngresoEgresoCanjeChequeSupport::assertTieneReemplazos($data);
 			IngresoEgresoMultichequeSupport::assertPuedeGrabarNuevo($data, (int) $id);
@@ -752,6 +756,10 @@ class IngresoEgresoService
 		}
 		else
 		{
+			$asientoNativoExtranjero = IngresoEgresoAsientoPesosSupport::esOperacionNativaExtranjeraDesdeCaja(
+				$datosCaja,
+				array_merge($datosChequesEmitidos, $datosChequesRecibidos, $datosChequesReemplazo)
+			);
 			foreach($datosCaja as $movimiento)
 			{
 				// Busca la cuenta contable de la cuenta de caja 
@@ -760,30 +768,41 @@ class IngresoEgresoService
 				// Busca si la imputacion ya existe
 				if ($cuentacaja)
 				{
-					// abs + signo: evita doble firma si el form trae monto negativo (UI = Haber).
+					// Egreso: abs + signo. Ingreso: conserva el menos de la línea (salida de esa cuenta).
 					$importeFirmado = IngresoEgresoCajaMontoSignoSupport::importeFirmadoParaAsiento(
 						(float) $movimiento->montos,
 						$tipotransaccion_caja
 					);
+					$decimalesAsiento = $asientoNativoExtranjero ? 2 : IngresoEgresoAsientoPesosSupport::DECIMALES_CAJA;
 					if ($importeFirmado > 0)
 					{
-						$debe = round(abs($importeFirmado), 2);
+						$debe = round(abs($importeFirmado), $decimalesAsiento);
 						$haber = '';
 					}
 					else
 					{
 						$debe = '';
-						$haber = round(abs($importeFirmado), 2);
+						$haber = round(abs($importeFirmado), $decimalesAsiento);
 					}
 
 					$cuentaCajaId = CuentacontableEmpresaHomologacionSupport::idParaEmpresa(
 						(int) $cuentacaja->cuentacontable_id,
 						$empresa_id,
 					);
+					$monedaCuenta = (int) ($cuentacaja->moneda_id ?: ($movimiento->moneda_ids ?? 1));
+					if (! $asientoNativoExtranjero && $monedaCuenta > 1) {
+						if ($debe !== '') {
+							$debe = IngresoEgresoAsientoPesosSupport::aPesos((float) $debe, $monedaCuenta, $movimiento->cotizaciones ?? 1, $fechaOperacion);
+						}
+						if ($haber !== '') {
+							$haber = IngresoEgresoAsientoPesosSupport::aPesos((float) $haber, $monedaCuenta, $movimiento->cotizaciones ?? 1, $fechaOperacion);
+						}
+						$monedaCuenta = 1;
+					}
 					for ($i = 0, $flExiste = false; $i < count($asiento) && !$flExiste; $i++)
 					{
 						if ($asiento[$i]['cuentacontable_id'] == $cuentaCajaId &&
-							$asiento[$i]['moneda_id'] == $movimiento->moneda_ids &&
+							$asiento[$i]['moneda_id'] == $monedaCuenta &&
 							$asiento[$i]['cotizacion'] == $movimiento->cotizaciones)
 							$flExiste = true;
 					}
@@ -795,7 +814,7 @@ class IngresoEgresoService
 							$asiento[] = [ 'cuentacontable_id' => $cuentaCajaId,
 											'codigo' => $cuentacontable->codigo,
 											'nombre' => $cuentacontable->nombre,
-											'moneda_id' => $movimiento->moneda_ids,
+											'moneda_id' => $monedaCuenta,
 											'cotizacion' => $movimiento->cotizaciones,
 											'centrocosto_id' => 0,
 											'debe' => $debe,
@@ -823,6 +842,9 @@ class IngresoEgresoService
 				$this->cuentacajaRepository,
 				$this->cuentacontableRepository
 			);
+			if (! $asientoNativoExtranjero) {
+				IngresoEgresoAsientoPesosSupport::pasarLineasAPesos($asiento, $fechaOperacion);
+			}
 		}
 
 		// Comprobantes IVA (pueden ser menores que el pago) y el resto al concepto de gasto.

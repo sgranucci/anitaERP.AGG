@@ -374,8 +374,8 @@ final class IngresoEgresoAnitaTesmovSupport
                 continue;
             }
 
-            $signed = round((float) $linea->monto * (float) $ctx['factor'], 2);
-            $importeAbs = round(abs($signed), 2);
+            $signed = IngresoEgresoAsientoPesosSupport::redondearCaja((float) $linea->monto * (float) $ctx['factor']);
+            $importeAbs = IngresoEgresoAsientoPesosSupport::redondearCaja(abs($signed));
             if ($importeAbs < 0.01) {
                 continue;
             }
@@ -412,7 +412,7 @@ final class IngresoEgresoAnitaTesmovSupport
                 continue;
             }
 
-            $importe = round($importeAbs * (float) $ctx['factor'], 2);
+            $importe = IngresoEgresoAsientoPesosSupport::redondearCaja($importeAbs * (float) $ctx['factor']);
             self::insertAuxpagCuentaCaja(
                 $ctx,
                 $codigoCuenta,
@@ -766,7 +766,7 @@ final class IngresoEgresoAnitaTesmovSupport
             if ($codigoCuenta === '') {
                 continue;
             }
-            $signed = round((float) $linea->monto, 2);
+            $signed = IngresoEgresoAsientoPesosSupport::redondearCaja((float) $linea->monto);
             if (abs($signed) < 0.01) {
                 continue;
             }
@@ -944,6 +944,7 @@ final class IngresoEgresoAnitaTesmovSupport
         $cotizacion = 1.0;
         $movimiento->loadMissing('chequeReemplazoTransferencias');
         $lineasCajaDeTransferencia = [];
+        $itemsTotal = [];
         foreach ($movimiento->caja_movimiento_cuentacajas as $linea) {
             if (IngresoEgresoCanjeChequeSupport::lineaCajaRepresentaTransferencia(
                 $linea,
@@ -952,7 +953,11 @@ final class IngresoEgresoAnitaTesmovSupport
             )) {
                 continue;
             }
-            $total += abs((float) $linea->monto);
+            $itemsTotal[] = [
+                'monto' => (float) $linea->monto,
+                'moneda_id' => (int) ($linea->moneda_id ?: 1),
+                'cotizacion' => $linea->cotizacion,
+            ];
             if ((float) ($linea->cotizacion ?: 0) > 0) {
                 $monedaLin = (int) ($linea->moneda_id ?: 1);
                 $cotizacion = self::cotizacionTesmov($monedaLin, (float) $linea->cotizacion);
@@ -960,11 +965,35 @@ final class IngresoEgresoAnitaTesmovSupport
         }
         foreach ($movimiento->cheques as $cheque) {
             if (strtoupper((string) $cheque->origen) === 'E') {
-                $total += abs((float) $cheque->monto);
+                $itemsTotal[] = [
+                    'monto' => (float) $cheque->monto,
+                    'moneda_id' => (int) ($cheque->moneda_id ?: 1),
+                    'cotizacion' => $cheque->cotizacion ?? 1,
+                ];
             }
         }
         foreach ($movimiento->chequeReemplazoTransferencias as $transferencia) {
-            $total += abs((float) $transferencia->monto);
+            $itemsTotal[] = [
+                'monto' => (float) $transferencia->monto,
+                'moneda_id' => (int) ($transferencia->moneda_id ?: 1),
+                'cotizacion' => $transferencia->cotizacion ?? 1,
+            ];
+        }
+        $mezclaMonedas = IngresoEgresoAsientoPesosSupport::cajaTieneMonedasMezcladas([
+            'moneda_ids' => array_column($itemsTotal, 'moneda_id'),
+            'montos' => array_column($itemsTotal, 'monto'),
+        ]);
+        foreach ($itemsTotal as $itemTotal) {
+            $importeTotal = abs((float) $itemTotal['monto']);
+            if ($mezclaMonedas) {
+                $importeTotal = abs(IngresoEgresoAsientoPesosSupport::aPesos(
+                    $importeTotal,
+                    (int) $itemTotal['moneda_id'],
+                    $itemTotal['cotizacion'],
+                    $movimiento->fecha,
+                ));
+            }
+            $total += $importeTotal;
         }
 
         $spCodigo = 0;
@@ -2412,12 +2441,12 @@ final class IngresoEgresoAnitaTesmovSupport
     public static function piernaTesmovTra(float $montoLinea, float $factor): array
     {
         $factor = $factor < 0 ? -1.0 : 1.0;
-        $signed = round($montoLinea * $factor, 2);
+        $signed = IngresoEgresoAsientoPesosSupport::redondearCaja($montoLinea * $factor);
         $tipo = self::ladoTedTehDesdeImporte($signed);
 
         return [
             'tipo' => $tipo,
-            'importe' => round(abs($signed) * $factor, 2),
+            'importe' => IngresoEgresoAsientoPesosSupport::redondearCaja(abs($signed) * $factor),
             'sucursal' => $tipo === self::TIPO_TESMOV_DEBE
                 ? self::AXP_SUCURSAL_DEBE
                 : self::AXP_SUCURSAL_HABER,

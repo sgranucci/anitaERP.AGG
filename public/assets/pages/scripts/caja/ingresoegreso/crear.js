@@ -159,19 +159,24 @@ var brutoSpIe = 0;
 			AsientoMontosFormato.initEnContenedor('#cuenta-table');
 		}
 
-		// Lee monedas
+		// Lee monedas. sumaMonto corre a los 300 ms: si llega antes, la etiqueta
+		// no puede quedar en "undefined". Al volver el listado se recalcula.
 		$.get(carpetaBase+'/configuracion/leermoneda', function(data){
 			var monedas = $.map(data, function(value, index){
 				return [value];
 			});
+			idMoneda = [];
+			descripcionMoneda = [];
 			$.each(monedas, function(index,value){
 				idMoneda.push(value.id);
 				descripcionMoneda[value.id] = value.abreviatura;
 			});
+			sumaMonto();
 		});
 
 		// Muestra sumatoria de montos del ingreso egreso
 		setTimeout(() => {
+			alinearCotizacionesAsientoDesdeCajaIe();
 			sumaMonto();
 		}, 300);
 
@@ -234,6 +239,10 @@ var brutoSpIe = 0;
 			}
 
 			if (!flError && !validarMontoSolicitudPagoIe()) {
+				flError = true;
+			}
+
+			if (!flError && !validarCotizacionUnicaIe()) {
 				flError = true;
 			}
 	
@@ -474,10 +483,16 @@ var brutoSpIe = 0;
 		$('#consultacuentacajaModal').modal('show');
 	}
 
+	function setMonedaEnFilaIe($tr, monedaId) {
+		var valor = monedaId ? String(monedaId) : '';
+		$tr.find('.moneda').val(valor);
+		$tr.find('.moneda_id_cuenta').val(valor);
+	}
+
 	function limpiarCuentaEnFilaIe($tr) {
 		$tr.find('.cuentacaja_id, .cuentacaja_id_previa').val('');
 		$tr.find('.codigo, .codigo_previo, .nombre').val('');
-		$tr.find('.moneda').val('');
+		setMonedaEnFilaIe($tr, '');
 	}
 
 	function aplicarCuentaCajaEnFilaIe($tr, data) {
@@ -490,7 +505,8 @@ var brutoSpIe = 0;
 		$tr.find('.codigo_previo').val(data.codigo != null ? data.codigo : $tr.find('.codigo').val());
 		$tr.find('.nombre').val(data.nombre || '');
 		if (data.moneda_id) {
-			$tr.find('.moneda').val(data.moneda_id);
+			setMonedaEnFilaIe($tr, data.moneda_id);
+			leeCotizacion($tr.find('.moneda'));
 		}
 		aplicarMontoDefaultSpSiCorresponde($tr);
 		flModificaAsiento = true;
@@ -516,7 +532,7 @@ var brutoSpIe = 0;
 		if (isNaN(n)) {
 			n = 0;
 		}
-		$monto.val(n.toFixed(2));
+		$monto.val(String(n));
 		if (window.AsientoMontosFormato && typeof AsientoMontosFormato.formatearInput === 'function') {
 			AsientoMontosFormato.formatearInput($monto[0]);
 		}
@@ -613,7 +629,7 @@ var brutoSpIe = 0;
 		if (isNaN(n)) {
 			n = 0;
 		}
-		$input.val(n.toFixed(2));
+		$input.val(String(n));
 		if (window.AsientoMontosFormato && typeof AsientoMontosFormato.formatearInput === 'function') {
 			AsientoMontosFormato.formatearInput($input[0]);
 		}
@@ -972,6 +988,8 @@ var brutoSpIe = 0;
 
 		$('#cuenta-table .cotizacion').on('change', function (event) {
 			event.preventDefault();
+			var monedaId = $(this).closest('tr').find('.moneda').val();
+			sincronizarCotizacionMonedaIe(monedaId, parseTotalAsientoCampo($(this).val()), this);
 			sumaMonto();
 			flModificaAsiento = true;
 		});
@@ -1080,9 +1098,30 @@ var brutoSpIe = 0;
 				if (window.AsientoMontosFormato && typeof AsientoMontosFormato.formatearInput === 'function') {
 					AsientoMontosFormato.formatearInput($cot[0]);
 				}
+				sincronizarCotizacionMonedaIe(moneda_id, parseTotalAsientoCampo($cot.val()), $cot[0]);
 				sumaMonto();
 			});
 		}
+	}
+
+	function abreviaturaMonedaIe(monedaId)
+	{
+		var id = String(monedaId || '');
+		if (id !== '' && descripcionMoneda[id]) {
+			return descripcionMoneda[id];
+		}
+		var texto = '';
+		$("#tbody-cuenta-table .moneda").each(function () {
+			if (String($(this).val() || '') !== id) {
+				return;
+			}
+			var opt = $.trim($(this).find('option:selected').text() || '');
+			if (opt !== '' && opt !== '-- Seleccionar --') {
+				texto = opt;
+				return false;
+			}
+		});
+		return texto !== '' ? texto : '';
 	}
 
 	function sumaMonto()
@@ -1147,10 +1186,11 @@ var brutoSpIe = 0;
 
 		if (monedaDefault > 0)
 		{
-			let label = "Total Debe en "+descripcionMoneda[monedaDefault];
+			let abrev = abreviaturaMonedaIe(monedaDefault);
+			let label = "Total Debe en "+abrev;
 			$("#labeltotaldebe").html(label);
 
-			label = "Total Haber en "+descripcionMoneda[monedaDefault];
+			label = "Total Haber en "+abrev;
 			$("#labeltotalhaber").html(label);
 		}
 
@@ -1158,7 +1198,7 @@ var brutoSpIe = 0;
 		$(wrapper).empty();
 
 		idMoneda.forEach(function(moneda, indice, array) {
-			let detalleLabel = 'Total '+descripcionMoneda[moneda];
+			let detalleLabel = 'Total '+abreviaturaMonedaIe(moneda);
 
 			if (typeof totalMoneda[moneda] === 'number' && !isNaN(totalMoneda[moneda]) && totalMoneda[moneda] != 0)
 			{
@@ -1426,7 +1466,7 @@ var brutoSpIe = 0;
 								'<input type="text" inputmode="decimal" name="haberasientos[]" class="form-control text-right haberasiento" value="'+haber+'">'+
 							'</td>'+
 							'<td>'+
-								'<input type="text" inputmode="decimal" name="cotizacionasientos[]" class="form-control text-right cotizacionasiento" value="'+cotizacion+'">'+
+								'<input type="text" inputmode="decimal" name="cotizacionasientos[]" class="form-control text-right cotizacionasiento" value="'+cotizacion+'" readonly>'+
 							'</td>'+
 							'<td>'+
 								'<input type="text" name="observacionasientos[]" class="form-control observacionasiento" value="'+observacion+'">'+
@@ -1449,6 +1489,7 @@ var brutoSpIe = 0;
 					if (typeof window.ieRefrescarSelectoresFacturaAsiento === 'function') {
 						window.ieRefrescarSelectoresFacturaAsiento();
 					}
+					alinearCotizacionesAsientoDesdeCajaIe();
 
 					// Rellena select de moneda y centros de costo (respeta CC de la SP).
 					// Los CC llegan por AJAX: se juntan las promesas para no validar antes.
@@ -2192,7 +2233,7 @@ var brutoSpIe = 0;
 	function parseTotalAsientoCampo(val)
 	{
 		if (window.AsientoMontosFormato && typeof AsientoMontosFormato.parseDecimal === 'function') {
-			return AsientoMontosFormato.parseDecimal(val);
+			return AsientoMontosFormato.parseDecimal(val, 6);
 		}
 		if (typeof parseMontoAsiento === 'function') {
 			return parseMontoAsiento(val);
@@ -2201,11 +2242,160 @@ var brutoSpIe = 0;
 		return isNaN(n) ? 0 : n;
 	}
 
+	function importeEnPesosIe(monto, moneda, cotizacion)
+	{
+		var monedaId = parseInt(moneda || '1', 10) || 1;
+		var importe = Number(monto) || 0;
+		if (monedaId <= 1) {
+			return Math.round(importe * 100) / 100;
+		}
+		var cot = Number(cotizacion) || 0;
+		if (cot <= 1.0001) {
+			cot = 1;
+		}
+		return Math.round(importe * cot * 100) / 100;
+	}
+
+	function totalesCajaTransferenciaEnPesos()
+	{
+		var debe = 0;
+		var haber = 0;
+		$("#tbody-cuenta-table .item-cuenta").each(function () {
+			var cta = parseInt($(this).find('.cuentacaja_id').val() || '0', 10);
+			var monto = parseTotalAsientoCampo($(this).find('.monto').val());
+			if (cta <= 0 || Math.abs(monto) < 0.000001) {
+				return;
+			}
+			var pesos = importeEnPesosIe(
+				monto,
+				$(this).find('.moneda').val() || $(this).find('.moneda_id_cuenta').val(),
+				parseTotalAsientoCampo($(this).find('.cotizacion').val())
+			);
+			if (pesos >= 0) {
+				debe += pesos;
+			} else {
+				haber += Math.abs(pesos);
+			}
+		});
+		return { debe: Math.round(debe * 100) / 100, haber: Math.round(haber * 100) / 100 };
+	}
+
+	function totalesAsientoTransferenciaEnPesos()
+	{
+		var debe = 0;
+		var haber = 0;
+		$("#tbody-cuenta-asiento-table tr").each(function () {
+			var debeLin = parseTotalAsientoCampo($(this).find('.debeasiento').val());
+			var haberLin = parseTotalAsientoCampo($(this).find('.haberasiento').val());
+			var moneda = $(this).find('.monedaasiento').val();
+			var cot = parseTotalAsientoCampo($(this).find('.cotizacionasiento').val());
+			debe += importeEnPesosIe(debeLin, moneda, cot);
+			haber += importeEnPesosIe(haberLin, moneda, cot);
+		});
+		return { debe: Math.round(debe * 100) / 100, haber: Math.round(haber * 100) / 100 };
+	}
+
+	function monedaLocalIe(monedaId)
+	{
+		var id = parseInt(monedaId || '0', 10) || 0;
+		return id <= 1;
+	}
+
+	function sincronizarCotizacionMonedaIe(monedaId, cotizacion, origen)
+	{
+		if (monedaLocalIe(monedaId) || !(cotizacion > 1.0001)) {
+			return;
+		}
+		var tasa = cotizacion;
+		$("#tbody-cuenta-table .item-cuenta").each(function () {
+			var $tr = $(this);
+			if (String($tr.find('.moneda').val() || '') !== String(monedaId)) {
+				return;
+			}
+			var $cot = $tr.find('.cotizacion');
+			if (origen && $cot[0] === origen) {
+				return;
+			}
+			$cot.val(tasa);
+			if (window.AsientoMontosFormato && typeof AsientoMontosFormato.formatearInput === 'function') {
+				AsientoMontosFormato.formatearInput($cot[0]);
+			}
+		});
+		$("#tbody-cuenta-asiento-table .cotizacionasiento").each(function () {
+			var $tr = $(this).closest('tr');
+			if (String($tr.find('.monedaasiento').val() || '') !== String(monedaId)) {
+				return;
+			}
+			$(this).val(tasa);
+			if (window.AsientoMontosFormato && typeof AsientoMontosFormato.formatearInput === 'function') {
+				AsientoMontosFormato.formatearInput(this);
+			}
+		});
+		$('.cotizacioncheque_emitido, .cotizacioncheque_recibido, .cotizacioncheque_reemplazo').each(function () {
+			var $tr = $(this).closest('tr');
+			var moneda = $tr.find('.moneda_emitido_id, .monedacheque_recibido_id, .moneda_reemplazo_id').val();
+			if (String(moneda || '') !== String(monedaId)) {
+				return;
+			}
+			$(this).val(tasa);
+		});
+	}
+
+	function alinearCotizacionesAsientoDesdeCajaIe()
+	{
+		var vistas = {};
+		$("#tbody-cuenta-table .item-cuenta").each(function () {
+			var monedaId = $(this).find('.moneda').val();
+			if (monedaLocalIe(monedaId) || vistas[monedaId]) {
+				return;
+			}
+			var cot = parseTotalAsientoCampo($(this).find('.cotizacion').val());
+			if (cot > 1.0001) {
+				vistas[monedaId] = true;
+				sincronizarCotizacionMonedaIe(monedaId, cot, null);
+			}
+		});
+		$("#tbody-cuenta-asiento-table .cotizacionasiento").prop('readonly', true);
+	}
+
+	function validarCotizacionUnicaIe()
+	{
+		alinearCotizacionesAsientoDesdeCajaIe();
+		var tasas = {};
+		var conflicto = '';
+		function mirar(monedaId, cotizacion, donde) {
+			if (monedaLocalIe(monedaId) || !(cotizacion > 1.0001)) {
+				return;
+			}
+			if (tasas[monedaId] == null) {
+				tasas[monedaId] = cotizacion;
+				return;
+			}
+			if (Math.abs(tasas[monedaId] - cotizacion) >= 0.02) {
+				conflicto = 'La cotización de una misma moneda tiene que ser única en la operación. '
+					+ donde + ' tiene ' + cotizacion + ' y otra línea tiene ' + tasas[monedaId] + '.';
+			}
+		}
+		$("#tbody-cuenta-table .item-cuenta").each(function () {
+			var monto = parseTotalAsientoCampo($(this).find('.monto').val());
+			if (Math.abs(monto) < 0.000001) {
+				return;
+			}
+			mirar($(this).find('.moneda').val(), parseTotalAsientoCampo($(this).find('.cotizacion').val()), 'Una cuenta de caja');
+		});
+		if (conflicto !== '') {
+			alert(conflicto);
+			return false;
+		}
+		return true;
+	}
+
 	function validarBalanceCajaTransferencia()
 	{
 		sumaMonto();
-		var hayEntrada = totalDebe > 0.02;
-		var haySalida = totalHaber > 0.02;
+		var totales = totalesCajaTransferenciaEnPesos();
+		var hayEntrada = totales.debe > 0.02;
+		var haySalida = totales.haber > 0.02;
 		var lineas = 0;
 		$("#tbody-cuenta-table .item-cuenta").each(function () {
 			var cta = parseInt($(this).find('.cuentacaja_id').val() || '0', 10);
@@ -2218,7 +2408,7 @@ var brutoSpIe = 0;
 			alert('Transferencia: cargue al menos una cuenta con monto positivo (entrada) y otra con monto negativo (salida).');
 			return false;
 		}
-		if (Math.abs(totalDebe - totalHaber) > 0.02) {
+		if (Math.abs(totales.debe - totales.haber) > 0.02) {
 			alert('Transferencia: las cuentas de caja deben quedar balanceadas (entradas = salidas).');
 			return false;
 		}
@@ -2228,13 +2418,13 @@ var brutoSpIe = 0;
 	function validarBalanceAsientoTransferencia()
 	{
 		sumaMontoAsiento();
-		var debe = parseTotalAsientoCampo($("#totaldebeasiento").val());
-		var haber = parseTotalAsientoCampo($("#totalhaberasiento").val());
-		if (Math.abs(debe - haber) > 0.02 || debe < 0.02) {
+		var caja = totalesCajaTransferenciaEnPesos();
+		var asiento = totalesAsientoTransferenciaEnPesos();
+		if (Math.abs(asiento.debe - asiento.haber) > 0.02 || asiento.debe < 0.02) {
 			alert('Transferencia: el asiento contable debe estar balanceado (Debe = Haber).');
 			return false;
 		}
-		if (Math.abs(debe - totalDebe) > 0.02) {
+		if (Math.abs(asiento.debe - caja.debe) > 0.02) {
 			alert('Transferencia: el total del asiento debe coincidir con el total de la operación de caja.');
 			return false;
 		}

@@ -37,13 +37,28 @@
             t = '-' + t;
         }
         var n = parseFloat(t);
-        return isNaN(n) ? 0 : Math.round(n * 100) / 100;
+        if (isNaN(n)) {
+            return 0;
+        }
+        var dec = arguments.length > 1 ? parseInt(arguments[1], 10) : 2;
+        return redondear(n, dec > 2 ? dec : 2);
     }
 
-    function fmt(n) {
+    function decimalesDe(el) {
+        var d = el ? parseInt(el.getAttribute('data-decimales') || '2', 10) : 2;
+        return d > 2 ? d : 2;
+    }
+
+    function redondear(n, decimales) {
+        var f = Math.pow(10, decimales);
+        return Math.round((Number(n) || 0) * f) / f;
+    }
+
+    function fmt(n, decimales) {
+        var max = decimales > 2 ? decimales : 2;
         return Number(n || 0).toLocaleString('es-AR', {
             minimumFractionDigits: 2,
-            maximumFractionDigits: 2
+            maximumFractionDigits: max
         });
     }
 
@@ -59,20 +74,21 @@
             el.value = '';
             return;
         }
-        var n = parseDecimal(el.value);
+        var dec = decimalesDe(el);
+        var n = redondear(parseDecimal(el.value, dec), dec);
         // type=number no acepta miles/coma (1.600.432,00): el browser vacía el campo.
         if (esInputNumeroNativo(el)) {
             el.value = String(n);
             return;
         }
-        el.value = fmt(n);
+        el.value = fmt(n, dec);
     }
 
     function desformatearInput(el) {
         if (!el || el.value === '') {
             return;
         }
-        var n = parseDecimal(el.value);
+        var n = redondear(parseDecimal(el.value, decimalesDe(el)), decimalesDe(el));
         // Si está en cero (0 / 0,00), vaciar al foco para facilitar la carga.
         el.value = n === 0 ? '' : String(n);
     }
@@ -91,7 +107,7 @@
                 this.value = '';
                 return;
             }
-            this.value = String(parseDecimal(this.value));
+            this.value = String(redondear(parseDecimal(this.value, decimalesDe(this)), decimalesDe(this)));
         });
     }
 
@@ -168,8 +184,9 @@
         if (!el) {
             return;
         }
-        var n = parseDecimal(texto);
-        el.value = n === 0 ? '' : fmt(n);
+        var dec = decimalesDe(el);
+        var n = redondear(parseDecimal(texto, dec), dec);
+        el.value = n === 0 ? '' : fmt(n, dec);
     }
 
     function filasDeColumna($input) {
