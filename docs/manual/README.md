@@ -38,8 +38,8 @@ Los diagramas (`flujo-*`, `circuito-*`, etc.) se conservan en SVG y **no** se so
 | Canjes marketing | `config/manual_canjes_marketing.php` | `public/docs/manual-canjes-marketing/img/` | `manual:generar-mockups canjes-marketing` |
 | Facturación Local (cambios e-commerce) | `config/manual_facturacion_local.php` | `public/docs/manual-facturacion-local/img/` | sin mockups (texto y tablas) |
 | Vending | `config/manual_vending.php` | `public/docs/manual-vending/img/` | `manual:generar-mockups vending` |
-| Caja (Flash, posición, máquinas, bingo) | `config/manual_caja.php` | `public/docs/manual-caja/img/` | `manual:generar-mockups caja` |
-| Caja (ingresos/egresos, Multicheque, tarjeta) | `config/manual_ingresoegreso.php` | `docs/manual-ingresoegreso/` | sin mockups (texto y tablas). `php docs/manual-ingresoegreso/generar.php` |
+| Caja (Flash, posición, máquinas, bingo) | `config/manual_caja.php` (v1.2+: remite al manual I/E por TRA mixta y signo del fondo) | `public/docs/manual-caja/img/` | `manual:generar-mockups caja` |
+| Caja (ingresos/egresos, Multicheque, tarjeta) | `config/manual_ingresoegreso.php` (v1.3+: moneda de la cuenta, 6 decimales, cotización única, asiento en pesos en TRA mixta; ejemplos) | `docs/manual-ingresoegreso/` | sin mockups (texto y tablas). `php docs/manual-ingresoegreso/generar.php` |
 | Tesorería Crown (solo EMPRESA=CROWN) | `config/manual_tesoreria_crown.php` | `public/docs/manual-tesoreria-crown/img/` | capturas reales: `manual:capturar-tesoreria-crown` (Chromium); mockup solo circuito |
 | Sueldos (sanciones) | `config/manual_sueldos.php` | `public/docs/manual-sueldos/img/` | (diagrama SVG; sin mockup de pantallas) |
 | Solicitudes de pago | `config/manual_solicitudpago.php` | `public/docs/manual-solicitudpago/img/` | `manual:generar-mockups solicitudpago` |

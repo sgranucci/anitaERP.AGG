@@ -1,6 +1,6 @@
 # Manual — Ingresos y egresos (tesorería completa)
 
-Manual de usuario v1.2: listado workbench; operación general/OPP; TRA; canje de cheques; liquidación de tarjeta (DTC, también con gastos > bruto → EGR); Multicheque (IMC + saldo); OPV; comprobantes IVA; copiar/anular/revertir; configuración Visible/Oculta.
+Manual de usuario v1.3: listado workbench; operación general/OPP; TRA; moneda de la cuenta, dólares con 6 decimales, cotización única y asiento en pesos cuando hay monedas mezcladas (ejemplos TRA 78094, TRA 8, ING 77750, ING 992/77850); canje de cheques; liquidación de tarjeta (DTC, también con gastos > bruto → EGR); Multicheque (IMC + saldo); OPV; comprobantes IVA; copiar/anular/revertir; configuración Visible/Oculta.
 
 - Contenido: `docs/manual-ingresoegreso/contenido.php`
 - Vista web: Centro de ayuda → **Caja — Ingresos y egresos** (`route('manual_ingresoegreso')`)
