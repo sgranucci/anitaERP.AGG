@@ -20,6 +20,16 @@ use OwenIt\Auditing\Contracts\Auditable;
 class Venta extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
+    use \App\Traits\ValidaFechaGrabacion;
+
+    /** @return array<string, string> */
+    public function fechasGrabacionValidar(): array
+    {
+        return [
+            'fecha' => 'fecha de la venta',
+            'fechajornada' => 'fecha de jornada de la venta',
+        ];
+    }
     
 	protected $casts = [
             'caea_informado_at' => 'datetime',

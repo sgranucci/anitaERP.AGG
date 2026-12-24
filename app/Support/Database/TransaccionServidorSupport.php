@@ -4,6 +4,7 @@ namespace App\Support\Database;
 
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -62,6 +63,84 @@ final class TransaccionServidorSupport
         return DbContencionSupport::esErrorReintentable($e)
             || self::esConflictoSnapshot($e)
             || self::esTransaccionServidorAbortada($e);
+    }
+
+    /**
+     * Reintenta la operación completa ante 1020 / deadlock / lock wait.
+     * Si ya hay una TX padre, no reintenta: el 1020 abortó esa TX y el caller de arriba decide.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $operacion
+     * @param  array{
+     *     max_intentos?: int,
+     *     espera_inicial_ms?: int,
+     *     multiplicador_espera?: float,
+     *     contexto?: string
+     * }  $opciones
+     * @return T
+     */
+    public static function ejecutarConReintento(callable $operacion, array $opciones = []): mixed
+    {
+        if (DB::transactionLevel() > 0) {
+            return $operacion();
+        }
+
+        $maxIntentos = max(1, (int) ($opciones['max_intentos'] ?? 3));
+        $esperaMs = max(50, (int) ($opciones['espera_inicial_ms'] ?? 80));
+        $multiplicador = max(1.0, (float) ($opciones['multiplicador_espera'] ?? 2.0));
+        $contexto = (string) ($opciones['contexto'] ?? 'db.transaccion');
+
+        $ultimoError = null;
+        for ($intento = 1; $intento <= $maxIntentos; $intento++) {
+            try {
+                return $operacion();
+            } catch (Throwable $e) {
+                $ultimoError = $e;
+                self::alinearContadorTrasAborto();
+                if (! self::esReintentoDeContencion($e) || $intento >= $maxIntentos) {
+                    throw $e;
+                }
+
+                Log::warning($contexto.': reintento por contención de BD', [
+                    'intento' => $intento,
+                    'max_intentos' => $maxIntentos,
+                    'espera_ms' => $esperaMs,
+                    'error' => $e->getMessage(),
+                ]);
+
+                usleep($esperaMs * 1000);
+                $esperaMs = (int) min(2000, round($esperaMs * $multiplicador));
+            }
+        }
+
+        throw $ultimoError ?? new RuntimeException($contexto.': reintento agotado');
+    }
+
+    /**
+     * MariaDB aborta la TX del servidor en el 1020; Laravel puede seguir con el contador > 0.
+     * El próximo beginTransaction quedaría anidado y el INSERT se autocompromea.
+     */
+    public static function alinearContadorTrasAborto(): void
+    {
+        $conn = DB::connection();
+        if ($conn->transactionLevel() <= 0) {
+            return;
+        }
+        if (self::servidorEnTransaccion($conn)) {
+            return;
+        }
+
+        try {
+            $conn->rollBack(0);
+        } catch (Throwable) {
+            // El motor ya cerró la TX: el rollback de Laravel puede fallar.
+        }
+
+        if ($conn->transactionLevel() > 0) {
+            $conn->disconnect();
+            $conn->reconnect();
+        }
     }
 
     private static function servidorEnTransaccion(Connection $conn): bool

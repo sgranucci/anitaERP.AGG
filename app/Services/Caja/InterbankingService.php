@@ -171,7 +171,7 @@ class InterbankingService
     }
 
     /**
-     * Request autenticado (GET/POST) con renovación de token y un reintento ante HTTP 401.
+     * Request autenticado (GET/POST): renueva token ante 401 y reintenta 429/5xx o cuerpo vacío.
      *
      * @param  callable(array{ok: true, access_token: string, client_id: string, customer_id: string}): string  $construirUrl
      * @param  array<string, mixed>|null  $bodyJson  body JSON para POST; null en GET
@@ -195,6 +195,7 @@ class InterbankingService
             ];
         }
 
+        $ultimoHttp = 0;
         try {
             $ctx = $this->contextoApiInterbanking($empresaId, $usoToken);
             if (! $ctx['ok']) {
@@ -206,10 +207,13 @@ class InterbankingService
                 ];
             }
 
-            for ($intento = 1; $intento <= 2; $intento++) {
-                if ($intento > 1) {
+            $maxIntentos = 3;
+            $tokenRenovado = false;
+            for ($intento = 1; $intento <= $maxIntentos; $intento++) {
+                if ($intento > 1 && $ultimoHttp === 401 && ! $tokenRenovado) {
                     $this->pideTokenInterbanking($empresaId, $usoToken);
                     $ctx = $this->contextoApiInterbanking($empresaId, $usoToken);
+                    $tokenRenovado = true;
                     if (! $ctx['ok']) {
                         return [
                             'ok' => false,
@@ -241,13 +245,21 @@ class InterbankingService
                 $curlErr = curl_error($ch);
                 $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 curl_close($ch);
+                $ultimoHttp = $httpCode;
+                $reintentableHttp = in_array($httpCode, [0, 429, 500, 502, 503, 504], true);
 
                 if ($errno !== 0) {
                     Log::warning("Interbanking {$operacion} cURL", [
                         'empresa_id' => $empresaId,
                         'errno' => $errno,
                         'error' => $curlErr,
+                        'intento' => $intento,
                     ]);
+                    if ($intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -259,7 +271,7 @@ class InterbankingService
 
                 $data = json_decode($response, true);
 
-                if ($httpCode === 401 && $intento === 1) {
+                if ($httpCode === 401 && ! $tokenRenovado) {
                     Log::info("Interbanking {$operacion}: HTTP 401, renovando token OAuth", [
                         'empresa_id' => $empresaId,
                         'client_id' => $ctx['client_id'],
@@ -278,6 +290,16 @@ class InterbankingService
                         ];
                     }
 
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        Log::info("Interbanking {$operacion}: HTTP {$httpCode} vacío, reintento", [
+                            'empresa_id' => $empresaId,
+                            'intento' => $intento,
+                        ]);
+                        usleep(400000);
+
+                        continue;
+                    }
+
                     return [
                         'ok' => false,
                         'http_code' => $httpCode,
@@ -292,6 +314,11 @@ class InterbankingService
                         'http' => $httpCode,
                         'fragmento' => is_string($response) ? substr($response, 0, 500) : null,
                     ]);
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -307,7 +334,13 @@ class InterbankingService
                         'http' => $httpCode,
                         'client_id' => $ctx['client_id'],
                         'cuerpo' => $data,
+                        'intento' => $intento,
                     ]);
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -338,11 +371,22 @@ class InterbankingService
             ];
         }
 
+        if ($ultimoHttp === 401) {
+            return [
+                'ok' => false,
+                'http_code' => 401,
+                'data' => null,
+                'error' => 'No autorizado en Interbanking (HTTP 401) tras renovar token.',
+            ];
+        }
+
         return [
             'ok' => false,
-            'http_code' => 401,
+            'http_code' => $ultimoHttp,
             'data' => null,
-            'error' => 'No autorizado en Interbanking (HTTP 401) tras renovar token.',
+            'error' => $ultimoHttp > 0
+                ? 'Interbanking respondió HTTP '.$ultimoHttp.' sin detalle en el cuerpo.'
+                : 'Error al consultar Interbanking.',
         ];
     }
 

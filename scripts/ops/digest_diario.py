@@ -660,6 +660,38 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     }
 
 
+def _es_traza_tinker(texto: str) -> bool:
+    """Tinker / php -r: la marca va en el stack, no en la primera línea del evento."""
+    return "Command line code" in texto or "eval()'d code" in texto
+
+
+def _eventos_laravel(log_path: Path) -> Iterator[tuple[str, str, str]]:
+    """Agrupa cada evento warning+ con su stack (hasta el próximo encabezado)."""
+    re_line = re.compile(
+        r"^\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s+\w+\.(\w+):\s*(.{0,160})"
+    )
+    fecha = ""
+    level = ""
+    cuerpo: list[str] = []
+
+    def flush() -> Iterator[tuple[str, str, str]]:
+        if fecha:
+            yield fecha, level, "".join(cuerpo)
+
+    with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            m = re_line.match(line)
+            if m:
+                yield from flush()
+                fecha = m.group(1)
+                level = m.group(2).lower()
+                cuerpo = [line]
+                continue
+            if cuerpo:
+                cuerpo.append(line)
+        yield from flush()
+
+
 def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
     log_path = ROOT / "storage" / "logs" / f"laravel-{target.isoformat()}.log"
     if not log_path.exists():
@@ -668,29 +700,25 @@ def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
     levels = Counter()
     messages: Counter[str] = Counter()
     total = 0
-    # capturar mensaje corto tras nivel
-    re_line = re.compile(
-        r"^\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s+\w+\.(\w+):\s*(.{0,160})"
+    re_msg = re.compile(
+        r"^\[\d{4}-\d{2}-\d{2}[^\]]*\]\s+\w+\.\w+:\s*(.{0,160})"
     )
 
     try:
-        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                m = re_line.match(line)
-                if not m:
-                    continue
-                if m.group(1) != target.isoformat():
-                    continue
-                level = m.group(2).lower()
-                if level not in ("error", "critical", "alert", "emergency", "warning"):
-                    continue
-                total += 1
-                levels[level] += 1
-                msg = m.group(3).strip()
-                # fingerprint liviano
-                msg_fp = RE_SQL_NUM.sub("N", msg)
-                msg_fp = re.sub(r"[0-9a-f]{8,}", "H", msg_fp, flags=re.I)
-                messages[f"{level}: {msg_fp}"] += 1
+        for fecha, level, cuerpo in _eventos_laravel(log_path):
+            if fecha != target.isoformat():
+                continue
+            if level not in ("error", "critical", "alert", "emergency", "warning"):
+                continue
+            if _es_traza_tinker(cuerpo):
+                continue
+            m = re_msg.match(cuerpo)
+            msg = m.group(1).strip() if m else cuerpo.splitlines()[0][:160]
+            total += 1
+            levels[level] += 1
+            msg_fp = RE_SQL_NUM.sub("N", msg)
+            msg_fp = re.sub(r"[0-9a-f]{8,}", "H", msg_fp, flags=re.I)
+            messages[f"{level}: {msg_fp}"] += 1
     except PermissionError:
         return f"Sin permiso para leer {log_path}\n", {"count": 0, "top": []}
 

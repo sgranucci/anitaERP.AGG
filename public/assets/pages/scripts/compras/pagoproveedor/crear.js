@@ -789,7 +789,7 @@ var flModificaAsiento = false;
             url: carpetaBase + '/compras/pagoproveedor/api/genera-asiento',
             headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
             data: {
-                empresa_id: $('#empresa_id').val(),
+                empresa_id: empresaIdPagoproveedorActual(),
                 proveedor_id: $('#proveedor_id').val(),
                 fecha: $('#fecha').val(),
                 moneda_id: $('#moneda_id').val() || 1,

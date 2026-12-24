@@ -53,6 +53,7 @@ use App\Support\Compras\Retencion\PagoproveedorRetencionPersistenciaSupport;
 use App\Support\Compras\Retencion\RetencionGananciasPagoCorteSupport;
 use App\Support\Compras\Retencion\RetencionesPagoResultado;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Database\TransaccionServidorSupport;
 use App\Models\Compras\RetencionIIBB;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCargaManualSupport;
@@ -110,6 +111,14 @@ class PagoproveedorService
                 return is_array($decoded) ? $decoded : [];
             };
 
+            $empresaId = (int) ($data['empresa_id'] ?? 0);
+            if ($empresaId <= 0) {
+                $empresaId = (int) session('empresa_id');
+            }
+            if ($empresaId <= 0) {
+                throw new \RuntimeException('Falta la empresa para armar el asiento de la orden de pago.');
+            }
+
             $asiento = PagoproveedorAsientoArmadoSupport::armar(
                 $decode($data['datoscaja'] ?? []),
                 $decode($data['datoscontables'] ?? []),
@@ -117,7 +126,7 @@ class PagoproveedorService
                 $decode($data['datoscheques_recibidos'] ?? []),
                 $decode($data['datoscomprobantes'] ?? []),
                 $decode($data['datosretenciones'] ?? []),
-                (int) ($data['empresa_id'] ?? 0),
+                $empresaId,
                 (int) ($data['proveedor_id'] ?? 0),
                 (string) ($data['fecha'] ?? date('Y-m-d')),
                 $this->cuentacajaRepository,
@@ -132,6 +141,7 @@ class PagoproveedorService
         } catch (\Throwable $e) {
             Log::warning('pagoproveedor.genera_asiento.fallo', [
                 'mensaje' => $e->getMessage(),
+                'empresa_id' => (int) ($data['empresa_id'] ?? 0),
             ]);
 
             return ['mensaje' => 'error', 'errores' => $e->getMessage()];
@@ -164,15 +174,17 @@ class PagoproveedorService
             $tipoComprobante = $this->resolverTipoComprobanteAlta($data);
             $this->assertNumeradoresAnitaAntesDeGrabar($empresaId, $data, $estado, $tipoComprobante);
 
-            $pago = DB::transaction(function () use ($data, $request, $empresaId, $estado, $tipoComprobante) {
-                $numero = $this->siguienteNumeroComprobante($empresaId, $tipoComprobante);
-                $sucursal = PagoproveedorAnitaNumeracionSupport::sucursalParaOp($empresaId);
+            $cbuElegido = ProveedorCbuPagoSupport::resolverDesdeRequest(
+                (int) $data['proveedor_id'],
+                $data['proveedor_formapago_id'] ?? null,
+                $data['cbu_pago'] ?? null
+            );
+            $reservaNumero = $this->nuevaReservaNumeroOp($empresaId, $tipoComprobante);
+            $this->reservarNumeroOpUnaVez($reservaNumero);
 
-                $cbuElegido = ProveedorCbuPagoSupport::resolverDesdeRequest(
-                    (int) $data['proveedor_id'],
-                    $data['proveedor_formapago_id'] ?? null,
-                    $data['cbu_pago'] ?? null
-                );
+            $pago = $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($data, $request, $empresaId, $estado, $tipoComprobante, $cbuElegido, $reservaNumero) {
+                $numero = (int) $reservaNumero->numero;
+                $sucursal = PagoproveedorAnitaNumeracionSupport::sucursalParaOp($empresaId);
 
                 $monedaId = (int) ($data['moneda_id'] ?? 1);
                 $cotizacion = PagoproveedorAsientoArmadoSupport::cotizacionUnicaDelPago(
@@ -209,7 +221,11 @@ class PagoproveedorService
                 $this->persistirDetalle($pago, $data, $request, true);
 
                 return $pago;
-            });
+            }));
+
+            $this->programarDevolucionNumeroSiRollbackExterno($reservaNumero);
+            $reservaNumero->confirmado = true;
+            $this->alinearNumeradorAnitaSiNumeroErp($reservaNumero);
 
             $replica = $this->replicarAnitaTrasCommit($pago->fresh(), false, 'grabar');
 
@@ -222,11 +238,16 @@ class PagoproveedorService
 
             return $this->agregarAvisoSinRetenciones($out, $data);
         } catch (\Throwable $e) {
+            if (isset($reservaNumero) && empty($reservaNumero->confirmado)) {
+                $this->devolverNumeroOpSiNoUsado($reservaNumero);
+            }
             $nivel = $e instanceof \InvalidArgumentException ? 'warning' : 'error';
             Log::{$nivel}('pagoproveedor.guardar.fallo', [
                 'mensaje' => $e->getMessage(),
                 'archivo' => $e->getFile(),
                 'linea' => $e->getLine(),
+                'proveedor_id' => (int) ($data['proveedor_id'] ?? 0),
+                'cbu_pago' => (string) ($data['cbu_pago'] ?? ''),
             ]);
 
             return ['errores' => $e->getMessage()];
@@ -262,7 +283,7 @@ class PagoproveedorService
             $this->assertAsientoBalanceadoAntesDeGrabar($data, $estado);
             PagoproveedorCuentaSinRetencionesSupport::assertMediosValidos($data);
 
-            DB::transaction(function () use ($data, $request, $id) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($data, $request, $id) {
                 $pago = $this->pagoproveedorRepository->findOrFail($id);
                 PagoproveedorEdicionCandadoSupport::assertEditable($pago);
                 if (in_array($pago->estado, Pagoproveedor::estadosFinalesBloqueados(), true)) {
@@ -304,7 +325,7 @@ class PagoproveedorService
                 $pago = $this->pagoproveedorRepository->findOrFail($id);
                 $this->registrarEstado($pago, (string) $pago->estado, 'Actualización de orden de pago');
                 $this->persistirDetalle($pago, $data, $request, false);
-            });
+            }));
 
             $pago = $this->pagoproveedorRepository->findOrFail($id);
             $replica = $this->replicarAnitaTrasCommit($pago, true, 'actualizar');
@@ -320,6 +341,8 @@ class PagoproveedorService
                 'mensaje' => $e->getMessage(),
                 'archivo' => $e->getFile(),
                 'linea' => $e->getLine(),
+                'proveedor_id' => (int) ($data['proveedor_id'] ?? 0),
+                'cbu_pago' => (string) ($data['cbu_pago'] ?? ''),
             ]);
 
             return ['errores' => $e->getMessage()];
@@ -1327,6 +1350,108 @@ class PagoproveedorService
         return PagoproveedorAnitaNumeracionSupport::siguienteNumeroConLock($empresaId, $tipo);
     }
 
+    private function nuevaReservaNumeroOp(int $empresaId, string $tipoComprobante): object
+    {
+        return (object) [
+            'empresa_id' => $empresaId,
+            'tipo' => PagoproveedorAnitaNumeracionSupport::normalizarTipoComprobante($tipoComprobante),
+            'numero' => null,
+            'confirmado' => false,
+        ];
+    }
+
+    private function reservarNumeroOpUnaVez(object $reserva): int
+    {
+        if ($reserva->numero === null) {
+            $reserva->numero = $this->siguienteNumeroComprobante(
+                (int) $reserva->empresa_id,
+                (string) $reserva->tipo
+            );
+        }
+
+        return (int) $reserva->numero;
+    }
+
+    /**
+     * Si el alta no persistió, devuelve el correlativo cuando todavía es el último.
+     */
+    private function devolverNumeroOpSiNoUsado(object $reserva): void
+    {
+        $numero = (int) ($reserva->numero ?? 0);
+        $empresaId = (int) ($reserva->empresa_id ?? 0);
+        $tipo = (string) ($reserva->tipo ?? 'OPP');
+        if ($numero <= 0 || $empresaId <= 0) {
+            return;
+        }
+
+        $enErp = Pagoproveedor::query()
+            ->where('empresa_id', $empresaId)
+            ->where('tipocomprobante', $tipo)
+            ->where('numerotransaccion', (string) $numero)
+            ->exists();
+        if ($enErp) {
+            return;
+        }
+
+        try {
+            if (SistemaNumeradorSupport::numeraDocumentoCajaEnErp($empresaId, $tipo)) {
+                SistemaNumeradorSupport::devolverCajaSiUltimo($empresaId, $tipo, $numero);
+                PagoproveedorAnitaNumeracionSupport::devolverNumeroSiUltimo($empresaId, $tipo, $numero);
+            } else {
+                PagoproveedorAnitaNumeracionSupport::devolverNumeroSiUltimo($empresaId, $tipo, $numero);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('pagoproveedor.numeracion.devolucion_fallo', [
+                'empresa_id' => $empresaId,
+                'tipo' => $tipo,
+                'numero' => $numero,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        $reserva->numero = null;
+    }
+
+    /**
+     * El numerador ERP no mueve Anita al reservar. Tras grabar, Anita queda
+     * al menos en ese número. Si falla, la OP ya está grabada: se avisa y sigue.
+     */
+    private function alinearNumeradorAnitaSiNumeroErp(object $reserva): void
+    {
+        $numero = (int) ($reserva->numero ?? 0);
+        $empresaId = (int) ($reserva->empresa_id ?? 0);
+        $tipo = (string) ($reserva->tipo ?? 'OPP');
+        if ($numero <= 0 || $empresaId <= 0) {
+            return;
+        }
+        if (! SistemaNumeradorSupport::numeraDocumentoCajaEnErp($empresaId, $tipo)) {
+            return;
+        }
+
+        try {
+            PagoproveedorAnitaNumeracionSupport::alinearNumeradorSiMenor($empresaId, $tipo, $numero);
+        } catch (\Throwable $e) {
+            Log::warning('pagoproveedor.numeracion.anita_alineado_fallo', [
+                'empresa_id' => $empresaId,
+                'tipo' => $tipo,
+                'numero' => $numero,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function programarDevolucionNumeroSiRollbackExterno(object $reserva): void
+    {
+        if (DB::transactionLevel() <= 0 || (int) ($reserva->numero ?? 0) <= 0) {
+            return;
+        }
+
+        $copia = clone $reserva;
+        DB::afterRollBack(function () use ($copia) {
+            $this->devolverNumeroOpSiNoUsado($copia);
+        });
+    }
+
     private function tipotransaccionCajaIdParaComprobante(string $tipoComprobante, mixed $tipoCajaIdRequest): ?int
     {
         if (PagoproveedorAnitaNumeracionSupport::esTipoOpa($tipoComprobante)) {
@@ -2278,7 +2403,7 @@ class PagoproveedorService
     public function eliminarPreCarga(int $id): array
     {
         try {
-            DB::transaction(function () use ($id) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($id) {
                 $pago = Pagoproveedor::query()->whereKey($id)->lockForUpdate()->first();
                 if ($pago === null) {
                     throw new Exception('Orden de pago no encontrada.');
@@ -2317,7 +2442,7 @@ class PagoproveedorService
                     ]);
 
                 $this->pagoproveedorRepository->delete($id);
-            });
+            }));
 
             return ['mensaje' => 'ok'];
         } catch (\Throwable $e) {
@@ -2333,7 +2458,7 @@ class PagoproveedorService
     public function confirmar(int $id): array
     {
         try {
-            DB::transaction(function () use ($id) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($id) {
                 $pago = Pagoproveedor::query()->whereKey($id)->lockForUpdate()->first();
                 if ($pago === null) {
                     throw new Exception('Orden de pago no encontrada.');
@@ -2416,7 +2541,7 @@ class PagoproveedorService
                     ], 'asiento al confirmar OP #'.$pago->numerotransaccion);
                     $this->persistirAsiento($pago, $data);
                 }
-            });
+            }));
 
             $pago = $this->pagoproveedorRepository->findOrFail($id);
             $replica = $this->replicarAnitaTrasCommit($pago, true, 'confirmar');
@@ -2519,7 +2644,7 @@ class PagoproveedorService
     public function marcarPagada(int $id): array
     {
         try {
-            DB::transaction(function () use ($id) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($id) {
                 $pago = $this->pagoproveedorConLock($id);
                 PagoproveedorEdicionCandadoSupport::assertEditable($pago);
                 if ((string) $pago->estado !== 'CONFIRMADA') {
@@ -2527,7 +2652,7 @@ class PagoproveedorService
                 }
                 $this->pagoproveedorRepository->update(['estado' => 'PAGADA'], $id);
                 $this->registrarEstado($pago, 'PAGADA', 'Marcada como pagada (bridge bancario manual / Interbanking pendiente)');
-            });
+            }));
 
             return ['mensaje' => 'ok'];
         } catch (\Throwable $e) {
@@ -2541,7 +2666,7 @@ class PagoproveedorService
     public function marcarConciliada(int $id): array
     {
         try {
-            DB::transaction(function () use ($id) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($id) {
                 $pago = $this->pagoproveedorConLock($id);
                 PagoproveedorEdicionCandadoSupport::assertEditable($pago);
                 if (! in_array((string) $pago->estado, ['CONFIRMADA', 'PAGADA'], true)) {
@@ -2550,7 +2675,7 @@ class PagoproveedorService
                 // Enganche futuro: ConciliacionBancaria ↔ caja_movimiento_id de la OP.
                 $this->pagoproveedorRepository->update(['estado' => 'CONCILIADA'], $id);
                 $this->registrarEstado($pago, 'CONCILIADA', 'Marcada como conciliada (manual; FK caja_movimiento pendiente de Interbanking)');
-            });
+            }));
 
             return ['mensaje' => 'ok'];
         } catch (\Throwable $e) {
@@ -2580,7 +2705,7 @@ class PagoproveedorService
     public function vincularTransferenciaInterbanking(int $pagoproveedorId, int $interbankingTransferenciaId): array
     {
         try {
-            DB::transaction(function () use ($pagoproveedorId, $interbankingTransferenciaId) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($pagoproveedorId, $interbankingTransferenciaId) {
                 $pago = $this->pagoproveedorConLock($pagoproveedorId);
                 $estado = (string) $pago->estado;
                 if (! in_array($estado, ['CONFIRMADA', 'PAGADA'], true)) {
@@ -2610,7 +2735,7 @@ class PagoproveedorService
                     'CONCILIADA',
                     'Bridge IB: conciliada con transferencia #'.$interbankingTransferenciaId
                 );
-            });
+            }));
 
             return ['mensaje' => 'ok'];
         } catch (\Throwable $e) {
@@ -2630,7 +2755,7 @@ class PagoproveedorService
                 throw new Exception('Columna interbanking_movimiento_id no disponible.');
             }
 
-            DB::transaction(function () use ($pagoproveedorId, $interbankingMovimientoId) {
+            $this->enTransaccionConReintento(fn () => DB::transaction(function () use ($pagoproveedorId, $interbankingMovimientoId) {
                 $pago = $this->pagoproveedorConLock($pagoproveedorId);
                 $estado = (string) $pago->estado;
                 if (! in_array($estado, ['CONFIRMADA', 'PAGADA'], true)) {
@@ -2660,7 +2785,7 @@ class PagoproveedorService
                     'CONCILIADA',
                     'Clearing IB: conciliada con movimiento extracto #'.$interbankingMovimientoId
                 );
-            });
+            }));
 
             return ['mensaje' => 'ok'];
         } catch (\Throwable $e) {
@@ -2761,7 +2886,9 @@ class PagoproveedorService
         );
 
         try {
-            $pago = DB::transaction(function () use (
+            $reservaNumero = $this->nuevaReservaNumeroOp($empresaId, $tipoComprobante);
+            $this->reservarNumeroOpUnaVez($reservaNumero);
+            $pago = $this->enTransaccionConReintento(fn () => DB::transaction(function () use (
                 $empresaId,
                 $proveedorId,
                 $monto,
@@ -2778,9 +2905,10 @@ class PagoproveedorService
                 $chequeraId,
                 $nombreProveedorCheque,
                 $cotizacion,
-                $tipoComprobante
+                $tipoComprobante,
+                $reservaNumero
             ) {
-                $numero = $this->siguienteNumeroComprobante($empresaId, $tipoComprobante);
+                $numero = (int) $reservaNumero->numero;
                 $sucursal = PagoproveedorAnitaNumeracionSupport::sucursalParaOp($empresaId);
 
                 // Misma TC que una OP común: fijar 1 dejaba las OP en ME al cambio 1.
@@ -2941,7 +3069,11 @@ class PagoproveedorService
                 }
 
                 return $pago->fresh();
-            });
+            }));
+
+            $this->programarDevolucionNumeroSiRollbackExterno($reservaNumero);
+            $reservaNumero->confirmado = true;
+            $this->alinearNumeradorAnitaSiNumeroErp($reservaNumero);
 
             $out = [
                 'mensaje' => 'ok',
@@ -2959,6 +3091,10 @@ class PagoproveedorService
 
             return $out;
         } catch (\Throwable $e) {
+            if (isset($reservaNumero) && empty($reservaNumero->confirmado)) {
+                $this->devolverNumeroOpSiNoUsado($reservaNumero);
+            }
+
             return ['errores' => $e->getMessage()];
         }
     }
@@ -3036,7 +3172,9 @@ class PagoproveedorService
         $this->assertNumeradoresAnitaAntesDeGrabar($empresaId, $dataPreflight, 'CONFIRMADA', $tipoComprobante);
 
         try {
-            $pago = DB::transaction(function () use (
+            $reservaNumero = $this->nuevaReservaNumeroOp($empresaId, $tipoComprobante);
+            $this->reservarNumeroOpUnaVez($reservaNumero);
+            $pago = $this->enTransaccionConReintento(fn () => DB::transaction(function () use (
                 $empresaId,
                 $proveedorId,
                 $fecha,
@@ -3047,12 +3185,13 @@ class PagoproveedorService
                 $detalle,
                 $monedaId,
                 $tipoComprobante,
-                $dataPreflight
+                $dataPreflight,
+                $reservaNumero
             ) {
                 $cheques = $this->chequesProgramaBloqueados($chequeIds, $empresaId);
                 $sumaCheques = round($cheques->sum(fn (Cheque $ch) => (float) $ch->monto), 2);
 
-                $numero = $this->siguienteNumeroComprobante($empresaId, $tipoComprobante);
+                $numero = (int) $reservaNumero->numero;
                 $sucursal = PagoproveedorAnitaNumeracionSupport::sucursalParaOp($empresaId);
                 $cotizacionPago = PagoproveedorAsientoArmadoSupport::cotizacionUnicaDelPago($monedaId, 1.0, $fecha);
 
@@ -3202,7 +3341,11 @@ class PagoproveedorService
                     'transferencia' => $transferencia,
                     'anticipo' => $anticipo,
                 ];
-            });
+            }));
+
+            $this->programarDevolucionNumeroSiRollbackExterno($reservaNumero);
+            $reservaNumero->confirmado = true;
+            $this->alinearNumeradorAnitaSiNumeroErp($reservaNumero);
 
             $out = [
                 'mensaje' => 'ok',
@@ -3221,6 +3364,10 @@ class PagoproveedorService
 
             return $out;
         } catch (\Throwable $e) {
+            if (isset($reservaNumero) && empty($reservaNumero->confirmado)) {
+                $this->devolverNumeroOpSiNoUsado($reservaNumero);
+            }
+
             return ['errores' => $e->getMessage()];
         }
     }
@@ -3264,5 +3411,21 @@ class PagoproveedorService
         }
 
         return $ordenados;
+    }
+
+    /**
+     * El 1020 de MariaDB aborta la TX del asiento/saldo. Se reintenta el bloque entero.
+     *
+     * @template T
+     * @param  callable(): T  $accion
+     * @return T
+     */
+    private function enTransaccionConReintento(callable $accion): mixed
+    {
+        return TransaccionServidorSupport::ejecutarConReintento($accion, [
+            'contexto' => 'pagoproveedor.tx',
+            'max_intentos' => 3,
+            'espera_inicial_ms' => 80,
+        ]);
     }
 }

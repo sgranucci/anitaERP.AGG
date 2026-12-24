@@ -18,6 +18,13 @@ use Auth;
 class Caja_Movimiento extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
+    use \App\Traits\ValidaFechaGrabacion;
+
+    /** @return array<string, string> */
+    public function fechasGrabacionValidar(): array
+    {
+        return ['fecha' => 'fecha del movimiento de caja'];
+    }
     protected $fillable = ['empresa_id', 'tipotransaccion_caja_id', 'numerotransaccion', 'fecha', 
                             'caja_id', 'proveedor_id', 'cliente_id', 'conceptogasto_id', 
                             'cobranza_id',

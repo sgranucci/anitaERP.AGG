@@ -257,6 +257,7 @@ final class PagoproveedorAsientoArmadoSupport
                 $tipo = strtoupper(trim((string) ($ret->tiporetencion ?? '')));
                 throw new RuntimeException(
                     'No hay cuenta contable para retención '.$tipo
+                    .' en la empresa '.$empresaId
                     .'. Configure Contable → Cuentas automáticas (pago.retencion_ganancias / iva / suss / iibb)'
                     .(in_array($tipo, ['B', 'IIBB', 'RTP'], true)
                         ? ' o Compras → Retención IIBB (cuenta por provincia).'
@@ -753,8 +754,11 @@ final class PagoproveedorAsientoArmadoSupport
             default => null,
         };
 
-        if ($clave === null || $empresaId <= 0) {
+        if ($clave === null) {
             return 0;
+        }
+        if ($empresaId <= 0) {
+            throw new RuntimeException('Falta la empresa para resolver la cuenta de retención '.$tipo.'.');
         }
 
         return (int) (CuentaAutomaticaResolver::resolverId($empresaId, $clave) ?? 0);

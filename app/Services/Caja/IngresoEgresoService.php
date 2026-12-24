@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
 use Carbon\Carbon;
 use App\Support\Contable\CuentacontableEmpresaHomologacionSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
+use App\Support\FechaGrabacionSupport;
 use App\Support\Caja\AsientoMonedaDesdeOperacionSupport;
 use App\Support\Caja\IngresoEgresoAsientoPesosSupport;
 use App\Support\Caja\IngresoEgresoAsientoComprobanteRefSupport;
@@ -113,6 +114,7 @@ class IngresoEgresoService
 
 	public function guardaIngresoEgreso($request, $origen = null)
 	{
+		FechaGrabacionSupport::assertGrabable($request->input('fecha'), 'fecha del movimiento de caja');
 		$this->assertPeriodoEdicionIngresoEgreso($request, (int) $request->input('empresa_id'), null);
 
 		return $this->guardaIngresoEgresoGrabando($request, $origen);
@@ -323,6 +325,7 @@ class IngresoEgresoService
 
     public function actualizaIngresoEgreso($request, $id, $origen = null)
     {
+        FechaGrabacionSupport::assertGrabable($request->input('fecha'), 'fecha del movimiento de caja');
         $this->assertPeriodoEdicionIngresoEgreso($request, (int) $request->input('empresa_id'), (int) $id);
 
         return $this->actualizaIngresoEgresoGrabando($request, $id, $origen);

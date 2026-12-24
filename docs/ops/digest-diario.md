@@ -82,7 +82,8 @@ php artisan ops:enviar-digest-diario --hoy --mail
 Leé storage/logs/ops/latest/ (resumen + slow-queries + traffic-top + laravel-errores).
 Priorizá slow-queries nuevas/peores, HTTP 500/504 y errores (no solo el top del mail).
 Hallazgos cortos; sin escribir BD.
-Audits: nunca LIKE '%Modelo%'; usar App\Support\Database\AuditsConsultaSupport (FQCN).
+Audits: nunca LIKE '%Modelo%'; usar App\Support\Database\AuditsConsultaSupport (FQCN)
+o `php artisan ops:audits-consultar 'App\Models\Ventas\Venta' --id=307234`.
 ```
 
 ## Notas de diagnóstico (Crown / 2026-12)
@@ -93,9 +94,25 @@ En samples del slow log el tiempo no es espera de fila (`Lock_time` ~2–3 ms) s
 `innodb_flush_log_at_trx_commit=1` + `sync_binlog=1` bajo pico POS. No bajar flush sin OK del operador.
 `update comprobante_proveedor.anita_sync_at` por PK con Query_time alto y Lock_time bajo = misma familia (I/O / fsync), no índice faltante.
 
-### `audits` con `LIKE '%CasinoOnline%'`
+### `audits` con `LIKE '%CasinoOnline%'` / `LIKE '%Venta%'`
 
-Escanea ~1.4M filas. Usar `AuditsConsultaSupport::recientes(TesoreriaCrownCasinoOnline::class, …)` / `porIds`.
+Escanea ~1.8M filas. Usar `AuditsConsultaSupport::recientes` / `porIds` / `porId`, o `php artisan ops:audits-consultar`. El digest omite tinker/`php -r` leyendo el stack completo (`Command line code` / `eval()'d code`), no solo la primera línea.
+
+### HTTP 404 `leercuentacajaporcodigo/{codigo}`
+
+El blur con código parcial (ej. `A`) devolvía 404. El lookup ahora responde 200 con `id: 0`.
+
+### Mayor plano OOM 4 GB (2026-12-22 10:39)
+
+Consulta de todas las cuentas en rango largo. Desde el mismo día el período largo + cuentas amplias va a cola (`MayorPlanoCuentaConsultaAsyncSupport`).
+
+### Pago proveedores: MariaDB 1020 en `cuentacontable_saldo_mes`
+
+El 1020 aborta la TX del servidor. El saldo mensual ya no se lee para regrabarlo: `CuentacontableSaldoMesSupport` hace `UPDATE … SET col = col + delta` y, solo en esa sentencia, apaga `innodb_snapshot_isolation` para que la otra grabación espere el lock y sume sobre el valor confirmado. El alta/confirmación/anulación de OP reintenta el bloque entero (`TransaccionServidorSupport::ejecutarConReintento`). En Crown, OPP y OPA numeran en el ERP (`sistema_numerador.numera_en_erp`); el número se reserva una vez, se reusa en el reintento y, si el alta no llega a grabarse, se devuelve cuando sigue siendo el último. Un CBU inválido se corta antes de numerar.
+
+### Interbanking HTTP 500 vacío
+
+GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos queda incompleto por error de API, el comando deja el warning y no marca el schedule como ERROR.
 
 ### Warnings Laravel ruidosos (Crown / 2026-12)
 

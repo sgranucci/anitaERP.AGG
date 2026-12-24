@@ -17,6 +17,19 @@ use OwenIt\Auditing\Contracts\Auditable;
 class Comprobante_Proveedor extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
+    use \App\Traits\ValidaFechaGrabacion;
+
+    /** @return array<string, string> */
+    public function fechasGrabacionValidar(): array
+    {
+        return [
+            'fechacomprobante' => 'fecha del comprobante de proveedor',
+            'fechaiva' => 'fecha de IVA del comprobante de proveedor',
+            'fechavencimiento' => 'fecha de vencimiento del comprobante de proveedor',
+            'fecharecepcion' => 'fecha de recepción del comprobante de proveedor',
+            'fechavencimientocae' => 'vencimiento de CAE del comprobante de proveedor',
+        ];
+    }
 
     protected $table = 'comprobante_proveedor';
 

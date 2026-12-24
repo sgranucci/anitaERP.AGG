@@ -226,6 +226,12 @@ final class LibroIvaDigitalIvaSimpleSupport
             $actividad = self::normalizarCodigoActividad((string) ($meta['actividad_codigo'] ?? '0'));
             $actividadNombre = (string) ($meta['actividad_nombre'] ?? '');
             $cabecera = is_array($registro['cabecera'] ?? null) ? $registro['cabecera'] : [];
+            $tipoComprobante = (string) ($cabecera['tipo_comprobante'] ?? '');
+            $restitucion = (bool) ($meta['restitucion'] ?? false);
+            // TurIVA (195/196) va en su sección propia del Portal, no en el débito ordinario.
+            if (! $restitucion && LibroIvaDigitalMapeosSupport::esTipoTuriva($tipoComprobante)) {
+                continue;
+            }
             // Reaplica clase A→RI: el meta puede venir con CF si condicioniva estaba mal.
             $sujeto = LibroIvaDigitalMapeosSupport::tipoSujetoCompradorIvaSimple(
                 match ((int) ($meta['tipo_sujeto'] ?? 3)) {
@@ -233,9 +239,8 @@ final class LibroIvaDigitalIvaSimpleSupport
                     2 => '6',
                     default => '5',
                 },
-                (string) ($cabecera['tipo_comprobante'] ?? ''),
+                $tipoComprobante,
             );
-            $restitucion = (bool) ($meta['restitucion'] ?? false);
             if ($restitucion) {
                 $actividad = self::ACTIVIDAD_NC_VENTAS;
             }

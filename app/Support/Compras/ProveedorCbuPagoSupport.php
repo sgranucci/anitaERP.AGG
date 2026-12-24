@@ -149,6 +149,7 @@ final class ProveedorCbuPagoSupport
 
             throw new \InvalidArgumentException(
                 'El CBU '.$val['cbu'].' no está cargado en las formas de pago de este proveedor.'
+                .' Elija de nuevo el CBU después de cambiar el proveedor.'
             );
         }
 

@@ -22,6 +22,13 @@ use Auth;
 class Asiento extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
+    use \App\Traits\ValidaFechaGrabacion;
+
+    /** @return array<string, string> */
+    public function fechasGrabacionValidar(): array
+    {
+        return ['fecha' => 'fecha del asiento'];
+    }
 
     public const ESTADO_APROBACION_CONFIRMADO = 'confirmado';
 

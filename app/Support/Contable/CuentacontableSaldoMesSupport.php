@@ -2,13 +2,13 @@
 
 namespace App\Support\Contable;
 
-use App\Models\Contable\Cuentacontable_Saldo_Mes;
 use App\Support\Database\DbContencionSupport;
 use App\Support\Database\TransaccionServidorSupport;
 use Carbon\Carbon;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -237,45 +237,282 @@ class CuentacontableSaldoMesSupport
         float $deltaDebeLocal,
         float $deltaHaberLocal,
     ): void {
-        $query = Cuentacontable_Saldo_Mes::on($conn->getName())
-            ->where('empresa_id', $empresaId)
-            ->where('cuentacontable_id', $cuentaId)
-            ->where('anio_mes', $anioMes)
-            ->where('moneda_id', $monedaId);
-
-        if ($centrocostoId === null) {
-            $query->whereNull('centrocosto_id');
-        } else {
-            $query->where('centrocosto_id', $centrocostoId);
+        // Incremento en el motor: no se lee el saldo para volver a grabarlo.
+        // MariaDB 11.8, con snapshot isolation, aborta con 1020 un UPDATE de un
+        // renglón cambiado después del snapshot de la TX (la OP ya leyó antes
+        // del asiento). En ese UPDATE se apaga el chequeo solo para esa
+        // sentencia: la otra grabación espera el lock y suma sobre el valor
+        // ya confirmado. El resto de la transacción sigue en REPEATABLE READ.
+        if (self::incrementarAtomico(
+            $conn,
+            $empresaId,
+            $cuentaId,
+            $centrocostoId,
+            $anioMes,
+            $monedaId,
+            $deltaNeto,
+            $deltaLocal,
+            $deltaDebe,
+            $deltaHaber,
+            $deltaDebeLocal,
+            $deltaHaberLocal,
+        ) > 0) {
+            return;
         }
 
-        $row = $query->lockForUpdate()->first();
+        self::conCandadoDeGrano(
+            $conn,
+            $empresaId,
+            $cuentaId,
+            $centrocostoId,
+            $anioMes,
+            $monedaId,
+            function () use (
+                $conn,
+                $empresaId,
+                $cuentaId,
+                $centrocostoId,
+                $anioMes,
+                $monedaId,
+                $deltaNeto,
+                $deltaLocal,
+                $deltaDebe,
+                $deltaHaber,
+                $deltaDebeLocal,
+                $deltaHaberLocal,
+            ): void {
+                if (self::incrementarAtomico(
+                    $conn,
+                    $empresaId,
+                    $cuentaId,
+                    $centrocostoId,
+                    $anioMes,
+                    $monedaId,
+                    $deltaNeto,
+                    $deltaLocal,
+                    $deltaDebe,
+                    $deltaHaber,
+                    $deltaDebeLocal,
+                    $deltaHaberLocal,
+                ) > 0) {
+                    return;
+                }
 
-        if ($row === null) {
-            Cuentacontable_Saldo_Mes::on($conn->getName())->create([
-                'empresa_id' => $empresaId,
-                'cuentacontable_id' => $cuentaId,
-                'centrocosto_id' => $centrocostoId,
-                'anio_mes' => $anioMes,
-                'moneda_id' => $monedaId,
-                'debe' => $deltaDebe,
-                'haber' => $deltaHaber,
-                'debe_local' => $deltaDebeLocal,
-                'haber_local' => $deltaHaberLocal,
-                'monto' => $deltaNeto,
-                'monto_local' => $deltaLocal,
-            ]);
+                try {
+                    self::insertarGrano(
+                        $conn,
+                        $empresaId,
+                        $cuentaId,
+                        $centrocostoId,
+                        $anioMes,
+                        $monedaId,
+                        $deltaNeto,
+                        $deltaLocal,
+                        $deltaDebe,
+                        $deltaHaber,
+                        $deltaDebeLocal,
+                        $deltaHaberLocal,
+                    );
+                } catch (Throwable $e) {
+                    if (! DbContencionSupport::esViolacionUnicidad($e, 'cuentacontable_saldo_mes', 'uk_ctasaldmes_grano')) {
+                        throw $e;
+                    }
+
+                    if (self::incrementarAtomico(
+                        $conn,
+                        $empresaId,
+                        $cuentaId,
+                        $centrocostoId,
+                        $anioMes,
+                        $monedaId,
+                        $deltaNeto,
+                        $deltaLocal,
+                        $deltaDebe,
+                        $deltaHaber,
+                        $deltaDebeLocal,
+                        $deltaHaberLocal,
+                    ) <= 0) {
+                        throw $e;
+                    }
+                }
+            },
+        );
+    }
+
+    private static function incrementarAtomico(
+        Connection $conn,
+        int $empresaId,
+        int $cuentaId,
+        ?int $centrocostoId,
+        int $anioMes,
+        int $monedaId,
+        float $deltaNeto,
+        float $deltaLocal,
+        float $deltaDebe,
+        float $deltaHaber,
+        float $deltaDebeLocal,
+        float $deltaHaberLocal,
+    ): int {
+        $sql = 'UPDATE cuentacontable_saldo_mes SET '
+            .'debe = debe + '.self::decimalSql($deltaDebe)
+            .', haber = haber + '.self::decimalSql($deltaHaber)
+            .', debe_local = debe_local + '.self::decimalSql($deltaDebeLocal)
+            .', haber_local = haber_local + '.self::decimalSql($deltaHaberLocal)
+            .', monto = monto + '.self::decimalSql($deltaNeto)
+            .', monto_local = monto_local + '.self::decimalSql($deltaLocal)
+            .', updated_at = '.self::ahoraSql($conn)
+            .' WHERE empresa_id = '.$empresaId
+            .' AND cuentacontable_id = '.$cuentaId
+            .' AND anio_mes = '.$anioMes
+            .' AND moneda_id = '.$monedaId
+            .' AND '.self::predicadoCentrocosto($centrocostoId);
+
+        return self::ejecutarEsperando($conn, $sql);
+    }
+
+    private static function insertarGrano(
+        Connection $conn,
+        int $empresaId,
+        int $cuentaId,
+        ?int $centrocostoId,
+        int $anioMes,
+        int $monedaId,
+        float $deltaNeto,
+        float $deltaLocal,
+        float $deltaDebe,
+        float $deltaHaber,
+        float $deltaDebeLocal,
+        float $deltaHaberLocal,
+    ): void {
+        $ahora = self::ahoraSql($conn);
+        $cc = $centrocostoId === null ? 'NULL' : (string) $centrocostoId;
+        $sql = 'INSERT INTO cuentacontable_saldo_mes ('
+            .'empresa_id, cuentacontable_id, centrocosto_id, anio_mes, moneda_id, '
+            .'debe, haber, debe_local, haber_local, monto, monto_local, created_at, updated_at'
+            .') VALUES ('
+            .$empresaId.', '.$cuentaId.', '.$cc.', '.$anioMes.', '.$monedaId.', '
+            .self::decimalSql($deltaDebe).', '
+            .self::decimalSql($deltaHaber).', '
+            .self::decimalSql($deltaDebeLocal).', '
+            .self::decimalSql($deltaHaberLocal).', '
+            .self::decimalSql($deltaNeto).', '
+            .self::decimalSql($deltaLocal).', '
+            .$ahora.', '.$ahora
+            .')';
+
+        self::ejecutarEsperando($conn, $sql);
+    }
+
+    /**
+     * El UPDATE/INSERT del saldo tiene que esperar, no abortar con 1020.
+     * SET STATEMENT no admite placeholders en este MariaDB: los valores ya van casteados.
+     */
+    private static function ejecutarEsperando(Connection $conn, string $sql): int
+    {
+        if (self::puedeEsperarSinAbortar($conn)) {
+            $sql = 'SET STATEMENT innodb_snapshot_isolation=OFF FOR '.$sql;
+        }
+
+        return $conn->affectingStatement($sql);
+    }
+
+    private static function puedeEsperarSinAbortar(Connection $conn): bool
+    {
+        if (! in_array($conn->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return false;
+        }
+
+        try {
+            $fila = $conn->selectOne('SELECT @@innodb_snapshot_isolation AS activo');
+        } catch (Throwable) {
+            return false;
+        }
+
+        return (int) ($fila->activo ?? 0) === 1;
+    }
+
+    /**
+     * El unique del grano admite varios NULL en centrocosto_id. El candado
+     * cubre el alta del mes para que dos asientos no inserten el mismo grano.
+     *
+     * @param  callable(): void  $accion
+     */
+    private static function conCandadoDeGrano(
+        Connection $conn,
+        int $empresaId,
+        int $cuentaId,
+        ?int $centrocostoId,
+        int $anioMes,
+        int $monedaId,
+        callable $accion,
+    ): void {
+        if (! in_array($conn->getDriverName(), ['mysql', 'mariadb'], true)) {
+            $accion();
 
             return;
         }
 
-        $row->debe = (float) $row->debe + $deltaDebe;
-        $row->haber = (float) $row->haber + $deltaHaber;
-        $row->debe_local = (float) $row->debe_local + $deltaDebeLocal;
-        $row->haber_local = (float) $row->haber_local + $deltaHaberLocal;
-        $row->monto = (float) $row->monto + $deltaNeto;
-        $row->monto_local = (float) $row->monto_local + $deltaLocal;
-        $row->save();
+        $nombre = 'cssm'.substr(hash('sha256', implode(':', [
+            $empresaId,
+            $cuentaId,
+            $centrocostoId ?? 0,
+            $anioMes,
+            $monedaId,
+        ])), 0, 40);
+
+        $fila = $conn->selectOne('SELECT GET_LOCK(?, 15) AS ok', [$nombre]);
+        if ((int) ($fila->ok ?? 0) !== 1) {
+            throw new RuntimeException(
+                'No se pudo tomar el saldo mensual de la cuenta '.$cuentaId.' porque otra grabación lo está creando.'
+            );
+        }
+
+        $liberar = function () use ($conn, $nombre): void {
+            try {
+                $conn->selectOne('SELECT RELEASE_LOCK(?) AS ok', [$nombre]);
+            } catch (Throwable) {
+                // La conexión al cerrarse también suelta el candado.
+            }
+        };
+
+        if ($conn->transactionLevel() > 0) {
+            $conn->afterCommit($liberar);
+            $conn->afterRollBack($liberar);
+        }
+
+        try {
+            $accion();
+        } catch (Throwable $e) {
+            if ($conn->transactionLevel() <= 0) {
+                $liberar();
+            }
+            throw $e;
+        }
+
+        if ($conn->transactionLevel() <= 0) {
+            $liberar();
+        }
+    }
+
+    private static function predicadoCentrocosto(?int $centrocostoId): string
+    {
+        return $centrocostoId === null
+            ? 'centrocosto_id IS NULL'
+            : 'centrocosto_id = '.$centrocostoId;
+    }
+
+    private static function decimalSql(float $valor): string
+    {
+        if (! is_finite($valor)) {
+            throw new RuntimeException('Delta de saldo mensual inválido.');
+        }
+
+        return number_format($valor, 4, '.', '');
+    }
+
+    private static function ahoraSql(Connection $conn): string
+    {
+        return $conn->getPdo()->quote(now()->format('Y-m-d H:i:s'));
     }
 
     /**

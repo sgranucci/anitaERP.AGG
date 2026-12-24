@@ -128,6 +128,69 @@ final class SistemaNumeradorSupport
     }
 
     /**
+     * Devuelve el correlativo de caja si sigue siendo el último y no hay comprobante con ese número.
+     */
+    public static function devolverCajaSiUltimo(int $empresaId, string $abreviatura, int $numero): bool
+    {
+        $abrev = strtoupper(substr(trim($abreviatura), 0, 3));
+        if ($empresaId <= 0 || $abrev === '' || $numero <= 0) {
+            return false;
+        }
+
+        $codigo = self::codigoCaja($abrev);
+        $row = SistemaNumerador::query()
+            ->where('codigo', $codigo)
+            ->where('empresa_id', $empresaId)
+            ->where('activo', true)
+            ->where('numera_en_erp', true)
+            ->first();
+        if ($row === null) {
+            return false;
+        }
+
+        return (bool) DB::transaction(function () use ($row, $empresaId, $abrev, $numero): bool {
+            /** @var SistemaNumerador $locked */
+            $locked = SistemaNumerador::query()
+                ->whereKey($row->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $locked->ultimo_numero !== $numero) {
+                Log::info('sistema_numerador.devolucion_omitida', [
+                    'id' => $locked->id,
+                    'motivo' => 'ya_no_es_el_ultimo',
+                    'numero' => $numero,
+                    'ultimo' => (int) $locked->ultimo_numero,
+                ]);
+
+                return false;
+            }
+
+            if (self::numeroCajaOcupado($empresaId, $abrev, $numero)) {
+                Log::warning('sistema_numerador.devolucion_omitida', [
+                    'id' => $locked->id,
+                    'motivo' => 'numero_ocupado',
+                    'numero' => $numero,
+                ]);
+
+                return false;
+            }
+
+            $locked->ultimo_numero = $numero - 1;
+            $locked->save();
+            Log::info('sistema_numerador.devuelto', [
+                'id' => $locked->id,
+                'codigo' => $locked->codigo,
+                'empresa_id' => $empresaId,
+                'numero' => $numero,
+                'ultimo' => $numero - 1,
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
      * La empresa numera este tipo de caja en el ERP (último + 1), sin Anita ni el máximo grabado.
      */
     public static function numeraDocumentoCajaEnErp(int $empresaId, string $abreviatura): bool

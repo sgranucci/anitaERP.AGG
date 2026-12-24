@@ -9,6 +9,13 @@ use OwenIt\Auditing\Contracts\Auditable;
 class Caja_Movimiento_Cuentacaja extends Model implements Auditable
 {
 	use \OwenIt\Auditing\Auditable;
+	use \App\Traits\ValidaFechaGrabacion;
+
+	/** @return array<string, string> */
+	public function fechasGrabacionValidar(): array
+	{
+		return ['fecha' => 'fecha de la línea de caja'];
+	}
 
     protected $fillable = ['caja_movimiento_id', 'cuentacaja_id', 'fecha', 'monto', 'moneda_id',
 							'cotizacion', 'observacion'];

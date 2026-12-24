@@ -96,4 +96,15 @@ final class AuditsConsultaSupport
 
         return $q->get();
     }
+
+    /**
+     * Un documento: morph class exacto + id. Evita `auditable_type LIKE '%Venta%'`.
+     *
+     * @param  class-string<Model>  $modelo
+     * @return Collection<int, object>
+     */
+    public static function porId(string $modelo, int $id, ?string $event = null, int $limit = 50): Collection
+    {
+        return self::porIds($modelo, [$id], $event, $limit);
+    }
 }
