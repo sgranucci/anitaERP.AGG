@@ -1573,6 +1573,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         $this->app->bind(
+            'App\Repositories\Contable\CentrocostoGrupoRepositoryInterface',
+            'App\Repositories\Contable\CentrocostoGrupoRepository',
+        );
+
+        $this->app->bind(
             'App\Repositories\Contable\BienUsoRepositoryInterface',
             'App\Repositories\Contable\BienUsoRepository',
         );

@@ -5,6 +5,9 @@
 
 @section("scripts")
 <script src="{{asset("assets/pages/scripts/admin/crear.js")}}" type="text/javascript"></script>
+@if (! empty($grupoCentrocosto))
+<script src="{{ asset('assets/pages/scripts/contable/centrocosto_grupo/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/contable/centrocosto_grupo/consulta.js')) ?: time() }}" type="text/javascript"></script>
+@endif
 @endsection
 
 @section('contenido')
@@ -38,4 +41,7 @@
         </div>
     </div>
 </div>
+@if (! empty($grupoCentrocosto))
+@include('includes.contable.modalconsultagrupocentrocosto')
+@endif
 @endsection

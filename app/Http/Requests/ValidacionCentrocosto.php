@@ -25,6 +25,8 @@ class ValidacionCentrocosto extends FormRequest
     {
         return [
             'nombre' => 'required|max:255|unique:centrocosto,nombre,' . $this->route('id'),
+            'codigo' => 'nullable|max:30',
+            'centrocosto_grupo_id' => 'nullable|integer',
         ];
     }
 }

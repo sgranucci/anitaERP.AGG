@@ -3,14 +3,14 @@
 namespace App\Support\Contable\ReporteDefinible;
 
 use App\Models\Contable\Centrocosto;
+use App\Support\Contable\CentrocostoGrupoSupport;
 use App\Support\Contable\ReporteDefinibleListadoFiltros;
 use App\Support\Contable\SumasSaldosListadoFiltros;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * Filtro de ejecución por grupo de centros de costo (Anita l-infomae, opción «Filtra por grupo»).
- * El grupo vive en centrocosto.grupo_codigo / grupo_nombre (ccosgrupo de Anita).
+ * El grupo vive en centrocosto_grupo; cada centro se asigna con centrocosto_grupo_id.
  */
 class ReporteDefinibleGrupoCcostoSupport
 {
@@ -302,32 +302,33 @@ class ReporteDefinibleGrupoCcostoSupport
      */
     private static function indice(): array
     {
-        if (! Schema::hasTable('centrocosto') || ! Schema::hasColumn('centrocosto', 'grupo_codigo')) {
+        if (! CentrocostoGrupoSupport::estructuraNuevaLista()) {
             return [];
         }
 
-        $filas = Centrocosto::query()
-            ->whereNotNull('grupo_codigo')
-            ->where('grupo_codigo', '!=', '')
-            ->orderBy('grupo_codigo')
-            ->get(['grupo_codigo', 'grupo_nombre', 'codigo']);
-
         $grupos = [];
+        $codigoPorGrupoId = [];
+        foreach (CentrocostoGrupoSupport::listarConCantidad() as $maestro) {
+            $grupos[$maestro['codigo']] = [
+                'codigo' => $maestro['codigo'],
+                'nombre' => $maestro['nombre'],
+                'centros' => [],
+            ];
+            $codigoPorGrupoId[(int) $maestro['id']] = $maestro['codigo'];
+        }
+
+        $filas = Centrocosto::query()
+            ->whereNotNull('centrocosto_grupo_id')
+            ->orderBy('centrocosto_grupo_id')
+            ->get(['centrocosto_grupo_id', 'codigo']);
         foreach ($filas as $fila) {
-            $codigo = trim((string) $fila->grupo_codigo);
-            if ($codigo === '') {
+            $codigoGrupo = $codigoPorGrupoId[(int) $fila->centrocosto_grupo_id] ?? '';
+            if ($codigoGrupo === '' || ! isset($grupos[$codigoGrupo])) {
                 continue;
-            }
-            if (! isset($grupos[$codigo])) {
-                $grupos[$codigo] = [
-                    'codigo' => $codigo,
-                    'nombre' => trim((string) ($fila->grupo_nombre ?? '')),
-                    'centros' => [],
-                ];
             }
             $codigoCentro = (int) $fila->codigo;
             if ($codigoCentro > 0) {
-                $grupos[$codigo]['centros'][$codigoCentro] = $codigoCentro;
+                $grupos[$codigoGrupo]['centros'][$codigoCentro] = $codigoCentro;
             }
         }
         foreach ($grupos as $codigo => $grupo) {

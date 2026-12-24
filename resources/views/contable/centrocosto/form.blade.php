@@ -16,6 +16,23 @@
         <input type="text" name="abreviatura" id="abreviatura" class="form-control" value="{{old('abreviatura', $data->abreviatura ?? '')}}">
     </div>
 </div>
+@if (! empty($grupoCentrocosto))
+    @php
+        $dataCc = $data ?? null;
+        $grupoModelo = $dataCc->grupo ?? null;
+        $grupoIdForm = old('centrocosto_grupo_id', $dataCc->centrocosto_grupo_id ?? '');
+        $grupoCodigoForm = old('centrocosto_grupo_codigo', $grupoModelo->codigo ?? '');
+        $grupoNombreForm = old('centrocosto_grupo_nombre', $grupoModelo->nombre ?? '');
+    @endphp
+    @include('contable.partials.campo_consulta_grupo_centrocosto', [
+        'prefix' => 'centrocosto',
+        'grupoId' => $grupoIdForm,
+        'codigo' => $grupoCodigoForm,
+        'descripcion' => $grupoNombreForm,
+        'col_label' => 'col-lg-3',
+        'col_input' => 'col-lg-6',
+    ])
+@endif
 <div class="form-group row">
     <label for="tipoiva" class="col-lg-3 col-form-label requerido">Ajusta m/e</label>
     <select id="tipoiva" name="tipoiva" class="col-lg-4 form-control" required>

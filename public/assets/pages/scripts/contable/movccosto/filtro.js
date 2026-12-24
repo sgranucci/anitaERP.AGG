@@ -155,7 +155,7 @@ function mccBuscarGrupos(consulta) {
             $('#datosgrupocc').html(html);
         })
         .fail(function () {
-            $('#datosgrupocc').html('<tr><td colspan="4">Error al consultar grupos</td></tr>');
+            $('#datosgrupocc').html('<tr><td colspan="5">Error al consultar grupos</td></tr>');
         });
 }
 

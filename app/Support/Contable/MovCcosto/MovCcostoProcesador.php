@@ -2,6 +2,7 @@
 
 namespace App\Support\Contable\MovCcosto;
 
+use App\Support\Contable\CentrocostoGrupoSupport;
 use App\Support\Contable\CuentacontableSaldoMesSupport;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaCentrocostoFiltroSupport;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaSupport;
@@ -255,8 +256,12 @@ class MovCcostoProcesador
      */
     private function cargarCentros(): array
     {
+        $mapaGrupo = CentrocostoGrupoSupport::mapaGrupoPorCentrocostoId();
         $out = [];
-        foreach (DB::table('centrocosto')->get(['id', 'codigo', 'nombre', 'abreviatura', 'grupo_codigo', 'grupo_nombre']) as $cc) {
+        foreach (DB::table('centrocosto')->get(['id', 'codigo', 'nombre', 'abreviatura']) as $cc) {
+            $grupo = $mapaGrupo[(int) $cc->id] ?? ['codigo' => '', 'nombre' => ''];
+            $cc->grupo_codigo = $grupo['codigo'] !== '' ? $grupo['codigo'] : null;
+            $cc->grupo_nombre = $grupo['nombre'] !== '' ? $grupo['nombre'] : null;
             $out[(int) $cc->id] = $cc;
         }
 

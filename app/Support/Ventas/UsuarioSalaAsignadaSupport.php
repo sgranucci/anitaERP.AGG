@@ -4,10 +4,10 @@ namespace App\Support\Ventas;
 
 use App\Models\Configuracion\Sala;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Contable\CentrocostoGrupoSupport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
 /**
@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Session;
 final class UsuarioSalaAsignadaSupport
 {
     /**
-     * Código de sala Crown → grupo_codigo de centrocosto (maestro contable).
+     * Código de sala Crown → código de centrocosto_grupo.
      *
      * @var array<string, string>
      */
@@ -93,7 +93,7 @@ final class UsuarioSalaAsignadaSupport
     }
 
     /**
-     * Centros de costo del/los casinos asignados (vía grupo_codigo).
+     * Centros de costo del/los casinos asignados (vía centrocosto_grupo).
      * Vacío = sin recorte por sala/grupo.
      *
      * @return list<int>
@@ -117,14 +117,7 @@ final class UsuarioSalaAsignadaSupport
             return [];
         }
 
-        return DB::table('centrocosto')
-            ->whereIn('grupo_codigo', $grupos)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0)
-            ->unique()
-            ->values()
-            ->all();
+        return CentrocostoGrupoSupport::idsCentrocostoPorCodigosGrupo($grupos);
     }
 
     /**

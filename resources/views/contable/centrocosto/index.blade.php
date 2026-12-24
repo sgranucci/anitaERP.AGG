@@ -32,6 +32,7 @@
                             <th>Nombre</th>
                             <th>Código</th>
                             <th>Abreviatura</th>
+                            <th>Grupo</th>
                             <th>Tipo de iva</th>
                             <th class="width80" data-orderable="false"></th>
                         </tr>
@@ -43,6 +44,13 @@
                             <td>{{$data->nombre}}</td>
                             <td>{{$data->codigo}}</td>
                             <td>{{$data->abreviatura}}</td>
+                            <td>
+                                @if ($data->grupo)
+                                    {{ $data->grupo->codigo }}{{ $data->grupo->nombre !== '' ? ' — '.$data->grupo->nombre : '' }}
+                                @else
+                                    <span class="text-muted">Sin grupo</span>
+                                @endif
+                            </td>
                             <td>{{$data->tipoiva ?? ''}}</td>
                             <td>
                        			@if (can('editar-centro-costo', false))

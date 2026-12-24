@@ -17,6 +17,7 @@
 
         <table class="table table-striped table-bordered table-hover table-sm">
           <thead>
+              <th>ID</th>
               <th>Grupo</th>
               <th>Nombre</th>
               <th class="text-right">Centros</th>

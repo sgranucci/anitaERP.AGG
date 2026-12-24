@@ -6,7 +6,7 @@ use App\Models\Contable\Centrocosto;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\ApiAnita;
 use App\Support\Configuracion\EntornoEmpresaSupport;
-use Illuminate\Support\Facades\Schema;
+use App\Support\Contable\CentrocostoGrupoSupport;
 
 class CentrocostoRepository implements CentrocostoRepositoryInterface
 {
@@ -27,24 +27,27 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
 
     public function all()
     {
-        return $this->model->orderBy('nombre','ASC')->get();
+        $query = $this->model->orderBy('nombre','ASC');
+        if (CentrocostoGrupoSupport::columnaAsignacionLista()) {
+            $query->with('grupo');
+        }
+
+        return $query->get();
     }
 
     public function create(array $data)
     {
-        $centrocosto = $this->model->create($data);
-		//
-		// Graba anita
-		self::guardarAnita($data);
+        $centrocosto = $this->model->create($this->payloadCentrocosto($data));
+        $this->aplicarGrupoDesdeRequest($centrocosto, $data);
+		self::guardarAnita($this->datosAnita($centrocosto->fresh()));
     }
 
     public function update(array $data, $id)
     {
-        $centrocosto = $this->model->findOrFail($id)
-            ->update($data);
-		//
-		// Actualiza anita
-		self::actualizarAnita($data, $data['codigo']);
+        $centrocosto = $this->model->findOrFail($id);
+        $centrocosto->update($this->payloadCentrocosto($data));
+        $this->aplicarGrupoDesdeRequest($centrocosto, $data);
+		self::actualizarAnita($this->datosAnita($centrocosto->fresh()), $data['codigo'] ?? $centrocosto->codigo);
 
 		return $centrocosto;
     }
@@ -144,11 +147,12 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
                 ? substr($desc, 0, 5)
                 : (string) ($value->ccos_abreviatura ?? substr($desc, 0, 5));
 
-            $this->model->create([
+            $nuevo = $this->model->create([
                 'nombre' => $desc,
                 'codigo' => (string) ($value->ccos_codigo ?? $codigo),
                 'abreviatura' => $abreviatura,
             ]);
+            $this->asignarGrupoDesdeCodigoAnita($nuevo, (string) ($value->ccos_grupo ?? ''));
             $datosLocalArray[] = $codigo;
         }
 
@@ -162,7 +166,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
      */
     public function aplicarGruposDesdeAnita(): array
     {
-        if (! EntornoEmpresaSupport::esCrown() || ! Schema::hasColumn('centrocosto', 'grupo_codigo')) {
+        if (! EntornoEmpresaSupport::esCrown() || ! CentrocostoGrupoSupport::estructuraNuevaLista()) {
             return ['grupos' => 0, 'centros' => 0];
         }
 
@@ -181,6 +185,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
             }
             $nombrePorGrupo[$codigoGrupo] = trim((string) ($grupo->ccosg_desc ?? ''));
             $nombrePorGrupo[ltrim($codigoGrupo, '0')] = trim((string) ($grupo->ccosg_desc ?? ''));
+            CentrocostoGrupoSupport::upsertPorCodigo($codigoGrupo, (string) ($grupo->ccosg_desc ?? ''));
         }
 
         $centros = ApiAnita::parsearRespuestaLista($apiAnita->apiCall([
@@ -196,10 +201,23 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
             if ($codigo === '') {
                 continue;
             }
-            $actualizados += Centrocosto::query()->where('codigo', $codigo)->update([
-                'grupo_codigo' => $grupo !== '' ? $grupo : null,
-                'grupo_nombre' => $nombrePorGrupo[$grupo] ?? $nombrePorGrupo[ltrim($grupo, '0')] ?? null,
-            ]);
+            $nombreGrupo = $nombrePorGrupo[$grupo] ?? $nombrePorGrupo[ltrim($grupo, '0')] ?? null;
+            $grupoModelo = ($grupo !== '' && $grupo !== '0')
+                ? CentrocostoGrupoSupport::upsertPorCodigo($grupo, (string) ($nombreGrupo ?? ''))
+                : null;
+
+            $centrosErp = Centrocosto::query()->where('codigo', $codigo)->get();
+            foreach ($centrosErp as $ccErp) {
+                $yaAsignado = CentrocostoGrupoSupport::columnaAsignacionLista()
+                    && (int) ($ccErp->centrocosto_grupo_id ?? 0) > 0;
+                if ($yaAsignado) {
+                    continue;
+                }
+                if ($grupoModelo) {
+                    CentrocostoGrupoSupport::asignarACentrocosto($ccErp, (int) $grupoModelo->id);
+                    $actualizados++;
+                }
+            }
         }
 
         return ['grupos' => count($grupos['filas']), 'centros' => $actualizados];
@@ -243,11 +261,12 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
             ? substr($desc, 0, 5)
             : (string) ($data->ccos_abreviatura ?? substr($desc, 0, 5));
 
-        $this->model->create([
+        $nuevo = $this->model->create([
             'nombre' => $desc,
             'codigo' => $data->ccos_codigo,
             'abreviatura' => $abreviatura,
         ]);
+        $this->asignarGrupoDesdeCodigoAnita($nuevo, (string) ($data->ccos_grupo ?? ''));
     }
 
     private function esquemaCcostoSinAbreviatura(): bool
@@ -269,10 +288,10 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
                     ccos_desc,
                     ccos_grupo
                     ',
-                'valores' => " 
+                    'valores' => " 
                     '".$request['codigo']."', 
                     '".$request['nombre']."',
-                    '0' "
+                    '".$this->codigoGrupoAnita($request)."' "
             );
         else
             $data = array( 'tabla' => $this->tableAnita, 'acc' => 'insert',
@@ -286,7 +305,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
                 'valores' => " 
                     '".$request['codigo']."', 
                     '".$request['nombre']."',
-                    '0',
+                    '".$this->codigoGrupoAnita($request)."',
                     '".$request['abreviatura']."' "
             );            
         $apiAnita->apiCallEscritura($data);
@@ -301,7 +320,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
                     'valores' => " 
                     ccos_codigo 	                = '".$request['codigo']."',
                     ccos_desc 	                    = '".$request['nombre']."',
-                    ccos_grupo 	                    = '0'"
+                    ccos_grupo 	                    = '".$this->codigoGrupoAnita($request)."'"
                         ,
                     'whereArmado' => " WHERE ccos_codigo = '".$id."' " );
         else
@@ -310,12 +329,96 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
                     'valores' => " 
                     ccos_codigo 	                = '".$request['codigo']."',
                     ccos_desc 	                    = '".$request['nombre']."',
-                    ccos_grupo 	                    = '0',
+                    ccos_grupo 	                    = '".$this->codigoGrupoAnita($request)."',
                     ccos_abreviatura 	            = '".$request['abreviatura']."' "
                         ,
                     'whereArmado' => " WHERE ccos_codigo = '".$id."' " );            
         $apiAnita->apiCallEscritura($data);
 	}
+
+    public function actualizarGrupoAnita(string $codigoCentrocosto, string $grupoCodigo): void
+    {
+        $codigoCentrocosto = trim($codigoCentrocosto);
+        if ($codigoCentrocosto === '') {
+            return;
+        }
+        $grupoCodigo = trim($grupoCodigo);
+        if ($grupoCodigo === '') {
+            $grupoCodigo = '0';
+        }
+
+        $apiAnita = new ApiAnita();
+        $apiAnita->apiCallEscritura([
+            'acc' => 'update',
+            'tabla' => $this->tableAnita,
+            'sistema' => 'contab',
+            'valores' => " ccos_grupo = '".addslashes($grupoCodigo)."' ",
+            'whereArmado' => " WHERE ccos_codigo = '".addslashes($codigoCentrocosto)."' ",
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function payloadCentrocosto(array $data): array
+    {
+        return [
+            'nombre' => $data['nombre'] ?? '',
+            'codigo' => $data['codigo'] ?? '',
+            'abreviatura' => $data['abreviatura'] ?? '',
+            'tipoiva' => $data['tipoiva'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function aplicarGrupoDesdeRequest(Centrocosto $centrocosto, array $data): void
+    {
+        if (! CentrocostoGrupoSupport::tablaLista()) {
+            return;
+        }
+        $grupoId = (int) ($data['centrocosto_grupo_id'] ?? 0);
+        CentrocostoGrupoSupport::asignarACentrocosto($centrocosto, $grupoId > 0 ? $grupoId : null);
+    }
+
+    private function asignarGrupoDesdeCodigoAnita(Centrocosto $centrocosto, string $codigoGrupo): void
+    {
+        $grupo = CentrocostoGrupoSupport::findPorCodigo($codigoGrupo);
+        if ($grupo) {
+            CentrocostoGrupoSupport::asignarACentrocosto($centrocosto, (int) $grupo->id);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datosAnita(Centrocosto $centrocosto): array
+    {
+        $grupo = CentrocostoGrupoSupport::grupoDeCentrocosto($centrocosto);
+
+        return [
+            'codigo' => $centrocosto->codigo,
+            'nombre' => $centrocosto->nombre,
+            'abreviatura' => $centrocosto->abreviatura,
+            'grupo_codigo' => $grupo['codigo'] ?? '0',
+            'centrocosto_grupo_id' => $grupo['id'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $request
+     */
+    private function codigoGrupoAnita(array $request): string
+    {
+        $grupoId = (int) ($request['centrocosto_grupo_id'] ?? 0);
+        if ($grupoId > 0) {
+            return CentrocostoGrupoSupport::codigoAnita(CentrocostoGrupoSupport::findPorId($grupoId));
+        }
+
+        return '0';
+    }
 
 	public function eliminarAnita($id) {
         $apiAnita = new ApiAnita();

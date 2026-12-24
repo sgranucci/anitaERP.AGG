@@ -1372,6 +1372,14 @@ Route::get('contable/centrocosto/resolvercentrocosto', 'Contable\CentrocostoCont
 Route::put('contable/centrocosto/{id}', 'Contable\CentrocostoController@actualizar')->name('actualizar_centrocosto');
 Route::delete('contable/centrocosto/{id}', 'Contable\CentrocostoController@eliminar')->name('eliminar_centrocosto');
 
+Route::get('contable/centrocosto-grupo', 'Contable\CentrocostoGrupoController@index')->name('centrocosto_grupo');
+Route::get('contable/lista-centrocosto-grupo/{formato?}/{busqueda?}', 'Contable\CentrocostoGrupoController@listar')->name('lista_centrocosto_grupo');
+Route::get('contable/centrocosto-grupo/crear', 'Contable\CentrocostoGrupoController@crear')->name('crear_centrocosto_grupo');
+Route::post('contable/centrocosto-grupo', 'Contable\CentrocostoGrupoController@guardar')->name('guardar_centrocosto_grupo');
+Route::get('contable/centrocosto-grupo/{id}/editar', 'Contable\CentrocostoGrupoController@editar')->name('editar_centrocosto_grupo')->middleware('modo.consulta');
+Route::put('contable/centrocosto-grupo/{id}', 'Contable\CentrocostoGrupoController@actualizar')->name('actualizar_centrocosto_grupo')->middleware('modo.consulta');
+Route::delete('contable/centrocosto-grupo/{id}', 'Contable\CentrocostoGrupoController@eliminar')->name('eliminar_centrocosto_grupo');
+
 Route::get('contable/bien-uso', 'Contable\BienUsoController@index')->name('bien_uso');
 Route::post('contable/bien-uso/workbench/vista', 'Contable\BienUsoController@guardarVistaListado')->name('guardar_vista_listado_bien_uso');
 Route::delete('contable/bien-uso/workbench/vista/{id}', 'Contable\BienUsoController@eliminarVistaListado')->name('eliminar_vista_listado_bien_uso');

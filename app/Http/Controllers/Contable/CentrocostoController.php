@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Contable;
 
 use App\Support\Configuracion\AnitaSyncIndexSupport;
+use App\Support\Contable\CentrocostoGrupoSupport;
+use App\Support\Contable\MovCcostoListadoFiltros;
 use App\Support\Database\SqlDialectSupport;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
@@ -45,8 +47,9 @@ class CentrocostoController extends Controller
     {
         can('crear-centro-costo');
         $tipoiva_enum = Centrocosto::$enumTipoIva;
+        $grupoCentrocosto = CentrocostoGrupoSupport::tablaLista();
 
-        return view('contable.centrocosto.crear', compact('tipoiva_enum'));
+        return view('contable.centrocosto.crear', compact('tipoiva_enum', 'grupoCentrocosto'));
     }
 
     /**
@@ -83,9 +86,13 @@ class CentrocostoController extends Controller
             can('editar-centro-costo');
         }
         $data = $this->repository->findOrFail($id);
+        if (CentrocostoGrupoSupport::columnaAsignacionLista()) {
+            $data->loadMissing('grupo');
+        }
         $tipoiva_enum = Centrocosto::$enumTipoIva;
+        $grupoCentrocosto = CentrocostoGrupoSupport::tablaLista();
 
-        return view('contable.centrocosto.editar', compact('data', 'tipoiva_enum'));
+        return view('contable.centrocosto.editar', compact('data', 'tipoiva_enum', 'grupoCentrocosto'));
     }
 
     /**
@@ -201,8 +208,7 @@ class CentrocostoController extends Controller
     }
 
     /**
-     * Modal de grupos de centros de costo (los grupos no tienen maestro propio:
-     * salen de centrocosto.grupo_codigo / grupo_nombre).
+     * Modal de grupos de centros de costo (maestro centrocosto_grupo).
      */
     public function consultaGrupoCentrocosto(Request $request)
     {
@@ -220,16 +226,27 @@ class CentrocostoController extends Controller
             });
         }
 
+        $puedeAbrirAbm = can('editar-centrocosto-grupo', false) || can('listar-centrocosto-grupo', false);
         $output = ['data' => ''];
         if ($grupos === []) {
-            $output['data'] = '<tr><td colspan="4">Sin resultados</td></tr>';
+            $output['data'] = '<tr><td colspan="5">Sin resultados</td></tr>';
         } else {
             foreach (array_slice(array_values($grupos), 0, 200) as $g) {
-                $output['data'] .= '<tr>';
+                $output['data'] .= '<tr data-id="'.e((string) ($g['id'] ?? '')).'">';
+                $output['data'] .= '<td class="id">'.e((string) ($g['id'] ?? '')).'</td>';
                 $output['data'] .= '<td class="codigo">'.e($g['codigo']).'</td>';
                 $output['data'] .= '<td class="nombre">'.e($g['nombre']).'</td>';
                 $output['data'] .= '<td class="cantidad text-right">'.e((string) $g['cantidad']).'</td>';
-                $output['data'] .= '<td class="text-nowrap"><a class="btn btn-warning btn-sm eligeconsultagrupocentrocosto">Elegir</a></td>';
+                $output['data'] .= '<td class="text-nowrap"><a class="btn btn-warning btn-sm eligeconsultagrupocentrocosto">Elegir</a>';
+                if ($puedeAbrirAbm && (int) ($g['id'] ?? 0) > 0) {
+                    $url = route('editar_centrocosto_grupo', [
+                        'id' => (int) $g['id'],
+                        'origen' => 'modal_consulta',
+                        'vista' => 'consulta',
+                    ]);
+                    $output['data'] .= ' <a class="btn btn-info btn-sm" href="'.e($url).'" target="_blank" rel="noopener">Consultar</a>';
+                }
+                $output['data'] .= '</td>';
                 $output['data'] .= '</tr>';
             }
         }
@@ -243,7 +260,7 @@ class CentrocostoController extends Controller
             abort(403);
         }
 
-        $valor = \App\Support\Contable\MovCcostoListadoFiltros::normalizarGrupo((string) $request->query('valor', ''));
+        $valor = MovCcostoListadoFiltros::normalizarGrupo((string) $request->query('valor', ''));
         if (trim((string) $request->query('valor', '')) === '') {
             return response()->json(['ok' => false]);
         }
@@ -252,6 +269,7 @@ class CentrocostoController extends Controller
             if ($g['codigo'] === $valor) {
                 return response()->json([
                     'ok' => true,
+                    'id' => (int) ($g['id'] ?? 0),
                     'codigo' => $g['codigo'],
                     'nombre' => $g['nombre'],
                 ]);
@@ -262,28 +280,23 @@ class CentrocostoController extends Controller
     }
 
     /**
-     * @return list<array{codigo: string, nombre: string, cantidad: int}>
+     * @return list<array{id: int, codigo: string, nombre: string, cantidad: int}>
      */
     private function gruposCentrocosto(): array
     {
-        $grupos = [];
-        foreach (Centrocosto::query()->get(['grupo_codigo', 'grupo_nombre']) as $cc) {
-            $codigo = \App\Support\Contable\MovCcostoListadoFiltros::normalizarGrupo($cc->grupo_codigo);
-            $grupos[$codigo] ??= ['codigo' => $codigo, 'nombre' => '', 'cantidad' => 0];
-            $grupos[$codigo]['cantidad']++;
-            if ($grupos[$codigo]['nombre'] === '' && trim((string) $cc->grupo_nombre) !== '') {
-                $grupos[$codigo]['nombre'] = trim((string) $cc->grupo_nombre);
-            }
+        if (! CentrocostoGrupoSupport::tablaLista()) {
+            return [];
         }
-        foreach ($grupos as &$g) {
-            if ($g['nombre'] === '') {
-                $g['nombre'] = $g['codigo'] === '0' ? 'Sin grupo' : 'Grupo '.$g['codigo'];
-            }
-        }
-        unset($g);
 
-        $lista = array_values($grupos);
-        usort($lista, static fn (array $a, array $b): int => strnatcasecmp($a['codigo'], $b['codigo']));
+        $lista = [];
+        foreach (CentrocostoGrupoSupport::listarConCantidad() as $g) {
+            $lista[] = [
+                'id' => $g['id'],
+                'codigo' => $g['codigo'],
+                'nombre' => $g['nombre'],
+                'cantidad' => $g['cantidad'],
+            ];
+        }
 
         return $lista;
     }
@@ -299,6 +312,10 @@ class CentrocostoController extends Controller
         foreach ([
             'listar-centro-costo',
             'editar-centro-costo',
+            'listar-centrocosto-grupo',
+            'crear-centrocosto-grupo',
+            'editar-centrocosto-grupo',
+            'actualizar-centrocosto-grupo',
             'listar-requisicion',
             'listar-reporte-requisicion-compras',
             'crear-requisicion',
