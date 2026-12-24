@@ -12,6 +12,17 @@
     var cuentacajaxcodigo = null;
     var monedaAbrevPorId = { 1: 'ARS' };
     var cuentasPorId = {};
+    var CMP_PFX = (window.RI_CMP && window.RI_CMP.prefix) ? String(window.RI_CMP.prefix) : '';
+    var CMP_NS = CMP_PFX ? 'RiCierre' : '';
+    var MODAL_ID = CMP_PFX + 'modal-fd-cambiar-medio-pago';
+
+    function cmpId(base) {
+        return CMP_PFX + base;
+    }
+
+    function cmpEl(base) {
+        return document.getElementById(cmpId(base));
+    }
 
     function apiBase() {
         return (typeof carpetaBase !== 'undefined' ? carpetaBase : '') + '/ventas/facturacion-local/remitos-internos';
@@ -31,7 +42,7 @@
     }
 
     function mostrarError(msg) {
-        var el = document.getElementById('fd-cmp-error');
+        var el = cmpEl('fd-cmp-error');
         if (!el) {
             return;
         }
@@ -40,7 +51,7 @@
     }
 
     function limpiarError() {
-        var el = document.getElementById('fd-cmp-error');
+        var el = cmpEl('fd-cmp-error');
         if (el) {
             el.classList.add('d-none');
             el.textContent = '';
@@ -64,7 +75,7 @@
     }
 
     function renderMediosRapidos(cuentas) {
-        var wrap = document.getElementById('fd-cmp-medios-rapidos');
+        var wrap = cmpEl('fd-cmp-medios-rapidos');
         if (!wrap) {
             return;
         }
@@ -95,7 +106,7 @@
     }
 
     function filaDesdeTemplate() {
-        var tpl = document.getElementById('fd-cmp-template-renglon-cuenta');
+        var tpl = cmpEl('fd-cmp-template-renglon-cuenta');
         if (!tpl || !tpl.content) {
             return null;
         }
@@ -171,7 +182,7 @@
             return;
         }
         var emp = document.getElementById('empresa_id');
-        var empFd = document.getElementById('fd-cmp-empresa-id');
+        var empFd = cmpEl('fd-cmp-empresa-id');
         if (emp) {
             emp.value = empresaId;
         }
@@ -190,7 +201,7 @@
         if (typeof $ === 'undefined') {
             return;
         }
-        $('#consultacuentacajaModal').one('shown.bs.modal.fdCmp', function () {
+        $('#consultacuentacajaModal').one('shown.bs.modal.fdCmp' + CMP_NS, function () {
             if (typeof buscar_datos_cuentacaja === 'function') {
                 buscar_datos_cuentacaja('');
             }
@@ -245,7 +256,7 @@
         if (!cuenta || !cuenta.id) {
             return;
         }
-        var tbody = document.getElementById('fd-cmp-tbody-cuenta-table');
+        var tbody = cmpEl('fd-cmp-tbody-cuenta-table');
         if (!tbody) {
             return;
         }
@@ -264,13 +275,16 @@
 
     function sumarMontos() {
         var totalCobranza = 0;
-        document.querySelectorAll('#fd-cmp-tbody-cuenta-table tr').forEach(function (tr) {
-            var monto = parseFloat(tr.getAttribute('data-monto-original') || tr.querySelector('.monto')?.value || '0');
-            if (!Number.isNaN(monto)) {
-                totalCobranza += monto;
-            }
-        });
-        var wrap = document.getElementById('fd-cmp-totales-cobranza');
+        var tbody = cmpEl('fd-cmp-tbody-cuenta-table');
+        if (tbody) {
+            tbody.querySelectorAll('tr').forEach(function (tr) {
+                var monto = parseFloat(tr.getAttribute('data-monto-original') || tr.querySelector('.monto')?.value || '0');
+                if (!Number.isNaN(monto)) {
+                    totalCobranza += monto;
+                }
+            });
+        }
+        var wrap = cmpEl('fd-cmp-totales-cobranza');
         if (!wrap) {
             return;
         }
@@ -290,7 +304,7 @@
     }
 
     function renderGrilla(data) {
-        var tbody = document.getElementById('fd-cmp-tbody-cuenta-table');
+        var tbody = cmpEl('fd-cmp-tbody-cuenta-table');
         if (!tbody) {
             return;
         }
@@ -336,20 +350,44 @@
 
         renderMediosRapidos(data.cuentas_caja || []);
         sumarMontos();
-        document.getElementById('fd-cmp-guardar').disabled = false;
+        var guardar = cmpEl('fd-cmp-guardar');
+        if (guardar) {
+            guardar.disabled = false;
+        }
     }
 
     function cargarDatos(remitoId) {
         remitoIdActual = remitoId;
         datosCarga = null;
         limpiarError();
-        document.getElementById('fd-cmp-form-wrap').classList.add('d-none');
-        document.getElementById('fd-cmp-tbody-cuenta-table').innerHTML = '';
-        document.getElementById('fd-cmp-medios-rapidos').innerHTML = '';
-        document.getElementById('fd-cmp-guardar').disabled = true;
-        document.getElementById('fd-cmp-loading').classList.remove('d-none');
-        document.getElementById('fd-cmp-venta-total').textContent = '—';
-        document.getElementById('fd-cmp-venta-codigo').textContent = '—';
+        var formWrap = cmpEl('fd-cmp-form-wrap');
+        var tbody = cmpEl('fd-cmp-tbody-cuenta-table');
+        var rapidos = cmpEl('fd-cmp-medios-rapidos');
+        var guardar = cmpEl('fd-cmp-guardar');
+        var loading = cmpEl('fd-cmp-loading');
+        var totalEl = cmpEl('fd-cmp-venta-total');
+        var codigoEl = cmpEl('fd-cmp-venta-codigo');
+        if (formWrap) {
+            formWrap.classList.add('d-none');
+        }
+        if (tbody) {
+            tbody.innerHTML = '';
+        }
+        if (rapidos) {
+            rapidos.innerHTML = '';
+        }
+        if (guardar) {
+            guardar.disabled = true;
+        }
+        if (loading) {
+            loading.classList.remove('d-none');
+        }
+        if (totalEl) {
+            totalEl.textContent = '—';
+        }
+        if (codigoEl) {
+            codigoEl.textContent = '—';
+        }
 
         fetch(apiBase() + '/' + remitoId + '/medios-pago', {
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -361,7 +399,9 @@
                 });
             })
             .then(function (res) {
-                document.getElementById('fd-cmp-loading').classList.add('d-none');
+                if (loading) {
+                    loading.classList.add('d-none');
+                }
                 if (!res.ok || !res.body.ok) {
                     mostrarError((res.body && res.body.error) || 'No se pudieron cargar los medios de pago.');
                     return;
@@ -369,23 +409,40 @@
                 datosCarga = res.body;
                 empresaId = parseInt(res.body.empresa_id, 10) || 0;
                 totalFacturaArs = parseFloat(res.body.venta_total || res.body.remito_total) || 0;
-                document.getElementById('fd-cmp-empresa-id').value = empresaId;
-                document.getElementById('empresa_id').value = empresaId;
-                document.getElementById('fd-cmp-venta-total').textContent = totalFacturaArs.toFixed(2).replace('.', ',');
-                document.getElementById('fd-cmp-venta-codigo').textContent =
-                    res.body.venta_codigo || res.body.remito_codigo || ('REX #' + remitoId);
-                document.getElementById('fd-cmp-form-wrap').classList.remove('d-none');
+                var empFd = cmpEl('fd-cmp-empresa-id');
+                var emp = document.getElementById('empresa_id');
+                if (empFd) {
+                    empFd.value = empresaId;
+                }
+                if (emp) {
+                    emp.value = empresaId;
+                }
+                if (totalEl) {
+                    totalEl.textContent = totalFacturaArs.toFixed(2).replace('.', ',');
+                }
+                if (codigoEl) {
+                    codigoEl.textContent = res.body.venta_codigo || res.body.remito_codigo || ('REX #' + remitoId);
+                }
+                if (formWrap) {
+                    formWrap.classList.remove('d-none');
+                }
                 renderGrilla(res.body);
             })
             .catch(function () {
-                document.getElementById('fd-cmp-loading').classList.add('d-none');
+                if (loading) {
+                    loading.classList.add('d-none');
+                }
                 mostrarError('Error de comunicación al cargar los datos.');
             });
     }
 
     function recolectarCambios() {
         var cambios = [];
-        document.querySelectorAll('#fd-cmp-tbody-cuenta-table tr').forEach(function (tr) {
+        var tbody = cmpEl('fd-cmp-tbody-cuenta-table');
+        if (!tbody) {
+            return cambios;
+        }
+        tbody.querySelectorAll('tr').forEach(function (tr) {
             var lineaId = parseInt(tr.getAttribute('data-linea-id'), 10);
             var monto = parseFloat(tr.getAttribute('data-monto-original'));
             var cuentaId = parseInt(tr.querySelector('.cuentacaja_id')?.value || '0', 10);
@@ -405,9 +462,10 @@
         if (typeof $ === 'undefined') {
             return;
         }
-        $(document).off('click.fdCmpCuentaElige', '.eligeconsultacuentacaja');
-        $(document).on('click.fdCmpCuentaElige', '.eligeconsultacuentacaja', function () {
-            if (!cuentacajaxcodigo || !$('#modal-fd-cambiar-medio-pago').hasClass('show')) {
+        var ev = 'click.fdCmpCuentaElige' + CMP_NS;
+        $(document).off(ev, '.eligeconsultacuentacaja');
+        $(document).on(ev, '.eligeconsultacuentacaja', function () {
+            if (!cuentacajaxcodigo || !$('#' + MODAL_ID).hasClass('show')) {
                 return;
             }
             var trModal = $(this).parents('tr');
@@ -431,6 +489,13 @@
         });
     }
 
+    function abrirCambio(remitoId) {
+        if (typeof $ !== 'undefined') {
+            $('#' + MODAL_ID).modal('show');
+        }
+        cargarDatos(remitoId);
+    }
+
     document.addEventListener('click', function (e) {
         var btn = e.target && e.target.closest ? e.target.closest('.js-ri-cambiar-medio-pago') : null;
         if (!btn) {
@@ -441,13 +506,18 @@
         if (!remitoId) {
             return;
         }
-        if (typeof $ !== 'undefined') {
-            $('#modal-fd-cambiar-medio-pago').modal('show');
+        var lista = document.getElementById('modal-fl-rex-medio');
+        if (lista && lista.classList.contains('show') && typeof $ !== 'undefined') {
+            $('#modal-fl-rex-medio').one('hidden.bs.modal', function () {
+                abrirCambio(remitoId);
+            });
+            $('#modal-fl-rex-medio').modal('hide');
+            return;
         }
-        cargarDatos(remitoId);
+        abrirCambio(remitoId);
     });
 
-    var btnGuardar = document.getElementById('fd-cmp-guardar');
+    var btnGuardar = cmpEl('fd-cmp-guardar');
     if (btnGuardar) {
         btnGuardar.addEventListener('click', function () {
             if (!remitoIdActual || !datosCarga) {
@@ -504,7 +574,7 @@
                         return;
                     }
                     if (typeof $ !== 'undefined') {
-                        $('#modal-fd-cambiar-medio-pago').modal('hide');
+                        $('#' + MODAL_ID).modal('hide');
                     }
                     window.location.reload();
                 })

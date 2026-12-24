@@ -7,6 +7,8 @@
 <script src="{{ asset('assets/pages/scripts/ventas/facturacion_local/cierre_turno.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/facturacion_local/cierre_turno.js')) ?: time() }}"></script>
 @if ($puedeMoverMedio)
     @include('ventas.facturacion_local.facturas.partials.script_cambiar_medio_pago')
+    <script>window.RI_CMP = { prefix: 'ri-' };</script>
+    @include('ventas.facturacion_local.remito_interno.partials.script_cambiar_medio_pago')
 @endif
 @endsection
 
@@ -103,8 +105,9 @@
                         <p class="small text-muted px-3 pt-3 mb-2">
                             Columnas: ventas (neto FAC−NC), cobro REX y total por medio.
                             El arqueo esperado usa el total (ventas + REX).
+                            En cada medio se consultan las facturas y los REX.
                             @if ($puedeMoverMedio)
-                                Si un comprobante quedó en el medio equivocado, se puede mover mientras el turno sigue abierto.
+                                Si una factura o un REX quedó en el medio equivocado, se puede mover mientras el turno sigue abierto.
                             @endif
                         </p>
                         <div class="table-responsive">
@@ -120,7 +123,7 @@
                                         @if (! $abierto)
                                             <th class="text-right">Contado</th>
                                         @endif
-                                        <th class="text-center" style="width:140px;"></th>
+                                        <th class="text-center" style="width:200px;"></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -130,13 +133,14 @@
                                             $etiqueta = trim(($medio['codigo'] ?? '').' '.($medio['nombre'] ?? ''));
                                             $contado = $arqueoPorCuenta[$ccId]['contado'] ?? null;
                                             $totalMedio = (float) ($medio['total'] ?? (($medio['neto'] ?? 0) + ($medio['rex'] ?? 0)));
+                                            $rexMedio = (float) ($medio['rex'] ?? 0);
                                         @endphp
                                         <tr>
                                             <td>{{ $etiqueta !== '' ? $etiqueta : '—' }}</td>
                                             <td class="text-right">{{ (int) $medio['cantidad'] }}</td>
                                             <td class="text-right">{{ $fmt($medio['neto']) }}</td>
                                             <td class="text-right">{{ $fmt($medio['devuelto']) }}</td>
-                                            <td class="text-right">{{ $fmt($medio['rex'] ?? 0) }}</td>
+                                            <td class="text-right">{{ $fmt($rexMedio) }}</td>
                                             <td class="text-right font-weight-bold">{{ $fmt($totalMedio) }}</td>
                                             @if (! $abierto)
                                                 <td class="text-right">
@@ -147,13 +151,20 @@
                                                     @endif
                                                 </td>
                                             @endif
-                                            <td class="text-center">
+                                            <td class="text-center text-nowrap">
                                                 @if ($ccId > 0 || (int) $medio['cantidad'] > 0)
                                                     <button type="button"
                                                         class="btn btn-xs btn-outline-info js-fl-facturas-medio"
                                                         data-url="{{ route('facturacion_local_turno_facturas_medio', ['id' => $turno->id, 'cuentacaja_id' => $ccId]) }}"
                                                         data-medio="{{ $etiqueta }}">
                                                         <i class="fa fa-search"></i> Facturas
+                                                    </button>
+                                                @endif
+                                                @if (abs($rexMedio) >= 0.005)
+                                                    <button type="button"
+                                                        class="btn btn-xs btn-outline-secondary js-fl-rex-medio"
+                                                        data-url="{{ route('facturacion_local_turno_rex_medio', ['id' => $turno->id, 'cuentacaja_id' => $ccId]) }}">
+                                                        <i class="fa fa-search"></i> REX
                                                     </button>
                                                 @endif
                                             </td>
@@ -176,7 +187,15 @@
                                             @if (! $abierto)
                                                 <th></th>
                                             @endif
-                                            <th></th>
+                                            <th class="text-center">
+                                                @if ((int) ($rex['cantidad_remitos'] ?? 0) > 0)
+                                                    <button type="button"
+                                                        class="btn btn-xs btn-outline-secondary js-fl-rex-medio"
+                                                        data-url="{{ route('facturacion_local_turno_rex_medio', ['id' => $turno->id, 'todos' => 1]) }}">
+                                                        <i class="fa fa-search"></i> REX
+                                                    </button>
+                                                @endif
+                                            </th>
                                         </tr>
                                         @if ((int) ($resumen['cantidad_nc'] ?? 0) > 0)
                                             <tr>
@@ -227,26 +246,43 @@
                                             <th>Remito</th>
                                             <th>Fecha</th>
                                             <th>Destinatario</th>
+                                            <th>Medio de pago</th>
                                             <th class="text-right">Unidades</th>
                                             <th class="text-right">Importe</th>
+                                            <th class="text-center">Acciones</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @foreach ($rex['remitos'] as $remitoRex)
                                             <tr>
                                                 <td>REX {{ $remitoRex['numero'] }}</td>
-                                                <td>{{ $remitoRex['fecha'] }}</td>
-                                                <td>{{ $remitoRex['destinatario'] }}</td>
+                                                <td>{{ $remitoRex['cuando'] ?? $remitoRex['fecha'] }}</td>
+                                                <td>{{ ($remitoRex['destinatario'] ?? '') !== '' ? $remitoRex['destinatario'] : '—' }}</td>
+                                                <td>{{ $remitoRex['medios'] ?? '—' }}</td>
                                                 <td class="text-right">{{ number_format((float) $remitoRex['unidades'], 0, ',', '.') }}</td>
                                                 <td class="text-right">{{ $fmt($remitoRex['total']) }}</td>
+                                                <td class="text-center text-nowrap">
+                                                    @if (! empty($remitoRex['url_ver']))
+                                                        <a href="{{ $remitoRex['url_ver'] }}" class="btn btn-xs btn-outline-primary" target="_blank" rel="noopener">Ver</a>
+                                                    @endif
+                                                    @if (! empty($remitoRex['puede_cambiar_medio']))
+                                                        <button type="button"
+                                                            class="btn btn-xs btn-outline-warning js-ri-cambiar-medio-pago"
+                                                            data-remito-id="{{ (int) $remitoRex['id'] }}"
+                                                            title="Mover el medio de pago">
+                                                            Mover medio
+                                                        </button>
+                                                    @endif
+                                                </td>
                                             </tr>
                                         @endforeach
                                     </tbody>
                                     <tfoot>
                                         <tr>
-                                            <th colspan="3">Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</th>
+                                            <th colspan="4">Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</th>
                                             <th class="text-right">{{ number_format((float) $rex['unidades'], 0, ',', '.') }}</th>
                                             <th class="text-right">{{ $fmt($rex['total']) }}</th>
+                                            <th></th>
                                         </tr>
                                     </tfoot>
                                 </table>
@@ -261,7 +297,7 @@
                             <i class="fa fa-lock"></i> Cerrar turno
                         </div>
                         <div class="card-body">
-                            <form method="POST" action="{{ route('facturacion_local_turno_cerrar', $turno->id) }}" id="form-cerrar-turno-local" onsubmit="return confirm('¿Cerrar este turno? Después no se puede mover el medio de pago de sus facturas.');">
+                            <form method="POST" action="{{ route('facturacion_local_turno_cerrar', $turno->id) }}" id="form-cerrar-turno-local" onsubmit="return confirm('¿Cerrar este turno? Después no se puede mover el medio de pago de sus facturas ni de sus REX.');">
                                 @csrf
                                 <p class="small text-muted">
                                     El contado arranca igual al neto del sistema. Ajustelo si el arqueo físico no cierra.
@@ -353,8 +389,41 @@
     </div>
 </div>
 
+<div class="modal fade" id="modal-fl-rex-medio" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="modal-fl-rex-medio-titulo">REX por medio de pago</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar"><span>&times;</span></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped mb-0">
+                        <thead style="background:#85C1E9;color:#17202A;">
+                            <tr>
+                                <th>Remito</th>
+                                <th>Fecha</th>
+                                <th>Destinatario</th>
+                                <th>Medio de pago</th>
+                                <th class="text-right">Total</th>
+                                <th class="text-right">Este medio</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="modal-fl-rex-medio-body"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @if ($puedeMoverMedio)
     @include('ventas.facturacion_local.facturas.partials.modal_cambiar_medio_pago')
+    @include('ventas.facturacion_local.remito_interno.partials.modal_cambiar_medio_pago', ['cmpIdPrefix' => 'ri-'])
     @include('includes.caja.modalconsultacuentacaja')
 @endif
 @endsection

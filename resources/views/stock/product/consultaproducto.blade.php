@@ -63,7 +63,12 @@
 		@endif
         <tr>
 			<td>
-				<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($data['foto'] ?? null, $data['sku'] ?? null, $data['codigo'] ?? null) }}" width="220" height="220" />
+				@php
+					$fotoConsultaUrl = \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($data['foto'] ?? null, $data['sku'] ?? null, $data['codigo'] ?? null);
+				@endphp
+				@if ($fotoConsultaUrl !== '')
+					<img src="{{ $fotoConsultaUrl }}" width="220" height="220" alt="" />
+				@endif
 			</td>
 			<td>
 			<small>

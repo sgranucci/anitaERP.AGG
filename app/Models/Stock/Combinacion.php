@@ -452,18 +452,6 @@ class Combinacion extends Model implements Auditable
 		}
 	}
 
-	public function inactivarAnita() {
-        $apiAnita = new ApiAnita();
-
-		// Actualiza combinacion
-		$data = array( 'acc' => 'update', 
-		  		'tabla' => $this->tableAnita[0], 
-				'valores' => " 
-					comb_estado = 'I'",
-				'whereArmado' => " WHERE comb_estado = 'A'");
-        $apiAnita->apiCallEscritura($data);
-	}
-
 	public function eliminarAnita($articulo, $combinacion) {
         $apiAnita = new ApiAnita();
 

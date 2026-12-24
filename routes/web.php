@@ -851,6 +851,7 @@ if ((string) config('app.empresa') === 'Calzados Ferli') {
     Route::get('ventas/facturacion-local/cierres-turno', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@index')->name('facturacion_local_turnos');
     Route::get('ventas/facturacion-local/cierres-turno/{id}', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@ver')->name('facturacion_local_turno_ver');
     Route::get('ventas/facturacion-local/cierres-turno/{id}/facturas-medio', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@facturasMedio')->name('facturacion_local_turno_facturas_medio');
+    Route::get('ventas/facturacion-local/cierres-turno/{id}/rex-medio', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@rexMedio')->name('facturacion_local_turno_rex_medio');
     Route::post('ventas/facturacion-local/turnos/abrir', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@abrir')->name('facturacion_local_turno_abrir');
     Route::post('ventas/facturacion-local/turnos/{id}/cerrar', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@cerrar')->name('facturacion_local_turno_cerrar');
     Route::get('ventas/facturacion-local/turnos/{id}/pdf', 'Ventas\FacturacionLocal\FacturacionLocalTurnoController@pdf')->name('facturacion_local_turno_pdf');

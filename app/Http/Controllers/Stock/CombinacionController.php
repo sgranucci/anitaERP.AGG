@@ -571,18 +571,12 @@ class CombinacionController extends Controller
 			Combinacion::whereNotNull('articulo_id')->update(
 				CombinacionEstadoCanalSupport::aplicarEstadoUnicoEnData([], $estado)
 			);
-			if ($estado === CombinacionEstadoCanalSupport::ESTADO_INACTIVO) {
-				(new Combinacion())->inactivarAnita();
-			}
 		} else {
 			if (CombinacionEstadoCanalSupport::columnasEstadoDisponibles()) {
 				Combinacion::whereNotNull('articulo_id')->update(['estado_fabrica' => $estado]);
 				$this->recalcularEstadoLegacyCombinaciones();
 			} else {
 				Combinacion::whereNotNull('articulo_id')->update(['estado' => $estado]);
-			}
-			if ($estado === CombinacionEstadoCanalSupport::ESTADO_INACTIVO) {
-				(new Combinacion())->inactivarAnita();
 			}
 		}
 

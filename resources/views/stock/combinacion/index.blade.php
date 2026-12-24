@@ -144,7 +144,14 @@ function cambiarEstado(id, index, ambito){
 								</span>
         						</td>
                                 @endif
-                            	<td><img width=100px src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($combinacion->foto ?? null, $combinacion->articulos->sku ?? null, $combinacion->codigo ?? null) }}"></td>
+                            	<td>
+                            	@php
+                            	    $fotoCombinacionUrl = \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($combinacion->foto ?? null, $combinacion->articulos->sku ?? null, $combinacion->codigo ?? null);
+                            	@endphp
+                            	@if ($fotoCombinacionUrl !== '')
+                            		<img width="100" src="{{ $fotoCombinacionUrl }}" alt="">
+                            	@endif
+                            	</td>
         						<td>
                        			@if (can('cambiar-estado-combinaciones', false))
                                     @if ($uiFerliCombo)

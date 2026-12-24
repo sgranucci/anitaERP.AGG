@@ -1436,14 +1436,14 @@ class PedidoServiceFerli
 			}
 
 			// Actualiza cantidad de pares en pedido_combinacion
-			$this->pedido_combinacionRepository->update(['cantidad' => $totPares], $pedidoCombinacionId);
+			$this->pedido_combinacionRepository->updatePorId(['cantidad' => $totPares], $pedidoCombinacionId);
 			
 			// Actualiza cantidad de pares en articulo_movimiento
 			if ($esStock)
 				$this->articulo_movimientoService->guardaArticuloMovimientoPorPedidoCombinacionId($pedidoCombinacionId, ['cantidad' => $totPares]);
 			
 			DB::commit();
-		} catch (\Exception $e) 
+		} catch (\Throwable $e) 
 		{
 			DB::rollback();
 			\Log::error('guardaPedido Ferli falló', [
