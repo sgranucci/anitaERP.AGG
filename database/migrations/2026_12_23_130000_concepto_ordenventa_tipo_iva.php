@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Cada concepto de orden de venta lleva su tipo de IVA.
  * Sellos y similares pueden ir como Exento o No Gravado.
+ *
+ * En algún entorno la tabla quedó con el esquema viejo (empresa_id /
+ * cuentacontable_id, sin observacion). Esta migración no asume esa columna.
  */
 return new class extends Migration
 {
@@ -17,18 +20,35 @@ return new class extends Migration
             return;
         }
 
+        if (! Schema::hasColumn('concepto_ordenventa', 'observacion')) {
+            Schema::table('concepto_ordenventa', function (Blueprint $table) {
+                $columna = $table->text('observacion')->nullable();
+                if (Schema::hasColumn('concepto_ordenventa', 'nombre')) {
+                    $columna->after('nombre');
+                }
+            });
+        }
+
         if (! Schema::hasColumn('concepto_ordenventa', 'impuesto_id')) {
             Schema::table('concepto_ordenventa', function (Blueprint $table) {
-                $table->unsignedBigInteger('impuesto_id')->nullable()->after('observacion');
-                $table->foreign('impuesto_id', 'fk_concepto_ordenventa_impuesto')
-                    ->references('id')->on('impuesto')
-                    ->onDelete('restrict')->onUpdate('cascade');
+                $columna = $table->unsignedBigInteger('impuesto_id')->nullable();
+                if (Schema::hasColumn('concepto_ordenventa', 'observacion')) {
+                    $columna->after('observacion');
+                }
+                if (Schema::hasTable('impuesto')) {
+                    $table->foreign('impuesto_id', 'fk_concepto_ordenventa_impuesto')
+                        ->references('id')->on('impuesto')
+                        ->onDelete('restrict')->onUpdate('cascade');
+                }
             });
         }
 
         if (! Schema::hasColumn('concepto_ordenventa', 'tratamiento_fiscal')) {
             Schema::table('concepto_ordenventa', function (Blueprint $table) {
-                $table->string('tratamiento_fiscal', 20)->nullable()->after('impuesto_id');
+                $columna = $table->string('tratamiento_fiscal', 20)->nullable();
+                if (Schema::hasColumn('concepto_ordenventa', 'impuesto_id')) {
+                    $columna->after('impuesto_id');
+                }
             });
         }
 
