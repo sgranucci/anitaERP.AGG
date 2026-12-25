@@ -21,6 +21,7 @@ use App\Support\Contable\Anita\AsientoCtamovAltaSupport;
 use App\Support\Contable\Anita\AsientoSubdiarioAnitaSyncSupport;
 use App\Support\Contable\AsientoAnitaNumeracionLock;
 use App\Support\Contable\AsientoAnitaNumeracionSupport;
+use App\Support\Contable\AsientoNumeradorErpSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCtamovRollbackSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
@@ -1779,6 +1780,11 @@ class AsientoRepository implements AsientoRepositoryInterface
 	 */
 	private function reservarNumeroAsientoAnita(int $empresa_id)
 	{
+		$numeroErp = AsientoNumeradorErpSupport::reservarSiHabilitado($empresa_id);
+		if ($numeroErp !== null) {
+			return $numeroErp;
+		}
+
 		$empresa = $this->empresaRepository->find($empresa_id);
 		$codigoEmpresa = $empresa ? $empresa->codigo : $empresa_id;
 

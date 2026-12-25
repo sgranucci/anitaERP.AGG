@@ -2998,10 +2998,6 @@ class FacturacionService
 	 */
 	private function completarPuntoventaDesdeFacturaOrigen(array $data): array
 	{
-		if ((int) ($data['puntoventa_id'] ?? 0) > 0) {
-			return $data;
-		}
-
 		$ventaId = (int) ($data['venta_id'] ?? 0);
 		$tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
 		if ($ventaId <= 0 || ! VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId($tipoId)) {
@@ -3009,9 +3005,21 @@ class FacturacionService
 		}
 
 		$pvOrigen = (int) (Venta::query()->whereKey($ventaId)->value('puntoventa_id') ?? 0);
-		if ($pvOrigen > 0) {
-			$data['puntoventa_id'] = $pvOrigen;
+		if ($pvOrigen <= 0) {
+			return $data;
 		}
+
+		$pvActualId = (int) ($data['puntoventa_id'] ?? 0);
+		if ($pvActualId > 0 && $pvActualId !== $pvOrigen) {
+			$pvActual = $this->puntoventaRepository->find($pvActualId);
+			$pvOrigenObj = $this->puntoventaRepository->find($pvOrigen);
+			// Si el usuario eligió otro PV de la misma empresa, se respeta su elección.
+			if ($pvActual && $pvOrigenObj && (int) $pvActual->empresa_id === (int) $pvOrigenObj->empresa_id) {
+				return $data;
+			}
+		}
+
+		$data['puntoventa_id'] = $pvOrigen;
 
 		return $data;
 	}
@@ -9577,6 +9585,10 @@ class FacturacionService
 		if ($this->esTramoDivisionVillafranca($data)) {
 			return null;
 		}
+		// NC de una factura Villafranca: va al PV manual de esa factura. La preferencia la mandaría a 00010 (CAE).
+		if ($this->esNotaCreditoSobrePataVillafranca($data, $tipotransaccion)) {
+			return null;
+		}
 
 		// RIN usa PV manual. La preferencia de factura reescribe ese PV a uno CAE.
 		if (! FacturacionCircuitoAfipSupport::esTipoRin($tipotransaccion)) {
@@ -9611,6 +9623,16 @@ class FacturacionService
 		}
 
 		$pvId = (int) ($data['puntoventa_id'] ?? 0);
+		if (PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision($pvId)) {
+			return;
+		}
+
+		// NC referenciada a una factura: su PV ya se copió de la factura origen; no pisarlo con la preferencia.
+		if ((int) ($data['venta_id'] ?? 0) > 0
+			&& VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId((int) ($data['tipotransaccion_id'] ?? 0))) {
+			return;
+		}
+
 		$login = (string) (auth()->user()->usuario ?? '');
 		$normalizado = UsuarioPreferenciaFacturacionSupport::normalizarPuntoventaFacturaId(
 			$pvId > 0 ? $pvId : null,
@@ -9625,6 +9647,16 @@ class FacturacionService
 	 * Pata Villafranca (PV división 00015 / reparto 101, modo manual): su PV lo fija el plan,
 	 * no la preferencia del usuario. Normalizarlo la manda al PV de prueba y pisa la preferencia.
 	 */
+	private function esNotaCreditoSobrePataVillafranca(array $data, ?object $tipotransaccion): bool
+	{
+		$pvId = (int) ($data['puntoventa_id'] ?? 0);
+		if ($pvId <= 0 || ! $tipotransaccion || ! $tipotransaccion->esNotaCredito()) {
+			return false;
+		}
+
+		return PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision($pvId);
+	}
+
 	private function esTramoDivisionVillafranca(array $data): bool
 	{
 		$pvDivision = (int) ($this->puntoVentaDivision_id ?? 0);
@@ -12922,6 +12954,16 @@ class FacturacionService
 		bool $omitirEnvioMailAutomatico = false,
 		?bool $grabarVencaeAnita = null,
 	) {
+		if (PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision((int) ($puntoventa->id ?? 0))
+			|| strtoupper(trim((string) ($puntoventa->modofacturacion ?? ''))) === 'M'
+			|| trim((string) ($puntoventa->webservice ?? '')) === ''
+		) {
+			throw new Exception(
+				'El punto de venta '.($puntoventa->codigo ?? $puntoventa->id ?? '?')
+				.' es manual o sin webservice (Villafranca/división): no puede solicitar CAE en ARCA.'
+			);
+		}
+
 		$replicaVencaeAnita = $grabarVencaeAnita ?? $this->replicaVentaAdministrativaEnAnita();
 		if (strtoupper((string) $letra) !== 'E' && isset($dataCAE['tipodoc'])) {
 			$errorDoc = ArcaReceptorDocumentoSupport::errorSiInvalido(

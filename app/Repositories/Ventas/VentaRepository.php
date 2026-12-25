@@ -17,6 +17,7 @@ use App\Support\Ventas\FacturaListadoFiltros;
 use App\Support\Ventas\AnitaNumeradorReservaSupport;
 use App\Support\Ventas\FacturacionAnitaGrabacionSupport;
 use App\Support\Ventas\PedidoFacturacionProfiler;
+use App\Support\Ventas\RemitoNumeradorErpSupport;
 use App\Support\Ventas\TipotransaccionCodigoAfipSupport;
 use App\Support\Ventas\VentaEmisionCajaPiezaSupport;
 use App\Support\Ventas\VentaImpuestoResolucionSupport;
@@ -536,6 +537,15 @@ class VentaRepository implements VentaRepositoryInterface
         // Con Anita apagada NO numerar desde MAX(ERP): genera huecos vs Informix
         // (incidente 19/nov/2026: 905925/905926 con numerador Anita en 9070xx).
         // Sin bridge no se emite factura/remito hasta reencender BIERZO_FACTURACION_GRABA_ANITA.
+        // Con la serie en sistema_numerador (numera_en_erp) el ERP es el único numerador:
+        // no hay compemis que alinear ni espera del bridge.
+        PedidoFacturacionProfiler::etapa('remito_numerador_erp_inicio');
+        $numeroErp = RemitoNumeradorErpSupport::reservarSiHabilitado((string) $tipo, (string) $letra, (string) $sucursal);
+        PedidoFacturacionProfiler::etapa('remito_numerador_erp_fin');
+        if ($numeroErp !== null) {
+            return $numeroErp;
+        }
+
         if (EntornoEmpresaSupport::esElBierzo() && ! FacturacionAnitaGrabacionSupport::habilitada()) {
             FacturacionAnitaGrabacionSupport::logSiApagada();
             Log::error('ventas.remito.numerador_bloqueado_anita_apagada', [
