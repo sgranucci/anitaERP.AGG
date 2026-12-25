@@ -97,8 +97,8 @@ php artisan config:cache
 php artisan view:cache
 
 echo "== migraciones pendientes =="
-echo "  El índice de asiento_movimiento puede tardar. Conviene poca carga."
-php artisan migrate --force --no-interaction
+echo "  En horario de venta se frenan solo las que afectan a la facturación."
+php artisan migraciones:aplicar --no-interaction
 
 echo "== worker de padrones =="
 conf_sup="/etc/supervisor/conf.d/anitaERP-queue-padrones.conf"

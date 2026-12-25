@@ -1577,24 +1577,11 @@ final class GastronomiaCierreTotemJornadaService
 
         $map = [];
         foreach (array_chunk($idsUnicos, 500) as $lote) {
-            $emisiones = VentaGastronomiaEmision::query()
-                ->select('venta_gastronomia_emision.*')
-                ->with($eager)
-                ->join('venta as v_emp', 'v_emp.id', '=', 'venta_gastronomia_emision.venta_id')
-                ->join('puntoventa as pv_emp', 'pv_emp.id', '=', 'v_emp.puntoventa_id')
-                ->where('pv_emp.empresa_id', $empresaId)
-                ->whereNull('pv_emp.deleted_at')
-                ->where(function ($q) use ($lote) {
-                    $q->whereIn('venta_gastronomia_emision.waitry_order_id', $lote)
-                        ->orWhereIn('venta_gastronomia_emision.cuenta_gastronomia_id', function ($sub) use ($lote) {
-                            $sub->select('id')->from('cuenta_gastronomia')->whereIn('waitry_order_id', $lote);
-                        })
-                        ->orWhereIn('venta_gastronomia_emision.venta_id', function ($sub) use ($lote) {
-                            $sub->select('venta_id')->from('waitry_comanda_envio')->whereIn('waitry_order_id', $lote);
-                        });
-                })
-                ->orderByDesc('venta_gastronomia_emision.venta_id')
-                ->get();
+            $emisiones = VentaGastronomiaEmisionWaitrySupport::emisionesPorWaitryOrderIds(
+                $empresaId,
+                $lote,
+                $eager,
+            );
 
             foreach ($emisiones as $emision) {
                 $wid = VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision);

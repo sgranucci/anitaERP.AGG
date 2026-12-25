@@ -384,7 +384,7 @@ class CanjeMarketingProcesoFacturacionController extends Controller
 
         $a = $this->cuentaService->buscarArticuloCatalogoPorSku($cfg, $sku);
         if (! $a) {
-            return response()->json(['error' => 'Artículo no encontrado en catálogo gastronomía'], 404);
+            return response()->json(['articulo' => null, 'error' => 'Artículo no encontrado en catálogo gastronomía']);
         }
 
         $noFacturable = ArticuloSeleccionOperativaSupport::mensajeNoFacturable($a);
@@ -553,7 +553,7 @@ class CanjeMarketingProcesoFacturacionController extends Controller
         }
 
         if (! $vip) {
-            return response()->json(['error' => 'Cliente VIP no encontrado'], 404);
+            return response()->json(['cliente_vip' => null, 'error' => 'Cliente VIP no encontrado']);
         }
 
         return response()->json([
@@ -681,7 +681,7 @@ class CanjeMarketingProcesoFacturacionController extends Controller
 
         $mozo = $this->mozoGastronomiaRepository->findPorCodigo($codigo, (int) $cfg->empresa_id, false);
         if (! $mozo) {
-            return response()->json(['error' => 'Mozo no encontrado'], 404);
+            return response()->json(['id' => 0, 'error' => 'Mozo no encontrado']);
         }
 
         return response()->json($this->mozoJson($mozo));

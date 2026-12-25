@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Listeners\CerrarSmtpTrasEnvio;
 use App\Listeners\CorreoArbolHtmlBase64;
+use App\Listeners\FrenarMigrateEnHorarioDeVenta;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Foundation\Support\Providers\EventServiceProvider as ServiceProvider;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
@@ -27,6 +29,9 @@ class EventServiceProvider extends ServiceProvider
         ],
         MessageSent::class => [
             CerrarSmtpTrasEnvio::class,
+        ],
+        CommandStarting::class => [
+            FrenarMigrateEnHorarioDeVenta::class,
         ],
     ];
 

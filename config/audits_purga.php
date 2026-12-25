@@ -26,6 +26,12 @@ return [
 
     'habilitada' => filter_var(env('AUDITS_PURGA_HABILITADA', false), FILTER_VALIDATE_BOOLEAN),
 
+    /**
+     * Hora de la corrida. 07:00 es la de menos facturas (291 en 30 días al 25/12/2026,
+     * contra 597 a las 05:00) y el backup de las 06:00 ya terminó.
+     */
+    'hora' => env('AUDITS_PURGA_HORA', '07:05'),
+
     /** Retención por defecto para cualquier modelo no listado abajo. */
     'retencion_meses' => max(1, (int) env('AUDITS_PURGA_RETENCION_MESES', 6)),
 

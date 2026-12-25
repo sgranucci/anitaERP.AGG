@@ -227,7 +227,7 @@ class EstacionamientoProcesoFacturacionController extends Controller
         );
 
         if (! $item) {
-            return response()->json(['error' => 'Ítem no encontrado o inactivo'], 404);
+            return response()->json(['item' => null, 'error' => 'Ítem no encontrado o inactivo']);
         }
 
         return response()->json(['item' => $item]);

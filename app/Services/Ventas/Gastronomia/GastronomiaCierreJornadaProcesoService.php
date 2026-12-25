@@ -1242,16 +1242,11 @@ final class GastronomiaCierreJornadaProcesoService
         $totemId = (int) (GastronomiaCuentacajaTotem::cuentaParaEmpresa($empresaId)['id'] ?? 0);
 
         // Solo las emisiones de estos order_id (antes se cargaban TODAS las de la empresa).
-        $emisiones = VentaGastronomiaEmision::query()
-            ->select('venta_gastronomia_emision.*')
-            ->with(['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'])
-            ->join('venta as v_emp', 'v_emp.id', '=', 'venta_gastronomia_emision.venta_id')
-            ->join('puntoventa as pv_emp', 'pv_emp.id', '=', 'v_emp.puntoventa_id')
-            ->where('pv_emp.empresa_id', $empresaId)
-            ->whereNull('pv_emp.deleted_at')
-            ->whereIn('venta_gastronomia_emision.waitry_order_id', $waitryIds)
-            ->orderByDesc('venta_gastronomia_emision.venta_id')
-            ->get();
+        $emisiones = VentaGastronomiaEmisionWaitrySupport::emisionesPorWaitryOrderIds(
+            $empresaId,
+            $waitryIds,
+            ['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'],
+        );
 
         $mapEmisiones = [];
         foreach ($emisiones as $emision) {

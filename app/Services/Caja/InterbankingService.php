@@ -233,6 +233,7 @@ class InterbankingService
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
                 curl_setopt($ch, CURLOPT_TIMEOUT, 60);
+                $this->aplicarOpcionesCurlHttp($ch);
                 $this->aplicarProxyCurl($ch);
                 if ($method === 'POST') {
                     curl_setopt($ch, CURLOPT_POST, true);
@@ -247,7 +248,7 @@ class InterbankingService
                 $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 curl_close($ch);
                 $ultimoHttp = $httpCode;
-                $reintentableHttp = in_array($httpCode, [0, 429, 500, 502, 503, 504], true);
+                $reintentableHttp = in_array($httpCode, [0, 302, 429, 500, 502, 503, 504], true);
 
                 if ($errno !== 0) {
                     Log::warning("Interbanking {$operacion} cURL", [
@@ -418,6 +419,21 @@ class InterbankingService
      *
      * @param  \CurlHandle|resource  $ch
      */
+    /**
+     * Cloudflare a veces responde 302 HTML al pedir token. Seguir el redirect
+     * conservando POST y mandar User-Agent de aplicación.
+     *
+     * @param  \CurlHandle|resource  $ch
+     */
+    private function aplicarOpcionesCurlHttp($ch): void
+    {
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+        curl_setopt($ch, CURLOPT_POSTREDIR, 7); // CURL_REDIR_POST_ALL
+        curl_setopt($ch, CURLOPT_USERAGENT, 'AnitaERP-Interbanking/1.0');
+        curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    }
+
     private function aplicarProxyCurl($ch): void
     {
         $host = trim((string) config('interbanking.proxy_host', ''));
@@ -1148,6 +1164,7 @@ class InterbankingService
             curl_setopt($curl, CURLOPT_HTTPHEADER, $header);
             curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
             curl_setopt($curl, CURLOPT_TIMEOUT, 45);
+            $this->aplicarOpcionesCurlHttp($curl);
             $this->aplicarProxyCurl($curl);
 
             $response = curl_exec($curl);
@@ -1180,7 +1197,7 @@ class InterbankingService
                 return true;
             }
 
-            $reintentable = in_array($http, [0, 429, 500, 502, 503, 504], true);
+            $reintentable = in_array($http, [0, 302, 429, 500, 502, 503, 504], true);
             if ($reintentable && $intento < $intentos) {
                 usleep(400000 * $intento * 4);
 

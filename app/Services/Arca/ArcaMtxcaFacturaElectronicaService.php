@@ -229,6 +229,10 @@ class ArcaMtxcaFacturaElectronicaService
         return [
             'cae' => $cae,
             'fechavencimientocae' => $this->fechaArcaToYmd($vto),
+            'imp_total' => isset($comp->importeTotal) ? (float) $comp->importeTotal : null,
+            'doc_tipo' => isset($comp->codigoTipoDocumento) ? (int) $comp->codigoTipoDocumento : null,
+            'doc_nro' => isset($comp->numeroDocumento) ? (string) $comp->numeroDocumento : null,
+            'cbte_fch' => isset($comp->fechaEmision) ? $this->fechaArcaToYmd((string) $comp->fechaEmision) : '',
         ];
     }
 

@@ -566,7 +566,7 @@ class IngresoProveedorController extends Controller
             : ($numero !== '' ? (clone $query)->where('numeroordencompra', $numero)->first() : null);
 
         if (! $oc) {
-            return response()->json(['ok' => false, 'mensaje' => 'No hay una orden de compra pendiente, aprobada o cumplida con ese número.'], 404);
+            return response()->json(['ok' => false, 'mensaje' => 'No hay una orden de compra pendiente, aprobada o cumplida con ese número.']);
         }
 
         return response()->json([

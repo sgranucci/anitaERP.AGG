@@ -840,7 +840,7 @@ class GastronomiaProcesoFacturacionController extends Controller
         $a = $this->cuentaService->buscarArticuloCatalogoPorSku($cfg, $sku);
 
         if (! $a) {
-            return response()->json(['error' => 'Artículo no encontrado en catálogo gastronomía'], 404);
+            return response()->json(['articulo' => null, 'error' => 'Artículo no encontrado en catálogo gastronomía']);
         }
 
         $noFacturable = ArticuloSeleccionOperativaSupport::mensajeNoFacturable($a);

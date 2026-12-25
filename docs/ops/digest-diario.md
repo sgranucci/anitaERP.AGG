@@ -133,6 +133,16 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | `estacionamiento.ticket_factura.fallo` + TERM | `ncjetdirect` ejecuta `clear` sin TERM en PHP-FPM | `TERM=dumb` en el proceso |
 | `gastronomia.factura.cortesia_total_normalizado` | Cortesía 100 % redondeaba a $0 | `calculaFacturaGeneral` fuerza ±$0,01 antes del CAE |
 
+### Warnings Laravel / tráfico (AGG / 2026-12-24)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| HTTP 404 lookups (`mozo-gastronomia/leer`, `cliente-vip/leer`, `articulo-catalogo-por-sku`, descuento/ítem estacionamiento) | Blur o SKU/código inexistente | Lookup responde 200 con `id: 0` / `articulo: null` |
+| Slow `venta_gastronomia_emision` + `waitry_order_id IN (...) OR ...` | El `OR` con subconsultas no usaba el índice único | Tres lecturas por índice (`emisionesPorWaitryOrderIds`) |
+| Deadlock al grabar CAE + ARCA 10016 | CAE otorgado, rollback local, el reintento saltaba al número siguiente y dejaba hueco | Reintento ante deadlock; si ARCA ya tiene el número y el importe coincide, reusa el CAE |
+| Interbanking token HTTP 302 Cloudflare | curl no seguía el redirect y no reintentaba | Sigue redirect POST, User-Agent, reintento 302 |
+| Hueco FAC B 00008-00850603 | Deadlock 24/12 14:00 tras CAE 86529831286616; la cuenta se facturó como 850604 | Saneado 25/12: FAC recuperada + NC B 00008-00000047 |
+
 ### Warnings Laravel (El Bierzo / 2026-12)
 
 | Señal en digest | Causa | Estado |

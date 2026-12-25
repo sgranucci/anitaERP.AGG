@@ -52,7 +52,7 @@ return [
         [
             'comando' => 'audits:purge',
             'etiqueta' => 'Purge audits (si flag)',
-            'horario' => 'Diario · 05:20',
+            'horario' => 'Diario · 07:05',
             'grupo' => 'mantenimiento',
         ],
         [

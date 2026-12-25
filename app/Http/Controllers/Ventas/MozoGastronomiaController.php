@@ -253,7 +253,8 @@ class MozoGastronomiaController extends Controller
         $mozo = $this->repository->findPorCodigo($codigo, $empresaId, false, $salaId);
 
         if (! $mozo) {
-            return response()->json(['error' => 'Mozo no encontrado'], 404);
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (blur/código parcial).
+            return response()->json(['id' => 0, 'error' => 'Mozo no encontrado']);
         }
 
         return response()->json([

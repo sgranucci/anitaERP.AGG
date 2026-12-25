@@ -13004,6 +13004,31 @@ class FacturacionService
 								.'. Se consultó el último número autorizado y ARCA no confirma ese comprobante. Detalle: '.$msgError
 							);
 						}
+					} elseif ($this->esErrorNumeroYaAutorizadoArca($msgError)) {
+						// Deadlock/rollback después del CAE: ARCA ya tiene el número. Reusar ese CAE
+						// si es el mismo comprobante, en vez de saltar al siguiente y dejar hueco.
+						$caeRecuperado = $this->recuperarCaeSiNumeroYaAutorizado(
+							$empresa,
+							$codigoTipoTransaccion,
+							$puntoventa,
+							(int) $numeroComprobante,
+							$dataCAE,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
+						);
+						if ($caeRecuperado !== null) {
+							Log::warning('facturacion.arca.cae_reutilizado_tras_10016', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'cae' => $caeRecuperado['cae'] ?? null,
+							]);
+							$cae = $caeRecuperado;
+						} else {
+							throw new Exception(
+								ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
+									? $msgError
+									: 'No pudo asignar CAE. '.$msgError
+							);
+						}
 					} else {
 						throw new Exception(
 							ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
@@ -13021,6 +13046,11 @@ class FacturacionService
 					]);
 					throw new Exception('No pudo asignar CAE');
 				}
+				// Si la transacción cae después de este punto, el reintento usa este mismo número.
+				\App\Support\Ventas\EmisionContencionSupport::registrarCaeOtorgado(
+					(int) $numeroComprobante,
+					(string) ($cae['cae'] ?? ''),
+				);
 				break;
 			case 'A':
 				if ($empresa->nroinscripcion)
@@ -13289,6 +13319,61 @@ class FacturacionService
 		);
 
 		if (! is_array($consulta) || empty($consulta['cae'])) {
+			return null;
+		}
+
+		return [
+			'cae' => (string) $consulta['cae'],
+			'fechavencimientocae' => (string) ($consulta['fechavencimientocae'] ?? ''),
+		];
+	}
+
+	private function esErrorNumeroYaAutorizadoArca(string $mensaje): bool
+	{
+		$m = strtolower($mensaje);
+
+		return str_contains($m, '10016')
+			|| str_contains($m, 'proximo a autorizar')
+			|| str_contains($m, 'próximo a autorizar');
+	}
+
+	/**
+	 * Si ARCA ya autorizó este número (p. ej. CAE otorgado y rollback local), reusa el CAE
+	 * cuando importe, fecha y receptor coinciden con el comprobante que se está grabando.
+	 *
+	 * @param  array<string, mixed>  $dataCAE
+	 * @return array{cae:string,fechavencimientocae:string}|null
+	 */
+	private function recuperarCaeSiNumeroYaAutorizado(
+		$empresa,
+		$codigoTipoTransaccion,
+		$puntoventa,
+		int $numeroComprobante,
+		array $dataCAE,
+		array $opcionesTimeout = [],
+	): ?array {
+		$consulta = $this->facturaelectronicaService->consultaCompEnviado(
+			$empresa->nroinscripcion,
+			$codigoTipoTransaccion,
+			$puntoventa,
+			$numeroComprobante,
+			$opcionesTimeout,
+		);
+
+		if (! is_array($consulta) || empty($consulta['cae'])) {
+			return null;
+		}
+
+		$motivo = \App\Support\Ventas\ArcaCaeRecuperadoSupport::motivoNoCoincide($dataCAE, $consulta);
+		if ($motivo !== null) {
+			Log::warning('facturacion.arca.cae_10016_no_coincide', [
+				'numero' => $numeroComprobante,
+				'puntoventa' => $puntoventa->codigo ?? null,
+				'motivo' => $motivo,
+				'total_local' => $dataCAE['total'] ?? null,
+				'total_arca' => $consulta['imp_total'] ?? null,
+			]);
+
 			return null;
 		}
 

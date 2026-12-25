@@ -14,9 +14,122 @@ Factura anticipada vs recepción: `compras:auditar-factura-anticipada-recepcion`
 
 ## Base vigente (aceptada)
 
+Corte **25/12/2026** · NDA de ajuste de CC sin asiento · **aceptada como base verdadera** para Biyemas, Kandiko y Rebisco.  
+Ficha deuda vs ficha cuadrada en las tres (0 diferencias).  
+A partir del 26/12 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Biyemas | 125.650.050,09 | 437.566.029,40 | **563.216.079,49** |
+| Kandiko | −168.671.681,81 | 6.804.138,63 | **−161.867.543,18** |
+| Rebisco | −298.301.633,62 | 39.347.439,91 | **−258.954.193,71** |
+
+### Biyemas — cuentas al 25/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 118.147.340,77 | 117.211.159,90 | −936.180,87 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 4.145.005.271,83 | 3.806.480.517,13 | −338.524.754,70 |
+| 216010003 DS. FINANC. REBISCO SA. | 583.254,23 | 513.877,69 | −69.376,54 |
+| 216030002 DS. COMER. INTERCO KAN CTE | 494.396,08 | 465.674.758,28 | 465.180.362,20 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −87.309.613,96 | 350.256.415,44 | 437.566.029,40 |
+
+### Kandiko — cuentas al 25/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 19.055.071,61 | 18.495.167,28 | −559.904,33 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.358.616.391,67 | 1.190.504.613,89 | −168.111.777,78 |
+| 221010004 PROVEEDORES MON EXTR. NO CTES | 0,00 | 0,30 | 0,30 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −2.060.550,00 | 4.743.588,63 | 6.804.138,63 |
+
+### Rebisco — cuentas al 25/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 126.171.779,33 | 116.043.813,23 | −10.127.966,10 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.581.315.527,44 | 1.293.141.859,92 | −288.173.667,52 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.754.650,23 | −42.407.210,32 | 39.347.439,91 |
+
+Snapshot 25/12 07:50. El recontrol `--sin-mail` del mismo día confirmó ficha 0 y las mismas variaciones.
+
+---
+
+## Base aceptada 25/12/2026 — las tres empresas (NDA de ajuste de CC sin asiento)
+
+Corte **25/12/2026** · **aceptada como base verdadera** para Biyemas, Kandiko y Rebisco.  
+Mail 07:50: las tres **ALERTA**. Ficha cuadrada (0). Sin I/E. Anticipos sin movimiento.
+
+| Empresa | Conjunto 24/12 | Conjunto 25/12 | Variación |
+|---|---:|---:|---:|
+| Biyemas | 564.278.818,96 | 563.216.079,49 | **−1.062.739,47** |
+| Kandiko | −161.864.838,25 | −161.867.543,18 | **−2.704,93** |
+| Rebisco | −257.863.779,14 | −258.954.193,71 | **−1.090.414,57** |
+
+Solo se movió **211010001 PROVEEDORES MONEDA NACIONAL**: subió la deuda y el mayor no cambió.
+
+### Origen
+
+El **24/12**, después del corte 07:50, **rbarrera** contabilizó 18 **NDA** (Nota débito ajuste interna) de ajuste de cuenta corriente, fecha comprobante **23/12**, concepto no gravado. El tipo **NDA** (`tipotransaccion_compra` id **45**) tiene **`asientocontable = N`**: `contabilizar` deja CC y **no** genera asiento. Estado: «Contabilizado en ERP sin asiento (tipo NDA con Asiento contable = No).» Mismo criterio que la NCA de Crown del 12/12.
+
+La suma de esas NDA es exactamente la variación de cada empresa. Las FGA/FIS del mismo día movieron deuda y mayor juntos y no entran en el conjunto.
+
+**Biyemas — 1.062.739,47** (13 NDA)
+
+| CP | Proveedor | Importe |
+|---|---|---:|
+| 37086 | 3302 POTENTE GROUP LLC | 685.421,50 |
+| 37104 | 3440 POCKAJ D.O.O | 134.847,29 |
+| 37105 | 480 GUIDO GUIDI S.A. | 116.800,00 |
+| 37106 | 2387 ALBENS SA | 69.600,00 |
+| 37107 | 4296 SIDEMET CANOS S.R.L | 10.354,23 |
+| 37108 | 3571 WIN TECHNOLOGIES LIMITED | 10.182,01 |
+| 37109 | 20 NOCETO ANIBAL REINALDO | 10.000,00 |
+| 37110 | 462 ITAL PAVON S.A. | 8.000,00 |
+| 37111 | 1897 EDENRED ARGENTINA S.A. | 7.949,05 |
+| 37112 | 3243 ASESORES DE RECLUTAMIENTO SRL | 3.990,00 |
+| 37113 | 973 EDITORIAL AMFIN S.A. | 3.540,00 |
+| 37114 | 268 ERREPAR S.A. | 1.804,00 |
+| 37115 | 4366 DOHKO SRL | 251,39 |
+
+La **37086** se dio de alta el 23/12 16:21 y se contabilizó el 24/12 10:36; por eso no entró en el corte del 24/12.
+
+**Kandiko — 2.704,93** (2 NDA)
+
+| CP | Proveedor | Importe |
+|---|---|---:|
+| 37116 | 3544 WIN SISTEMAS S.A. | 2.140,03 |
+| 37117 | 737 CABLEVISION S.A. | 564,90 |
+
+**Rebisco — 1.090.414,57** (3 NDA)
+
+| CP | Proveedor | Importe |
+|---|---|---:|
+| 37118 | 3896 LA POLLA S.A. | 612.468,02 |
+| 37119 | 3302 POTENTE GROUP LLC | 469.155,25 |
+| 37120 | 415 BALLY GAMING AND SYSTEMS S.A. | 8.791,30 |
+
+### Lectura
+
+- **No es descuadre de ficha.** Deuda y ficha en cero en las tres empresas.
+- El salto es el efecto de NDA: sube la CC y el mayor de proveedores no se mueve.
+- Se **aceptan** los conjuntos del **25/12/2026** como base. Snapshot ya grabado a las 07:50. A partir del **26/12** el auditor compara contra estos números.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Biyemas | 125.650.050,09 | 437.566.029,40 | **563.216.079,49** |
+| Kandiko | −168.671.681,81 | 6.804.138,63 | **−161.867.543,18** |
+| Rebisco | −298.301.633,62 | 39.347.439,91 | **−258.954.193,71** |
+
+**Base vigente:** Biyemas **563.216.079,49** · Kandiko **−161.867.543,18** · Rebisco **−258.954.193,71** (25/12/2026).
+
+---
+
+## Base histórica 17/11/2026
+
 Corte **17/11/2026** · anticipos **solo OPA** (sin factura anticipada / recepción).  
 Ficha deuda vs ficha cuadrada en las tres (0 diferencias).  
-A partir del 18/11 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.
+Sustituida después por las bases aceptadas de cada empresa.
 
 | Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
 |---|---:|---:|---:|
@@ -192,7 +305,7 @@ Se acepta el conjunto del **17/12** como base verdadera para Biyemas. Snapshot y
 | 216030002 DS. COMER. INTERCO KAN CTE | 494.396,08 | 465.674.758,28 | 465.180.362,20 |
 | 114040001 ANTICIPOS A PROVEEDORES (OPA) | −87.981.615,49 | 350.085.900,92 | 438.067.516,41 |
 
-**Base vigente Biyemas:** **564.278.818,96** (17/12/2026).
+**Base vigente Biyemas (al 17/12):** **564.278.818,96** (17/12/2026). Sustituida el 25/12 (ver arriba).
 
 ---
 
@@ -297,7 +410,7 @@ Deuda CC sin cambio por estos asientos. Ajuste de mayor sobre proveedores ME →
 | 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.544.399.650,26 | 1.256.225.982,74 | −288.173.667,52 |
 | 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.754.650,23 | −42.407.210,32 | 39.347.439,91 |
 
-Snapshot 10/12 07:50. A partir del 11/12 el auditor compara contra estos números.
+Snapshot 10/12 07:50. A partir del 11/12 el auditor compara contra estos números. Sustituida el 25/12 (ver arriba).
 
 ---
 

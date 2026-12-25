@@ -624,7 +624,14 @@ class ArcaWsfeFacturaElectronicaService
             return -1;
         }
 
-        return ['cae' => $cae, 'fechavencimientocae' => $vto];
+        return [
+            'cae' => $cae,
+            'fechavencimientocae' => $vto,
+            'imp_total' => isset($rg->ImpTotal) ? (float) $rg->ImpTotal : null,
+            'doc_tipo' => isset($rg->DocTipo) ? (int) $rg->DocTipo : null,
+            'doc_nro' => isset($rg->DocNro) ? (string) $rg->DocNro : null,
+            'cbte_fch' => (string) ($rg->CbteFch ?? ''),
+        ];
     }
 
     private function soapClient(?int $timeoutOverrideSeconds = null): SoapClient
