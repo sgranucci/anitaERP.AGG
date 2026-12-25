@@ -139,6 +139,10 @@ final class MayorPlanoCuentaErpAsientoReader
         $gruposAsiento = [];
         $asientoActualId = 0;
         $requiereEmisoresBridge = false;
+        // Con filtro de cuentas el motor puede entrar por cuentacontable_id y leer
+        // todo el historial de esas cuentas. Si ese historial supera al tramo, se
+        // parte del asiento (empresa+fecha).
+        $movimientosHistoricosCuentas = $this->contarMovimientosHistoricosCuentas($idsCuenta);
         // Un rango largo sin cuenta ordenaba cientos de miles de renglones de una vez.
         // Por mes el índice empresa+fecha alcanza y el orden se conserva al concatenar.
         foreach ($this->tramosMensualesIso($desdeIso, $hastaIso) as [$tramoDesde, $tramoHasta]) {
@@ -150,6 +154,7 @@ final class MayorPlanoCuentaErpAsientoReader
                 $columnasFk,
                 $columnasAnita,
                 $modulo,
+                $movimientosHistoricosCuentas,
             );
             foreach ($query->cursor() as $row) {
                 $rowAsientoId = (int) $row->asiento_id;
@@ -714,8 +719,9 @@ final class MayorPlanoCuentaErpAsientoReader
     }
 
     /**
-     * Arranca por asiento (empresa + fecha) para usar asiento_empresa_fecha_idx.
-     * Sin cuenta, partir de asiento_movimiento terminaba en scan y filesort.
+     * Sin filtro de cuenta arranca por asiento (empresa + fecha) y usa
+     * asiento_empresa_fecha_idx. Con cuentas de mucho historial el optimizador
+     * entra por el índice de cuenta: se fuerza el mismo orden que MovCcosto.
      *
      * @param  list<int>  $empresaIds
      * @param  list<int>|null  $idsCuenta
@@ -730,9 +736,21 @@ final class MayorPlanoCuentaErpAsientoReader
         array $columnasFk,
         array $columnasAnita,
         string $modulo,
+        ?int $movimientosHistoricosCuentas = null,
     ): Builder {
-        $query = DB::table('asiento as a')
-            ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id')
+        $partirDesdeAsiento = $this->convienePartirDesdeAsiento(
+            $idsCuenta,
+            $movimientosHistoricosCuentas,
+            $empresaIds,
+            $desdeIso,
+            $hastaIso,
+        );
+        $query = $this->iniciarQueryAsientoMovimiento(
+            $empresaIds,
+            $desdeIso,
+            $hastaIso,
+            $partirDesdeAsiento,
+        )
             ->join('cuentacontable as cc', 'cc.id', '=', 'am.cuentacontable_id')
             ->leftJoin('tipoasiento as t', 't.id', '=', 'a.tipoasiento_id')
             ->leftJoin('centrocosto as cco', 'cco.id', '=', 'am.centrocosto_id')
@@ -774,6 +792,81 @@ final class MayorPlanoCuentaErpAsientoReader
         }
 
         return $query;
+    }
+
+    /**
+     * @param  list<int>|null  $idsCuenta
+     */
+    private function contarMovimientosHistoricosCuentas(?array $idsCuenta): ?int
+    {
+        if ($idsCuenta === null || $idsCuenta === []) {
+            return null;
+        }
+
+        return (int) DB::table('asiento_movimiento')
+            ->whereIn('cuentacontable_id', $idsCuenta)
+            ->count();
+    }
+
+    /**
+     * Cuenta con poco historial: conviene el índice de cuenta.
+     * Cuentas con más renglones históricos que asientos del tramo: partir del asiento.
+     *
+     * @param  list<int>|null  $idsCuenta
+     * @param  list<int>  $empresaIds
+     */
+    private function convienePartirDesdeAsiento(
+        ?array $idsCuenta,
+        ?int $movimientosHistoricosCuentas,
+        array $empresaIds,
+        string $desdeIso,
+        string $hastaIso,
+    ): bool {
+        if ($idsCuenta === null || $movimientosHistoricosCuentas === null) {
+            return false;
+        }
+        if ($movimientosHistoricosCuentas <= 1000) {
+            return false;
+        }
+
+        $asientosTramo = (int) DB::table('asiento')
+            ->whereIn('empresa_id', $empresaIds)
+            ->whereBetween('fecha', [$desdeIso, $hastaIso])
+            ->count();
+
+        return $movimientosHistoricosCuentas > max(1000, $asientosTramo * 4);
+    }
+
+    /**
+     * @param  list<int>  $empresaIds
+     */
+    private function iniciarQueryAsientoMovimiento(
+        array $empresaIds,
+        string $desdeIso,
+        string $hastaIso,
+        bool $partirDesdeAsiento,
+    ): Builder {
+        $driver = SqlDialectSupport::driver();
+
+        if ($partirDesdeAsiento && ($driver === 'mysql' || $driver === 'mariadb')) {
+            return DB::table(DB::raw(
+                '`asiento` as `a` STRAIGHT_JOIN `asiento_movimiento` as `am` ON `am`.`asiento_id` = `a`.`id`'
+            ));
+        }
+
+        if ($partirDesdeAsiento && SqlDialectSupport::esPostgres()) {
+            $sub = DB::table('asiento')
+                ->whereIn('empresa_id', $empresaIds)
+                ->whereBetween('fecha', [$desdeIso, $hastaIso])
+                ->offset(0);
+
+            return DB::query()
+                ->fromSub($sub, 'a')
+                ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id');
+        }
+
+        return DB::table('asiento as a')
+            ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id');
     }
 
     /**
