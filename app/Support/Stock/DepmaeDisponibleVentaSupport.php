@@ -13,11 +13,23 @@ use Illuminate\Support\Facades\Schema;
  */
 final class DepmaeDisponibleVentaSupport
 {
+    private static ?bool $columnaDisponible = null;
+
+    /** @var list<int>|null */
+    private static ?array $idsNoVendibles = null;
+
+    /** @var array<int, bool> */
+    private static array $esVendible = [];
+
     public static function columnaDisponible(): bool
     {
-        return EntornoEmpresaSupport::esFerli()
-            && Schema::hasTable('depmae')
-            && Schema::hasColumn('depmae', 'disponible_venta');
+        if (self::$columnaDisponible === null) {
+            self::$columnaDisponible = EntornoEmpresaSupport::esFerli()
+                && Schema::hasTable('depmae')
+                && Schema::hasColumn('depmae', 'disponible_venta');
+        }
+
+        return self::$columnaDisponible;
     }
 
     /**
@@ -28,15 +40,18 @@ final class DepmaeDisponibleVentaSupport
         if (! self::columnaDisponible()) {
             return [];
         }
+        if (self::$idsNoVendibles === null) {
+            self::$idsNoVendibles = Depmae::query()
+                ->where('disponible_venta', false)
+                ->orderBy('id')
+                ->pluck('id')
+                ->map(static fn ($id) => (int) $id)
+                ->filter(static fn (int $id) => $id > 0)
+                ->values()
+                ->all();
+        }
 
-        return Depmae::query()
-            ->where('disponible_venta', false)
-            ->orderBy('id')
-            ->pluck('id')
-            ->map(static fn ($id) => (int) $id)
-            ->filter(static fn (int $id) => $id > 0)
-            ->values()
-            ->all();
+        return self::$idsNoVendibles;
     }
 
     public static function esVendible(int $depositoId): bool
@@ -44,10 +59,12 @@ final class DepmaeDisponibleVentaSupport
         if ($depositoId <= 0 || ! self::columnaDisponible()) {
             return true;
         }
+        if (! array_key_exists($depositoId, self::$esVendible)) {
+            $valor = Depmae::query()->whereKey($depositoId)->value('disponible_venta');
+            self::$esVendible[$depositoId] = $valor === null ? true : (bool) $valor;
+        }
 
-        $valor = Depmae::query()->whereKey($depositoId)->value('disponible_venta');
-
-        return $valor === null ? true : (bool) $valor;
+        return self::$esVendible[$depositoId];
     }
 
     /**

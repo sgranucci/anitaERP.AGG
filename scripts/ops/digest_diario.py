@@ -466,6 +466,17 @@ def is_mysqldump_sql(sql: str) -> bool:
     return bool(RE_MYSQLDUMP_SQL.match(sql))
 
 
+# La app lee audits por morph class exacto. LIKE '%Modelo%' es diagnóstico de
+# consola (tinker / php -r / mysql) y escanea la tabla entera.
+# Laravel cita las columnas: `auditable_type` like '?'
+RE_AUDITS_TYPE_LIKE = re.compile(r"`?auditable_type`?\s+like\s+", re.IGNORECASE)
+
+
+def is_console_sql(sql: str) -> bool:
+    compact = sql.lower()
+    return "audits" in compact and bool(RE_AUDITS_TYPE_LIKE.search(sql))
+
+
 def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     try:
         files = rotated_variants(path)
@@ -496,13 +507,18 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     dump_stats: dict[str, dict] = defaultdict(
         lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
     )
+    console_stats: dict[str, dict] = defaultdict(
+        lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
+    )
     total_app = 0
     total_dump = 0
+    total_console = 0
     dump_time_sum = 0.0
+    console_time_sum = 0.0
     files_read: list[str] = []
 
     def consume(fh: TextIO) -> None:
-        nonlocal total_app, total_dump, dump_time_sum
+        nonlocal total_app, total_dump, total_console, dump_time_sum, console_time_sum
         current_dt: Optional[datetime] = None
         current_qtime = 0.0
         current_rows = 0
@@ -511,7 +527,7 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         sql_buf: list[str] = []
 
         def flush() -> None:
-            nonlocal total_app, total_dump, dump_time_sum
+            nonlocal total_app, total_dump, total_console, dump_time_sum, console_time_sum
             if not sql_buf or current_dt is None:
                 return
             if current_dt.date() != target:
@@ -529,6 +545,10 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
                 total_dump += 1
                 dump_time_sum += current_qtime
                 st = dump_stats[fp]
+            elif is_console_sql(sql):
+                total_console += 1
+                console_time_sum += current_qtime
+                st = console_stats[fp]
             else:
                 total_app += 1
                 st = stats[fp]
@@ -599,13 +619,21 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
         reverse=True,
     )
-    total = total_app + total_dump
+    console_ranked = sorted(
+        console_stats.items(),
+        key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
+        reverse=True,
+    )
+    total = total_app + total_dump + total_console
 
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Slow log: {path}",
         "Archivos: " + (", ".join(files_read) if files_read else str(path)),
-        f"Consultas > long_query_time en el día: {total_app} app / {total_dump} mysqldump (total {total})",
+        (
+            f"Consultas > long_query_time en el día: {total_app} app / "
+            f"{total_dump} mysqldump / {total_console} consola (total {total})"
+        ),
         f"Fingerprints distintos (app): {len(stats)}",
         "",
         f"Top {top_n} app por tiempo total (count × avg):",
@@ -652,17 +680,58 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
             lines.append(f"    {fp}")
             lines.append("")
 
+    if total_console > 0:
+        lines.extend(
+            [
+                "",
+                (
+                    "Consola (audits con auditable_type LIKE; tinker / php -r / mysql): "
+                    f"{total_console} consultas, {console_time_sum:.2f}s totales — no cuentan en el total app"
+                ),
+                "",
+            ]
+        )
+        for i, (fp, st) in enumerate(console_ranked[:top_n], 1):
+            avg = st["time_sum"] / st["count"] if st["count"] else 0
+            lines.append(
+                f"#{i}  count={st['count']}  sum={st['time_sum']:.2f}s  "
+                f"avg={avg:.2f}s  max={st['time_max']:.2f}s  "
+                f"rows_exam_max={st['rows_max']}"
+            )
+            lines.append(f"    {fp}")
+            lines.append("")
+
     return "\n".join(lines) + "\n", {
         "count": total_app,
         "dump_count": total_dump,
         "dump_sum": round(dump_time_sum, 2),
+        "console_count": total_console,
+        "console_sum": round(console_time_sum, 2),
         "top": top_meta,
     }
 
 
 def _es_traza_tinker(texto: str) -> bool:
-    """Tinker / php -r: la marca va en el stack, no en la primera línea del evento."""
-    return "Command line code" in texto or "eval()'d code" in texto
+    """Tinker / php -r / artisan de diagnóstico: la marca va en el stack."""
+    if (
+        "Command line code" in texto
+        or "eval()'d code" in texto
+        or "Standard input code" in texto
+    ):
+        return True
+    # php artisan test (typo) u otro comando inexistente: no es tráfico HTTP.
+    if "CommandNotFoundException" in texto and "/artisan" in texto:
+        return True
+    # php -r que agota memoria: FatalError deja el stack en {main}.
+    if (
+        "Allowed memory size" in texto
+        and "FatalError" in texto
+        and "#0 {main}" in texto
+        and "Illuminate\\Foundation\\Http" not in texto
+        and "public/index.php" not in texto
+    ):
+        return True
+    return False
 
 
 def _eventos_laravel(log_path: Path) -> Iterator[tuple[str, str, str]]:
@@ -828,11 +897,13 @@ def main() -> int:
         for key, n in top_404_lan[:8]:
             resumen.append(f"    {n:4d}  {key}")
     dump_count = slow_meta.get("dump_count", 0)
-    dump_suffix = (
-        f" (+ {dump_count} mysqldump, {slow_meta.get('dump_sum', 0)}s)"
-        if dump_count
-        else ""
-    )
+    console_count = slow_meta.get("console_count", 0)
+    extra = []
+    if dump_count:
+        extra.append(f"{dump_count} mysqldump, {slow_meta.get('dump_sum', 0)}s")
+    if console_count:
+        extra.append(f"{console_count} consola, {slow_meta.get('console_sum', 0)}s")
+    dump_suffix = f" (+ {'; '.join(extra)})" if extra else ""
     resumen.extend(
         [
             "",

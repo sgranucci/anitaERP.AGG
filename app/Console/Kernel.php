@@ -493,8 +493,9 @@ class Kernel extends ConsoleKernel
         // Los errores de talles se miran solo desde ayer; el histórico ya está relevado.
         // Formato tabla (legible) para reenviar el log a usuarios de negocio.
         // --locales-por-articulo es flag VALUE_NONE: no pasar => true (Symfony lo toma como =1).
+        // --sin-validadores: picking/F1/egreso se comparan una sola vez, en el aviso de las 08:00.
         $schedule->command(
-            'stock:control-ferli-ot --locales-por-articulo --desde='
+            'stock:control-ferli-ot --locales-por-articulo --sin-validadores --desde='
             .Carbon::yesterday()->toDateString()
             .' --formato=tabla'
         )

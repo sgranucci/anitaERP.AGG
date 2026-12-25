@@ -61,6 +61,8 @@ final class ControlFerliOtStockSupport
      */
     private array $depositosLocales = [];
 
+    private ?bool $agrupaBucket = null;
+
     public function __construct(
         private Articulo_MovimientoService $movimientos,
         private OrdentrabajoService $ordenes
@@ -96,23 +98,32 @@ final class ControlFerliOtStockSupport
             ];
         }
 
-        $buckets = $this->bucketsCanonicos();
-        $this->controlarBuckets($buckets);
-        $this->controlarTallesDeMovimientos($opciones['desde'] ?? null);
-        $this->controlarBajasPreviasReemplazo($opciones['desde'] ?? null);
-        $filas = $this->movimientosDeBuckets();
-        $this->controlarResiduoReemplazoExcel($filas);
-        $this->controlarTraOrigen($filas);
-        $this->controlarDevolucionesCompanero();
+        $correr = function () use ($opciones) {
+            $buckets = $this->bucketsCanonicos();
+            $this->controlarBuckets($buckets);
+            $this->controlarTallesDeMovimientos($opciones['desde'] ?? null);
+            $this->controlarBajasPreviasReemplazo($opciones['desde'] ?? null);
+            $filas = $this->movimientosDeBuckets();
+            $this->controlarResiduoReemplazoExcel($filas);
+            $this->controlarTraOrigen($filas);
+            $this->controlarDevolucionesCompanero();
+            if ($opciones['validadores'] ?? true) {
+                $this->controlarValidadores($buckets);
+            }
+
+            return [
+                'controles' => $this->controles,
+                'divergencias' => self::cantidadDivergencias($this->controles),
+                'buckets' => count($buckets),
+            ];
+        };
+
+        // La precarga de saldos solo sirve cuando picking / F1 / egreso releen cada lote.
         if ($opciones['validadores'] ?? true) {
-            $this->controlarValidadores($buckets);
+            return OtBucketSaldoSupport::duranteCache($correr, $this->filtro);
         }
 
-        return [
-            'controles' => $this->controles,
-            'divergencias' => self::cantidadDivergencias($this->controles),
-            'buckets' => count($buckets),
-        ];
+        return $correr();
     }
 
     /**
@@ -726,7 +737,16 @@ final class ControlFerliOtStockSupport
             ->whereIn('event', ['deleted', 'updated'])
             ->where('created_at', '>=', ($desde !== null && $desde !== '') ? $desde : now()->subDay()->toDateString());
 
-        foreach ($q->orderBy('id')->cursor() as $audit) {
+        $audits = $q->orderBy('id')->get();
+        $ids = $audits->pluck('auditable_id')->map(static fn ($id) => (int) $id)->unique()->filter()->values()->all();
+        $actuales = [];
+        foreach (array_chunk($ids, 1000) as $loteIds) {
+            foreach (DB::table('articulo_movimiento')->whereIn('id', $loteIds)->get() as $fila) {
+                $actuales[(int) $fila->id] = (array) $fila;
+            }
+        }
+
+        foreach ($audits as $audit) {
             $old = json_decode((string) $audit->old_values, true) ?: [];
             $new = json_decode((string) $audit->new_values, true) ?: [];
             if ($audit->event === 'updated' && array_intersect(array_keys($new), CorteReemplazoExcelFerliSupport::CAMPOS_BUCKET) === []) {
@@ -734,7 +754,7 @@ final class ControlFerliOtStockSupport
             }
 
             $id = (int) $audit->auditable_id;
-            $actual = (array) (DB::table('articulo_movimiento')->where('id', $id)->first() ?? []);
+            $actual = $actuales[$id] ?? [];
             $mov = ['id' => $id] + $old + $actual;
             if (CorteReemplazoExcelFerliSupport::esReemplazo($mov['concepto'] ?? null)
                 || ! $this->pasaFiltro((int) ($mov['articulo_id'] ?? 0), (int) ($mov['combinacion_id'] ?? 0), (int) ($mov['deposito_id'] ?? 0))) {
@@ -971,6 +991,7 @@ final class ControlFerliOtStockSupport
         }
 
         $f1 = [];
+        $pickingPorLote = [];
         $consumoOt = [];
         foreach ($buckets as $k => $bucket) {
             if ($bucket['saldo'] <= self::TOLERANCIA) {
@@ -990,8 +1011,11 @@ final class ControlFerliOtStockSupport
                 }
 
                 if (PedidoPickingFerliSupport::depositoPermitidoParaPicking($depositoId)) {
-                    $picking = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
-                    $saldoPicking = (float) ($picking[$depositoId]['saldo'] ?? 0);
+                    $kp = $articuloId.'|'.$combinacionId.'|'.$lote;
+                    if (! isset($pickingPorLote[$kp])) {
+                        $pickingPorLote[$kp] = PedidoPickingFerliSupport::saldosNetosLotePorDeposito($articuloId, $combinacionId, $lote);
+                    }
+                    $saldoPicking = (float) ($pickingPorLote[$kp][$depositoId]['saldo'] ?? 0);
                     if (abs($saldoPicking - $saldo) > self::TOLERANCIA) {
                         $this->registrar('picking_vs_canonico', $saldo - $saldoPicking, $etiqueta + ['picking' => $saldoPicking]);
                     }
@@ -1097,13 +1121,14 @@ final class ControlFerliOtStockSupport
         return $out;
     }
 
-    /**
-     * @param  \Illuminate\Database\Query\Builder  $q
-     */
     private function agrupaPorBucketGrabado(): bool
     {
-        return MovimientoStockClaveFerliSupport::columnasDisponibles()
-            && ! DB::table('articulo_movimiento')->whereNull('ot_bucket_id')->exists();
+        if ($this->agrupaBucket === null) {
+            $this->agrupaBucket = MovimientoStockClaveFerliSupport::columnasDisponibles()
+                && ! DB::table('articulo_movimiento')->whereNull('ot_bucket_id')->exists();
+        }
+
+        return $this->agrupaBucket;
     }
 
     private function aplicarFiltro($q): void

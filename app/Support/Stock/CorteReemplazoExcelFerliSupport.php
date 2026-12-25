@@ -25,6 +25,9 @@ final class CorteReemplazoExcelFerliSupport
 
     private static int $permitidos = 0;
 
+    /** @var array<string, list<object>> */
+    private static array $candidatosReemplazo = [];
+
     /**
      * @template T
      *
@@ -63,16 +66,22 @@ final class CorteReemplazoExcelFerliSupport
         }
 
         $clave = OtBucketStockSupport::claveBucket($lote, $otId, $articuloId, $combinacionId);
-        $candidatos = DB::table('articulo_movimiento')
-            ->where('articulo_id', $articuloId)
-            ->where('combinacion_id', $combinacionId)
-            ->where('deposito_id', $depositoId)
-            ->where('id', '>', (int) $mov['id'])
-            ->where('concepto', 'like', self::PREFIJO.'%')
-            ->orderBy('id')
-            ->get(['id', 'lote', 'ordentrabajo_id']);
+        $grupo = $articuloId.'|'.$combinacionId.'|'.$depositoId;
+        if (! isset(self::$candidatosReemplazo[$grupo])) {
+            self::$candidatosReemplazo[$grupo] = DB::table('articulo_movimiento')
+                ->where('articulo_id', $articuloId)
+                ->where('combinacion_id', $combinacionId)
+                ->where('deposito_id', $depositoId)
+                ->where('concepto', 'like', self::PREFIJO.'%')
+                ->orderBy('id')
+                ->get(['id', 'lote', 'ordentrabajo_id'])
+                ->all();
+        }
 
-        foreach ($candidatos as $c) {
+        foreach (self::$candidatosReemplazo[$grupo] as $c) {
+            if ((int) $c->id <= (int) $mov['id']) {
+                continue;
+            }
             if (OtBucketStockSupport::claveBucket($c->lote, (int) ($c->ordentrabajo_id ?? 0), $articuloId, $combinacionId) === $clave) {
                 return (int) $c->id;
             }

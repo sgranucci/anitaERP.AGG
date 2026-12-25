@@ -96,7 +96,11 @@ En samples del slow log el tiempo no es espera de fila (`Lock_time` ~2–3 ms) s
 
 ### `audits` con `LIKE '%CasinoOnline%'` / `LIKE '%Venta%'`
 
-Escanea ~1.8M filas. Usar `AuditsConsultaSupport::recientes` / `porIds` / `porId`, o `php artisan ops:audits-consultar`. El digest omite tinker/`php -r` leyendo el stack completo (`Command line code` / `eval()'d code`), no solo la primera línea.
+Escanea ~1.8M filas. Usar `AuditsConsultaSupport::recientes` / `porIds` / `porId`, o `php artisan ops:audits-consultar`. El digest omite tinker/`php -r` leyendo el stack completo (`Command line code` / `Standard input code` / `eval()'d code`), no solo la primera línea. También omite `php artisan` con comando inexistente y el OOM de `php -r` cuyo stack queda en `{main}`. Las slow queries de consola (`audits` + `auditable_type LIKE`, con o sin backticks) van en un bloque aparte y no suman al total app.
+
+### Control diario de stock Ferli (`stock:control-ferli-ot`)
+
+El saldo canónico, el reporte Stock por OT y las OT en producción sin movimiento superan 1 s y son del job, no de un usuario. A las 06:30 corre sin validadores (~6 s, `--desde` de ayer). El aviso de las 08:00 compara picking / F1 / egreso una sola vez, precarga los saldos de `OtBucketSaldoSupport` y mira los últimos 30 días (~60 s).
 
 ### HTTP 404 `leercuentacajaporcodigo/{codigo}`
 
