@@ -292,12 +292,18 @@
             alerta('');
             postJson(urlBuscar, { documento: $('#porteria-dni').val() })
                 .done(function (res) {
+                    if (!res || !res.ok || !res.persona) {
+                        pintarTicket(null);
+                        alerta((res && res.mensaje) || 'No se encontró una visita abierta para ese DNI.');
+                        $('#porteria-dni').trigger('focus');
+                        return;
+                    }
                     pintarTicket(res.persona);
-                    if (!res.persona || !res.persona.mensaje_bloqueo) {
+                    if (!res.persona.mensaje_bloqueo) {
                         alerta('');
                     }
                     $('#porteria-dni').trigger('select');
-                    if (res.persona && res.persona.puede_autorizar_puerta) {
+                    if (res.persona.puede_autorizar_puerta) {
                         abrirModalAutorizacion(res.persona.persona_id, true);
                     }
                 })

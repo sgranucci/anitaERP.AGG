@@ -147,6 +147,19 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | Interbanking token HTTP 302 Cloudflare | curl no seguía el redirect y no reintentaba | Sigue redirect POST, User-Agent, reintento 302 |
 | Hueco FAC B 00008-00850603 | Deadlock 24/12 14:00 tras CAE 86529831286616; la cuenta se facturó como 850604 | Saneado 25/12: FAC recuperada + NC B 00008-00000047 |
 
+### Warnings Laravel / tráfico (AGG / 2026-12-25)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| HTTP 404 `leerunclienteporcodigo/110`, `descuento-gastronomia/leer/96` y `/2507`, `control-ingreso/buscar-dni` | Código o DNI inexistente devolvía 404 | Lookup responde 200 con `id: 0` / `ok: false` |
+| `waitry.comanda.warning` items not added (V0997 y otros) | El alta iba solo a Avellaneda; Kandiko y Rebisco no tenían el SKU | Alta a las tres salas; si Waitry avisa, se reenvía el catálogo de ese place |
+| Interbanking cierre 2026-12-25 incompleto | 25/12 es feriado (Navidad); el comando pedía foto de un día sin bancos | `fechaHabilAnterior` salta feriados; el cierre hábil es 2026-12-24 |
+| Slow listado artículos `LOWER(...) LIKE` + IN de cuentas | El OR flexible y el subquery de `articulo_cuentacontable` (~200k) pasaban de 1 s | LIKE por collation; cuentas se resuelven antes y, si no hay match, no se recorre la imputación |
+| Slow `DELETE bitacora_acceso … LIMIT 50000` | Tanda grande | Lote default 5000 |
+| `facturacion.arca.cae_rechazado` con CAE ya otorgado | FECompConsultar cortó; la recuperación persistió FAC B 00008-00850974 | Error solo si la recuperación falla; si recupera, warning `cae_verificacion_recuperada` |
+| Residual cierre jornada 25 empresa 1 MP −3900 | A las 09:01 el Z Waitry iba 3900 detrás del asiento; a las 09:30 Z y contabilizado cerraron en 953200 | Sin asiento faltante |
+| Impresora `192.168.20.162:9100` timeout 25/12 18:16 | Corte puntual | Puerto alcanzable el 26/12 |
+
 ### Warnings Laravel (El Bierzo / 2026-12)
 
 | Señal en digest | Causa | Estado |

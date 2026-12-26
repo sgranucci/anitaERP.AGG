@@ -205,7 +205,7 @@ final class WaitryComandaService
             return ['ok' => true, 'omitida' => true, 'mensaje' => 'Waitry: la venta no tiene ítems de cocina.'];
         }
 
-        $this->asegurarCatalogoWaitry($payload['orderItems']);
+        $this->asegurarCatalogoWaitry($payload['orderItems'], $placeId);
 
         $this->envioService->marcarEnviando($envio);
 
@@ -265,13 +265,15 @@ final class WaitryComandaService
         $warningWaitry = $this->extraerWarningRespuestaPush($data);
         if ($warningWaitry !== '') {
             // Waitry: artículo no en catálogo / cocina → warning (no error). No reintentar.
+            $reenvio = $this->reenviarCatalogoTrasItemsNoAgregados($warningWaitry, $placeId);
             Log::warning('waitry.comanda.warning', [
                 'venta_id' => $ventaId,
                 'external_id' => $externalId,
                 'waitry_order_id' => $orderId,
                 'place_id' => $placeId,
                 'warning' => $warningWaitry,
-                'skus_sin_alta_catalogo' => $this->skusSinAltaCatalogoWaitry($warningWaitry),
+                'skus_sin_alta_catalogo' => $this->skusSinAltaCatalogoWaitry($warningWaitry, $placeId),
+                'reenvio_catalogo' => $reenvio,
             ]);
         }
 
@@ -522,7 +524,7 @@ final class WaitryComandaService
     /**
      * @param  list<array<string, mixed>>  $orderItems
      */
-    private function asegurarCatalogoWaitry(array $orderItems): void
+    private function asegurarCatalogoWaitry(array $orderItems, int $placeId): void
     {
         $skus = [];
         foreach ($orderItems as $item) {
@@ -545,6 +547,12 @@ final class WaitryComandaService
             }
             try {
                 $alta = $this->articuloWaitrySyncService->asegurarAltaCatalogo($articulo);
+                if ($placeId > 0) {
+                    $vigenteEnSala = $this->articuloWaitrySyncService->altaVigenteEnPlace((int) $articulo->id, $placeId);
+                    if (! $vigenteEnSala) {
+                        $alta = $this->articuloWaitrySyncService->reenviarAltaCatalogo($articulo, $placeId);
+                    }
+                }
                 if (! ($alta['ok'] ?? false)) {
                     Log::warning('waitry.catalogo.alta_previa_fallo', [
                         'sku' => $sku,
@@ -563,11 +571,9 @@ final class WaitryComandaService
     }
 
     /**
-     * SKUs del warning "items not added" que nunca tuvieron un alta aceptada en el catálogo Waitry.
-     *
      * @return list<string>
      */
-    private function skusSinAltaCatalogoWaitry(string $warning): array
+    private function skusDelWarningItemsNoAgregados(string $warning): array
     {
         if (! preg_match('/items not added:\s*(.+)$/i', $warning, $m)) {
             return [];
@@ -580,16 +586,63 @@ final class WaitryComandaService
                 $skus[$sku] = true;
             }
         }
-        $skus = array_keys($skus);
+
+        return array_keys($skus);
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function reenviarCatalogoTrasItemsNoAgregados(string $warning, int $placeId): array
+    {
+        $resultado = [];
+        foreach ($this->skusDelWarningItemsNoAgregados($warning) as $sku) {
+            $articulo = Articulo::query()->where('sku', $sku)->first();
+            if ($articulo === null) {
+                $resultado[$sku] = false;
+                continue;
+            }
+            try {
+                $alta = $this->articuloWaitrySyncService->reenviarAltaCatalogo($articulo, $placeId > 0 ? $placeId : null);
+                $resultado[$sku] = (bool) ($alta['ok'] ?? false);
+            } catch (\Throwable $e) {
+                $resultado[$sku] = false;
+                Log::warning('waitry.catalogo.reenvio_tras_warning_fallo', [
+                    'sku' => $sku,
+                    'place_id' => $placeId,
+                    'mensaje' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $resultado;
+    }
+
+    /**
+     * SKUs del warning "items not added" que no tienen alta aceptada en el place del pedido.
+     *
+     * @return list<string>
+     */
+    private function skusSinAltaCatalogoWaitry(string $warning, int $placeId = 0): array
+    {
+        if (! preg_match('/items not added:\s*(.+)$/i', $warning, $m)) {
+            return [];
+        }
+
+        $skus = $this->skusDelWarningItemsNoAgregados($warning);
         if ($skus === []) {
             return [];
         }
 
-        $conAlta = DB::table('articulo as a')
+        $conAltaQuery = DB::table('articulo as a')
             ->join('articulo_waitry_envio as e', 'e.articulo_id', '=', 'a.id')
             ->whereIn('a.sku', $skus)
             ->where('e.operacion', 'alta')
-            ->where('e.ok', 1)
+            ->where('e.ok', 1);
+        if ($placeId > 0) {
+            $conAltaQuery->where('e.place_id', $placeId);
+        }
+        $conAlta = $conAltaQuery
             ->pluck('a.sku')
             ->map(static fn ($sku) => mb_strtoupper(trim((string) $sku), 'UTF-8'))
             ->all();

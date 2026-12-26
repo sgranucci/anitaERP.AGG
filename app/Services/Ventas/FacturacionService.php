@@ -13022,13 +13022,6 @@ class FacturacionService
 
 				if (isset($cae['Error'])) {
 					$msgError = (string) $cae['Error'];
-					Log::error('facturacion.arca.cae_rechazado', [
-						'numero' => $numeroComprobante,
-						'puntoventa' => $puntoventa->codigo ?? null,
-						'tipo' => $tipoAnita,
-						'letra' => $letra,
-						'msg' => $msgError,
-					]);
 					$wsPv = (string) ($puntoventa->webservice ?? '');
 					if (\App\Support\Ventas\ArcaWsfeEmisionResiliencia::esFallaComunicacionSinRespuestaClara($msgError, $wsPv)) {
 						$caeRecuperado = $this->recuperarCaeTrasFallaComunicacion(
@@ -13039,8 +13032,21 @@ class FacturacionService
 							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
 						);
 						if ($caeRecuperado !== null) {
+							Log::warning('facturacion.arca.cae_verificacion_recuperada', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'cae' => $caeRecuperado['cae'] ?? null,
+								'msg' => $msgError,
+							]);
 							$cae = $caeRecuperado;
 						} else {
+							Log::error('facturacion.arca.cae_rechazado', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'tipo' => $tipoAnita,
+								'letra' => $letra,
+								'msg' => $msgError,
+							]);
 							throw new Exception(
 								'No hubo respuesta de ARCA al solicitar el CAE del comprobante '.$numeroComprobante
 								.'. Se consultó el último número autorizado y ARCA no confirma ese comprobante. Detalle: '.$msgError
@@ -13065,6 +13071,13 @@ class FacturacionService
 							]);
 							$cae = $caeRecuperado;
 						} else {
+							Log::error('facturacion.arca.cae_rechazado', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'tipo' => $tipoAnita,
+								'letra' => $letra,
+								'msg' => $msgError,
+							]);
 							throw new Exception(
 								ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
 									? $msgError
@@ -13072,6 +13085,13 @@ class FacturacionService
 							);
 						}
 					} else {
+						Log::error('facturacion.arca.cae_rechazado', [
+							'numero' => $numeroComprobante,
+							'puntoventa' => $puntoventa->codigo ?? null,
+							'tipo' => $tipoAnita,
+							'letra' => $letra,
+							'msg' => $msgError,
+						]);
 						throw new Exception(
 							ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
 								? $msgError

@@ -176,6 +176,9 @@ function leerDescuentoPorCodigo(codigo, ptrrenglon, silencioso) {
 
     $.get(url_res, function (data) {
         if (!data || !data.id) {
+            if (!silencioso) {
+                pintarDescuentoEnPantalla(null);
+            }
             return;
         }
         if (ptrrenglon) {

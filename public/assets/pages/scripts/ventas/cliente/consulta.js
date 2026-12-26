@@ -732,6 +732,31 @@ function avisarClientePolitica(mensaje, clave) {
     }, 0);
 }
 
+function marcarClienteNoEncontrado(mensajeNoEncontrado, codigoBuscado, porCodigo)
+{
+    if (typeof window.limpiarSeleccionClienteOperacion === 'function') {
+        window.limpiarSeleccionClienteOperacion();
+    } else {
+        $('#codigocliente').val('');
+        $('#nombrecliente').val('');
+        if (typeof window.invalidarEstadoPadronOperacion === 'function') {
+            window.invalidarEstadoPadronOperacion();
+        }
+    }
+    if (mensajeNoEncontrado !== '' && porCodigo) {
+        $('#codigocliente').val(codigoBuscado || '')
+            .attr('data-cliente-invalido', '1')
+            .addClass('is-invalid')
+            .attr('title', mensajeNoEncontrado)
+            .one('input.clienteNoEncontrado', function () {
+                $(this).removeClass('is-invalid').removeAttr('title');
+                $('#nombrecliente').removeClass('text-danger').val('');
+            });
+        $('#nombrecliente').val(mensajeNoEncontrado).addClass('text-danger');
+    }
+    $('#codigocliente').focus();
+}
+
 function leeUnCliente(cliente_id, codigocliente, avisar)
 {
     if ($.isNumeric(cliente_id))
@@ -747,7 +772,7 @@ function leeUnCliente(cliente_id, codigocliente, avisar)
             var url_res = carpetaBase+'/ventas/leerunclienteporcodigo/'+codigocliente;
 
         $.get(url_res).done(function(data){
-            if (data)
+            if (data && data.id)
             {
                 if (window.clienteConsultaModoFiltro) {
                     $('#codigocliente').val(data.codigo);
@@ -873,40 +898,11 @@ function leeUnCliente(cliente_id, codigocliente, avisar)
             }
             else
             {
-                if (typeof window.limpiarSeleccionClienteOperacion === 'function') {
-                    window.limpiarSeleccionClienteOperacion();
-                } else {
-                    $('#codigocliente').val('');
-                    $('#nombrecliente').val('');
-                    if (typeof window.invalidarEstadoPadronOperacion === 'function') {
-                        window.invalidarEstadoPadronOperacion();
-                    }
-                }
-                $('#codigocliente').focus();
+                marcarClienteNoEncontrado(data && data.mensaje ? data.mensaje : '', codigocliente, !(cliente_id > 0));
             }
         }).fail(function(jqXHR, textStatus, errorThrown) {
                 var mensajeNoEncontrado = (jqXHR && jqXHR.responseJSON && jqXHR.responseJSON.mensaje) || '';
-                if (typeof window.limpiarSeleccionClienteOperacion === 'function') {
-                    window.limpiarSeleccionClienteOperacion();
-                } else {
-                    $('#codigocliente').val('');
-                    $('#nombrecliente').val('');
-                    if (typeof window.invalidarEstadoPadronOperacion === 'function') {
-                        window.invalidarEstadoPadronOperacion();
-                    }
-                }
-                if (mensajeNoEncontrado !== '' && !(cliente_id > 0)) {
-                    $('#codigocliente').val(codigocliente)
-                        .attr('data-cliente-invalido', '1')
-                        .addClass('is-invalid')
-                        .attr('title', mensajeNoEncontrado)
-                        .one('input.clienteNoEncontrado', function () {
-                            $(this).removeClass('is-invalid').removeAttr('title');
-                            $('#nombrecliente').removeClass('text-danger').val('');
-                        });
-                    $('#nombrecliente').val(mensajeNoEncontrado).addClass('text-danger');
-                }
-                $('#codigocliente').focus();
+                marcarClienteNoEncontrado(mensajeNoEncontrado, codigocliente, !(cliente_id > 0));
         }).always(function () {
             if (leeClienteEnCursoClave === clave) {
                 leeClienteEnCursoClave = '';

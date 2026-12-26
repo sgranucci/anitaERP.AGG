@@ -32,7 +32,7 @@ class PurgarBitacoraAccesoCommand extends Command
         }
 
         $meses = max(1, (int) ($this->option('meses') ?: config('bitacora_acceso.retencion_meses', 12)));
-        $lote = max(100, (int) ($this->option('lote') ?: config('bitacora_acceso.purga.lote', 50000)));
+        $lote = max(100, (int) ($this->option('lote') ?: config('bitacora_acceso.purga.lote', 5000)));
         $pausaMs = max(0, (int) config('bitacora_acceso.purga.pausa_ms', 50));
         $limite = now()->subMonths($meses);
         $simulacion = (bool) $this->option('dry-run');

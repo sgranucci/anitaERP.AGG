@@ -162,7 +162,6 @@ class ArticuloListadoFiltros
         'usoarticulo.nombre',
         'empresa.nombre',
         'cuentacontable.nombre',
-        'cuentacontable.codigo',
     ];
 
     /** @var array<string, string> */
@@ -613,8 +612,13 @@ class ArticuloListadoFiltros
                 $textCols[] = 'empresa.nombre';
             }
             foreach ($textCols as $col) {
-                $q->orWhereRaw(self::expresionTextoMinusculas($col).' LIKE ?', [self::normalizarTextoBusqueda($like)]);
-                if ($operador === 'contiene' && self::usaCoincidenciaFlexibleEnColumna($col)) {
+                // Collation spanish_ci: LIKE ya ignora mayúsculas. LOWER() impedía usar índices y el OR flexible en cada join pasaba de 1 s.
+                if (SqlDialectSupport::esPostgres()) {
+                    $q->orWhereRaw(self::expresionTextoMinusculas($col).' LIKE ?', [self::normalizarTextoBusqueda($like)]);
+                } else {
+                    $q->orWhere($col, 'like', $like);
+                }
+                if ($operador === 'contiene' && $col === 'articulo.descripcion') {
                     CoincidenciaFlexibleTexto::aplicar(
                         $q,
                         $col,
@@ -644,21 +648,32 @@ class ArticuloListadoFiltros
      */
     private static function orWhereCuentaImputacionCualquiera(Builder $query, string $operador, string $valor): void
     {
-        $cuentas = (new Articulo_Cuentacontable())->cuentacontables()->getRelated()->newQuery()
-            ->select('cuentacontable.id')
+        // Resolver cuentas en PHP: el IN anidado hacía que MySQL recorriera
+        // articulo_cuentacontable (~200k) aunque ninguna cuenta coincidiera.
+        $cuentaIds = (new Articulo_Cuentacontable())->cuentacontables()->getRelated()->newQuery()
             ->where(function ($w) use ($operador, $valor) {
                 self::aplicarTexto($w, 'cuentacontable.codigo', $operador, $valor);
                 $w->orWhere(function ($nombre) use ($operador, $valor) {
                     self::aplicarTexto($nombre, 'cuentacontable.nombre', $operador, $valor);
                 });
-            });
+            })
+            ->pluck('cuentacontable.id')
+            ->all();
+        if ($cuentaIds === []) {
+            return;
+        }
 
-        $query->orWhereIn('articulo.id', function ($sub) use ($cuentas) {
-            $sub->select('acc.articulo_id')
-                ->from('articulo_cuentacontable as acc')
-                ->whereIn('acc.tipoimputacion', array_values(self::TIPOS_IMPUTACION_FILTRO))
-                ->whereIn('acc.cuentacontable_id', $cuentas->toBase());
-        });
+        $articuloIds = Articulo_Cuentacontable::query()
+            ->whereIn('tipoimputacion', array_values(self::TIPOS_IMPUTACION_FILTRO))
+            ->whereIn('cuentacontable_id', $cuentaIds)
+            ->distinct()
+            ->pluck('articulo_id')
+            ->all();
+        if ($articuloIds === []) {
+            return;
+        }
+
+        $query->orWhereIn('articulo.id', $articuloIds);
     }
 
     private static function usaCoincidenciaFlexibleEnColumna(string $column): bool
@@ -721,7 +736,7 @@ class ArticuloListadoFiltros
      */
     private static function whereCodigoIgual(Builder $query, string $column, string $valor): void
     {
-        if (self::esColumnaCodigo($column) && ! SqlDialectSupport::esPostgres()) {
+        if (! SqlDialectSupport::esPostgres()) {
             $query->where($column, $valor);
 
             return;
@@ -900,7 +915,7 @@ class ArticuloListadoFiltros
      */
     private static function whereTextoInsensitive(Builder $query, string $column, string $patronLike): void
     {
-        if (self::esColumnaCodigo($column) && ! SqlDialectSupport::esPostgres()) {
+        if (! SqlDialectSupport::esPostgres()) {
             $query->where($column, 'like', $patronLike);
 
             return;

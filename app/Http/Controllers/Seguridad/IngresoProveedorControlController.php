@@ -98,10 +98,11 @@ class IngresoProveedorControlController extends Controller
 
         $persona = IngresoProveedorControlSupport::buscarPorDni($dni, $empresaId ?: null);
         if (! $persona) {
+            // DNI sin visita abierta: 200 + ok false. El 404 ensuciaba el digest de portería.
             return response()->json([
                 'ok' => false,
                 'mensaje' => IngresoProveedorControlSupport::mensajeDniNoEncontrado($dni, $empresaId ?: null),
-            ], 404);
+            ]);
         }
 
         return response()->json([

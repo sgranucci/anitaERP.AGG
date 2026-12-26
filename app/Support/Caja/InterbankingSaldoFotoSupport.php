@@ -3,6 +3,7 @@
 namespace App\Support\Caja;
 
 use App\Models\Caja\InterbankingSaldoDiario;
+use App\Support\Interbanking\InterbankingCalendarioSync;
 use Carbon\Carbon;
 
 /**
@@ -20,7 +21,7 @@ final class InterbankingSaldoFotoSupport
     public function fechaHabilAnterior(?Carbon $hoy = null): string
     {
         $fecha = ($hoy ?? Carbon::today())->copy()->startOfDay()->subDay();
-        while ($fecha->isWeekend()) {
+        while ($fecha->isWeekend() || InterbankingCalendarioSync::esFeriado($fecha)) {
             $fecha->subDay();
         }
 

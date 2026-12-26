@@ -1307,9 +1307,11 @@ class ClienteController extends Controller
         try {
             $cliente = $this->clienteRepository->findPorCodigo($cliente_id);
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (blur/código parcial).
             return response()->json([
+                'id' => 0,
                 'mensaje' => $this->clienteRepository->motivoNoEncontradoPorCodigo($cliente_id),
-            ], 404);
+            ]);
         }
 
         return $this->clienteConAvisos(

@@ -23,7 +23,7 @@ return [
      * Lotes chicos evitan llenar /tmp y un binlog monstruo en un solo DELETE.
      */
     'purga' => [
-        'lote' => max(100, (int) env('BITACORA_ACCESO_PURGA_LOTE', 50000)),
+        'lote' => max(100, (int) env('BITACORA_ACCESO_PURGA_LOTE', 5000)),
         'pausa_ms' => max(0, (int) env('BITACORA_ACCESO_PURGA_PAUSA_MS', 50)),
     ],
 

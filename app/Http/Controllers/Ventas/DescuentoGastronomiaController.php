@@ -99,7 +99,8 @@ class DescuentoGastronomiaController extends Controller
 
         $descuento = $this->repository->findPorCodigo($codigo);
         if (! $descuento) {
-            return response()->json(['error' => 'Descuento no encontrado'], 404);
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (código de cliente en el campo descuento).
+            return response()->json(['id' => 0, 'error' => 'Descuento no encontrado']);
         }
 
         $cli = $descuento->cliente;

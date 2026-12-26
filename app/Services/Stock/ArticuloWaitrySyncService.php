@@ -15,11 +15,12 @@ use Illuminate\Support\Facades\Log;
 final class ArticuloWaitrySyncService
 {
     /**
-     * Catálogo de artículos: solo Avellaneda. Waitry replica a las otras salas.
+     * Catálogo de artículos en cada place Waitry (Avellaneda, Kandiko, Rebisco).
+     * La réplica automática desde Avellaneda no alcanza: el push de Kandiko/Rebisco
+     * devolvía "items not added" con el alta solo en 11782.
      *
      * @see docs/waitry (placeId 11782 = BONUS Avellaneda / BSA)
      */
-    private const EMPRESA_CATALOGO = 1;
 
     /** @var array<int, string> */
     private const NOMBRES_SALA = [
@@ -62,17 +63,73 @@ final class ArticuloWaitrySyncService
             return ['ok' => true, 'mensaje' => 'SKU fuera del catálogo Waitry.'];
         }
 
-        $decision = $this->decisionSala((int) $articulo->id, self::EMPRESA_CATALOGO);
-        if (($decision['vigente'] ?? null) === ArticuloWaitryEnvio::ALTA) {
+        $faltan = [];
+        foreach ($this->salas() as $sala) {
+            $decision = $this->decisionSala((int) $articulo->id, (int) $sala['empresa_id']);
+            if (($decision['vigente'] ?? null) !== ArticuloWaitryEnvio::ALTA) {
+                $faltan[] = $sala;
+            }
+        }
+        if ($faltan === []) {
             return ['ok' => true, 'mensaje' => 'Ya está en Waitry.'];
         }
 
-        $resultado = $this->ejecutar($articulo, ArticuloWaitryEnvio::ALTA);
+        $resultado = $this->enviarOperacion($articulo, ArticuloWaitryEnvio::ALTA, $faltan);
 
         return [
             'ok' => (bool) ($resultado['ok'] ?? false),
             'mensaje' => (string) ($resultado['mensaje'] ?? ''),
         ];
+    }
+
+    /**
+     * Reenvía el alta aunque el ERP ya la tenga vigente. Waitry puede haber
+     * rechazado el ítem en esa sala aunque el último envío local figure OK.
+     *
+     * @return array{ok:bool,mensaje:string}
+     */
+    public function reenviarAltaCatalogo(Articulo $articulo, ?int $placeId = null): array
+    {
+        $sku = mb_strtoupper(trim((string) $articulo->sku), 'UTF-8');
+        if (! GastronomiaSkuCatalogoSupport::skuPermitido($sku)) {
+            return ['ok' => true, 'mensaje' => 'SKU fuera del catálogo Waitry.'];
+        }
+
+        $salas = $this->salas();
+        if ($placeId !== null && $placeId > 0) {
+            $salas = array_values(array_filter(
+                $salas,
+                static fn (array $sala): bool => (int) $sala['place_id'] === $placeId,
+            ));
+        }
+        if ($salas === []) {
+            return ['ok' => false, 'mensaje' => 'No hay place Waitry para reenviar el alta.'];
+        }
+
+        $resultado = $this->enviarOperacion($articulo, ArticuloWaitryEnvio::ALTA, $salas);
+
+        return [
+            'ok' => (bool) ($resultado['ok'] ?? false),
+            'mensaje' => (string) ($resultado['mensaje'] ?? ''),
+        ];
+    }
+
+    public function altaVigenteEnPlace(int $articuloId, int $placeId): bool
+    {
+        if ($articuloId <= 0 || $placeId <= 0) {
+            return false;
+        }
+
+        foreach ($this->salas() as $sala) {
+            if ((int) $sala['place_id'] !== $placeId) {
+                continue;
+            }
+            $decision = $this->decisionSala($articuloId, (int) $sala['empresa_id']);
+
+            return ($decision['vigente'] ?? null) === ArticuloWaitryEnvio::ALTA;
+        }
+
+        return false;
     }
 
     /**
@@ -97,13 +154,23 @@ final class ArticuloWaitrySyncService
             ];
         }
 
+        return $this->enviarOperacion($articulo, $operacion, $this->salas());
+    }
+
+    /**
+     * @param  list<array{empresa_id:int,place_id:int,nombre:string}>  $salas
+     * @return array{ok:bool,mensaje:string,salas:list<array<string,mixed>>}
+     */
+    private function enviarOperacion(Articulo $articulo, string $operacion, array $salas): array
+    {
+        $sku = mb_strtoupper(trim((string) $articulo->sku), 'UTF-8');
         $nombre = trim((string) $articulo->descripcion);
         $huboFallo = false;
         $huboEnvio = false;
 
         $preparar = ArticuloWaitrySupport::marcasDe($articulo)['preparar'];
 
-        foreach ($this->salas() as $sala) {
+        foreach ($salas as $sala) {
             $decision = $this->decisionSala((int) $articulo->id, (int) $sala['empresa_id']);
             if ($operacion === ArticuloWaitryEnvio::BAJA && ! $decision['puede_baja']) {
                 continue;
@@ -125,11 +192,11 @@ final class ArticuloWaitrySyncService
         }
 
         $mensaje = match (true) {
-            $huboFallo => 'Avellaneda no pudo completarse. Se puede reintentar.',
-            ! $huboEnvio && $operacion === ArticuloWaitryEnvio::ALTA => 'No hay place Waitry de Avellaneda configurado.',
-            ! $huboEnvio => 'No hay un alta registrada en Avellaneda para suspender.',
-            $operacion === ArticuloWaitryEnvio::ALTA => 'Producto enviado a Avellaneda. Waitry replica a las otras salas.',
-            default => 'Suspensión enviada en Avellaneda hasta 2040.',
+            $huboFallo => 'Alguna sala Waitry no pudo completarse. Se puede reintentar.',
+            ! $huboEnvio && $operacion === ArticuloWaitryEnvio::ALTA => 'No hay place Waitry configurado.',
+            ! $huboEnvio => 'No hay un alta registrada para suspender.',
+            $operacion === ArticuloWaitryEnvio::ALTA => 'Producto enviado a las salas Waitry.',
+            default => 'Suspensión enviada a las salas Waitry hasta 2040.',
         };
 
         return [
@@ -256,7 +323,7 @@ final class ArticuloWaitrySyncService
     }
 
     /**
-     * Solo Avellaneda: Waitry replica el catálogo al resto de salas.
+     * Todas las salas con placeId. El alta tiene que existir en la sala del pedido.
      *
      * @return list<array{empresa_id:int,place_id:int,nombre:string}>
      */
@@ -267,17 +334,21 @@ final class ArticuloWaitrySyncService
             return [];
         }
 
-        $empresaId = self::EMPRESA_CATALOGO;
-        $placeId = (int) ($map[$empresaId] ?? $map[(string) $empresaId] ?? 0);
-        if ($placeId <= 0) {
-            return [];
+        $salas = [];
+        foreach ($map as $empresaId => $placeId) {
+            $empresaId = (int) $empresaId;
+            $placeId = (int) $placeId;
+            if ($empresaId <= 0 || $placeId <= 0) {
+                continue;
+            }
+            $salas[] = [
+                'empresa_id' => $empresaId,
+                'place_id' => $placeId,
+                'nombre' => self::NOMBRES_SALA[$empresaId] ?? ('Empresa '.$empresaId),
+            ];
         }
 
-        return [[
-            'empresa_id' => $empresaId,
-            'place_id' => $placeId,
-            'nombre' => self::NOMBRES_SALA[$empresaId] ?? 'Avellaneda',
-        ]];
+        return $salas;
     }
 
     private function jsonCorto(mixed $valor): ?string
