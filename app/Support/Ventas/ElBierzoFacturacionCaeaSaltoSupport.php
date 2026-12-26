@@ -17,7 +17,7 @@ final class ElBierzoFacturacionCaeaSaltoSupport
 {
     public const FLAG_INTERNO = '__el_bierzo_caea_salto_interno';
 
-    /** Activa soap_timeout_pos (18 s) en mostrador / pedido / remito, sin marcar emision_pos_arca. */
+    /** Activa soap_timeout_pos en mostrador / pedido / remito, sin marcar emision_pos_arca. */
     public const FLAG_TIMEOUT_POS = 'aplicar_timeout_pos_arca';
 
     public static function habilitado(): bool

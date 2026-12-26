@@ -26,7 +26,17 @@ Verificación hecha: `php -l` en los dos archivos PHP, `config:clear`, y `soapTi
 
 **No verificado todavía:** una caída real de ARCA en producción. Tampoco se corrió ningún test (regla del proyecto: no tests sin OK). Revisar `facturacion.pedido.paso` con etapa `arca_solicita_cae_fin` en el primer día de caída.
 
-## Por qué 18 s
+## Actualización 26/dic/2026: 10 s y 5 s
+
+Reemplaza los 18 s de MTXCA que figuran más abajo: el CAE espera 10 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS`) y, si no vuelve, cada consulta de verificación espera 5 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS_VERIFICACION`). ARCA colgado: unos 15 s hasta saltar a CAEA; 20 s si contesta el último número pero no la consulta del comprobante. WSFE sigue en 18 s.
+
+Si ARCA autorizó y la verificación tampoco contesta, **sí queda un hueco** en el PV 10 hasta que lo resuelve `facturacion:cargar-huecos-arca` (10:00).
+
+El clasificador ya no toma el número de factura del aviso "CAE del comprobante N" como código de ARCA. Al recuperar un CAE tras un corte, se comparan importe, fecha y receptor.
+
+Si ARCA rechaza por número fuera de secuencia o fecha anterior (WSFE 10016; MTXCA 102 y 104), se consulta ese número: si es la misma factura, se reusa el CAE; si no, se muestra el rechazo y no se salta a CAEA.
+
+## Por qué 18 s (valor anterior)
 
 Datos de `arca_solicita_cae_fin` del 16 al 23/dic (n = 532):
 

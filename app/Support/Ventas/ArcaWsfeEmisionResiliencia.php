@@ -343,11 +343,15 @@ final class ArcaWsfeEmisionResiliencia
             }
         }
 
+        // El aviso propio "…solicitar el CAE del comprobante 10005" trae el número de factura:
+        // no es un código de ARCA y no puede impedir el salto a CAEA.
+        $sinNumeroPropio = preg_replace('/cae del comprobante\s+\d+/u', 'cae del comprobante', $m) ?? $m;
+
         // Códigos de error explícitos de ARCA: 600/700 (WSAA) son sistema; 10xxx (WSFE) son datos.
-        if (preg_match('/(?<![0-9])1[0-9]{4}(?![0-9])/', $m)) {
+        if (preg_match('/(?<![0-9])1[0-9]{4}(?![0-9])/', $sinNumeroPropio)) {
             return self::CLASE_DATOS;
         }
-        if (preg_match('/(?<![0-9])(?:6\d{2}|7\d{2})(?![0-9])/', $m)) {
+        if (preg_match('/(?<![0-9])(?:6\d{2}|7\d{2})(?![0-9])/', $sinNumeroPropio)) {
             // 600 ValidacionDeToken, 601 Cuit no autorizado, etc. ARCA dio respuesta clara → datos.
             return self::CLASE_DATOS;
         }
@@ -514,6 +518,27 @@ final class ArcaWsfeEmisionResiliencia
             'aplicar_timeout_pos_arca',
             'soap_timeout_arca_pos',
         ]));
+    }
+
+    /**
+     * Opciones para verificar en ARCA un comprobante cuyo CAE no volvió: espera más corta
+     * que la del CAE. Sin timeout POS activo, o sin valor configurado, no cambia nada.
+     *
+     * @param  array<string, mixed>  $opcionesTimeout
+     * @return array<string, mixed>
+     */
+    public static function opcionesTimeoutVerificacion(array $opcionesTimeout, ?string $webservice = null): array
+    {
+        $timeoutCae = self::soapTimeoutPosParaOpciones($opcionesTimeout, $webservice);
+        $timeoutVerificacion = (int) config(self::configKey($webservice).'.soap_timeout_pos_verificacion', 0);
+
+        if ($timeoutCae === null || $timeoutVerificacion <= 0) {
+            return $opcionesTimeout;
+        }
+
+        $opcionesTimeout['soap_timeout_arca_pos'] = min($timeoutCae, max(5, $timeoutVerificacion));
+
+        return $opcionesTimeout;
     }
 
     /**

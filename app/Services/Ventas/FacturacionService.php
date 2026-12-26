@@ -13029,6 +13029,7 @@ class FacturacionService
 							$codigoTipoTransaccion,
 							$puntoventa,
 							(int) $numeroComprobante,
+							$dataCAE,
 							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
 						);
 						if ($caeRecuperado !== null) {
@@ -13053,8 +13054,8 @@ class FacturacionService
 							);
 						}
 					} elseif ($this->esErrorNumeroYaAutorizadoArca($msgError)) {
-						// Deadlock/rollback después del CAE: ARCA ya tiene el número. Reusar ese CAE
-						// si es el mismo comprobante, en vez de saltar al siguiente y dejar hueco.
+						// Deadlock/rollback después del CAE, o reenvío del mismo número: ARCA ya lo tiene.
+						// Reusar ese CAE si es el mismo comprobante. Si no lo tiene, el rechazo sigue y no salta a CAEA.
 						$caeRecuperado = $this->recuperarCaeSiNumeroYaAutorizado(
 							$empresa,
 							$codigoTipoTransaccion,
@@ -13068,6 +13069,7 @@ class FacturacionService
 								'numero' => $numeroComprobante,
 								'puntoventa' => $puntoventa->codigo ?? null,
 								'cae' => $caeRecuperado['cae'] ?? null,
+								'msg' => $msgError,
 							]);
 							$cae = $caeRecuperado;
 						} else {
@@ -13351,11 +13353,18 @@ class FacturacionService
 	 *
 	 * @return array{cae:string,fechavencimientocae:string}|null
 	 */
-	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante, array $opcionesTimeout = []): ?array
+	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante, array $dataCAE, array $opcionesTimeout = []): ?array
 	{
 		if (! FacturacionCircuitoAfipSupport::esModoEmisionArcaOnline($puntoventa->modofacturacion ?? null)) {
 			return null;
 		}
+
+		// ARCA ya no contestó el CAE: la verificación espera menos para saltar antes a CAEA.
+		$opcionesTimeout = \App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutVerificacion(
+			$opcionesTimeout,
+			$puntoventa->webservice ?? null,
+		);
+		$socketTimeoutPrevio = ini_get('default_socket_timeout');
 
 		try {
 			$ultimo = $this->facturaelectronicaService->traeUltimoNumeroComprobante(
@@ -13364,24 +13373,43 @@ class FacturacionService
 				$puntoventa,
 				$opcionesTimeout,
 			);
+
+			if ($ultimo === -1 || (int) $ultimo < $numeroComprobante) {
+				return null;
+			}
+
+			$consulta = $this->facturaelectronicaService->consultaCompEnviado(
+				$empresa->nroinscripcion,
+				$codigoTipoTransaccion,
+				$puntoventa,
+				$numeroComprobante,
+				$opcionesTimeout,
+			);
 		} catch (\Throwable $e) {
 			return null;
+		} finally {
+			// El cliente SOAP cambia este ini para todo el proceso; no dejar el valor corto.
+			ini_set('default_socket_timeout', (string) $socketTimeoutPrevio);
 		}
-
-		if ($ultimo === -1 || (int) $ultimo < $numeroComprobante) {
-			return null;
-		}
-
-		$consulta = $this->facturaelectronicaService->consultaCompEnviado(
-			$empresa->nroinscripcion,
-			$codigoTipoTransaccion,
-			$puntoventa,
-			$numeroComprobante,
-			$opcionesTimeout,
-		);
 
 		if (! is_array($consulta) || empty($consulta['cae'])) {
 			return null;
+		}
+
+		// Otro proceso pudo haber usado el número. WSFEX no informa importe ni receptor: ahí no se puede comparar.
+		if (array_key_exists('imp_total', $consulta)) {
+			$motivo = \App\Support\Ventas\ArcaCaeRecuperadoSupport::motivoNoCoincide($dataCAE, $consulta);
+			if ($motivo !== null) {
+				Log::warning('facturacion.arca.cae_verificacion_no_coincide', [
+					'numero' => $numeroComprobante,
+					'puntoventa' => $puntoventa->codigo ?? null,
+					'motivo' => $motivo,
+					'total_local' => $dataCAE['total'] ?? null,
+					'total_arca' => $consulta['imp_total'] ?? null,
+				]);
+
+				return null;
+			}
 		}
 
 		return [
@@ -13394,9 +13422,19 @@ class FacturacionService
 	{
 		$m = strtolower($mensaje);
 
-		return str_contains($m, '10016')
+		if (str_contains($m, '10016')
 			|| str_contains($m, 'proximo a autorizar')
-			|| str_contains($m, 'próximo a autorizar');
+			|| str_contains($m, 'próximo a autorizar')) {
+			return true;
+		}
+
+		// MTXCA no usa 10016: el número fuera de secuencia es el 102 y la fecha anterior a la última, el 104.
+		// Si el reenvío trae ese rechazo, el número pudo haber quedado autorizado en el intento anterior.
+		return preg_match('/\[\s*(?:102|104)\s*\]/', $m) === 1
+			|| str_contains($m, 'mayor en 1 al último informado')
+			|| str_contains($m, 'mayor en 1 al ultimo informado')
+			|| str_contains($m, 'fecha de emisión debe ser mayor o igual')
+			|| str_contains($m, 'fecha de emision debe ser mayor o igual');
 	}
 
 	/**
