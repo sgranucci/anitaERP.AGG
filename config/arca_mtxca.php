@@ -135,7 +135,7 @@ return [
     'soap_timeout' => (int) env('ARCA_MTXCA_SOAP_TIMEOUT', 60),
 
     /** Timeout SOAP en POS; por defecto comparte ARCA_WSFE_SOAP_TIMEOUT_POS */
-    'soap_timeout_pos' => (int) env('ARCA_MTXCA_SOAP_TIMEOUT_POS', env('ARCA_WSFE_SOAP_TIMEOUT_POS', 18)),
+    'soap_timeout_pos' => (int) env('ARCA_MTXCA_SOAP_TIMEOUT_POS', env('ARCA_WSFE_SOAP_TIMEOUT_POS', 10)),
 
     /** Espera de cada consulta posterior a un CAE que no volvió. 0 = igual que soap_timeout_pos. */
     'soap_timeout_pos_verificacion' => (int) env('ARCA_MTXCA_SOAP_TIMEOUT_POS_VERIFICACION', 0),

@@ -28,9 +28,9 @@ Verificación hecha: `php -l` en los dos archivos PHP, `config:clear`, y `soapTi
 
 ## Actualización 26/dic/2026: 10 s y 5 s
 
-Reemplaza los 18 s de MTXCA que figuran más abajo: el CAE espera 10 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS`) y, si no vuelve, cada consulta de verificación espera 5 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS_VERIFICACION`). ARCA colgado: unos 15 s hasta saltar a CAEA; 20 s si contesta el último número pero no la consulta del comprobante. WSFE sigue en 18 s.
+Reemplaza los 18 s que figuran más abajo. El CAE espera 10 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS` en El Bierzo, `ARCA_WSFE_SOAP_TIMEOUT_POS` en AGG). En MTXCA, si el CAE no vuelve, cada consulta de verificación espera 5 s (`ARCA_MTXCA_SOAP_TIMEOUT_POS_VERIFICACION`). ARCA colgado: unos 15 s hasta saltar a CAEA; 20 s si contesta el último número pero no la consulta del comprobante.
 
-Si ARCA autorizó y la verificación tampoco contesta, **sí queda un hueco** en el PV 10 hasta que lo resuelve `facturacion:cargar-huecos-arca` (10:00).
+Si ARCA autorizó y la verificación tampoco contesta, **sí queda un hueco** hasta que lo resuelve `facturacion:cargar-huecos-arca`.
 
 El clasificador ya no toma el número de factura del aviso "CAE del comprobante N" como código de ARCA. Al recuperar un CAE tras un corte, se comparan importe, fecha y receptor.
 
@@ -126,4 +126,4 @@ grep -h 'facturacion.pedido.profile' storage/logs/laravel-2026-12-*.log | grep -
 
 Señales para reabrir el tema de la transacción:
 - Más de un `lock wait` o `Lock_time` mayor a 5 s sobre `pedido_articulo` o `venta`.
-- Pedidos con `arca_solicita_cae_fin` cerca de 18 s o más de una caída de ARCA por día.
+- Pedidos con `arca_solicita_cae_fin` cerca de 10 s o más de una caída de ARCA por día.

@@ -349,7 +349,7 @@ return [
 
     /**
      * Timeout SOAP (segundos) solo para la lectura previa de último número ARCA en el POS.
-     * La emisión sigue usando ARCA_WSFE_SOAP_TIMEOUT_POS (p. ej. 18).
+     * La emisión sigue usando ARCA_WSFE_SOAP_TIMEOUT_POS (p. ej. 10).
      */
     'preview_arca_soap_timeout' => max(5, (int) env('GASTRONOMIA_PREVIEW_ARCA_SOAP_TIMEOUT', 10)),
 

@@ -157,7 +157,7 @@ return [
      * Más corto que soap_timeout para no bloquear al cajero si ARCA está lento o caído.
      * 0 = no aplicar (usar soap_timeout en POS también).
      */
-    'soap_timeout_pos' => (int) env('ARCA_WSFE_SOAP_TIMEOUT_POS', 18),
+    'soap_timeout_pos' => (int) env('ARCA_WSFE_SOAP_TIMEOUT_POS', 10),
 
     /**
      * Receptor en comprobantes (RG4444 / manual WSFEv1). Compartido entre unidades de negocio.
