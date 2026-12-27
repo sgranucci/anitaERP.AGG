@@ -466,7 +466,16 @@ class EstacionamientoProcesoFacturacionController extends Controller
         $linea = CuentaEstacionamientoLinea::query()
             ->where('cuenta_estacionamiento_id', $cuentaId)
             ->where('id', $lineaId)
-            ->firstOrFail();
+            ->first();
+
+        if ($linea === null) {
+            return response()->json([
+                'ok' => true,
+                'cuenta' => $this->cuentaService->enriquecerCuentaParaApi(
+                    $this->cuentaService->cuentaConLineas($cuentaId)
+                ),
+            ]);
+        }
 
         try {
             $this->cuentaService->eliminarLinea($linea);

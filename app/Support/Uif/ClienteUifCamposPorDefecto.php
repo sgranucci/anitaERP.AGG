@@ -48,7 +48,7 @@ final class ClienteUifCamposPorDefecto
             $data[$campoCadenaVacia] = trim((string) ($data[$campoCadenaVacia] ?? ''));
         }
 
-        return $data;
+        return self::completarCodigoPostal($data);
     }
 
     /**
@@ -68,6 +68,35 @@ final class ClienteUifCamposPorDefecto
         if (isset($data['actividadso']) && trim((string) $data['actividadso']) === '') {
             $data['actividadso'] = null;
         }
+
+        if (array_key_exists('codigopostal', $data)) {
+            $data = self::completarCodigoPostal($data);
+        }
+
+        return $data;
+    }
+
+    /**
+     * cliente_uif.codigopostal es NOT NULL. ConvertEmptyStringsToNull deja el CP
+     * en null cuando la localidad del maestro tiene el código en blanco.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function completarCodigoPostal(array $data): array
+    {
+        $cp = trim((string) ($data['codigopostal'] ?? ''));
+        if ($cp === '') {
+            $localidadId = (int) ($data['localidad_uif_id'] ?? 0);
+            if ($localidadId > 0) {
+                $desdeLocalidad = trim((string) DB::table('localidad_uif')->where('id', $localidadId)->value('codigopostal'));
+                if ($desdeLocalidad !== '') {
+                    $cp = $desdeLocalidad;
+                }
+            }
+        }
+
+        $data['codigopostal'] = mb_substr($cp, 0, 8);
 
         return $data;
     }

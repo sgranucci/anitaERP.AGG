@@ -160,6 +160,18 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | Residual cierre jornada 25 empresa 1 MP −3900 | A las 09:01 el Z Waitry iba 3900 detrás del asiento; a las 09:30 Z y contabilizado cerraron en 953200 | Sin asiento faltante |
 | Impresora `192.168.20.162:9100` timeout 25/12 18:16 | Corte puntual | Puerto alcanzable el 26/12 |
 
+### Warnings Laravel / tráfico (AGG / 2026-12-26)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| HTTP 500 bingo habilitar turno | `usuario_habilitado_id` 666 no existe; el INSERT caía en la FK | La habilitación rechaza el usuario inexistente con 422 |
+| HTTP 404 DELETE línea gastro 412482 | Segundo borrado de una línea ya eliminada (`firstOrFail`) | Si la línea ya no está, responde la cuenta actual |
+| `guardaCliente_Uif` codigopostal null | Localidad Pompeya sin CP; el vacío llegaba null a una columna NOT NULL | CP vacío se completa desde la localidad o queda en blanco |
+| NC estacionamiento FAC B 00050-00030338 | Cortesía $0,01: desde el 24/12 el mínimo de la NC se mandaba negativo a ARCA | El mínimo fiscal queda en +0,01; el signo lo aplica la grabación |
+| Ticket canje 7970 `ncjetdirec` | Salidas 25 y 40 (Caja 4 y 5 Biyemas) sin la t final | Comando corregido; la impresión normaliza el typo |
+| Slow `MAX(desdefecha)` padrón ARBA y EXISTS CABA | Sin índice por fecha; recorrían millones de filas | La vigencia lee el período de la última carga o de la última fila |
+| Slow cuentas gastro `PV OR identificador_pc` | El OR no usaba índice (~320k filas) | Dos lecturas por índice y `whereIn` |
+
 ### Warnings Laravel (El Bierzo / 2026-12)
 
 | Señal en digest | Causa | Estado |

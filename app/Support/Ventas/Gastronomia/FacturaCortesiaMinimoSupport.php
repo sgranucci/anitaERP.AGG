@@ -3,12 +3,14 @@
 namespace App\Support\Ventas\Gastronomia;
 
 use App\Services\Ventas\Gastronomia\GastronomiaFacturacionService;
-use Illuminate\Support\Facades\DB;
 
 /**
- * Cortesía 100 %: el comprobante fiscal queda en ±$0,01 desde el cálculo,
+ * Cortesía 100 %: el comprobante fiscal queda en $0,01 desde el cálculo,
  * antes de grabar venta / pedir CAE. ImpuestoService redondea netos exentos a $0
  * o a $0,02 por línea; este ajuste cierra el Total y el concepto Exento.
+ *
+ * ARCA exige ImpTotal e ImpOpEx >= 0 también en la nota de crédito. El signo
+ * de la NC lo aplica la grabación (`total * signo`); acá el mínimo es positivo.
  */
 final class FacturaCortesiaMinimoSupport
 {
@@ -23,19 +25,7 @@ final class FacturaCortesiaMinimoSupport
             return $calculo;
         }
 
-        $signo = 1;
-        $tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
-        if ($tipoId > 0) {
-            // DB crudo: el accessor de Tipotransaccion convierte signo a S/R.
-            $signoTipo = (int) (DB::table('tipotransaccion')->where('id', $tipoId)->value('signo') ?? 1);
-            if ($signoTipo < 0) {
-                $signo = -1;
-            }
-        }
-
-        $minimo = $signo < 0
-            ? -GastronomiaFacturacionService::IMPORTE_MINIMO_FACTURA
-            : GastronomiaFacturacionService::IMPORTE_MINIMO_FACTURA;
+        $minimo = GastronomiaFacturacionService::IMPORTE_MINIMO_FACTURA;
 
         $total = round((float) ($calculo['totalcomprobante'] ?? 0), 2);
         if (abs($total - $minimo) <= 0.001) {

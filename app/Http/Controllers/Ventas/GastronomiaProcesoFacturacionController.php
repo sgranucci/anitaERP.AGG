@@ -755,7 +755,11 @@ class GastronomiaProcesoFacturacionController extends Controller
         $linea = CuentaGastronomiaLinea::query()
             ->where('cuenta_gastronomia_id', $cuentaId)
             ->where('id', $lineaId)
-            ->firstOrFail();
+            ->first();
+
+        if ($linea === null) {
+            return response()->json(['ok' => true, 'cuenta' => $this->cuentaService->cuentaConLineas($cuentaId)]);
+        }
 
         try {
             $this->cuentaService->eliminarLinea($linea);

@@ -6,6 +6,7 @@ use App\Models\Configuracion\Salida;
 use App\Models\Ventas\ConfiguracionPuntoventaGastronomia;
 use App\Models\Ventas\GastronomiaCrown\GastroCrownComanda;
 use App\Models\Ventas\GastronomiaCrown\GastroCrownCuenta;
+use App\Support\Ventas\NcjetdirectSalidaSupport;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -116,7 +117,7 @@ final class GastronomiaCrownPrintSupport
         }
         file_put_contents($tmp, $texto);
 
-        $cmdPlantilla = (string) $salida->comando;
+        $cmdPlantilla = NcjetdirectSalidaSupport::normalizarPlantilla((string) $salida->comando);
         if (! str_contains($cmdPlantilla, '%s')) {
             $cmdPlantilla .= ' "%s"';
         }
@@ -207,7 +208,7 @@ final class GastronomiaCrownPrintSupport
             $tmp = tempnam(sys_get_temp_dir(), 'gc_hotel_');
             if ($tmp !== false) {
                 file_put_contents($tmp, $texto);
-                $cmdPlantilla = (string) $salida->comando;
+                $cmdPlantilla = NcjetdirectSalidaSupport::normalizarPlantilla((string) $salida->comando);
                 if (! str_contains($cmdPlantilla, '%s')) {
                     $cmdPlantilla .= ' "%s"';
                 }

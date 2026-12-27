@@ -38,7 +38,7 @@ final class ViandaVoucherService
             ];
         }
 
-        $comando = trim((string) $salida->comando);
+        $comando = \App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando));
         if ($comando === '' || ! str_contains($comando, '%s')) {
             return [
                 'ok' => false,

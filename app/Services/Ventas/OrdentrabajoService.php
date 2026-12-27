@@ -1297,7 +1297,7 @@ class OrdentrabajoService
 			}
 
 			$exitCode = 0;
-			passthru(sprintf(trim((string) $salida->comando), $path), $exitCode);
+			passthru(sprintf(\App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando)), $path), $exitCode);
 
 			if ($exitCode !== 0) {
 				return redirect()->back()->with('errores', [
@@ -1984,7 +1984,7 @@ class OrdentrabajoService
 			return null;
 		}
 
-		$comando = trim((string) $salida->comando);
+		$comando = \App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando));
 		if ($comando === '') {
 			return null;
 		}
@@ -3127,7 +3127,7 @@ class OrdentrabajoService
 		$usuario_id = Auth::user()->id;
         $seteosalida = $this->seteoSalidaRepository->buscaSeteo($usuario_id, SeteoSalidaProgramaSupport::VENTAS_REPEMISIONOT);
 
-		$cmd = sprintf($seteosalida->salidas->comando, $path, $nombreQR);
+		$cmd = sprintf(\App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla((string) $seteosalida->salidas->comando), $path, $nombreQR);
 		//system($comando);
 
 		if ($tipoEmision == 'STOCK')

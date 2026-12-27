@@ -107,6 +107,7 @@ class Cliente_UifService
 
 			$data = ClienteUifCamposPorDefecto::aplicarEnAlta($data);
 			$data = ClienteUifLocalidadSupport::aplicar($data);
+			$data = ClienteUifCamposPorDefecto::completarCodigoPostal($data);
 
 			$cliente_uif = $this->cliente_uifRepository->create($data);
 
@@ -190,6 +191,9 @@ class Cliente_UifService
 
 			$data = ClienteUifCamposPorDefecto::aplicarEnActualizacion($data);
 			$data = ClienteUifLocalidadSupport::aplicar($data);
+			if (array_key_exists('codigopostal', $data)) {
+				$data = ClienteUifCamposPorDefecto::completarCodigoPostal($data);
+			}
 
 			$actualizarRiesgo = ! esCajeroUifSinSupervisor();
 

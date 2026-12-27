@@ -993,7 +993,7 @@ class ArticuloController extends Controller
             ]);
         }
 
-        $comando = trim((string) $seteosalida->salidas->comando);
+        $comando = \App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $seteosalida->salidas->comando));
         if ($comando === '' || ! str_contains($comando, '%s')) {
             Storage::disk('local')->delete($nombreEtiqueta);
 

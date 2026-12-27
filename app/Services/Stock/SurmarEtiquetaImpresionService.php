@@ -112,7 +112,7 @@ class SurmarEtiquetaImpresionService
 
         $exitCode = 0;
         try {
-            passthru(sprintf(trim((string) $salida->comando), $path), $exitCode);
+            passthru(sprintf(\App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando)), $path), $exitCode);
         } finally {
             Storage::disk('local')->delete($rel);
         }

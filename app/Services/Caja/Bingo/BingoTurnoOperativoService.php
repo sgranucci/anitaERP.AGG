@@ -7,6 +7,7 @@ use App\Models\Caja\Bingo\ConfiguracionPuntoventaBingo;
 use App\Models\Caja\Bingo\JornadaBingo;
 use App\Models\Caja\Bingo\TurnoBingo;
 use App\Models\Caja\Bingo\TurnoOperativoBingo;
+use App\Models\Seguridad\Usuario;
 use App\Support\Caja\Bingo\BingoRendicionCalculoSupport;
 use App\Support\Caja\Bingo\BingoTurnoOperativoTotalesSupport;
 use App\Support\Ventas\GastronomiaTurnoMediosContadoCierreSupport;
@@ -143,6 +144,10 @@ final class BingoTurnoOperativoService
 
         if ($usuarioHabilitadoId <= 0 || Auth::id() === null) {
             throw new InvalidArgumentException('Usuario inválido.');
+        }
+
+        if (! Usuario::query()->whereKey($usuarioHabilitadoId)->exists()) {
+            throw new InvalidArgumentException('El usuario habilitado no existe.');
         }
 
         if ($montoHabilitacion < 0) {

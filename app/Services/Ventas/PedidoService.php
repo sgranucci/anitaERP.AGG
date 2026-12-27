@@ -448,7 +448,7 @@ class PedidoService
 
 	private function ejecutarImpresionPedidoEnSalida(Salida $salida, string $rutaPdf): ?string
 	{
-		$comando = sprintf(trim((string) $salida->comando), $rutaPdf);
+		$comando = sprintf(\App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando)), $rutaPdf);
 		if (trim($comando) === '') {
 			return 'comando de impresora vacío';
 		}
