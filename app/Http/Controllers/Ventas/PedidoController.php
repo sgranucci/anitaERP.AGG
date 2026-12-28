@@ -210,7 +210,7 @@ class PedidoController extends Controller
 	public function contextoFacturacion(int $id)
 	{
 		if (! PedidoListadoSupport::usuarioPuedeFacturarPedido()) {
-			can('editar-pedidos');
+			can('crear-factura');
 		}
 
 		$pedido = $this->pedidoService->leePedido($id);
@@ -1110,7 +1110,9 @@ class PedidoController extends Controller
 			&& can('transferir-pedido-despacho', false)
 			&& empty($soloConsulta);
 
+		$puedeFacturarPedido = PedidoListadoSupport::usuarioPuedeEmitirFacturaPedido();
 		$abrirFacturaPedidoAlCargar = request()->boolean('facturar') && $mostrarFacturarPedido
+			&& $puedeFacturarPedido
 			&& $pedido->estadopedido != 'Suspendido';
 
 		$pedidoOrigenAnita = PedidoOrigenSupport::esDeAnita((int) $pedido->id);
@@ -1124,7 +1126,7 @@ class PedidoController extends Controller
 			'tipotransacciondefault_id', 'puntoventaremitodefault_id', 'formapago_query', 'incoterm_query',
 			'unidadmedida_query', 'actividad_arca_query', 'soloConsulta', 'ocultarVolver', 'puedeActualizarPedido',
 			'filtrosQuery', 'esPedidoDespacho', 'pedidoTransferido', 'pedidoCerradoComoFacturado',
-			'mostrarFacturarPedido', 'mostrarTransferirDespacho',
+			'mostrarFacturarPedido', 'puedeFacturarPedido', 'mostrarTransferirDespacho',
 			'abrirFacturaPedidoAlCargar'));
     }
 

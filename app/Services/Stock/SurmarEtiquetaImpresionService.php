@@ -7,7 +7,9 @@ use App\Repositories\Configuracion\SeteosalidaRepositoryInterface;
 use App\Support\Configuracion\SalidaImpresionFallbackSupport;
 use App\Support\Configuracion\SeteoSalidaProgramaSupport;
 use App\Support\Stock\SurmarSupport;
+use App\Support\Ventas\NcjetdirectSalidaSupport;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
@@ -47,7 +49,7 @@ class SurmarEtiquetaImpresionService
      */
     public function salidaConfigurada(?int $usuarioId = null): ?array
     {
-        $usuarioId = $usuarioId ?: (int) Auth::id();
+        $usuarioId = $this->usuarioIdImpresion($usuarioId);
         $seteo = $this->seteoSalidaRepository->buscaSeteo($usuarioId, $this->programa());
         if (! $seteo || ! $seteo->salidas) {
             return null;
@@ -76,18 +78,20 @@ class SurmarEtiquetaImpresionService
      * Envía ZPL a la impresora configurada (Zebra red / CUPS raw).
      *
      * @param  list<string>|string  $zplOrZpls
+     * @param  string|null  $programa  Clave de seteosalida; null = recepción.
      * @return array{ok:bool,mensaje:string,salida:?string}
      */
-    public function enviarZplAImpresora(string|array $zplOrZpls, ?int $usuarioId = null): array
+    public function enviarZplAImpresora(string|array $zplOrZpls, ?int $usuarioId = null, ?string $programa = null): array
     {
-        $usuarioId = $usuarioId ?: (int) Auth::id();
+        $usuarioId = $this->usuarioIdImpresion($usuarioId);
+        $programaSeteo = $programa ?? $this->programa();
         $zpls = is_array($zplOrZpls) ? $zplOrZpls : [$zplOrZpls];
         $zpls = array_values(array_filter(array_map('strval', $zpls)));
         if ($zpls === []) {
             return ['ok' => false, 'mensaje' => 'No hay ZPL para imprimir.', 'salida' => null];
         }
 
-        $seteo = $this->seteoSalidaRepository->buscaSeteo($usuarioId, $this->programa());
+        $seteo = $this->seteoSalidaRepository->buscaSeteo($usuarioId, $programaSeteo);
         if (! $seteo || ! $seteo->salidas) {
             return [
                 'ok' => false,
@@ -109,18 +113,53 @@ class SurmarEtiquetaImpresionService
         $rel = 'tmp/eti-surmar-'.Str::random(10).'.txt';
         Storage::disk('local')->put($rel, $contenido);
         $path = Storage::path($rel);
+        if (! is_file($path) || filesize($path) < 1) {
+            Storage::disk('local')->delete($rel);
 
-        $exitCode = 0;
+            return [
+                'ok' => false,
+                'mensaje' => 'No se pudo armar el archivo de la etiqueta para imprimir.',
+                'salida' => (string) $salida->nombre,
+            ];
+        }
+
         try {
-            passthru(sprintf(\App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando)), $path), $exitCode);
+            $resultadoCmd = NcjetdirectSalidaSupport::ejecutar(trim((string) $salida->comando), $path, 90);
+        } catch (\Throwable $e) {
+            Log::warning('surmar.etiqueta.impresion_excepcion', [
+                'usuario_id' => $usuarioId,
+                'programa' => $programaSeteo,
+                'salida' => (string) $salida->nombre,
+                'mensaje' => $e->getMessage(),
+            ]);
+
+            return [
+                'ok' => false,
+                'mensaje' => 'No se pudo enviar a la impresora «'.$salida->nombre.'». '.$e->getMessage(),
+                'salida' => (string) $salida->nombre,
+            ];
         } finally {
             Storage::disk('local')->delete($rel);
         }
 
-        if ($exitCode !== 0) {
+        Log::info('surmar.etiqueta.impresion', [
+            'usuario_id' => $usuarioId,
+            'programa' => $programaSeteo,
+            'salida' => (string) $salida->nombre,
+            'zpls' => count($zpls),
+            'bytes' => strlen($contenido),
+            'ok' => (bool) ($resultadoCmd['ok'] ?? false),
+            'exit_code' => $resultadoCmd['exit_code'] ?? null,
+            'stderr' => $resultadoCmd['stderr'] ?? '',
+        ]);
+
+        if (! ($resultadoCmd['ok'] ?? false)) {
+            $detalle = trim((string) ($resultadoCmd['stderr'] ?? ''));
+
             return [
                 'ok' => false,
-                'mensaje' => 'No se pudo enviar a la impresora «'.$salida->nombre.'». Verifique red/CUPS y el comando Zebra.',
+                'mensaje' => 'No se pudo enviar a la impresora «'.$salida->nombre.'».'
+                    .($detalle !== '' ? ' '.$detalle : ' Verifique red y el comando Zebra.'),
                 'salida' => (string) $salida->nombre,
             ];
         }
@@ -134,6 +173,23 @@ class SurmarEtiquetaImpresionService
                 : ('Etiqueta enviada a «'.$salida->nombre.'».'),
             'salida' => (string) $salida->nombre,
         ];
+    }
+
+    /**
+     * Configura salida graba con session('usuario_id'); Auth::id() solo si no hay sesión.
+     */
+    private function usuarioIdImpresion(?int $usuarioId): int
+    {
+        if ($usuarioId !== null && $usuarioId > 0) {
+            return $usuarioId;
+        }
+
+        $sesion = (int) session('usuario_id');
+        if ($sesion > 0) {
+            return $sesion;
+        }
+
+        return (int) Auth::id();
     }
 
     /**

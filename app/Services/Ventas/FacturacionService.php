@@ -808,6 +808,13 @@ class FacturacionService
 		$totalComprobante = $this->impuestoService->buscaValor($conceptosTotales, 'concepto', 'Total', 'importe');
 
 		if ($dataFactura === []) {
+			if (EntornoEmpresaSupport::esElBierzo() && $this->flDivide && $this->flGrabaComprobanteDividido) {
+				return [
+					'error' => 'La división no deja ítems en este comprobante.',
+					'division_sin_lineas' => true,
+				];
+			}
+
 			return ['error' => 'No se puede facturar: el pedido no tiene ítems pesados. Cargue la pesada de al menos un ítem.'];
 		}
 
@@ -1022,9 +1029,15 @@ class FacturacionService
 				$retorno2 = PedidoFacturaAnitaDeferSupport::tomarYProgramar(
 					Self::generaUnaFacturaPorPedido($data, $cliente, $pedido)
 				);
-				$retorno2 = $this->ocultarComprobanteDivididoEnMensaje($retorno2);
 
-				$retorno = [$retorno1, $retorno2];
+				// Solo artículos NO DIVIDE: la factura Bierzo ya lleva todo el pedido.
+				// Con 100 % Villafranca no hay factura Bierzo y la pata vacía sigue siendo error.
+				if (! empty($retorno2['division_sin_lineas']) && $this->coeficienteCliente < 100) {
+					$retorno = [$retorno1];
+				} else {
+					$retorno2 = $this->ocultarComprobanteDivididoEnMensaje($retorno2);
+					$retorno = [$retorno1, $retorno2];
+				}
 		}
 
 		if ($retorno === null) {
@@ -12954,13 +12967,18 @@ class FacturacionService
 		bool $omitirEnvioMailAutomatico = false,
 		?bool $grabarVencaeAnita = null,
 	) {
+		// Villafranca (división 00015 y reparto 101 00001) y todo PV manual no piden CAE.
+		// Los circuitos dividido y 101 pasan por acá con la pata Villafranca y esperan seguir sin error.
+		$modoFacturacionPv = strtoupper(trim((string) ($puntoventa->modofacturacion ?? '')));
 		if (PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision((int) ($puntoventa->id ?? 0))
-			|| strtoupper(trim((string) ($puntoventa->modofacturacion ?? ''))) === 'M'
-			|| trim((string) ($puntoventa->webservice ?? '')) === ''
+			|| $modoFacturacionPv === 'M'
 		) {
+			return 'Success';
+		}
+		if (in_array($modoFacturacionPv, ['C', 'E'], true) && trim((string) ($puntoventa->webservice ?? '')) === '') {
 			throw new Exception(
 				'El punto de venta '.($puntoventa->codigo ?? $puntoventa->id ?? '?')
-				.' es manual o sin webservice (Villafranca/división): no puede solicitar CAE en ARCA.'
+				.' no tiene webservice configurado: no puede solicitar CAE en ARCA.'
 			);
 		}
 
@@ -14269,6 +14287,96 @@ class FacturacionService
 			$this->usaNumeradorVillafrancaPropio = false;
 			$this->ventaOrigenIdDivision = 0;
 			$this->numeroComprobanteDivision = 0;
+			$this->puntoVentaDivision_id = 0;
+			$this->coeficienteCliente = 0;
+			$this->coeficienteExtraCliente = 0;
+		}
+	}
+
+	/**
+	 * Reparto 101: emite la FAC Villafranca de un pedido cuyo REM Bierzo ya quedó grabado y
+	 * cuyo número ya se reservó en Anita (pendmae del REM lo referencia). Repite solo la
+	 * segunda pata de emitirFacturasDePedido, sin reservar otro número ni generar otro REM.
+	 * $soloCalcular = true no graba nada.
+	 *
+	 * @param  array<string, mixed>  $data  mismo payload que facturar por pedido
+	 * @return array<int|string, mixed>
+	 */
+	public function facturaVillafrancaReparto101ConNumeroReservado(array $data, int $numeroReservado, bool $soloCalcular): array
+	{
+		if (! EntornoEmpresaSupport::esElBierzo()) {
+			return ['error' => 'Solo El Bierzo.'];
+		}
+		if ($numeroReservado <= 0) {
+			return ['error' => 'Falta el número de FAC Villafranca reservado.'];
+		}
+
+		$cliente = $this->clienteQuery->traeClienteporId($data['cliente_id'] ?? 0);
+		if (! $cliente) {
+			return ['error' => 'Cliente inexistente'];
+		}
+		$tipotransaccion = $this->tipotransaccionRepository->find($data['tipotransaccion_id'] ?? 0);
+		if (! $tipotransaccion) {
+			return ['error' => 'Tipo de transacción inexistente'];
+		}
+		$pedidoQuery = $this->pedidoQuery->leePedidoporId($data['pedido_id'] ?? 0);
+		if (! $pedidoQuery) {
+			return ['error' => 'Pedido inexistente'];
+		}
+		$pedido = $pedidoQuery[0];
+		if (PedidoEstadoErpSupport::esTransferido($pedido->estado ?? null, $pedido->estadopedido ?? null)) {
+			return ['error' => 'El pedido ya fue transferido al despacho.'];
+		}
+
+		$plan = ElBierzoDivisionFacturaSupport::plan(
+			$cliente,
+			(string) ($pedido->transportes?->tipoexpreso ?? ''),
+			(string) ($tipotransaccion->codigo ?? '')
+		);
+		if ($plan === null || ! $plan['reparto101']) {
+			return ['error' => 'El pedido no es reparto 101.'];
+		}
+		$pv101 = VillafrancaFacturacionSupport::idPuntoVentaReparto101();
+		if ($pv101 <= 0) {
+			return ['error' => 'No está configurado el punto de venta Villafranca sucursal 1 para el reparto 101.'];
+		}
+
+		if ($errorPolitica = $this->errorPoliticaComercialFactura($cliente, $data)) {
+			return $errorPolitica;
+		}
+		if ($errorEntrega = $this->resolverLugarEntregaPedido($cliente, $pedido, $data, ! $soloCalcular)) {
+			return $errorEntrega;
+		}
+
+		$this->flCalculaDesdeGeneracionFactura = true;
+		$this->flDivide = true;
+		$this->flGrabaComprobanteDividido = true;
+		$this->usaNumeradorVillafrancaPropio = true;
+		$this->coeficienteExtraCliente = (float) $plan['extra'];
+		$this->coeficienteCliente = (float) $plan['porcentaje'];
+		$this->tasaImpuesto = (float) $plan['tasa'];
+		$this->numeroReservadoVillafrancaReparto101 = $numeroReservado;
+		$this->ventaOrigenIdDivision = 0;
+		$this->puntoVentaDivision_id = $pv101;
+		$data['puntoventa_id'] = $pv101;
+
+		try {
+			if ($soloCalcular) {
+				$resultado = $this->calculaFacturaPorPedido($data);
+
+				return is_array($resultado) ? $resultado + ['plan' => $plan] : ['error' => 'Respuesta inesperada'];
+			}
+
+			return PedidoFacturacionExclusivaSupport::ejecutar((int) $pedido->id, function () use ($data, $cliente, $pedido) {
+				return [PedidoFacturaAnitaDeferSupport::tomarYProgramar(
+					$this->generaUnaFacturaPorPedido($data, $cliente, $pedido)
+				)];
+			});
+		} finally {
+			$this->flDivide = false;
+			$this->flGrabaComprobanteDividido = false;
+			$this->usaNumeradorVillafrancaPropio = false;
+			$this->numeroReservadoVillafrancaReparto101 = 0;
 			$this->puntoVentaDivision_id = 0;
 			$this->coeficienteCliente = 0;
 			$this->coeficienteExtraCliente = 0;

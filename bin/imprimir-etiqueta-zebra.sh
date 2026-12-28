@@ -53,11 +53,12 @@ else
 fi
 
 if [[ -n "$host_socket" ]]; then
-  if timeout 3 bash -c "echo >/dev/tcp/${host_socket}/${PORT}" 2>/dev/null; then
-    enviar_por_socket "$host_socket"
+  # Una sola conexión: el ZPL sale en el mismo socket. Un probe previo (echo o
+  # abrir/cerrar 9100) hace que varias Zebra avancen una etiqueta en blanco.
+  if enviar_por_socket "$host_socket"; then
     exit 0
   fi
-  echo "Aviso: «${TARGET}» (${host_socket}) no acepta socket ${PORT}; intentando CUPS…" >&2
+  echo "Aviso: «${TARGET}» (${host_socket}) no aceptó el envío por socket ${PORT}; intentando CUPS…" >&2
 fi
 
 if ! command -v lp >/dev/null 2>&1; then

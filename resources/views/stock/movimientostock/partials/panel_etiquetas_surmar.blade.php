@@ -3,11 +3,13 @@
     $surmarEmpresaId = \App\Support\Stock\SurmarSupport::EMPRESA_ID;
     $surmarEntornoOk = \App\Support\Stock\SurmarSupport::esEmpresaSurmar($surmarEmpresaId);
     $etiquetasSurmarInicial = $etiquetasSurmarPorLinea ?? [];
+    $movimientoSurmarId = (int) ($movimientostock->id ?? 0);
 @endphp
 <div id="ms-panel-etiquetas-surmar" class="card card-outline card-info mb-0 h-100"
      style="display:none;"
      data-empresa-surmar="{{ $surmarEmpresaId }}"
      data-surmar-activo="{{ $surmarEntornoOk ? '1' : '0' }}"
+     data-movimiento-id="{{ $movimientoSurmarId }}"
      data-tipos="AP,DES,TRA">
     <div class="card-header py-2">
         <h3 class="card-title mb-0">
@@ -21,8 +23,9 @@
         </p>
         <p class="text-muted small mb-2">
             Escaneá el <strong>barcode</strong> (ID, ej. 16688) o el <strong>QR</strong> de la etiqueta.
-            También vale el código Anita <code>sku-nint-nap</code>. Solo <strong>DISPONIBLE</strong>.
+            También vale el código Anita <code>sku-nint-nap</code>.
             Primero hacé clic en el renglón del producto. Obligatorio por ítem en AP, DES y TRA.
+            La misma etiqueta puede usarse varias veces, en AP, DES y TRA, también en varios renglones.
             En <strong>AP</strong>, además emití etiquetas nuevas (en que separa / cantidad).
         </p>
         <div class="form-row align-items-end">
@@ -70,41 +73,65 @@
         <div id="ms-ap-emision-wrap" class="mt-2" style="display:none;">
             <p class="small mb-1 text-muted">
                 AP: tras piquear, cargá <strong>en que separa</strong> y una etiqueta por unidad (Anita <code>imprime_etiquetas</code>).
+                <kbd>F7</kbd> abre la emisión. Enter en el último campo o <kbd>F8</kbd> da Listo: graba el movimiento e imprime. Si se corta internet, el movimiento ya quedó grabado.
             </p>
-            <button type="button" class="btn btn-outline-info btn-sm mb-1" id="ms_ap_abrir_emision" disabled>
-                <i class="fa fa-tags"></i> Emitir etiquetas del renglón
+            <button type="button" class="btn btn-outline-info btn-sm mb-1" id="ms_ap_abrir_emision" disabled
+                    title="Emitir etiquetas del renglón (F7)">
+                <i class="fa fa-tags"></i> Emitir etiquetas del renglón (F7)
             </button>
             <div class="small" id="ms_ap_emision_resumen"></div>
         </div>
         <div id="ms-etiquetas-emitidas-wrap" class="mt-2" style="display:none;">
-            <p class="small mb-1"><strong>Etiquetas emitidas</strong> por este movimiento. Reimprimir no genera etiquetas nuevas.</p>
+            <p class="small mb-1"><strong>Etiquetas emitidas</strong> por este movimiento. Reimprimir no genera etiquetas nuevas.
+                Marcá las que querés y usá <strong>Reimprimir marcadas</strong>, o el tilde del encabezado para todas.
+                Si se emitió alguna de más, anulala con la cruz: tiene que quedar al menos una por renglón.</p>
             <div class="table-responsive" style="max-height: 180px; overflow:auto;">
-                <table class="table table-sm table-bordered mb-1">
+                <table class="table table-sm table-bordered mb-1" id="ms-tabla-etiquetas-emitidas">
                     <thead style="background:#85C1E9;color:#17202A;">
                     <tr>
+                        <th class="text-center" style="width:2.2rem;" title="Marcar todas">
+                            <input type="checkbox" id="ms_etiq_emitidas_sel_todas" aria-label="Marcar todas las etiquetas emitidas">
+                        </th>
                         <th>ID</th>
                         <th>SKU</th>
                         <th class="text-right">Neto</th>
                         <th>Lote</th>
-                        <th class="text-center" style="width:2.5rem;"></th>
+                        <th class="text-center" style="width:4.5rem;"></th>
                     </tr>
                     </thead>
                     <tbody id="ms-tbody-etiquetas-emitidas"></tbody>
                 </table>
             </div>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="ms_etiqueta_reimprimir_emitidas">
-                <i class="fa fa-print"></i> Reimprimir etiquetas emitidas
-            </button>
+            <div class="d-flex flex-wrap align-items-center" style="gap: .35rem;">
+                <button type="button" class="btn btn-outline-primary btn-sm" id="ms_etiqueta_reimprimir_emitidas"
+                        title="Reimprimir las etiquetas marcadas">
+                    <i class="fa fa-print"></i> Reimprimir marcadas
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="ms_etiqueta_reimprimir_todas"
+                        title="Reimprimir todas las etiquetas emitidas (F8)">
+                    <i class="fa fa-print"></i> Reimprimir todas (F8)
+                </button>
+                <span class="small text-muted" id="ms_etiq_emitidas_sel_count"></span>
+            </div>
+            <div class="small mt-1" id="ms_etiqueta_reimprimir_msg"></div>
         </div>
+        @php
+            $imprimirEtiquetasSurmar = session()->hasOldInput()
+                ? (bool) old('imprimir_etiquetas_surmar')
+                : \App\Support\Stock\MovimientoStockPreferenciasUsuario::resolverImprimirEtiquetasSurmar();
+        @endphp
         <div class="form-check mt-2 mb-0">
-            <input type="checkbox" class="form-check-input" name="imprimir_etiquetas_surmar" id="imprimir_etiquetas_surmar" value="1" checked>
-            <label class="form-check-label small" for="imprimir_etiquetas_surmar">Imprimir etiquetas nuevas (ZPL) al guardar</label>
+            <input type="hidden" name="imprimir_etiquetas_surmar_presente" value="1">
+            <input type="checkbox" class="form-check-input" name="imprimir_etiquetas_surmar" id="imprimir_etiquetas_surmar" value="1" @checked($imprimirEtiquetasSurmar)>
+            <label class="form-check-label small" for="imprimir_etiquetas_surmar">Imprimir etiquetas nuevas al guardar (Listo ya graba e imprime)</label>
+            <div class="small" id="ms_imprimir_etiquetas_pref_msg"></div>
         </div>
     </div>
 </div>
 @include('stock.movimientostock.partials.modal_emision_etiqueta_ap_surmar')
 <input type="hidden" id="ms-resolver-etiqueta-surmar-url" value="{{ route('movimientostock_resolver_etiqueta_surmar') }}">
-<input type="hidden" id="ms-zpl-etiquetas-surmar-url" value="{{ route('movimientostock_zpl_etiquetas_surmar') }}">
+<input type="hidden" id="ms-anular-etiqueta-ap-surmar-url" value="{{ route('movimientostock_anular_etiqueta_ap_surmar') }}">
+<input type="hidden" id="ms-preferencia-imprimir-etiquetas-surmar-url" value="{{ route('movimientostock_preferencia_imprimir_etiquetas_surmar') }}">
 <input type="hidden" id="ms-ap-separa-default" value="{{ \App\Support\Stock\Surmar\SurmarUnidadmedidaSeparaSupport::idDefault() }}">
 <script type="application/json" id="ms-etiquetas-surmar-inicial">@json($etiquetasSurmarInicial)</script>
 <script type="application/json" id="ms-etiquetas-surmar-hijas">@json($etiquetasSurmarHijas ?? [])</script>

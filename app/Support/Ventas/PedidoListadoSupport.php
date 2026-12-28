@@ -2,13 +2,29 @@
 
 namespace App\Support\Ventas;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use Illuminate\Support\Collection;
 
 final class PedidoListadoSupport
 {
+    /**
+     * En El Bierzo facturar un pedido exige crear-factura: editar-pedidos lo tienen también los vendedores.
+     */
     public static function usuarioPuedeFacturarPedido(): bool
     {
-        return can('crear-factura', false) || can('editar-pedidos', false);
+        if (can('crear-factura', false)) {
+            return true;
+        }
+
+        return ! EntornoEmpresaSupport::esElBierzo() && can('editar-pedidos', false);
+    }
+
+    /**
+     * Botón Factura de la edición del pedido y emisión: solo El Bierzo lo restringe.
+     */
+    public static function usuarioPuedeEmitirFacturaPedido(): bool
+    {
+        return ! EntornoEmpresaSupport::esElBierzo() || self::usuarioPuedeFacturarPedido();
     }
 
     public static function usuarioPuedeFacturarReparto(): bool
@@ -61,6 +77,18 @@ final class PedidoListadoSupport
     public static function puedeFacturarDesdeIndex($pedido): bool
     {
         return self::diagnosticoFacturarDesdeIndex($pedido)['puede'];
+    }
+
+    /**
+     * Mismo criterio de pedido facturable para el lote por reparto, que se habilita con su propio permiso.
+     */
+    public static function puedeFacturarEnLote($pedido): bool
+    {
+        if (! self::usuarioPuedeFacturarReparto()) {
+            return false;
+        }
+
+        return self::diagnosticoFacturarDesdeIndex($pedido, false)['puede'];
     }
 
     /**
@@ -118,9 +146,9 @@ final class PedidoListadoSupport
     /**
      * @return array{puede: bool, aviso: ?string}
      */
-    private static function diagnosticoFacturarDesdeIndex($pedido): array
+    private static function diagnosticoFacturarDesdeIndex($pedido, bool $exigirPermiso = true): array
     {
-        if (! self::usuarioPuedeFacturarPedido()) {
+        if ($exigirPermiso && ! self::usuarioPuedeFacturarPedido()) {
             return ['puede' => false, 'aviso' => null];
         }
 

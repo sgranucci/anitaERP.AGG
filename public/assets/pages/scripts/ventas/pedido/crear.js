@@ -2415,9 +2415,24 @@
 		return isNaN(n) ? 0 : n;
 	}
 
-	/** Tolerancia |pesada − kilos línea|: ≥ este valor abre modal de aviso (kg). */
+	/** Sin porcentaje configurado: |pesada − kilos línea| ≥ este valor abre modal de aviso (kg). */
 	var TOLERANCIA_DIFERENCIA_PESADA_KG = 2;
 	var avisoDiferenciaPesadaCtx = null;
+
+	/** % de los kilos de la línea (Configuración general → Ventas, El Bierzo). null = kilos fijos. */
+	function toleranciaPesadaPct() {
+		var pct = parseFloat($('#modalAvisoDiferenciaPesada').attr('data-tolerancia-pct'));
+		return isNaN(pct) ? null : pct;
+	}
+
+	/** Como a-pedido.c: con porcentaje avisa solo si la diferencia lo supera (igual no avisa). */
+	function diferenciaPesadaFueraDeTolerancia(d) {
+		var pct = toleranciaPesadaPct();
+		if (pct === null) {
+			return d.diff >= TOLERANCIA_DIFERENCIA_PESADA_KG;
+		}
+		return d.diff - (d.kilo * pct / 100) > 0.0001;
+	}
 
 	function parseNumeroPesadaPedido(val) {
 		var n = parseFloat(String(val == null ? '' : val).replace(',', '.'));
@@ -2449,7 +2464,7 @@
 		if (!(d.pesada > 0) || !(d.kilo > 0)) {
 			return false;
 		}
-		if (d.diff < TOLERANCIA_DIFERENCIA_PESADA_KG) {
+		if (!diferenciaPesadaFueraDeTolerancia(d)) {
 			return false;
 		}
 		var $pesada = $tr.find('.pesada');
@@ -2488,6 +2503,18 @@
 		$('#aviso-diferencia-pesada-articulo').text(datos.articulo);
 		$('#aviso-diferencia-pesada-kilo').text(datos.kilo.toFixed(2) + ' kg');
 		$('#aviso-diferencia-pesada-pesada').text(datos.pesada.toFixed(2) + ' kg');
+		var pct = toleranciaPesadaPct();
+		if (pct !== null) {
+			$('#aviso-diferencia-pesada-diff').text(
+				datos.diff.toFixed(2) + ' kg, ' + (datos.diff * 100 / datos.kilo).toFixed(2) + ' % (tolerancia '
+				+ pct + ' % = ' + (datos.kilo * pct / 100).toFixed(2) + ' kg)'
+			);
+			$('#aviso-diferencia-pesada-texto').text(
+				'La pesada cargada difiere en más del ' + pct
+				+ ' % respecto de los kilos de la línea. Validá el valor o modificá la pesada.'
+			);
+			return;
+		}
 		$('#aviso-diferencia-pesada-diff').text(
 			datos.diff.toFixed(2) + ' kg (tolerancia < ' + TOLERANCIA_DIFERENCIA_PESADA_KG + ' kg)'
 		);

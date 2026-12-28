@@ -31,6 +31,12 @@ class SeteoSalidaProgramaSupport
     /** Etiquetas recepción / stock Surmar (ZPL a Zebra en red o PDF). */
     public const STOCK_ETIQUETA_SURMAR = 'stock_etiqueta_surmar';
 
+    /**
+     * Etiquetas de Movimientos Surmar: impresora propia, distinta de la de recepción.
+     * El prefijo hereda las salidas habilitadas para STOCK_ETIQUETA_SURMAR (SalidaParaProgramaSupport).
+     */
+    public const STOCK_ETIQUETA_SURMAR_MOVIMIENTO = 'stock_etiqueta_surmar_movimiento';
+
     /** Etiquetas de cliente El Bierzo (EPL Zebra, Anita l-eti_eltmanual). */
     public const VENTAS_CLIENTE_ETIQUETA = 'ventas_cliente_etiqueta';
 
@@ -45,6 +51,7 @@ class SeteoSalidaProgramaSupport
         self::UIF_EXPORTA_OPERACION => 'Exportación UIF',
         self::VENTAS_REPETIQUETAOT => 'Etiquetas de OT',
         self::STOCK_ETIQUETA_SURMAR => 'Etiquetas Surmar (recepción)',
+        self::STOCK_ETIQUETA_SURMAR_MOVIMIENTO => 'Etiquetas Surmar (movimientos de stock)',
         self::VENTAS_CLIENTE_ETIQUETA => 'Etiquetas de cliente (El Bierzo)',
     ];
 
@@ -125,6 +132,7 @@ class SeteoSalidaProgramaSupport
             self::UIF_EXPORTA_OPERACION,
             self::VENTAS_REPETIQUETAOT,
             self::STOCK_ETIQUETA_SURMAR,
+            self::STOCK_ETIQUETA_SURMAR_MOVIMIENTO,
             self::VENTAS_CLIENTE_ETIQUETA,
         ];
     }

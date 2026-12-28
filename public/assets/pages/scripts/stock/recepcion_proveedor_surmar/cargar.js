@@ -1215,6 +1215,34 @@
         $('#btn-agregar-item-surmar').on('click', abrirModalAlta);
         $('#btn-articulo-extra-surmar').on('click', iniciarArticuloExtra);
 
+        // F7: mismo efecto que el botón de etiquetas del ítem nuevo.
+        $(document).off('keydown.surmarF7').on('keydown.surmarF7', function (e) {
+            if (e.key !== 'F7' && e.which !== 118) return;
+            if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+            // Siempre: evita el aviso de «navegación con cursor» del navegador.
+            e.preventDefault();
+            if (e.originalEvent && e.originalEvent.repeat) return;
+            if ($('body').hasClass('modal-open') || $('.modal.show').length) return;
+            if (overlay && !overlay.classList.contains('d-none')) return;
+            var $btn = $('#btn-agregar-item-surmar');
+            if (!$btn.is(':visible') || $btn.prop('disabled')) return;
+
+            // SKU tipeado y todavía sin resolver (F7 no dispara el blur del campo).
+            var sku = $.trim($('#codigoarticulo').val() || '');
+            if (sku && !$('#articulo_id').val()) {
+                resolverArticuloPorSku(sku, function (art) {
+                    if (!art) {
+                        alert('Artículo no encontrado.');
+                        return;
+                    }
+                    aplicarArticuloExtra(art);
+                    $btn.trigger('click');
+                });
+                return;
+            }
+            $btn.trigger('click');
+        });
+
         var $grid = $('#tabla-items-recepcion-surmar');
         $grid.on('click', '.js-quitar-linea', function () {
             quitarLinea($(this).data('id'));

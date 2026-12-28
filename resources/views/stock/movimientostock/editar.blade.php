@@ -51,6 +51,9 @@
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/form-alta-npu.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/consulta-npu-baja.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/form-grabando.js') }}" type="text/javascript"></script>
+@if (! empty($modo_surmar))
+    @include('stock.movimientostock.partials.scripts_salida_surmar')
+@endif
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/surmar_etiquetas.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/movimientostock/surmar_etiquetas.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/revertir.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/movimientostock/revertir.js')) ?: time() }}" type="text/javascript"></script>
 @if(\App\Support\Stock\MovimientosArticuloDepositoSupport::puedeConsultar())
@@ -88,6 +91,9 @@
                 </h3>
 				&nbsp;- ID: {{ $movimientostock->id }} - Movimiento: {{$movimientostock->codigo}}
                 <div class="card-tools">
+                    @if (! empty($modo_surmar))
+                        @include('stock.movimientostock.partials.boton_salida_surmar')
+                    @endif
                     @if (can('listar-transferencias-pendientes', false))
                         <a href="{{ url('mis-aprobaciones') }}?fuente=transferencia" class="btn btn-warning btn-sm mr-1" title="Transferencias pendientes de recepci&oacute;n">
                             <i class="fa fa-inbox"></i> Pendientes TRA

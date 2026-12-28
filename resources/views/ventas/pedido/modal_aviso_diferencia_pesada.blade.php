@@ -1,5 +1,7 @@
-{{-- Aviso si |pesada − kilos pedida| ≥ 2 kg: validar o modificar --}}
+{{-- Aviso de diferencia de pesada: validar o modificar.
+     El Bierzo: supera el % de Configuración general → Ventas. Resto (atributo vacío): 2 kg o más. --}}
 <div class="modal fade" id="modalAvisoDiferenciaPesada" tabindex="-1" role="dialog"
+	data-tolerancia-pct="{{ \App\Support\Configuracion\ParametroSistemaSupport::pedidoPesadaToleranciaPct() }}"
 	aria-labelledby="modalAvisoDiferenciaPesadaTitulo" aria-hidden="true" data-backdrop="static" data-keyboard="false">
 	<div class="modal-dialog" role="document">
 		<div class="modal-content">
@@ -13,7 +15,7 @@
 			</div>
 			<div class="modal-body">
 				<p class="mb-2" id="aviso-diferencia-pesada-texto">
-					La pesada difiere en 2 kg o más respecto de los kilos de la línea.
+					La pesada difiere de los kilos de la línea.
 				</p>
 				<dl class="row mb-0 small">
 					<dt class="col-sm-5">Artículo</dt>

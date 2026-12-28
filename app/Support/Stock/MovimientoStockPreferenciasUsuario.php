@@ -12,6 +12,8 @@ final class MovimientoStockPreferenciasUsuario
 
     public const CACHE_DEPOSITO = 'movimientostock-deposito';
 
+    public const CACHE_IMPRIMIR_ETIQUETAS_SURMAR = 'movimientostock-imprimir-etiquetas-surmar';
+
     public static function persistirTipoTransaccion(?int $tipoStockId): void
     {
         if ($tipoStockId === null || $tipoStockId <= 0) {
@@ -69,6 +71,22 @@ final class MovimientoStockPreferenciasUsuario
         return $depositoId;
     }
 
+    public static function persistirImprimirEtiquetasSurmar(bool $imprimir): void
+    {
+        Cache::forever(generaKey(self::CACHE_IMPRIMIR_ETIQUETAS_SURMAR), $imprimir ? 1 : 0);
+    }
+
+    /** Sin preferencia guardada, imprimir al guardar queda tildado. */
+    public static function resolverImprimirEtiquetasSurmar(): bool
+    {
+        $cached = cache()->get(generaKey(self::CACHE_IMPRIMIR_ETIQUETAS_SURMAR));
+        if ($cached === null || $cached === '') {
+            return true;
+        }
+
+        return (int) $cached === 1;
+    }
+
     /**
      * Persiste tipo y depósito usados en el último movimiento guardado.
      *
@@ -84,5 +102,9 @@ final class MovimientoStockPreferenciasUsuario
             $depositoId = (int) ($data['deposito_salida_id'] ?? 0);
         }
         self::persistirDeposito($depositoId > 0 ? $depositoId : null);
+
+        if (! empty($data['imprimir_etiquetas_surmar_presente'])) {
+            self::persistirImprimirEtiquetasSurmar(! empty($data['imprimir_etiquetas_surmar']));
+        }
     }
 }

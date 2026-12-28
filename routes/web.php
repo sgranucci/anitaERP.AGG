@@ -2044,7 +2044,9 @@ Route::get('stock/movimientostock/api/sugerir-tipo-transferencia-contable', 'Sto
 Route::get('stock/movimientostock/api/precio-linea', 'Stock\MovimientoStockController@precioLineaArticulo')->name('movimientostock_precio_linea');
 Route::get('stock/movimientostock/api/catalogo-articulos', 'Stock\MovimientoStockController@catalogoArticulosPorDeposito')->name('movimientostock_catalogo_articulos');
 Route::post('stock/movimientostock/api/resolver-etiqueta-surmar', 'Stock\MovimientoStockController@resolverEtiquetaSurmar')->name('movimientostock_resolver_etiqueta_surmar');
-Route::post('stock/movimientostock/api/zpl-etiquetas-surmar', 'Stock\MovimientoStockController@zplEtiquetasSurmarBatch')->name('movimientostock_zpl_etiquetas_surmar');
+Route::post('stock/movimientostock/api/preferencia-imprimir-etiquetas-surmar', 'Stock\MovimientoStockController@guardarPreferenciaImprimirEtiquetasSurmar')->name('movimientostock_preferencia_imprimir_etiquetas_surmar');
+Route::post('stock/movimientostock/api/imprimir-etiquetas-surmar', 'Stock\MovimientoStockController@imprimirEtiquetasSurmarSalida')->name('movimientostock_imprimir_etiquetas_surmar');
+Route::post('stock/movimientostock/api/anular-etiqueta-ap-surmar', 'Stock\MovimientoStockController@anularEtiquetaApSurmar')->name('movimientostock_anular_etiqueta_ap_surmar');
 Route::get('stock/movimientostock/etiqueta-surmar/{etiquetaId}/zpl', 'Stock\MovimientoStockController@imprimirEtiquetaSurmar')->name('movimientostock_etiqueta_surmar_zpl');
 Route::get('stock/movimientostock/api/resolver-npu-baja', 'Stock\MovimientoStockController@resolverNpuBaja')->name('movimientostock_resolver_npu_baja');
 Route::post('stock/movimientostock/consulta-npu-baja', 'Stock\MovimientoStockController@consultaNpuBaja')->name('movimientostock_consulta_npu_baja');

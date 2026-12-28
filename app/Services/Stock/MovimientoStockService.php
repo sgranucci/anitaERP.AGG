@@ -112,6 +112,7 @@ class MovimientoStockService
 		$ctamovNuevo = null;
 		$ctamovSincronizadoEnEdicion = false;
 		$movimientoIdCtamovResync = null;
+		$hijasApSnapshot = [];
 
 		DB::beginTransaction();
 		try 
@@ -256,9 +257,17 @@ class MovimientoStockService
 						}
 						$curvasNumeracionAntes = MovimientoStockLoteNumeracionSupport::leerCurvasMovimiento((int) $movimientostock_id);
 					}
-					// Surmar: revertir piqueo (consumos/hijas) antes de borrar líneas AM
-					app(MovimientoStockSurmarEtiquetaService::class)
-						->revertirEtiquetasPorMovimientos([(int) $movimientostock_id]);
+					// Surmar: revertir piqueo antes de borrar líneas AM.
+					// En AP se conservan las hijas (mismos IDs) si la emisión no cambió.
+					$surmarEtiquetas = app(MovimientoStockSurmarEtiquetaService::class);
+					$abrevSurmar = strtoupper(trim((string) ($tipotransaccion->abreviatura ?? '')));
+					if ($abrevSurmar === 'AP') {
+						$hijasApSnapshot = $surmarEtiquetas->snapshotHijasAp((int) $movimientostock_id);
+					}
+					$surmarEtiquetas->revertirEtiquetasPorMovimientos(
+						[(int) $movimientostock_id],
+						$abrevSurmar !== 'AP'
+					);
 					$this->articulo_movimientoService->deletePorMovimientoStockId($movimientostock_id);
 				}
 				$articulos = $this->normalizarArrayLineasFormulario($data['articulos_id'] ?? []);
@@ -628,7 +637,7 @@ class MovimientoStockService
 					$movFresh = MovimientoStock::query()->find($movimientostock_id);
 					if ($movFresh) {
 						$surmarStats = app(MovimientoStockSurmarEtiquetaService::class)
-							->procesarDespuesDeGrabar($movFresh, $tipotransaccion, $data, $funcion);
+							->procesarDespuesDeGrabar($movFresh, $tipotransaccion, $data, $funcion, $hijasApSnapshot);
 						$data['_surmar_etiquetas'] = $surmarStats;
 					}
 				}
@@ -721,15 +730,21 @@ class MovimientoStockService
 				.implode(', ', $resultado['npus_generados']).'.';
 		}
 		$surmar = $data['_surmar_etiquetas'] ?? null;
-		if (is_array($surmar) && (int) ($surmar['consumos'] ?? 0) > 0) {
+		$surmarHijasIds = is_array($surmar) ? array_values(array_map('intval', $surmar['hijas_ids'] ?? [])) : [];
+		$surmarHijasNuevasIds = is_array($surmar) ? array_values(array_map('intval', $surmar['hijas_nuevas_ids'] ?? [])) : [];
+		if (is_array($surmar) && ((int) ($surmar['consumos'] ?? 0) > 0 || $surmarHijasIds !== [])) {
 			$resultado['surmar_etiquetas'] = $surmar;
-			$resultado['surmar_hijas_ids'] = array_values(array_map('intval', $surmar['hijas_ids'] ?? []));
+			$resultado['surmar_hijas_ids'] = $surmarHijasIds;
+			$resultado['surmar_hijas_nuevas_ids'] = $surmarHijasNuevasIds;
 			$extra = ' Surmar: '.$surmar['consumos'].' etiqueta(s) consumida(s)';
-			if ((int) ($surmar['etiquetas_hijas'] ?? 0) > 0) {
-				$extra .= ', '.$surmar['etiquetas_hijas'].' etiqueta(s) nueva(s)';
+			if ($surmarHijasNuevasIds !== []) {
+				$extra .= ', '.count($surmarHijasNuevasIds).' etiqueta(s) nueva(s)';
 			}
 			$extra .= '.';
-			$resultado['mensaje'] = ($resultado['mensaje'] ?? 'Movimiento de stock creado con éxito').$extra;
+			$base = $funcion === 'update'
+				? 'Movimiento de stock actualizado con éxito.'.($destinoActualizado ? ' El depósito destino de la transferencia quedó actualizado.' : '')
+				: 'Movimiento de stock creado con éxito.';
+			$resultado['mensaje'] = ($resultado['mensaje'] ?? $base).$extra;
 		}
 
 		if ($funcion === 'update' && (int) $movimientostock_id > 0) {

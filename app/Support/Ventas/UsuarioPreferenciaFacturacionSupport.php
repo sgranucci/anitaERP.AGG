@@ -133,6 +133,13 @@ final class UsuarioPreferenciaFacturacionSupport
      */
     public static function guardar(array $data, ?int $usuarioId = null): void
     {
+        // Una emisión por consola (comando, tinker, cola) se hace a nombre del usuario
+        // con Auth::onceUsingId: no es una elección suya y no debe cambiar lo que su
+        // pantalla le propone.
+        if (app()->runningInConsole()) {
+            return;
+        }
+
         $usuarioId = $usuarioId ?: (int) (auth()->id() ?: 0);
         if ($usuarioId <= 0 || ! self::tieneColumnas()) {
             return;

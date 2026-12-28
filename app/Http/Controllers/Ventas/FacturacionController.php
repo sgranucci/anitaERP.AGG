@@ -56,6 +56,7 @@ use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaReplicaAvisoSupport;
 use App\Support\Ventas\FacturacionMostradorCobranzaConfigSupport;
@@ -597,6 +598,10 @@ class FacturacionController extends Controller
     {
         if (MovimientoStockFerliSupport::esCalzadosFerli()) {
             return response()->json(['error' => 'La facturación Ferli es por OT y combinación.'], 422);
+        }
+
+        if (! PedidoListadoSupport::usuarioPuedeEmitirFacturaPedido()) {
+            return ['error' => 'No tiene permiso para facturar pedidos.'];
         }
 
         return $this->facturacionService->generaFacturaPorPedido($request->all());

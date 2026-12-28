@@ -113,7 +113,7 @@ final class FacturacionHuecoArcaCargaService
         }
         $max = max(1, $max - count($resultados));
 
-        $candidatos = $this->candidatos($dias, $opciones);
+        $candidatos = $this->omitirEmitidosEnAnita($this->candidatos($dias, $opciones), $dryRun, $resultados);
         $pendientes = max(0, count($candidatos) - $max);
         $lote = array_slice($candidatos, 0, $max);
 
@@ -392,15 +392,7 @@ final class FacturacionHuecoArcaCargaService
         $pv = $candidato['puntoventa'];
         $codigoAfip = (int) $candidato['codigo_afip'];
         $numero = (int) $candidato['numero'];
-        $base = [
-            'puntoventa_id' => (int) $pv->id,
-            'puntoventa' => (string) $pv->codigo,
-            'empresa_id' => (int) $pv->empresa_id,
-            'tipo' => TipotransaccionCodigoAfipSupport::etiqueta($codigoAfip),
-            'codigo_afip' => $codigoAfip,
-            'numero' => $numero,
-            'notificar' => false,
-        ];
+        $base = $this->filaBase($pv, $codigoAfip, $numero);
 
         if (! $pv->esOrigenEmisionErp()) {
             return $base + [
@@ -416,6 +408,19 @@ final class FacturacionHuecoArcaCargaService
                 'detalle' => 'Ya está en el ERP: '.$ya->codigo,
                 'venta_id' => (int) $ya->id,
             ];
+        }
+
+        // Anita también emite en este PV (p. ej. NCP de descuentos): se omite antes de
+        // consultar ARCA, así una caída de ARCA no lo informa como error.
+        if (self::esMtxca($pv)) {
+            try {
+                $tipoAnita = $this->tipoEnAnita($pv, $codigoAfip, $numero);
+            } catch (Throwable $e) {
+                return $this->cerrar($base, FacturacionHuecoArca::ERROR, $e->getMessage(), $dryRun, true);
+            }
+            if ($tipoAnita !== null) {
+                return $this->cerrar($base, FacturacionHuecoArca::OMITIDO, 'Emitido desde Anita como '.$tipoAnita.'.', $dryRun, false);
+            }
         }
 
         try {
@@ -801,16 +806,6 @@ final class FacturacionHuecoArcaCargaService
     {
         $datos = $base + $this->datosArca($arca) + ['modo' => 'mtxca'];
 
-        // Anita también emite en este PV (p. ej. NCP de descuentos): eso no es un hueco del ERP.
-        try {
-            $tipoAnita = $this->tipoEnAnita($pv, $codigoAfip, $numero);
-        } catch (Throwable $e) {
-            return $this->cerrar($datos, FacturacionHuecoArca::ERROR, $e->getMessage(), $dryRun, true);
-        }
-        if ($tipoAnita !== null) {
-            return $this->cerrar($datos, FacturacionHuecoArca::OMITIDO, 'Emitido desde Anita como '.$tipoAnita.'.', $dryRun, false);
-        }
-
         if (! self::esFacturaAnulable($codigoAfip)) {
             return $this->cerrar(
                 $datos,
@@ -1177,6 +1172,100 @@ final class FacturacionHuecoArcaCargaService
         }
 
         return null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function filaBase(Puntoventa $pv, int $codigoAfip, int $numero): array
+    {
+        return [
+            'puntoventa_id' => (int) $pv->id,
+            'puntoventa' => (string) $pv->codigo,
+            'empresa_id' => (int) $pv->empresa_id,
+            'tipo' => TipotransaccionCodigoAfipSupport::etiqueta($codigoAfip),
+            'codigo_afip' => $codigoAfip,
+            'numero' => $numero,
+            'notificar' => false,
+        ];
+    }
+
+    /**
+     * Saca de la lista los números MTXCA que ya emitió Anita, con una lectura por serie,
+     * para que no ocupen el cupo de la corrida ni consulten ARCA.
+     * Si la lectura falla, la serie sigue igual y procesar() la verifica de a uno.
+     *
+     * @param  list<array<string, mixed>>  $candidatos
+     * @param  list<array<string, mixed>>  $resultados
+     * @return list<array<string, mixed>>
+     */
+    private function omitirEmitidosEnAnita(array $candidatos, bool $dryRun, array &$resultados): array
+    {
+        $series = [];
+        foreach ($candidatos as $candidato) {
+            $pv = $candidato['puntoventa'];
+            if (! self::esMtxca($pv) || ! $pv->esOrigenEmisionErp()) {
+                continue;
+            }
+            $series[(int) $pv->id.'|'.(int) $candidato['codigo_afip']][] = (int) $candidato['numero'];
+        }
+
+        $emitidos = [];
+        foreach ($candidatos as $candidato) {
+            $pv = $candidato['puntoventa'];
+            $codigoAfip = (int) $candidato['codigo_afip'];
+            $serie = (int) $pv->id.'|'.$codigoAfip;
+            if (! isset($series[$serie]) || isset($emitidos[$serie])) {
+                continue;
+            }
+            $emitidos[$serie] = [];
+            $letra = $this->letraDesdeCodigoAfip($codigoAfip);
+            if ($letra === '') {
+                continue;
+            }
+            try {
+                $respuesta = (new ApiAnita())->apiCall([
+                    'acc' => 'list',
+                    'tabla' => 'venta',
+                    'campos' => 'ven_tipo,ven_nro',
+                    'whereArmado' => " WHERE ven_letra = '".$letra."' AND ven_sucursal = "
+                        .(int) $pv->codigo.' AND ven_nro BETWEEN '.min($series[$serie]).' AND '.max($series[$serie]).' ',
+                ]);
+                $lectura = ApiAnita::parsearRespuestaLista(is_string($respuesta) ? $respuesta : null);
+            } catch (Throwable $e) {
+                continue;
+            }
+            if ($lectura['error_lectura'] !== null) {
+                continue;
+            }
+            foreach ($lectura['filas'] as $fila) {
+                $venTipo = trim((string) ($fila->ven_tipo ?? ''));
+                if (TipotransaccionCodigoAfipSupport::codigoAfipDesdeAnitaTipoLetra($venTipo, $letra) === $codigoAfip) {
+                    $emitidos[$serie][(int) ($fila->ven_nro ?? 0)] ??= $venTipo;
+                }
+            }
+        }
+
+        $restantes = [];
+        foreach ($candidatos as $candidato) {
+            $pv = $candidato['puntoventa'];
+            $codigoAfip = (int) $candidato['codigo_afip'];
+            $numero = (int) $candidato['numero'];
+            $tipoAnita = $emitidos[(int) $pv->id.'|'.$codigoAfip][$numero] ?? null;
+            if ($tipoAnita === null || $this->ventaYaGrabada($pv, $codigoAfip, $numero) !== null) {
+                $restantes[] = $candidato;
+                continue;
+            }
+            $resultados[] = $this->cerrar(
+                $this->filaBase($pv, $codigoAfip, $numero),
+                FacturacionHuecoArca::OMITIDO,
+                'Emitido desde Anita como '.$tipoAnita.'.',
+                $dryRun,
+                false,
+            );
+        }
+
+        return $restantes;
     }
 
     /**

@@ -164,9 +164,11 @@
                         </a>
                     @endif
                     @if (!empty($mostrarFacturarPedido) && $pedido->estadopedido != "Suspendido")
+                        @if (!empty($puedeFacturarPedido))
                         <button type="button" onclick="generaFactura()" class="btn btn-primary btn-sm" data-padron-accion-factura="1">
                             <i class="fa fa-fw fa-print"></i> Factura
                         </button>
+                        @endif
                         @if (can('crear-remitos', false))
                         <button type="button" onclick="generaRemito()" class="btn btn-info btn-sm" data-padron-accion-factura="1">
                             <i class="fa fa-fw fa-truck"></i> Remito

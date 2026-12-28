@@ -55,7 +55,10 @@
         @endif
     @endauth
 
-    {!! \App\Support\Http\ZiggyRutasScript::html() !!}
+    {{-- El mapa de rutas no se publica a visitantes sin sesión. --}}
+    @auth
+        {!! \App\Support\Http\ZiggyRutasScript::html() !!}
+    @endauth
 </head>
 
 <body class="hold-transition sidebar-mini layout-fixed{{ $modoConsulta ? ' modo-consulta sidebar-collapse' : '' }}{{ $modoEmbed ? ' modo-embed' : '' }}">

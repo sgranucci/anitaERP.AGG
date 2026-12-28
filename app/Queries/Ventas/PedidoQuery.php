@@ -232,7 +232,9 @@ class PedidoQuery implements PedidoQueryInterface
                 $q->whereNotIn('venta.puntoventa_id', $idsDivision);
             })
             ->orderBy('venta.id')
-            ->pluck('venta.id')
+            // La consulta base selecciona pedido.id as id: hay que reemplazarla para no leer el id del pedido.
+            ->select('venta.id as venta_factura_id')
+            ->pluck('venta_factura_id')
             ->map(static fn ($id) => (int) $id)
             ->unique()
             ->values()

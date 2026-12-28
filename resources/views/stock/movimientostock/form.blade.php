@@ -473,7 +473,7 @@
                     <th class="col-color ms-col-color-talle" style="display:none;">Color</th>
                     <th class="col-talle ms-col-color-talle" style="display:none;">Talle</th>
                     <th class="col-umd text-center" title="Unidad de medida del art&iacute;culo de la l&iacute;nea">UM</th>
-                    <th class="col-qty text-right">Cantidad</th>
+                    <th class="col-qty text-right">{{ ! empty($modo_surmar) ? 'Peso bruto' : 'Cantidad' }}</th>
                     <th class="col-umd text-center" title="Unidad de medida alternativa del art&iacute;culo (p. ej. envase)">UM alt.</th>
                     <th class="col-qty-alt text-right" title="Cantidad en unidad alternativa">Cant. alt.</th>
                     <th class="col-insumo-dest ms-col-conversion-formula" title="Art&iacute;culo de stock destino (entrada en dep. F&oacute;rmulas) o art&iacute;culo de compra equivalente (salida)">SKU dest.</th>
@@ -486,7 +486,7 @@
     		</thead>
     		<tbody id="tbody-tabla">
 		 		@foreach ($lineasFormulario as $pedidoitem)
-            			<tr class="item-pedido" data-ms-uid="msl-{{ $loop->index }}-{{ (int) ($pedidoitem->id ?? 0) }}">
+            			<tr class="item-pedido" data-ms-uid="msl-{{ $loop->index }}-{{ (int) ($pedidoitem->id ?? 0) }}" data-vencimientoendia="{{ (int) (optional($pedidoitem->articulos)->vencimientoendia ?? 0) }}">
                 			<td class="align-middle">
                                 @php
                                     $itemEstadoAnulado = (string) ($pedidoitem->estado ?? '') === 'A';
@@ -698,7 +698,7 @@
     #tabla-items-movimientostock .col-comb { min-width: 8rem; }
     #tabla-items-movimientostock .col-mod { min-width: 7rem; }
     #tabla-items-movimientostock .col-umd { width: 3.25rem; }
-    #tabla-items-movimientostock .col-qty { width: 5rem; }
+    #tabla-items-movimientostock .col-qty { width: {{ ! empty($modo_surmar) ? '6.5rem' : '5rem' }}; }
     #tabla-items-movimientostock .col-qty-alt { width: 5rem; }
     #tabla-items-movimientostock:not(.ms-tabla-conversion-formula) th.ms-col-conversion-formula,
     #tabla-items-movimientostock:not(.ms-tabla-conversion-formula) td.ms-col-conversion-formula {
