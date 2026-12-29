@@ -46,9 +46,11 @@
                     @if (! empty($localNombre))
                         Local: {{ $localNombre }} ·
                     @endif
-                    Desde {{ \Illuminate\Support\Carbon::parse($desde)->format('d-m-Y') }}
-                    hasta {{ \Illuminate\Support\Carbon::parse($hasta)->format('d-m-Y') }}
-                    · Generado {{ date('d-m-Y H:i') }}
+                    @if (! empty($desde) && ! empty($hasta))
+                        Desde {{ \Illuminate\Support\Carbon::parse($desde)->format('d-m-Y') }}
+                        hasta {{ \Illuminate\Support\Carbon::parse($hasta)->format('d-m-Y') }} ·
+                    @endif
+                    Generado {{ date('d-m-Y H:i') }}
                     · {{ is_countable($registros) ? count($registros) : 0 }} registro(s)
                 </div>
             </td>

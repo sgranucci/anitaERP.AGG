@@ -12,6 +12,18 @@
 @endif
 <script>
 (function () {
+    var formNumero = document.getElementById('form-traer-factura-local');
+    if (formNumero) {
+        formNumero.addEventListener('submit', function (e) {
+            var input = document.getElementById('numero_comprobante');
+            input.value = input.value.trim();
+            if (input.value === '') {
+                e.preventDefault();
+                input.focus();
+            }
+        });
+    }
+
     document.querySelectorAll('.js-fl-reimprimir').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
@@ -68,6 +80,18 @@
             <div class="card-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Facturas Local</h3>
                 <div class="card-tools ml-auto d-flex flex-wrap align-items-center justify-content-end">
+                    <form method="get" action="{{ route('facturacion_local_facturas') }}" id="form-traer-factura-local" class="d-inline-flex align-items-center mr-2 mb-0">
+                        <input type="text"
+                               name="numero_comprobante"
+                               id="numero_comprobante"
+                               class="form-control form-control-sm"
+                               style="width: 150px;"
+                               value="{{ $numero_comprobante ?? '' }}"
+                               placeholder="N&ordm; factura"
+                               autocomplete="off"
+                               title="N&uacute;mero exacto: 37848, 21-37848 o B-21-37848. Enter busca en todos los locales, sin fechas ni otros filtros.">
+                        <button type="submit" class="sr-only" tabindex="-1">Traer factura</button>
+                    </form>
                     @if (can('reportes-facturacion-local', false))
                         <a href="{{ route('facturacion_local_reportes') }}" class="btn btn-outline-light btn-sm mr-1">
                             <i class="fa fa-chart-bar"></i> Reportes
@@ -121,7 +145,7 @@
                         <label for="busqueda_fl" class="small text-muted mb-0 d-block">Buscar</label>
                         <div class="input-group input-group-sm">
                             <input type="text" id="busqueda_fl" name="busqueda" class="form-control form-control-sm"
-                                   placeholder="Nº venta, CAE, código…" value="{{ $busqueda ?? '' }}">
+                                   placeholder="ID venta, CAE, cliente…" value="{{ $busqueda ?? '' }}">
                             <div class="input-group-append">
                                 <button type="submit" class="btn btn-default btn-sm" title="Consultar">
                                     <span class="fa fa-search"></span>
@@ -137,6 +161,18 @@
                     @endif
                 </form>
             </div>
+            @if (($numero_comprobante ?? '') !== '')
+                <div class="alert alert-warning mb-0 rounded-0 border-left-0 border-right-0 py-2">
+                    <i class="fa fa-search"></i>
+                    Mostrando comprobante
+                    <strong>{{ $numero_comprobante }}</strong>
+                    en todos los locales, sin fechas ni otros filtros.
+                    @if ($registros->total() === 0)
+                        No se encontr&oacute; ninguno con ese n&uacute;mero.
+                    @endif
+                    <a href="{{ route('facturacion_local_facturas') }}" class="alert-link ml-1">Volver al listado de hoy</a>
+                </div>
+            @endif
             <div class="card-body p-0">
                 @php
                     $tot = $totales_facturacion ?? [];
