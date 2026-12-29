@@ -41,6 +41,14 @@ class LibroIvaDigitalBorradorAlertasSupportTest extends TestCase
         $this->assertSame('ICO 0001-00000001', $items[0]['referencia']);
     }
 
+    public function test_iva_del_asiento_contra_el_libro_respeta_el_margen(): void
+    {
+        $this->assertFalse(Alertas::ivaAsientoDifiereDelLibro(1008.05, 1000, 100));
+        $this->assertFalse(Alertas::ivaAsientoDifiereDelLibro(1100, 1000, 100));
+        $this->assertTrue(Alertas::ivaAsientoDifiereDelLibro(1100.01, 1000, 100));
+        $this->assertTrue(Alertas::ivaAsientoDifiereDelLibro(1001.30, 1000, 1));
+    }
+
     public function test_neto_gravado_sin_iva_es_v03(): void
     {
         $items = Alertas::validarComprobantes([

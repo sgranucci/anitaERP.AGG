@@ -131,7 +131,7 @@ final class LibroIvaConfigVerificacionSupport
             $aviso('parametros.invitaciones no está: no se calcula el reintegro de invitaciones (correcto si la empresa no tiene gastronomía).');
         }
         if (! isset($p['topes'])) {
-            $aviso('parametros.topes no está: se usan V02 = 1, V04 = 50 y V09 mínimo = 0.');
+            $aviso('parametros.topes no está: se usan V02 = 1, V02 del asiento = 1 y V09 mínimo = 0.');
         }
 
         $conCuit = [];

@@ -207,6 +207,7 @@ class LibroIvaDigitalBorradorService
         $tV = microtime(true);
         $validacionesAsientos = $this->validacionesAsientos(
             $empresaId, $desde, $hasta, $reglas, $registrosCompras, $ivaPorComprobante, $liquidacion,
+            (float) ($parametros['topes']['v02_asiento'] ?? 1),
         );
         $tiempos['validaciones_asientos'] = round(microtime(true) - $tV, 2);
         $tV = microtime(true);
@@ -684,7 +685,7 @@ class LibroIvaDigitalBorradorService
      */
     /**
      * Validaciones sobre asientos (no solo comprobantes):
-     * - V02: el IVA del asiento en cuentas de crédito no coincide con el IVA del libro del comprobante.
+     * - V02: el IVA del asiento en cuentas de crédito no coincide con el IVA del libro del comprobante (margen topes.v02_asiento).
      * - V14: percepción de IVA/IIBB que da 21%, 10,5% o 27% de otro renglón del mismo asiento.
      * - V16: asiento manual con IVA de crédito y sin comprobante de compras (no se puede grabar así).
      *
@@ -702,6 +703,7 @@ class LibroIvaDigitalBorradorService
         array $registrosCompras,
         array $ivaPorComprobante,
         array $liquidacion,
+        float $margenV02Asiento,
     ): array {
         $items = [];
         // Solo cuentas de crédito fiscal (directo/prorrateo). El IVA de gastos no computables (521130) no cuenta.
@@ -714,8 +716,8 @@ class LibroIvaDigitalBorradorService
             array_filter($reglas, static fn (array $r): bool => ($r['clase'] ?? '') === LibroIvaDigitalCreditoComputableSupport::CLASE_NO_COMPUTABLE),
         )));
         $codigosPerc = ['114010009', '214010004'];
-        // V02 contra el libro (por comprobante).
-        $topeV02 = 1.0;
+        $toleranciaV14 = 1.0;
+        // V02 contra el libro (por comprobante), con el margen de topes.v02_asiento.
         foreach ($registrosCompras as $registro) {
             $id = (int) ($registro['comprobante_id'] ?? 0);
             if ($id <= 0 || ! isset($ivaPorComprobante[$id])) {
@@ -736,7 +738,7 @@ class LibroIvaDigitalBorradorService
                 $ivaAsiento += (float) $movIva['monto'];
             }
             $ivaAsiento = $restitucion ? abs($ivaAsiento) : $ivaAsiento;
-            if (abs(abs($ivaAsiento) - abs($ivaLibro)) > $topeV02) {
+            if (LibroIvaDigitalBorradorAlertasSupport::ivaAsientoDifiereDelLibro($ivaAsiento, $ivaLibro, $margenV02Asiento)) {
                 $items[] = [
                     'tipo' => LibroIvaDigitalBorradorAlertasSupport::ERROR,
                     'codigo' => 'V02',
@@ -804,7 +806,7 @@ class LibroIvaDigitalBorradorService
                         continue;
                     }
                     foreach ([0.21, 0.105, 0.27] as $tasa) {
-                        if (abs(abs($otro['monto']) * $tasa - $perc) <= $topeV02) {
+                        if (abs(abs($otro['monto']) * $tasa - $perc) <= $toleranciaV14) {
                             $items[] = [
                                 'tipo' => LibroIvaDigitalBorradorAlertasSupport::ERROR,
                                 'codigo' => 'V14',

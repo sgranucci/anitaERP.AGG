@@ -59,7 +59,7 @@ Ejemplo BSA 11/2026: las V04 (11 casos, diferencias de centavos a $41) son Error
 | Código | Tipo | Qué detecta | Qué hacer |
 |---|---|---|---|
 | V01 | Error | Proveedor sin CUIT o con CUIT inválido. | Cargar el CUIT correcto en el proveedor. |
-| V02 | Error | El IVA no es neto × alícuota (tolerancia $1), o el IVA del asiento no coincide con el del libro. | Corregir neto o IVA del comprobante. |
+| V02 | Error | El IVA no es neto × alícuota (tolerancia $1), o el IVA del asiento difiere del IVA del libro en más de $100. | Corregir neto o IVA del comprobante. Hasta $100 entre asiento y libro no avisa: a ARCA va el IVA del libro. |
 | V03 | Error | Neto gravado con IVA en cero. | Pasarlo a exento o no gravado, o cargar el IVA. |
 | V04 | Error | El total no es la suma de los componentes. ARCA rechaza el comprobante aunque la diferencia sea de centavos. | Corregir los importes del comprobante. El ERP no ajusta el archivo. |
 | V05 | Error | Fecha de IVA anterior a la fecha del comprobante. | Corregir la fecha de IVA. |

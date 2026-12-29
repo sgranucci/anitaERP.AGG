@@ -12,6 +12,8 @@ class ArticuloUltimoCreatePrefill
     private const CAMPOS_VACIOS = [
         'id',
         'sku',
+        // Vínculo compra → insumo: es propio de cada artículo; copiado, manda stock y costo a otro insumo.
+        'skualternativo',
         'descripcion',
         'detalle',
         'leyenda',

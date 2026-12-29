@@ -131,6 +131,15 @@ final class LibroIvaDigitalBorradorAlertasSupport
     }
 
     /**
+     * V02 del asiento: el IVA del asiento se aparta del IVA del libro en más del margen (topes.v02_asiento).
+     * A ARCA va el IVA del libro. El IVA contra la alícuota se controla aparte, con topes.v02.
+     */
+    public static function ivaAsientoDifiereDelLibro(float $ivaAsiento, float $ivaLibro, float $margen): bool
+    {
+        return round(abs(abs($ivaAsiento) - abs($ivaLibro)), 2) > $margen;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $registros
      * @param  array<int, array{fechacomprobante: string, fechaiva: string}>  $fechas
      * @return list<array<string, mixed>>

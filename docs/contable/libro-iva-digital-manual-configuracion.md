@@ -68,7 +68,8 @@ Una empresa tiene tres partes:
 | `cigarrillos` | actividad 471190, origen 561012, sujeto 3, alícuota 5 | Mueve el débito de cigarrillos a su actividad en IVA Simple. |
 | `bienes_de_uso_ventas` | origen 731009, destino 920009, tipo operación 2 | Venta de bienes de uso en IVA Simple. Opcional `cuenta` (por defecto 541010-007). |
 | `iva_simple.actividad_estacionamiento` | 524120 | Ventas emitidas desde estacionamiento a esta actividad. Sin el parámetro: actividad del punto de venta. |
-| `topes.v02` / `v09_minimo` | 1 / 1000 | Tolerancia de V02 e importe mínimo de neto para avisar V09. V04 es Error con cualquier diferencia mayor a 1 centavo; el tope viejo de $50 ya no se usa. |
+| `topes.v02_asiento` | 100 | Margen por comprobante entre el IVA del asiento y el del libro (V02). Hasta ese importe no avisa ni frena el ZIP. Sin el parámetro: $1. |
+| `topes.v02` / `v09_minimo` | 1 / 1000 | Tolerancia de V02 para IVA contra neto × alícuota e importe mínimo de neto para avisar V09. V04 es Error con cualquier diferencia mayor a 1 centavo; el tope viejo de $50 ya no se usa. |
 
 Las cuentas se escriben con guion (`114010-001`) o sin (`114010001`): da lo mismo.
 
@@ -141,7 +142,7 @@ Ejemplo: importar la plantilla de BSA en BYSON (empresa 10) sin cambiarla da err
    - `invitaciones`: solo si la empresa tiene gastronomía (y definir `incluye_cigarrillos_en_bar`: `true` o `false`).
    - `cigarrillos` y `bienes_de_uso_ventas`: solo si aplica.
    - `iva_simple.actividad_estacionamiento`: solo si un punto de venta mezcla estacionamiento con otra actividad (p. ej. `524120`).
-   - `topes`: `v02` (tolerancia $1) y `v09_minimo` (importe mínimo de neto para avisar V09; en BSA/KSA/RSA, 1000). V04 no tiene tolerancia.
+   - `topes`: `v02` (IVA contra alícuota, tolerancia $1), `v02_asiento` (IVA del asiento contra el del libro; en BSA/KSA/RSA, 100) y `v09_minimo` (importe mínimo de neto para avisar V09; en BSA/KSA/RSA, 1000). V04 no tiene tolerancia.
 3. **Exportar, editar y verificar** con `php artisan libro-iva:config` (sin `--ejecutar` hasta que dé 0 errores).
 4. **Cargar con `validaciones_al_grabar: "aviso"` y `--activar`**: así no bloquea grabaciones mientras se prueba.
 5. **Calcular uno o dos meses ya presentados** y comparar el bloque E contra la DDJJ presentada.
