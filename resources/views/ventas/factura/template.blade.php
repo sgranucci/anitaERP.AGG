@@ -53,7 +53,7 @@
 			<input type="text" name="descuentos[]" class="form-control descuento" value="" />
 		</td>			
 		<td class="factura-col-precio">
-			<input type="text" style="text-align: right;" name="precios[]" class="form-control precio{{ ! empty($puedeModificarPrecioFactura) ? ' precio-factura-editable' : '' }}" value="" @if (empty($puedeModificarPrecioFactura) && empty($puedeModificarPrecioNc)) readonly @endif />
+			<input type="text" style="text-align: right;" name="precios[]" class="form-control precio{{ ! empty($puedeModificarPrecioFactura) ? ' precio-factura-editable' : '' }}" value="" />
 		</td>	
         <td class="text-nowrap factura-col-acciones">
 			<button type="button" title="Leyenda / comentario de la l&iacute;nea" class="btn-accion-tabla factura-abrir-leyenda-linea tooltipsC">

@@ -3633,9 +3633,12 @@
 					.removeClass('precio-nc-editable')
 					.attr('title', 'Precio editable en la factura');
 			} else {
-				$precio.prop('readonly', true)
-					.removeClass('precio-nc-editable precio-factura-editable')
+				$precio.removeClass('precio-nc-editable precio-factura-editable')
 					.removeAttr('title');
+				// Sin artículo (texto libre con alícuota) el precio se tipea: solo se bloquea la mercadería.
+				if ($.trim($tr.find('.articulo_id').val() || '') !== '') {
+					$precio.prop('readonly', true);
+				}
 			}
 		});
 	};
