@@ -520,10 +520,10 @@
 			</div>
 		</div>
 		<div class="form-group row tm-transporte-campo">
-			<label for="codigotransporte" class="col-lg-3 control-label text-right pr-2">{{ \App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransporte() }}</label>
+			<label for="codigotransporte" class="col-lg-3 control-label text-right pr-2 {{ \App\Support\Ventas\RepartoObligatorioMostradorSupport::aplica() ? 'requerido' : '' }}">{{ \App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransporte() }}</label>
 			<div class="col-lg-8">
 				<div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
-					<input type="hidden" class="transporte_id" id="transporte_id" name="transporte_id" value="{{ $transporteIdFactura }}">
+					<input type="hidden" class="transporte_id" id="transporte_id" name="transporte_id" value="{{ $transporteIdFactura }}" data-obligatorio="{{ \App\Support\Ventas\RepartoObligatorioMostradorSupport::aplica() ? '1' : '0' }}">
 					<button type="button" title="Consulta {{ mb_strtolower(\App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransportePlural()) }} (F1)" class="btn-accion-tabla consultatransporte tooltipsC flex-shrink-0 factura-carga-bloqueable">
 						<i class="fa fa-search text-primary"></i>
 					</button>

@@ -93,6 +93,15 @@ class PadronIibbTasaCargaService
             [$stats['desdefecha'], $stats['hastafecha']] = $periodo;
         }
 
+        // Se resuelve antes de borrar: un archivo sin líneas válidas no puede vaciar el padrón.
+        $periodosReemplazo = $periodo !== null ? [$periodo] : $this->detectarPeriodos($archivo, $parser);
+        if ($periodosReemplazo === []) {
+            throw new RuntimeException(
+                'El archivo no tiene ninguna línea válida para ' . $parser->etiqueta() . '. '
+                . 'Formato esperado: ' . $parser->formatoEsperado()
+            );
+        }
+
         Log::info('padron_iibb:carga:inicio', [
             'etiqueta' => $parser->etiqueta(),
             'archivo' => $archivo,
@@ -106,7 +115,7 @@ class PadronIibbTasaCargaService
 
         try {
             if (! $keepPeriod) {
-                $stats['borrados'] = $this->borrarCargaAnterior($pdo, $provinciaId, $periodo, $batchSize, $pauseMs);
+                $stats['borrados'] = $this->borrarCargaAnterior($pdo, $provinciaId, $periodosReemplazo, $batchSize, $pauseMs);
             }
 
             // Los padrones con líneas P y R separadas se recorren dos veces para que
@@ -297,44 +306,68 @@ class PadronIibbTasaCargaService
     }
 
     /**
-     * Reemplaza la carga anterior: el período detectado, o el padrón completo de
-     * la provincia cuando las vigencias varían fila por fila.
+     * Vigencias distintas que trae un archivo donde cada línea informa la suya.
      *
-     * @param  array{0:string,1:string}|null  $periodo
+     * @return list<array{0:string,1:string}>
+     */
+    private function detectarPeriodos(string $archivo, PadronIibbParser $parser): array
+    {
+        $handle = fopen($archivo, 'r');
+        if ($handle === false) {
+            throw new RuntimeException("No se pudo abrir {$archivo}");
+        }
+
+        $periodos = [];
+
+        try {
+            while (($raw = fgets($handle)) !== false) {
+                $linea = $parser->parseLinea($raw);
+                if ($linea !== null) {
+                    $periodos[$linea->desdefecha . '|' . $linea->hastafecha] = [$linea->desdefecha, $linea->hastafecha];
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return array_values($periodos);
+    }
+
+    /**
+     * Reemplaza solo los períodos que trae el archivo. El padrón del mes siguiente
+     * se carga antes de que termine el vigente: borrar la provincia completa deja
+     * los últimos días del mes facturando con la tasa de descarte. Los períodos
+     * viejos los saca padron-iibb-tasa:purge.
+     *
+     * @param  list<array{0:string,1:string}>  $periodos
      */
     private function borrarCargaAnterior(
         PDO $pdo,
         int $provinciaId,
-        ?array $periodo,
+        array $periodos,
         int $chunk,
         int $pauseMs,
     ): int {
-        if ($periodo !== null) {
-            $sql = 'DELETE FROM padron_iibb_tasa
+        $stmt = $pdo->prepare('DELETE FROM padron_iibb_tasa
                     WHERE provincia_id = :p AND desdefecha = :d AND hastafecha = :h
-                    LIMIT ' . (int) $chunk;
-            $params = [':p' => $provinciaId, ':d' => $periodo[0], ':h' => $periodo[1]];
-        } else {
-            $sql = 'DELETE FROM padron_iibb_tasa WHERE provincia_id = :p LIMIT ' . (int) $chunk;
-            $params = [':p' => $provinciaId];
-        }
-
-        $stmt = $pdo->prepare($sql);
+                    LIMIT ' . (int) $chunk);
         $total = 0;
 
-        while (true) {
-            $stmt->execute($params);
-            $borradas = $stmt->rowCount();
-            if ($borradas <= 0) {
-                break;
+        foreach ($periodos as $periodo) {
+            while (true) {
+                $stmt->execute([':p' => $provinciaId, ':d' => $periodo[0], ':h' => $periodo[1]]);
+                $borradas = $stmt->rowCount();
+                if ($borradas <= 0) {
+                    break;
+                }
+                $total += $borradas;
+                $this->pausar($pauseMs);
             }
-            $total += $borradas;
-            $this->pausar($pauseMs);
         }
 
         Log::info('padron_iibb:carga:reemplazo', [
             'provincia_id' => $provinciaId,
-            'periodo' => $periodo,
+            'periodos' => $periodos,
             'borrados' => $total,
         ]);
 

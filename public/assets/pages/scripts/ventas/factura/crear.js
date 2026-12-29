@@ -725,9 +725,27 @@
 		return true;
 	}
 
+	// El Bierzo (data-obligatorio=1): sin reparto no se emite ni se abre la cobranza.
+	function repartoFacturaOk() {
+		var $reparto = $('#transporte_id');
+		if (String($reparto.attr('data-obligatorio') || '0') !== '1') {
+			return true;
+		}
+		if ((parseInt($reparto.val() || '0', 10) || 0) > 0) {
+			return true;
+		}
+		alert('Debe indicar el reparto antes de generar el comprobante.');
+		$('#botonform1').trigger('click');
+		$('#codigotransporte').trigger('focus');
+		return false;
+	}
+
 	window.validarSubmitFacturaConOverlay = function (event) {
 		if (event && typeof event.preventDefault === 'function') {
 			event.preventDefault();
+		}
+		if (!repartoFacturaOk()) {
+			return false;
 		}
 		if (!bultosFacturaFerliOk()) {
 			return false;

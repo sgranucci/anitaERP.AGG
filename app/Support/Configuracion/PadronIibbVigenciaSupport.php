@@ -152,6 +152,12 @@ final class PadronIibbVigenciaSupport
                     && $periodo['hastafecha'] !== null
                     && $ultima <= $fecha
                     && $periodo['hastafecha'] >= $fecha;
+
+                // El mes siguiente se carga antes de que termine el vigente: la
+                // última carga no cubre hoy, pero la anterior sigue en la tabla.
+                if (! $vigente && $ultima !== null && $ultima > $fecha) {
+                    $vigente = self::cubreFechaPorMuestra($tabla, $fecha);
+                }
             } else {
                 $vigente = $base()
                     ->where('desdefecha', '<=', $fecha)
@@ -192,6 +198,24 @@ final class PadronIibbVigenciaSupport
         }
 
         return $estado;
+    }
+
+    /**
+     * Busca la fecha en los CUIT de las últimas filas insertadas. Usa el índice
+     * por CUIT; un EXISTS por fecha recorre millones de filas.
+     */
+    private static function cubreFechaPorMuestra(string $tabla, string $fecha): bool
+    {
+        $cuits = DB::table($tabla)->orderByDesc('id')->limit(200)->pluck('cuit')->unique()->values()->all();
+        if ($cuits === []) {
+            return false;
+        }
+
+        return DB::table($tabla)
+            ->whereIn('cuit', $cuits)
+            ->where('desdefecha', '<=', $fecha)
+            ->where('hastafecha', '>=', $fecha)
+            ->exists();
     }
 
     /**

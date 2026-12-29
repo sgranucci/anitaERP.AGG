@@ -47,6 +47,7 @@ use App\Support\Ventas\ComprobanteReferenciaConsultaSupport;
 use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
+use App\Support\Ventas\RepartoObligatorioMostradorSupport;
 use App\Support\Ventas\RinBorradoFisicoSupport;
 use App\Support\Ventas\PedidoFacturaFleteSupport;
 use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
@@ -378,7 +379,9 @@ class FacturacionController extends Controller
             // entra por facturarItemOt, que sí manda pedido_combinacion_id.
             // Contado con modal: factura + cobranza vía orquestador.
             $data = app(FacturacionMostradorCobranzaService::class)
-                ->emitirConCobranzaSiCorresponde($this->payloadMostrador($request));
+                ->emitirConCobranzaSiCorresponde(
+                    RepartoObligatorioMostradorSupport::completarOExigir($this->payloadMostrador($request))
+                );
 
 			if (is_array($data) && ! empty($data['error']) && empty($data['factura'])) {
 				return $this->responderComprobanteMostrador($request, false, $data['error']);
@@ -1013,7 +1016,13 @@ class FacturacionController extends Controller
         }
 
         try {
-            $comprobante = $this->facturacionService->generaComprobanteGeneral($this->payloadMostrador($request));
+            $payload = RepartoObligatorioMostradorSupport::completarOExigir($this->payloadMostrador($request));
+        } catch (InvalidArgumentException $e) {
+            return $this->responderComprobanteMostrador($request, false, $e->getMessage());
+        }
+
+        try {
+            $comprobante = $this->facturacionService->generaComprobanteGeneral($payload);
         } catch (\Throwable $e) {
             Log::error('ventas.factura.grabacomprobante.excepcion', [
                 'error' => $e->getMessage(),

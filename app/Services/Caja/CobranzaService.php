@@ -2352,7 +2352,8 @@ class CobranzaService
 			'tipotransaccion_caja_id' => $payload['tipotransaccion_caja_id'],
 			'cliente_id' => (int) $venta->cliente_id,
 			'venta_id' => (int) $venta->id,
-			'transporte_id' => $transporteId,
+			// Mostrador puede no tener reparto: NULL, nunca 0 (fk_cobranza_transporte).
+			'transporte_id' => $transporteId > 0 ? $transporteId : null,
 			'fecha' => $fecha,
 			'caja_id' => null,
 			'ordenventa_id' => 0,

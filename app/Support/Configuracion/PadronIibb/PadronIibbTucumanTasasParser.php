@@ -54,8 +54,8 @@ final class PadronIibbTucumanTasasParser implements PadronIibbParser
     }
 
     /**
-     * Cada contribuyente trae su propia vigencia en el archivo de ancho fijo, así
-     * que la carga reemplaza el padrón completo de Tucumán en lugar de un período.
+     * Cada contribuyente trae su propia vigencia en el archivo de ancho fijo. La
+     * carga reemplaza las vigencias que trae el archivo y conserva las demás.
      */
     public function periodoUnico(): bool
     {

@@ -205,9 +205,10 @@ class Kernel extends ConsoleKernel
 
         // Salvo ARBA, los padrones se bajan a mano con clave fiscal. Se avisa antes
         // de que arranque el mes y en los primeros días, que es cuando todavía se
-        // puede cargar sin haber facturado con la tasa de descarte.
+        // puede cargar sin haber facturado con la tasa de descarte. Del 28 al 31 corre
+        // todos los días: ahí se carga el mes siguiente y podría pisar el vigente.
         $schedule->command('padron-iibb:alertar-vencidos')
-            ->cron('0 8 1,3,5,26,28 * *')
+            ->cron('0 8 1,3,5,26,28-31 * *')
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/padron-iibb-alertar-vencidos.log'))
             ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
