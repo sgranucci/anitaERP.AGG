@@ -96,6 +96,7 @@ class GastronomiaArticulosVendidosListadoFiltros
             'fecha_jornada' => $fechaJornada,
             'fecha_desde' => $fechaDesde,
             'fecha_hasta' => $fechaHasta,
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request),
         ];
     }
 
@@ -173,6 +174,7 @@ class GastronomiaArticulosVendidosListadoFiltros
             'fecha_jornada' => '',
             'fecha_desde' => '',
             'fecha_hasta' => '',
+            GastronomiaCriterioNuevoSupport::CAMPO => false,
         ];
     }
 
@@ -183,7 +185,7 @@ class GastronomiaArticulosVendidosListadoFiltros
             'fecha_jornada' => trim((string) ($filtros['fecha_jornada'] ?? '')) !== ''
                 ? trim((string) $filtros['fecha_jornada'])
                 : (trim((string) ($filtros['fecha_desde'] ?? '')) !== '' ? trim((string) $filtros['fecha_desde']) : null),
-        ]);
+        ]) + GastronomiaCriterioNuevoSupport::paraQueryString($filtros);
     }
 
     /**
@@ -222,7 +224,7 @@ class GastronomiaArticulosVendidosListadoFiltros
             }
         }
 
-        return $params;
+        return $params + GastronomiaCriterioNuevoSupport::paraQueryString($filtros);
     }
 
     /**

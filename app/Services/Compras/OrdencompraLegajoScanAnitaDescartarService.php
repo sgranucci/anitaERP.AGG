@@ -52,7 +52,7 @@ class OrdencompraLegajoScanAnitaDescartarService
 
         $this->registrarDescarte($oc, $precarga, $documentoId, 'Se eliminó la factura del legajo');
         $this->desvincularEnAnita($oc, $documentoId);
-        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache();
+        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache($oc);
     }
 
     /**
@@ -113,7 +113,7 @@ class OrdencompraLegajoScanAnitaDescartarService
         });
 
         $this->desvincularEnAnita($oc, $documentoId);
-        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache();
+        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache($oc);
     }
 
     /**
@@ -157,7 +157,7 @@ class OrdencompraLegajoScanAnitaDescartarService
         });
 
         $this->revincularEnAnita($oc, $documentoId);
-        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache();
+        OrdencompraLegajoAnitaScanFacturaSupport::forgetCache($oc);
     }
 
     /**

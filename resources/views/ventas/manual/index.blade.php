@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('assets/css/manual-gastronomia.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/manual-gastronomia.css') }}?v={{ @filemtime(public_path('assets/css/manual-gastronomia.css')) ?: time() }}">
 </head>
 <body class="manual-gastronomia">
 <div id="mc-progress" class="mc-progress"></div>
@@ -94,6 +94,7 @@
     </div>
 </div>
 
-<script src="{{ asset('assets/js/manual-gastronomia.js') }}"></script>
+<script src="{{ asset('assets/js/manual-gastronomia.js') }}?v={{ @filemtime(public_path('assets/js/manual-gastronomia.js')) ?: time() }}"></script>
+@include('manual.partials.buscador')
 </body>
 </html>

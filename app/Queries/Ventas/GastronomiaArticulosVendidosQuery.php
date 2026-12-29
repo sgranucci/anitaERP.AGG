@@ -166,7 +166,6 @@ class GastronomiaArticulosVendidosQuery
             ->whereBetween('v.fechajornada', [$fechaDesde, $fechaHasta]);
 
         $this->aplicarExclusionInsumos($rows);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($rows);
 
         $cantidadExpr = self::cantidadExpr();
         $importeExpr = self::importeExpr();
@@ -271,7 +270,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
 
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
@@ -300,7 +299,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
         $valor = trim((string) ($filtros['valor'] ?? ''));
@@ -396,7 +395,7 @@ class GastronomiaArticulosVendidosQuery
         $this->aplicarJoinsDeposito($query, $filtros);
 
         $this->aplicarExclusionInsumos($query);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
 
         $query
             ->select([
@@ -669,7 +668,7 @@ class GastronomiaArticulosVendidosQuery
             ->leftJoin('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id');
 
         $this->aplicarExclusionInsumos($query);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
         $this->aplicarFiltrosEstructuralesSinDeposito($query, $filtros);
 
         return $query

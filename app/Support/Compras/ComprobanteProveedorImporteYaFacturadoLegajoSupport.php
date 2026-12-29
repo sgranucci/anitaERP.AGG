@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Schema;
  * - Anticipo 50/50 (OC anticipada): la 1ª mitad suele ir sin COM (sin pivot) y la
  *   2ª contra la COM completa. Hay que restar también esas anticipadas sin COM
  *   del mismo legajo; si no, la 2ª dispara falso “fuera de tolerancia”.
+ *   Con entregas parciales se resta solo la parte del anticipo que tomó cada COM
+ *   ({@see AnticipoProrrateoComSupport}), no el anticipo entero en todas.
  *
  * Usar {@see sumarComparableParaProvisionCom()} en controles/asiento. No volver a
  * usar solo {@see sumarComparableEnLegajo()} ni solo {@see sumarComparableEnRecepciones()}.
@@ -74,7 +76,8 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
      *
      * Siempre: FC imputadas a esas COM (pivot).
      * Si $incluirAnticipadasSinCom (OC anticipada): + FC contabilizadas del mismo
-     * legajo sin ninguna COM (1ª mitad anticipada del 50/50).
+     * legajo sin ninguna COM (1ª mitad anticipada del 50/50), en la parte que les toca
+     * a las COM seleccionadas cuando la OC prorratea el anticipo.
      *
      * No incluye FC del legajo vinculadas a otras COM (meses Telefónica).
      *
@@ -106,16 +109,27 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             return $enCom;
         }
 
-        return self::fusionarAcumulados(
-            $enCom,
-            self::sumarComparableAnticipadasSinCom(
-                $ordencompraId,
-                $excluirComprobanteId,
-                $monedaDestinoId,
-                $cotizacionDestino,
-                $fechaDestino,
-            ),
+        $anticipadas = self::sumarComparableAnticipadasSinCom(
+            $ordencompraId,
+            $excluirComprobanteId,
+            $monedaDestinoId,
+            $cotizacionDestino,
+            $fechaDestino,
         );
+        $anticipoPorCom = AnticipoProrrateoComSupport::porRecepcion(
+            $ordencompraId,
+            (float) $anticipadas['importe'],
+            $monedaDestinoId,
+            $cotizacionDestino,
+            $fechaDestino,
+        );
+        if ($anticipoPorCom !== null) {
+            $anticipadas = self::escalarAcumulado($anticipadas, array_sum(
+                array_intersect_key($anticipoPorCom, array_flip(self::normalizarIds($recepcionIds)))
+            ));
+        }
+
+        return self::fusionarAcumulados($enCom, $anticipadas);
     }
 
     /**
@@ -253,6 +267,34 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
     }
 
     /**
+     * Lleva un acumulado a otro importe total, repartido entre sus comprobantes.
+     *
+     * @param  array{importe: float, cantidad: int, items: list<array{id: int, etiqueta: string, importe: float, signo: string}>}  $acumulado
+     * @return array{importe: float, cantidad: int, items: list<array{id: int, etiqueta: string, importe: float, signo: string}>}
+     */
+    public static function escalarAcumulado(array $acumulado, float $importe): array
+    {
+        $importe = round($importe, 2);
+        $total = (float) $acumulado['importe'];
+        if (abs($total) < 0.005 || abs($importe) < 0.005) {
+            return ['importe' => 0.0, 'cantidad' => 0, 'items' => []];
+        }
+
+        $items = $acumulado['items'];
+        $asignado = 0.0;
+        $ultimo = count($items) - 1;
+        foreach ($items as $i => $item) {
+            $parte = $i === $ultimo
+                ? round($importe - $asignado, 2)
+                : round((float) $item['importe'] * $importe / $total, 2);
+            $asignado = round($asignado + $parte, 2);
+            $items[$i]['importe'] = $parte;
+        }
+
+        return ['importe' => $importe, 'cantidad' => count($items), 'items' => $items];
+    }
+
+    /**
      * Suma anticipadas sin COM al ya-facturado de cada COM (solo OC anticipada).
      * Sirve para remanente por COM en reserva/autoasignación del 50/50.
      *
@@ -283,8 +325,16 @@ final class ComprobanteProveedorImporteYaFacturadoLegajoSupport
             return $yaPorRecepcion;
         }
 
+        $anticipoPorCom = AnticipoProrrateoComSupport::porRecepcion(
+            $ordencompraId,
+            $extra,
+            $monedaDestinoId,
+            $cotizacionDestino,
+            $fechaDestino,
+        );
         foreach ($yaPorRecepcion as $id => $ya) {
-            $yaPorRecepcion[$id] = round((float) $ya + $extra, 2);
+            $anticipo = $anticipoPorCom === null ? $extra : (float) ($anticipoPorCom[(int) $id] ?? 0);
+            $yaPorRecepcion[$id] = round((float) $ya + $anticipo, 2);
         }
 
         return $yaPorRecepcion;

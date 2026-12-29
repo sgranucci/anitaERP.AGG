@@ -77,6 +77,10 @@
                         <div class="col-lg-2"></div>
                         <div class="col-lg-10">
                             <input type="hidden" name="consultar" value="1">
+                            {{-- La conciliación no cambia con el tilde; se conserva para «Volver al informe». --}}
+                            @foreach (\App\Support\Ventas\GastronomiaCriterioNuevoSupport::paraQueryString($filtros ?? []) as $campo => $valor)
+                                <input type="hidden" name="{{ $campo }}" value="{{ $valor }}">
+                            @endforeach
                             <button type="submit" class="btn btn-primary btn-sm">
                                 <i class="fa fa-search"></i> Consultar
                             </button>

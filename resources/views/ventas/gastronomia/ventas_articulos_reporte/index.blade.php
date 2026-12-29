@@ -27,9 +27,7 @@
                     <p class="text-muted small mb-3">
                         Ventas facturadas en gastronom&iacute;a por art&iacute;culo de venta (excluye insumos
                         <em>INSUMO GASTRONOMIA</em>): externas, invitaciones y staff seg&uacute;n tipo consumo del descuento.
-                        Las viandas se suman como staff: no generan factura.
                         La nota de cr&eacute;dito resta la cantidad y el importe.
-                        Los componentes de promo facturados a precio 0 no suman cantidad ni costo: quedan en el art&iacute;culo de la promo.
                         P.Vta. lista {{ (int) config('precio.listaprecio_default_id', 1) }};
                         costo lista {{ (int) config('gastronomia.informe_gerente_costo_lista_base', 5000) }} + mes.
                     </p>
@@ -55,6 +53,15 @@
                         </div>
                     </div>
 
+                    <div class="form-group row">
+                        <div class="col-lg-8 offset-lg-2">
+                            @include('ventas.gastronomia.partials.tilde_criterio_nuevo', [
+                                'filtros' => $filtros,
+                                'ayuda' => 'Suma las viandas como staff, no cuenta los componentes de promo a precio 0 y pasa a venta externa el costo de la parte que paga la persona en los descuentos parciales.',
+                            ])
+                        </div>
+                    </div>
+
                     <div class="form-group row mb-0">
                         <div class="col-lg-2"></div>
                         <div class="col-lg-10">
@@ -77,6 +84,7 @@
                         <p class="mb-0 small">
                             <strong>Empresa:</strong> {{ $empresa_texto ?? '' }}
                             · <strong>Per&iacute;odo:</strong> {{ $periodo_texto ?? '' }}
+                            {{ \App\Support\Ventas\GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros ?? []) }}
                             @if (! empty($resultado))
                                 · <strong>P.Vta. lista:</strong> {{ $resultado['listaprecio_venta_codigo'] ?? '' }}
                                 · <strong>Lista costo:</strong> {{ $resultado['listas_costo']['lista_actual'] ?? '' }}

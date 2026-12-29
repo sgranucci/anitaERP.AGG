@@ -7,7 +7,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Ingresos y egresos (tesorería completa)',
-    'version' => '1.3',
+    'version' => '1.4',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -88,7 +88,7 @@ return [
                     ['Operación general', 'I / E / P / C, OPP, cobranza', '§6'],
                     ['Transferencia entre cuentas', 'TRA — montos +/−', '§7'],
                     ['Moneda, cotización y asiento en pesos', 'Caja en la moneda de la cuenta; asiento en pesos si hay mezcla', '§8'],
-                    ['Canje / reemplazo de cheques', 'CANJE — anula y reemplaza', '§9'],
+                    ['Canje / reemplazo de cheques', 'CANJE — anula y reemplaza', '§9 a §9.9'],
                     ['Cobranza de tarjeta', 'DTC — cupones y gastos', '§10'],
                     ['Ingreso Multicheque', 'IMC — cheques vs clearing', '§11–13'],
                     ['Operación varia', 'OPV — solo asiento', '§14'],
@@ -203,28 +203,227 @@ return [
         [
             'titulo' => '9. Canje / reemplazo de cheques',
             'parrafos' => [
-                'Tipo CANJE: anula un cheque existente y registra el reemplazo (otro cheque emitido o recibido, o una transferencia bancaria). En Anita se replica como movimiento de tesorería IEV (no como abreviatura CAN).',
-                'Aviso de la solapa: «Anula un cheque existente y registra el reemplazo: otro cheque (emitido o recibido) o una transferencia. En transferencia elija solo la cuenta de banco; no hace falta número de cheque ni chequera.»',
-            ],
-            'items' => [
-                '1) Escenario Canje / reemplazo → fuerza tipo CANJE; complete empresa en Datos principales.',
-                '2) Solapa Cheques → Anulación / reemplazo. Sin empresa no se puede buscar el cheque a anular.',
-                '3) Por cada fila: localizar el cheque a anular (de esa empresa).',
-                '4) Elegir tipo de reemplazo e importes.',
-                '5) El detalle del movimiento se puede precargar con lo canjeado.',
-                '6) Guardar: anula el viejo, crea el reemplazo (cheque o línea de caja con observación de canje TRF).',
+                'Un canje cambia un cheque ya registrado por otro medio: el cheque viejo queda anulado y en su lugar entra un cheque nuevo o una transferencia. Se hace todo en un solo movimiento de tipo «Canje de cheques» (CANJE), desde Ingresos y Egresos.',
+                'El canje no vuelve a pagar ni toca la cuenta corriente: la orden de pago o la cobranza original queda como está. Solo cambia el medio con el que se cancela.',
+                'Este capítulo va en orden: cuándo usarlo (9.1), antes de empezar (9.2), paso a paso (9.3), ejemplos (9.4 a 9.6), asiento y Anita (9.7), corregir un canje (9.8) y errores (9.9).',
             ],
             'tabla' => [
-                'caption' => 'Tipos de reemplazo',
-                'headers' => ['Código', 'Qué pedir', 'Efecto'],
+                'caption' => 'Tipos de reemplazo (columna Tipo de la grilla)',
+                'headers' => ['Tipo', 'Cuándo', 'Qué se completa'],
                 'rows' => [
-                    ['E — Emitido', 'Cuenta tesorería + chequera + Nro. nuevo + monto', 'Cheque propio nuevo; monto de canje con signo de propio (−).'],
-                    ['R — Recibido', 'Banco + Nro. + monto', 'Cheque de tercero a cartera; monto +.'],
-                    ['T — Transferencia', 'Solo cuenta banco + importe', 'Línea de caja (sin nro. cheque ni chequera).'],
+                    ['Emitido', 'El cheque viejo es propio y se entrega otro cheque propio.', 'Cuenta de tesorería, chequera, Nro. nuevo, F. pago, A nombre de, Monto.'],
+                    ['Recibido', 'El cheque viejo es de terceros y el cliente entrega otro.', 'Banco, sucursal, cuenta libradora, Nro. nuevo, F. pago, Monto.'],
+                    ['Transferencia', 'En lugar de otro cheque se transfiere el importe.', 'Solo la cuenta de banco, la fecha y el Monto. Sin número ni chequera.'],
+                ],
+            ],
+        ],
+        [
+            'titulo' => '9.1. Canje: cuándo usarlo y cuándo no',
+            'tabla' => [
+                'caption' => 'Qué circuito corresponde',
+                'headers' => ['Situación', 'Qué hacer'],
+                'rows' => [
+                    ['El proveedor pide adelantar o cambiar la fecha de un cheque propio', 'Canje, reemplazo Emitido (ejemplo 1).'],
+                    ['El cheque propio se venció, se perdió o salió mal confeccionado', 'Canje, reemplazo Emitido (ejemplo 2).'],
+                    ['El proveedor prefiere cobrar por transferencia', 'Canje, reemplazo Transferencia (ejemplo 3).'],
+                    ['Un cliente cambia un cheque en cartera por otro', 'Canje, reemplazo Recibido (ejemplo 4).'],
+                    ['Un cliente retira su cheque y transfiere', 'Canje, reemplazo Transferencia (ejemplo 5).'],
+                    ['El pago completo está mal (proveedor, facturas, importe)', 'No es un canje: anular o revertir la orden de pago desde Pago a proveedores.'],
+                    ['Un cheque de terceros depositado fue rechazado', 'No es un canje: usar Rechazar y emitir ND desde Cheques.'],
+                    ['Cambiar un cheque propio por uno de terceros, o al revés', 'No cargarlo como canje: las dos patas del asiento quedan del mismo lado y no cierra. Consultar con Contaduría.'],
+                ],
+            ],
+        ],
+        [
+            'titulo' => '9.2. Canje: antes de empezar',
+            'items' => [
+                'Tenga a mano el número exacto del cheque viejo y la empresa que lo emitió o lo recibió. La búsqueda es por número completo dentro de esa empresa.',
+                'Verifique en el banco o en Conciliación bancaria que el cheque viejo no se haya debitado o cobrado. El sistema solo descarta los que ya están anulados: un cheque cobrado se puede encontrar y anular por error.',
+                'Recupere el cheque físico, o gestione en el banco la anulación o devolución del e-cheq. El canje registra el cambio en el sistema; no le avisa al banco.',
+                'Si el reemplazo es un cheque propio, confirme que la chequera tenga números disponibles y sea del tipo correcto: diferida si la fecha de pago es posterior a la del movimiento, al día si es la misma.',
+                'El importe del reemplazo tiene que ser igual al del cheque viejo. Vea el aviso de importes en 9.7.',
+                'El período de caja de la fecha del movimiento tiene que estar abierto.',
+            ],
+        ],
+        [
+            'titulo' => '9.3. Canje: paso a paso',
+            'parrafos' => [
+                'Menú: Módulo de Caja → Ingresos y Egresos → Nuevo.',
+            ],
+            'tabla' => [
+                'caption' => 'Carga del canje',
+                'headers' => ['Paso', 'Qué hacer', 'Qué hace el sistema'],
+                'rows' => [
+                    ['1', 'En Datos principales, elegir la empresa y la fecha del canje.', 'Sin empresa no deja buscar el cheque.'],
+                    ['2', 'Hacer clic en la tarjeta «Canje / reemplazo de cheques».', 'Pone el tipo Canje de cheques, abre Cheques → Anulación / reemplazo y agrega un renglón.'],
+                    ['3', 'En «Nro. a anular» escribir el número del cheque viejo y presionar Enter o Buscar.', 'Trae banco, cuenta, chequera, beneficiario, importe, moneda, cotización y fecha de pago.'],
+                    ['4', 'Comprobar que banco e importe sean los del cheque que se quiere anular.', 'El número y el banco quedan a la vista debajo del buscador.'],
+                    ['5', 'Elegir el Tipo de reemplazo: Emitido, Recibido o Transferencia.', 'Propone el mismo origen del cheque viejo y muestra solo los campos que corresponden.'],
+                    ['6', 'Completar el reemplazo. Emitido: revisar cuenta, chequera y Nro. nuevo. Recibido: cargar banco y número. Transferencia: elegir la cuenta de banco.', 'En Emitido propone el próximo número de la chequera.'],
+                    ['7', 'Corregir la F. pago.', 'Viene cargada la fecha del cheque viejo: si el canje es para cambiarla, hay que modificarla acá.'],
+                    ['8', 'Volver a Datos principales y leer el Detalle.', 'Lo propone con los datos del canje si estaba vacío. Se puede corregir.'],
+                    ['9', 'Abrir la solapa Asiento contable y revisar cuentas e importes.', 'Tiene que haber un Debe y un Haber iguales (ver 9.7).'],
+                    ['10', 'Guardar e imprimir el comprobante.', 'Anula el cheque viejo, registra el reemplazo, genera el asiento y lo replica en Anita.'],
+                ],
+            ],
+            'items' => [
+                'Varios cheques en el mismo canje: usar «+ Anulación / reemplazo» y cargar un renglón por cada cheque viejo.',
+                'Un cheque viejo, un renglón. No repita el mismo cheque para partirlo en dos reemplazos: si son dos transferencias, solo queda grabada la última.',
+                'La solapa Cuentas de caja se deja vacía. En una transferencia, el sistema agrega solo la línea de la cuenta de banco al guardar.',
+                'F1 o la lupa abren la consulta de la cuenta y de la chequera. Se puede elegir una chequera distinta de la del cheque viejo.',
+                'Si escribe el Detalle a mano, el sistema ya no lo pisa. Conviene que empiece con «Canje:» y nombre los dos números.',
+            ],
+        ],
+        [
+            'titulo' => '9.4. Canje: ejemplos con cheque propio por otro cheque',
+            'parrafos' => [
+                'Ejemplo 1 — Adelantar la fecha (canje 4101, 02/12/2026, Biyemas). Un proveedor tenía el cheque 82048538 del Banco Macro por $ 1.168.315,50, con pago el 15/01/2027. Se le entregó el 82048654 por el mismo importe, con pago el 03/12/2026.',
+            ],
+            'tabla' => [
+                'caption' => 'Ejemplo 1: qué se cargó en el renglón',
+                'headers' => ['Campo', 'Cheque viejo', 'Reemplazo'],
+                'rows' => [
+                    ['Número', '82048538', '82048654 (propuesto por la chequera)'],
+                    ['Tipo', 'Propio', 'Emitido'],
+                    ['Cuenta', '127 BCO.MACRO GERLI $', '127 BCO.MACRO GERLI $'],
+                    ['Fecha de pago', '15/01/2027', '03/12/2026 (corregida a mano)'],
+                    ['Monto', '1.168.315,50', '1.168.315,50'],
+                    ['Estado después de guardar', 'Anulado', 'Vigente, vinculado al cheque viejo'],
+                ],
+            ],
+            'tabla2' => [
+                'caption' => 'Ejemplo 1: asiento generado',
+                'headers' => ['Cuenta', 'Debe', 'Haber', 'Por qué'],
+                'rows' => [
+                    ['111050009 BANCO MACRO CTA CTE GERLI $', '1.168.315,50', '', 'Se anula el cheque viejo: vuelve al banco.'],
+                    ['111050009 BANCO MACRO CTA CTE GERLI $', '', '1.168.315,50', 'Sale el cheque nuevo.'],
+                ],
+            ],
+            'items' => [
+                'La cuenta es la misma en las dos líneas y el saldo contable no cambia. Es correcto: cambió el cheque, no la deuda ni el banco.',
+                'El movimiento es del 02/12 y el cheque se paga el 03/12. Como la chequera es de cheques diferidos, la fecha de pago tiene que ser posterior a la del movimiento; con 02/12 el sistema la rechaza.',
+                'Detalle que quedó grabado: «Canje: ch. propio N° 82048538 BANCO MACRO S.A. $1.168.315,50 … reemplazado por Ch N° 82048654».',
+            ],
+            'parrafos2' => [
+                'Ejemplo 2 — Cheques con fecha de pago pasada (canjes 3995 y 3996, 07/10/2026, Biyemas). Los cheques 77073253 (pago 28/05/2026) y 77073514 (pago 29/06/2026), de $ 2.272.592,40 cada uno, se reemplazaron por el 79030624 y el 79030625, los dos con pago el 08/10/2026. Se cargaron en dos movimientos; también se podía hacer en uno solo, con dos renglones y un asiento total de $ 4.545.184,80 en el Debe y en el Haber.',
+            ],
+        ],
+        [
+            'titulo' => '9.5. Canje: ejemplo con cheque propio por transferencia',
+            'parrafos' => [
+                'Ejemplo 3 — Canje 2379 (05/11/2026, Kandiko). El cheque propio 82020303 del Banco Macro, por $ 437.591,80, se anuló y se le transfirió el mismo importe al proveedor desde la cuenta 226.',
+            ],
+            'tabla' => [
+                'caption' => 'Ejemplo 3: carga',
+                'headers' => ['Campo', 'Valor', 'Comentario'],
+                'rows' => [
+                    ['Nro. a anular', '82020303', 'Buscar o Enter.'],
+                    ['Tipo', 'Transferencia', 'El Nro. nuevo queda bloqueado y la chequera se oculta.'],
+                    ['Cuenta', '226 BCO.MACRO GERLI $', 'La cuenta desde la que sale el dinero. Puede ser otra que la del cheque.'],
+                    ['F. pago', '05/11/2026', 'La fecha de la transferencia.'],
+                    ['Monto', '437.591,80', 'Siempre en positivo; el signo lo pone el sistema.'],
+                ],
+            ],
+            'tabla2' => [
+                'caption' => 'Ejemplo 3: qué quedó grabado',
+                'headers' => ['Registro', 'Resultado', 'Importe'],
+                'rows' => [
+                    ['Cheque 82020303', 'Anulado', '437.591,80'],
+                    ['Línea de caja, cuenta 226', '«Canje TRF ch 82020303»', '−437.591,80 (sale del banco)'],
+                    ['Asiento Debe, 111050009', '«Canje: anula ch. propio N° 82020303»', '437.591,80'],
+                    ['Asiento Haber, 111050009', '«Canje: transferencia reemplazo de ch. propio N° 82020303»', '437.591,80'],
                 ],
             ],
             'parrafos2' => [
-                'El eje del importe está en los renglones de canje (no en una grilla de caja “normal”). IMC no admite canje ni cheques emitidos. La cotización del cheque en moneda extranjera es la misma de la operación (§8).',
+                'Guardar el canje no hace la transferencia. Ordénela en el banco y verifique que la fecha, la cuenta y el importe coincidan con lo cargado.',
+            ],
+        ],
+        [
+            'titulo' => '9.6. Canje: ejemplos con cheques de terceros',
+            'parrafos' => [
+                'Los números de estos dos ejemplos son ilustrativos.',
+                'Ejemplo 4 — Un cliente pide que no se deposite su cheque 12345678 de $ 500.000 y entrega el 87654321 de otro banco, por el mismo importe. Se busca el 12345678, se deja el Tipo en Recibido, se cambia el banco, se carga el número 87654321 y la nueva fecha de pago. El 12345678 queda anulado y el 87654321 registrado.',
+                'Ejemplo 5 — El mismo cliente retira el cheque 12345678 y transfiere los $ 500.000. Se busca el 12345678, se elige Transferencia y se indica la cuenta de banco que recibe el dinero. La línea de caja queda en +500.000, porque el dinero entra.',
+            ],
+            'tabla' => [
+                'caption' => 'Asientos de los ejemplos 4 y 5',
+                'headers' => ['Ejemplo', 'Debe', 'Haber'],
+                'rows' => [
+                    ['4. Cheque por cheque', 'Valores a depositar 500.000 (entra el nuevo)', 'Valores a depositar 500.000 (sale el viejo)'],
+                    ['5. Cheque por transferencia', 'Banco que recibe 500.000', 'Valores a depositar 500.000 (sale el viejo)'],
+                ],
+            ],
+            'items' => [
+                'Al buscar, el sistema copia el banco, la sucursal y la cuenta libradora del cheque viejo. Si el nuevo es de otro banco, hay que cambiar los tres.',
+                'La réplica automática del canje en Anita actualiza el maestro de cheques propios. En cheques de terceros, verifique en Anita que el viejo haya salido de cartera y que el nuevo figure.',
+            ],
+        ],
+        [
+            'titulo' => '9.7. Canje: asiento, Anita, archivo del banco y conciliación',
+            'tabla' => [
+                'caption' => 'Asiento según el caso',
+                'headers' => ['Canje', 'Debe', 'Haber'],
+                'rows' => [
+                    ['Propio → propio', 'Banco (anula el viejo)', 'Banco (cheque nuevo)'],
+                    ['Propio → transferencia', 'Banco del cheque viejo', 'Banco desde el que se transfiere'],
+                    ['Terceros → terceros', 'Valores a depositar (nuevo)', 'Valores a depositar (viejo)'],
+                    ['Terceros → transferencia', 'Banco que recibe', 'Valores a depositar (viejo)'],
+                ],
+            ],
+            'items' => [
+                'Si la instalación usa la cuenta de cheques diferidos, los cheques propios con fecha futura van a esa cuenta en lugar del banco.',
+                'Importes: el asiento usa el Monto del reemplazo en las dos patas. Ejemplo: un cheque de 100.000 reemplazado por 80.000 genera un asiento de 80.000, anula el cheque completo y deja 20.000 sin registrar. Por eso el importe no se cambia en un canje.',
+                'Cambio de banco: al reemplazar un cheque propio por otro de una cuenta distinta, las dos patas salen con la cuenta del cheque nuevo. El banco del cheque viejo no recibe su contrapartida. Antes de guardar, revise el Debe en la solapa Asiento contable y consulte con Contaduría.',
+                'Anita: el movimiento entra como IEV, con el mismo número. El cheque propio viejo queda con fecha de anulación.',
+                'Archivo de pago del Banco Macro: el cheque nuevo se incluye según la fecha del canje. El anulado no va. Si el cheque no tiene proveedor ni nombre, aparece en los omitidos.',
+                'Conciliación bancaria: buscando la orden de pago, el cheque o el canje aparece el legajo completo (pago original, las dos patas del canje y el débito del banco). El débito se concilia con el cheque nuevo o con la transferencia.',
+                'Estado del cheque nuevo: según la configuración, un cheque propio puede figurar «Debitado» desde el alta. No significa que el banco ya lo haya pagado: eso se confirma en la conciliación.',
+            ],
+        ],
+        [
+            'titulo' => '9.8. Canje: cómo corregir uno mal cargado',
+            'parrafos' => [
+                'Antes de anular o revertir, tenga en cuenta que el cheque viejo no siempre vuelve a quedar vigente.',
+            ],
+            'tabla' => [
+                'caption' => 'Qué pasa con el cheque viejo',
+                'headers' => ['Canje', 'Anular físicamente', 'Revertir'],
+                'rows' => [
+                    ['Reemplazado por otro cheque', 'El cheque nuevo se elimina. El viejo sigue Anulado.', 'El cheque nuevo queda Anulado. El viejo sigue Anulado.'],
+                    ['Reemplazado por transferencia', 'El viejo vuelve a quedar vigente.', 'La transferencia se compensa. En el ERP el viejo sigue Anulado, aunque en Anita se le quita la fecha de anulación.'],
+                ],
+            ],
+            'items' => [
+                'El número o la fecha del cheque nuevo están mal, pero el canje corresponde: haga otro canje que anule el cheque nuevo equivocado y lo reemplace por el correcto. El cheque original queda anulado, como debe ser.',
+                'El canje no correspondía y el cheque viejo tiene que seguir vigente: anule o revierta el canje y avise a Sistemas con los dos números de cheque, para rehabilitar el original donde la tabla indica que sigue Anulado.',
+                'Se anuló un cheque equivocado: es el caso anterior. Después de rehabilitarlo, cargue el canje con el cheque correcto.',
+                'Anular exige que el período de caja del canje esté abierto. Revertir usa la fecha que se indique, que también tiene que estar en un período abierto.',
+            ],
+        ],
+        [
+            'titulo' => '9.9. Canje: mensajes de error y control final',
+            'tabla' => [
+                'caption' => 'Mensaje → solución',
+                'headers' => ['Mensaje', 'Qué hacer'],
+                'rows' => [
+                    ['Para canje / reemplazo de cheques indique primero la empresa', 'Elegir la empresa en Datos principales.'],
+                    ['Cheque no encontrado para esa empresa', 'Revisar el número completo y la empresa. Si ya está anulado, no aparece.'],
+                    ['Complete número e importe del cheque de reemplazo', 'Falta el Nro. nuevo o el Monto en algún renglón.'],
+                    ['Indique la cuenta de tesorería del cheque de reemplazo emitido', 'Cargar la cuenta con código, F1 o lupa.'],
+                    ['Indique el banco del cheque de reemplazo recibido', 'Elegir el banco con la lupa.'],
+                    ['Indique la cuenta de banco de la transferencia', 'Elegir la cuenta de la que sale o en la que entra el dinero.'],
+                    ['El eCheq … está fuera de la chequera …', 'El número no es de ese talonario. Elegir la chequera correcta o usar el número propuesto.'],
+                    ['La chequera … es de cheque diferido y este pago es al día', 'Poner una F. pago posterior a la del movimiento, o elegir una chequera al día. Si dice lo contrario, al revés.'],
+                    ['Canje de cheques: cargue al menos un cheque a anular con su reemplazo', 'Falta buscar el cheque viejo: escribir el número no alcanza, hay que presionar Enter o Buscar.'],
+                    ['Problemas en el asiento, no coincide el debe con el haber', 'Suele ser un cheque propio reemplazado por uno de terceros, o al revés (ver 9.1).'],
+                ],
+            ],
+            'items' => [
+                'Control final 1: en Caja → Cheques, el viejo figura Anulado.',
+                'Control final 2: el nuevo figura con el número, la fecha y el importe correctos.',
+                'Control final 3: el asiento tiene Debe y Haber iguales, por el importe del cheque.',
+                'Control final 4: si fue por transferencia, la orden está hecha en el banco.',
+                'Control final 5: el cheque físico viejo está recuperado e inutilizado, o el e-cheq gestionado en el banco.',
             ],
         ],
         [
@@ -333,7 +532,7 @@ return [
                 'headers' => ['Acción', 'Qué hace', 'Cuidado'],
                 'rows' => [
                     ['Copiar', 'Modal de fecha → nuevo movimiento similar.', 'Revisar cheques/cuentas antes de guardar el nuevo.'],
-                    ['Anular físicamente', 'Borra en ERP y Anita (asiento, tesmov, cheques, transferencias de canje restauradas, FAC IVA origen I/E). Si hay solicitud de pago, vuelve a AUTORIZADA.', 'Permiso anular. No si ya está revertido o es el compensatorio. Período de caja abierto.'],
+                    ['Anular físicamente', 'Borra en ERP y Anita (asiento, tesmov, cheques, transferencias de canje restauradas, FAC IVA origen I/E). Si hay solicitud de pago, vuelve a AUTORIZADA.', 'Permiso anular. No si ya está revertido o es el compensatorio. Período de caja abierto. En un canje por otro cheque, el original no vuelve a quedar vigente (§9.8).'],
                     ['Revertir', 'Crea movimiento compensatorio en la fecha indicada (montos invertidos, detalle ANULA…), asiento reverso, marca el original. Elimina FAC IVA del I/E. Puede reabrir solicitud de pago.', 'Si la fecha cae en período cerrado, no graba. Si hay OP de proveedores, sigue el circuito de anulación de ese módulo.'],
                 ],
             ],
@@ -422,7 +621,7 @@ return [
                     ['Dos cotizaciones en la misma operación', 'Dejar una sola tasa por moneda. El formulario la replica; el asiento queda de solo lectura.'],
                     ['Asiento en dólares y caja convertida (o al revés)', 'Nativo U$S: asiento en dólares. Mezcla con pesos: asiento en pesos. Ver §8, ING 77750 vs TRA 78094.'],
                     ['ING de fondo muestra el fondo en positivo', 'El fondo entrega: cargar −61.000 (ING 992) o −306.700 (ING 77850).'],
-                    ['Canje sin empresa', 'Elegir empresa en Datos principales antes de buscar el cheque.'],
+                    ['Canje sin empresa', 'Elegir empresa en Datos principales antes de buscar el cheque. Todos los mensajes del canje, en §9.9.'],
                     ['Canje incompleto', 'Cheque a anular + reemplazo (nro/importe o cuenta TRF).'],
                     ['DTC: neto en cuenta tarjeta', 'El neto va a banco/caja, no a la tarjeta.'],
                     ['DTC: cupones − gastos ≠ caja', 'Recalcular; tol. 0,05.'],

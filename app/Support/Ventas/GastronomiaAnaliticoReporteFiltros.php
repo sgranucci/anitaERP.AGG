@@ -157,6 +157,7 @@ final class GastronomiaAnaliticoReporteFiltros
             'fecha_desde' => $fechaDesde,
             'fecha_hasta' => $fechaHasta,
             'tipo_venta' => $tipoVenta,
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request),
         ];
     }
 
@@ -279,6 +280,7 @@ final class GastronomiaAnaliticoReporteFiltros
             'fecha_desde' => '',
             'fecha_hasta' => '',
             'tipo_venta' => self::TIPO_VENTA_TODOS,
+            GastronomiaCriterioNuevoSupport::CAMPO => false,
         ];
     }
 
@@ -333,7 +335,7 @@ final class GastronomiaAnaliticoReporteFiltros
             }
         }
 
-        return $out;
+        return $out + GastronomiaCriterioNuevoSupport::paraQueryString($filtros);
     }
 
     /**

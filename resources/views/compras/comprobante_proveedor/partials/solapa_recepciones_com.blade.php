@@ -32,6 +32,7 @@
      data-importe-ref="{{ $importeRef }}"
      data-ya-facturado-por-com='@json($com_ya_facturado_por_recepcion ?? (object) [])'
      data-anticipadas-sin-com="{{ (float) ($com_anticipadas_sin_com ?? 0) }}"
+     data-anticipo-por-com='@json($com_anticipo_por_recepcion ?? null)'
      data-oc-anticipada="{{ ! empty($com_oc_anticipada) ? '1' : '0' }}"
      data-cupo-nc="{{ (float) ($legajo_cupo_nc_importe ?? 0) }}"
      data-nc-sin-importe="{{ ! empty($legajo_nc_sin_importe) ? '1' : '0' }}"
@@ -60,7 +61,8 @@
                 Si esa recepción ya tiene otras facturas, se descuenta solo ese importe.
                 Otra factura del mismo legajo imputada a otra recepción no se resta.
                 @if (! empty($com_oc_anticipada))
-                    En una OC anticipada también se descuenta la factura anticipada sin COM.
+                    En una OC anticipada también se descuenta la factura anticipada sin COM;
+                    con entregas parciales, solo la parte del anticipo que corresponde a cada COM.
                 @endif
                 Se compara el <strong>neto gravado</strong> de la factura con esa provisión.
                 El impuesto interno solo se suma si esa COM ya lo provisionó (cigarrillos).

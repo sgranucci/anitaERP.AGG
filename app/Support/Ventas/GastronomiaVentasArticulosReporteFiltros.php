@@ -23,6 +23,7 @@ final class GastronomiaVentasArticulosReporteFiltros
             'empresa_id' => $empresaId,
             'fecha_desde' => $desde,
             'fecha_hasta' => $hasta,
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request),
         ];
     }
 
@@ -68,7 +69,7 @@ final class GastronomiaVentasArticulosReporteFiltros
             $out['fecha_hasta'] = $filtros['fecha_hasta'];
         }
 
-        return $out;
+        return $out + GastronomiaCriterioNuevoSupport::paraQueryString($filtros);
     }
 
     /**

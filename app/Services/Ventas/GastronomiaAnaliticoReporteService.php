@@ -8,6 +8,7 @@ use App\Queries\Ventas\GastronomiaAnaliticoReporteQuery;
 use App\Support\Ventas\Gastronomia\GastronomiaInformeGerenteCostoListaSupport;
 use App\Support\Ventas\GastronomiaAnaliticoPrecioCeroSupport;
 use App\Support\Ventas\GastronomiaAnaliticoReporteFiltros;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\LengthAwarePaginator as PaginatorImpl;
@@ -62,7 +63,7 @@ final class GastronomiaAnaliticoReporteService
         if ($filasRaw instanceof LengthAwarePaginator) {
             $items = $itemsBase->map($mapear)->values();
             GastronomiaAnaliticoPrecioCeroSupport::enriquecer($items);
-            $this->anularCostoComponentesPromo($items);
+            $this->anularCostoComponentesPromo($items, $filtros);
             if (GastronomiaAnaliticoReporteFiltros::debeSepararPorEmpresa($filtros)) {
                 $items = $this->insertarHeadersEmpresa($items, true);
             }
@@ -71,7 +72,7 @@ final class GastronomiaAnaliticoReporteService
         } else {
             $filas = $itemsBase->map($mapear)->values();
             GastronomiaAnaliticoPrecioCeroSupport::enriquecer($filas);
-            $this->anularCostoComponentesPromo($filas);
+            $this->anularCostoComponentesPromo($filas, $filtros);
             if (GastronomiaAnaliticoReporteFiltros::debeSepararPorEmpresa($filtros)) {
                 $filas = $this->insertarHeadersEmpresa($filas, false);
             }
@@ -290,11 +291,17 @@ final class GastronomiaAnaliticoReporteService
 
     /**
      * El costo del componente ya está en el artículo padre de la promo.
+     * Solo con el tilde «criterio nuevo».
      *
      * @param  Collection<int, object>  $filas
+     * @param  array<string, mixed>  $filtros
      */
-    private function anularCostoComponentesPromo(Collection $filas): void
+    private function anularCostoComponentesPromo(Collection $filas, array $filtros): void
     {
+        if (! GastronomiaCriterioNuevoSupport::activo($filtros)) {
+            return;
+        }
+
         foreach ($filas as $fila) {
             if (($fila->tipo_fila ?? 'detalle') !== 'detalle') {
                 continue;

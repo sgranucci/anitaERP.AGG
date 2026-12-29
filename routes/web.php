@@ -5339,6 +5339,9 @@ Route::get('compras/ordencompra/visualizar/{id}/{hash}/oc-pdf', 'Compras\Ordenco
  * Centro de ayuda (manuales por módulo)
  */
 Route::get('ayuda', 'AyudaController@index')->name('ayuda');
+Route::get('ayuda/buscar', 'AyudaController@buscar')
+    ->middleware('auth')
+    ->name('ayuda_buscar');
 Route::get('ayuda/manual-buscador', 'Ayuda\ManualBuscadorController@index')
     ->middleware('auth')
     ->name('manual_buscador');

@@ -9,6 +9,7 @@ use App\Services\Ventas\GastronomiaAnaliticoReporteService;
 use App\Support\Reportes\ReportePreferenciasUsuario;
 use App\Support\Ventas\GastronomiaAnaliticoReporteCacheSupport;
 use App\Support\Ventas\GastronomiaAnaliticoReporteFiltros;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -148,7 +149,8 @@ class GastronomiaAnaliticoReporteController extends Controller
         $subtitulo = 'Empresa: '.$empresaTexto
             .' · '.$resultado['periodo_texto']
             .' · Lista costo '.$resultado['lista_costo']
-            .' · Filas: '.$resultado['totales']['cantidad_filas'];
+            .' · Filas: '.$resultado['totales']['cantidad_filas']
+            .GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros);
 
         switch (strtoupper($formato)) {
             case 'PDF':
@@ -390,7 +392,8 @@ class GastronomiaAnaliticoReporteController extends Controller
                 $subtitulo = 'Empresa: '.$empresaTexto
                     .' · '.$resultado['periodo_texto']
                     .' · Lista costo '.$resultado['lista_costo']
-                    .' · Filas: '.$resultado['totales']['cantidad_filas'];
+                    .' · Filas: '.$resultado['totales']['cantidad_filas']
+                    .GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros);
 
                 $view = \View::make('ventas.gastronomia.analitico_reporte.listado', [
                     'filas' => $filas,

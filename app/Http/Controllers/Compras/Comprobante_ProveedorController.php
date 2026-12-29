@@ -1990,6 +1990,7 @@ class Comprobante_ProveedorController extends Controller
         $toleranciaPct = 0.0;
         $yaFacturadoPorRecepcion = [];
         $anticipadasSinCom = 0.0;
+        $anticipoPorCom = null;
         $ocAnticipadaForm = false;
         $cupoNcLegajo = 0.0;
         $ncPendienteSinImporte = false;
@@ -2084,6 +2085,13 @@ class Comprobante_ProveedorController extends Controller
                     $cotYa,
                     $fechaFactura,
                 )['importe'];
+                $anticipoPorCom = \App\Support\Compras\AnticipoProrrateoComSupport::porRecepcion(
+                    (int) $data->ordencompras->id,
+                    $anticipadasSinCom,
+                    $monedaYa,
+                    $cotYa,
+                    $fechaFactura,
+                );
             }
         }
 
@@ -2140,6 +2148,7 @@ class Comprobante_ProveedorController extends Controller
             'com_tolerancia_pct' => $toleranciaPct,
             'com_ya_facturado_por_recepcion' => (object) $yaFacturadoPorRecepcion,
             'com_anticipadas_sin_com' => $anticipadasSinCom,
+            'com_anticipo_por_recepcion' => $anticipoPorCom === null ? null : (object) $anticipoPorCom,
             'com_oc_anticipada' => $ocAnticipadaForm,
             'legajo_cupo_nc_importe' => $cupoNcLegajo,
             'legajo_nc_sin_importe' => $ncPendienteSinImporte,

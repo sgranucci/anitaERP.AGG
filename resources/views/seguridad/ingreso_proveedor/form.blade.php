@@ -122,7 +122,7 @@
                     $ocForm = $data?->ordencompras ?? ($prefill['ordencompra'] ?? null);
                 @endphp
                 <input type="hidden" name="ordencompra_id" id="ordencompra_id" value="{{ $ordencompraIdForm }}"
-                       @if ($ordencompraLocked) data-locked="1" @endif>>
+                       @if ($ordencompraLocked) data-locked="1" @endif>
 
                 <div class="form-group row ingreso-campo-proveedor" @if($esVisitante) style="display:none" @endif>
                     <label for="codigoproveedor" class="col-lg-4 control-label text-right pr-2 requerido">Proveedor / Empresa</label>

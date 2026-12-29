@@ -38,6 +38,7 @@ use App\Support\Stock\RecepcionProveedorArchivoSupport;
 use App\Support\Stock\RecepcionProveedorArticuloProveedorSyncSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
+use App\Support\Stock\TipoarticuloMueveStockSupport;
 use App\Support\Stock\RecepcionProveedorLineaEstados;
 use App\Support\Stock\RecepcionProveedorParteUnicaSupport;
 use App\Support\Stock\RecepcionProveedorPrecioPendienteSupport;
@@ -1294,9 +1295,19 @@ class RecepcionProveedorService
             'usuario_id' => Auth::id(),
         ]);
 
+        $sinStock = TipoarticuloMueveStockSupport::articulosSinStock(
+            $recepcion->recepcion_proveedor_articulos
+                ->map(static fn ($linea): int => (int) ($linea->articulo_stock_id ?: $linea->articulo_id))
+                ->all()
+        );
+
         foreach ($recepcion->recepcion_proveedor_articulos as $linea) {
             $cantidad = (float) $linea->cantidad;
             if ($cantidad <= 0.000001) {
+                continue;
+            }
+            // Un servicio se recibe y se contabiliza, pero no es mercadería del depósito.
+            if (isset($sinStock[(int) ($linea->articulo_stock_id ?: $linea->articulo_id)])) {
                 continue;
             }
 

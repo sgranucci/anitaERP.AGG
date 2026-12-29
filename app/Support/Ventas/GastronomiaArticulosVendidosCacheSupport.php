@@ -27,6 +27,7 @@ final class GastronomiaArticulosVendidosCacheSupport
             'valor' => (string) ($filtros['valor'] ?? ''),
             'valor_hasta' => (string) ($filtros['valor_hasta'] ?? ''),
             'busqueda_rapida' => ! empty($filtros['busqueda_rapida']),
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::activo($filtros),
         ];
 
         return hash('sha256', json_encode($relevante, JSON_UNESCAPED_UNICODE));

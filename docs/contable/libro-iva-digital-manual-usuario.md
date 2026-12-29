@@ -113,26 +113,26 @@ Ejemplo BSA: cuentas 532040001, 532030002, 532030011 y el concepto de gasto 36 (
 | Dato | BSA 11/2026 | Cómo se calcula |
 |---|---|---|
 | % de prorrateo | 3,9113981121% | ventas gravadas / (ventas gravadas + sala + máquinas + shows) |
-| Invitaciones con IVA | 77.699.486,89 | Reporte de Ventas de artículos, invitaciones internas a precio de venta |
-| Reintegro por invitaciones | 10.216.247,29 | crédito de gastronomía × % invitaciones |
+| Invitaciones con IVA | 86.877.352,03 | Reporte de Ventas de artículos sin el tilde «Usar criterio nuevo», invitaciones internas a precio de venta |
+| Reintegro por invitaciones | 10.889.341,49 | crédito de gastronomía × % invitaciones |
 | Ajustes sin comprobante | 117.293,87 | IVA de asientos sin comprobante × regla de la cuenta, más el ajuste del saldo inicial |
 
 Detalle del ejemplo:
 
 - **Prorrateo**: 99.429.345,78 / (99.429.345,78 + 6.817.483,54 + 2.435.794.224,27 + 0) = 3,9114%.
   - Ventas gravadas: Haber del mes de 413010-001, 414010-001, 415010-002 a 005, 416010-001 y 541010-007, más el neto del Libro Ventas.
-- **Invitaciones**: netas = 77.699.486,89 / 1,21 = 64.214.451,98. Bar = 86.587.792,48 (cuentas del bar) + 3.973.210,51 (cigarrillos) = 90.561.002,99. % invitaciones = 64.214.451,98 / (90.561.002,99 + 64.214.451,98) = 41,4888%.
+- **Invitaciones**: netas = 86.877.352,03 / 1,21 = 71.799.464,49. Bar = 86.587.792,48 (cuentas del bar) + 3.973.210,51 (cigarrillos) = 90.561.002,99. % invitaciones = 71.799.464,49 / (90.561.002,99 + 71.799.464,49) = 44,2223%.
   - Crédito de gastronomía = 23.185.476,38 (cuenta 114010-010) + 1.438.642,86 (alquileres de REAL VIDEO en 114010-006) = 24.624.119,24.
-  - Reintegro = 24.624.119,24 × 41,4888% = 10.216.247,29.
+  - Reintegro = 24.624.119,24 × 44,2223% = 10.889.341,49.
 - **Saldo inicial** de 114010-002/003: 0,16 × % prorrateo = −0,01, incluido en Ajustes.
 
 **Corrección**: en la columna Corrección se escribe el valor a usar, se pone un motivo y **Guardar**. Queda en el historial con el valor anterior. Vacío = se usa el calculado.
 
-Ejemplo: si se decide que noviembre lleve las invitaciones de la liquidación presentada, se escribe `86877352.03` en Invitaciones con IVA, motivo "Valor usado en la liquidación presentada", y Guardar.
+Ejemplo: si un mes se decide usar el valor del reporte con el tilde «Usar criterio nuevo», se escribe ese importe en Invitaciones con IVA, motivo "Criterio nuevo de gastronomía", y Guardar. En noviembre no hace falta corregir: el valor calculado ya es el de la liquidación presentada.
 
 Al **Confirmar**, el valor usado queda guardado aunque después cambie el reporte.
 
-### Promos en gastronomía y candado al 30/11/2026
+### Promos en gastronomía y tilde «Usar criterio nuevo»
 
 En el reporte de **Ventas de artículos** (de donde salen las invitaciones), una promo se factura con un artículo padre con precio y sus componentes a `$0`.
 
@@ -140,9 +140,10 @@ Ejemplo real (`FAC B-00003-01352388`, 01/11/2026, BSA):
 - Ítem 1: `V0633 PROMO BONUS CAFE C/MEDIALUNAS` — cant. 1, precio `$6.200`.
 - Ítem 2: `V0601 CAFE CON LECHE` — cant. 1, precio `$0`.
 
-- **Criterio anterior (hasta el 30/11/2026):** el reporte contaba los dos renglones y sumaba tanto la promo como el café con leche valuado a precio de lista.
-- **Criterio nuevo (desde el 01/12/2026):** todo renglón a `$0` posterior a un ítem con precio en la misma factura se toma como componente de promo y no suma cantidad ni importe; queda solo el artículo padre (`V0633`), que ya tiene su precio y su receta/costo completo.
-- **Candado por fecha (`VIGENCIA_DESDE = 2026-12-01`):** para no alterar meses ya cerrados ni la liquidación de noviembre, cualquier listado hasta el `30/11/2026` usa el criterio anterior (en BSA noviembre da `86.900.186,89`), y desde el `01/12/2026` aplica el criterio nuevo. Si un rango cruza ambos meses, cada día respeta su fecha.
+- **Método anterior (sin tildar, es el que sale por defecto):** el reporte cuenta los dos renglones y suma tanto la promo como el café con leche valuado a precio de lista. No suma viandas.
+- **Criterio nuevo (con el tilde):** suma las viandas como staff, y todo renglón a `$0` posterior a un ítem con precio en la misma factura se toma como componente de promo y no suma cantidad ni importe; queda solo el artículo padre (`V0633`), que ya tiene su precio y su receta/costo completo.
+- **El Libro IVA usa siempre el método anterior**, para cualquier mes. El tilde del reporte no lo cambia. En BSA noviembre da `86.877.352,03`, el valor de la liquidación presentada.
+- No hay fecha de corte: el tilde vale para todo el período consultado.
 
 ## 6. Bloque C: crédito computable
 
@@ -169,18 +170,18 @@ Cada importe tiene botón **Copiar**, con punto decimal y sin separador de miles
 | CF Computable Global | Computable determinado por prorrateo | 2620910.57 |
 | CF Computable Global | No computable global | 270979038.03 |
 | CF Computable Global | Computable a restituir | 163500.80 |
-| Débito por otros conceptos 21% | Monto neto gravado | 49207338.86 |
-| Débito por otros conceptos 21% | Débito fiscal facturado | 10333541.16 |
+| Débito por otros conceptos 21% | Monto neto gravado | 52412549.33 |
+| Débito por otros conceptos 21% | Débito fiscal facturado | 11006635.36 |
 
-El débito por otros conceptos es reintegro de invitaciones + ajustes sin comprobante: 10.216.247,29 + 117.293,87 = 10.333.541,16; el neto es ese importe / 21%.
+El débito por otros conceptos es reintegro de invitaciones + ajustes sin comprobante: 10.889.341,49 + 117.293,87 = 11.006.635,36; el neto es ese importe / 21%.
 
 ## 8. Bloque E: control del resultado
 
 BSA 11/2026:
 
-- Débito fiscal total 31.377.154,00 = ventas 20.880.112,04 + otros conceptos 10.333.541,16 + restitución CF 163.500,80.
+- Débito fiscal total 32.050.248,20 = ventas 20.880.112,04 + otros conceptos 11.006.635,36 + restitución CF 163.500,80.
 - Crédito fiscal total 33.295.594,71 = computable 33.285.700,05 + restitución DF 9.894,66.
-- **Saldo técnico −1.918.440,71**.
+- **Saldo técnico −1.245.346,51**.
 - Percepciones y retenciones 2.418.209,11.
 
 Después de cargar todo en ARCA, la vista previa tiene que dar lo mismo.

@@ -5,6 +5,7 @@ namespace App\Services\Stock;
 use App\ApiAnita;
 use App\Models\Compras\Ordencompra;
 use App\Models\Configuracion\Moneda;
+use App\Support\Compras\AnticipoProrrateoComSupport;
 use App\Support\Compras\ComprobanteProveedorAnticipoPctSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport;
@@ -809,6 +810,7 @@ class RecepcionProveedorAsientoService
                 (int) $recepcion->id,
                 (int) ($claveAnita['nro'] ?? 0),
                 (int) ($claveAnita['sucursal'] ?? 0),
+                $esDevolucion,
             );
         } else {
             $lineasHaber[] = [
@@ -1124,7 +1126,8 @@ class RecepcionProveedorAsientoService
     /**
      * HABER por cierre de anticipo. El saldo sale del asiento ERP de la OC
      * y, si el comprobante no está en el ERP, de ctamov y subdiario de Anita.
-     * Aplica hasta el total del DEBE; el remanente lo completa el caller con provisión.
+     * Con % de anticipo intermedio, la COM toma solo su parte ({@see AnticipoProrrateoComSupport});
+     * si no, hasta el total del DEBE. El remanente lo completa el caller con provisión.
      *
      * @return list<array{cuentacontable_id:int, importe:float, observacion?:string}>
      */
@@ -1137,6 +1140,7 @@ class RecepcionProveedorAsientoService
         int $recepcionId,
         int $comNroActual = 0,
         int $comSucursalActual = 0,
+        bool $esDevolucion = false,
     ): array {
         $cuentasAnticipo = array_filter([
             CuentaAutomaticaResolver::resolverId($empresaId, CuentaAutomaticaClaves::RECEPCION_FACTURA_ANTICIPADA) ?? 0,
@@ -1166,7 +1170,14 @@ class RecepcionProveedorAsientoService
             $comSucursalActual,
         );
         $lineasHaber = [];
-        $restante = $totalDebe;
+        $pctProrrateo = AnticipoProrrateoComSupport::pct($oc);
+        $restante = $pctProrrateo === null
+            ? $totalDebe
+            : AnticipoProrrateoComSupport::tope(
+                $totalDebe,
+                $pctProrrateo,
+                ! $esDevolucion && AnticipoProrrateoComSupport::completaOc($oc, $recepcionId),
+            );
 
         foreach ($codigosCuenta as $ctaId => $codigo) {
             $saldo = (float) ($saldos[$codigo] ?? 0);

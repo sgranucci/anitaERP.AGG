@@ -312,6 +312,13 @@ final class GastronomiaFormulaConsumoService
             return;
         }
 
+        // Las cantidades de la receta son para todo el lote: se llevan a una porción (igual que
+        // FormulaArticuloCostoTotalCalculator). Vale también para cada subfórmula.
+        $porciones = (float) ($formula->cantidadunidad ?? 1);
+        if ($porciones > 0.0001) {
+            $multiplier /= $porciones;
+        }
+
         $hijos = $formula->formula_articulo_hijos;
 
         foreach ($hijos->where('esopcional', false) as $hijo) {

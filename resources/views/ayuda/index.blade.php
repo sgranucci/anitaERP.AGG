@@ -3,6 +3,14 @@
 Índice de manuales
 @endsection
 
+@section('styles')
+<link rel="stylesheet" href="{{ asset('assets/css/ayuda-buscador.css') }}?v={{ @filemtime(public_path('assets/css/ayuda-buscador.css')) ?: time() }}">
+@endsection
+
+@section('scripts')
+<script src="{{ asset('assets/pages/scripts/ayuda/buscador.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ayuda/buscador.js')) ?: time() }}"></script>
+@endsection
+
 @section('contenido')
 <div class="row">
     <div class="col-lg-10 offset-lg-1">
@@ -12,6 +20,10 @@
                 <h3 class="card-title"><i class="fas fa-th-list mr-2"></i>Índice de manuales</h3>
             </div>
             <div class="card-body">
+                @include('ayuda.partials.buscador')
+                @if ($busqueda !== null)
+                    @include('ayuda.partials.resultados')
+                @else
                 <p class="text-muted mb-4">
                     Manuales disponibles por módulo. Use <strong>Abrir manual completo</strong> para consultar la documentación.
                     El resumen de cada módulo se muestra solo si lo solicita.
@@ -50,6 +62,7 @@
                         </div>
                     @endforeach
                 </div>
+                @endif
             </div>
         </div>
     </div>

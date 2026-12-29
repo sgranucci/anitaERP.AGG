@@ -4,8 +4,8 @@ namespace App\Queries\Ventas;
 
 use App\Support\Stock\ArticuloUsoDescartableSupport;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use App\Support\Ventas\GastronomiaPromoComponenteLineaSupport;
-use App\Support\Ventas\GastronomiaVentasArticulosCostoSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
 use App\Support\Ventas\GastronomiaVentasArticulosViandaMergeSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
@@ -15,8 +15,11 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Cantidad e importe salen con el signo del comprobante: la factura suma y la nota de crédito resta.
- * Las viandas no se facturan: desde el 01/12/2026 se suman como staff para que salgan refrigerios y fruta de personal.
- * Los renglones a $0 posteriores a un ítem con precio son componentes de promo: no suman cantidad ni costo.
+ *
+ * Con el tilde «criterio nuevo» ({@see GastronomiaCriterioNuevoSupport}), para cualquier fecha:
+ * - Las viandas, que no se facturan, se suman como staff para que salgan refrigerios y fruta de personal.
+ * - Los renglones a $0 posteriores a un ítem con precio son componentes de promo: no suman cantidad ni costo.
+ * - El costo de los descuentos parciales se reparte entre venta interna y externa.
  */
 final class GastronomiaVentasArticulosReporteQuery
 {
@@ -43,12 +46,17 @@ final class GastronomiaVentasArticulosReporteQuery
      * Parte externa de los descuentos porcentuales parciales (ej. comedor 20%: 80% es externo).
      * Solo se usa para el costo. La cantidad de la línea sigue entera en invitación/staff,
      * así que las cantidades y el Libro IVA (precio a venta interna) no cambian.
+     *
+     * @param  array<string, mixed>  $filtros
      */
-    private function sqlCantExternaParcial(string $cantidad): string
+    private function sqlCantExternaParcial(string $cantidad, array $filtros): string
     {
+        if (! GastronomiaCriterioNuevoSupport::activo($filtros)) {
+            return '0 as cant_externa_parcial';
+        }
+
         return "SUM(CASE WHEN cg.descuento_gastronomia_id IS NOT NULL
             AND dg.tipovalor = 'P' AND dg.valor > 0 AND dg.valor < 100
-            AND v.fechajornada >= ?
             THEN ({$cantidad}) * (1 - dg.valor / 100) ELSE 0 END) as cant_externa_parcial";
     }
 
@@ -85,10 +93,7 @@ final class GastronomiaVentasArticulosReporteQuery
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'externa' THEN ({$importe}) ELSE 0 END) as importe_externa")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'invitacion' THEN ({$cantidad}) ELSE 0 END) as cant_invitacion")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'staff' THEN ({$cantidad}) ELSE 0 END) as cant_staff")
-            ->selectRaw(
-                $this->sqlCantExternaParcial($cantidad),
-                [GastronomiaVentasArticulosCostoSupport::VIGENCIA_REPARTO_PARCIAL_DESDE],
-            )
+            ->selectRaw($this->sqlCantExternaParcial($cantidad, $filtros))
             ->groupBy('ve.articulo_id', 'a.sku', 'a.descripcion')
             ->get();
 
@@ -109,7 +114,7 @@ final class GastronomiaVentasArticulosReporteQuery
 
         return GastronomiaVentasArticulosViandaMergeSupport::fusionar(
             $facturadas,
-            $this->filasViandaStaff($filtros),
+            GastronomiaCriterioNuevoSupport::activo($filtros) ? $this->filasViandaStaff($filtros) : [],
         );
     }
 
@@ -128,7 +133,7 @@ final class GastronomiaVentasArticulosReporteQuery
             ->leftJoin('descuento_gastronomia as dg', 'dg.id', '=', 'cg.descuento_gastronomia_id');
 
         $this->aplicarExclusionInsumosYDescartables($query);
-        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
 
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
         if ($empresaId > 0) {
@@ -191,11 +196,9 @@ final class GastronomiaVentasArticulosReporteQuery
             (string) ($filtros['fecha_desde'] ?? ''),
             (string) ($filtros['fecha_hasta'] ?? ''),
         );
-        $query->where(
-            'vc.fecha_jornada',
-            '>=',
-            GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas($desde),
-        );
+        if ($desde !== '') {
+            $query->where('vc.fecha_jornada', '>=', $desde);
+        }
         if ($hasta !== '') {
             $query->where('vc.fecha_jornada', '<=', $hasta);
         }

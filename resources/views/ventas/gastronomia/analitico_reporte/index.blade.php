@@ -56,7 +56,9 @@
                             Legajo mozo = c&oacute;digo del mozo.
                             Art&iacute;culos a precio 0 por opcionales de promo o invitaci&oacute;n se aclaran en
                             <strong>Obs. precio 0</strong>.
-                            El costo de un componente de promo queda en 0: ya est&aacute; en el art&iacute;culo padre.
+                            @if (\App\Support\Ventas\GastronomiaCriterioNuevoSupport::activo($filtros ?? []))
+                                <strong>Criterio nuevo:</strong> el costo de un componente de promo queda en 0, ya est&aacute; en el art&iacute;culo padre.
+                            @endif
                         </p>
                     </div>
 

@@ -189,6 +189,13 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | Slow `count(*)` `padron_iibb_arba` (12,57 s) | Cuenta todo el padrón; no se encontró qué lo disparó | Corrió una sola vez. Sin cambios |
 | Exportación de OC, error 1390 (28/12 09:36; sale en el digest del 28/12) | `OrdencompraPrecioCambioSupport` ponía todos los ID en un solo `IN` y superaba el límite de parámetros de MySQL | Consultas en lotes de 1000. Probado el listado completo (37.615 OC, 14,3 s, pico 652 MB); falta generar el Excel |
 
+### Warnings Laravel / tráfico (AGG / 2026-12-28)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| `compras/legajos/{id}/paquete` ~4 s | `scanfactura` por `iotid` tarda ~0,4 s y ~4 s con 5 lecturas a la vez. 864 de los 973 pedidos venían de un cliente Claude en la sesión de Alejandro Blanco | La lista por OC se guarda 2 min en Redis (los errores del bridge no). La primera lectura de cada OC sigue yendo a Anita |
+| `paquete` es GET y graba precargas (no sale en el digest) | `materializarPdfsScanAnita` crea la precarga al abrir el legajo. El 28/12 ese cliente creó 17 (6366 a 6382) | Esperado: Alejandro Blanco confirmó el 29/12 que le pidió a Claude generarlas. Se decidió dejar por ahora que abrir el legajo cree la precarga |
+
 Tests nuevos sin ejecutar (PHPUnit bloqueado en producción): `PosFallaArcaSupportTest` y `OrdencompraPrecioCambioLotesTest`.
 
 Para confirmar el salto a CAEA en el próximo corte (estacionamiento no escribe esta línea):

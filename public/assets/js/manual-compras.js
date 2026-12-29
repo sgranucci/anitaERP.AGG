@@ -2,7 +2,6 @@
     'use strict';
 
     const progress = document.getElementById('mc-progress');
-    const search = document.getElementById('mc-search');
     const chapters = document.querySelectorAll('.mc-chapter');
     const navLinks = document.querySelectorAll('.mc-nav a');
     const themeBtn = document.getElementById('mc-theme-toggle');
@@ -25,23 +24,6 @@
 
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
-
-    if (search) {
-        search.addEventListener('input', function () {
-            const q = this.value.trim().toLowerCase();
-            chapters.forEach(function (ch) {
-                const text = ch.textContent.toLowerCase();
-                ch.classList.toggle('mc-hidden', q.length > 1 && text.indexOf(q) === -1);
-            });
-            navLinks.forEach(function (a) {
-                const id = (a.getAttribute('href') || '').replace('#', '');
-                const el = document.getElementById(id);
-                if (el) {
-                    a.parentElement.classList.toggle('mc-hidden', el.classList.contains('mc-hidden'));
-                }
-            });
-        });
-    }
 
     if (themeBtn) {
         const stored = localStorage.getItem('mc-theme');

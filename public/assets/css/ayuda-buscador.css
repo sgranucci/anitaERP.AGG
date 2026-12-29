@@ -1,0 +1,24 @@
+.ab-form { position: relative; max-width: 720px; margin: 0.5rem auto 1.5rem; }
+.ab-caja {
+    display: flex; align-items: center; padding: 0.35rem 0.4rem 0.35rem 1rem;
+    border: 1px solid #ced4da; border-radius: 2rem; background: #fff;
+}
+.ab-caja:focus-within { border-color: #2471A3; box-shadow: 0 1px 8px rgba(36, 113, 163, 0.25); }
+.ab-lupa { color: #6c757d; }
+.ab-input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #17202A; font-size: 1.1rem; padding: 0.35rem 0.75rem; }
+.ab-boton { border-radius: 2rem; padding-left: 1rem; padding-right: 1rem; }
+.ab-lista {
+    position: absolute; z-index: 1030; left: 0; right: 0; top: calc(100% + 4px); max-height: 70vh; overflow-y: auto;
+    background: #fff; border: 1px solid #ced4da; border-radius: 0.75rem; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.ab-opcion { display: block; padding: 0.5rem 1rem; color: #17202A; }
+.ab-opcion:hover, .ab-opcion.activa { background: #EAF2F8; color: #17202A; text-decoration: none; }
+.ab-opcion strong { display: block; color: #1a5fb4; font-weight: 600; }
+.ab-opcion small { display: block; color: #6c757d; }
+.ab-aviso { padding: 0.5rem 1rem; color: #6c757d; font-size: 0.875rem; }
+.ab-resultados { max-width: 720px; margin: 0 auto; }
+.ab-resultado { margin-bottom: 1.4rem; }
+.ab-manual { color: #6c757d; font-size: 0.85rem; }
+.ab-titulo { font-size: 1.15rem; color: #1a5fb4; }
+.ab-extracto { margin: 0.15rem 0 0; color: #3c4043; }
+.ab-form mark, .ab-resultados mark { padding: 0; background: transparent; color: inherit; font-weight: 700; }

@@ -1,0 +1,18 @@
+.mcb-panel {
+    position: absolute; top: calc(100% + .4rem); left: 0; right: 0; min-width: 260px;
+    padding: .5rem .75rem; border: 1px solid var(--mc-border); border-radius: 10px;
+    background: var(--mc-surface); color: var(--mc-text); font-size: .8125rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+}
+.mcb-panel[hidden] { display: none; }
+.mcb-fila { display: flex; align-items: center; gap: .4rem; }
+.mcb-estado { flex: 1; }
+.mcb-ir {
+    width: 1.9rem; height: 1.7rem; padding: 0; border: 1px solid var(--mc-border); border-radius: 6px;
+    background: var(--mc-surface-2); color: var(--mc-text); cursor: pointer; line-height: 1;
+}
+.mcb-ir:disabled { opacity: .4; cursor: default; }
+.mcb-todos { display: block; margin-top: .35rem; color: var(--mc-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-chapter mark.mc-mark { color: inherit; }
+.mc-chapter mark.mcb-actual { background: #f9a825; color: #17202a; }
+@media print { .mcb-panel { display: none; } }

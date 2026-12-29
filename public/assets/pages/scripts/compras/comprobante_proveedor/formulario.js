@@ -3541,7 +3541,8 @@ $(function () {
     /**
      * Ya facturado a restar de las COM marcadas: facturas de esas recepciones
      * (una sola vez si una factura está en más de una) y, si la OC es anticipada,
-     * el anticipo sin COM. No incluye facturas del legajo ligadas a otra COM.
+     * el anticipo sin COM (con entregas parciales, la parte de cada COM marcada).
+     * No incluye facturas del legajo ligadas a otra COM.
      */
     function yaFacturadoDeSeleccion($bloque) {
         var mapa = {};
@@ -3578,7 +3579,20 @@ $(function () {
         });
         var anticipadas = 0;
         if ($bloque.attr('data-oc-anticipada') === '1') {
-            anticipadas = parseFloat($bloque.attr('data-anticipadas-sin-com')) || 0;
+            var anticipoPorCom = null;
+            try {
+                anticipoPorCom = JSON.parse($bloque.attr('data-anticipo-por-com') || 'null');
+            } catch (errAnticipo) {
+                anticipoPorCom = null;
+            }
+            if (anticipoPorCom && typeof anticipoPorCom === 'object') {
+                $('.cp-com-check:checked').each(function () {
+                    var id = String($(this).closest('.cp-com-fila').attr('data-recepcion-id') || '');
+                    anticipadas += parseFloat(anticipoPorCom[id]) || 0;
+                });
+            } else {
+                anticipadas = parseFloat($bloque.attr('data-anticipadas-sin-com')) || 0;
+            }
         }
         if (Math.abs(anticipadas) > 0.005) {
             etiquetas.push('anticipo sin COM ' + formatearMonto(anticipadas));

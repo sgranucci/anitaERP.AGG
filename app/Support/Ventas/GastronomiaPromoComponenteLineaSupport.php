@@ -12,9 +12,6 @@ final class GastronomiaPromoComponenteLineaSupport
 {
     public const TOLERANCIA_PRECIO = 0.0001;
 
-    /** Hasta el 30/11/2026 los reportes ya presentados se mantienen con el criterio anterior. */
-    public const VIGENCIA_DESDE = '2026-12-01';
-
     public static function sqlEsComponente(string $alias = 've'): string
     {
         $tolerancia = self::TOLERANCIA_PRECIO;
@@ -31,9 +28,18 @@ final class GastronomiaPromoComponenteLineaSupport
             ))';
     }
 
-    public static function aplicarExclusion(Builder $query, string $alias = 've', string $columnaFecha = 'v.fechajornada'): void
+    /**
+     * Saca los componentes de promo solo si el usuario tildó el criterio nuevo.
+     *
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function aplicarExclusion(Builder $query, array $filtros, string $alias = 've'): void
     {
-        $query->whereRaw('('.$columnaFecha.' < ? OR NOT '.self::sqlEsComponente($alias).')', [self::VIGENCIA_DESDE]);
+        if (! GastronomiaCriterioNuevoSupport::activo($filtros)) {
+            return;
+        }
+
+        $query->whereRaw('NOT '.self::sqlEsComponente($alias));
     }
 
     /**
