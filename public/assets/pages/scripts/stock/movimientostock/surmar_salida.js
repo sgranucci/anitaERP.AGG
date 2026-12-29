@@ -27,8 +27,9 @@
     /**
      * @param {number[]} ids
      * @param {function(boolean, string)} alTerminar
+     * @param {number} [copias] Copias de cada etiqueta (1 a 10)
      */
-    window.msSurmarImprimirEtiquetas = function (ids, alTerminar) {
+    window.msSurmarImprimirEtiquetas = function (ids, alTerminar, copias) {
         if (imprimiendo) {
             return;
         }
@@ -37,7 +38,7 @@
             url: cfg.urlImprimir,
             method: 'POST',
             dataType: 'json',
-            data: { _token: cfg.token, ids: ids }
+            data: { _token: cfg.token, ids: ids, copias: copias || 1 }
         }).done(function (resp) {
             if (typeof alTerminar === 'function') {
                 alTerminar(!!(resp && resp.ok), (resp && resp.mensaje) || 'Respuesta inválida al imprimir.');

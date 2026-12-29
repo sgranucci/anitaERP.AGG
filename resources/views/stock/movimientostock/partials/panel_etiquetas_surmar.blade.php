@@ -81,6 +81,14 @@
             </button>
             <div class="small" id="ms_ap_emision_resumen"></div>
         </div>
+        <div class="form-inline mt-2">
+            <label class="small mr-2" for="ms_etiqueta_copias">Copias de cada etiqueta</label>
+            <input type="number" id="ms_etiqueta_copias" name="copias_etiquetas_surmar" class="form-control form-control-sm"
+                   style="width:4.5rem;" min="1" max="10" step="1" inputmode="numeric"
+                   value="{{ old('copias_etiquetas_surmar', 1) }}"
+                   title="Copias al reimprimir y al imprimir cuando se guarda (1 a 10)">
+            <span class="small text-muted ml-2">Al reimprimir y al guardar.</span>
+        </div>
         <div id="ms-etiquetas-emitidas-wrap" class="mt-2" style="display:none;">
             <p class="small mb-1"><strong>Etiquetas emitidas</strong> por este movimiento. Reimprimir no genera etiquetas nuevas.
                 Marcá las que querés y usá <strong>Reimprimir marcadas</strong>, o el tilde del encabezado para todas.

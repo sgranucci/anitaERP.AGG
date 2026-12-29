@@ -30,7 +30,7 @@ $(function () {
             ok ? 'alert-success' : 'alert-danger',
             ok ? mensaje : mensaje + ' Las etiquetas (#' + ids.join(', #') + ') ya están grabadas: puede reimprimirlas entrando al movimiento.'
         );
-    });
+    }, {{ (int) session('surmar_imprimir_copias', 1) }});
 });
 </script>
 @endif

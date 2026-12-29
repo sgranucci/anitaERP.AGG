@@ -43,6 +43,14 @@
                     </div>
                 </div>
                 <div class="form-group row mb-2">
+                    <label class="col-sm-4 col-form-label text-right pr-2" for="ms_ap_etiq_copias">Copias de cada etiqueta</label>
+                    <div class="col-sm-3">
+                        <input type="number" id="ms_ap_etiq_copias" class="form-control form-control-sm ms-ap-etiq-nav"
+                               min="1" max="10" value="1" step="1" inputmode="numeric"
+                               title="Copias a imprimir de cada etiqueta (1 a 10). No genera unidades nuevas.">
+                    </div>
+                </div>
+                <div class="form-group row mb-2">
                     <label class="col-sm-4 col-form-label text-right pr-2" for="ms_ap_etiq_nro">Nro. de unidad</label>
                     <div class="col-sm-3">
                         <input type="number" id="ms_ap_etiq_nro" class="form-control form-control-sm ms-ap-etiq-nav"

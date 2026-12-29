@@ -630,6 +630,10 @@
             avisarFaltaPiqueo(filasItems().filter('[data-ms-uid="' + uidActivo + '"]').first(), []);
             return;
         }
+        // Las copias elegidas se conservan solo al volver sobre el mismo renglón sin grabar.
+        if (apModalUid !== uidActivo || !emisionSinGrabar) {
+            $('#ms_ap_etiq_copias').val(1);
+        }
         apModalUid = uidActivo;
         var emi = ensureEmision(apModalUid);
         var $tr = filasItems().filter('[data-ms-uid="' + apModalUid + '"]').first();
@@ -660,14 +664,22 @@
             setApModalMsg('');
         }
         renderApModalUnidades();
-        $('#modalEmisionEtiquetaApSurmar').modal('show');
-        setTimeout(function () {
-            if (emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1)) {
-                $('#ms_ap_etiq_tara').trigger('focus');
-                return;
-            }
-            $('#ms_ap_etiq_separa').trigger('focus');
-        }, 200);
+        var completas = emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1);
+        // Al terminar la animación Bootstrap enfoca el modal y le saca el foco al campo:
+        // enfocar recién en shown, no con un tiempo fijo.
+        $('#modalEmisionEtiquetaApSurmar')
+            .off('shown.bs.modal.msFocoInicial')
+            .one('shown.bs.modal.msFocoInicial', function () {
+                $(completas ? '#ms_ap_etiq_tara' : '#ms_ap_etiq_separa').trigger('focus');
+            })
+            .modal('show');
+    }
+
+    function leerCopias(selector) {
+        var $campo = $(selector);
+        var copias = Math.max(1, Math.min(10, parseInt($campo.val(), 10) || 1));
+        $campo.val(copias);
+        return copias;
     }
 
     function confirmarUnidadApModal() {
@@ -893,6 +905,7 @@
             setApModalMsg('No está el formulario del movimiento.', false);
             return;
         }
+        var copias = leerCopias('#ms_ap_etiq_copias');
         grabandoListoAp = true;
         $('#ms_ap_etiq_listo').prop('disabled', true);
         $('#modalEmisionEtiquetaApSurmar').modal('hide');
@@ -943,7 +956,7 @@
                 terminar(false, 'Impresión no disponible. Recargue la pantalla.');
                 return;
             }
-            window.msSurmarImprimirEtiquetas(idsPrint, terminar);
+            window.msSurmarImprimirEtiquetas(idsPrint, terminar, copias);
         }).fail(function (xhr) {
             $parcial.remove();
             overlayListo(false);
@@ -1273,7 +1286,7 @@
             if (!ok) {
                 alert(mensaje || 'No se pudo enviar a la impresora.');
             }
-        });
+        }, leerCopias('#ms_etiqueta_copias'));
     }
 
     function idsTodasEmitidas() {

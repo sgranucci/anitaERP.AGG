@@ -18,6 +18,7 @@ use App\Services\Arca\ArcaMtxcaFacturaElectronicaService;
 use App\Services\Arca\ArcaWsfeFacturaElectronicaService;
 use App\Support\Ventas\ArcaPuntoventaWebserviceSupport;
 use App\Support\Ventas\FacturacionHuecoArcaMtxcaSupport;
+use App\Support\Ventas\FacturacionHuecoArcaRefacturacionSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
 use App\Support\Ventas\FacturanteAsientoMedioSupport;
 use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
@@ -39,7 +40,8 @@ use Throwable;
  * PV WSMTXCA (arca.huecos_facturacion.mtxca): ARCA devuelve los ítems, la factura se
  * recupera con esos artículos por el circuito de mostrador (stock y Anita).
  * anular_con_nc es independiente: anula con una NC total la factura recuperada
- * (WSFE o MTXCA) y pide CAE en el mismo PV.
+ * (WSFE o MTXCA) y pide CAE en el mismo PV. Solo anula si encuentra la factura que la
+ * reemplazó; si no, queda en «revisar» y el mail le pide la decisión al operador.
  */
 final class FacturacionHuecoArcaCargaService
 {
@@ -244,6 +246,7 @@ final class FacturacionHuecoArcaCargaService
                     ->whereIn('estado', [
                         FacturacionHuecoArca::CARGADO,
                         FacturacionHuecoArca::ANULADO,
+                        FacturacionHuecoArca::REVISAR,
                         FacturacionHuecoArca::INEXISTENTE,
                         FacturacionHuecoArca::OMITIDO,
                     ])
@@ -344,6 +347,7 @@ final class FacturacionHuecoArcaCargaService
                 ->whereIn('estado', [
                     FacturacionHuecoArca::CARGADO,
                     FacturacionHuecoArca::ANULADO,
+                    FacturacionHuecoArca::REVISAR,
                     FacturacionHuecoArca::INEXISTENTE,
                     FacturacionHuecoArca::OMITIDO,
                 ])
@@ -489,7 +493,8 @@ final class FacturacionHuecoArcaCargaService
             return $base + $this->datosArca($arca) + [
                 'estado' => $diff <= self::TOLERANCIA_TOTAL ? 'preview' : 'preview_error',
                 'detalle' => $diff <= self::TOLERANCIA_TOTAL
-                    ? 'Se cargaría '.$armado['cliente'].' por '.$total.($conNc ? ' y se anularía con NC.' : '')
+                    ? 'Se cargaría '.$armado['cliente'].' por '.$total
+                        .($conNc ? $this->previewAnulacion($armado['payload'], $codigoAfip, $numero, $fecha, $total) : '').'.'
                     : 'El total calculado '.$total.' no cierra con ARCA '.$arca['imp_total'],
                 'total' => $total,
                 'cliente' => $armado['cliente'],
@@ -846,7 +851,7 @@ final class FacturacionHuecoArcaCargaService
         if ($dryRun) {
             $accion = 'Se cargaría '.$armado['cliente'].' por '.number_format($total, 2, ',', '.');
             if (self::anularConNc()) {
-                $accion .= ' y se anularía con NC';
+                $accion .= $this->previewAnulacion($armado['payload'], $codigoAfip, $numero, (string) $arca['fecha'], $total);
             }
 
             return $datos + [
@@ -1027,12 +1032,43 @@ final class FacturacionHuecoArcaCargaService
      */
     private function anular(Venta $factura, array $fila): array
     {
+        $codigoAfip = (int) $fila['codigo_afip'];
         $existente = $this->notaCreditoDeAnulacion($factura);
+        $reemplazo = $this->refacturacionDe($factura, $codigoAfip);
+        if ($reemplazo !== null) {
+            $fila['reemplazo'] = (string) $reemplazo->codigo;
+            $fila['url_reemplazo'] = urlAppAbsoluta('ventas/factura/'.$reemplazo->id.'/editar');
+        }
         if ($existente !== null) {
             return $this->cerrar(
                 $fila + $this->datosNotaCredito($existente),
                 FacturacionHuecoArca::ANULADO,
                 'Cargado '.$factura->codigo.' y anulado con '.$existente->codigo.'.',
+                false,
+                true,
+            );
+        }
+
+        if ($reemplazo === null) {
+            $fila['parecidas'] = FacturacionHuecoArcaRefacturacionSupport::parecidas(
+                (int) $factura->cliente_id,
+                (int) $factura->moneda_id,
+                (int) $factura->puntoventa_id,
+                $codigoAfip,
+                (int) $factura->numerocomprobante,
+                (string) $factura->fecha,
+                (float) $factura->total,
+            );
+            Log::warning('facturacion.hueco_arca.revisar', [
+                'venta_id' => (int) $factura->id,
+                'codigo' => (string) $factura->codigo,
+                'parecidas' => $fila['parecidas'],
+            ]);
+
+            return $this->cerrar(
+                $fila,
+                FacturacionHuecoArca::REVISAR,
+                'Cargado '.$factura->codigo.' sin anular: no se encontró otra factura del mismo cliente por el mismo total. Hay que revisarlo a mano.',
                 false,
                 true,
             );
@@ -1044,7 +1080,7 @@ final class FacturacionHuecoArcaCargaService
             Log::error('facturacion.hueco_arca.anulacion', ['venta_id' => $factura->id, 'error' => $e->getMessage()]);
 
             return $this->cerrar(
-                $fila,
+                $fila + ['nc_pendiente' => true],
                 FacturacionHuecoArca::CARGADO,
                 'Cargado '.$factura->codigo.'. Falló la NC que lo anula (se reintenta en la próxima corrida): '.$e->getMessage(),
                 false,
@@ -1065,7 +1101,8 @@ final class FacturacionHuecoArcaCargaService
     }
 
     /**
-     * Facturas (WSFE o MTXCA) recuperadas en una corrida anterior cuya NC no salió.
+     * Facturas (WSFE o MTXCA) recuperadas en una corrida anterior cuya NC no salió, y las
+     * que quedaron para revisar sin que el mail llegara a salir. Las ya avisadas no se tocan.
      *
      * @param  array{puntoventa?: ?string, tipo?: ?int}  $opciones
      * @return list<FacturacionHuecoArca>
@@ -1091,7 +1128,12 @@ final class FacturacionHuecoArcaCargaService
         $tipo = (int) ($opciones['tipo'] ?? 0);
 
         return FacturacionHuecoArca::query()
-            ->where('estado', FacturacionHuecoArca::CARGADO)
+            ->where(function ($q): void {
+                $q->where('estado', FacturacionHuecoArca::CARGADO)
+                    ->orWhere(function ($q2): void {
+                        $q2->where('estado', FacturacionHuecoArca::REVISAR)->whereNull('avisado_at');
+                    });
+            })
             ->whereIn('puntoventa_id', $pvIds)
             ->whereNotNull('venta_id')
             ->whereIn('codigo_afip', $tipo > 0 ? [$tipo] : [1, 6, 11, 51])
@@ -1143,9 +1185,17 @@ final class FacturacionHuecoArcaCargaService
         if ($dryRun) {
             try {
                 $existente = $this->notaCreditoDeAnulacion($factura);
+                $reemplazo = $existente === null ? $this->refacturacionDe($factura, $codigoAfip) : null;
+                if ($existente === null && $reemplazo === null) {
+                    return $fila + [
+                        'estado' => 'preview',
+                        'detalle' => 'No se anularía '.$factura->codigo.': no se encontró la factura que la reemplaza. Quedaría para revisar.',
+                        'notificar' => false,
+                    ];
+                }
                 $detalle = $existente !== null
                     ? 'Ya tiene la NC '.$existente->codigo.'; se marcaría anulado.'
-                    : 'Se anularía '.$factura->codigo.' con NC por '.number_format($this->anulacion->previsualizar($factura), 2, ',', '.').'.';
+                    : 'Reemplazada por '.$reemplazo->codigo.'. Se anularía '.$factura->codigo.' con NC por '.number_format($this->anulacion->previsualizar($factura), 2, ',', '.').'.';
             } catch (Throwable $e) {
                 return $fila + ['estado' => 'preview_error', 'detalle' => $e->getMessage(), 'notificar' => false];
             }
@@ -1154,6 +1204,39 @@ final class FacturacionHuecoArcaCargaService
         }
 
         return $this->anular($factura, $fila);
+    }
+
+    private function refacturacionDe(Venta $factura, int $codigoAfip): ?Venta
+    {
+        return FacturacionHuecoArcaRefacturacionSupport::buscar(
+            (int) $factura->cliente_id,
+            (int) $factura->moneda_id,
+            (int) $factura->puntoventa_id,
+            $codigoAfip,
+            (int) $factura->numerocomprobante,
+            (string) $factura->fecha,
+            (float) $factura->total,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function previewAnulacion(array $payload, int $codigoAfip, int $numero, string $fecha, float $total): string
+    {
+        $reemplazo = FacturacionHuecoArcaRefacturacionSupport::buscar(
+            (int) $payload['cliente_id'],
+            (int) $payload['moneda_id'],
+            (int) $payload['puntoventa_id'],
+            $codigoAfip,
+            $numero,
+            $fecha !== '' ? $fecha : Carbon::today()->toDateString(),
+            $total,
+        );
+
+        return $reemplazo !== null
+            ? ' y se anularía con NC (reemplazada por '.$reemplazo->codigo.')'
+            : ' sin anular: no se encontró la factura que la reemplaza, quedaría para revisar';
     }
 
     private function notaCreditoDeAnulacion(Venta $factura): ?Venta
@@ -1563,6 +1646,7 @@ final class FacturacionHuecoArcaCargaService
         $fila['notificar'] = $notificar && ! $repite && in_array($estado, [
             FacturacionHuecoArca::CARGADO,
             FacturacionHuecoArca::ANULADO,
+            FacturacionHuecoArca::REVISAR,
             FacturacionHuecoArca::ERROR,
             FacturacionHuecoArca::OMITIDO,
         ], true);
@@ -1603,7 +1687,7 @@ final class FacturacionHuecoArcaCargaService
         $informe = ['cargados' => [], 'errores' => [], 'omitidos' => []];
         foreach ($avisar as $fila) {
             $estado = (string) ($fila['estado'] ?? '');
-            if ($estado === FacturacionHuecoArca::CARGADO || $estado === FacturacionHuecoArca::ANULADO) {
+            if (in_array($estado, [FacturacionHuecoArca::CARGADO, FacturacionHuecoArca::ANULADO, FacturacionHuecoArca::REVISAR], true)) {
                 $informe['cargados'][] = $fila;
             } elseif ($estado === FacturacionHuecoArca::OMITIDO) {
                 $informe['omitidos'][] = $fila;
@@ -1673,18 +1757,16 @@ final class FacturacionHuecoArcaCargaService
      */
     private function avisarHtmlPlano(array $destinos, array $informe, array $copias = []): void
     {
-        $cargados = count($informe['cargados'] ?? []);
-        $errores = count($informe['errores'] ?? []);
-        $fecha = now()->format('d/m/Y');
-        if ($cargados > 0 && $errores === 0) {
-            $asunto = 'Comprobantes de ARCA recuperados en el ERP — '.$fecha;
-        } elseif ($cargados > 0) {
-            $asunto = 'Comprobantes de ARCA recuperados, con errores — '.$fecha;
-        } else {
-            $asunto = 'No se pudieron cargar comprobantes autorizados en ARCA — '.$fecha;
-        }
+        $asunto = FacturacionHuecoArcaMail::asunto($informe);
 
         $html = '<p>El proceso diario encontró comprobantes autorizados en ARCA que no estaban en el ERP.</p>';
+        foreach (FacturacionHuecoArcaMail::avisosPorComprobante($informe['cargados'] ?? []) as $aviso) {
+            $html .= '<p><strong>'.e($aviso['titulo']).'</strong><br>'.e($aviso['motivo']).'</p><ol>';
+            foreach ($aviso['pasos'] as $paso) {
+                $html .= '<li>'.e($paso).'</li>';
+            }
+            $html .= '</ol>';
+        }
         foreach (FacturacionHuecoArcaMail::accionesRequeridas($informe['cargados'] ?? []) as $accion) {
             $html .= '<p><strong>Acción requerida:</strong> '.e($accion).'</p>';
         }

@@ -312,7 +312,8 @@ class MovimientoStockController extends Controller
                 $redirect = redirect($urlIndex)
                     ->with('mensaje', ($resultado['mensaje'] ?? 'Transferencia registrada.').($surmarFlash['mensaje_extra'] ?? ''));
                 if (! empty($surmarFlash['hijas_ids'])) {
-                    $redirect->with('surmar_imprimir_etiquetas', $surmarFlash['hijas_ids']);
+                    $redirect->with('surmar_imprimir_etiquetas', $surmarFlash['hijas_ids'])
+                        ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
                 }
 
                 return $redirect;
@@ -336,7 +337,8 @@ class MovimientoStockController extends Controller
 
                 $redirect = redirect($urlIndex)->with('mensaje', $mensaje);
                 if ($hijasPrint !== []) {
-                    $redirect->with('surmar_imprimir_etiquetas', $hijasPrint);
+                    $redirect->with('surmar_imprimir_etiquetas', $hijasPrint)
+                        ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
                 }
 
                 return $redirect;
@@ -532,7 +534,8 @@ class MovimientoStockController extends Controller
         $redirect = redirect($urlIndex)->with('mensaje', $mensaje);
         // Solo imprime hijas nuevas: las conservadas ya salieron al dar Listo.
         if ($hijasPrint !== []) {
-            $redirect->with('surmar_imprimir_etiquetas', $hijasPrint);
+            $redirect->with('surmar_imprimir_etiquetas', $hijasPrint)
+                ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
         }
 
         return $redirect;
@@ -907,6 +910,10 @@ class MovimientoStockController extends Controller
             return response()->json(['ok' => false, 'mensaje' => 'Alguna de las etiquetas no existe.'], 422);
         }
 
+        // Copias seguidas de cada etiqueta, no el juego completo repetido.
+        $copias = $this->copiasEtiquetaSurmar($request->input('copias'));
+        $zpls = array_merge(...array_map(fn (string $zpl) => array_fill(0, $copias, $zpl), $zpls));
+
         $usuarioId = (int) ($request->session()->get('usuario_id') ?: auth()->id());
         $resultado = $impresion->enviarZplAImpresora(
             $zpls,
@@ -915,6 +922,12 @@ class MovimientoStockController extends Controller
         );
 
         return response()->json($resultado, $resultado['ok'] ? 200 : 422);
+    }
+
+    /** Copias por etiqueta: 1 a 10, igual que Recepción Surmar. */
+    private function copiasEtiquetaSurmar(mixed $copias): int
+    {
+        return max(1, min(10, (int) $copias));
     }
 
     private function assertSurmarTraEtiquetasAntesDeGrabar(Request $request, int $tipoStockId): void
