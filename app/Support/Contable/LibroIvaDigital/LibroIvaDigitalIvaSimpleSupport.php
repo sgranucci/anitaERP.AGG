@@ -273,6 +273,33 @@ final class LibroIvaDigitalIvaSimpleSupport
                 }
             }
 
+            // El no gravado del grupo a veces nace al cerrar el renglón consolidado (residual de redondeo).
+            // Si las facturas no lo traen, se asigna a la de mayor neto para que el CSV cierre con el TXT.
+            $cabGrupo = is_array($registro['cabecera'] ?? null) ? $registro['cabecera'] : [];
+            foreach (['no_integra_neto', 'operaciones_exentas'] as $campo) {
+                $sumaPartesCampo = 0.0;
+                foreach ($partes as $parte) {
+                    $sumaPartesCampo += (float) ($parte['cabecera'][$campo] ?? 0);
+                }
+                $residual = round((float) ($cabGrupo[$campo] ?? 0) - $sumaPartesCampo, 2);
+                if (abs($residual) < 0.005 || $partes === []) {
+                    continue;
+                }
+                $mejor = 0;
+                $max = -INF;
+                foreach ($partes as $pi => $parte) {
+                    $netoParte = 0.0;
+                    foreach ($parte['alicuotas'] ?? [] as $al) {
+                        $netoParte += (float) ($al['neto_gravado'] ?? 0);
+                    }
+                    if ($netoParte > $max) {
+                        $max = $netoParte;
+                        $mejor = $pi;
+                    }
+                }
+                $partes[$mejor]['cabecera'][$campo] = (float) ($partes[$mejor]['cabecera'][$campo] ?? 0) + $residual;
+            }
+
             foreach ($partes as $parte) {
                 $salida[] = [
                     'iva_simple' => $parte['iva_simple'] ?? [],
@@ -356,7 +383,8 @@ final class LibroIvaDigitalIvaSimpleSupport
                 unset($destino);
             }
 
-            $exentoRaw = (float) ($cabecera['operaciones_exentas'] ?? 0);
+            // ARCA compara el tipo 3 del CSV con exento + no gravado del comprobante.
+            $exentoRaw = (float) ($cabecera['operaciones_exentas'] ?? 0) + (float) ($cabecera['no_integra_neto'] ?? 0);
             $exento = $restitucion ? abs($exentoRaw) : $exentoRaw;
             if (abs($exento) <= 0.0001) {
                 continue;

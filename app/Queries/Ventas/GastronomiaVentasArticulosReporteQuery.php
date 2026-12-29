@@ -5,6 +5,7 @@ namespace App\Queries\Ventas;
 use App\Support\Stock\ArticuloUsoDescartableSupport;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
 use App\Support\Ventas\GastronomiaPromoComponenteLineaSupport;
+use App\Support\Ventas\GastronomiaVentasArticulosCostoSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
 use App\Support\Ventas\GastronomiaVentasArticulosViandaMergeSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Cantidad e importe salen con el signo del comprobante: la factura suma y la nota de crédito resta.
- * Las viandas no se facturan: se suman como staff para que salgan refrigerios y fruta de personal.
+ * Las viandas no se facturan: desde el 01/12/2026 se suman como staff para que salgan refrigerios y fruta de personal.
  * Los renglones a $0 posteriores a un ítem con precio son componentes de promo: no suman cantidad ni costo.
  */
 final class GastronomiaVentasArticulosReporteQuery
@@ -47,6 +48,7 @@ final class GastronomiaVentasArticulosReporteQuery
     {
         return "SUM(CASE WHEN cg.descuento_gastronomia_id IS NOT NULL
             AND dg.tipovalor = 'P' AND dg.valor > 0 AND dg.valor < 100
+            AND v.fechajornada >= ?
             THEN ({$cantidad}) * (1 - dg.valor / 100) ELSE 0 END) as cant_externa_parcial";
     }
 
@@ -83,7 +85,10 @@ final class GastronomiaVentasArticulosReporteQuery
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'externa' THEN ({$importe}) ELSE 0 END) as importe_externa")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'invitacion' THEN ({$cantidad}) ELSE 0 END) as cant_invitacion")
             ->selectRaw("SUM(CASE WHEN ({$tipoVenta}) = 'staff' THEN ({$cantidad}) ELSE 0 END) as cant_staff")
-            ->selectRaw($this->sqlCantExternaParcial($cantidad))
+            ->selectRaw(
+                $this->sqlCantExternaParcial($cantidad),
+                [GastronomiaVentasArticulosCostoSupport::VIGENCIA_REPARTO_PARCIAL_DESDE],
+            )
             ->groupBy('ve.articulo_id', 'a.sku', 'a.descripcion')
             ->get();
 
@@ -186,9 +191,11 @@ final class GastronomiaVentasArticulosReporteQuery
             (string) ($filtros['fecha_desde'] ?? ''),
             (string) ($filtros['fecha_hasta'] ?? ''),
         );
-        if ($desde !== '') {
-            $query->where('vc.fecha_jornada', '>=', $desde);
-        }
+        $query->where(
+            'vc.fecha_jornada',
+            '>=',
+            GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas($desde),
+        );
         if ($hasta !== '') {
             $query->where('vc.fecha_jornada', '<=', $hasta);
         }

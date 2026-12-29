@@ -17,9 +17,12 @@ final class PagosSabanaAnitaArmadoSupport
 
     /** @var list<string> */
     private const MEDIOS_TRANSFERENCIA = [
-        'ATE', 'TMB', 'TMK', 'TMR', 'GPB', 'MEP', 'TC1', 'TCM',
+        'ATE', 'TMB', 'TMK', 'TMR', 'GPB', 'MEP',
         'BBB', 'CO1', 'CO2', 'CO3', 'CQR', 'CTG',
     ];
+
+    /** Códigos Anita de pago con tarjeta (antes se mezclaban con transferencia). */
+    private const MEDIOS_TARJETA = ['TC1', 'TCM'];
 
     /** @var list<string> */
     private const INTERCOMPANY = ['ITC', 'KAN', 'REB', 'BIY'];
@@ -71,7 +74,7 @@ final class PagosSabanaAnitaArmadoSupport
                 ? substr($fechaYmd, 0, 4).'-'.substr($fechaYmd, 4, 2).'-'.substr($fechaYmd, 6, 2)
                 : $fechaYmd;
 
-            $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['ch_propios']
+            $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['tarjeta'] + $desglose['ch_propios']
                 + $desglose['ch_terceros'] + $desglose['doc_propios'] + $desglose['doc_terceros']
                 + $desglose['varios'] + $desglose['intercompany'] + $desglose['creditos'] + $desglose['adelantos']
                 + $desglose['retencion_iva'] + $desglose['retencion_gan'] + $desglose['retencion_ibr']
@@ -97,6 +100,7 @@ final class PagosSabanaAnitaArmadoSupport
                 'total_pago' => $totalPago,
                 'efectivo' => $desglose['efectivo'],
                 'transferencia' => $desglose['transferencia'],
+                'tarjeta' => $desglose['tarjeta'],
                 'ch_propios' => $desglose['ch_propios'],
                 'ch_terceros' => $desglose['ch_terceros'],
                 'doc_propios' => $desglose['doc_propios'],
@@ -190,7 +194,7 @@ final class PagosSabanaAnitaArmadoSupport
                 $filaCuota['total_pago'] = round($otros + $importe, 2);
             } else {
                 foreach ([
-                    'efectivo', 'transferencia', 'ch_terceros', 'doc_propios', 'doc_terceros',
+                    'efectivo', 'transferencia', 'tarjeta', 'ch_terceros', 'doc_propios', 'doc_terceros',
                     'retencion_iva', 'retencion_gan', 'retencion_ibr', 'retencion_suss',
                     'creditos', 'adelantos', 'varios', 'intercompany',
                 ] as $claveMedio) {
@@ -284,6 +288,7 @@ final class PagosSabanaAnitaArmadoSupport
         $out = [
             'efectivo' => 0.0,
             'transferencia' => 0.0,
+            'tarjeta' => 0.0,
             'ch_propios' => 0.0,
             'ch_terceros' => 0.0,
             'doc_propios' => 0.0,
@@ -405,6 +410,11 @@ final class PagosSabanaAnitaArmadoSupport
                 continue;
             }
 
+            if (in_array($tipoAp, self::MEDIOS_TARJETA, true)) {
+                $out['tarjeta'] += $monto;
+                continue;
+            }
+
             if (in_array($tipoAp, self::MEDIOS_TRANSFERENCIA, true) || $tipoAp === 'IBP') {
                 $out['transferencia'] += $monto;
                 if ($bancoNom !== '' && $bancoNom !== '00000000') {
@@ -416,7 +426,8 @@ final class PagosSabanaAnitaArmadoSupport
             // Factura de compra: solo con nro interno (compra del bridge / comprobante_proveedor).
             // No alcanza con que el tipo empiece con F: FMP sin interno es el fondo Mercado Pago.
             $nroInterno = (int) ($axp->axp_nro_interno ?? 0);
-            if ($nroInterno > 0 && ! in_array($tipoAp, self::MEDIOS_TRANSFERENCIA, true)) {
+            if ($nroInterno > 0 && ! in_array($tipoAp, self::MEDIOS_TRANSFERENCIA, true)
+                && ! in_array($tipoAp, self::MEDIOS_TARJETA, true)) {
                 if ($nro !== '' && $nro !== '0') {
                     $etiqueta = trim($tipoAp.' '.$nro);
                     $out['comprobantes'][$etiqueta] = $etiqueta;
@@ -442,7 +453,7 @@ final class PagosSabanaAnitaArmadoSupport
         }
 
         foreach ([
-            'efectivo', 'transferencia', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
+            'efectivo', 'transferencia', 'tarjeta', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
             'creditos', 'adelantos', 'varios', 'intercompany',
             'retencion_iva', 'retencion_gan', 'retencion_ibr', 'retencion_suss',
         ] as $k) {
@@ -469,11 +480,32 @@ final class PagosSabanaAnitaArmadoSupport
             || abs((float) ($desglose['ch_terceros'] ?? 0)) >= 0.005) {
             return 'CHQ';
         }
+        if (abs((float) ($desglose['tarjeta'] ?? 0)) >= 0.005
+            && abs((float) ($desglose['transferencia'] ?? 0)) < 0.005
+            && abs((float) ($desglose['efectivo'] ?? 0)) < 0.005) {
+            return 'TC';
+        }
         if (abs((float) ($desglose['efectivo'] ?? 0)) >= 0.005
             && abs((float) ($desglose['transferencia'] ?? 0)) < 0.005) {
             return 'EFE';
         }
 
         return 'TRF';
+    }
+
+    /**
+     * Cuenta de caja marcada en el ABM como tarjeta (tilde es_tarjeta).
+     */
+    public static function lineaCajaEsTarjeta(object $linea): bool
+    {
+        $raw = $linea->es_tarjeta ?? false;
+        if (is_bool($raw)) {
+            return $raw;
+        }
+        if (is_numeric($raw)) {
+            return (int) $raw === 1;
+        }
+
+        return filter_var($raw, FILTER_VALIDATE_BOOLEAN);
     }
 }

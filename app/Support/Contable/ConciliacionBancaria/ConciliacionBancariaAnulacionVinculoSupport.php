@@ -5,6 +5,7 @@ namespace App\Support\Contable\ConciliacionBancaria;
 use App\Models\Caja\Caja_Movimiento;
 use App\Models\Contable\Asiento;
 use App\Models\Compras\Pagoproveedor;
+use App\Support\Compras\PagoproveedorDevolucionRetencionSupport;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -195,12 +196,12 @@ final class ConciliacionBancariaAnulacionVinculoSupport
                 ->all();
         }
 
-        /** @var array<int, object{id: int, pagoproveedor_origen_id: ?int, pagoproveedor_revertido_por_id: ?int}> $pagoPorId */
+        /** @var array<int, object{id: int, tipocomprobante: ?string, detalle: ?string, pagoproveedor_origen_id: ?int, pagoproveedor_revertido_por_id: ?int}> $pagoPorId */
         $pagoPorId = [];
         $tieneOrigenPago = Schema::hasTable('pagoproveedor')
             && Schema::hasColumn('pagoproveedor', 'pagoproveedor_origen_id');
         if ($ppIds !== [] && $tieneOrigenPago) {
-            $colsPago = ['id', 'pagoproveedor_origen_id'];
+            $colsPago = ['id', 'tipocomprobante', 'detalle', 'pagoproveedor_origen_id'];
             if (Schema::hasColumn('pagoproveedor', 'pagoproveedor_revertido_por_id')) {
                 $colsPago[] = 'pagoproveedor_revertido_por_id';
             }
@@ -232,18 +233,21 @@ final class ConciliacionBancariaAnulacionVinculoSupport
             }
 
             $esAnulaPago = false;
-            if ($ref === null) {
-                $ppId = self::pagoproveedorId($mov);
-                if ($ppId > 0 && isset($pagoPorId[$ppId])) {
-                    $pago = $pagoPorId[$ppId];
-                    $origenPago = (int) ($pago->pagoproveedor_origen_id ?? 0);
-                    $revertidoPago = (int) ($pago->pagoproveedor_revertido_por_id ?? 0);
-                    if ($origenPago > 0) {
-                        $ref = self::PREFIJO_PAGO.$origenPago;
-                        $esAnulaPago = true;
-                    } elseif ($revertidoPago > 0) {
-                        $ref = self::PREFIJO_PAGO.$ppId;
-                    }
+            $esDevolucionRetencion = false;
+            $ppId = self::pagoproveedorId($mov);
+            $pago = $ppId > 0 ? ($pagoPorId[$ppId] ?? null) : null;
+            if ($pago !== null) {
+                $esDevolucionRetencion = PagoproveedorDevolucionRetencionSupport::esDevolucionDetalle((string) ($pago->detalle ?? ''));
+            }
+            if ($ref === null && $pago !== null) {
+                $origenPago = (int) ($pago->pagoproveedor_origen_id ?? 0);
+                $revertidoPago = (int) ($pago->pagoproveedor_revertido_por_id ?? 0);
+                // Solo el AOP compensa al original. DEV RET y OPA sobrante también tienen origen, pero son pagos propios.
+                if ($origenPago > 0 && strtoupper(trim((string) ($pago->tipocomprobante ?? ''))) === 'AOP') {
+                    $ref = self::PREFIJO_PAGO.$origenPago;
+                    $esAnulaPago = true;
+                } elseif ($revertidoPago > 0) {
+                    $ref = self::PREFIJO_PAGO.$ppId;
                 }
             }
 
@@ -252,6 +256,7 @@ final class ConciliacionBancariaAnulacionVinculoSupport
             $contables[$i]['ref_par_anulacion'] = $ref ?? '';
             $contables[$i]['es_anulacion_caja'] = $esAnulaCaja;
             $contables[$i]['es_anulacion_pago'] = $esAnulaPago;
+            $contables[$i]['es_devolucion_retencion'] = $esDevolucionRetencion;
         }
 
         return $contables;

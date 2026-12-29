@@ -97,10 +97,18 @@
     function renderFilas(filas) {
         filasActuales = Array.isArray(filas) ? filas : [];
         var html = '';
+        var mostrarEmpresa = tipoCampo($campoActivo) === 'empleado';
         filasActuales.forEach(function (fila, indice) {
+            var nombreFila = String(fila.nombre == null ? '' : fila.nombre);
+            if (mostrarEmpresa && fila.empresa) {
+                var sufijo = ' — ' + String(fila.empresa);
+                if (nombreFila.slice(-sufijo.length) === sufijo) {
+                    nombreFila = nombreFila.slice(0, -sufijo.length);
+                }
+            }
             html += '<tr>';
             html += '<td>' + textoSeguro(fila.codigo) + '</td>';
-            html += '<td>' + textoSeguro(fila.nombre);
+            html += '<td>' + textoSeguro(nombreFila);
             if (fila.de_baja) {
                 html += ' <span class="badge badge-danger">Baja';
                 if (fila.fecha_egreso) {
@@ -109,6 +117,9 @@
                 html += '</span>';
             }
             html += '</td>';
+            if (mostrarEmpresa) {
+                html += '<td>' + textoSeguro(fila.empresa || '') + '</td>';
+            }
             html += '<td class="text-nowrap">';
             html += '<button type="button" class="btn btn-warning btn-sm elegir-catalogo-perdida" data-indice="'
                 + indice + '">Elegir</button>';
@@ -119,7 +130,7 @@
             html += '</td></tr>';
         });
         if (!html) {
-            html = '<tr><td colspan="3" class="text-muted">No se encontraron registros.</td></tr>';
+            html = '<tr><td colspan="' + (mostrarEmpresa ? '4' : '3') + '" class="text-muted">No se encontraron registros.</td></tr>';
         }
         $('#datosCatalogoPerdidaPersonal').html(html);
     }
@@ -156,6 +167,7 @@
         $('#consultaCatalogoPerdidaPersonalModalLabel').text(tituloTipo(tipo));
         $('#consultaCatalogoPerdidaPersonal').val('');
         prepararFiltroEmpleado(tipo);
+        $('#consultaCatalogoPerdidaPersonalModal .js-catalogo-perdida-empresa').toggleClass('d-none', tipo !== 'empleado');
         buscar('');
         $('#consultaCatalogoPerdidaPersonalModal').modal('show');
     }

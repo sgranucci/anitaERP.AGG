@@ -1462,6 +1462,7 @@ class ConciliacionBancariaService
             'ref_par_anulacion' => (string) ($mov['ref_par_anulacion'] ?? ''),
             'es_anulacion_caja' => ! empty($mov['es_anulacion_caja']),
             'es_anulacion_pago' => ! empty($mov['es_anulacion_pago']),
+            'es_devolucion_retencion' => ! empty($mov['es_devolucion_retencion']),
             'cheque_id' => (int) ($mov['cheque_id'] ?? 0),
             'cheque_ref' => $chequeRef ?? '',
             'cheque_vigente' => $chequeVigente,

@@ -213,7 +213,8 @@ class LibroIvaDigitalIvaSimpleSupportTest extends TestCase
                     'restitucion' => false,
                 ],
                 'cabecera' => [
-                    'operaciones_exentas' => 1234.56,
+                    'operaciones_exentas' => 1200.00,
+                    'no_integra_neto' => 34.56,
                 ],
                 'alicuotas' => [[
                     'neto_gravado' => 100.0,

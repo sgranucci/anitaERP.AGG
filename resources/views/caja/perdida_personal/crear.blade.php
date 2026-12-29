@@ -14,7 +14,7 @@
     };
 </script>
 <script src="{{ asset('assets/pages/scripts/contable/centrocosto/consulta.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/caja/perdida_personal/consulta_catalogos.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/caja/perdida_personal/consulta_catalogos.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/caja/perdida_personal/consulta_catalogos.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/caja/perdida_personal/form.js') }}" type="text/javascript"></script>
 @endsection
 

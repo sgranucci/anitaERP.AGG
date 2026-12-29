@@ -48,9 +48,9 @@ class LibroIvaValidacionGrabacionSupportTest extends TestCase
         $this->assertSame([], V::v04($r, 50, 'X'));
     }
 
-    public function test_v04_hasta_el_tope_es_alerta_y_mas_es_error(): void
+    public function test_v04_cualquier_diferencia_es_error(): void
     {
-        $this->assertSame(['Alerta V04'], $this->codigos(V::v04($this->registro([[15, 100], [26, 21]], 121.30), 50, 'X')));
+        $this->assertSame(['Error V04'], $this->codigos(V::v04($this->registro([[15, 100], [26, 21]], 121.30), 50, 'X')));
         $this->assertSame(['Error V04'], $this->codigos(V::v04($this->registro([[15, 100], [26, 21]], 300), 50, 'X')));
     }
 
@@ -92,6 +92,35 @@ class LibroIvaValidacionGrabacionSupportTest extends TestCase
         $this->assertSame([], V::v09($regla, 1000, 5000, [], 'X'));
         $this->assertSame([], V::v09($regla, 1000, 0, [21.0], 'X'));
         $this->assertSame(['Alerta V09'], $this->codigos(V::v09($regla, 1000, 0, [10.5], 'X')));
+    }
+
+    public function test_v09_importe_usa_la_comision_y_no_el_total_de_la_op(): void
+    {
+        $lineas = [
+            ['codigo' => '111050009', 'conceptogasto_id' => 0, 'monto' => -510004],
+            ['codigo' => '215010001', 'conceptogasto_id' => 0, 'monto' => 510000],
+            ['codigo' => '532040-001', 'conceptogasto_id' => 36, 'monto' => 4],
+        ];
+
+        $this->assertSame(4.0, V::importeGastoV09($lineas, ['532040001'], 0, false));
+        $this->assertSame([], V::v09(
+            [['nombre' => 'La cuenta 532040-001', 'alicuota_esperada' => null, 'importe_minimo' => null]],
+            V::importeGastoV09($lineas, ['532040001'], 0, false),
+            1000,
+            [],
+            'X'
+        ));
+    }
+
+    public function test_v09_importe_toma_la_cuenta_del_concepto_si_no_esta_en_la_lista(): void
+    {
+        $lineas = [
+            ['codigo' => '111050009', 'conceptogasto_id' => 0, 'monto' => -1500],
+            ['codigo' => '532040002', 'conceptogasto_id' => 36, 'monto' => 1500],
+        ];
+
+        $this->assertSame(1500.0, V::importeGastoV09($lineas, ['532040001'], 36, true));
+        $this->assertSame(0.0, V::importeGastoV09($lineas, ['532040001'], 36, false));
     }
 
     public function test_v15_reverso_sin_origen(): void

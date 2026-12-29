@@ -847,6 +847,7 @@ class LibroIvaDigitalComprasGenerador
             (string) ($cp->fechaiva ?: $cp->fechacomprobante),
             $codigoMoneda,
         );
+        $alicuotasOrigen = $totales['alicuotas'] ?? [];
         $totales = LibroIvaDigitalComprasImportesSupport::aplicarCoeficiente($totales, $coeficiente);
 
         $credito = $prorrateoGlobal ? 0.0 : (float) $totales['credito_computable'];
@@ -907,6 +908,11 @@ class LibroIvaDigitalComprasGenerador
         ]);
         $registro['iva_importacion'] = (float) ($totales['iva_importacion'] ?? 0);
         $registro['tasa_iva_importacion'] = (float) ($totales['tasa_iva_importacion'] ?? 21);
+        $registro = LibroIvaDigitalComprasImportesSupport::ajustarIvaConversionPesos(
+            $registro,
+            $alicuotasOrigen,
+            $coeficiente,
+        );
         $registro['comprobante_id'] = (int) $cp->id;
         $registro['iva_simple'] = [
             'restitucion' => LibroIvaDigitalComprasAnitaArmadoSupport::esNotaCreditoTipo($cp->tipotransaccion_compras),

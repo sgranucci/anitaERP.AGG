@@ -21,6 +21,9 @@ final class OrdencompraPrecioCambioSupport
 
     public const AUDITABLE_LINEA = Ordencompra_Articulo::class;
 
+    /** MySQL admite 65.535 parámetros por consulta; el export completo de OC supera ese tope. */
+    private const LOTE_IDS = 1000;
+
     /**
      * @return array<int, array{original: float, actual: float, modificado: bool, tuvo_cambio: bool}>
      */
@@ -97,6 +100,20 @@ final class OrdencompraPrecioCambioSupport
             return [];
         }
 
+        $marcadas = [];
+        foreach (array_chunk($ordencompraIds, self::LOTE_IDS) as $lote) {
+            $marcadas += self::idsOcConCambioLote($lote);
+        }
+
+        return $marcadas;
+    }
+
+    /**
+     * @param  list<int>  $ordencompraIds
+     * @return array<int, true>
+     */
+    private static function idsOcConCambioLote(array $ordencompraIds): array
+    {
         $marcadas = [];
         if (Schema::hasTable('ordencompra_articulo_precio_historia')) {
             foreach (
@@ -314,24 +331,26 @@ final class OrdencompraPrecioCambioSupport
             return [];
         }
 
-        $filas = DB::table('audits')
-            ->where('auditable_type', self::AUDITABLE_LINEA)
-            ->where('event', 'created')
-            ->whereIn('auditable_id', $lineaIds)
-            ->orderBy('id')
-            ->get(['auditable_id', 'new_values']);
-
         $out = [];
-        foreach ($filas as $fila) {
-            $id = (int) $fila->auditable_id;
-            if (isset($out[$id])) {
-                continue;
+        foreach (array_chunk($lineaIds, self::LOTE_IDS) as $lote) {
+            $filas = DB::table('audits')
+                ->where('auditable_type', self::AUDITABLE_LINEA)
+                ->where('event', 'created')
+                ->whereIn('auditable_id', $lote)
+                ->orderBy('id')
+                ->get(['auditable_id', 'new_values']);
+
+            foreach ($filas as $fila) {
+                $id = (int) $fila->auditable_id;
+                if (isset($out[$id])) {
+                    continue;
+                }
+                $vals = json_decode((string) $fila->new_values, true);
+                if (! is_array($vals) || ! array_key_exists('precio', $vals) || $vals['precio'] === null || $vals['precio'] === '') {
+                    continue;
+                }
+                $out[$id] = (float) $vals['precio'];
             }
-            $vals = json_decode((string) $fila->new_values, true);
-            if (! is_array($vals) || ! array_key_exists('precio', $vals) || $vals['precio'] === null || $vals['precio'] === '') {
-                continue;
-            }
-            $out[$id] = (float) $vals['precio'];
         }
 
         return $out;
@@ -375,23 +394,25 @@ final class OrdencompraPrecioCambioSupport
             return [];
         }
 
-        $filas = DB::table('audits')
-            ->where('auditable_type', self::AUDITABLE_LINEA)
-            ->where('event', 'updated')
-            ->whereIn('auditable_id', $lineaIds)
-            ->get(['auditable_id', 'old_values', 'new_values']);
-
         $out = [];
-        foreach ($filas as $fila) {
-            $old = json_decode((string) $fila->old_values, true) ?: [];
-            $new = json_decode((string) $fila->new_values, true) ?: [];
-            if (! array_key_exists('precio', $old) && ! array_key_exists('precio', $new)) {
-                continue;
-            }
-            $ov = (float) ($old['precio'] ?? $new['precio'] ?? 0);
-            $nv = (float) ($new['precio'] ?? $old['precio'] ?? 0);
-            if (self::preciosDistintos($ov, $nv)) {
-                $out[(int) $fila->auditable_id] = true;
+        foreach (array_chunk($lineaIds, self::LOTE_IDS) as $lote) {
+            $filas = DB::table('audits')
+                ->where('auditable_type', self::AUDITABLE_LINEA)
+                ->where('event', 'updated')
+                ->whereIn('auditable_id', $lote)
+                ->get(['auditable_id', 'old_values', 'new_values']);
+
+            foreach ($filas as $fila) {
+                $old = json_decode((string) $fila->old_values, true) ?: [];
+                $new = json_decode((string) $fila->new_values, true) ?: [];
+                if (! array_key_exists('precio', $old) && ! array_key_exists('precio', $new)) {
+                    continue;
+                }
+                $ov = (float) ($old['precio'] ?? $new['precio'] ?? 0);
+                $nv = (float) ($new['precio'] ?? $old['precio'] ?? 0);
+                if (self::preciosDistintos($ov, $nv)) {
+                    $out[(int) $fila->auditable_id] = true;
+                }
             }
         }
 

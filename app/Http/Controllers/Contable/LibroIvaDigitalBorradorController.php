@@ -245,8 +245,13 @@ class LibroIvaDigitalBorradorController extends Controller
             return response()->download((string) $borrador->zip_ruta, (string) $borrador->zip_nombre);
         }
 
-        $config = $this->borradorService->config($empresaId);
         $calculado = $this->borradorService->calcular($empresaId, $anio, $mes, $this->opciones($request));
+        $errores = LibroIvaDigitalBorradorAlertasSupport::errores($calculado['calculo']['alertas']);
+        if ($errores > 0) {
+            abort(409, "No se puede descargar el ZIP: hay {$errores} error(es) en el bloque A. Corregilos en el comprobante y recalculá.");
+        }
+
+        $config = $this->borradorService->config($empresaId);
         $nombre = $this->borradorService->nombreZip($config['codigo_corto'], $anio, $mes, LibroIvaDigitalBorradorService::ESTADO_BORRADOR);
         $ruta = storage_path('app/tmp/'.bin2hex(random_bytes(8)).'_'.$nombre);
         $this->borradorService->crearZip($calculado['archivos'], $ruta);
@@ -270,8 +275,12 @@ class LibroIvaDigitalBorradorController extends Controller
             $contenido = $zip->getFromName($ruta);
             $zip->close();
         } else {
-            $archivos = $this->borradorService->calcular($empresaId, $anio, $mes, $this->opciones($request))['archivos'];
-            $contenido = $archivos[$ruta] ?? false;
+            $calculado = $this->borradorService->calcular($empresaId, $anio, $mes, $this->opciones($request));
+            $errores = LibroIvaDigitalBorradorAlertasSupport::errores($calculado['calculo']['alertas']);
+            if ($errores > 0) {
+                abort(409, "No se puede descargar el archivo: hay {$errores} error(es) en el bloque A. Corregilos en el comprobante y recalculá.");
+            }
+            $contenido = $calculado['archivos'][$ruta] ?? false;
         }
         if ($contenido === false) {
             abort(404, 'Archivo inexistente.');

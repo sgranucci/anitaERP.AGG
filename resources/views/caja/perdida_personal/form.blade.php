@@ -1,7 +1,7 @@
 @php
     use App\Models\Caja\PerdidaPersonal;
     $esEdicion = isset($data->id) && $data->id;
-    $empresaIdSel = old('empresa_id', $data->empresa_id ?? null);
+    $empresaIdSel = old('empresa_id', $data->empresa_id ?? ($empresa_id_seleccionada ?? null));
     $conceptoCodigoSel = (int) ($conceptoSeleccionado->codigo ?? 0);
     $maquinaHabilitada = in_array($conceptoCodigoSel, $conceptos_con_maquina ?? PerdidaPersonal::CONCEPTOS_CON_MAQUINA, true);
 @endphp
@@ -13,6 +13,14 @@
     'col_label' => 'col-lg-3 text-right pr-2',
     'col_input' => 'col-lg-5',
 ])
+@if (! $esEdicion && \App\Support\Caja\PerdidaPersonalEmpresaSupport::aplicaTresEmpresas())
+<div class="form-group row">
+    <div class="col-lg-3"></div>
+    <div class="col-lg-6">
+        <small class="form-text text-muted">Biyemas, Kandiko o Rebisco. El empleado puede ser de otra de esas empresas si cuenta en la elegida.</small>
+    </div>
+</div>
+@endif
 
 <div class="form-group row">
     <label for="numero" class="col-lg-3 control-label text-right pr-2">N&uacute;mero</label>

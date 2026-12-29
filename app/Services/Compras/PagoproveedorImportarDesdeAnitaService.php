@@ -662,7 +662,7 @@ class PagoproveedorImportarDesdeAnitaService
     {
         $plano = [];
         foreach ([
-            'efectivo', 'transferencia', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
+            'efectivo', 'transferencia', 'tarjeta', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
             'creditos', 'adelantos', 'varios', 'intercompany',
             'retencion_iva', 'retencion_gan', 'retencion_ibr', 'retencion_suss',
         ] as $clave) {

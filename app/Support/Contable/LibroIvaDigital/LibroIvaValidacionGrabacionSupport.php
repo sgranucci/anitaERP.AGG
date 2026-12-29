@@ -110,8 +110,9 @@ final class LibroIvaValidacionGrabacionSupport
             return [];
         }
 
+        // ARCA rechaza el comprobante aunque la diferencia sea de centavos: V04 es siempre Error.
         return [self::item(
-            abs($diferencia) <= $tope ? LibroIvaDigitalBorradorAlertasSupport::ALERTA : LibroIvaDigitalBorradorAlertasSupport::ERROR,
+            LibroIvaDigitalBorradorAlertasSupport::ERROR,
             'V04',
             $referencia,
             'El total no es la suma de los componentes (diferencia '.self::numero($diferencia).').'
@@ -241,6 +242,39 @@ final class LibroIvaValidacionGrabacionSupport
             .'El IVA tiene que entrar con los datos del comprobante: cargalo desde Compras o Tesorería. '
             .'Si es un asiento de liquidación de IVA, tildá "Asiento de liquidación de IVA".'
         )];
+    }
+
+    /**
+     * Neto que V09 compara con el mínimo. Es el importe de las líneas del asiento
+     * cuya cuenta lleva IVA, o cuya cuenta pertenece al concepto que lleva IVA.
+     * No es el total de caja: una OP grande puede incluir una comisión chica.
+     *
+     * @param  list<array{codigo?: string, conceptogasto_id?: int|null, monto?: float|int|string}>  $lineas
+     * @param  list<string>  $codigosCuentaLlevaIva
+     */
+    public static function importeGastoV09(array $lineas, array $codigosCuentaLlevaIva, int $conceptoGastoId, bool $conceptoLlevaIva): float
+    {
+        $cuentas = [];
+        foreach ($codigosCuentaLlevaIva as $codigo) {
+            $normalizado = self::normalizarCodigo((string) $codigo);
+            if ($normalizado !== '') {
+                $cuentas[$normalizado] = true;
+            }
+        }
+
+        $importe = 0.0;
+        foreach ($lineas as $linea) {
+            $codigo = self::normalizarCodigo((string) ($linea['codigo'] ?? ''));
+            $porCuenta = $codigo !== '' && isset($cuentas[$codigo]);
+            $porConcepto = $conceptoLlevaIva
+                && $conceptoGastoId > 0
+                && (int) ($linea['conceptogasto_id'] ?? 0) === $conceptoGastoId;
+            if ($porCuenta || $porConcepto) {
+                $importe += abs((float) ($linea['monto'] ?? 0));
+            }
+        }
+
+        return $importe;
     }
 
     /**

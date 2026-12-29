@@ -10,8 +10,8 @@ use App\Models\Configuracion\Empresa;
 use App\Models\Contable\Centrocosto;
 use App\Models\Seguridad\Usuario;
 use App\Models\Sueldos\Empleado_Sueldos;
-use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Support\Caja\PerdidaPersonalAnitaNumeracionSupport;
+use App\Support\Caja\PerdidaPersonalEmpresaSupport;
 use App\Support\Caja\PerdidaPersonalListadoFiltros;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use Carbon\Carbon;
@@ -49,7 +49,6 @@ class PerdidaPersonalRepository implements PerdidaPersonalRepositoryInterface
 
     public function __construct(
         private readonly PerdidaPersonal $model,
-        private readonly EmpresaRepositoryInterface $empresaRepository,
     ) {}
 
     /**
@@ -72,11 +71,11 @@ class PerdidaPersonalRepository implements PerdidaPersonalRepositoryInterface
                 'valor_hasta' => '',
                 'busqueda' => $texto,
                 'empresa_id' => 0,
-                'empresas_asignadas' => $this->empresaRepository->traeEmpresasAsignadas(),
+                'empresas_asignadas' => PerdidaPersonalEmpresaSupport::ids(),
             ];
         } elseif (! is_array($filtros)) {
             $filtros = PerdidaPersonalListadoFiltros::filtrosVacios();
-            $filtros['empresas_asignadas'] = $this->empresaRepository->traeEmpresasAsignadas();
+            $filtros['empresas_asignadas'] = PerdidaPersonalEmpresaSupport::ids();
         }
 
         $query = $this->model->newQuery()

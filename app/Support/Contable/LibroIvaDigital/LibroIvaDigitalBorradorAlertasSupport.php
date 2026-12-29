@@ -120,6 +120,17 @@ final class LibroIvaDigitalBorradorAlertasSupport
     }
 
     /**
+     * @param  list<array<string, mixed>>  $alertas
+     */
+    public static function errores(array $alertas): int
+    {
+        return count(array_filter(
+            $alertas,
+            static fn (array $a): bool => ($a['tipo'] ?? '') === self::ERROR,
+        ));
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $registros
      * @param  array<int, array{fechacomprobante: string, fechaiva: string}>  $fechas
      * @return list<array<string, mixed>>
@@ -213,9 +224,10 @@ final class LibroIvaDigitalBorradorAlertasSupport
             }
             $total = (float) ($cab['importe_total'] ?? 0);
             $diferencia = round($total - $componentes, 2);
+            // ARCA rechaza el comprobante aunque la diferencia sea de centavos: V04 es siempre Error.
             if (abs($diferencia) > 0.01) {
                 $items[] = $base + [
-                    'tipo' => abs($diferencia) <= $topeV04 ? self::ALERTA : self::ERROR,
+                    'tipo' => self::ERROR,
                     'codigo' => 'V04',
                     'importe' => $diferencia,
                     'mensaje' => sprintf(

@@ -22,6 +22,26 @@ class PagoproveedorDevolucionRetencionSupportTest extends TestCase
         $this->assertFalse(PagoproveedorDevolucionRetencionSupport::esDevolucion($origen));
     }
 
+    public function test_leyenda_con_cheque_agrega_numero_y_sigue_siendo_devolucion(): void
+    {
+        $leyenda = 'DEV RET OPP 126643: Devolución de retenciones';
+        $conCheque = PagoproveedorDevolucionRetencionSupport::leyendaConCheque($leyenda, '82048844');
+
+        $this->assertSame($leyenda.' Ch: 82048844', $conCheque);
+        $this->assertTrue(PagoproveedorDevolucionRetencionSupport::esDevolucionDetalle($conCheque));
+        // Repetir no duplica el número, y sin número queda la leyenda original.
+        $this->assertSame($conCheque, PagoproveedorDevolucionRetencionSupport::leyendaConCheque($conCheque, '82048844'));
+        $this->assertSame($leyenda, PagoproveedorDevolucionRetencionSupport::leyendaConCheque($leyenda, ''));
+    }
+
+    public function test_leyenda_con_cheque_larga_conserva_el_numero(): void
+    {
+        $conCheque = PagoproveedorDevolucionRetencionSupport::leyendaConCheque(str_repeat('ñ', 300), '82048844');
+
+        $this->assertSame(255, mb_strlen($conCheque));
+        $this->assertStringEndsWith(' Ch: 82048844', $conCheque);
+    }
+
     public function test_validar_seleccion_rechaza_exceso(): void
     {
         $this->expectException(\RuntimeException::class);

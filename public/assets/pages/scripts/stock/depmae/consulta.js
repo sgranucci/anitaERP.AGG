@@ -556,18 +556,11 @@ function activa_eventos_consultadeposito() {
             return;
         }
         e.preventDefault();
-        leerDepositoPorCodigo($(this).val(), this, null, { silencioso: true });
+        leerDepositoPorCodigo($(this).val(), this);
         });
 }
 
-$(document)
-    .off('input.leerDepositoCod', '.codigodeposito')
-    .on('input.leerDepositoCod', '.codigodeposito', function () {
-        $(this).removeAttr('data-deposito-invalido');
-    });
-
-function leerDepositoPorCodigo(codigo, ptrrenglon, onDone, opciones) {
-    var opts = opciones || {};
+function leerDepositoPorCodigo(codigo, ptrrenglon, onDone) {
     var cod = (codigo || '').trim();
     var $ctxVacio = $(ptrrenglon).closest('.tm-deposito-campo, .depmae-campo-consulta, tr');
     if (!cod) {
@@ -625,15 +618,11 @@ function leerDepositoPorCodigo(codigo, ptrrenglon, onDone, opciones) {
                     }
                     actualizarLinkEditarDeposito($ctx, 0);
                 }
-                var $codigoInvalido = $ctx.length ? $ctx.find('.codigodeposito') : $();
-                var yaAvisado = $codigoInvalido.attr('data-deposito-invalido') === codOriginal;
-                $codigoInvalido.attr('data-deposito-invalido', codOriginal);
-                if (!opts.silencioso && !yaAvisado) {
-                    alert('Dep\u00f3sito no encontrado');
-                    $codigoInvalido.trigger('focus');
-                }
+                // Código inexistente (200 + id 0): con callback, el aviso lo da quien llamó.
                 if (typeof onDone === 'function') {
                     onDone(null);
+                } else {
+                    alert((data && data.error) || 'Dep\u00f3sito no encontrado');
                 }
                 return;
             }
@@ -651,7 +640,7 @@ function leerDepositoPorCodigo(codigo, ptrrenglon, onDone, opciones) {
 
             if ($ctx.length) {
                 $ctx.find('.deposito_id').val(data.id);
-                $ctx.find('.codigodeposito').val(data.codigo).removeAttr('data-deposito-invalido');
+                $ctx.find('.codigodeposito').val(data.codigo);
                 $ctx.find('.descripciondeposito').val(
                     descripcionDepositoConEmpresa(
                         data.descripcion,

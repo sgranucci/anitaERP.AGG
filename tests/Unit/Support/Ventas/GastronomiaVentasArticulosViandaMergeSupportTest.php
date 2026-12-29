@@ -75,6 +75,14 @@ class GastronomiaVentasArticulosViandaMergeSupportTest extends TestCase
         self::assertSame(3.0, $filas[0]->cant_staff);
     }
 
+    public function test_las_viandas_se_suman_desde_la_vigencia(): void
+    {
+        self::assertSame('2026-12-01', GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas(''));
+        self::assertSame('2026-12-01', GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas('2026-11-01'));
+        self::assertSame('2026-12-01', GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas('2026-12-01'));
+        self::assertSame('2027-01-01', GastronomiaVentasArticulosViandaMergeSupport::fechaDesdeViandas('2027-01-01'));
+    }
+
     private function factura(
         int $id,
         string $sku,

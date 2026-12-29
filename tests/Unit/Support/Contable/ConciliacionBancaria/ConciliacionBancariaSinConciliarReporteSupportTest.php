@@ -190,6 +190,21 @@ class ConciliacionBancariaSinConciliarReporteSupportTest extends TestCase
         $this->assertSame(0.0, $porTip['TED']['credito']);
     }
 
+    public function test_devolucion_de_retencion_con_cheque_se_identifica_como_el_cheque(): void
+    {
+        $identidad = ConciliacionBancariaSinConciliarReporteSupport::identidadContable([
+            'tipo_comp' => 'OPP',
+            'nro' => '126771',
+            'fecha' => '2026-12-23',
+            'descripcion' => 'DEV RET OPP 126643: Devolución de retenciones Ch: 82048844',
+            'debe' => 0,
+            'haber' => 119954.40,
+        ]);
+
+        $this->assertSame('CHP', $identidad['tip']);
+        $this->assertSame('82048844', $identidad['numero']);
+    }
+
     public function test_armar_desde_tablero_excluye_recla_cheques(): void
     {
         $reporte = ConciliacionBancariaSinConciliarReporteSupport::armarDesdeTablero([

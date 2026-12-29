@@ -7,6 +7,7 @@
     $enBorrador = $estadoLid === BorradorLid::ESTADO_BORRADOR;
     $puedeOperar = can('exportar-libro-iva-digital', false);
     $pendientesLid = AlertasLid::pendientes($b['alertas'] ?? []);
+    $erroresLid = AlertasLid::errores($b['alertas'] ?? []);
     $fmt = static fn ($v, int $dec = 2): string => number_format((float) $v, $dec, ',', '.');
     $baseLid = [
         'empresa_id' => $filtros['empresa_id'],
@@ -49,9 +50,15 @@
                         <i class="fa fa-check"></i> Confirmar
                     </button>
                 </form>
+                @if ($enBorrador && $erroresLid > 0)
+                    <span class="btn btn-success btn-sm disabled" title="Hay {{ $erroresLid }} error(es) en el bloque A. Corregilos y recalculá.">
+                        <i class="fa fa-file-archive"></i> Descargar ZIP (prueba)
+                    </span>
+                @else
                 <a href="{{ route('libro_iva_borrador_zip', $baseLid) }}" class="btn btn-success btn-sm">
                     <i class="fa fa-file-archive"></i> Descargar ZIP{{ $enBorrador ? ' (prueba)' : '' }}
                 </a>
+                @endif
                 <button type="button" class="btn btn-warning btn-sm" data-toggle="collapse" data-target="#lid-form-presentado" @disabled($estadoLid !== BorradorLid::ESTADO_CONFIRMADO)>
                     <i class="fa fa-flag-checkered"></i> Marcar como presentado
                 </button>
@@ -396,7 +403,7 @@
                             <td class="text-right">{{ number_format($archivo['registros'], 0, ',', '.') }}</td>
                             <td class="text-right">{{ $archivo['total'] !== null ? $fmt($archivo['total']) : '' }}</td>
                             <td class="text-center">
-                                @if ($puedeOperar)
+                                @if ($puedeOperar && (! $enBorrador || $erroresLid === 0))
                                     <a href="{{ route('libro_iva_borrador_archivo', $baseLid + ['ruta' => $archivo['ruta']]) }}" class="btn btn-xs btn-outline-success">
                                         <i class="fa fa-download"></i>
                                     </a>

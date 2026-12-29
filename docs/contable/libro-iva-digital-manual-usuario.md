@@ -31,7 +31,7 @@ Botones de la cabecera:
 - **Recalcular**: vuelve a calcular con los datos actuales. Si se cargó o modificó algo del mes tarda ~30 s; si no cambió nada, ~16–19 s.
 - **Guardar**: graba las correcciones del bloque B (pide motivo).
 - **Confirmar**: solo se habilita con **0 pendientes** (ningún Error y todas las Alertas aprobadas).
-- **Descargar ZIP**: en Borrador sale como `PRUEBA_IVA_BSA_2026-11.zip`; confirmado, `IVA_BSA_2026-11.zip`.
+- **Descargar ZIP**: en Borrador sale como `PRUEBA_IVA_BSA_2026-11.zip`; confirmado, `IVA_BSA_2026-11.zip`. Si queda algún **Error** en el bloque A, la descarga queda deshabilitada hasta corregirlo. Las Alertas no bloquean la descarga.
 - **Marcar como presentado**: pide fecha y n.º de transacción ARCA. Solo desde Confirmado.
 - **Reabrir**: vuelve a Borrador. Pide motivo; si estaba presentado, avisa que ya se presentó.
 
@@ -52,7 +52,7 @@ Botones de la cabecera:
 - **Error** (rojo): no se aprueba. Hay que corregir el comprobante o el asiento y recalcular.
 - **Alerta** (amarillo): se corrige o se aprueba. Para aprobar se tildan, se escribe un motivo y **Aprobar alertas marcadas**. La aprobación queda registrada con usuario y motivo, y en verde.
 
-Ejemplo BSA 11/2026 al día de hoy: 1 V01, 12 V03, 3 V02, 3 V14, 2 V05, 2 V07, 2 V06 y 1 V08 como Error; 31 V09, 11 V04, 1 V10 y 1 V13 como Alerta.
+Ejemplo BSA 11/2026: las V04 (11 casos, diferencias de centavos a $41) son Error. La V09 no avisa por debajo de un neto de $1.000. Mientras quede algún Error no se puede descargar el ZIP.
 
 ### Códigos
 
@@ -61,7 +61,7 @@ Ejemplo BSA 11/2026 al día de hoy: 1 V01, 12 V03, 3 V02, 3 V14, 2 V05, 2 V07, 2
 | V01 | Error | Proveedor sin CUIT o con CUIT inválido. | Cargar el CUIT correcto en el proveedor. |
 | V02 | Error | El IVA no es neto × alícuota (tolerancia $1), o el IVA del asiento no coincide con el del libro. | Corregir neto o IVA del comprobante. |
 | V03 | Error | Neto gravado con IVA en cero. | Pasarlo a exento o no gravado, o cargar el IVA. |
-| V04 | Alerta | El total no es la suma de los componentes (tolerancia $50). | Revisar importes; aprobar si es redondeo del proveedor. |
+| V04 | Error | El total no es la suma de los componentes. ARCA rechaza el comprobante aunque la diferencia sea de centavos. | Corregir los importes del comprobante. El ERP no ajusta el archivo. |
 | V05 | Error | Fecha de IVA anterior a la fecha del comprobante. | Corregir la fecha de IVA. |
 | V06 | Error | Movimiento de caja con cuentas de IVA o percepción sin datos del comprobante. | Cargar la factura (CUIT, tipo, número, neto, alícuota) en el movimiento. |
 | V07 | Error | Percepción de IVA en un comprobante sin IVA. | Revisar si la percepción es de IIBB o si falta el IVA. |
@@ -104,7 +104,7 @@ En **Cuentas contables** y **Conceptos de gasto** hay un bloque **Libro IVA**:
 
 - **Lleva IVA**: si se carga sin IVA, sale V09.
 - **Alícuota esperada**: si se carga con otra, sale V09.
-- **Importe mínimo para avisar**: debajo de ese importe no avisa (vacío = el de la empresa, hoy $0).
+- **Importe mínimo para avisar**: debajo de ese importe no avisa (vacío = el de la empresa, hoy $1.000). No aplica a los Error que ARCA rechaza.
 
 Ejemplo BSA: cuentas 532040001, 532030002, 532030011 y el concepto de gasto 36 (gastos bancarios).
 
@@ -161,16 +161,16 @@ Totales BSA 11/2026: IVA facturado 304.264.738,08; directo 30.664.789,48; prorra
 
 ## 7. Bloque D: importes para copiar en ARCA
 
-Cada importe tiene botón **Copiar** (con coma decimal, listo para pegar).
+Cada importe tiene botón **Copiar**, con punto decimal y sin separador de miles (`30664789.48`), que es lo que acepta ARCA.
 
 | Pantalla de ARCA | Campo | BSA 11/2026 |
 |---|---|---|
-| CF Computable Global | Computable con asignación directa | 30664789,48 |
-| CF Computable Global | Computable determinado por prorrateo | 2620910,57 |
-| CF Computable Global | No computable global | 270979038,03 |
-| CF Computable Global | Computable a restituir | 163500,80 |
-| Débito por otros conceptos 21% | Monto neto gravado | 49207338,86 |
-| Débito por otros conceptos 21% | Débito fiscal facturado | 10333541,16 |
+| CF Computable Global | Computable con asignación directa | 30664789.48 |
+| CF Computable Global | Computable determinado por prorrateo | 2620910.57 |
+| CF Computable Global | No computable global | 270979038.03 |
+| CF Computable Global | Computable a restituir | 163500.80 |
+| Débito por otros conceptos 21% | Monto neto gravado | 49207338.86 |
+| Débito por otros conceptos 21% | Débito fiscal facturado | 10333541.16 |
 
 El débito por otros conceptos es reintegro de invitaciones + ajustes sin comprobante: 10.216.247,29 + 117.293,87 = 10.333.541,16; el neto es ese importe / 21%.
 
@@ -220,6 +220,8 @@ El débito se abre por actividad. BSA 11/2026:
 | 731009 | 714.756,78 |
 
 Las ventas emitidas desde estacionamiento van a 524120 aunque el punto de venta (CAEA BSA, código 00020) tenga la actividad de gastronomía. Las facturas B del día se siguen informando en un renglón en el Libro Ventas; solo IVA Simple las separa por actividad.
+
+El tipo de operación 3 del CSV de débito suma el exento y el no gravado (`no_integra_neto`) de cada comprobante, en la actividad que corresponda. En BSA 11/2026 eso agrega 83,80 de las ventas globales diarias y el CSV cierra con el Libro Ventas en 3.785.680.987,47.
 
 ## 10. Período presentado: qué queda bloqueado
 

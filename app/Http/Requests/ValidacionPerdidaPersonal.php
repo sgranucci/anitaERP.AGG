@@ -6,6 +6,7 @@ use App\Models\Caja\ConceptoPerdida;
 use App\Models\Caja\ImputacionPerdida;
 use App\Models\Caja\PerdidaPersonal;
 use App\Models\Sueldos\Empleado_Sueldos;
+use App\Support\Caja\PerdidaPersonalEmpresaSupport;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -81,14 +82,22 @@ class ValidacionPerdidaPersonal extends FormRequest
                 'supervisor_empleado_sueldos_id' => 'El supervisor',
             ] as $campo => $etiqueta) {
                 $empleadoId = (int) $this->input($campo, 0);
-                if ($empresaId > 0 && $empleadoId > 0
-                    && ! Empleado_Sueldos::query()
-                        ->whereKey($empleadoId)
-                        ->where('empresa_id', $empresaId)
-                        ->exists()) {
+                if ($empresaId <= 0 || $empleadoId <= 0) {
+                    continue;
+                }
+
+                $empleado = Empleado_Sueldos::query()
+                    ->select('id', 'empresa_id', 'cuenta_empresa_id')
+                    ->find($empleadoId);
+                if ($empleado === null
+                    || ! PerdidaPersonalEmpresaSupport::empleadoAplicaAEmpresa(
+                        (int) $empleado->empresa_id,
+                        $empleado->cuenta_empresa_id !== null ? (int) $empleado->cuenta_empresa_id : null,
+                        $empresaId,
+                    )) {
                     $validator->errors()->add(
                         $campo,
-                        $etiqueta.' no pertenece a la empresa seleccionada.'
+                        $etiqueta.' tiene que ser de la empresa del vale o contar en ella.'
                     );
                 }
             }

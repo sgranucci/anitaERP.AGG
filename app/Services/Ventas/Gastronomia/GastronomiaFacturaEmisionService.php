@@ -556,11 +556,12 @@ final class GastronomiaFacturaEmisionService
                     );
                 }
 
-                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($e->getMessage());
+                $textoFalla = \App\Support\Ventas\PosFallaArcaSupport::textoParaClasificar($e->getMessage());
+                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($textoFalla);
                 $reintentoHabilitado = ArcaWsfeEmisionResiliencia::reintentarCaeaSiFallaComunicacion();
                 if ($claseError === ArcaWsfeEmisionResiliencia::CLASE_TRANSPORTE) {
                     ArcaWsfeEmisionResiliencia::notificarFallaTransporteEmision(
-                        $e->getMessage(),
+                        $textoFalla,
                         null,
                         ['probe' => 'gastronomia.emitir_factura'],
                     );
@@ -598,7 +599,7 @@ final class GastronomiaFacturaEmisionService
                     );
                 }
 
-                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
+                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($textoFalla, $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
                     Log::warning('gastronomia.emitir_factura.reintento_caea', [
                         'cuenta_id' => $cuenta->id,
                         'pv_cae_fallado' => $puntoventaId,

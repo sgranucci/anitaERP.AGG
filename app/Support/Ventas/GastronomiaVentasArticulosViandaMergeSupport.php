@@ -8,6 +8,17 @@ namespace App\Support\Ventas;
  */
 final class GastronomiaVentasArticulosViandaMergeSupport
 {
+    /** Hasta el 30/11/2026 los reportes ya presentados salen sin viandas, como se emitieron. */
+    public const VIGENCIA_DESDE = '2026-12-01';
+
+    /**
+     * Primera fecha de jornada (Y-m-d) desde la que se suman viandas, según el período pedido.
+     */
+    public static function fechaDesdeViandas(string $desde): string
+    {
+        return max($desde, self::VIGENCIA_DESDE);
+    }
+
     /**
      * @param  list<object{
      *   articulo_id:int,

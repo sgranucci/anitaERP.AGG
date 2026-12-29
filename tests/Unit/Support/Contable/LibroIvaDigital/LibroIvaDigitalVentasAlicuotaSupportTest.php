@@ -787,7 +787,7 @@ class LibroIvaDigitalVentasAlicuotaSupportTest extends TestCase
         );
     }
 
-    public function test_redondeo_dolar_por_cotizacion_ajusta_neto_y_cierra_21(): void
+    public function test_conversion_a_pesos_conserva_el_neto_cargado(): void
     {
         $neto = round(48.27 * 1495, 2);
         $iva = round(10.14 * 1495, 2);
@@ -803,12 +803,106 @@ class LibroIvaDigitalVentasAlicuotaSupportTest extends TestCase
             ]],
         ]);
 
-        $netoAjustado = $registro['alicuotas'][0]['neto_gravado'];
-        $this->assertEqualsWithDelta(21.0, $registro['alicuotas'][0]['impuesto_liquidado'] * 100 / $netoAjustado, 0.0001);
+        $this->assertEqualsWithDelta($neto, $registro['alicuotas'][0]['neto_gravado'], 0.001);
+        $this->assertEqualsWithDelta($iva, $registro['alicuotas'][0]['impuesto_liquidado'], 0.001);
         $this->assertEqualsWithDelta(
             0.0,
             LibroIvaDigitalComprasImportesSupport::residualCabecera($registro['cabecera'], $registro['alicuotas']),
             0.02,
+        );
+    }
+
+    public function test_conversion_alinea_iva_si_en_dolares_ya_cerraba(): void
+    {
+        $netoUsd = 140.09;
+        $ivaUsd = 29.42;
+        $cot = 1560.0;
+        $neto = round($netoUsd * $cot, 2);
+        $iva = round($ivaUsd * $cot, 2);
+        $total = round(169.51 * $cot, 2);
+        $registro = LibroIvaDigitalComprasImportesSupport::ajustarIvaConversionPesos([
+            'cabecera' => [
+                'importe_total' => $total,
+                'no_integra_neto' => 0.0,
+                'credito_fiscal_computable' => $iva,
+            ],
+            'alicuotas' => [[
+                'neto_gravado' => $neto,
+                'alicuota_iva' => '0005',
+                'impuesto_liquidado' => $iva,
+            ]],
+        ], [[
+            'neto' => $netoUsd,
+            'iva' => $ivaUsd,
+            'tasa' => 21.0,
+            'codigo_lid' => '0005',
+        ]], $cot);
+
+        $this->assertEqualsWithDelta($neto, $registro['alicuotas'][0]['neto_gravado'], 0.001);
+        $this->assertEqualsWithDelta(round($neto * 0.21, 2), $registro['alicuotas'][0]['impuesto_liquidado'], 0.001);
+        $this->assertEqualsWithDelta($total, $registro['cabecera']['importe_total'], 0.001);
+        $this->assertEqualsWithDelta(
+            0.0,
+            LibroIvaDigitalComprasImportesSupport::residualCabecera($registro['cabecera'], $registro['alicuotas']),
+            0.001,
+        );
+        $this->assertGreaterThan(0.01, (float) $registro['cabecera']['no_integra_neto']);
+    }
+
+    public function test_conversion_no_corrige_alicuota_que_en_origen_no_cerraba(): void
+    {
+        $registro = LibroIvaDigitalComprasImportesSupport::ajustarIvaConversionPesos([
+            'cabecera' => [
+                'importe_total' => 173250.0,
+                'no_integra_neto' => 0.0,
+            ],
+            'alicuotas' => [[
+                'neto_gravado' => 156000.0,
+                'alicuota_iva' => '0005',
+                'impuesto_liquidado' => 16380.0,
+            ]],
+        ], [[
+            'neto' => 100.0,
+            'iva' => 10.5,
+            'tasa' => 21.0,
+            'codigo_lid' => '0005',
+        ]], 1560.0);
+
+        $this->assertEqualsWithDelta(16380.0, $registro['alicuotas'][0]['impuesto_liquidado'], 0.001);
+        $this->assertEqualsWithDelta(0.0, (float) ($registro['cabecera']['no_integra_neto'] ?? 0), 0.001);
+    }
+
+    public function test_conversion_si_el_iva_sube_y_no_hay_cabecera_mueve_el_total(): void
+    {
+        $neto = 11750194.0;
+        $iva = 2467537.60;
+        $total = round($neto + $iva, 2);
+        $registro = LibroIvaDigitalComprasImportesSupport::ajustarIvaConversionPesos([
+            'cabecera' => [
+                'importe_total' => $total,
+                'no_integra_neto' => 0.0,
+                'credito_fiscal_computable' => $iva,
+            ],
+            'alicuotas' => [[
+                'neto_gravado' => $neto,
+                'alicuota_iva' => '0005',
+                'impuesto_liquidado' => $iva,
+            ]],
+        ], [[
+            'neto' => 7484.20,
+            'iva' => 1571.68,
+            'tasa' => 21.0,
+            'codigo_lid' => '0005',
+        ]], 1570.0);
+
+        $esperado = round($neto * 0.21, 2);
+        $this->assertEqualsWithDelta($esperado, $registro['alicuotas'][0]['impuesto_liquidado'], 0.001);
+        $this->assertEqualsWithDelta($neto, $registro['alicuotas'][0]['neto_gravado'], 0.001);
+        $this->assertEqualsWithDelta(round($total + ($esperado - $iva), 2), $registro['cabecera']['importe_total'], 0.001);
+        $this->assertEqualsWithDelta(
+            0.0,
+            LibroIvaDigitalComprasImportesSupport::residualCabecera($registro['cabecera'], $registro['alicuotas']),
+            0.001,
         );
     }
 
@@ -917,10 +1011,10 @@ class LibroIvaDigitalVentasAlicuotaSupportTest extends TestCase
             ]],
         ]);
 
-        $this->assertEqualsWithDelta(2892566.95, $registro['alicuotas'][0]['neto_gravado'], 0.02);
+        $this->assertEqualsWithDelta(2892566.86, $registro['alicuotas'][0]['neto_gravado'], 0.02);
         $this->assertGreaterThanOrEqual(-0.001, (float) ($registro['cabecera']['otros_tributos'] ?? 0));
         $this->assertEqualsWithDelta(
-            194552.05,
+            194552.14,
             (float) $registro['cabecera']['impuestos_internos'],
             0.02,
         );

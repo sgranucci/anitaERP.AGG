@@ -30,6 +30,7 @@
                         <tr>
                             <th>C&oacute;digo</th>
                             <th>Descripci&oacute;n</th>
+                            <th class="js-catalogo-perdida-empresa d-none">Empresa</th>
                             <th class="width160 text-nowrap">Acciones</th>
                         </tr>
                     </thead>

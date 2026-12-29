@@ -1356,7 +1356,7 @@ class LibroIvaDigitalBorradorService
             'pantalla' => $i[0],
             'campo' => $i[1],
             'importe' => round((float) $i[2], 2),
-            'copiar' => number_format((float) $i[2], 2, ',', ''),
+            'copiar' => number_format((float) $i[2], 2, '.', ''),
         ], $items);
     }
 

@@ -734,6 +734,9 @@
             else if (refEgresoIngresoAnulado(mov)) badgeAnula = 'ANULA EGR';
             marca += ' <span class="badge badge-danger">' + badgeAnula + '</span>';
         }
+        if (lado === 'c' && mov.es_devolucion_retencion && !esAnulacion(mov)) {
+            marca += ' <span class="badge badge-info" title="OP de devolución de retenciones: pago propio, se cruza con el débito del banco">DEV RET</span>';
+        }
         if (lado === 'c' && esCanjeContable(mov) && !esAnulacion(mov)) {
             marca += ' <span class="badge badge-info" title="Canje: cruzá las dos patas Debe/Haber sin banco">CANJE</span>';
         }

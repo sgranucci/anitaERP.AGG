@@ -148,12 +148,14 @@ class LibroIvaValidacionGrabacionService
             $referencia = $this->referenciaMovimiento($movimientoId);
             $items = array_merge($items, V::v06(array_values($codigos), $this->cuentasIva($config), count($comprobantes), $referencia));
 
-            $importe = 0.0;
-            foreach ((array) ($in['montos'] ?? []) as $m) {
-                $importe += abs(MontoEsArSupport::parse($m));
-            }
             $conceptoGastoId = (int) ($in['conceptogasto_id'] ?? null);
             $reglas = $this->reglasGasto($empresaId, $conceptoGastoId, array_values($codigos));
+            $importe = V::importeGastoV09(
+                $this->lineasAsientoV09($in, $movimientoId),
+                $this->codigosReglasGasto($empresaId),
+                $conceptoGastoId,
+                $this->conceptoLlevaIva($empresaId, $conceptoGastoId),
+            );
             $items = array_merge($items, V::v09($reglas, $importe, $this->tope($config, 'v09_minimo', 0), array_values(array_unique($tasasConIva)), $referencia));
 
             if ($tasasConIva === [] && $conceptoGastoId > 0) {
@@ -310,7 +312,7 @@ class LibroIvaValidacionGrabacionService
      */
     public function periodoCacheado(int $empresaId, string $desde, string $hasta): array
     {
-        $clave = "libro_iva_digital:periodo:{$empresaId}:{$desde}:{$hasta}";
+        $clave = "libro_iva_digital:periodo:v09neto:{$empresaId}:{$desde}:{$hasta}";
         $firma = $this->firmaPeriodo($empresaId, $desde, $hasta);
         $guardado = Cache::get($clave);
         if (is_array($guardado) && ($guardado['firma'] ?? null) === $firma && is_array($guardado['items'] ?? null)) {
@@ -386,7 +388,7 @@ class LibroIvaValidacionGrabacionService
         $cpsMov = DB::table('comprobante_proveedor')->whereIn('caja_movimiento_id', $movIds ?: [0])->get()->groupBy('caja_movimiento_id');
         $lineasMov = $this->lineasGuardadas($cpsMov->flatten()->pluck('id')->all());
         $cuentasMov = DB::table('asiento as a')->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id')
-            ->whereIn('a.caja_movimiento_id', $movIds ?: [0])->get(['a.caja_movimiento_id', 'am.cuentacontable_id'])->groupBy('caja_movimiento_id');
+            ->whereIn('a.caja_movimiento_id', $movIds ?: [0])->get(['a.caja_movimiento_id', 'am.cuentacontable_id', 'am.monto'])->groupBy('caja_movimiento_id');
         $cajasMov = DB::table('caja_movimiento_cuentacaja')->whereIn('caja_movimiento_id', $movIds ?: [0])
             ->get(['caja_movimiento_id', 'cuentacaja_id', 'monto'])->groupBy('caja_movimiento_id');
         foreach ($movimientos as $m) {
@@ -407,12 +409,15 @@ class LibroIvaValidacionGrabacionService
                 ];
             }
             $cajas = $cajasMov[$m->id] ?? collect();
+            $lineasAsiento = $cuentasMov[$m->id] ?? collect();
             $items = array_merge($items, $this->ingresoEgreso([
                 'empresa_id' => $empresaId,
                 'fecha' => $m->fecha,
                 'conceptogasto_id' => $m->conceptogasto_id,
                 'comprobantes_ivacompra_json' => json_encode($json),
-                'cuentacontable_ids' => ($cuentasMov[$m->id] ?? collect())->pluck('cuentacontable_id')->all(),
+                'cuentacontable_ids' => $lineasAsiento->pluck('cuentacontable_id')->all(),
+                'debeasientos' => $lineasAsiento->map(fn ($x) => (float) $x->monto > 0 ? (float) $x->monto : 0.0)->all(),
+                'haberasientos' => $lineasAsiento->map(fn ($x) => (float) $x->monto < 0 ? -(float) $x->monto : 0.0)->all(),
                 'cuentacaja_ids' => $cajas->pluck('cuentacaja_id')->all(),
                 'montos' => $cajas->pluck('monto')->map(fn ($x) => (float) $x)->all(),
             ], (int) $m->id)['items']);
@@ -872,6 +877,119 @@ class LibroIvaValidacionGrabacionService
     {
         return DB::table('libro_iva_config_gasto')->where('empresa_id', $empresaId)->where('activo', 1)->where('lleva_iva', 1)
             ->whereNotNull('cuentacontable_codigo')->pluck('cuentacontable_codigo')->map(fn ($c) => (string) $c)->all();
+    }
+
+    private function conceptoLlevaIva(int $empresaId, int $conceptoGastoId): bool
+    {
+        if ($conceptoGastoId <= 0) {
+            return false;
+        }
+
+        return DB::table('libro_iva_config_gasto')
+            ->whereIn('empresa_id', [$empresaId, 0])
+            ->where('conceptogasto_id', $conceptoGastoId)
+            ->whereNull('cuentacontable_codigo')
+            ->where('activo', 1)
+            ->where('lleva_iva', 1)
+            ->exists();
+    }
+
+    /**
+     * Líneas del asiento de tesorería, con el código y el concepto de cada cuenta.
+     * Si el alta no trae importes, y el movimiento ya existe, se leen del asiento grabado.
+     *
+     * @return list<array{codigo: string, conceptogasto_id: int, monto: float}>
+     */
+    private function lineasAsientoV09(array $in, int $movimientoId): array
+    {
+        $ids = array_values((array) ($in['cuentacontable_ids'] ?? []));
+        $debes = array_values((array) ($in['debeasientos'] ?? $in['debes'] ?? []));
+        $haberes = array_values((array) ($in['haberasientos'] ?? $in['haberes'] ?? []));
+
+        if ($ids === [] && isset($in['datoscontables'])) {
+            $json = is_array($in['datoscontables']) ? $in['datoscontables'] : json_decode((string) $in['datoscontables'], true);
+            foreach (is_array($json) ? $json : [] as $fila) {
+                if (! is_array($fila)) {
+                    continue;
+                }
+                $ids[] = $fila['cuentacontable_ids'] ?? 0;
+                $debes[] = $fila['debeasientos'] ?? 0;
+                $haberes[] = $fila['haberasientos'] ?? 0;
+            }
+        }
+
+        if ($ids !== [] && $this->hayImportesAsiento($debes, $haberes)) {
+            return $this->armarLineasAsientoV09($ids, $debes, $haberes);
+        }
+
+        if ($movimientoId > 0) {
+            $filas = DB::table('asiento as a')
+                ->join('asiento_movimiento as am', 'am.asiento_id', '=', 'a.id')
+                ->join('cuentacontable as cc', 'cc.id', '=', 'am.cuentacontable_id')
+                ->where('a.caja_movimiento_id', $movimientoId)
+                ->get(['cc.codigo', 'cc.conceptogasto_id', 'am.monto']);
+            $lineas = [];
+            foreach ($filas as $fila) {
+                $lineas[] = [
+                    'codigo' => V::normalizarCodigo((string) $fila->codigo),
+                    'conceptogasto_id' => (int) ($fila->conceptogasto_id ?? 0),
+                    'monto' => (float) $fila->monto,
+                ];
+            }
+
+            return $lineas;
+        }
+
+        return $ids !== [] ? $this->armarLineasAsientoV09($ids, $debes, $haberes) : [];
+    }
+
+    /**
+     * @param  list<mixed>  $debes
+     * @param  list<mixed>  $haberes
+     */
+    private function hayImportesAsiento(array $debes, array $haberes): bool
+    {
+        foreach ([$debes, $haberes] as $importes) {
+            foreach ($importes as $importe) {
+                if (abs(MontoEsArSupport::parse($importe)) > 0.0001) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<mixed>  $ids
+     * @param  list<mixed>  $debes
+     * @param  list<mixed>  $haberes
+     * @return list<array{codigo: string, conceptogasto_id: int, monto: float}>
+     */
+    private function armarLineasAsientoV09(array $ids, array $debes, array $haberes): array
+    {
+        $idsInt = array_values(array_filter(array_map('intval', $ids)));
+        if ($idsInt === []) {
+            return [];
+        }
+        $cuentas = DB::table('cuentacontable')->whereIn('id', array_unique($idsInt))
+            ->get(['id', 'codigo', 'conceptogasto_id'])
+            ->keyBy('id');
+
+        $lineas = [];
+        foreach ($ids as $i => $cuentaId) {
+            $cuenta = $cuentas[(int) $cuentaId] ?? null;
+            if ($cuenta === null) {
+                continue;
+            }
+            $lineas[] = [
+                'codigo' => V::normalizarCodigo((string) $cuenta->codigo),
+                'conceptogasto_id' => (int) ($cuenta->conceptogasto_id ?? 0),
+                'monto' => MontoEsArSupport::parse($debes[$i] ?? 0) - MontoEsArSupport::parse($haberes[$i] ?? 0),
+            ];
+        }
+
+        return $lineas;
     }
 
     /**

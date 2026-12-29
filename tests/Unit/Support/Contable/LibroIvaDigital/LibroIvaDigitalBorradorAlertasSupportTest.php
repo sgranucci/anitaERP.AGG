@@ -50,7 +50,7 @@ class LibroIvaDigitalBorradorAlertasSupportTest extends TestCase
         $this->assertSame(['Error V03'], $this->codigos($items));
     }
 
-    public function test_total_distinto_es_alerta_hasta_el_tope_y_error_arriba(): void
+    public function test_total_distinto_es_siempre_error_v04(): void
     {
         $alicuota = [['alicuota_iva' => '0005', 'neto_gravado' => 100, 'impuesto_liquidado' => 21]];
         $items = Alertas::validarComprobantes([
@@ -58,7 +58,7 @@ class LibroIvaDigitalBorradorAlertasSupportTest extends TestCase
             $this->registro(2, 221, $alicuota),
         ], [], 1, 50);
 
-        $this->assertSame(['Alerta V04', 'Error V04'], $this->codigos($items));
+        $this->assertSame(['Error V04', 'Error V04'], $this->codigos($items));
     }
 
     public function test_v04_descuento_negativo_no_infla_componentes(): void

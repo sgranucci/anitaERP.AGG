@@ -510,7 +510,13 @@ class LibroIvaDigitalIvaSimpleGenerador
                     (string) ($cp->fechaiva ?: $cp->fechacomprobante),
                     $codigoMoneda,
                 );
+                $alicuotasOrigen = $totales['alicuotas'] ?? [];
                 $totales = LibroIvaDigitalComprasImportesSupport::aplicarCoeficiente($totales, $coeficiente);
+                $totales = LibroIvaDigitalComprasImportesSupport::alinearIvaConversionEnTotales(
+                    $totales,
+                    $alicuotasOrigen,
+                    $coeficiente,
+                );
                 $codigoAfip = (string) ($cp->tipotransaccion_compras->codigoafip ?? '001');
                 $tipoCbte = LibroIvaDigitalMapeosSupport::tipoComprobanteCompras(
                     $codigoAfip,

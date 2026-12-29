@@ -311,50 +311,184 @@ final class LibroIvaDigitalComprasImportesSupport
     }
 
     /**
-     * Ajuste fino de neto cuando el IVA no cierra con la alícuota (agrupación / cotización).
-     *
-     * Hasta 1 centavo se deja como vino la factura electrónica: ARCA ya autorizó ese
-     * neto e IVA, y reescribir el neto como IVA / alícuota mete 2 o 3 centavos en
-     * «no gravado» que el comprobante no tiene. Un desvío mayor sí ajusta el neto
-     * y pasa la diferencia a la cabecera para que el total siga cerrando.
-     * Si la tasa implícita no es la de la alícuota, no toca: es error de armado.
+     * Conserva el neto cargado. Al pasar dólares a pesos, reescribir el neto como
+     * IVA / alícuota descuadraba el total (V04) y, si la diferencia era negativa,
+     * no había dónde dejarla. El ERP no ajusta el archivo para que ARCA lo acepte.
      *
      * @param  array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}  $registro
      * @return array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}
      */
     public static function reconciliarAlicuotasRedondeo(array $registro): array
     {
-        $ajusteNeto = 0.0;
+        return $registro;
+    }
+
+    /**
+     * Tras pasar a pesos, alinea el IVA con neto × alícuota solo si en la moneda
+     * original esa alícuota ya cerraba. El neto convertido se conserva.
+     * Si el IVA baja, la diferencia va a no gravado y el total no cambia.
+     * Si el IVA sube y no hay cabecera para bajar, se mueve el total del archivo.
+     *
+     * @param  array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}  $registro
+     * @param  list<array<string, mixed>>  $alicuotasOrigen
+     * @return array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}
+     */
+    public static function ajustarIvaConversionPesos(array $registro, array $alicuotasOrigen, float $coeficiente): array
+    {
+        if (abs($coeficiente - 1.0) < 0.000001) {
+            return $registro;
+        }
+
+        $cerradas = self::alicuotasOrigenCerradas($alicuotasOrigen);
+        $cambio = false;
         foreach ($registro['alicuotas'] ?? [] as $i => $fila) {
-            $codigo = str_pad((string) ($fila['alicuota_iva'] ?? $fila['codigo_lid'] ?? ''), 4, '0', STR_PAD_LEFT);
+            $codigo = self::codigoAlicuotaFila($fila);
             $tasa = self::TASA_POR_LID[$codigo] ?? 0.0;
-            if ($tasa <= 0) {
+            if ($tasa <= 0 || ! ($cerradas[$codigo] ?? false)) {
                 continue;
             }
             $neto = (float) ($fila['neto_gravado'] ?? $fila['neto'] ?? 0);
             $iva = (float) ($fila['impuesto_liquidado'] ?? $fila['iva'] ?? 0);
-            if (abs($neto) < 0.0001 && abs($iva) < 0.0001) {
+            if (abs($neto) < 0.0001) {
                 continue;
             }
             $esperado = round($neto * $tasa / 100, 2);
-            $diff = round(abs($esperado - $iva), 2);
-            $tasaImplicita = abs($neto) > 0.0001 ? abs($iva / $neto * 100) : 0.0;
-            $tasaCercana = abs($tasaImplicita - $tasa) <= 0.5;
-            // Misma tolerancia que la factura electrónica: 1 centavo.
-            if ($diff <= 0.01 || ! $tasaCercana) {
+            if (abs($iva - $esperado) <= 0.01) {
                 continue;
             }
-            $netoAjustado = round($iva * 100 / $tasa, 2);
-            $ajusteNeto += $neto - $netoAjustado;
-            $registro['alicuotas'][$i]['neto_gravado'] = $netoAjustado;
-            if (isset($registro['alicuotas'][$i]['neto'])) {
-                $registro['alicuotas'][$i]['neto'] = $netoAjustado;
+            $registro['alicuotas'][$i]['impuesto_liquidado'] = $esperado;
+            if (array_key_exists('iva', $registro['alicuotas'][$i])) {
+                $registro['alicuotas'][$i]['iva'] = $esperado;
             }
+            $cambio = true;
         }
 
-        if (abs($ajusteNeto) > 0.001) {
-            self::aplicarAjusteCabeceraSinNegativo($registro, $ajusteNeto);
+        if (! $cambio) {
+            return $registro;
         }
+
+        $registro = self::cerrarResidualConversion($registro);
+
+        return self::sincronizarCreditoFiscal($registro);
+    }
+
+    /**
+     * Misma alineación de IVA, para el crédito de IVA Simple cuando no sale del libro.
+     *
+     * @param  array<string, mixed>  $totales
+     * @param  list<array<string, mixed>>  $alicuotasOrigen
+     * @return array<string, mixed>
+     */
+    public static function alinearIvaConversionEnTotales(array $totales, array $alicuotasOrigen, float $coeficiente): array
+    {
+        if (abs($coeficiente - 1.0) < 0.000001 || ! isset($totales['alicuotas']) || ! is_array($totales['alicuotas'])) {
+            return $totales;
+        }
+
+        $cerradas = self::alicuotasOrigenCerradas($alicuotasOrigen);
+        $iva = 0.0;
+        $cambio = false;
+        foreach ($totales['alicuotas'] as $i => $fila) {
+            $codigo = self::codigoAlicuotaFila($fila);
+            $tasa = self::TASA_POR_LID[$codigo] ?? (float) ($fila['tasa'] ?? 0);
+            $neto = (float) ($fila['neto'] ?? $fila['neto_gravado'] ?? 0);
+            $ivaFila = (float) ($fila['iva'] ?? $fila['impuesto_liquidado'] ?? 0);
+            if ($tasa > 0 && ($cerradas[$codigo] ?? false) && abs($neto) >= 0.0001) {
+                $esperado = round($neto * $tasa / 100, 2);
+                if (abs($ivaFila - $esperado) > 0.01) {
+                    $totales['alicuotas'][$i]['iva'] = $esperado;
+                    if (array_key_exists('impuesto_liquidado', $totales['alicuotas'][$i])) {
+                        $totales['alicuotas'][$i]['impuesto_liquidado'] = $esperado;
+                    }
+                    $ivaFila = $esperado;
+                    $cambio = true;
+                }
+            }
+            $iva += $ivaFila;
+        }
+
+        if ($cambio) {
+            $totales['iva'] = round($iva, 2);
+            $totales['credito_computable'] = round($iva + (float) ($totales['iva_importacion'] ?? 0), 2);
+        }
+
+        return $totales;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $alicuotasOrigen
+     * @return array<string, bool>
+     */
+    private static function alicuotasOrigenCerradas(array $alicuotasOrigen): array
+    {
+        $cerradas = [];
+        foreach ($alicuotasOrigen as $fila) {
+            $codigo = self::codigoAlicuotaFila($fila);
+            $tasa = self::TASA_POR_LID[$codigo] ?? (float) ($fila['tasa'] ?? 0);
+            if ($tasa <= 0) {
+                continue;
+            }
+            $neto = (float) ($fila['neto'] ?? $fila['neto_gravado'] ?? 0);
+            $iva = (float) ($fila['iva'] ?? $fila['impuesto_liquidado'] ?? 0);
+            $esperado = round($neto * $tasa / 100, 2);
+            $cerradas[$codigo] = abs($iva - $esperado) <= 0.01;
+        }
+
+        return $cerradas;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fila
+     */
+    private static function codigoAlicuotaFila(array $fila): string
+    {
+        $codigo = (string) ($fila['alicuota_iva'] ?? $fila['codigo_lid'] ?? '');
+        if ($codigo !== '') {
+            return str_pad($codigo, 4, '0', STR_PAD_LEFT);
+        }
+
+        return LibroIvaDigitalMapeosSupport::codigoAlicuotaLid((float) ($fila['tasa'] ?? 0));
+    }
+
+    /**
+     * @param  array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}  $registro
+     * @return array{cabecera: array<string, mixed>, alicuotas: list<array<string, mixed>>}
+     */
+    private static function cerrarResidualConversion(array $registro): array
+    {
+        $residual = self::residualCabecera($registro['cabecera'], $registro['alicuotas'] ?? []);
+        $ivaImportacion = (float) ($registro['iva_importacion'] ?? 0);
+        if (abs($ivaImportacion) > 0.0001) {
+            $residual = round($residual - $ivaImportacion, 2);
+        }
+        if (abs($residual) < 0.005) {
+            return $registro;
+        }
+
+        if ($residual > 0) {
+            $registro['cabecera']['no_integra_neto'] = round(
+                (float) ($registro['cabecera']['no_integra_neto'] ?? 0) + $residual,
+                2,
+            );
+
+            return $registro;
+        }
+
+        $falta = round(-$residual, 2);
+        foreach (['no_integra_neto', 'operaciones_exentas', 'otros_tributos'] as $campo) {
+            $actual = round((float) ($registro['cabecera'][$campo] ?? 0), 2);
+            if ($actual + 0.001 < $falta) {
+                continue;
+            }
+            $registro['cabecera'][$campo] = round($actual - $falta, 2);
+
+            return $registro;
+        }
+
+        $registro['cabecera']['importe_total'] = round(
+            (float) ($registro['cabecera']['importe_total'] ?? 0) + $falta,
+            2,
+        );
 
         return $registro;
     }

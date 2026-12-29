@@ -461,7 +461,8 @@ class DepmaeController extends Controller
                 ? 'Ese depósito no está en '.ReporteStockOtDepositoAmbitoSupport::etiqueta($ambito).'.'
                 : 'Depósito no encontrado';
 
-            return response()->json(['error' => $mensaje], 404);
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (código mal tipeado).
+            return response()->json(['id' => 0, 'error' => $mensaje]);
         }
 
         if ($esCrown && $salaId <= 0 && $matches->count() > 1) {

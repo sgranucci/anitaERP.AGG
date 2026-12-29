@@ -50,6 +50,7 @@ final class LibroIvaDigitalVentasAgrupacionSupport
                 'cabecera' => [
                     'tipo_comprobante' => (string) ($c['tipo_comprobante'] ?? ''),
                     'operaciones_exentas' => (float) ($c['operaciones_exentas'] ?? 0),
+                    'no_integra_neto' => (float) ($c['no_integra_neto'] ?? 0),
                 ],
                 'alicuotas' => array_values(array_filter(
                     $registro['alicuotas'] ?? [],

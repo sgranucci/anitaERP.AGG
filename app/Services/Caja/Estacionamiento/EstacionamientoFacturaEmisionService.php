@@ -299,7 +299,8 @@ final class EstacionamientoFacturaEmisionService
                     return EmisionPostCommitSupport::respuesta($facturaConfirmada, $e, 'estacionamiento', (int) $cuenta->id);
                 }
 
-                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($e->getMessage());
+                $textoFalla = \App\Support\Ventas\PosFallaArcaSupport::textoParaClasificar($e->getMessage());
+                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($textoFalla);
                 Log::error('estacionamiento.emitir_factura.fallo', [
                     'cuenta_id' => $cuenta->id,
                     'pv_intentado' => $puntoventaId,
@@ -307,7 +308,7 @@ final class EstacionamientoFacturaEmisionService
                     'msg' => $e->getMessage(),
                 ]);
 
-                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), false, null, (int) $cfg->puntoventa_caea_id > 0)) {
+                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($textoFalla, false, null, (int) $cfg->puntoventa_caea_id > 0)) {
                     return $this->emitirFacturaDesdeCuenta(
                         $cuenta,
                         $monedaId,

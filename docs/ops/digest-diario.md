@@ -173,6 +173,30 @@ GET/POST reintenta 429/5xx y cuerpo vacío (3 intentos). Si el cierre de saldos 
 | Slow `MAX(desdefecha)` padrón ARBA y EXISTS CABA | Sin índice por fecha; recorrían millones de filas | La vigencia lee el período de la última carga o de la última fila |
 | Slow cuentas gastro `PV OR identificador_pc` | El OR no usaba índice (~320k filas) | Dos lecturas por índice y `whereIn` |
 
+### Warnings Laravel / tráfico (AGG / 2026-12-27)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| `facturacion.arca_sin_respuesta` / `waitry.articulo_alta.conexion` a las 01:02, 03:32, 11:02 y 21:02 | Se corta la salida a internet. Desde el 17/12, 14 de 18 minutos con fallas caen 1 o 2 minutos después de la hora o la media hora; ARCA y Waitry fallan juntos | **Abierto:** revisar con redes qué corre cada 30 min en el firewall o el gateway 10.20.30.5. Las cuentas afectadas quedaron facturadas |
+| `emitir_factura.fallo` `sin_clasificar` "ARCA no responde…" sin salto a CAEA | Si ARCA no respondía al pedir el último número, el POS recibía el aviso al operador y no lo reconocía como falla de comunicación | `PosFallaArcaSupport` lo clasifica como transporte en gastronomía, estacionamiento y Crown. No cambia la facturación administrativa ni El Bierzo. Falta verlo en un corte real |
+| `emitir_factura.fallo` ticket 6619/1 repetido | El sistema bloqueó el duplicado | La cuenta siguiente de esa terminal se facturó por el mismo total. Sin cambios |
+| Pedido de CAEA empresa 1 rechazado (15006) | Rechazo de ARCA el 27/12 | El reintento del 28/12 06:30 salió bien; las tres empresas tienen CAEA del 1 al 15/01 |
+| HTTP 404 `depmae/leer/40.` | Código de depósito mal tipeado | Lookup responde 200 con `id: 0` y `error`; `depmae/consulta.js` mantiene el aviso |
+| HTTP 404 DELETE línea gastro 413369 | Segundo borrado, anterior al arreglo del 27/12 10:24 | Ya corregido (ver 2026-12-26) |
+| HTTP 404 `mis-aprobaciones/detalle/ingreso_proveedor/294` | El ingreso sigue pendiente, pero no estaba en la bandeja de ese usuario | **Abierto (menor):** no se determinó por qué |
+| Residual cierre jornada 26 empresa 1 MP −15300 | A las 09:02 el Z iba 15300 detrás del asiento | Recalculado el 28/12: Z y contabilizado en 2755400, diferencia 0 |
+| Impresora `192.168.40.165` sin respuesta 21:01 y 21:02 | No determinada | Puerto 9100 alcanzable el 28/12 |
+| Slow `count(*)` `padron_iibb_arba` (12,57 s) | Cuenta todo el padrón; no se encontró qué lo disparó | Corrió una sola vez. Sin cambios |
+| Exportación de OC, error 1390 (28/12 09:36; sale en el digest del 28/12) | `OrdencompraPrecioCambioSupport` ponía todos los ID en un solo `IN` y superaba el límite de parámetros de MySQL | Consultas en lotes de 1000. Probado el listado completo (37.615 OC, 14,3 s, pico 652 MB); falta generar el Excel |
+
+Tests nuevos sin ejecutar (PHPUnit bloqueado en producción): `PosFallaArcaSupportTest` y `OrdencompraPrecioCambioLotesTest`.
+
+Para confirmar el salto a CAEA en el próximo corte (estacionamiento no escribe esta línea):
+
+```bash
+grep -hE 'gastronomia(_crown)?\.emitir_factura\.reintento_caea' storage/logs/laravel-*.log | cut -c1-300
+```
+
 ### Warnings Laravel (El Bierzo / 2026-12)
 
 | Señal en digest | Causa | Estado |

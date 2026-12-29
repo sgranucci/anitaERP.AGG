@@ -16,6 +16,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\LengthAwarePaginator as PaginatorImpl;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Informe de pagos tipo sábana: OPP/OPA de pagoproveedor + IE (SP y otros conceptos).
@@ -929,18 +930,10 @@ class PagosSabanaReporteService
                             ->whereNotNull('caja_movimiento_id');
                     });
             })
-            ->select([
+            ->select($this->selectMediosCaja([
                 'cm.pagoproveedor_id',
                 'cm.id as caja_movimiento_id',
-                'cmc.monto',
-                'cmc.moneda_id',
-                'cmc.cotizacion',
-                'cc.codigo',
-                'cc.nombre',
-                'cc.banco_id',
-                'cc.tipocuenta',
-                'b.nombre as banco_nombre',
-            ])
+            ]))
             ->get();
 
         $ppPorMov = DB::table('pagoproveedor')
@@ -979,17 +972,9 @@ class PagosSabanaReporteService
             ->join('cuentacaja as cc', 'cc.id', '=', 'cmc.cuentacaja_id')
             ->leftJoin('banco as b', 'b.id', '=', 'cc.banco_id')
             ->whereIn('cmc.caja_movimiento_id', $cmIds)
-            ->select([
+            ->select($this->selectMediosCaja([
                 'cmc.caja_movimiento_id',
-                'cmc.monto',
-                'cmc.moneda_id',
-                'cmc.cotizacion',
-                'cc.codigo',
-                'cc.nombre',
-                'cc.banco_id',
-                'cc.tipocuenta',
-                'b.nombre as banco_nombre',
-            ])
+            ]))
             ->get();
 
         $out = [];
@@ -1285,7 +1270,7 @@ class PagosSabanaReporteService
         $desglose['retencion_ibr'] = round((float) ($rets['B'] ?? 0), 2);
         $desglose['retencion_suss'] = round((float) ($rets['S'] ?? 0), 2);
 
-        $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['ch_propios']
+        $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['tarjeta'] + $desglose['ch_propios']
             + $desglose['ch_terceros'] + $desglose['doc_propios'] + $desglose['doc_terceros']
             + $desglose['varios'] + $desglose['intercompany'] + $desglose['creditos'] + $desglose['adelantos']
             + $desglose['retencion_iva'] + $desglose['retencion_gan'] + $desglose['retencion_ibr']
@@ -1297,7 +1282,7 @@ class PagosSabanaReporteService
             $desgloseSnap = is_array($snap['desglose'] ?? null) ? $snap['desglose'] : [];
             if ($desgloseSnap !== []) {
                 foreach ([
-                    'efectivo', 'transferencia', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
+                    'efectivo', 'transferencia', 'tarjeta', 'ch_propios', 'ch_terceros', 'doc_propios', 'doc_terceros',
                     'creditos', 'adelantos', 'varios', 'intercompany',
                     'retencion_iva', 'retencion_gan', 'retencion_ibr', 'retencion_suss',
                 ] as $claveMedio) {
@@ -1312,7 +1297,7 @@ class PagosSabanaReporteService
                         'etiqueta' => (string) $desgloseSnap['comprobantes'],
                     ]];
                 }
-                $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['ch_propios']
+                $totalMedios = $desglose['efectivo'] + $desglose['transferencia'] + $desglose['tarjeta'] + $desglose['ch_propios']
                     + $desglose['ch_terceros'] + $desglose['doc_propios'] + $desglose['doc_terceros']
                     + $desglose['varios'] + $desglose['intercompany'] + $desglose['creditos'] + $desglose['adelantos']
                     + $desglose['retencion_iva'] + $desglose['retencion_gan'] + $desglose['retencion_ibr']
@@ -1397,6 +1382,7 @@ class PagosSabanaReporteService
         ], [
             'efectivo' => $desglose['efectivo'],
             'transferencia' => $desglose['transferencia'],
+            'tarjeta' => $desglose['tarjeta'],
             'ch_propios' => $desglose['ch_propios'],
             'ch_terceros' => $desglose['ch_terceros'],
             'doc_propios' => $desglose['doc_propios'],
@@ -1426,6 +1412,29 @@ class PagosSabanaReporteService
     }
 
     /**
+     * @param  list<string>  $prefijo
+     * @return list<string>
+     */
+    private function selectMediosCaja(array $prefijo): array
+    {
+        $cols = array_merge($prefijo, [
+            'cmc.monto',
+            'cmc.moneda_id',
+            'cmc.cotizacion',
+            'cc.codigo',
+            'cc.nombre',
+            'cc.banco_id',
+            'cc.tipocuenta',
+            'b.nombre as banco_nombre',
+        ]);
+        if (Schema::hasColumn('cuentacaja', 'es_tarjeta')) {
+            $cols[] = 'cc.es_tarjeta';
+        }
+
+        return $cols;
+    }
+
+    /**
      * @param  list<object>  $lineasCaja
      * @param  list<object>  $cheques
      * @return array<string, mixed>
@@ -1435,6 +1444,7 @@ class PagosSabanaReporteService
         $out = [
             'efectivo' => 0.0,
             'transferencia' => 0.0,
+            'tarjeta' => 0.0,
             'ch_propios' => 0.0,
             'ch_terceros' => 0.0,
             'doc_propios' => 0.0,
@@ -1466,6 +1476,12 @@ class PagosSabanaReporteService
 
             if (str_starts_with($codigo, 'INT') || str_contains($nombre, 'INTERCOMP')) {
                 $out['intercompany'] += $importe;
+                continue;
+            }
+
+            // Tilde del ABM de cuenta de caja: pago con tarjeta, aunque tenga banco asociado.
+            if (PagosSabanaAnitaArmadoSupport::lineaCajaEsTarjeta($linea)) {
+                $out['tarjeta'] += $importe;
                 continue;
             }
 
@@ -1523,7 +1539,7 @@ class PagosSabanaReporteService
             }
         }
 
-        foreach (['efectivo', 'transferencia', 'ch_propios', 'ch_terceros', 'varios', 'intercompany'] as $k) {
+        foreach (['efectivo', 'transferencia', 'tarjeta', 'ch_propios', 'ch_terceros', 'varios', 'intercompany'] as $k) {
             $out[$k] = round($out[$k], 2);
         }
         $out['ch_prop_emi'] = implode(' ', array_values($chPropEmi));
@@ -1585,7 +1601,11 @@ class PagosSabanaReporteService
 
         $tieneTransferencia = abs((float) ($desglose['transferencia'] ?? 0)) >= 0.005;
         $tieneEfectivo = abs((float) ($desglose['efectivo'] ?? 0)) >= 0.005;
+        $tieneTarjeta = abs((float) ($desglose['tarjeta'] ?? 0)) >= 0.005;
 
+        if ($tieneTarjeta && ! $tieneTransferencia && ! $tieneEfectivo) {
+            return 'TC';
+        }
         if ($tieneEfectivo && ! $tieneTransferencia) {
             return 'EFE';
         }
@@ -1597,6 +1617,7 @@ class PagosSabanaReporteService
             'T' => 'TRF',
             'C', 'V' => 'CHQ',
             'E' => 'EFE',
+            'TC' => 'TC',
             default => 'TRF',
         };
     }
