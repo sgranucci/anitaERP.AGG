@@ -198,6 +198,11 @@
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
+        @if (! empty($avisoTiposObligatorios))
+            <div class="alert alert-danger" role="alert">
+                <i class="icon fa fa-ban"></i> {{ $avisoTiposObligatorios }}
+            </div>
+        @endif
         <div class="card card-info lw-workbench shadow-sm">
             <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Cobranzas</h3>

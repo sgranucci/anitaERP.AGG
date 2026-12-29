@@ -33,6 +33,7 @@ use App\Models\Caja\Banco;
 use App\Models\Caja\Tipotransaccion_Caja;
 use App\Support\Caja\CobranzaGrabacionConfigSupport;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
+use App\Support\Caja\CobranzaTiposObligatoriosSupport;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
 use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
 use App\Support\Caja\IngresoEgresoAnitaNumeracionSupport;
@@ -166,6 +167,7 @@ class CobranzaService
 	public function guardaCobranza($request, $origen = null)
 	{
 		try {
+			CobranzaTiposObligatoriosSupport::assertDisponibles();
 			session(['empresa_id' => $request->empresa_id]);
 			$data = $request->all();
 			$this->aplicarRepartoBierzoEnData($data);
@@ -547,6 +549,7 @@ class CobranzaService
 		$this->aplicarRepartoBierzoEnData($data);
 
 		try {
+			CobranzaTiposObligatoriosSupport::assertDisponibles();
 			$existente = $this->cobranzaRepository->find($id);
 			$clienteGrabado = (int) ($existente->cliente_id ?? 0);
 			$clienteRequest = (int) ($data['cliente_id'] ?? 0);

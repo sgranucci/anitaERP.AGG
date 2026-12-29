@@ -514,6 +514,7 @@ class ComprobanteProveedorPersistenciaService
         app(ContratoValidacionAbonoService::class)->asegurarParaComprobante($comprobante);
         app(ComprobanteProveedorDiferenciaCambioAvisoService::class)->sincronizarBorrador($comprobante);
         app(ComprobanteProveedorAnticipoDesvioAvisoService::class)->sincronizarBorrador($comprobante);
+        $this->anexarAvisoRepartoHistorico($comprobante);
 
         return $comprobante;
     }
@@ -674,6 +675,7 @@ class ComprobanteProveedorPersistenciaService
         app(ContratoValidacionAbonoService::class)->asegurarParaComprobante($comprobante);
         app(ComprobanteProveedorDiferenciaCambioAvisoService::class)->sincronizarBorrador($comprobante);
         app(ComprobanteProveedorAnticipoDesvioAvisoService::class)->sincronizarBorrador($comprobante);
+        $this->anexarAvisoRepartoHistorico($comprobante);
 
         return $comprobante;
     }
@@ -1253,6 +1255,7 @@ class ComprobanteProveedorPersistenciaService
 
         $this->ultimosAvisosControles[] = 'Se actualizaron las cuentas del asiento. El monto total ('
             .$totalTexto.') y los pagos quedaron igual.';
+        $this->anexarAvisoRepartoHistorico($fresco);
 
         return $fresco->fresh([
             'comprobante_proveedor_conceptos',
@@ -2063,6 +2066,14 @@ class ComprobanteProveedorPersistenciaService
         $this->ultimosAvisosControles = array_values(array_unique(array_merge(
             $this->ultimosAvisosControles,
             [(string) $eval['aviso']]
+        )));
+    }
+
+    private function anexarAvisoRepartoHistorico(Comprobante_Proveedor $comprobante): void
+    {
+        $this->ultimosAvisosControles = array_values(array_unique(array_merge(
+            $this->ultimosAvisosControles,
+            $this->asientoService->avisosRepartoHistorico($comprobante->fresh() ?? $comprobante)
         )));
     }
 

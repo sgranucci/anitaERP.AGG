@@ -4,6 +4,7 @@ namespace App\Support\Contable\ReporteDefinible;
 
 use App\Models\Configuracion\Empresa;
 use App\Support\Contable\Anita\AnitaSubdiarioMayorSupport;
+use App\Support\Contable\AsientoMovimientoVentanaSupport;
 use App\Support\Contable\CuentacontableSaldoMesSupport;
 use App\Support\Contable\MayorConcepto\MayorConceptoMonedaConverter;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaAnitaBridgeReader;
@@ -15,6 +16,7 @@ use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaSupport;
  * informe definible contra la fuente Informix (paridad l-infomae).
  *
  * Convención de signo igual al ERP: monto positivo = Debe, negativo = Haber.
+ * Las filas salen acumuladas por mes, empresa, cuenta y c.costo (`fecha` = inicio de la ventana del mes).
  */
 class ReporteDefinibleAnitaSaldoReader
 {
@@ -64,52 +66,81 @@ class ReporteDefinibleAnitaSaldoReader
         }
 
         $errores = [];
-        // fechaSaldoDesde = fechaDesde ⇒ el reader no baja el tramo previo (paridad de período).
-        $datos = $this->bridge->cargarPeriodo(
-            $codigosAnita,
-            $ymdDesde,
-            $ymdHasta,
-            $ymdDesde,
-            $incluyeSubdiario,
-            0,
-            0,
-            $codigos,
-        );
-        $errores = array_merge($errores, $datos['errores'] ?? []);
-
         $codigosSet = array_fill_keys($codigos, true);
-        $movs = [];
+        $acumulado = [];
+        $stats = ['ctamov' => 0, 'subdiario' => 0, 'movimientos' => 0];
 
-        foreach ($datos['ctamov'] ?? [] as $linea) {
-            $mov = $this->desdeCtamov(
-                $linea, $codigosSet, $modoAsientos, $codMonReporte, $monedaId,
-                $soloMonedaOrigen, $empresaIdPorCodigoAnita, $ymdDesde, $ymdHasta
+        // Mes a mes y acumulando: el ejercicio completo en una sola respuesta del bridge agotaba la memoria.
+        foreach (AsientoMovimientoVentanaSupport::ventanasMensuales($fechaDesde, $fechaHasta) as [$mesDesde, $mesHasta]) {
+            $ymdMesDesde = $this->ymd($mesDesde);
+            // fechaSaldoDesde = fechaDesde ⇒ el reader no baja el tramo previo (paridad de período).
+            $datos = $this->bridge->cargarPeriodo(
+                $codigosAnita,
+                $ymdMesDesde,
+                $this->ymd($mesHasta),
+                $ymdMesDesde,
+                $incluyeSubdiario,
+                0,
+                0,
+                $codigos,
             );
-            if ($mov !== null) {
-                $movs[] = $mov;
+            foreach ($datos['errores'] ?? [] as $error) {
+                $errores[] = (string) $error;
             }
-        }
+            $stats['ctamov'] += count($datos['ctamov'] ?? []);
+            $stats['subdiario'] += count($datos['subdiario'] ?? []);
 
-        if ($incluyeSubdiario) {
-            foreach ($datos['subdiario'] ?? [] as $linea) {
-                foreach ($this->desdeSubdiario(
-                    $linea, $codigosSet, $codMonReporte, $monedaId,
-                    $soloMonedaOrigen, $empresaIdPorCodigoAnita
-                ) as $mov) {
-                    $movs[] = $mov;
+            foreach ($datos['ctamov'] ?? [] as $linea) {
+                // La ventana de apertura/cierre es la del período pedido, no la del mes leído.
+                $mov = $this->desdeCtamov(
+                    $linea, $codigosSet, $modoAsientos, $codMonReporte, $monedaId,
+                    $soloMonedaOrigen, $empresaIdPorCodigoAnita, $ymdDesde, $ymdHasta
+                );
+                if ($mov !== null) {
+                    $this->acumular($acumulado, $mov, $mesDesde);
+                    $stats['movimientos']++;
                 }
             }
+
+            if ($incluyeSubdiario) {
+                foreach ($datos['subdiario'] ?? [] as $linea) {
+                    foreach ($this->desdeSubdiario(
+                        $linea, $codigosSet, $codMonReporte, $monedaId,
+                        $soloMonedaOrigen, $empresaIdPorCodigoAnita
+                    ) as $mov) {
+                        $this->acumular($acumulado, $mov, $mesDesde);
+                        $stats['movimientos']++;
+                    }
+                }
+            }
+
+            unset($datos, $linea);
         }
 
         return [
-            'movimientos' => $movs,
-            'errores' => array_values(array_unique(array_map('strval', $errores))),
-            'stats' => [
-                'ctamov' => count($datos['ctamov'] ?? []),
-                'subdiario' => count($datos['subdiario'] ?? []),
-                'movimientos' => count($movs),
-            ],
+            'movimientos' => array_values($acumulado),
+            'errores' => array_values(array_unique($errores)),
+            'stats' => $stats,
         ];
+    }
+
+    /**
+     * Suma el movimiento en su grupo mes + empresa + cuenta + c.costo.
+     *
+     * @param  array<string, array{codigo: int, ccosto: int, monto: float, fecha: string, empresa_id: int}>  $acumulado
+     * @param  array{codigo: int, ccosto: int, monto: float, fecha: string, empresa_id: int}  $mov
+     */
+    private function acumular(array &$acumulado, array $mov, string $mesDesde): void
+    {
+        $clave = $mesDesde.'|'.$mov['empresa_id'].'|'.$mov['codigo'].'|'.$mov['ccosto'];
+        if (isset($acumulado[$clave])) {
+            $acumulado[$clave]['monto'] += $mov['monto'];
+
+            return;
+        }
+
+        $mov['fecha'] = $mesDesde;
+        $acumulado[$clave] = $mov;
     }
 
     /**

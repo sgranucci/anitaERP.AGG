@@ -42,6 +42,7 @@ use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Models\Contable\Asiento;
 use App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport;
+use App\Support\Compras\ComprobanteProveedorRepartoHistoricoSupport;
 use App\Support\Compras\ComprobanteProveedorReversoAsientoEspejoSupport;
 use App\Support\Compras\TipotransaccionCompraAsientoSupport;
 use App\Support\Compras\OrdencompraContratoRutaFacturaSupport;
@@ -1745,6 +1746,7 @@ class ComprobanteProveedorAsientoService
     {
         try {
             $preview = $this->armarPreview($comprobante, true);
+            $lineas = $this->formatearLineasPayload($preview['payload_asiento']);
             $error = null;
             // Sin OC/COM: la cuenta del neto se completa en la solapa; no bloquear el preview.
             // Los avisos ya indican qué renglón falta.
@@ -1753,7 +1755,13 @@ class ComprobanteProveedorAsientoService
                 'activo' => true,
                 'error' => $error,
                 'es_preview' => true,
-                'avisos' => $preview['avisos'] ?? [],
+                'avisos' => array_merge(
+                    $preview['avisos'] ?? [],
+                    array_map(
+                        static fn (string $mensaje) => ['tipo' => 'reparto_historico', 'mensaje' => $mensaje],
+                        $this->avisosRepartoDeLineas($comprobante, $lineas)
+                    )
+                ),
                 'cuentas_pendientes' => ! empty($preview['cuentas_pendientes']),
                 'permite_reparto_gasto' => ! empty($preview['permite_reparto_gasto']),
                 'neto_imputable_gasto' => (float) ($preview['neto_imputable_gasto'] ?? 0),
@@ -1761,7 +1769,7 @@ class ComprobanteProveedorAsientoService
                 'total_comprobante' => round(abs((float) $comprobante->total), 2),
                 'total_debe' => $preview['total_debe'],
                 'total_haber' => $preview['total_haber'],
-                'lineas' => $this->formatearLineasPayload($preview['payload_asiento']),
+                'lineas' => $lineas,
                 'permite_editar_cuentas' => true,
             ];
         } catch (\Throwable $e) {
@@ -1803,6 +1811,45 @@ class ComprobanteProveedorAsientoService
                 'permite_editar_cuentas' => false,
                 'permite_reparto_gasto' => false,
             ];
+        }
+    }
+
+    /**
+     * Avisos de reparto por centro de costo de un comprobante ya grabado. No bloquean.
+     *
+     * @return list<string>
+     */
+    public function avisosRepartoHistorico(Comprobante_Proveedor $comprobante): array
+    {
+        try {
+            $preview = $this->armarPreview($comprobante, true);
+
+            return $this->avisosRepartoDeLineas(
+                $comprobante,
+                $this->formatearLineasPayload($preview['payload_asiento'])
+            );
+        } catch (\Throwable) {
+            // Sin asiento armable no hay reparto que mirar; ese error ya lo informa el preview.
+            return [];
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<string>
+     */
+    private function avisosRepartoDeLineas(Comprobante_Proveedor $comprobante, array $lineas): array
+    {
+        try {
+            return ComprobanteProveedorRepartoHistoricoSupport::avisos($comprobante, $lineas);
+        } catch (\Throwable $e) {
+            // Es un aviso: si la consulta falla, la carga sigue.
+            Log::warning('comprobante_proveedor.reparto_historico_error', [
+                'comprobante_id' => (int) ($comprobante->id ?? 0),
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
         }
     }
 
