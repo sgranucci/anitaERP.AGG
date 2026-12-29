@@ -218,7 +218,7 @@
             <tr class="{{ $editableCuenta ? 'cp-asiento-linea-editable' : '' }}{{ $esDebeGasto ? ' cp-debe-gasto-row' : '' }}"
                 data-origen="{{ $origenLinea }}"
                 @if($conceptoLineaId > 0) data-concepto-ivacompra-id="{{ $conceptoLineaId }}" @endif
-                @if($cuentaLineaId > 0) data-cuenta-id="{{ $cuentaLineaId }}" @endif
+                @if($cuentaLineaId > 0) data-cuenta-id="{{ $cuentaLineaId }}" data-maneja-cc="{{ ! empty($linea['maneja_centrocosto']) ? 1 : 0 }}" @endif
                 @if($esDebeGasto) data-debe-gasto="1" data-debe-gasto-idx="{{ $debeGastoIdx }}" @endif>
                 <td class="cp-asiento-col-cuenta">
                     @if($editableCuenta)

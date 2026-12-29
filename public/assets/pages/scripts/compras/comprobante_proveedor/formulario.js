@@ -4140,17 +4140,26 @@ $(function () {
         return '';
     }
 
+    /**
+     * Corta antes de enviar solo si el preview confirma que la cuenta maneja centro de costo.
+     * El resto de los casos los resuelve el servidor al grabar.
+     */
     function mensajeConceptoCcRepetido() {
         var grupos = {};
+        var manejanCentro = {};
+        targetsPreviewAsiento().find('tr[data-maneja-cc="1"]').each(function () {
+            manejanCentro[parseInt($(this).attr('data-cuenta-id') || '0', 10) || 0] = true;
+        });
         $('#tbody-concepto-table tr.item-concepto').each(function () {
             var $row = $(this);
             var conceptoId = parseInt($row.find('.concepto_ivacompra_id').val() || '0', 10) || 0;
             var ccId = parseInt($row.find('.cp-concepto-centrocosto').val() || '0', 10) || 0;
             var monto = Math.abs(parseMonto($row.find('.monto').val() || '0'));
-            if (conceptoId <= 0 || ccId <= 0 || monto < 0.0001) {
+            var cuentaId = parseInt($row.find('.cp-celda-cuenta-debe .cuentacontable_id').val() || '0', 10) || 0;
+            if (conceptoId <= 0 || ccId <= 0 || monto < 0.0001 || !manejanCentro[cuentaId]) {
                 return;
             }
-            var clave = 'c:' + conceptoId + ':' + ccId;
+            var clave = 'c:' + conceptoId + ':' + cuentaId + ':' + ccId;
             if (!grupos[clave]) {
                 grupos[clave] = {
                     nombre: String($row.find('.nombre_concepto_ivacompra').val() || ('concepto #' + conceptoId)),
@@ -4165,7 +4174,7 @@ $(function () {
                 var cuentaId = parseInt(l.cuenta_id, 10) || 0;
                 var ccId = parseInt(l.centrocosto_id, 10) || 0;
                 var importe = Math.abs(parseFloat(l.importe) || 0);
-                if (cuentaId <= 0 || ccId <= 0 || importe < 0.0001) {
+                if (ccId <= 0 || importe < 0.0001 || !manejanCentro[cuentaId]) {
                     return;
                 }
                 var clave = 'g:' + cuentaId + ':' + ccId;
@@ -4190,7 +4199,7 @@ $(function () {
                 return;
             }
             aviso = 'No se puede grabar: «' + String(g.nombre).trim() + '» está '
-                + g.montos.length + ' veces con el centro de costo ' + g.cc
+                + g.montos.length + ' veces con la misma cuenta y el centro de costo ' + g.cc
                 + ' e importes iguales. Si es un prorrateo, cada renglón tiene que ir a un centro distinto'
                 + ' (solapa Asiento → Prorratear cuenta por CC).'
                 + ' Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';

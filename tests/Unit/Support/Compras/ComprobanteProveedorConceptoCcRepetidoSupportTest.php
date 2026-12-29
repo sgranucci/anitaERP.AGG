@@ -28,17 +28,17 @@ class ComprobanteProveedorConceptoCcRepetidoSupportTest extends TestCase
         $this->expectExceptionMessage('prorrateo');
 
         ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto([
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 22, 'monto' => 100.00],
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 22, 'monto' => 100.00],
-        ]);
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+        ], self::maneja(...));
     }
 
     public function test_acepta_mismo_concepto_en_centros_distintos(): void
     {
         ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto([
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 22, 'monto' => 100.00],
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 8, 'monto' => 100.00],
-        ]);
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 8, 'monto' => 100.00],
+        ], self::maneja(...));
 
         $this->assertTrue(true);
     }
@@ -46,9 +46,9 @@ class ComprobanteProveedorConceptoCcRepetidoSupportTest extends TestCase
     public function test_acepta_mismo_concepto_mismo_cc_si_los_importes_difieren(): void
     {
         ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto([
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 22, 'monto' => 100.00],
-            ['concepto_ivacompra_id' => 15, 'centrocosto_id' => 22, 'monto' => 250.00],
-        ]);
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 250.00],
+        ], self::maneja(...));
 
         $this->assertTrue(true);
     }
@@ -60,6 +60,42 @@ class ComprobanteProveedorConceptoCcRepetidoSupportTest extends TestCase
         ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasDebeGasto([
             ['cuentacontable_id' => 10, 'centrocosto_id' => 22, 'importe' => 50.00],
             ['cuentacontable_id' => 10, 'centrocosto_id' => 22, 'importe' => 50.00],
-        ]);
+        ], self::maneja(...));
+    }
+
+    public function test_acepta_mismo_concepto_y_centro_en_cuentas_distintas(): void
+    {
+        $this->assertSame([], ComprobanteProveedorConceptoCcRepetidoSupport::repetidosConcepto([
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 11, 'centrocosto_id' => 22, 'monto' => 100.00],
+        ], self::maneja(...)));
+    }
+
+    public function test_ignora_cuentas_que_no_manejan_centro(): void
+    {
+        $this->assertSame([], ComprobanteProveedorConceptoCcRepetidoSupport::repetidosDebeGasto([
+            ['cuentacontable_id' => 99, 'centrocosto_id' => 22, 'importe' => 50.00],
+            ['cuentacontable_id' => 99, 'centrocosto_id' => 22, 'importe' => 50.00],
+        ], self::maneja(...)));
+    }
+
+    public function test_informa_la_repeticion_con_importes_distintos(): void
+    {
+        $repetidos = ComprobanteProveedorConceptoCcRepetidoSupport::repetidosConcepto([
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 100.00],
+            ['concepto_ivacompra_id' => 15, 'cuentacontabledebe_id' => 10, 'centrocosto_id' => 22, 'monto' => 250.00],
+        ], self::maneja(...));
+
+        $this->assertSame([[
+            'concepto_id' => 15,
+            'cuenta_id' => 10,
+            'centro_id' => 22,
+            'importes' => [100.00, 250.00],
+        ]], $repetidos);
+    }
+
+    private static function maneja(int $cuentaId): bool
+    {
+        return $cuentaId !== 99;
     }
 }

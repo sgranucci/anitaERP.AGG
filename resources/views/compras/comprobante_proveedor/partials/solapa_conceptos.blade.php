@@ -49,7 +49,7 @@
             En ND/NC se puede cambiar después en la solapa <strong>Asiento contable</strong>.
             Sin OC ni COM se indica también en esa solapa.
             Si el mismo concepto se abre en varios centros, use <strong>Prorratear cuenta por CC</strong>:
-            no puede repetirse el mismo centro con importes iguales.
+            no puede repetirse la misma cuenta y centro con importes iguales; con importes distintos se avisa.
             Los impuestos usan la cuenta del maestro de conceptos.
             @if ($cpImputacionManual)
                 El contrato exige la <strong>cuenta DEBE</strong> del neto: se toma de la cuenta cargada en el contrato.

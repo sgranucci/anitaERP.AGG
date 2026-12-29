@@ -42,6 +42,7 @@ use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Models\Contable\Asiento;
 use App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport;
+use App\Support\Compras\ComprobanteProveedorConceptoCcRepetidoSupport;
 use App\Support\Compras\ComprobanteProveedorRepartoHistoricoSupport;
 use App\Support\Compras\ComprobanteProveedorReversoAsientoEspejoSupport;
 use App\Support\Compras\TipotransaccionCompraAsientoSupport;
@@ -1758,7 +1759,7 @@ class ComprobanteProveedorAsientoService
                 'avisos' => array_merge(
                     $preview['avisos'] ?? [],
                     array_map(
-                        static fn (string $mensaje) => ['tipo' => 'reparto_historico', 'mensaje' => $mensaje],
+                        static fn (string $mensaje) => ['tipo' => 'reparto_centros', 'mensaje' => $mensaje],
                         $this->avisosRepartoDeLineas($comprobante, $lineas)
                     )
                 ),
@@ -1819,19 +1820,16 @@ class ComprobanteProveedorAsientoService
      *
      * @return list<string>
      */
-    public function avisosRepartoHistorico(Comprobante_Proveedor $comprobante): array
+    public function avisosRepartoCentros(Comprobante_Proveedor $comprobante): array
     {
         try {
-            $preview = $this->armarPreview($comprobante, true);
-
-            return $this->avisosRepartoDeLineas(
-                $comprobante,
-                $this->formatearLineasPayload($preview['payload_asiento'])
-            );
+            $lineas = $this->formatearLineasPayload($this->armarPreview($comprobante, true)['payload_asiento']);
         } catch (\Throwable) {
-            // Sin asiento armable no hay reparto que mirar; ese error ya lo informa el preview.
-            return [];
+            // Sin asiento armable no se mira el historial; ese error ya lo informa el preview.
+            $lineas = [];
         }
+
+        return $this->avisosRepartoDeLineas($comprobante, $lineas);
     }
 
     /**
@@ -1841,10 +1839,19 @@ class ComprobanteProveedorAsientoService
     private function avisosRepartoDeLineas(Comprobante_Proveedor $comprobante, array $lineas): array
     {
         try {
-            return ComprobanteProveedorRepartoHistoricoSupport::avisos($comprobante, $lineas);
+            $avisos = ComprobanteProveedorRepartoHistoricoSupport::avisos($comprobante, $lineas);
+            $cuentasAvisadas = array_keys($avisos);
+            foreach (ComprobanteProveedorConceptoCcRepetidoSupport::avisosComprobante($comprobante) as $repetido) {
+                // El del historial ya nombra la cuenta y propone los centros.
+                if (! in_array($repetido['cuenta_id'], $cuentasAvisadas, true)) {
+                    $avisos[] = $repetido['mensaje'];
+                }
+            }
+
+            return array_values($avisos);
         } catch (\Throwable $e) {
             // Es un aviso: si la consulta falla, la carga sigue.
-            Log::warning('comprobante_proveedor.reparto_historico_error', [
+            Log::warning('comprobante_proveedor.reparto_centros_error', [
                 'comprobante_id' => (int) ($comprobante->id ?? 0),
                 'error' => $e->getMessage(),
             ]);

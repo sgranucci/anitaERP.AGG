@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\DB;
  * varios centros de costo quedó con los renglones en un mismo centro.
  *
  * Complementa a ComprobanteProveedorConceptoCcRepetidoSupport, que solo corta importes
- * iguales: un reparto con importes distintos por sucursal (FIS C-3-3853) no lo ve.
+ * iguales. Con importes distintos avisa la repetición; esto dice además entre qué centros
+ * se reparte habitualmente (FIS C-3-3853).
  *
  * Una factura de un solo renglón no se avisa: suele ser un cargo real de un centro.
  */
@@ -33,7 +34,7 @@ final class ComprobanteProveedorRepartoHistoricoSupport
 
     /**
      * @param  list<array<string, mixed>>  $lineas  cuentacontable_id, centrocosto_id, debe, haber
-     * @return list<string>
+     * @return array<int, string>  Aviso por cuentacontable_id
      */
     public static function avisos(Comprobante_Proveedor $comprobante, array $lineas): array
     {
@@ -61,7 +62,7 @@ final class ComprobanteProveedorRepartoHistoricoSupport
             );
             $centros = self::centrosEsperados($grupo['renglones'], $historial);
             if ($centros !== null) {
-                $avisos[] = self::mensaje($grupo['cuenta_id'], $grupo['renglones'], $centros);
+                $avisos[$grupo['cuenta_id']] = self::mensaje($grupo['cuenta_id'], $grupo['renglones'], $centros);
             }
         }
 

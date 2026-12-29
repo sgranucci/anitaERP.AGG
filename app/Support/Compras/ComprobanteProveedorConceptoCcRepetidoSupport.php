@@ -10,11 +10,11 @@ use RuntimeException;
 
 /**
  * Un prorrateo abre el mismo concepto en centros distintos.
- * Si el mismo concepto (o la misma cuenta de gasto) se repite con el mismo CC
- * y los importes son iguales, el reparto quedó colapsado en un solo centro.
+ * Se compara concepto + cuenta + centro (en el reparto de gasto, cuenta + centro) y solo
+ * en cuentas que manejan centro de costo.
  *
- * Renglones del mismo concepto y mismo CC con importes distintos se permiten:
- * son cargos distintos, no un prorrateo.
+ * Importes iguales: el reparto quedó colapsado en un solo centro y no se graba.
+ * Importes distintos: pueden ser cargos distintos del mismo centro; se avisa y se graba.
  */
 final class ComprobanteProveedorConceptoCcRepetidoSupport
 {
@@ -23,82 +23,94 @@ final class ComprobanteProveedorConceptoCcRepetidoSupport
 
     /**
      * @param  list<array<string, mixed>>  $lineas
+     * @param  (callable(int): bool)|null  $manejaCentro  Por defecto, el atributo de la cuenta
      */
-    public static function assertLineasConcepto(array $lineas): void
+    public static function assertLineasConcepto(array $lineas, ?callable $manejaCentro = null): void
     {
-        $grupos = [];
-        foreach ($lineas as $linea) {
-            $conceptoId = (int) ($linea['concepto_ivacompra_id'] ?? 0);
-            $ccId = (int) ($linea['centrocosto_id'] ?? 0);
-            $monto = abs((float) ($linea['monto'] ?? 0));
-            if ($conceptoId <= 0 || $ccId <= 0 || $monto < 0.0001) {
-                continue;
-            }
-            $clave = $conceptoId.'|'.$ccId;
-            $grupos[$clave][] = $monto;
-        }
-
-        foreach ($grupos as $clave => $montos) {
-            if (! self::esRepartoColapsado($montos)) {
-                continue;
-            }
-            [$conceptoId, $ccId] = array_map('intval', explode('|', $clave));
-            throw new RuntimeException(self::mensajeConcepto($conceptoId, $ccId, count($montos), $montos));
-        }
+        self::assertSinColapso(self::repetidosConcepto($lineas, $manejaCentro));
     }
 
     /**
      * @param  list<array<string, mixed>>  $lineas
+     * @param  (callable(int): bool)|null  $manejaCentro
      */
-    public static function assertLineasDebeGasto(array $lineas): void
+    public static function assertLineasDebeGasto(array $lineas, ?callable $manejaCentro = null): void
     {
-        $grupos = [];
-        foreach ($lineas as $linea) {
-            $cuentaId = (int) ($linea['cuentacontable_id'] ?? 0);
-            $ccId = (int) ($linea['centrocosto_id'] ?? 0);
-            $importe = abs((float) ($linea['importe'] ?? 0));
-            if ($cuentaId <= 0 || $ccId <= 0 || $importe < 0.0001) {
-                continue;
-            }
-            $clave = $cuentaId.'|'.$ccId;
-            $grupos[$clave][] = $importe;
-        }
-
-        foreach ($grupos as $clave => $importes) {
-            if (! self::esRepartoColapsado($importes)) {
-                continue;
-            }
-            [$cuentaId, $ccId] = array_map('intval', explode('|', $clave));
-            throw new RuntimeException(self::mensajeCuenta($cuentaId, $ccId, count($importes), $importes));
-        }
+        self::assertSinColapso(self::repetidosDebeGasto($lineas, $manejaCentro));
     }
 
     public static function assertComprobante(Comprobante_Proveedor $comprobante): void
     {
-        $comprobante->loadMissing([
-            'comprobante_proveedor_conceptos',
-            'comprobante_proveedor_debe_gastos',
-        ]);
+        self::assertSinColapso(self::repetidosComprobante($comprobante));
+    }
 
-        $conceptos = [];
-        foreach ($comprobante->comprobante_proveedor_conceptos ?? [] as $fila) {
-            $conceptos[] = [
-                'concepto_ivacompra_id' => (int) ($fila->concepto_ivacompra_id ?? 0),
-                'centrocosto_id' => (int) ($fila->centrocosto_id ?? 0),
-                'monto' => (float) ($fila->monto ?? 0),
-            ];
+    /**
+     * Repeticiones con importes distintos. No bloquean.
+     *
+     * @return list<array{cuenta_id: int, mensaje: string}>
+     */
+    public static function avisosComprobante(Comprobante_Proveedor $comprobante): array
+    {
+        $avisos = [];
+        foreach (self::repetidosComprobante($comprobante) as $grupo) {
+            if (self::esRepartoColapsado($grupo['importes'])) {
+                continue;
+            }
+            $avisos[] = ['cuenta_id' => $grupo['cuenta_id'], 'mensaje' => self::mensajeAviso($grupo)];
         }
-        self::assertLineasConcepto($conceptos);
 
-        $gastos = [];
-        foreach ($comprobante->comprobante_proveedor_debe_gastos ?? [] as $fila) {
-            $gastos[] = [
-                'cuentacontable_id' => (int) ($fila->cuentacontable_id ?? 0),
-                'centrocosto_id' => (int) ($fila->centrocosto_id ?? 0),
-                'importe' => (float) ($fila->importe ?? 0),
-            ];
+        return $avisos;
+    }
+
+    /**
+     * Renglones que repiten concepto + cuenta + centro.
+     *
+     * Sin cuenta en el renglón (la define la OC o la COM) se compara igual: todavía no se
+     * sabe si maneja centro, pero el renglón ya tiene uno cargado.
+     *
+     * @param  list<array<string, mixed>>  $lineas
+     * @param  (callable(int): bool)|null  $manejaCentro
+     * @return list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>
+     */
+    public static function repetidosConcepto(array $lineas, ?callable $manejaCentro = null): array
+    {
+        $renglones = [];
+        foreach ($lineas as $linea) {
+            $conceptoId = (int) ($linea['concepto_ivacompra_id'] ?? 0);
+            if ($conceptoId > 0) {
+                $renglones[] = [
+                    $conceptoId,
+                    (int) ($linea['cuentacontabledebe_id'] ?? 0),
+                    (int) ($linea['centrocosto_id'] ?? 0),
+                    abs((float) ($linea['monto'] ?? 0)),
+                ];
+            }
         }
-        self::assertLineasDebeGasto($gastos);
+
+        return self::agruparRepetidos($renglones, $manejaCentro);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @param  (callable(int): bool)|null  $manejaCentro
+     * @return list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>
+     */
+    public static function repetidosDebeGasto(array $lineas, ?callable $manejaCentro = null): array
+    {
+        $renglones = [];
+        foreach ($lineas as $linea) {
+            $cuentaId = (int) ($linea['cuentacontable_id'] ?? 0);
+            if ($cuentaId > 0) {
+                $renglones[] = [
+                    0,
+                    $cuentaId,
+                    (int) ($linea['centrocosto_id'] ?? 0),
+                    abs((float) ($linea['importe'] ?? 0)),
+                ];
+            }
+        }
+
+        return self::agruparRepetidos($renglones, $manejaCentro);
     }
 
     /**
@@ -114,49 +126,142 @@ final class ComprobanteProveedorConceptoCcRepetidoSupport
     }
 
     /**
-     * @param  list<float>  $montos
+     * @return list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>
      */
-    private static function mensajeConcepto(int $conceptoId, int $ccId, int $veces, array $montos): string
+    private static function repetidosComprobante(Comprobante_Proveedor $comprobante): array
     {
-        $nombre = 'concepto #'.$conceptoId;
-        try {
-            $encontrado = Concepto_Ivacompra::query()->whereKey($conceptoId)->value('nombre');
-            if (is_string($encontrado) && trim($encontrado) !== '') {
-                $nombre = trim($encontrado);
-            }
-        } catch (\Throwable) {
-            // Sin conexión (test unitario): el id alcanza para cortar el grabado.
+        $comprobante->loadMissing([
+            'comprobante_proveedor_conceptos',
+            'comprobante_proveedor_debe_gastos',
+        ]);
+
+        $conceptos = [];
+        foreach ($comprobante->comprobante_proveedor_conceptos ?? [] as $fila) {
+            $conceptos[] = [
+                'concepto_ivacompra_id' => (int) ($fila->concepto_ivacompra_id ?? 0),
+                'cuentacontabledebe_id' => (int) ($fila->cuentacontabledebe_id ?? 0),
+                'centrocosto_id' => (int) ($fila->centrocosto_id ?? 0),
+                'monto' => (float) ($fila->monto ?? 0),
+            ];
         }
 
-        return 'No se puede grabar: «'.$nombre.'» está '.$veces.' veces con el centro de costo '
-            .self::etiquetaCc($ccId).' e importes iguales ('
-            .number_format((float) min($montos), 2, ',', '.').'). '
+        $gastos = [];
+        foreach ($comprobante->comprobante_proveedor_debe_gastos ?? [] as $fila) {
+            $gastos[] = [
+                'cuentacontable_id' => (int) ($fila->cuentacontable_id ?? 0),
+                'centrocosto_id' => (int) ($fila->centrocosto_id ?? 0),
+                'importe' => (float) ($fila->importe ?? 0),
+            ];
+        }
+
+        return array_merge(self::repetidosConcepto($conceptos), self::repetidosDebeGasto($gastos));
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int, 2: int, 3: float}>  $renglones  [concepto, cuenta, centro, importe]
+     * @param  (callable(int): bool)|null  $manejaCentro
+     * @return list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>
+     */
+    private static function agruparRepetidos(array $renglones, ?callable $manejaCentro): array
+    {
+        $manejaCentro ??= static fn (int $cuentaId): bool => ComprobanteProveedorCentrocostoSupport::cuentaManejaCentrocosto($cuentaId);
+
+        $grupos = [];
+        foreach ($renglones as [$conceptoId, $cuentaId, $centroId, $importe]) {
+            if ($centroId <= 0 || $importe < 0.0001) {
+                continue;
+            }
+            $clave = $conceptoId.'|'.$cuentaId.'|'.$centroId;
+            $grupos[$clave] ??= [
+                'concepto_id' => $conceptoId,
+                'cuenta_id' => $cuentaId,
+                'centro_id' => $centroId,
+                'importes' => [],
+            ];
+            $grupos[$clave]['importes'][] = $importe;
+        }
+
+        return array_values(array_filter(
+            $grupos,
+            static fn (array $g): bool => count($g['importes']) > 1
+                && ($g['cuenta_id'] <= 0 || $manejaCentro($g['cuenta_id']))
+        ));
+    }
+
+    /**
+     * @param  list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>  $repetidos
+     */
+    private static function assertSinColapso(array $repetidos): void
+    {
+        foreach ($repetidos as $grupo) {
+            if (self::esRepartoColapsado($grupo['importes'])) {
+                throw new RuntimeException(self::mensajeBloqueo($grupo));
+            }
+        }
+    }
+
+    /** @param  array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}  $grupo */
+    private static function mensajeBloqueo(array $grupo): string
+    {
+        return 'No se puede grabar: '.self::etiquetaGrupo($grupo).' e importes iguales ('
+            .number_format((float) min($grupo['importes']), 2, ',', '.').'). '
             .'Si es un prorrateo, cada renglón tiene que ir a un centro distinto '
             .'(solapa Asiento → Prorratear cuenta por CC). '
             .'Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';
     }
 
-    /**
-     * @param  list<float>  $importes
-     */
-    private static function mensajeCuenta(int $cuentaId, int $ccId, int $veces, array $importes): string
+    /** @param  array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}  $grupo */
+    private static function mensajeAviso(array $grupo): string
     {
-        $etiqueta = 'cuenta #'.$cuentaId;
+        $importes = implode(' / ', array_map(
+            static fn (float $importe): string => number_format($importe, 2, ',', '.'),
+            $grupo['importes']
+        ));
+
+        return 'Revise los centros de costo: '.self::etiquetaGrupo($grupo).' ('.$importes.'). '
+            .'Si es un prorrateo, cada renglón va a un centro distinto. Es un aviso: no impide grabar.';
+    }
+
+    /** @param  array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}  $grupo */
+    private static function etiquetaGrupo(array $grupo): string
+    {
+        $veces = ' está '.count($grupo['importes']).' veces con ';
+        $centro = 'el centro de costo '.self::etiquetaCc($grupo['centro_id']);
+        if ($grupo['concepto_id'] <= 0) {
+            return 'la cuenta '.self::etiquetaCuenta($grupo['cuenta_id']).$veces.$centro;
+        }
+
+        return '«'.self::etiquetaConcepto($grupo['concepto_id']).'»'.$veces
+            .($grupo['cuenta_id'] > 0 ? 'la cuenta '.self::etiquetaCuenta($grupo['cuenta_id']).' y ' : '')
+            .$centro;
+    }
+
+    private static function etiquetaConcepto(int $conceptoId): string
+    {
+        try {
+            $nombre = trim((string) Concepto_Ivacompra::query()->whereKey($conceptoId)->value('nombre'));
+            if ($nombre !== '') {
+                return $nombre;
+            }
+        } catch (\Throwable) {
+            // Sin conexión (test unitario): el id alcanza para cortar el grabado.
+        }
+
+        return 'concepto #'.$conceptoId;
+    }
+
+    private static function etiquetaCuenta(int $cuentaId): string
+    {
         try {
             $cuenta = Cuentacontable::query()->whereKey($cuentaId)->first(['codigo', 'nombre']);
             if ($cuenta) {
-                $etiqueta = trim((string) $cuenta->codigo.' '.$cuenta->nombre);
+                return trim((string) $cuenta->codigo.' '.$cuenta->nombre);
             }
         } catch (\Throwable) {
             // Sin conexión (test unitario).
         }
 
-        return 'No se puede grabar: la cuenta '.$etiqueta.' está '.$veces
-            .' veces con el centro de costo '.self::etiquetaCc($ccId)
-            .' e importes iguales ('
-            .number_format((float) min($importes), 2, ',', '.').'). '
-            .'Si es un prorrateo, cada renglón tiene que ir a un centro distinto. '
-            .'Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';
+        return '#'.$cuentaId;
     }
 
     private static function etiquetaCc(int $ccId): string
