@@ -1932,6 +1932,7 @@ Route::get('stock/articulo/crear', 'Stock\ArticuloController@crear')->name('crea
 Route::post('stock/articulo/sincronizar-anita', 'Stock\ArticuloController@sincronizarDesdeAnita')->name('sincronizar_articulo_anita');
 Route::post('stock/articulo', 'Stock\ArticuloController@guardar')->name('guardar_articulo');
 Route::get('stock/articulo/{articulo_id}/precio-proveedor/{proveedor_id}', 'Stock\ArticuloController@precioProveedorArticulo')->name('precio_proveedor_articulo');
+Route::get('stock/articulo-proveedor/codigos-en-uso', 'Stock\ArticuloController@codigosProveedorEnUso')->name('codigos_articulo_proveedor_en_uso');
 Route::get('stock/articulo/resolver-proveedor/{proveedor_id}', 'Stock\ArticuloController@resolverArticuloProveedor')->name('resolver_articulo_proveedor');
 Route::get('stock/articulo/{articulo_id}/proveedores-compra', 'Stock\ArticuloController@proveedoresCompraArticulo')->name('proveedores_compra_articulo');
 Route::get('stock/articulo/{articulo_id}/cuenta-compra-gasto', 'Stock\ArticuloController@cuentaCompraGastoArticulo')->name('cuenta_compra_gasto_articulo');

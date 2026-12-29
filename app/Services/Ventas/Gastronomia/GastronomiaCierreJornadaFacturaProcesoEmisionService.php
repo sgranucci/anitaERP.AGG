@@ -30,6 +30,7 @@ use App\Support\Ventas\CaeaEmisionFechaCorrelatividadSupport;
 use App\Support\Ventas\Gastronomia\CierreJornadaProcesoFacturaFechajornadaSupport;
 use App\Support\Ventas\Gastronomia\CierreJornadaProcesoEmisionExistenteSupport;
 use App\Support\Ventas\Gastronomia\CierreJornadaProcesoEmisionLock;
+use App\Support\Ventas\Gastronomia\VentaGastronomiaEmisionWaitrySupport;
 use App\Support\Ventas\CaeaEmisionNumeracionSupport;
 use App\Support\Ventas\GastronomiaDepositoConfigSupport;
 use App\Support\Ventas\GastronomiaMovimientoStockSupport;
@@ -172,7 +173,7 @@ final class GastronomiaCierreJornadaFacturaProcesoEmisionService
 
         foreach (CierreJornadaProcesoFacturaComandasSupport::movimientosFacturacion($movimientos) as $mov) {
             $wid = (int) ($mov['waitry_order_id'] ?? 0);
-            if ($wid > 0 && WaitryFacturacionDuplicadosSupport::waitryOrderIdYaFacturado($wid)) {
+            if ($wid > 0 && WaitryFacturacionDuplicadosSupport::waitryOrderIdConFacturaVigente($wid)) {
                 throw new InvalidArgumentException(WaitryFacturacionDuplicadosSupport::mensajeOrdenYaFacturada($wid));
             }
         }
@@ -361,7 +362,10 @@ final class GastronomiaCierreJornadaFacturaProcesoEmisionService
                         ['venta_id' => $venta->id],
                         [
                             'cuenta_gastronomia_id' => null,
-                            'waitry_order_id' => $waitryOrderIdUnico > 0 ? $waitryOrderIdUnico : null,
+                            'waitry_order_id' => VentaGastronomiaEmisionWaitrySupport::orderIdLibreParaVenta(
+                                $waitryOrderIdUnico,
+                                (int) $venta->id,
+                            ),
                             'waitry_comandas_json' => $comandasRef,
                             'cierre_jornada_proceso_lote' => $numeroLote,
                             'identificador_pc' => self::IDENTIFICADOR_PC_PROCESO,
@@ -740,7 +744,10 @@ final class GastronomiaCierreJornadaFacturaProcesoEmisionService
                         ['venta_id' => $venta->id],
                         [
                             'cuenta_gastronomia_id' => null,
-                            'waitry_order_id' => $waitryOrderIdUnico > 0 ? $waitryOrderIdUnico : null,
+                            'waitry_order_id' => VentaGastronomiaEmisionWaitrySupport::orderIdLibreParaVenta(
+                                $waitryOrderIdUnico,
+                                (int) $venta->id,
+                            ),
                             'waitry_comandas_json' => $comandasRef,
                             'cierre_jornada_proceso_lote' => $numeroLote,
                             'identificador_pc' => self::IDENTIFICADOR_PC_PROCESO,
@@ -924,7 +931,7 @@ final class GastronomiaCierreJornadaFacturaProcesoEmisionService
 
         foreach (CierreJornadaProcesoFacturaComandasSupport::movimientosFacturacion($movimientos) as $mov) {
             $wid = (int) ($mov['waitry_order_id'] ?? 0);
-            if ($wid > 0 && WaitryFacturacionDuplicadosSupport::waitryOrderIdYaFacturado($wid)) {
+            if ($wid > 0 && WaitryFacturacionDuplicadosSupport::waitryOrderIdConFacturaVigente($wid)) {
                 throw new InvalidArgumentException(WaitryFacturacionDuplicadosSupport::mensajeOrdenYaFacturada($wid));
             }
         }

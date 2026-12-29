@@ -11,6 +11,7 @@
         table.data td { border: 1px solid #bbbbbb; padding: 2px 3px; }
         table.data tr:nth-child(even) { background: #f5f5f5; }
         .num { text-align: right; }
+        table.data tr.anulado td { background: #F8D7DA; color: #C00000; font-weight: bold; }
         .tot { font-weight: bold; background: #eaf2f8 !important; }
     </style>
 </head>
@@ -63,7 +64,7 @@
         </thead>
         <tbody>
             @foreach (($reporte['filas'] ?? []) as $fila)
-                <tr>
+                <tr class="{{ !empty($fila['cheque_anulado']) ? 'anulado' : '' }}">
                     <td>{{ $fila['tip'] ?? '' }}</td>
                     <td>{{ $fila['numero'] ?? '' }}</td>
                     <td>{{ $fila['n_orig'] ?? '' }}</td>

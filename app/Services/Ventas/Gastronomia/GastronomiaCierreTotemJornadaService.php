@@ -1583,12 +1583,7 @@ final class GastronomiaCierreTotemJornadaService
                 $eager,
             );
 
-            foreach ($emisiones as $emision) {
-                $wid = VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision);
-                if ($wid > 0 && ! isset($map[$wid])) {
-                    $map[$wid] = $emision;
-                }
-            }
+            $map += VentaGastronomiaEmisionWaitrySupport::mapaPorOrderIdPriorizandoFactura($emisiones);
         }
 
         return $map;

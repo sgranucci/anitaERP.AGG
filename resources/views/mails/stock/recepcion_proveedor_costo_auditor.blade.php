@@ -16,15 +16,68 @@
     transferencias a fórmulas con costo destino fuera de rango y recetas con costo mayor o igual al precio de venta.
 </p>
 
+@if ((int) ($informe['cambios_envase_total'] ?? 0) > 0)
+    <h3 style="margin:18px 0 6px 0;">Cambios de envase ({{ (int) $informe['cambios_envase_total'] }})</h3>
+    <p style="margin:0 0 6px 0; color:#555; font-size:12px;">
+        Artículos de compra ligados a un insumo a los que les cambiaron el coeficiente, la unidad, las unidades por envase o el insumo.
+    </p>
+    @if (! empty($informe['cambios_envase_truncados']))
+        <p style="color:#a00; font-size:12px;">Listado truncado en el correo. El resto está en el reporte Diferencias de costo.</p>
+    @endif
+    @if (! empty($informe['cambios_envase']))
+    <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse; font-size:12px; width:100%;">
+        <tr style="background:#fdebd0;">
+            <th align="left">Artículo de compra</th>
+            <th align="left">Qué cambió</th>
+            <th align="left">Insumo</th>
+            <th align="left">Costo</th>
+            <th align="left">Recetas que lo usan</th>
+        </tr>
+        @foreach ($informe['cambios_envase'] as $fila)
+            <tr>
+                <td>
+                    <a href="{{ $fila['url'] }}">{{ $fila['sku'] }}</a> {{ $fila['descripcion'] }}
+                    <br><span style="color:#555;">{{ $fila['documento'] }} · {{ $fila['fecha'] }}</span>
+                    @if (! empty($fila['proveedor']))
+                        <br><span style="color:#555;">{{ $fila['proveedor'] }}</span>
+                    @endif
+                </td>
+                <td>
+                    <strong>{!! nl2br(e($fila['ficha']['cambios'])) !!}</strong>
+                    @if ($fila['ficha']['atencion'] !== '')
+                        <br><span style="color:#a00;">{!! nl2br(e($fila['ficha']['atencion'])) !!}</span>
+                    @endif
+                </td>
+                <td>{{ $fila['ficha']['insumo'] }}</td>
+                <td>{!! nl2br(e($fila['ficha']['costo'])) !!}</td>
+                <td>({{ $fila['ficha']['cantidad_recetas'] }}) {{ $fila['ficha']['recetas'] }}</td>
+            </tr>
+        @endforeach
+    </table>
+    @endif
+    @if (! empty($informe['cambios_envase_desvinculados']))
+        <p style="margin:8px 0 0 0; font-size:12px;">
+            <strong>Quedaron sin insumo ({{ count($informe['cambios_envase_desvinculados']) }}):</strong>
+            @foreach ($informe['cambios_envase_desvinculados'] as $fila)
+                <br>{{ $fila['sku'] }} {{ $fila['descripcion'] }} · {{ $fila['ficha']['insumo'] }} · {{ $fila['documento'] }}
+            @endforeach
+        </p>
+    @endif
+@endif
+
 <h3 style="margin:18px 0 6px 0;">Resumen</h3>
 <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse; font-size:13px;">
     <tr style="background:#f0f0f0;"><th align="left">Concepto</th><th align="right">Cantidad</th></tr>
     <tr><td>Líneas de recepción auditadas</td><td align="right">{{ (int) ($informe['lineas_auditadas'] ?? 0) }}</td></tr>
     <tr><td>Líneas de transferencia auditadas</td><td align="right">{{ (int) ($informe['transferencias_auditadas'] ?? 0) }}</td></tr>
     <tr><td>Recetas auditadas</td><td align="right">{{ (int) ($informe['recetas_auditadas'] ?? 0) }}</td></tr>
+    <tr style="background:{{ (int) ($informe['cambios_envase_total'] ?? 0) > 0 ? '#fdebd0' : '#d5f5e3' }};">
+        <td><strong>Cambios de envase</strong></td>
+        <td align="right"><strong>{{ (int) ($informe['cambios_envase_total'] ?? 0) }}</strong></td>
+    </tr>
     <tr style="background:{{ count($informe['hallazgos'] ?? []) > 0 ? '#fadbd8' : '#d5f5e3' }};">
         <td><strong>Desfasajes</strong></td>
-        <td align="right"><strong>{{ count($informe['hallazgos'] ?? []) }}</strong></td>
+        <td align="right"><strong>{{ (int) ($informe['hallazgos_total'] ?? count($informe['hallazgos'] ?? [])) }}</strong></td>
     </tr>
     <tr style="background:{{ count($informe['recetas'] ?? []) > 0 ? '#fadbd8' : '#d5f5e3' }};">
         <td><strong>Recetas con costo ≥ precio</strong></td>

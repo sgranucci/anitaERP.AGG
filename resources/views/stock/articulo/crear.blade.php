@@ -11,7 +11,7 @@
 <script src="{{asset('assets/pages/scripts/stock/articulo/crear.js')}}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/crear.js')) ?: time() }}" type="text/javascript"></script>
 @if (can('editar-compras-articulos', false) || can('actualizar-compras-articulos', false))
 <script src="{{ asset('assets/pages/scripts/compras/proveedor/consulta.js') }}" type="text/javascript"></script>
-<script src="{{ asset('assets/pages/scripts/stock/articulo/proveedores.js') }}?v=20260607c" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/articulo/proveedores.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/articulo/proveedores.js')) ?: time() }}" type="text/javascript"></script>
 @endif
 @if (config('app.empresa') == 'INTERFORMING')
 <script src="{{ asset('assets/pages/scripts/stock/sifab_maestro/consulta.js') }}?v=20260727" type="text/javascript"></script>

@@ -84,7 +84,8 @@ $(function () {
             var clave = claveCatalogoFila($row);
             var duplicado = clave && conteo[clave] > 1;
             $row.toggleClass('table-danger', duplicado);
-            $row.find('input[name="ap_codigos_articulo_proveedor[]"]').toggleClass('is-invalid', duplicado);
+            var enUso = $row.data('codigoEnUso');
+            $row.find('input[name="ap_codigos_articulo_proveedor[]"]').toggleClass('is-invalid', !!duplicado || !!(enUso && !enUso.heredado));
             $row.find('.codigoproveedor').toggleClass('is-invalid', duplicado && !$row.find('input[name="ap_codigos_articulo_proveedor[]"]').hasClass('is-invalid'));
         });
     }
@@ -137,6 +138,7 @@ $(function () {
         $row.find('.ap-preferido').val(proveedor.id);
         marcarDuplicadosEnGrilla();
         actualizarPrecioVigenteFila($row);
+        revisarCodigosEnUso();
 
         return true;
     }
@@ -165,6 +167,119 @@ $(function () {
         marcarDuplicadosEnGrilla();
 
         return duplicado;
+    }
+
+    /* ---- Código de proveedor usado en otro artículo ---- */
+    var consultaCodigos = 0;
+    var editable = $('#agrega_renglon_articulo_proveedor').length > 0;
+
+    function pintarCodigosEnUso(filas) {
+        var $rows = $('#tbody-articulo-proveedor tr.item-articulo-proveedor');
+        $rows.removeData('codigoEnUso').find('.ap-codigo-en-uso').remove();
+        $rows.find('input[name="ap_codigos_articulo_proveedor[]"]').removeClass('border-warning');
+        marcarDuplicadosEnGrilla();
+
+        $.each(filas || [], function (_, fila) {
+            var $row = $rows.eq(fila.renglon);
+            var $input = $row.find('input[name="ap_codigos_articulo_proveedor[]"]');
+            var texto = 'Usado en ' + $.trim(fila.sku + ' ' + fila.descripcion);
+            var $aviso = $('<div class="ap-codigo-en-uso small mt-1"></div>')
+                .addClass(fila.heredado ? 'text-muted' : 'text-danger')
+                .attr('title', fila.mensaje);
+
+            $row.data('codigoEnUso', fila);
+            $input.addClass(fila.heredado ? 'border-warning' : 'is-invalid');
+            if (fila.url) {
+                $('<a target="_blank" rel="noopener" class="text-primary"></a>')
+                    .attr('href', fila.url)
+                    .text(texto + ' ')
+                    .append('<i class="fa fa-external-link-alt"></i>')
+                    .appendTo($aviso);
+            } else {
+                $aviso.text(texto);
+            }
+            if (fila.heredado) {
+                $aviso.append($('<div></div>').text('Viene de la lista: no se guarda'));
+            }
+            $input.after($aviso);
+        });
+    }
+
+    /** enEspera = true: antes de guardar, hay que tener la respuesta en el momento. */
+    function revisarCodigosEnUso(enEspera) {
+        if (!editable) {
+            return;
+        }
+        var numero = ++consultaCodigos;
+        var campos = $('#tbody-articulo-proveedor').find(
+            'input[name="ap_linea_ids[]"], input[name="ap_proveedor_ids[]"], input[name="ap_codigos_articulo_proveedor[]"]'
+        ).serialize();
+
+        $.ajax({
+            url: carpetaBase + '/stock/articulo-proveedor/codigos-en-uso',
+            data: 'articulo_id=' + articuloId + '&' + campos,
+            dataType: 'json',
+            async: !enEspera
+        }).done(function (data) {
+            if (numero === consultaCodigos) {
+                pintarCodigosEnUso(data && data.en_uso);
+            }
+        });
+    }
+
+    function filaBloqueada() {
+        var $encontrada = null;
+        $('#tbody-articulo-proveedor tr.item-articulo-proveedor').each(function () {
+            var fila = $(this).data('codigoEnUso');
+            if (fila && !fila.heredado) {
+                $encontrada = $(this);
+                return false;
+            }
+        });
+
+        return $encontrada;
+    }
+
+    /** Lo llama crear.js antes de enviar: el alta reenvía el formulario sin pasar por los demás controles. */
+    window.articuloCodigoProveedorBloqueado = function () {
+        revisarCodigosEnUso(true);
+        var $row = filaBloqueada();
+        if (!$row) {
+            return false;
+        }
+        if (typeof mostrarSolapaArticulo === 'function') {
+            mostrarSolapaArticulo(8);
+        }
+        mostrarCodigoEnUso($row);
+
+        return true;
+    };
+
+    function mostrarCodigoEnUso($row) {
+        var fila = $row.data('codigoEnUso');
+        var $modal = $('#modal-codigo-proveedor-en-uso');
+        if (!$modal.length) {
+            $modal = $(
+                '<div class="modal fade" id="modal-codigo-proveedor-en-uso" tabindex="-1" role="dialog">'
+                + '<div class="modal-dialog" role="document"><div class="modal-content">'
+                + '<div class="modal-header"><h5 class="modal-title">C&oacute;digo de proveedor en uso</h5>'
+                + '<button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">&times;</button></div>'
+                + '<div class="modal-body"><p class="mb-0"></p></div>'
+                + '<div class="modal-footer">'
+                + '<a class="btn btn-primary btn-sm" target="_blank" rel="noopener"></a>'
+                + '<button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Corregir ac&aacute;</button>'
+                + '</div></div></div></div>'
+            ).appendTo('body');
+        }
+        $modal.find('.modal-body p').text(fila.mensaje);
+        $modal.find('.modal-footer a')
+            .toggle(!!fila.url)
+            .attr('href', fila.url || '#')
+            .text('Abrir ' + $.trim(fila.sku + ' ' + fila.descripcion));
+        $modal.off('hidden.bs.modal').on('hidden.bs.modal', function () {
+            $row.find('input[name="ap_codigos_articulo_proveedor[]"]').focus();
+        });
+        $modal.modal('show');
     }
 
     function actualizarCeldaLista($row, listaId, titulo) {
@@ -329,6 +444,10 @@ $(function () {
         marcarDuplicadosEnGrilla();
     });
 
+    $(document).on('change', '#tbody-articulo-proveedor input[name="ap_codigos_articulo_proveedor[]"]', function () {
+        revisarCodigosEnUso();
+    });
+
     $(document).on('hidden.bs.modal', '#consultaproveedorModal', function () {
         if (!$filaProveedorModal || !$filaProveedorModal.length) {
             return;
@@ -344,6 +463,7 @@ $(function () {
         $row.find('.ap-preferido').val(provId);
         marcarDuplicadosEnGrilla();
         actualizarPrecioVigenteFila($row);
+        revisarCodigosEnUso();
 
         $filaProveedorModal = null;
     });
@@ -363,4 +483,10 @@ $(function () {
 
     marcarDuplicadosEnGrilla();
     sincronizarCoefMismaUmTodas();
+    revisarCodigosEnUso();
+
+    // Enlace «Usado en…» desde otro artículo: abre directo en esta solapa.
+    if (/[?&]solapa=proveedores(&|$)/.test(window.location.search) && typeof mostrarSolapaArticulo === 'function') {
+        mostrarSolapaArticulo(8);
+    }
 });

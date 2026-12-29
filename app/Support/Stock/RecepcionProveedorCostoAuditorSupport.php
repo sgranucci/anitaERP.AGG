@@ -115,30 +115,6 @@ final class RecepcionProveedorCostoAuditorSupport
         return $umLineaId > 0 && $umArticuloId > 0 && $umLineaId !== $umArticuloId && abs($coeficiente - 1.0) < 0.000001;
     }
 
-    /**
-     * Campos del maestro de artículo que alteran la conversión de compra a stock.
-     *
-     * @param  array<string, mixed>  $antes
-     * @param  array<string, mixed>  $despues
-     * @return list<array{campo: string, antes: string, despues: string}>
-     */
-    public static function cambiosConversion(array $antes, array $despues): array
-    {
-        $cambios = [];
-        foreach (['unidadmedida_id', 'coeficienteconversion', 'unidadesxenvase', 'skualternativo'] as $campo) {
-            if (! array_key_exists($campo, $antes) && ! array_key_exists($campo, $despues)) {
-                continue;
-            }
-            $a = self::normalizarValor($antes[$campo] ?? null);
-            $d = self::normalizarValor($despues[$campo] ?? null);
-            if ($a !== $d) {
-                $cambios[] = ['campo' => $campo, 'antes' => $a, 'despues' => $d];
-            }
-        }
-
-        return $cambios;
-    }
-
     public static function recetaBajoCosto(float $costo, float $precio, float $precioMinimo): bool
     {
         return $precio >= max(0.0, $precioMinimo) && $precio > 0 && $costo >= $precio;
@@ -147,23 +123,6 @@ final class RecepcionProveedorCostoAuditorSupport
     private static function esMultiplo(float $ratio, float $factor): bool
     {
         return $factor > 0 && abs($ratio / $factor - 1) <= self::TOLERANCIA_MULTIPLO;
-    }
-
-    private static function normalizarValor(mixed $valor): string
-    {
-        if ($valor === null || $valor === '') {
-            return '';
-        }
-        if (is_bool($valor)) {
-            return $valor ? '1' : '0';
-        }
-        if (is_numeric($valor)) {
-            $n = (float) $valor;
-
-            return rtrim(rtrim(number_format($n, 6, '.', ''), '0'), '.');
-        }
-
-        return trim((string) $valor);
     }
 
     private static function numero(float $n): string

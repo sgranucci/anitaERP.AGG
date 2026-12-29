@@ -420,6 +420,79 @@ final class ConciliacionBancariaSinConciliarReporteSupport
     }
 
     /**
+     * Marca `cheque_anulado` en las filas de un cheque propio anulado: el cheque y su "ANULA OPP".
+     * El reporte las muestra en rojo. Un cheque canjeado también queda en estado A, pero no es
+     * una anulación: tiene otro cheque que lo reemplaza.
+     *
+     * @param  array<string, mixed>  $reporte
+     * @return array<string, mixed>
+     */
+    public static function marcarChequesAnulados(array $reporte, int $empresaId, int $cuentacajaId): array
+    {
+        $nros = [];
+        foreach ($reporte['filas'] ?? [] as $f) {
+            $nro = self::nroChequeFila($f);
+            if ($nro !== '') {
+                $nros[$nro] = true;
+            }
+        }
+
+        $anulados = [];
+        if ($nros !== [] && $empresaId > 0 && $cuentacajaId > 0 && Schema::hasTable('cheque')) {
+            $cheques = Cheque::query()
+                ->where('origen', 'E')
+                ->where('estado', 'A')
+                ->where('empresa_id', $empresaId)
+                ->where('cuentacaja_id', $cuentacajaId)
+                ->whereIn('numerocheque', array_map('strval', array_keys($nros)))
+                ->get(['id', 'numerocheque']);
+            $canjeados = $cheques->isEmpty() ? [] : Cheque::query()
+                ->whereIn('cheque_reemplaza_id', $cheques->pluck('id')->all())
+                ->pluck('cheque_reemplaza_id')
+                ->mapWithKeys(static fn ($id): array => [(int) $id => true])
+                ->all();
+            foreach ($cheques as $ch) {
+                if (! isset($canjeados[(int) $ch->id])) {
+                    $anulados[ltrim((string) preg_replace('/\D/', '', (string) $ch->numerocheque), '0')] = true;
+                }
+            }
+        }
+
+        return self::aplicarChequesAnulados($reporte, $anulados);
+    }
+
+    /**
+     * @param  array<string, mixed>  $reporte
+     * @param  array<int|string, true>  $anulados  números de cheque anulados, sin ceros a la izquierda
+     * @return array<string, mixed>
+     */
+    public static function aplicarChequesAnulados(array $reporte, array $anulados): array
+    {
+        foreach ($reporte['filas'] ?? [] as $i => $f) {
+            $nro = self::nroChequeFila($f);
+            $reporte['filas'][$i]['cheque_anulado'] = $nro !== ''
+                && (isset($anulados[$nro]) || preg_match('/\bANULA\b/i', (string) ($f['detalle'] ?? '')) === 1);
+        }
+
+        return $reporte;
+    }
+
+    /**
+     * Número de cheque de la fila, sin ceros a la izquierda. Vacío si la fila no es de un cheque.
+     *
+     * @param  array<string, mixed>  $f
+     */
+    private static function nroChequeFila(array $f): string
+    {
+        $tip = strtoupper(trim((string) ($f['tip'] ?? '')));
+        if (! in_array($tip, ConciliacionBancariaChequeErpEnrichSupport::TIPS_CHEQUE, true)) {
+            return '';
+        }
+
+        return ltrim((string) preg_replace('/\D/', '', (string) ($f['numero'] ?? '')), '0');
+    }
+
+    /**
      * Si el movimiento se concilió después del corte del reporte, deja esa fecha en F.Conc.
      *
      * @param  array<string, mixed>  $reporte

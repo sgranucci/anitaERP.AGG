@@ -157,6 +157,7 @@ El modo se **guarda por empresa**.
 | Acción | Qué hace |
 |---|---|
 | Fecha / texto / importe | Filtran las grillas |
+| Texto `acp` / `aop` / `anula` | Anulaciones de cheques / anulaciones de transferencias y pagos sin cheque / todas. Traen también el movimiento original |
 | Solo pendientes | Oculta ya conciliados |
 | Incluir anteriores | Trae pendientes de meses previos |
 | Traer del banco | Baja IB del día de la fecha filtro |

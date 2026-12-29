@@ -15,7 +15,9 @@ class RecepcionProveedorCostoAuditorMail extends Mailable
 
     public function build(): self
     {
-        $n = count($this->informe['hallazgos'] ?? []) + count($this->informe['recetas'] ?? []);
+        $n = (int) ($this->informe['cambios_envase_total'] ?? 0)
+            + (int) ($this->informe['hallazgos_total'] ?? count($this->informe['hallazgos'] ?? []))
+            + count($this->informe['recetas'] ?? []);
         $estado = $n > 0 ? 'ALERTA ('.$n.')' : 'OK';
 
         return $this->subject(sprintf(

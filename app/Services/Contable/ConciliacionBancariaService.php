@@ -2203,7 +2203,7 @@ class ConciliacionBancariaService
             );
         }
 
-        return $reporte;
+        return ConciliacionBancariaSinConciliarReporteSupport::marcarChequesAnulados($reporte, $empresaId, $cuentacajaId);
     }
 
     /**

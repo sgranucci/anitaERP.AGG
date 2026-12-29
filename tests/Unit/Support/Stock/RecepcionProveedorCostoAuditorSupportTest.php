@@ -58,16 +58,6 @@ final class RecepcionProveedorCostoAuditorSupportTest extends TestCase
         $this->assertFalse(Reglas::lineaSinConversion(6, 5, 20.0));
     }
 
-    public function test_cambios_conversion_ignora_formato_numerico(): void
-    {
-        $cambios = Reglas::cambiosConversion(
-            ['unidadmedida_id' => 6, 'coeficienteconversion' => 20, 'unidadesxenvase' => '20.000000', 'descripcion' => 'A'],
-            ['unidadmedida_id' => '5', 'coeficienteconversion' => '1', 'unidadesxenvase' => '20', 'descripcion' => 'B'],
-        );
-
-        $this->assertSame(['unidadmedida_id', 'coeficienteconversion'], array_column($cambios, 'campo'));
-    }
-
     public function test_receta_bajo_costo_respeta_precio_minimo(): void
     {
         $this->assertTrue(Reglas::recetaBajoCosto(2651.24, 2600.0, 100.0));

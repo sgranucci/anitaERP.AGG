@@ -1248,13 +1248,7 @@ final class GastronomiaCierreJornadaProcesoService
             ['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'],
         );
 
-        $mapEmisiones = [];
-        foreach ($emisiones as $emision) {
-            $wid = VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision);
-            if ($wid > 0 && ! isset($mapEmisiones[$wid])) {
-                $mapEmisiones[$wid] = $emision;
-            }
-        }
+        $mapEmisiones = VentaGastronomiaEmisionWaitrySupport::mapaPorOrderIdPriorizandoFactura($emisiones);
 
         $out = [];
         foreach ($lineas as $ln) {

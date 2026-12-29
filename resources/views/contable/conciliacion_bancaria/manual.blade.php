@@ -94,7 +94,7 @@
                     <div>
                         <label class="mb-0 small" for="filtro-texto">Texto</label>
                         <input type="text" id="filtro-texto" class="form-control form-control-sm" placeholder="Detalle, tipo, comprobante" style="width:200px;"
-                               title="OP, cheque o canje: trae el legajo completo (pago, canje y banco).">
+                               title="OP, cheque o canje: trae el legajo completo (pago, canje y banco). acp = anulaciones de cheques · aop = anulaciones de transferencias · anula = todas.">
                     </div>
                     <div>
                         <label class="mb-0 small" for="filtro-importe">Importe</label>

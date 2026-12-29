@@ -154,7 +154,7 @@ final class WaitryCierreJornadaService
             })
             ->get();
 
-        $mapAnitaJornada = [];
+        $emisionesJornadaConWaitry = [];
         $emisionesJornadaSinWaitry = [];
         foreach ($emisionesJornada as $emision) {
             $wid = VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision);
@@ -162,11 +162,14 @@ final class WaitryCierreJornadaService
                 if ($usaTramoJornada && ! WaitryCierreJornadaVentanaSupport::perteneceTramoOrderId($wid, $idAnterior)) {
                     continue;
                 }
-                $mapAnitaJornada[$wid] = $emision;
+                $emisionesJornadaConWaitry[] = $emision;
             } else {
                 $emisionesJornadaSinWaitry[] = $emision;
             }
         }
+        $mapAnitaJornada = VentaGastronomiaEmisionWaitrySupport::mapaPorOrderIdPriorizandoFactura(
+            collect($emisionesJornadaConWaitry)->sortByDesc('venta_id'),
+        );
 
         $waitryIdsConciliacion = array_values(array_unique(array_merge(
             array_keys($mapWaitry),
@@ -187,6 +190,7 @@ final class WaitryCierreJornadaService
         $mapAnitaPorWaitry = $this->mapEmisionesPorWaitryIds($empresaId, $waitryIdsConciliacion);
 
         $mapCuentasImportadas = $this->mapCuentasImportadasPorWaitryIds($empresaId, $waitryIdsConciliacion);
+        $ventasAnuladas = $this->ventaIdsAnuladasPorNotaCredito([...$mapAnitaPorWaitry, ...$mapAnitaJornada]);
 
         $waitryCanceladas = ['cantidad' => 0, 'total' => 0.0];
         $waitryAnuladasDescuento = ['cantidad' => 0, 'total' => 0.0];
@@ -227,7 +231,7 @@ final class WaitryCierreJornadaService
             $emision = $mapAnitaPorWaitry[$orderId] ?? null;
             $cuentaPend = $cuentasPendientes->get($orderId);
             $cuentaImportada = $mapCuentasImportadas[$orderId] ?? null;
-            $filas[] = $this->armarFila($orderId, $orden, $emision, $cuentaPend, $cuentaImportada, $fechaJornada, $empresaId);
+            $filas[] = $this->armarFila($orderId, $orden, $emision, $cuentaPend, $cuentaImportada, $fechaJornada, $empresaId, $ventasAnuladas);
         }
 
         $idsAnitaFueraListado = [];
@@ -255,12 +259,12 @@ final class WaitryCierreJornadaService
             $ordenPos = $mapPosConciliacion[$orderId] ?? null;
             if ($ordenPos !== null) {
                 $ordenNorm = $this->analyticsOrdenesService->normalizarOrden($ordenPos);
-                $fila = $this->armarFila($orderId, $ordenNorm, $emision, null, $mapCuentasImportadas[$orderId] ?? null, $fechaJornada, $empresaId);
+                $fila = $this->armarFila($orderId, $ordenNorm, $emision, null, $mapCuentasImportadas[$orderId] ?? null, $fechaJornada, $empresaId, $ventasAnuladas);
                 $fila['waitry_fuente_consulta'] = 'getOrdersPOS';
                 $fila['waitry_en_listado_dia'] = false;
                 $filas[] = $fila;
             } else {
-                $filas[] = $this->armarFilaSoloAnita($orderId, $emision);
+                $filas[] = $this->armarFilaSoloAnita($orderId, $emision, $ventasAnuladas);
             }
         }
 
@@ -318,6 +322,7 @@ final class WaitryCierreJornadaService
 
     /**
      * @param  array<string, mixed>  $orden
+     * @param  array<int, true>  $ventasAnuladas
      * @return array<string, mixed>
      */
     private function armarFila(
@@ -328,7 +333,15 @@ final class WaitryCierreJornadaService
         ?CuentaGastronomia $cuentaImportada,
         string $fechaJornadaConsulta,
         int $empresaId,
+        array $ventasAnuladas = [],
     ): array {
+        // Factura en cero por nota de crédito: la comanda está sin facturar, igual que en el proceso de cierre.
+        $codigoAnulada = null;
+        if ($emision !== null && isset($ventasAnuladas[(int) $emision->venta_id])) {
+            $codigoAnulada = $this->codigoAnulada($emision);
+            $emision = null;
+        }
+
         $waitryPaid = $this->resolverPagadaWaitry($orden);
         $anitaTotal = $emision !== null ? round((float) ($emision->venta?->total ?? 0), 2) : null;
         $waitryTotal = $this->montoImporteWaitryConciliacion($orden, $anitaTotal);
@@ -410,7 +423,7 @@ final class WaitryCierreJornadaService
                 ? trim($cuentaEsperada['codigo'].' — '.$cuentaEsperada['nombre'])
                 : null,
             'anita_venta_id' => $emision?->venta_id,
-            'anita_codigo' => $emision?->venta?->codigo,
+            'anita_codigo' => $codigoAnulada ?? $emision?->venta?->codigo,
             'anita_fechajornada' => $anitaFechajornada,
             'anita_fechajornada_fmt' => $anitaFechajornada ? $this->formatearFecha($anitaFechajornada) : null,
             'anita_total' => $anitaTotal,
@@ -429,8 +442,13 @@ final class WaitryCierreJornadaService
         ];
     }
 
-    private function armarFilaSoloAnita(int $orderId, VentaGastronomiaEmision $emision): array
+    /**
+     * @param  array<int, true>  $ventasAnuladas
+     * @return array<string, mixed>
+     */
+    private function armarFilaSoloAnita(int $orderId, VentaGastronomiaEmision $emision, array $ventasAnuladas = []): array
     {
+        $anulada = isset($ventasAnuladas[(int) $emision->venta_id]);
         $anitaMedio = $this->primerMedioCobranzaAnita($emision);
         $metaEnvio = VentaGastronomiaEmisionWaitrySupport::metaEnvioComanda($emision);
         $referencia = trim((string) ($emision->cuenta?->waitry_display_id ?? ''));
@@ -451,8 +469,8 @@ final class WaitryCierreJornadaService
             'cuentacaja_esperada_id' => null,
             'cuentacaja_esperada_label' => null,
             'anita_venta_id' => $emision->venta_id,
-            'anita_codigo' => $emision->venta?->codigo,
-            'anita_total' => round((float) ($emision->venta?->total ?? 0), 2),
+            'anita_codigo' => $anulada ? $this->codigoAnulada($emision) : $emision->venta?->codigo,
+            'anita_total' => $anulada ? 0.0 : round((float) ($emision->venta?->total ?? 0), 2),
             'anita_totem' => (bool) ($emision->cuenta?->waitry_cobro_totem),
             'anita_cuentacaja_id' => $anitaMedio['cuentacaja_id'] ?? null,
             'anita_cuentacaja_label' => $anitaMedio['label'] ?? null,
@@ -647,15 +665,46 @@ final class WaitryCierreJornadaService
             ['venta.cobranzasDirectas', 'venta.caja_movimientos.cobranzas', 'cuenta', 'waitryComandaEnvio'],
         );
 
-        $map = [];
+        return array_intersect_key(
+            VentaGastronomiaEmisionWaitrySupport::mapaPorOrderIdPriorizandoFactura($emisiones),
+            array_flip($waitryIds),
+        );
+    }
+
+    /**
+     * Ventas que una nota de crédito dejó en cero. Una sola lectura filtra las que tienen NC.
+     *
+     * @param  list<VentaGastronomiaEmision>  $emisiones
+     * @return array<int, true>
+     */
+    private function ventaIdsAnuladasPorNotaCredito(array $emisiones): array
+    {
+        $porVenta = [];
         foreach ($emisiones as $emision) {
-            $wid = VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision);
-            if ($wid > 0 && in_array($wid, $waitryIds, true) && ! isset($map[$wid])) {
-                $map[$wid] = $emision;
+            $porVenta[(int) $emision->venta_id] = $emision;
+        }
+        if ($porVenta === []) {
+            return [];
+        }
+
+        $conNotaCredito = VentaGastronomiaEmision::query()
+            ->whereIn('venta_factura_origen_id', array_keys($porVenta))
+            ->distinct()
+            ->pluck('venta_factura_origen_id');
+
+        $anuladas = [];
+        foreach ($conNotaCredito as $ventaId) {
+            if (CierreJornadaFacturadoAnitaSupport::emisionAnuladaPorNotaCredito($porVenta[(int) $ventaId])) {
+                $anuladas[(int) $ventaId] = true;
             }
         }
 
-        return $map;
+        return $anuladas;
+    }
+
+    private function codigoAnulada(VentaGastronomiaEmision $emision): string
+    {
+        return trim((string) ($emision->venta?->codigo ?? '')).' (anulada por NC)';
     }
 
     /**

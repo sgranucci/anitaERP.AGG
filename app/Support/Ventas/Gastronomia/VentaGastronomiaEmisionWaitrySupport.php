@@ -102,6 +102,48 @@ final class VentaGastronomiaEmisionWaitrySupport
     }
 
     /**
+     * order_id para grabar en una emisión nueva: null si ya lo tiene otra venta (uq_vge_waitry_order_id).
+     * Pasa al refacturar en el cierre una comanda cuya factura anuló una nota de crédito.
+     */
+    public static function orderIdLibreParaVenta(int $orderId, int $ventaId): ?int
+    {
+        if ($orderId <= 0 || self::ventaIdConWaitryOrderId($orderId, $ventaId) !== null) {
+            return null;
+        }
+
+        return $orderId;
+    }
+
+    /**
+     * Una emisión por order_id. Si la comanda tiene factura y nota de crédito, vale la factura
+     * (la más nueva): con la NC, el cierre no ve la anulación. Sin factura queda la NC.
+     *
+     * @param  iterable<VentaGastronomiaEmision>  $emisiones  ordenadas por venta_id descendente
+     * @return array<int, VentaGastronomiaEmision>
+     */
+    public static function mapaPorOrderIdPriorizandoFactura(iterable $emisiones): array
+    {
+        $map = [];
+        foreach ($emisiones as $emision) {
+            $orderId = self::resolverOrderId($emision);
+            if ($orderId <= 0) {
+                continue;
+            }
+            if (! isset($map[$orderId])
+                || (self::esNotaCredito($map[$orderId]) && ! self::esNotaCredito($emision))) {
+                $map[$orderId] = $emision;
+            }
+        }
+
+        return $map;
+    }
+
+    private static function esNotaCredito(VentaGastronomiaEmision $emision): bool
+    {
+        return (int) ($emision->venta_factura_origen_id ?? 0) > 0;
+    }
+
+    /**
      * Emisiones de la empresa para esos order_id. Tres lecturas por índice, sin OR
      * (el OR con subconsultas escaneaba cientos de miles de filas).
      *

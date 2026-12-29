@@ -195,6 +195,7 @@ return [
         'stock.recepcion_proveedor_ingresada' => App\Services\Configuracion\Handlers\StockRecepcionProveedorIngresadaAvisoHandler::class,
         'stock.recepcion_proveedor_linea_rechazada' => App\Services\Configuracion\Handlers\StockRecepcionProveedorAvisoHandler::class,
         'stock.recepcion_proveedor_parte_unica' => App\Services\Configuracion\Handlers\StockRecepcionProveedorAvisoHandler::class,
+        'stock.recepcion_proveedor_envase_factura' => App\Services\Configuracion\Handlers\StockRecepcionProveedorEnvaseFacturaAvisoHandler::class,
         'stock.recepcion_proveedor_encuesta' => App\Services\Configuracion\Handlers\StockRecepcionProveedorEncuestaAvisoHandler::class,
         'compras.contrato_validacion_abono_pendiente' => App\Services\Configuracion\Handlers\ComprasContratoValidacionAbonoPendienteAvisoHandler::class,
         'compras.suscripcion_comprobante_faltante' => App\Services\Configuracion\Handlers\ComprasSuscripcionComprobanteFaltanteAvisoHandler::class,
@@ -257,6 +258,7 @@ return [
         'stock.stkmov_int_agrupacion_semanal' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.stkmov_int_agrupacion_semanal_viernes' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.control_ferli_ot' => App\Services\Configuracion\Handlers\StockControlFerliOtAvisoHandler::class,
+        'stock.articulo_cambio_envase' => App\Services\Configuracion\Handlers\StockArticuloCambioEnvaseAvisoHandler::class,
     ],
 
 ];

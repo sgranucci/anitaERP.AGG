@@ -123,8 +123,11 @@
     function blobTipo(mov, lado) {
         if (lado === 'c') {
             var b = texto(mov.tipo_comp + ' ' + mov.descripcion + ' ' + mov.nro_asiento_fmt + ' ' + mov.nro);
-            // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como AOP.
-            if (mov.es_anulacion_caja || mov.es_anulacion_pago
+            // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como
+            // ACP si anula un cheque y como AOP si anula una transferencia u otro pago sin cheque.
+            if (esAnulacionCheque(mov)) {
+                b += ' acp';
+            } else if (mov.es_anulacion_caja || mov.es_anulacion_pago
                 || /\banula\s+(opp|tra)\b/.test(b)
                 || (/\banula\s+(egr|ing)\b/.test(b) && /trf|transf|transfer/.test(b))) {
                 b += ' aop';
@@ -259,8 +262,9 @@
 
     var chequesAopCache = null;
 
-    function esBusquedaAop(q) {
-        return q === 'aop';
+    /** "acp" = anulaciones de cheques; "aop" = anulaciones de transferencias y pagos sin cheque. */
+    function esBusquedaAnulacion(q) {
+        return q === 'aop' || q === 'acp';
     }
 
     var RE_ANULA = /\banula\s+(opp|tra|egr|ing)\b/i;
@@ -269,6 +273,12 @@
         if (mov && (mov.es_anulacion_caja || mov.es_anulacion_pago)) return true;
         var d = String(mov.descripcion || '');
         return RE_ANULA.test(d);
+    }
+
+    function esAnulacionCheque(mov) {
+        if (!esAnulacion(mov) || refTransferenciaAnulada(mov)) return false;
+        var ch = refCheque(mov, 'c');
+        return !!ch && !/^0+$/.test(ch);
     }
 
     /** "ANULA TRA 4079 …" / "ANULA EGR|ING N Trf …" → 'traN'. Vacío si no es anulación de transferencia. */
@@ -341,7 +351,7 @@
         return '';
     }
 
-    /** Referencias (cheque o TRA) que tienen una anulación en el tablero. Al buscar "aop" se muestra también el original. */
+    /** Referencias (cheque o TRA) que tienen una anulación en el tablero. Al buscar "acp" o "aop" se muestra también el original. */
     function chequesConAnulacion() {
         if (chequesAopCache) return chequesAopCache;
         var set = {};
@@ -349,7 +359,7 @@
             if (!esAnulacion(m)) return;
             var ref = refAnulacion(m);
             if (!ref) return;
-            set[ref] = true;
+            set[ref] = esAnulacionCheque(m) ? 'acp' : 'aop';
         });
         chequesAopCache = set;
         return set;
@@ -359,6 +369,12 @@
         if (esAnulacion(mov)) return false;
         var ref = refAnulacion(mov);
         return !!(ref && chequesConAnulacion()[ref]);
+    }
+
+    /** Original de una anulación del tipo buscado: "acp" trae cheques, "aop" transferencias. */
+    function esOriginalBuscado(mov, q) {
+        return esBusquedaAnulacion(q) && esOriginalDeAnulacion(mov)
+            && chequesConAnulacion()[refAnulacion(mov)] === q;
     }
 
     /** Anulación pendiente cuyo movimiento original (mismo cheque o TRA) ya está en un cruce. */
@@ -408,11 +424,11 @@
     function pasa(mov, lado, ignorarConciliados) {
         var q = texto(document.getElementById('filtro-texto').value);
         var blob = blobTipo(mov, lado);
-        var parejaAop = lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(mov);
+        var parejaAop = lado === 'c' && esOriginalBuscado(mov, q);
         var delLegajo = enLegajoCanjeLlamado(mov);
         if (q && blob.indexOf(q) === -1 && !parejaAop && !delLegajo) return false;
         var fFiltro = fechaFiltro();
-        // Si el texto encuentra el movimiento (número de cheque, ANULA, AOP) o es el cheque
+        // Si el texto encuentra el movimiento (número de cheque, ANULA, ACP, AOP) o es el cheque
         // original de esa anulación, se muestra aunque caiga en otro día.
         // Un importe escrito busca en todo el mes (como Interbanking): la fecha elegida no lo esconde.
         // OP canjeada / canje: el legajo entero (pago, canje y banco) también ignora la fecha.
@@ -429,10 +445,10 @@
             }
         }
         if (!delLegajo && !pasaTipo(mov, lado)) return false;
-        // Buscando "aop" o "anula" se trae el conjunto completo (anulación + original), conciliado o no:
+        // Buscando "acp", "aop" o "anula" se trae el conjunto completo (anulación + original), conciliado o no:
         // la marca "ya conciliado" avisa cuál está en un cruce.
         // El legajo de un canje también se muestra completo, aunque una pata ya esté conciliada.
-        var buscaAnulacion = lado === 'c' && (esBusquedaAop(q) || /\banula\b/.test(q))
+        var buscaAnulacion = lado === 'c' && (esBusquedaAnulacion(q) || /\banula\b/.test(q))
             && (esAnulacion(mov) || esOriginalDeAnulacion(mov));
         if (!ignorarConciliados && !parejaAop && !buscaAnulacion && !delLegajo && document.getElementById('solo-pendientes').checked) {
             var usados = lado === 'c' ? mapHashesC : mapHashesB;
@@ -474,7 +490,7 @@
             }
         });
         var salida = pinned.concat(rest);
-        if (lado === 'c' && esBusquedaAop(texto(document.getElementById('filtro-texto').value))) {
+        if (lado === 'c' && esBusquedaAnulacion(texto(document.getElementById('filtro-texto').value))) {
             salida = salida.slice().sort(function (a, b) {
                 var ra = refAnulacion(a) || '\uffff';
                 var rb = refAnulacion(b) || '\uffff';
@@ -730,7 +746,8 @@
         var marca = '';
         if (lado === 'c' && esAnulacion(mov)) {
             var badgeAnula = 'AOP';
-            if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
+            if (esAnulacionCheque(mov)) badgeAnula = 'ACP';
+            else if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
             else if (refEgresoIngresoAnulado(mov)) badgeAnula = 'ANULA EGR';
             marca += ' <span class="badge badge-danger">' + badgeAnula + '</span>';
         }
@@ -1154,7 +1171,7 @@
             Object.keys(mapa).forEach(function (h) {
                 if (!mapa[h]) return;
                 var m = buscar(fuente, h);
-                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || enLegajoCanjeLlamado(m) || (lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(m)))) return;
+                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || enLegajoCanjeLlamado(m) || (lado === 'c' && esOriginalBuscado(m, q)))) return;
                 delete mapa[h];
                 parejas.forEach(function (p) {
                     if ((lado === 'c' ? p.c : p.b) !== h) return;
