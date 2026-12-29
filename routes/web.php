@@ -3388,6 +3388,9 @@ Route::get('produccion/planificacion/{id}/propuesta', 'Produccion\PlanProduccion
 Route::post('produccion/planificacion/{id}/propuesta', 'Produccion\PlanProduccionController@guardarPropuesta')->name('guardar_plan_produccion_propuesta')->whereNumber('id');
 Route::get('produccion/planificacion/{id}/calculo', 'Produccion\PlanProduccionController@calculo')->name('plan_produccion_calculo')->whereNumber('id');
 Route::post('produccion/planificacion/{id}/calculo', 'Produccion\PlanProduccionController@guardarCalculo')->name('guardar_plan_produccion_calculo')->whereNumber('id');
+Route::get('produccion/planificacion/{id}/secos', 'Produccion\PlanProduccionController@secos')->name('plan_produccion_secos')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/secos', 'Produccion\PlanProduccionController@guardarSecos')->name('guardar_plan_produccion_secos')->whereNumber('id');
+Route::post('produccion/planificacion/{id}/secos/anita', 'Produccion\PlanProduccionController@actualizarVentaSecos')->name('actualizar_venta_secos_plan_produccion')->whereNumber('id');
 Route::post('produccion/planificacion/{id}/confirmar', 'Produccion\PlanProduccionController@confirmar')->name('confirmar_plan_produccion')->whereNumber('id');
 Route::post('produccion/planificacion/{id}/reabrir', 'Produccion\PlanProduccionController@reabrir')->name('reabrir_plan_produccion')->whereNumber('id');
 Route::get('produccion/planificacion/{id}/pdf/{hoja}', 'Produccion\PlanProduccionController@pdf')->name('plan_produccion_pdf')->whereNumber('id');

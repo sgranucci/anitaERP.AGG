@@ -19,6 +19,13 @@
                     <small class="text-muted">Códigos separados por coma. Solo se propone stock si el saldo es positivo.</small>
                 </div>
             </div>
+            <div class="form-group row">
+                <label class="col-lg-3 control-label text-right pr-2">Leer Anita hasta</label>
+                <div class="col-lg-4">
+                    <input type="date" name="anita_hasta" class="form-control" value="{{ $anitaHasta }}" required>
+                    <small class="text-muted">Desde el día siguiente la venta sale del ERP y el stock se carga a mano.</small>
+                </div>
+            </div>
             <h5>Columnas de la propuesta</h5>
             <table class="table table-sm table-bordered">
                 <thead style="background:#85C1E9;color:#17202A;">

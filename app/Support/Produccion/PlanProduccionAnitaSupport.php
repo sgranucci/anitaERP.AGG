@@ -48,6 +48,72 @@ final class PlanProduccionAnitaSupport
     }
 
     /**
+     * Unidades netas vendidas por SKU y día, Villafranca + Bierzo.
+     *
+     * @param  list<string>  $skus
+     * @return array{por_sku: array<string, array<string, float>>, aviso: string} sku => Y-m-d => unidades
+     */
+    public static function ventasUnidadesPorDia(string $desde, string $hasta, array $skus): array
+    {
+        $skus = array_values(array_unique(array_filter(array_map('strval', $skus))));
+        if ($skus === []) {
+            return ['por_sku' => [], 'aviso' => ''];
+        }
+
+        $porSku = [];
+        $avisos = [];
+        foreach ([
+            'Villafranca' => StkmovIntMailSupport::pathVillafranca(),
+            'Bierzo' => StkmovIntMailSupport::pathBierzo(),
+        ] as $nombre => $path) {
+            $tipos = self::tiposVenta($path);
+            if ($tipos === []) {
+                $avisos[] = $nombre.': No se leyeron comprobantes de venta.';
+                continue;
+            }
+            $inTipo = implode(',', array_map(fn ($tipo) => '"'.$tipo.'"', array_keys($tipos)));
+            $sql = 'SELECT stkv_articulo, stkv_fecha, stkv_tipo, SUM(stkv_cant_unidad) AS unidades'
+                .' FROM stkmov'
+                .' WHERE stkv_fecha >= '.(int) str_replace('-', '', $desde)
+                .' AND stkv_fecha <= '.(int) str_replace('-', '', $hasta)
+                .' AND stkv_articulo IN ('.self::inArticulos($skus).')'
+                .' AND stkv_tipo IN ('.$inTipo.')'
+                .' GROUP BY stkv_articulo, stkv_fecha, stkv_tipo';
+            try {
+                $raw = (new ApiAnita)->apiCall([
+                    'acc' => 'customSql',
+                    'campos' => 'stkv_articulo,stkv_fecha,stkv_tipo,unidades',
+                    'customSql' => $sql,
+                    'sistema' => 'ventas',
+                    'path_sistema' => $path,
+                ]);
+            } catch (\Throwable $e) {
+                $avisos[] = $nombre.': '.$e->getMessage();
+                continue;
+            }
+            $error = ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null);
+            if ($error !== null && $error !== '') {
+                $avisos[] = $nombre.': '.$error;
+                continue;
+            }
+            foreach (ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '') as $fila) {
+                $f = (array) $fila;
+                $sku = StkmovAgrupacionReporteSupport::skuCorto((string) ($f['stkv_articulo'] ?? ''));
+                $signo = (int) ($tipos[strtoupper(trim((string) ($f['stkv_tipo'] ?? '')))] ?? 0);
+                $ymd = trim((string) ($f['stkv_fecha'] ?? ''));
+                if ($sku === '' || $signo === 0 || ! preg_match('/^\d{8}$/', $ymd)) {
+                    continue;
+                }
+                $fecha = substr($ymd, 0, 4).'-'.substr($ymd, 4, 2).'-'.substr($ymd, 6, 2);
+                // Igual que en kilos: la venta está en negativo en stkmov.
+                $porSku[$sku][$fecha] = ($porSku[$sku][$fecha] ?? 0) - $signo * (float) ($f['unidades'] ?? 0);
+            }
+        }
+
+        return ['por_sku' => $porSku, 'aviso' => implode(' ', $avisos)];
+    }
+
+    /**
      * Saldo stkdep por SKU en los depósitos configurados.
      * Un saldo negativo no se propone como stock: Anita hoy devuelve saldos inconsistentes en producto terminado.
      *

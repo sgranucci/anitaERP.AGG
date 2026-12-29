@@ -35,6 +35,7 @@
         <div class="card-tools">
             <a href="{{ route('plan_produccion') }}" class="btn btn-outline-info btn-sm"><i class="fa fa-reply-all"></i> Semanas</a>
             <a href="{{ route('plan_produccion_propuesta', $semana->id) }}" class="btn btn-outline-info btn-sm">Propuesta diaria</a>
+            <a href="{{ route('plan_produccion_secos', $semana->id) }}" class="btn btn-outline-info btn-sm">Producción y venta de secos</a>
             <a href="{{ route('plan_produccion_pdf', ['id' => $semana->id, 'hoja' => 'organizacion']) }}" class="btn btn-outline-secondary btn-sm">PDF</a>
         </div>
     </div>
@@ -51,9 +52,9 @@
         @if ($puedeEditar)
             <form method="post" action="{{ route('actualizar_anita_plan_produccion', $semana->id) }}" class="d-inline">
                 @csrf
-                <button class="btn btn-outline-primary btn-sm" type="submit">Actualizar desde Anita</button>
+                <button class="btn btn-outline-primary btn-sm" type="submit">Actualizar venta</button>
             </form>
-            <form method="post" action="{{ route('actualizar_anita_plan_produccion', $semana->id) }}" class="d-inline" onsubmit="return confirm('Esto reemplaza las ventas y stocks corregidos a mano. ¿Seguir?');">
+            <form method="post" action="{{ route('actualizar_anita_plan_produccion', $semana->id) }}" class="d-inline" onsubmit="return confirm('Esto reemplaza las ventas corregidas a mano. ¿Seguir?');">
                 @csrf
                 <input type="hidden" name="pisar" value="1">
                 <button class="btn btn-outline-secondary btn-sm" type="submit">Volver al sugerido</button>
@@ -172,7 +173,7 @@
                                 <td>{{ $fmtPeso($item->kg_unidad) }}</td>
                                 <td class="pp-prod">{{ $esProceso ? strtoupper($item->nombre) : $item->nombre }}</td>
                                 <td class="pp-g-venta">
-                                    <input class="pp-num pp-venta" data-col="venta" name="n[{{ $service->claveCatalogo($item->id, null, 'venta') }}]" value="{{ $fmt($venta->valor ?? null) }}" title="{{ $venta && $venta->valor_sugerido !== null ? 'Anita '.$fmt($venta->valor_sugerido) : '' }}" @if (! $puedeEditar) readonly @endif>
+                                    <input class="pp-num pp-venta" data-col="venta" name="n[{{ $service->claveCatalogo($item->id, null, 'venta') }}]" value="{{ $fmt($venta->valor ?? null) }}" title="{{ $venta && $venta->valor_sugerido !== null ? 'Facturado '.$fmt($venta->valor_sugerido) : '' }}" @if (! $puedeEditar) readonly @endif>
                                 </td>
                                 <td class="pp-g-stock">
                                     <input class="pp-num pp-stock" data-col="stock" name="n[{{ $service->claveCatalogo($item->id, null, 'stock') }}]" value="{{ $fmt($stock->valor ?? null) }}" title="{{ $stock && $stock->valor_sugerido !== null ? 'Anita '.$fmt($stock->valor_sugerido) : '' }}" @if (! $puedeEditar) readonly @endif>

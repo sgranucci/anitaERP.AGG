@@ -29,12 +29,13 @@
         <h3 class="card-title">Cálculo diario {{ $service->etiquetaDia($fecha, $indiceDia === false ? 0 : (int) $indiceDia) }}/{{ \Carbon\Carbon::parse($fecha)->format('Y') }}</h3>
         <div class="card-tools">
             <a href="{{ route('plan_produccion_organizacion', $semana->id) }}" class="btn btn-outline-info btn-sm">Organización</a>
+            <a href="{{ route('plan_produccion_secos', $semana->id) }}" class="btn btn-outline-info btn-sm">Producción y venta de secos</a>
             <a href="{{ route('plan_produccion_pdf', ['id' => $semana->id, 'hoja' => 'calculo', 'fecha' => $fecha]) }}" class="btn btn-outline-secondary btn-sm">PDF</a>
         </div>
     </div>
     <div class="card-body">
         @include('includes.mensaje')
-        <p class="text-muted">Las piezas de este día son el mismo número que se ve en la organización. La planilla de producción y venta de secos todavía no está en el sistema: cuando exista, este cálculo también se abrirá desde el número de ese día.</p>
+        <p class="text-muted">Las piezas de los secos son el mismo número que la producción pedida de ese día en la planilla de producción y venta de secos: si se corrige en una, cambia en la otra.</p>
         @if ($esFeriado)
             <div class="alert alert-warning py-2">Este día es feriado{{ ! empty($feriadoNombres[$fecha]) ? ': '.$feriadoNombres[$fecha] : '' }}. No se carga.</div>
         @endif
@@ -51,7 +52,12 @@
                 @if ($items->isEmpty())
                     @continue
                 @endif
-                <h5>{{ $titulo }}</h5>
+                <h5>
+                    {{ $titulo }}
+                    @if (! empty($secaderos[$bloque][$fecha]))
+                        <small class="text-muted">Secadero {{ $secaderos[$bloque][$fecha] }}</small>
+                    @endif
+                </h5>
                 <table class="table table-sm table-bordered pp-grid">
                     <thead style="background:#85C1E9;color:#17202A;">
                         <tr>

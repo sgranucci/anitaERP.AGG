@@ -8,6 +8,7 @@ use App\Models\Produccion\PlanProduccionCalculoNota;
 use App\Models\Produccion\PlanProduccionCatalogo;
 use App\Models\Produccion\PlanProduccionColumna;
 use App\Models\Produccion\PlanProduccionSemana;
+use App\Services\Produccion\PlanProduccionSecosService;
 use App\Services\Produccion\PlanProduccionService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Reportes\DompdfListadoSupport;
@@ -15,7 +16,10 @@ use Illuminate\Http\Request;
 
 class PlanProduccionController extends Controller
 {
-    public function __construct(private PlanProduccionService $service) {}
+    public function __construct(
+        private PlanProduccionService $service,
+        private PlanProduccionSecosService $secos,
+    ) {}
 
     public function index()
     {
@@ -79,9 +83,9 @@ class PlanProduccionController extends Controller
         if (! $semana->esBorrador()) {
             return back()->with('errores', ['La semana está confirmada.']);
         }
-        $this->service->actualizarDesdeAnita($semana, $request->boolean('pisar'));
+        $this->service->actualizarVentaYStock($semana, $request->boolean('pisar'));
 
-        return back()->with('mensaje', 'Venta y stock actualizados desde Anita.');
+        return back()->with('mensaje', 'Venta actualizada.');
     }
 
     public function propuesta(int $id)
@@ -144,6 +148,43 @@ class PlanProduccionController extends Controller
             ->with('mensaje', 'Cálculo diario guardado.');
     }
 
+    public function secos(int $id)
+    {
+        $this->asegurarEntorno();
+        can('listar-plan-produccion');
+
+        return view('produccion.planificacion.secos', $this->datosSecos($this->semana($id)));
+    }
+
+    public function guardarSecos(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        $semana = $this->semana($id);
+        try {
+            $this->secos->guardar($semana, (array) $request->input('n', []), (array) $request->input('secadero', []));
+        } catch (\RuntimeException $e) {
+            return back()->with('errores', [$e->getMessage()]);
+        }
+
+        return redirect()->route('plan_produccion_secos', $semana->id)->with('mensaje', 'Producción y venta de secos guardada.');
+    }
+
+    public function actualizarVentaSecos(Request $request, int $id)
+    {
+        $this->asegurarEntorno();
+        can('editar-plan-produccion');
+        try {
+            $aviso = $this->secos->actualizarVentas($this->semana($id), $request->boolean('pisar'));
+        } catch (\RuntimeException $e) {
+            $aviso = $e->getMessage();
+        }
+
+        return $aviso !== ''
+            ? back()->with('errores', [$aviso])
+            : back()->with('mensaje', 'Venta diaria actualizada.');
+    }
+
     public function confirmar(int $id)
     {
         $this->asegurarEntorno();
@@ -175,11 +216,13 @@ class PlanProduccionController extends Controller
         $vista = match ($hoja) {
             'propuesta' => 'produccion.planificacion.pdf_propuesta',
             'calculo' => 'produccion.planificacion.pdf_calculo',
+            'secos' => 'produccion.planificacion.pdf_secos',
             default => 'produccion.planificacion.pdf_organizacion',
         };
         $datos = match ($hoja) {
             'propuesta' => $this->datosPropuesta($semana),
             'calculo' => $this->datosCalculo($semana, (string) request('fecha', $this->service->fechasOrganizacion($semana)[0])),
+            'secos' => $this->datosSecos($semana),
             default => $this->datosOrganizacion($semana),
         };
         $html = view($vista, $datos)->render();
@@ -266,6 +309,23 @@ class PlanProduccionController extends Controller
             'feriados' => $this->feriados($semana),
             'feriadoNombres' => $this->feriadoNombres($semana),
             'productoFoco' => (int) request('catalogo', 0),
+            'secaderos' => $this->secos->secaderos($semana),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function datosSecos(PlanProduccionSemana $semana): array
+    {
+        return [
+            'semana' => $semana,
+            'fechas' => $this->secos->fechas($semana),
+            'grupos' => $this->secos->filas($semana),
+            'titulos' => PlanProduccionSecosService::BLOQUES,
+            'secaderos' => $this->secos->secaderos($semana),
+            'secaderosListos' => $this->secos->secaderosListos(),
+            'service' => $this->service,
+            'puedeEditar' => $semana->esBorrador() && can('editar-plan-produccion', false),
+            'feriadoNombres' => $this->feriadoNombres($semana),
         ];
     }
 

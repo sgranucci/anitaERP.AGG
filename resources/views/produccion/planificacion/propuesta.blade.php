@@ -20,6 +20,7 @@
         <h3 class="card-title">Propuesta {{ $semana->fecha_desde->format('d/m/Y') }} al {{ $semana->fecha_hasta->format('d/m/Y') }}</h3>
         <div class="card-tools">
             <a href="{{ route('plan_produccion_organizacion', $semana->id) }}" class="btn btn-outline-info btn-sm">Organización</a>
+            <a href="{{ route('plan_produccion_secos', $semana->id) }}" class="btn btn-outline-info btn-sm">Producción y venta de secos</a>
             <a href="{{ route('plan_produccion_pdf', ['id' => $semana->id, 'hoja' => 'propuesta']) }}" class="btn btn-outline-secondary btn-sm">PDF</a>
         </div>
     </div>

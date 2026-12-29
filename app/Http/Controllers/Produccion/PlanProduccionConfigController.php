@@ -8,6 +8,7 @@ use App\Models\Produccion\PlanProduccionColumna;
 use App\Services\Produccion\PlanProduccionService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Produccion\PlanProduccionAnitaSupport;
+use App\Support\Produccion\PlanProduccionVentaSupport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +28,7 @@ class PlanProduccionConfigController extends Controller
             'catalogo' => PlanProduccionCatalogo::query()->orderBy('orden')->get(),
             'columnas' => PlanProduccionColumna::query()->orderBy('orden')->get(),
             'depositos' => implode(', ', PlanProduccionAnitaSupport::depositosConfigurados()),
+            'anitaHasta' => PlanProduccionVentaSupport::fechaCorte(),
         ]);
     }
 
@@ -35,21 +37,10 @@ class PlanProduccionConfigController extends Controller
         $this->asegurar();
         can('configurar-plan-produccion');
 
-        $depositos = trim((string) $request->input('depositos_stock', '1'));
-        $existe = DB::table('produccion_plan_parametro')->where('clave', 'depositos_stock')->exists();
-        if ($existe) {
-            DB::table('produccion_plan_parametro')->where('clave', 'depositos_stock')->update([
-                'valor' => $depositos,
-                'updated_at' => now(),
-            ]);
-        } else {
-            DB::table('produccion_plan_parametro')->insert([
-                'clave' => 'depositos_stock',
-                'valor' => $depositos,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        $request->validate(['anita_hasta' => 'required|date_format:Y-m-d']);
+
+        $this->guardarParametro('depositos_stock', trim((string) $request->input('depositos_stock', '1')));
+        $this->guardarParametro(PlanProduccionVentaSupport::PARAMETRO_CORTE, (string) $request->input('anita_hasta'));
 
         foreach ((array) $request->input('col', []) as $id => $datos) {
             $col = PlanProduccionColumna::query()->find((int) $id);
@@ -77,6 +68,24 @@ class PlanProduccionConfigController extends Controller
         }
 
         return redirect()->route('plan_produccion_config')->with('mensaje', 'Configuración guardada.');
+    }
+
+    private function guardarParametro(string $clave, string $valor): void
+    {
+        $existe = DB::table('produccion_plan_parametro')->where('clave', $clave)->exists();
+        if ($existe) {
+            DB::table('produccion_plan_parametro')->where('clave', $clave)->update([
+                'valor' => $valor,
+                'updated_at' => now(),
+            ]);
+        } else {
+            DB::table('produccion_plan_parametro')->insert([
+                'clave' => $clave,
+                'valor' => $valor,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
     }
 
     private function decimal(mixed $valor): ?float

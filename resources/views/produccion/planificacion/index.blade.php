@@ -36,6 +36,7 @@
                         <td class="text-nowrap">
                             <a class="btn btn-outline-info btn-sm" href="{{ route('plan_produccion_organizacion', $semana->id) }}">Organización</a>
                             <a class="btn btn-outline-info btn-sm" href="{{ route('plan_produccion_propuesta', $semana->id) }}">Propuesta</a>
+                            <a class="btn btn-outline-info btn-sm" href="{{ route('plan_produccion_secos', $semana->id) }}">Secos</a>
                             <a class="btn btn-outline-info btn-sm" href="{{ route('plan_produccion_calculo', $semana->id) }}">Cálculo</a>
                         </td>
                     </tr>

@@ -646,7 +646,6 @@
         $('#ms_ap_etiq_separa').val(String(emi.separa_unidadmedida_id || $('#ms-ap-separa-default').val() || ''));
         $('#ms_ap_etiq_cant_unid').val(parseInt(emi.cant_unid_separa, 10) || 1);
         $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + (parseInt(emi.cant_unid_separa, 10) || 1)).show();
-        var cantLinea = parseFloat(String($tr.find('.cantidad-stock, .cantidad, input[name="cantidades[]"]').first().val() || '0').replace(',', '.')) || 0;
         $('#ms_ap_etiq_vto').val('');
         precargarFechaVtoApModal($tr, emi);
         if (emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1)) {
@@ -654,13 +653,12 @@
             setApModalMsg('Unidades ya cargadas. Cambiá tara o pesos y F8 reemplaza la etiqueta e imprime la nueva.', true);
         } else {
             $('#ms_ap_etiq_nro').val((emi.unidades.length || 0) + 1);
-            if (!(parseFloat($('#ms_ap_etiq_neto').val()) > 0) && cantLinea > 0 && emi.unidades.length === 0) {
-                $('#ms_ap_etiq_neto').val(cantLinea.toFixed(2));
-                $('#ms_ap_etiq_bruto').val(cantLinea.toFixed(2));
-            }
-            if (!(parseFloat($('#ms_ap_etiq_piezas').val()) > 0)) {
-                $('#ms_ap_etiq_piezas').val('1');
-            }
+            // Siempre desde este renglón: el modal es uno solo y conserva lo tipeado en el anterior.
+            var brutoLinea = emi.unidades.length ? 0 : numeroCampoLinea($tr, '.cantidad-stock');
+            $('#ms_ap_etiq_bruto').val(brutoLinea > 0 ? brutoLinea.toFixed(2) : '');
+            $('#ms_ap_etiq_neto').val('');
+            recalcularNetoApModal();
+            $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($tr, emi));
             setApModalMsg('');
         }
         renderApModalUnidades();
@@ -673,6 +671,19 @@
                 $(completas ? '#ms_ap_etiq_tara' : '#ms_ap_etiq_separa').trigger('focus');
             })
             .modal('show');
+    }
+
+    function numeroCampoLinea($tr, selector) {
+        return parseFloat(String($tr.find(selector).first().val() || '0').replace(',', '.')) || 0;
+    }
+
+    /** Piezas del renglón que todavía no están en una unidad confirmada (1 si no hay dato). */
+    function piezasPendientesLinea($tr, emi) {
+        var cargadas = emi.unidades.reduce(function (suma, u) {
+            return suma + (parseFloat(u.cant_pieza) || 0);
+        }, 0);
+        var pendientes = Math.round((numeroCampoLinea($tr, '.cant-unidad') - cargadas) * 100) / 100;
+        return pendientes > 0 ? pendientes : 1;
     }
 
     function leerCopias(selector) {
@@ -732,7 +743,7 @@
         }
         $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
         setApModalMsg('Unidad ' + nro + ' confirmada', true);
-        $('#ms_ap_etiq_piezas').val('1');
+        $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($trFechaVtoAp(), emi));
         $('#ms_ap_etiq_bruto').val('');
         $('#ms_ap_etiq_neto').val('');
         $('#ms_ap_etiq_bruto').trigger('focus');

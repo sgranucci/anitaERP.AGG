@@ -164,3 +164,33 @@
     height: auto;
     padding: .12rem .08rem;
 }
+
+/* Producción y venta diaria de secos */
+.pp-secos-grilla { --tabla-ancha-c1: 11.5rem; }
+.pp-secos { font-size: .8rem; }
+.pp-secos th, .pp-secos td {
+    border: 1px solid #aeb6bf;
+    padding: .1rem .2rem;
+    text-align: right;
+    height: 1.6rem;
+}
+.pp-secos thead th { text-align: center; line-height: 1.15; }
+.pp-secos .col-fija-1 { text-align: left; white-space: normal; line-height: 1.1; }
+.pp-secos .pp-s-corte { border-left: 2px solid #17202A; }
+.pp-secos input.pp-num {
+    width: 3.1rem;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    padding: 0 .1rem;
+}
+.pp-secos input.pp-num:focus { background: #fff; outline: 2px solid #2471A3; }
+.pp-secos input.pp-secadero { text-align: center; }
+.pp-secos td.pp-s-prod { background: #f9e79f; }
+.pp-secos td.pp-s-stock { color: #1a5276; font-weight: 600; }
+.pp-secos td.pp-s-total { font-weight: 700; background: #eaf2f8; }
+.pp-secos td.pp-negativo { color: #922b21; }
+.pp-secos td.pp-feriado, .pp-secos thead th.pp-feriado { background: #fcf3cf; }
+.pp-secos tr.pp-s-grupo td { background: #d5e8d4; font-weight: 700; text-align: center; font-size: .7rem; }
+.pp-secos tr.pp-s-grupo td.col-fija-1 { background: #d5e8d4 !important; text-align: left; font-size: .8rem; }
+.pp-secos tr.pp-s-grupo td.pp-s-prod { background: #f4d03f; }

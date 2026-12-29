@@ -11,6 +11,7 @@ use App\Models\Produccion\PlanProduccionNumero;
 use App\Models\Produccion\PlanProduccionSemana;
 use App\Support\Produccion\PlanProduccionGrupoSupport;
 use App\Support\Produccion\PlanProduccionAnitaSupport;
+use App\Support\Produccion\PlanProduccionVentaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -101,7 +102,7 @@ class PlanProduccionService
             'responsable_usuario_id' => $usuarioId,
         ]);
         $this->asegurarNumeros($semana);
-        $this->actualizarDesdeAnita($semana, false);
+        $this->actualizarVentaYStock($semana, false);
 
         return $semana->fresh();
     }
@@ -109,28 +110,34 @@ class PlanProduccionService
     public function asegurarNumeros(PlanProduccionSemana $semana): void
     {
         $fechas = $this->fechasSemana($semana);
+        $fechasOrganizacion = $this->fechasOrganizacion($semana);
         $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->orderBy('orden')->get();
-        foreach ($catalogo as $item) {
-            foreach (['venta', 'stock', 'unidades', 'carros', 'carros_adelantados'] as $concepto) {
-                $this->numero($semana->id, $this->claveCatalogo($item->id, null, $concepto), $item->id, null, null, $concepto);
-            }
-            foreach ($this->fechasOrganizacion($semana) as $fecha) {
-                $this->numero($semana->id, $this->claveCatalogo($item->id, $fecha, 'carros_dia'), $item->id, null, $fecha, 'carros_dia');
-                if ($item->abre_calculo) {
-                    $this->numero($semana->id, $this->claveCatalogo($item->id, $fecha, 'piezas'), $item->id, null, $fecha, 'piezas');
-                    $this->numero($semana->id, $this->claveCatalogo($item->id, $fecha, 'picadas'), $item->id, null, $fecha, 'picadas');
+        $columnas = PlanProduccionColumna::query()->where('activo', true)->get();
+        $existentes = PlanProduccionNumero::query()->where('semana_id', $semana->id)->pluck('id', 'clave')->all();
+
+        // En una sola transacción: son más de mil filas y grabarlas de a una demora medio minuto.
+        DB::transaction(function () use ($semana, $fechas, $fechasOrganizacion, $catalogo, $columnas, $existentes) {
+            foreach ($catalogo as $item) {
+                foreach (['venta', 'stock', 'unidades', 'carros', 'carros_adelantados'] as $concepto) {
+                    $this->numero($existentes, $semana->id, $this->claveCatalogo($item->id, null, $concepto), $item->id, null, null, $concepto);
+                }
+                foreach ($fechasOrganizacion as $fecha) {
+                    $conceptos = $item->abre_calculo ? ['carros_dia', 'piezas', 'picadas'] : ['carros_dia'];
+                    foreach ($conceptos as $concepto) {
+                        $this->numero($existentes, $semana->id, $this->claveCatalogo($item->id, $fecha, $concepto), $item->id, null, $fecha, $concepto);
+                    }
                 }
             }
-        }
-        foreach (PlanProduccionColumna::query()->where('activo', true)->get() as $col) {
-            $this->numero($semana->id, $this->claveColumna($col->codigo, null, 'carros'), null, $col->codigo, null, 'carros');
-            foreach ($fechas as $fecha) {
-                $this->numero($semana->id, $this->claveColumna($col->codigo, $fecha, 'carros_dia'), null, $col->codigo, $fecha, 'carros_dia');
+            foreach ($columnas as $col) {
+                $this->numero($existentes, $semana->id, $this->claveColumna($col->codigo, null, 'carros'), null, $col->codigo, null, 'carros');
+                foreach ($fechas as $fecha) {
+                    $this->numero($existentes, $semana->id, $this->claveColumna($col->codigo, $fecha, 'carros_dia'), null, $col->codigo, $fecha, 'carros_dia');
+                }
             }
-        }
+        });
     }
 
-    public function actualizarDesdeAnita(PlanProduccionSemana $semana, bool $pisarCorregidos): void
+    public function actualizarVentaYStock(PlanProduccionSemana $semana, bool $pisarCorregidos): void
     {
         $lunes = $semana->fecha_desde->copy();
         $desde = $lunes->copy()->subDays(7)->toDateString();
@@ -143,18 +150,20 @@ class PlanProduccionService
             ->map(fn ($sku) => (string) $sku)
             ->all();
 
-        $ventas = PlanProduccionAnitaSupport::ventasKgPorSku($desde, $hasta, $skus);
-        $stock = PlanProduccionAnitaSupport::stockPorSku($skus);
+        $ventas = PlanProduccionVentaSupport::ventasKgPorSku($desde, $hasta, $skus);
+        // Pasado el corte no se lee stock: queda el cargado a mano, sin pisarlo.
+        $stock = $hasta <= PlanProduccionVentaSupport::fechaCorte() ? PlanProduccionAnitaSupport::stockPorSku($skus) : null;
         $catalogo = PlanProduccionCatalogo::query()->where('activo', true)->whereNotNull('sku')->get()->keyBy('sku');
 
         foreach ($catalogo as $sku => $item) {
             $kgVenta = $ventas['por_sku'][$sku] ?? null;
             $this->aplicarSugerido($semana->id, $this->claveCatalogo($item->id, null, 'venta'), $kgVenta, $pisarCorregidos);
-            $kgStock = $stock['por_sku'][$sku] ?? null;
-            $this->aplicarSugerido($semana->id, $this->claveCatalogo($item->id, null, 'stock'), $kgStock, $pisarCorregidos, $stock['lecturas'][$sku] ?? null);
+            if ($stock !== null) {
+                $this->aplicarSugerido($semana->id, $this->claveCatalogo($item->id, null, 'stock'), $stock['por_sku'][$sku] ?? null, $pisarCorregidos, $stock['lecturas'][$sku] ?? null);
+            }
         }
 
-        $aviso = trim($ventas['aviso'].' '.$stock['aviso']);
+        $aviso = trim($ventas['aviso'].' '.($stock['aviso'] ?? ''));
         $semana->aviso_anita = $aviso !== '' ? mb_substr($aviso, 0, 500) : null;
         $semana->anita_actualizado_at = now();
         $semana->save();
@@ -441,9 +450,10 @@ class PlanProduccionService
         $numero->save();
     }
 
-    private function numero(int $semanaId, string $clave, ?int $catalogoId, ?string $columna, ?string $fecha, string $concepto): void
+    /** @param  array<string, int>  $existentes  claves ya grabadas */
+    private function numero(array $existentes, int $semanaId, string $clave, ?int $catalogoId, ?string $columna, ?string $fecha, string $concepto): void
     {
-        if (PlanProduccionNumero::query()->where('semana_id', $semanaId)->where('clave', $clave)->exists()) {
+        if (isset($existentes[$clave])) {
             return;
         }
         PlanProduccionNumero::query()->create([

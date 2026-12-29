@@ -475,7 +475,11 @@
                     <th class="col-umd text-center" title="Unidad de medida del art&iacute;culo de la l&iacute;nea">UM</th>
                     <th class="col-qty text-right">{{ ! empty($modo_surmar) ? 'Peso bruto' : 'Cantidad' }}</th>
                     <th class="col-umd text-center" title="Unidad de medida alternativa del art&iacute;culo (p. ej. envase)">UM alt.</th>
+                    @if (! empty($modo_surmar))
+                    <th class="col-qty-alt text-right" title="Cantidad de piezas del rengl&oacute;n. Pasa sola a la emisi&oacute;n de etiquetas.">Cant. piezas</th>
+                    @else
                     <th class="col-qty-alt text-right" title="Cantidad en unidad alternativa">Cant. alt.</th>
+                    @endif
                     <th class="col-insumo-dest ms-col-conversion-formula" title="Art&iacute;culo de stock destino (entrada en dep. F&oacute;rmulas) o art&iacute;culo de compra equivalente (salida)">SKU dest.</th>
                     <th class="col-qty-dest text-right ms-col-conversion-formula" title="Cantidad convertida a la unidad destino">Cant. dest.</th>
                     <th class="col-umd-dest text-center ms-col-conversion-formula" title="Unidad de medida del art&iacute;culo destino">UM dest.</th>
@@ -558,7 +562,7 @@
                                 $uxenv = (float) ($art->unidadesxenvase ?? 0);
                                 $cantStock = abs((float) $pedidoitem->cantidad);
                                 $cantAlt = (float) ($pedidoitem->pieza ?? 0);
-                                if ($cantAlt == 0 && $uxenv > 0 && $cantStock > 0) {
+                                if (empty($modo_surmar) && $cantAlt == 0 && $uxenv > 0 && $cantStock > 0) {
                                     $cantAlt = $cantStock * $uxenv;
                                 }
                                 $colorIdLinea = (int) old('colores_id.'.$loop->index, $pedidoitem->color_id ?? 0);

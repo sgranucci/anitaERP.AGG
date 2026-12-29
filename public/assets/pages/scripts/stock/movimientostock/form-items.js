@@ -271,7 +271,9 @@
     };
 
     window.msRecalcularCantidadesStandard = function ($tr, origen) {
-        var uxenv = parseFloat($tr.find('.unidadesxenvase').val()) || 0;
+        // Surmar: la segunda cantidad son piezas contadas; no se convierte a peso ni al revés.
+        var esSurmar = $('#formgeneral input[name="modo_surmar"]').val() === '1';
+        var uxenv = esSurmar ? 0 : (parseFloat($tr.find('.unidadesxenvase').val()) || 0);
         var $cant = $tr.find('.cantidad-stock');
         var $alt = $tr.find('.cant-unidad');
         var cant = parseFloat($cant.val()) || 0;
