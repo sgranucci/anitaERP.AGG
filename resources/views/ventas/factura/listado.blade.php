@@ -12,6 +12,7 @@
     $logosCabecera = EmpresaLogoArchivo::logosCabeceraDesdeColeccion($ventas);
     $periodoTexto = FacturaListadoFiltros::formatearPeriodoTexto($filtros ?? []);
     $repartoTexto = FacturaListadoFiltros::formatearRepartoTexto($filtros ?? []);
+    $canalTexto = FacturaListadoFiltros::formatearCanalTexto($filtros ?? []);
     $etiqCantidad = VentasListadoEtiquetasSupport::etiquetaCantidad();
     $etiqTransporte = VentasListadoEtiquetasSupport::etiquetaTransporte();
     $totalGeneral = 0;
@@ -63,6 +64,9 @@
                 <div class="meta">Generado {{ date('d/m/Y H:i') }}</div>
                 @if ($periodoTexto !== '')
                     <div class="meta">Per&iacute;odo: {{ $periodoTexto }}</div>
+                @endif
+                @if ($canalTexto !== '')
+                    <div class="meta">{{ $canalTexto }}</div>
                 @endif
                 @if ($repartoTexto !== '')
                     <div class="meta">{{ $repartoTexto }}</div>

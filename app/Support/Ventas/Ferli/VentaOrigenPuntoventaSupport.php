@@ -2,6 +2,7 @@
 
 namespace App\Support\Ventas\Ferli;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -91,6 +92,39 @@ final class VentaOrigenPuntoventaSupport
         }
 
         return $mapa[$origen] ?? [];
+    }
+
+    /**
+     * Filtra un listado de comprobantes por origen. Fábrica es todo lo que no es local ni tienda
+     * (incluye remitos internos y ajustes, sin webservice o fuera de IVA ventas), para que
+     * los tres grupos sumen el total. Mismo criterio que el tablero de dirección.
+     *
+     * @param  Builder<*>  $query
+     */
+    public static function aplicarFiltroListado(Builder $query, string $origen, string $columna = 'venta.puntoventa_id'): void
+    {
+        $origen = self::normalizarOrigen($origen);
+        if ($origen === self::ORIGEN_TODOS) {
+            return;
+        }
+
+        $mapa = self::mapaIdsPorOrigen();
+        if ($origen !== self::ORIGEN_FABRICA) {
+            $query->whereIn($columna, $mapa[$origen]);
+
+            return;
+        }
+
+        $noFabrica = array_values(array_unique(array_merge(
+            $mapa[self::ORIGEN_LOCALES],
+            $mapa[self::ORIGEN_TIENDAS]
+        )));
+        if ($noFabrica === []) {
+            return;
+        }
+        $query->where(static function ($q) use ($columna, $noFabrica): void {
+            $q->whereNotIn($columna, $noFabrica)->orWhereNull($columna);
+        });
     }
 
     /**
