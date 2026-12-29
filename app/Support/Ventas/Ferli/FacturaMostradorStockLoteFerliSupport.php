@@ -238,7 +238,7 @@ final class FacturaMostradorStockLoteFerliSupport
      */
     public static function validarLineas(array $dataFactura, array $requestData, bool $esPos, bool $esNc): ?array
     {
-        if (! EntornoEmpresaSupport::esFerli() || $esPos || $esNc) {
+        if (! EntornoEmpresaSupport::esFerli() || $esPos || $esNc || self::esVentaMarketplace($requestData)) {
             return null;
         }
 
@@ -329,6 +329,19 @@ final class FacturaMostradorStockLoteFerliSupport
         }
 
         return null;
+    }
+
+    /**
+     * Tiendanube y Mercado Libre venden del depósito local, por talle y sin lote.
+     * Su stock sale por el movimiento genérico (forzar_operacion_stock), no por lote de fábrica.
+     *
+     * @param  array<string, mixed>  $requestData
+     */
+    private static function esVentaMarketplace(array $requestData): bool
+    {
+        $opciones = is_array($requestData['opciones_emision'] ?? null) ? $requestData['opciones_emision'] : [];
+
+        return ! empty($opciones['origen_tiendanube']) || ! empty($opciones['origen_mercadolibre']);
     }
 
     /**
