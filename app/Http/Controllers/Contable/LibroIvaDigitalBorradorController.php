@@ -230,7 +230,7 @@ class LibroIvaDigitalBorradorController extends Controller
         return $this->volver($empresaId, $anio, $mes, 'mensaje', 'Período marcado como presentado.');
     }
 
-    public function descargarZip(Request $request): BinaryFileResponse
+    public function descargarZip(Request $request): BinaryFileResponse|RedirectResponse
     {
         can('exportar-libro-iva-digital');
         [$empresaId, $anio, $mes] = $this->periodo($request);
@@ -246,9 +246,9 @@ class LibroIvaDigitalBorradorController extends Controller
         }
 
         $calculado = $this->borradorService->calcular($empresaId, $anio, $mes, $this->opciones($request));
-        $errores = LibroIvaDigitalBorradorAlertasSupport::errores($calculado['calculo']['alertas']);
-        if ($errores > 0) {
-            abort(409, "No se puede descargar el ZIP: hay {$errores} error(es) en el bloque A. Corregilos en el comprobante y recalculá.");
+        $aviso = $this->avisoErroresSinConfirmar($request, $calculado['calculo']['alertas']);
+        if ($aviso !== null) {
+            return $this->volver($empresaId, $anio, $mes, 'errores', $aviso);
         }
 
         $config = $this->borradorService->config($empresaId);
@@ -276,9 +276,9 @@ class LibroIvaDigitalBorradorController extends Controller
             $zip->close();
         } else {
             $calculado = $this->borradorService->calcular($empresaId, $anio, $mes, $this->opciones($request));
-            $errores = LibroIvaDigitalBorradorAlertasSupport::errores($calculado['calculo']['alertas']);
-            if ($errores > 0) {
-                abort(409, "No se puede descargar el archivo: hay {$errores} error(es) en el bloque A. Corregilos en el comprobante y recalculá.");
+            $aviso = $this->avisoErroresSinConfirmar($request, $calculado['calculo']['alertas']);
+            if ($aviso !== null) {
+                return $this->volver($empresaId, $anio, $mes, 'errores', $aviso);
             }
             $contenido = $calculado['archivos'][$ruta] ?? false;
         }
@@ -291,6 +291,31 @@ class LibroIvaDigitalBorradorController extends Controller
             'Content-Disposition' => 'attachment; filename="'.basename($ruta).'"',
             'Cache-Control' => 'no-store',
         ]);
+    }
+
+    /**
+     * Los errores no impiden descargar, pero hay que haber confirmado esa cantidad en la pantalla.
+     * Cada descarga recalcula: si aparecieron más errores que los confirmados, se vuelve a avisar.
+     *
+     * @param  list<array<string, mixed>>  $alertas
+     */
+    private function avisoErroresSinConfirmar(Request $request, array $alertas): ?string
+    {
+        $errores = LibroIvaDigitalBorradorAlertasSupport::errores($alertas);
+        if ($errores === 0) {
+            return null;
+        }
+        if ($request->integer('errores_confirmados') < $errores) {
+            return "No se descargó: ahora hay {$errores} error(es) en el bloque A. Revisalos y volvé a descargar para confirmar.";
+        }
+        Log::info('libro_iva_digital.descarga_con_errores', [
+            'empresa_id' => (int) $request->input('empresa_id'),
+            'periodo' => sprintf('%04d-%02d', (int) $request->input('anio'), (int) $request->input('mes')),
+            'errores' => $errores,
+            'usuario_id' => auth()->id(),
+        ]);
+
+        return null;
     }
 
     /**

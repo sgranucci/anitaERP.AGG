@@ -1774,7 +1774,7 @@ class Comprobante_ProveedorController extends Controller
             : false;
         $bloqueadoEdicion = $tienePagos
             || ($data->estado ?? '') === ComprobanteProveedorEstados::ANULADO;
-        // Con pagos el resto del comprobante sigue cerrado. Las cuentas sí, si el total no cambia.
+        // Con pagos el resto del comprobante sigue cerrado. Conceptos y cuentas sí, si el total no cambia.
         $edicionCuentasConPagos = false;
         // Consulta (Control de Gestión, etc.): listar/editar sin actualizar → formulario solo lectura.
         if ($comprobanteId && ! can('actualizar-comprobante-proveedor', false)) {
@@ -1892,8 +1892,8 @@ class Comprobante_ProveedorController extends Controller
                     ));
                     $avisos[] = [
                         'tipo' => 'info',
-                        'mensaje' => 'Puede cambiar cuentas y centros de costo. El monto total de la factura no se modifica'
-                            .' y los pagos siguen aplicados. Al guardar se reemplaza solo el asiento.',
+                        'mensaje' => 'Puede cambiar conceptos, cuentas y centros de costo. El monto total de la factura no se modifica'
+                            .' y los pagos siguen aplicados. Al guardar se reemplaza el asiento.',
                     ];
                     $asientoPreview['avisos'] = $avisos;
                 }

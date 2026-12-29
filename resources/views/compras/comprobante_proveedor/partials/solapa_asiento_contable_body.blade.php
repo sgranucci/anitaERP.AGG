@@ -73,7 +73,7 @@
 @if(! empty($preview['es_preview']))
 <div class="alert alert-info py-2 mb-2">
     @if (! empty($preview['reimputacion_con_pagos']))
-    Vista previa: al <strong>Actualizar</strong> se reemplazan las cuentas y los centros de costo del asiento.
+    Vista previa: al <strong>Actualizar</strong> se reemplaza el asiento con los conceptos, las cuentas y los centros de costo cargados.
     El monto total de la factura no cambia y los pagos siguen aplicados.
     @else
     Vista previa en tiempo real: el asiento se grabará al <strong>Contabilizar</strong> el comprobante.

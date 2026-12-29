@@ -4248,7 +4248,19 @@ $(function () {
             alert(avisoCcRepetido);
             return;
         }
-        if (contabilizado || String($form.attr('data-edicion-cuentas-con-pagos') || '') === '1') {
+        var conPagos = String($form.attr('data-edicion-cuentas-con-pagos') || '') === '1';
+        if (conPagos) {
+            var totalNuevo = parseMonto($('#total').val() || '0');
+            if (Math.abs(totalNuevo - totalCabeceraInicial) > 0.01) {
+                e.preventDefault();
+                mostrarSolapa('#cp-solapa-conceptos');
+                marcarTabActivo('cp-boton-conceptos');
+                alert('La factura tiene pagos: el total tiene que quedar en ' + fmtMontoLocal(totalCabeceraInicial)
+                    + ' y los conceptos suman ' + fmtMontoLocal(totalNuevo) + '.');
+                return;
+            }
+        }
+        if (contabilizado || conPagos) {
             return;
         }
 

@@ -10,6 +10,7 @@ use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalArchivosSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalBorradorAlertasSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalCacheSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaLiquidacionSupport;
+use App\Support\Contable\LibroIvaDigital\LibroIvaMovimientosAnuladosSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalCreditoComputableSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalFormatoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalIvaSimpleSupport;
@@ -144,6 +145,11 @@ class LibroIvaDigitalBorradorService
 
         $reglas = $this->reglas($empresaId);
         $liquidacion = $this->asientosLiquidacion($empresaId);
+        // Los anulados dentro del mes se compensan: no van a percepciones ni a las validaciones de asientos.
+        $sinInformar = array_values(array_unique(array_merge(
+            $liquidacion,
+            LibroIvaMovimientosAnuladosSupport::asientosDelPeriodo($empresaId, $desde, $hasta),
+        )));
 
         $prorrateo = $this->calcularProrrateo($empresaId, $desde, $hasta, $resultado, $parametros, $liquidacion);
         $pct = $this->valorCorregido($correcciones, 'pct_prorrateo', $prorrateo['pct']);
@@ -177,7 +183,7 @@ class LibroIvaDigitalBorradorService
         $debitoOtros = round($reintegro['valor'] + $ajustes['valor'], 2);
         $netoOtros = $alicuotaOtros > 0 ? round($debitoOtros / $alicuotaOtros, 2) : 0.0;
 
-        $percepciones = $this->percepciones($empresaId, $desde, $hasta, $parametros, $liquidacion);
+        $percepciones = $this->percepciones($empresaId, $desde, $hasta, $parametros, $sinInformar);
 
         $debito = $this->ajustarDebitoCigarrillos(
             $resultado['iva_simple']['detalle_debito'] ?? [],
@@ -206,7 +212,7 @@ class LibroIvaDigitalBorradorService
 
         $tV = microtime(true);
         $validacionesAsientos = $this->validacionesAsientos(
-            $empresaId, $desde, $hasta, $reglas, $registrosCompras, $ivaPorComprobante, $liquidacion,
+            $empresaId, $desde, $hasta, $reglas, $registrosCompras, $ivaPorComprobante, $sinInformar,
             (float) ($parametros['topes']['v02_asiento'] ?? 1),
         );
         $tiempos['validaciones_asientos'] = round(microtime(true) - $tV, 2);

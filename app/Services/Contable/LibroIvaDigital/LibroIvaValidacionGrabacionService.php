@@ -6,6 +6,7 @@ use App\Models\Compras\Concepto_Ivacompra;
 use App\Support\Contable\AsientoOrigenProcesoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalBorradorAlertasSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalComprasConceptoClasificacionSupport;
+use App\Support\Contable\LibroIvaDigital\LibroIvaMovimientosAnuladosSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaPeriodoPresentadoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaValidacionGrabacionSupport as V;
 use App\Support\Contable\MontoEsArSupport;
@@ -312,7 +313,7 @@ class LibroIvaValidacionGrabacionService
      */
     public function periodoCacheado(int $empresaId, string $desde, string $hasta): array
     {
-        $clave = "libro_iva_digital:periodo:v09neto:{$empresaId}:{$desde}:{$hasta}";
+        $clave = "libro_iva_digital:periodo:sinanulados:{$empresaId}:{$desde}:{$hasta}";
         $firma = $this->firmaPeriodo($empresaId, $desde, $hasta);
         $guardado = Cache::get($clave);
         if (is_array($guardado) && ($guardado['firma'] ?? null) === $firma && is_array($guardado['items'] ?? null)) {
@@ -383,7 +384,9 @@ class LibroIvaValidacionGrabacionService
             ], (int) $cp->id)['items']);
         }
 
-        $movimientos = DB::table('caja_movimiento')->where('empresa_id', $empresaId)->whereBetween('fecha', [$desde, $hasta])->get();
+        $anulados = array_flip(LibroIvaMovimientosAnuladosSupport::idsDelPeriodo($empresaId, $desde, $hasta));
+        $movimientos = DB::table('caja_movimiento')->where('empresa_id', $empresaId)->whereBetween('fecha', [$desde, $hasta])->get()
+            ->reject(static fn (object $m): bool => isset($anulados[(int) $m->id]));
         $movIds = $movimientos->pluck('id')->all();
         $cpsMov = DB::table('comprobante_proveedor')->whereIn('caja_movimiento_id', $movIds ?: [0])->get()->groupBy('caja_movimiento_id');
         $lineasMov = $this->lineasGuardadas($cpsMov->flatten()->pluck('id')->all());

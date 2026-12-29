@@ -43,7 +43,7 @@
     $textoConfirmActualizarContabilizado = $anitaEnLinea
         ? 'El comprobante está contabilizado. Al guardar se regenerará el asiento, la cuenta corriente y Anita. ¿Continuar?'
         : 'El comprobante está contabilizado. Al guardar se regenera el asiento y la cuenta corriente. Si ya estaba en Anita se borra ahora y se vuelve a grabar en segundo plano. ¿Continuar?';
-    $textoConfirmActualizarConPagos = 'El comprobante tiene pagos. Se actualizan las cuentas y los centros de costo del asiento. El monto total no puede cambiar y los pagos siguen aplicados. ¿Continuar?';
+    $textoConfirmActualizarConPagos = 'El comprobante tiene pagos. Se actualizan los conceptos, las cuentas y los centros de costo, y se reemplaza el asiento. El monto total no puede cambiar y los pagos siguen aplicados. ¿Continuar?';
     if (! $generaAsientoTipoConfirm) {
         $textoConfirmActualizarContabilizado = 'El comprobante está contabilizado. Al guardar se regenerará la cuenta corriente (este tipo no lleva asiento). ¿Continuar?';
     }
@@ -516,7 +516,7 @@
                 @if ($esEdicion && empty($origen_ingreso_egreso) && ! empty($edicion_cuentas_con_pagos))
                     <div class="alert alert-warning mx-3 mt-3">
                         <i class="fa fa-unlock-alt"></i>
-                        Comprobante con pagos aplicados. Puede cambiar las <strong>cuentas</strong> y los <strong>centros de costo</strong>.
+                        Comprobante con pagos aplicados. Puede cambiar los <strong>conceptos</strong>, las <strong>cuentas</strong> y los <strong>centros de costo</strong> si el período está abierto.
                         El monto total queda en {{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}
                         y los pagos siguen aplicados.
                         @if (($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO)

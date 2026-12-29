@@ -31,7 +31,7 @@ Botones de la cabecera:
 - **Recalcular**: vuelve a calcular con los datos actuales. Si se cargó o modificó algo del mes tarda ~30 s; si no cambió nada, ~16–19 s.
 - **Guardar**: graba las correcciones del bloque B (pide motivo).
 - **Confirmar**: solo se habilita con **0 pendientes** (ningún Error y todas las Alertas aprobadas).
-- **Descargar ZIP**: en Borrador sale como `PRUEBA_IVA_BSA_2026-11.zip`; confirmado, `IVA_BSA_2026-11.zip`. Si queda algún **Error** en el bloque A, la descarga queda deshabilitada hasta corregirlo. Las Alertas no bloquean la descarga.
+- **Descargar ZIP**: en Borrador sale como `PRUEBA_IVA_BSA_2026-11.zip`; confirmado, `IVA_BSA_2026-11.zip`. Si queda algún **Error** en el bloque A, avisa cuántos hay y pide confirmar antes de descargar. Las Alertas no piden confirmación.
 - **Marcar como presentado**: pide fecha y n.º de transacción ARCA. Solo desde Confirmado.
 - **Reabrir**: vuelve a Borrador. Pide motivo; si estaba presentado, avisa que ya se presentó.
 
@@ -52,7 +52,7 @@ Botones de la cabecera:
 - **Error** (rojo): no se aprueba. Hay que corregir el comprobante o el asiento y recalcular.
 - **Alerta** (amarillo): se corrige o se aprueba. Para aprobar se tildan, se escribe un motivo y **Aprobar alertas marcadas**. La aprobación queda registrada con usuario y motivo, y en verde.
 
-Ejemplo BSA 11/2026: las V04 (11 casos, diferencias de centavos a $41) son Error. La V09 no avisa por debajo de un neto de $1.000. Mientras quede algún Error no se puede descargar el ZIP.
+Ejemplo BSA 11/2026: las V04 (11 casos, diferencias de centavos a $41) son Error. La V09 no avisa por debajo de un neto de $1.000. Con errores el ZIP se puede descargar confirmando el aviso; **Confirmar** el período sigue pidiendo 0 pendientes.
 
 ### Códigos
 
@@ -60,10 +60,10 @@ Ejemplo BSA 11/2026: las V04 (11 casos, diferencias de centavos a $41) son Error
 |---|---|---|---|
 | V01 | Error | Proveedor sin CUIT o con CUIT inválido. | Cargar el CUIT correcto en el proveedor. |
 | V02 | Error | El IVA no es neto × alícuota (tolerancia $1), o el IVA del asiento difiere del IVA del libro en más de $100. | Corregir neto o IVA del comprobante. Hasta $100 entre asiento y libro no avisa: a ARCA va el IVA del libro. |
-| V03 | Error | Neto gravado con IVA en cero. | Pasarlo a exento o no gravado, o cargar el IVA. |
+| V03 | Error | Neto gravado con IVA en cero. | Pasarlo a exento o no gravado, o cargar el IVA. Si la factura ya está pagada, los conceptos se cambian igual desde Editar: el total tiene que quedar igual y el período abierto. |
 | V04 | Error | El total no es la suma de los componentes. ARCA rechaza el comprobante aunque la diferencia sea de centavos. | Corregir los importes del comprobante. El ERP no ajusta el archivo. |
 | V05 | Error | Fecha de IVA anterior a la fecha del comprobante. | Corregir la fecha de IVA. |
-| V06 | Error | Movimiento de caja con cuentas de IVA o percepción sin datos del comprobante. | Cargar la factura (CUIT, tipo, número, neto, alícuota) en el movimiento. |
+| V06 | Error | Movimiento de caja con cuentas de IVA o percepción sin datos del comprobante. Un movimiento y su anulación del mismo mes, sin comprobante, se excluyen solos. | Cargar la factura (CUIT, tipo, número, neto, alícuota) en el movimiento. |
 | V07 | Error | Percepción de IVA en un comprobante sin IVA. | Revisar si la percepción es de IIBB o si falta el IVA. |
 | V08 | Error | Asiento manual en cuentas de IVA. | Cargar el IVA desde Compras o Tesorería. Si es la liquidación, tildar **Asiento de liquidación de IVA**. |
 | V09 | Alerta | Gasto que normalmente lleva IVA cargado sin IVA (o con otra alícuota). | Si corresponde (exento, exterior, lo carga otra área), aprobar con motivo. |

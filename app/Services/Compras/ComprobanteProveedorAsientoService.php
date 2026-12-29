@@ -1543,7 +1543,7 @@ class ComprobanteProveedorAsientoService
             $preview['avisos'][] = [
                 'tipo' => 'info',
                 'mensaje' => $conPagos
-                    ? 'Puede cambiar cuentas y centros de costo. El monto total de la factura no se modifica y los pagos siguen aplicados.'
+                    ? 'Puede cambiar conceptos, cuentas y centros de costo. El monto total de la factura no se modifica y los pagos siguen aplicados.'
                     : 'Vista previa del asiento que se regenerará al Actualizar '
                         .'(Prorratear CC / centros; NC/ND invierte Debe/Haber).',
             ];
