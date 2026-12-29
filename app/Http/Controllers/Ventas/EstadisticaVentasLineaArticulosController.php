@@ -164,9 +164,8 @@ class EstadisticaVentasLineaArticulosController extends Controller
         if (($filtros['fecha_hasta'] ?? '') === '') {
             $filtros['fecha_hasta'] = $filtros['fecha_desde'];
         }
-        $filtros['origen'] = VentaOrigenPuntoventaSupport::normalizarOrigen(
-            (string) ($filtros['origen'] ?? VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
-        );
+        $filtros['origenes'] = EstadisticaVentasLineaArticulosListadoFiltros::origenesDe($filtros);
+        $filtros['origen'] = EstadisticaVentasLineaArticulosListadoFiltros::origenDesdeLista($filtros['origenes']);
 
         return $filtros;
     }

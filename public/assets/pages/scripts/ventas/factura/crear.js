@@ -600,6 +600,15 @@
 			return;
 		}
 
+		if (typeof window.stockLoteValidarSubmit === 'function'
+			&& window.stockLoteValidarSubmit() === false) {
+			anularEmisionConfirmadaCobranza();
+			if (window.FacturaProcesoOverlay) {
+				window.FacturaProcesoOverlay.detener();
+			}
+			return;
+		}
+
 		// Cobranza al contado: «Continuar a cobranza» abre el modal.
 		// El POST sale solo si el usuario confirmó «Facturar y cobrar».
 		var cobranzaConfirmada = typeof window.FacturaCobranzaContado !== 'undefined'
@@ -819,6 +828,11 @@
 
 		if (typeof window.ncSinFacturaValidarSubmit === 'function'
 			&& window.ncSinFacturaValidarSubmit() === false) {
+			return;
+		}
+
+		if (typeof window.stockLoteValidarSubmit === 'function'
+			&& window.stockLoteValidarSubmit() === false) {
 			return;
 		}
 
@@ -3586,33 +3600,46 @@
 		return true;
 	};
 
-	// Precio editable en NC: vale tanto para «Nota de crédito» desde el listado como para
-	// «Nuevo comprobante» con el tipo cambiado a NC en pantalla.
+	// Precio editable en NC o en factura: vale tanto para el proceso del listado como para
+	// «Nuevo comprobante» con el tipo cambiado en pantalla.
 	window.facturaAplicarPrecioEditableNc = function () {
-		if (!window.facturaPermisoModificarPrecioNc) {
-			return;
-		}
-		var esNc = $('#formgeneral').attr('data-factura-proceso') === 'nc'
-			|| facturaTipoEsNotaCreditoMostrador();
-		window.facturaPuedeModificarPrecioNc = !!esNc;
+		var proceso = ($('#formgeneral').attr('data-factura-proceso') || '');
+		var esNc = proceso === 'nc' || facturaTipoEsNotaCreditoMostrador();
+		var esNd = proceso === 'nd';
+		var puedeNc = !!window.facturaPermisoModificarPrecioNc && esNc;
+		var puedeFac = !!window.facturaPermisoModificarPrecioFactura
+			&& !esNc
+			&& !esNd
+			&& !window.FL_FACTURA_LAYOUT_PEDIDO;
+		window.facturaPuedeModificarPrecioNc = puedeNc;
+		window.facturaPuedeModificarPrecioFactura = puedeFac;
 		$('#itemspedido-table #tbody-tabla tr').each(function () {
 			var $tr = $(this);
 			var $precio = $tr.find('.precio');
 			if (!$precio.length || $tr.hasClass('item-concepto-venta')) {
 				return;
 			}
-			if (esNc) {
+			if (puedeNc) {
 				if ($tr.hasClass('nc-linea-excluida')) {
 					return;
 				}
 				$precio.prop('disabled', false).prop('readonly', false).removeAttr('readonly')
 					.addClass('precio-nc-editable')
+					.removeClass('precio-factura-editable')
 					.attr('title', 'Precio editable en la nota de crédito');
+			} else if (puedeFac) {
+				$precio.prop('disabled', false).prop('readonly', false).removeAttr('readonly')
+					.addClass('precio-factura-editable')
+					.removeClass('precio-nc-editable')
+					.attr('title', 'Precio editable en la factura');
 			} else {
-				$precio.prop('readonly', true).removeClass('precio-nc-editable').removeAttr('title');
+				$precio.prop('readonly', true)
+					.removeClass('precio-nc-editable precio-factura-editable')
+					.removeAttr('title');
 			}
 		});
 	};
+	window.facturaAplicarPrecioEditable = window.facturaAplicarPrecioEditableNc;
 
 	$(function () {
 		$(document).on('change', '#tipotransaccion_id', window.actualizarFceNcMostrador);

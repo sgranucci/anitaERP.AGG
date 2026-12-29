@@ -23,9 +23,8 @@ final class EstadisticaVentasLineaArticulosListadoFiltros
             trim((string) $request->input('fecha_hasta', '')),
         );
 
-        $origen = VentaOrigenPuntoventaSupport::normalizarOrigen(
-            (string) $request->input('origen', VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
-        );
+        $origenes = self::resolverOrigenesDesdeRequest($request);
+        $origen = self::origenDesdeLista($origenes);
 
         $mventaId = max(0, (int) $request->input('mventa_id', 0));
         $lineaDesdeId = max(0, (int) $request->input('linea_desde_id', 0));
@@ -38,6 +37,7 @@ final class EstadisticaVentasLineaArticulosListadoFiltros
             'fecha_desde' => $desde,
             'fecha_hasta' => $hasta,
             'origen' => $origen,
+            'origenes' => $origenes,
             'mventa_id' => $mventaId,
             'mventa_codigo' => trim((string) $request->input('mventa_codigo', '')),
             'mventa_nombre' => trim((string) $request->input('mventa_nombre', '')),
@@ -136,9 +136,11 @@ final class EstadisticaVentasLineaArticulosListadoFiltros
         if (($filtros['fecha_hasta'] ?? '') !== '') {
             $out['fecha_hasta'] = $filtros['fecha_hasta'];
         }
-        $origen = VentaOrigenPuntoventaSupport::normalizarOrigen((string) ($filtros['origen'] ?? ''));
-        if ($origen !== VentaOrigenPuntoventaSupport::ORIGEN_TODOS) {
-            $out['origen'] = $origen;
+        $origenes = self::origenesDe($filtros);
+        if (count($origenes) === 1) {
+            $out['origen'] = $origenes[0];
+        } elseif (count($origenes) === 2) {
+            $out['origenes'] = $origenes;
         }
         $mventaId = (int) ($filtros['mventa_id'] ?? 0);
         if ($mventaId > 0) {
@@ -192,9 +194,7 @@ final class EstadisticaVentasLineaArticulosListadoFiltros
         if ($periodo !== '') {
             $partes[] = $periodo;
         }
-        $partes[] = 'Origen: '.VentaOrigenPuntoventaSupport::etiquetaOrigen(
-            (string) ($filtros['origen'] ?? VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
-        );
+        $partes[] = 'Origen: '.self::etiquetaOrigenes(self::origenesDe($filtros));
         $mventaId = (int) ($filtros['mventa_id'] ?? 0);
         if ($mventaId > 0) {
             $marca = trim(($filtros['mventa_codigo'] ?? '').' '.($filtros['mventa_nombre'] ?? ''));
@@ -212,5 +212,95 @@ final class EstadisticaVentasLineaArticulosListadoFiltros
         }
 
         return implode(' · ', $partes);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function resolverOrigenesDesdeRequest(Request $request): array
+    {
+        $raw = $request->input('origenes');
+        if (is_array($raw)) {
+            return self::normalizarListaOrigenes($raw);
+        }
+
+        $origen = VentaOrigenPuntoventaSupport::normalizarOrigen(
+            (string) $request->input('origen', VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
+        );
+
+        return VentaOrigenPuntoventaSupport::origenesAConsultar($origen);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     * @return list<string>
+     */
+    public static function origenesDe(array $filtros): array
+    {
+        if (isset($filtros['origenes']) && is_array($filtros['origenes'])) {
+            return self::normalizarListaOrigenes($filtros['origenes']);
+        }
+
+        return VentaOrigenPuntoventaSupport::origenesAConsultar(
+            (string) ($filtros['origen'] ?? VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
+        );
+    }
+
+    /**
+     * @param  list<string>  $origenes
+     */
+    public static function origenDesdeLista(array $origenes): string
+    {
+        $origenes = self::normalizarListaOrigenes($origenes);
+        if (count($origenes) === 1) {
+            return $origenes[0];
+        }
+
+        return VentaOrigenPuntoventaSupport::ORIGEN_TODOS;
+    }
+
+    /**
+     * @param  list<mixed>  $raw
+     * @return list<string>
+     */
+    public static function normalizarListaOrigenes(array $raw): array
+    {
+        $out = [];
+        foreach ([
+            VentaOrigenPuntoventaSupport::ORIGEN_FABRICA,
+            VentaOrigenPuntoventaSupport::ORIGEN_LOCALES,
+            VentaOrigenPuntoventaSupport::ORIGEN_TIENDAS,
+        ] as $clave) {
+            foreach ($raw as $valor) {
+                if (VentaOrigenPuntoventaSupport::normalizarOrigen((string) $valor) === $clave
+                    && ! in_array($clave, $out, true)) {
+                    $out[] = $clave;
+                }
+            }
+        }
+
+        return $out !== [] ? $out : [
+            VentaOrigenPuntoventaSupport::ORIGEN_FABRICA,
+            VentaOrigenPuntoventaSupport::ORIGEN_LOCALES,
+            VentaOrigenPuntoventaSupport::ORIGEN_TIENDAS,
+        ];
+    }
+
+    /**
+     * @param  list<string>  $origenes
+     */
+    public static function etiquetaOrigenes(array $origenes): string
+    {
+        $origenes = self::normalizarListaOrigenes($origenes);
+        if (count($origenes) === 3) {
+            return VentaOrigenPuntoventaSupport::etiquetaOrigen(VentaOrigenPuntoventaSupport::ORIGEN_TODOS);
+        }
+
+        $labels = [];
+        foreach ($origenes as $origen) {
+            $labels[] = VentaOrigenPuntoventaSupport::etiquetaOrigen($origen);
+        }
+
+        return implode(', ', $labels);
     }
 }

@@ -241,7 +241,7 @@ function limpiarConceptoVentaEnLineasSinArticulo() {
         $tr.find('.kilo').val('').prop('readonly', false);
         $tr.find('.cantidad').val('');
         $tr.find('.factura-iva-linea').val('');
-        $tr.find('.precio').val('').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO && !window.facturaPuedeModificarPrecioNc);
+        $tr.find('.precio').val('').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO && !window.facturaPuedeModificarPrecioNc && !window.facturaPuedeModificarPrecioFactura);
     });
     facturaActualizarColumnasGrilla();
 }
@@ -1173,10 +1173,12 @@ function activa_eventos_consultaconceptoventa() {
             facturaActualizarColumnasGrilla();
             $tr.find('.caja, .pieza').prop('readonly', false);
             $tr.find('.descripcionarticulo').prop('readonly', !!window.FL_FACTURA_LAYOUT_PEDIDO);
-            if (window.facturaPuedeModificarPrecioNc) {
-                $tr.find('.precio').prop('disabled', false).prop('readonly', false).removeAttr('readonly').addClass('precio-nc-editable');
+            if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+                window.facturaAplicarPrecioEditableNc();
+            } else if (window.facturaPuedeModificarPrecioNc || window.facturaPuedeModificarPrecioFactura) {
+                $tr.find('.precio').prop('disabled', false).prop('readonly', false).removeAttr('readonly');
             } else {
-                $tr.find('.precio').prop('readonly', true).removeClass('precio-nc-editable');
+                $tr.find('.precio').prop('readonly', true).removeClass('precio-nc-editable precio-factura-editable');
             }
         }
     });

@@ -298,6 +298,10 @@ def ip_es_lan(ip: str) -> bool:
     return False
 
 
+def es_emision(clave: str) -> bool:
+    return clave.rstrip("/").endswith("/emitir")
+
+
 def digest_access(
     paths: Iterable[Path],
     target: date,
@@ -309,6 +313,7 @@ def digest_access(
     by_minute: Counter[str] = Counter()
     by_500: Counter[str] = Counter()
     by_404_lan: Counter[str] = Counter()
+    by_419: Counter[str] = Counter()
     by_404_ext: Counter[str] = Counter()
     total = 0
     unreadable: list[str] = []
@@ -342,6 +347,8 @@ def digest_access(
                         by_ip[ip] += 1
                         if status == "500":
                             by_500[f"{method} {pth}"] += 1
+                        if status == "419":
+                            by_419[f"{method} {pth}"] += 1
                         if status == "404":
                             clave_404 = f"{method} {pth}"
                             if ip_es_lan(ip):
@@ -365,6 +372,11 @@ def digest_access(
         peak_minute, peak_count = by_minute.most_common(1)[0]
         # RPS approx = count/60
     top_500 = by_500.most_common(min(15, top_n))
+    # Emisiones primero: un 419 ahí es un comprobante que no salió en ese intento.
+    top_419 = sorted(
+        by_419.items(), key=lambda kv: (not es_emision(kv[0]), -kv[1], kv[0])
+    )[: min(15, top_n)]
+    n_419_emision = sum(n for key, n in by_419.items() if es_emision(key))
     n_404_lan = sum(by_404_lan.values())
     n_404_ext = sum(by_404_ext.values())
     top_404_lan = by_404_lan.most_common(min(15, top_n))
@@ -382,6 +394,14 @@ def digest_access(
         lines.append("")
         lines.append(f"HTTP 500 — top {len(top_500)} (método + path sin query):")
         for key, n in top_500:
+            lines.append(f"  {n:7d}  {key}")
+    if top_419:
+        lines.append("")
+        lines.append(
+            f"HTTP 419 (token vencido): {sum(by_419.values())}, "
+            f"en emisiones {n_419_emision}"
+        )
+        for key, n in top_419:
             lines.append(f"  {n:7d}  {key}")
     if n_404_lan or n_404_ext:
         lines.append("")
@@ -415,6 +435,9 @@ def digest_access(
         "total": total,
         "status_500": by_status.get("500", 0),
         "status_404": by_status.get("404", 0),
+        "status_419": by_status.get("419", 0),
+        "status_419_emision": n_419_emision,
+        "top_419": top_419,
         "status_404_lan": n_404_lan,
         "status_404_ext": n_404_ext,
         "peak_minute": peak_minute,
@@ -891,6 +914,13 @@ def main() -> int:
     ]
     for key, n in traffic_meta.get("top_500", [])[:8]:
         resumen.append(f"    {n:4d}  {key}")
+    if traffic_meta.get("status_419", 0):
+        resumen.append(
+            f"  HTTP 419 (token vencido): {traffic_meta['status_419']}, "
+            f"en emisiones {traffic_meta.get('status_419_emision', 0)}"
+        )
+        for key, n in traffic_meta.get("top_419", [])[:5]:
+            resumen.append(f"    {n:4d}  {key}")
     top_404_lan = traffic_meta.get("top_404_lan") or []
     if top_404_lan:
         resumen.append("  HTTP 404 LAN:")

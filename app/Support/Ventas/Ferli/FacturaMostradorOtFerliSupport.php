@@ -158,6 +158,11 @@ final class FacturaMostradorOtFerliSupport
         if ($otId <= 0 && $pcId <= 0) {
             return null;
         }
+        // Lote de stock que nació de una OT (botón de cubos): trae OT sin pedido.
+        // Lo valida y consume FacturaMostradorStockLoteFerliSupport.
+        if (FacturaMostradorStockLoteFerliSupport::renglonPosteadoEsStockLibre($data, $off)) {
+            return null;
+        }
         if ($otId <= 0 || $pcId <= 0) {
             return ['error' => 'El renglón '.($off + 1).' tiene una OT incompleta.'];
         }

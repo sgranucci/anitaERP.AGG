@@ -55,6 +55,7 @@ use App\Services\Ventas\AjustePercepcionComprobanteService;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
@@ -316,9 +317,15 @@ class FacturacionController extends Controller
         }
         $permisoModificarPrecioNc = \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
         $puedeModificarPrecioNc = $modoNc && $permisoModificarPrecioNc;
+        $permisoModificarPrecioFactura = \App\Support\Ventas\FacturaPrecioEditableSupport::puedeModificarPrecio();
+        $puedeModificarPrecioFactura = ! $modoNc
+            && empty($layoutItemsPedido)
+            && $permisoModificarPrecioFactura;
 
         return view('ventas.factura.crear', compact(
             'permisoModificarPrecioNc',
+            'permisoModificarPrecioFactura',
+            'puedeModificarPrecioFactura',
             'data',
             'mventa_query', 'modulo_query', 'listaprecio_query',
             'tipotransaccion_query', 'tipotransacciondefault_id', 'puntoventa_query', 'puntoventadefault_id',
@@ -934,7 +941,69 @@ class FacturacionController extends Controller
                 (string) $request->query('q', '')
             ),
         ]);
-    }    
+    }
+
+    public function consultaLotesStockMostrador(Request $request): JsonResponse
+    {
+        if (! EntornoEmpresaSupport::esFerli()) {
+            abort(404);
+        }
+        if (
+            ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('actualizar-factura', false)
+        ) {
+            abort(403, 'Sin permiso para facturar');
+        }
+
+        $articuloId = (int) $request->input('articulo_id', 0);
+        $combinacionId = (int) $request->input('combinacion_id', 0);
+        $moduloId = (int) $request->input('modulo_id', 0);
+        $texto = trim((string) $request->input('texto', $request->input('consulta', '')));
+        $soloModuloLinea = $request->boolean('solo_modulo_linea');
+
+        $result = FacturaMostradorStockLoteFerliSupport::consultaLotes(
+            $articuloId,
+            $combinacionId,
+            $soloModuloLinea && $moduloId > 0 ? $moduloId : null,
+            $texto !== '' ? $texto : null,
+            (int) $request->input('deposito_id', 0) ?: null,
+        );
+        if (! empty($result['error'])) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
+    }
+
+    public function curvaLoteStockMostrador(Request $request): JsonResponse
+    {
+        if (! EntornoEmpresaSupport::esFerli()) {
+            abort(404);
+        }
+        if (
+            ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('actualizar-factura', false)
+        ) {
+            abort(403, 'Sin permiso para facturar');
+        }
+
+        $result = FacturaMostradorStockLoteFerliSupport::curvaDeLote(
+            (int) $request->input('articulo_id', 0),
+            (int) $request->input('combinacion_id', 0),
+            (int) $request->input('modulo_id', 0),
+            trim((string) $request->input('lote', '')),
+            (int) $request->input('deposito_id', 0),
+            (int) $request->input('ordentrabajo_id', 0),
+            (string) $request->input('fecha', date('Y-m-d')),
+        );
+        if (! empty($result['error'])) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
+    }
 
     // Graba el comprobante
     public function grabaComprobante(Request $request)

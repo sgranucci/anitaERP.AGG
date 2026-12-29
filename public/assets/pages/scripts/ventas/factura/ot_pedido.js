@@ -40,7 +40,11 @@
 		$tr.find('.precio').val(grupo.precio != null ? Number(grupo.precio).toFixed(2) : '');
 		$tr.find('.listaprecio_id').val(grupo.listaprecio_id || '');
 		$tr.find('.incluyeimpuesto').val(grupo.incluyeimpuesto != null ? grupo.incluyeimpuesto : '');
-		$tr.find('.cantidad, .precio').prop('readonly', true);
+		$tr.find('.cantidad').prop('readonly', true);
+		$tr.find('.precio').prop('readonly', true);
+		if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+			window.facturaAplicarPrecioEditableNc();
+		}
 		$tr.find('.factura-ot-badge').text(badgeTexto(grupo));
 		$tr.find('.factura-abrir-ot-pedido').addClass('tiene-ot');
 		$tr.removeClass('item-concepto-venta');
@@ -57,16 +61,22 @@
 		$set.each(function () {
 			var $f = $(this);
 			$f.find('.ordentrabajo_id, .pedido_combinacion_id, .ot_grupo_indice').val('');
-			$f.find('.cantidad, .precio').prop('readonly', false);
+			$f.find('.cantidad').prop('readonly', false);
+			$f.find('.precio').prop('readonly', false);
 			$f.find('.factura-ot-badge').text('');
 			$f.find('.factura-abrir-ot-pedido').removeClass('tiene-ot');
+			if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+				window.facturaAplicarPrecioEditableNc();
+			}
 		});
 	}
 
 	window.facturaLimpiarOtsPedido = function () {
 		$('#tbody-tabla tr').each(function () {
 			var $tr = $(this);
-			if (String($tr.find('.ordentrabajo_id').val() || '') !== '') {
+			// El lote de stock (cubos) puede traer OT sin pedido: no depende del cliente.
+			if (String($tr.find('.ordentrabajo_id').val() || '') !== ''
+				&& String($tr.find('.lote_stock').val() || '') === '') {
 				desvincularFila($tr);
 			}
 		});

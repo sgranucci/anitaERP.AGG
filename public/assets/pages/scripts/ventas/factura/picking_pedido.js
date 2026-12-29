@@ -41,7 +41,11 @@
 		}
 		$tr.find('.listaprecio_id').val(grupo.listaprecio_id || '');
 		$tr.find('.incluyeimpuesto').val(grupo.incluyeimpuesto != null ? grupo.incluyeimpuesto : '');
-		$tr.find('.cantidad, .precio').prop('readonly', true);
+		$tr.find('.cantidad').prop('readonly', true);
+		$tr.find('.precio').prop('readonly', true);
+		if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+			window.facturaAplicarPrecioEditableNc();
+		}
 		$tr.find('.factura-ot-badge').text(badgeTexto(grupo));
 		$tr.find('.factura-abrir-picking-pedido').addClass('tiene-picking');
 		$tr.removeClass('item-concepto-venta');
@@ -58,9 +62,13 @@
 		$set.each(function () {
 			var $f = $(this);
 			$f.find('.picking_pedido_combinacion_id, .picking_grupo_indice').val('');
-			$f.find('.cantidad, .precio').prop('readonly', false);
+			$f.find('.cantidad').prop('readonly', false);
+			$f.find('.precio').prop('readonly', false);
 			$f.find('.factura-ot-badge').text('');
 			$f.find('.factura-abrir-picking-pedido').removeClass('tiene-picking');
+			if (typeof window.facturaAplicarPrecioEditableNc === 'function') {
+				window.facturaAplicarPrecioEditableNc();
+			}
 		});
 	}
 

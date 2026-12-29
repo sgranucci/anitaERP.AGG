@@ -4,9 +4,10 @@
 @endsection
 
 @section('scripts')
-@include('includes.ventas.cliente_politica_contexto', ['contextoPoliticaCliente' => 'factura'])
+@include('includes.ventas.cliente_politica_contexto', ['contextoPoliticaCliente' => 'consultar'])
 <script>
     var CLIENTE_STOCK_ID = "{{ config('cliente.CLIENTE_STOCK_ID') }}";
+    window.clienteConsultaModoFiltro = true;
 </script>
 <script src="{{ asset('assets/pages/scripts/ventas/cliente/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cliente/consulta.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/ordentrabajo/factura_cliente.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/ordentrabajo/factura_cliente.js')) ?: time() }}" type="text/javascript"></script>
@@ -81,17 +82,24 @@
                             </div>
                         </div>
                     </div>
-                    <div class="form-group row">
-                        <label for="cliente_id" class="{{ $colLabel }}">Cliente</label>
+                    <div class="form-group row tm-cliente-campo gastro-campo-consulta">
+                        <label for="codigocliente" class="{{ $colLabel }}">Cliente</label>
                         <div class="{{ $colInput }}">
-                            <select name="cliente_id" id="cliente_id" class="form-control">
-                                <option value="0">-- Todos (dentro del picking) --</option>
-                                @foreach ($cliente_query as $cli)
-                                    <option value="{{ $cli->id }}" @if ((int) $cliente_id === (int) $cli->id) selected @endif>
-                                        {{ $cli->nombre }}
-                                    </option>
-                                @endforeach
-                            </select>
+                            <div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
+                                <input type="hidden" name="cliente_id" id="cliente_id" class="cliente_id"
+                                       value="{{ (int) $cliente_id > 0 ? (int) $cliente_id : '' }}">
+                                <button type="button" title="Consulta clientes (F1)" class="btn-accion-tabla consultacliente flex-shrink-0">
+                                    <i class="fa fa-search text-primary"></i>
+                                </button>
+                                <input type="text" class="form-control codigocliente" id="codigocliente"
+                                       value="{{ $cliente_codigo ?? '' }}" placeholder="C&oacute;d." autocomplete="off"
+                                       title="C&oacute;digo de cliente. F1 = consulta, Enter = resolver"
+                                       style="width: 5.5rem; flex-shrink: 0;">
+                                <input type="text" class="form-control nombrecliente text-truncate" id="nombrecliente"
+                                       value="{{ $cliente_nombre ?? '' }}" placeholder="Todos" readonly
+                                       style="min-width: 0; flex: 1 1 auto;">
+                            </div>
+                            <small class="form-text text-muted">Vac&iacute;o = todos. F1 o lupa consulta; Enter resuelve por c&oacute;digo.</small>
                         </div>
                         <label for="deposito_id" class="{{ $colLabel }}">Dep&oacute;sito</label>
                         <div class="{{ $colInput }}">
@@ -117,6 +125,8 @@
                     </div>
                     <p class="text-muted small mb-1 pl-2">
                         Un picking puede mezclar varios clientes. Al facturar, eleg&iacute; l&iacute;neas del <strong>mismo cliente</strong>.
+                        Los art&iacute;culos no se cargan en esta pantalla: se preparan en el <a href="{{ route('pedido') }}">pedido</a>
+                        (lote/OT + <strong>Preparar</strong>) y entran al picking actual.
                     </p>
                     <div class="alert alert-warning py-1 px-2 mb-0 small ml-2 mr-2" role="status">
                         <i class="fa fa-info-circle"></i>
@@ -289,7 +299,15 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="14" class="text-center text-muted py-4">No hay l&iacute;neas con los filtros indicados.</td>
+                                    <td colspan="14" class="text-center text-muted py-4">
+                                        @if (! empty($picking_codigo) && empty($picking_no_encontrado))
+                                            El picking #{{ $picking_codigo }} todav&iacute;a no tiene l&iacute;neas preparadas.
+                                            Abr&iacute; el <a href="{{ route('pedido') }}" class="text-primary">pedido</a>,
+                                            en cada art&iacute;culo eleg&iacute; lote/OT (F1) y puls&aacute; <strong>Preparar</strong>.
+                                        @else
+                                            No hay l&iacute;neas con los filtros indicados.
+                                        @endif
+                                    </td>
                                 </tr>
                             @endforelse
                         </tbody>

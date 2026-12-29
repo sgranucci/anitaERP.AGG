@@ -30,6 +30,7 @@ use App\Support\Stock\OtClienteCompartidoStockSupport;
 use App\Support\Stock\OtListaEntregaSupport;
 use App\Support\Stock\ReporteStockOtSituacionSupport;
 use App\Support\Stock\UnidadesCajaPiezaSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Ventas\Ferli\NotaCreditoLineasFacturadasFerliSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -2896,6 +2897,19 @@ final class PedidoPickingFerliSupport
             $otId = (int) ($linea->ot_id ?? 0);
             if ($otId > 0) {
                 $otIds[$otId] = $otId;
+            }
+        }
+
+        // Lote de mostrador que es una OT: su consumo ya lleva el venta_id de esta factura.
+        // Buscarlo por OT traería también los pares de ese lote vendidos en otras facturas.
+        if ($otIds !== []) {
+            $otMostrador = Articulo_Movimiento::query()
+                ->where('venta_id', $ventaOrigenId)
+                ->where('concepto', FacturaMostradorStockLoteFerliSupport::CONCEPTO_CONSUMO)
+                ->whereIn('ordentrabajo_id', array_values($otIds))
+                ->pluck('ordentrabajo_id');
+            foreach ($otMostrador as $otId) {
+                unset($otIds[(int) $otId]);
             }
         }
 

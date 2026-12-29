@@ -291,6 +291,8 @@ $('input').keydown(function (e) {
     // (ej. CUIT chofer / dominio / grilla en COT guía).
     if ($(this).is([
         '.codigotransporte',
+        '.codigodeposito',
+        '#consultadeposito',
         '.codigoreparto',
         '#filtro_reparto',
         '.codigozonavta',

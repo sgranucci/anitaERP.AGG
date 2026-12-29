@@ -3337,6 +3337,8 @@ Route::post('ventas/factura/workbench/columnas', 'Ventas\FacturacionController@g
 Route::get('ventas/factura/crear', 'Ventas\FacturacionController@crear')->name('crear_factura');
 Route::get('ventas/factura/ots-pedido', 'Ventas\FacturacionController@consultaOtPedido')->name('consulta_factura_ot_pedido');
 Route::get('ventas/factura/pickings-pedido', 'Ventas\FacturacionController@consultaPickingPedido')->name('consulta_factura_picking_pedido');
+Route::post('ventas/factura/lotes-stock', 'Ventas\FacturacionController@consultaLotesStockMostrador')->name('consulta_factura_lotes_stock');
+Route::post('ventas/factura/curva-lote-stock', 'Ventas\FacturacionController@curvaLoteStockMostrador')->name('consulta_factura_curva_lote_stock');
 Route::post('ventas/factura/preferencias', 'Ventas\FacturacionController@preferencias')->name('factura_preferencias');
 Route::post('ventas/factura', 'Ventas\FacturacionController@guardar')->name('guardar_factura');
 Route::get('ventas/factura/{id}/editar', 'Ventas\FacturacionController@editar')->name('editar_factura');

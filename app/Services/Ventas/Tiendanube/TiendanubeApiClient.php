@@ -337,6 +337,20 @@ final class TiendanubeApiClient
             ? (string) ($json['description'] ?? $json['message'] ?? $json['error'] ?? json_encode($json))
             : (string) $response->body();
 
+        // Página posterior a la última (total múltiplo exacto de per_page): fin del listado.
+        if ($status === 404
+            && strtoupper($method) === 'GET'
+            && $path === 'orders'
+            && (int) ($query['page'] ?? 1) > 1
+            && stripos($msg, 'Last page is') !== false) {
+            return [
+                'ok' => true,
+                'status' => $status,
+                'data' => [],
+                'headers' => $response->headers(),
+            ];
+        }
+
         // Subida de stock: el SKU puede no estar publicado. El 404 es un skip, no un fallo.
         $skuNoPublicado = $status === 404
             && strtoupper($method) === 'GET'

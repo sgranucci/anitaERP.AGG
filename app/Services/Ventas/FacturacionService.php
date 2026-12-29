@@ -76,6 +76,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Support\Ventas\Ferli\FacturaDespachoFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use App\Support\Ventas\Ferli\NotaCreditoSinFacturaStockFerliSupport;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
@@ -2851,6 +2852,21 @@ class FacturacionService
 	}
 
 	/**
+	 * venta_emision.lotestock es entero: guarda el lote/OT numérico del renglón de mostrador.
+	 *
+	 * @param  array<string, mixed>  $itemEmision
+	 */
+	protected static function lotestockEmisionDesdeLinea(array $itemEmision): int
+	{
+		$lote = trim((string) ($itemEmision['lote_stock'] ?? $itemEmision['lotestock'] ?? ''));
+		if ($lote === '' || $lote === '0' || ! ctype_digit($lote)) {
+			return 0;
+		}
+
+		return (int) $lote;
+	}
+
+	/**
 	 * Incoterm / forma de pago / mercadería / leyenda de exportación (FAE/FAF y PV export WSFEX).
 	 * Usado por pedido, OT y facturación mostrador.
 	 *
@@ -3308,6 +3324,14 @@ class FacturacionService
 		if (! is_array($lotesStockInput)) {
 			$lotesStockInput = [];
 		}
+		$depositosLineaInput = $data['depositos_linea'] ?? [];
+		if (! is_array($depositosLineaInput)) {
+			$depositosLineaInput = [];
+		}
+		$curvasStockInput = $data['curvas_stock'] ?? [];
+		if (! is_array($curvasStockInput)) {
+			$curvasStockInput = [];
+		}
 		$colorIdsInput = $data['color_ids'] ?? [];
 		if (! is_array($colorIdsInput)) {
 			$colorIdsInput = [];
@@ -3616,7 +3640,9 @@ class FacturacionService
 			if (is_array($data['ordentrabajo_ids'] ?? null)) {
 				$otIdLinea = (int) ($data['ordentrabajo_ids'][$offItem] ?? 0);
 			}
-			$lineaDesdePedidoOt = $pickingCombId > 0 || $pedidoCombId > 0 || $otIdLinea > 0;
+			// Ferli: un lote de stock que es una OT no viene de pedido; es artículo cargado a mano.
+			$lineaDesdePedidoOt = $pickingCombId > 0 || $pedidoCombId > 0
+				|| ($otIdLinea > 0 && ! FacturaMostradorStockLoteFerliSupport::renglonPosteadoEsStockLibre($data, $offItem));
 			$lineaSinArticulo = (int) ($articulo_id ?? 0) <= 0;
 
 			$incluyeDesdeForm = null;
@@ -3741,6 +3767,10 @@ class FacturacionService
 			$colorIdLinea = (int) ($colorIdsInput[$offItem] ?? 0);
 			$moduloIdDesdeRequest = (int) ($moduloIdsInput[$offItem] ?? 0);
 			$loteStockLinea = trim((string) ($lotesStockInput[$offItem] ?? ''));
+			$curvaStockLinea = EntornoEmpresaSupport::esFerli()
+				? trim((string) ($curvasStockInput[$offItem] ?? ''))
+				: '';
+			$depositoLinea = (int) ($depositosLineaInput[$offItem] ?? 0);
 			$otLineaMostrador = FacturaMostradorPickingFerliSupport::lineaSiCorresponde(
 				$data,
 				$offItem,
@@ -3825,6 +3855,32 @@ class FacturacionService
 			if ($talleIdLinea > 0) {
 				$medidaLinea = (string) (Talle::query()->whereKey($talleIdLinea)->value('nombre') ?? '');
 			}
+			$origenMostradorLinea = is_array($otLineaMostrador) ? ($otLineaMostrador['origen_mostrador'] ?? null) : null;
+			if ($origenMostradorLinea === null
+				&& EntornoEmpresaSupport::esFerli()
+				&& ! $esPosMostrador
+				&& ! $omitirResolucionOtMostrador
+				&& FacturaMostradorStockLoteFerliSupport::esLineaStockLibre([
+					'articulo_id' => $articulo_id,
+					'pedido_combinacion_id' => $pedidoCombinacionIdLinea,
+					'combinacion_id' => $combinacionIdLinea,
+					'talle_id' => $talleIdLinea,
+					'lote_stock' => $loteStockLinea,
+					'curva_stock' => $curvaStockLinea,
+					'origen_mostrador' => null,
+				])
+			) {
+				$origenMostradorLinea = FacturaMostradorStockLoteFerliSupport::ORIGEN;
+				if ($moduloIdLinea === null || (int) $moduloIdLinea <= 0) {
+					$moduloIdLinea = $moduloIdDesdeRequest > 0
+						? $moduloIdDesdeRequest
+						: FacturaMostradorStockLoteFerliSupport::MODULO_ABIERTO_ID;
+				}
+				if ($ordentrabajoIdLinea === null) {
+					$otStockLibre = (int) ($data['ordentrabajo_ids'][$offItem] ?? 0);
+					$ordentrabajoIdLinea = $otStockLibre > 0 ? $otStockLibre : null;
+				}
+			}
 
 			if (EntornoEmpresaSupport::esElBierzo() && $this->flDivide && ! $esPosMostrador && ! $esNcMostrador) {
 				$divideArticulo = ($articulo_id && isset($articulo)) ? (string) ($articulo->divide ?? '') : null;
@@ -3907,7 +3963,9 @@ class FacturacionService
 				'despacho' => $despachoLinea,
 				'loteimportacion_id' => $loteImportacionIdLinea,
 				'lote_stock' => $loteStockLinea,
-				'origen_mostrador' => is_array($otLineaMostrador) ? ($otLineaMostrador['origen_mostrador'] ?? null) : null,
+				'curva_stock' => $curvaStockLinea,
+				'deposito_id' => EntornoEmpresaSupport::esFerli() && $depositoLinea > 0 ? $depositoLinea : null,
+				'origen_mostrador' => $origenMostradorLinea,
 			];
 			$totCantidad += $cantidadLinea;
 		}
@@ -3926,6 +3984,15 @@ class FacturacionService
 		if ($errorNcSinFactura = NotaCreditoSinFacturaStockFerliSupport::validarLineas($dataFactura, $data)) {
 			return $errorNcSinFactura;
 		}
+		if ($errorStockLote = FacturaMostradorStockLoteFerliSupport::validarLineas(
+			$dataFactura,
+			$data,
+			$esPosMostrador,
+			$omitirResolucionOtMostrador
+		)) {
+			return $errorStockLote;
+		}
+		$dataFactura = FacturaMostradorStockLoteFerliSupport::aplicarDetalleAgrupado($dataFactura);
 		// Arma datos del cliente
 		$provinciaDatosCliente = $this->esEmisionPos($data)
 			? ($cliente->provincia_id ? (int) $cliente->provincia_id : null)
@@ -6287,7 +6354,9 @@ class FacturacionService
 				$dataEmision = VentaEmisionCajaPiezaSupport::filtrarPayload([
 					'venta_id' => $vta->id,
 					'numeroitem' => ++$numeroItem, 
-					'lotestock' => 0,
+					'lotestock' => EntornoEmpresaSupport::esFerli()
+						? self::lotestockEmisionDesdeLinea($itemEmision)
+						: 0,
 					'detalle' => $itemEmision['detalle'] ?? $itemEmision['descripcion'],
 					'cantidad' => abs($itemEmision['cantidad']),
 					'pieza' => $itemEmision['pieza'] ?? 0,
@@ -6301,6 +6370,12 @@ class FacturacionService
 				]);
 				if ($depositoIdEmision > 0) {
 					$dataEmision['deposito_id'] = $depositoIdEmision;
+				}
+				if (EntornoEmpresaSupport::esFerli()) {
+					$depositoLineaEmision = (int) ($itemEmision['deposito_id'] ?? 0);
+					if ($depositoLineaEmision > 0) {
+						$dataEmision['deposito_id'] = $depositoLineaEmision;
+					}
 				}
 				if (! empty($itemEmision['articulo_id'])) {
 					$dataEmision['articulo_id'] = $itemEmision['articulo_id'];
@@ -6357,6 +6432,12 @@ class FacturacionService
 					$dataFactura,
 					(int) $vta->id,
 					(string) $fechaFactura
+				);
+				FacturaMostradorStockLoteFerliSupport::consumirAlFacturar(
+					$dataFactura,
+					(int) $vta->id,
+					(string) $fechaFactura,
+					(int) $depositoIdEmision
 				);
 			}
 			if ($emiteRemitoMostrador) {
@@ -6549,6 +6630,13 @@ class FacturacionService
 						(string) $fechaFactura,
 						$depositoIdEmision,
 						(int) $venta_id
+					);
+				}
+				if ((int) $venta_id > 0 && empty($opcionesNc['omitir_movimiento_stock'])) {
+					FacturaMostradorStockLoteFerliSupport::devolverSiCorresponde(
+						(int) $venta_id,
+						(int) $vta->id,
+						(string) $fechaFactura
 					);
 				}
 			}
@@ -12716,6 +12804,11 @@ class FacturacionService
 		$asientoCuentasPuedeGuardar = ! $esNcNd && ! empty($asientoCuentasEstado['puede_editar']);
 		$puedeModificarPrecioNc = ! empty($flGeneraNotaDeCredito)
 			&& \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
+		$permisoModificarPrecioFactura = \App\Support\Ventas\FacturaPrecioEditableSupport::puedeModificarPrecio();
+		$puedeModificarPrecioFactura = empty($flGeneraNotaDeCredito)
+			&& empty($flGeneraNotaDeDebito)
+			&& empty($layoutItemsPedido)
+			&& $permisoModificarPrecioFactura;
 
         return view('ventas.factura.editar', compact('data', 
 			'mventa_query', 'modulo_query', 
@@ -12730,7 +12823,8 @@ class FacturacionService
 			'ncPendientesPorEmision', 'articuloNcFiltro', 'articuloNcCodigo', 'articuloNcDescripcion',
 			'flGeneraNotaDeDebito', 'tipoNd', 'conceptoPrecioNeto', 'kilosFinalesBonificacion',
 			'asientoCuentasEditables', 'asientoCuentasMensaje', 'asientoCuentasUrl',
-			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado', 'puedeModificarPrecioNc')); 
+			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado', 'puedeModificarPrecioNc',
+			'permisoModificarPrecioFactura', 'puedeModificarPrecioFactura')); 
 	}
 
 	/**

@@ -990,6 +990,39 @@
             $('#picking_id').val(0);
         });
 
+        $('#codigocliente').on('input', function () {
+            $('#cliente_id').val('');
+            if (String($(this).val() || '').trim() === '') {
+                $('#nombrecliente').val('');
+            }
+        });
+
+        $('#form-picking-pedido').on('submit', function (e) {
+            var codigo = String($('#codigocliente').val() || '').trim();
+            var clienteId = String($('#cliente_id').val() || '').trim();
+            if (codigo === '' || clienteId !== '') {
+                return;
+            }
+            e.preventDefault();
+            var form = this;
+            $.get(carpetaBase + '/ventas/leerunclienteporcodigo/' + encodeURIComponent(codigo))
+                .done(function (data) {
+                    if (data && data.id) {
+                        $('#cliente_id').val(data.id);
+                        $('#codigocliente').val(data.codigo || codigo);
+                        $('#nombrecliente').val(data.nombre || '');
+                        form.submit();
+                        return;
+                    }
+                    $('#nombrecliente').val((data && data.mensaje) ? data.mensaje : 'Cliente inexistente').addClass('text-danger');
+                    $('#codigocliente').addClass('is-invalid').trigger('focus');
+                })
+                .fail(function () {
+                    $('#nombrecliente').val('Cliente inexistente').addClass('text-danger');
+                    $('#codigocliente').addClass('is-invalid').trigger('focus');
+                });
+        });
+
         $('#picking_codigo').on('keydown', function (e) {
             if (e.key === 'F1' || e.code === 'F1' || e.keyCode === 112) {
                 e.preventDefault();

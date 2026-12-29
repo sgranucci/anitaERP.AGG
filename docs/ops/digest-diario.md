@@ -24,6 +24,7 @@ Cada mañana a las **09:15 hora Argentina** se genera el resumen del **día ante
 - Destino: `OPS_DIGEST_EMAIL` (fallback `QUEUE_VERIFICACION_PICO_EMAIL`).
 - Cron: `/etc/cron.d/anitaERP-ops-digest` → `scripts/ops-digest-diario.sh --mail` (hora en `deploy/cron/anitaERP-ops-digest` y `OPS_DIGEST_HORA_MAIL`).
 - El resumen lista las URLs de **HTTP 500** (método + path) cuando hay.
+- El resumen lista los **HTTP 419** (token vencido) con las emisiones (`…/emitir`) primero: son comprobantes que no salieron en ese intento. Los POS de facturación local y de remitos renuevan el token y reintentan una vez, así que un 419 aislado seguido de 200 es esperable.
 - El resumen separa **HTTP 404** de LAN (app) y externos (scanners). El top de 404 LAN va en el mail.
 - En Ferli, LAN incluye `160.132.*` (oficina) y `30.30.30.*` (POS/planta), además de `10/8`, `192.168/16` y `172.16/12`.
 

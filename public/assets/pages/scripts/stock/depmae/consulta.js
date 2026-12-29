@@ -294,6 +294,58 @@ $('input').keydown(function (e) {
     return false;
 });
 
+function esTeclaEnterDeposito(e) {
+    return e && (e.key === 'Enter' || e.code === 'Enter' || e.keyCode === 13 || e.which === 13);
+}
+
+function procesarEnterCodigoDeposito($inputDep, e) {
+    if (esFormularioDepmaeAbm()) {
+        return false;
+    }
+    if (empresaRequeridaPendienteEnFormulario()) {
+        alert('Seleccione la empresa del formulario antes de consultar dep\u00f3sitos.');
+        enfocarEmpresaFormularioDeposito();
+        return true;
+    }
+    if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    var sigDep = $inputDep.attr('data-siguiente') || '';
+    var inputEl = $inputDep.get(0);
+    leerDepositoPorCodigo($inputDep.val(), inputEl, function (data) {
+        var codDep = ($inputDep.val() || '').trim();
+        if (!sigDep || !$(sigDep).length) {
+            return;
+        }
+        if (codDep === '' || (data && data.id)) {
+            $(sigDep).trigger('focus');
+        }
+    });
+    return true;
+}
+
+function manejarEnterCodigoDepositoCapture(e) {
+    if (!esTeclaEnterDeposito(e)) {
+        return;
+    }
+    var target = e.target;
+    if (!target || !target.classList || !target.classList.contains('codigodeposito')) {
+        return;
+    }
+    if (target.readOnly || target.disabled) {
+        return;
+    }
+    if (procesarEnterCodigoDeposito($(target), e)) {
+        e.stopImmediatePropagation();
+    }
+}
+
+if (!window.__depositoEnterCaptureActivo) {
+    document.addEventListener('keydown', manejarEnterCodigoDepositoCapture, true);
+    window.__depositoEnterCaptureActivo = true;
+}
+
 $(document)
     .off('keydown.leerDepositoEnter', '.codigodeposito')
     .on('keydown.leerDepositoEnter', '.codigodeposito', function (e) {
@@ -303,30 +355,10 @@ $(document)
             $(this).closest('.tm-deposito-campo, .depmae-campo-consulta, tr').find('.consultadeposito').first().trigger('click');
             return;
         }
-        if (e.which !== 13 && e.key !== 'Enter') {
+        if (!esTeclaEnterDeposito(e)) {
             return;
         }
-        if (esFormularioDepmaeAbm()) {
-            return;
-        }
-        if (empresaRequeridaPendienteEnFormulario()) {
-            alert('Seleccione la empresa del formulario antes de consultar dep\u00f3sitos.');
-            enfocarEmpresaFormularioDeposito();
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        var $inputDep = $(this);
-        var sigDep = $inputDep.attr('data-siguiente') || '';
-        leerDepositoPorCodigo($inputDep.val(), this, function (data) {
-            var codDep = ($inputDep.val() || '').trim();
-            if (!sigDep || !$(sigDep).length) {
-                return;
-            }
-            if (codDep === '' || (data && data.id)) {
-                $(sigDep).trigger('focus');
-            }
-        });
+        procesarEnterCodigoDeposito($(this), e);
     });
 
 function esTeclaF1Deposito(e) {

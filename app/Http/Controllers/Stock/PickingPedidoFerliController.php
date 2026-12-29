@@ -47,7 +47,6 @@ class PickingPedidoFerliController extends Controller
         $estado = PedidoPickingFerliSupport::normalizarEstadoConsulta(
             (string) $request->input('estado', PedidoPickingFerliSupport::ESTADO_PENDIENTES)
         );
-        $consultar = $request->boolean('consultar');
 
         $resuelto = PedidoPickingFerliSupport::resolverPickingConsulta(
             $pickingId > 0 ? $pickingId : null,
@@ -60,21 +59,23 @@ class PickingPedidoFerliController extends Controller
             PedidoPickingFerliSupport::setPickingActivoId($pickingId);
         }
 
-        $lineas = collect();
-        if ($consultar) {
-            $lineas = PedidoPickingFerliSupport::lineasPendientes(
-                $clienteId > 0 ? $clienteId : null,
-                $depositoId > 0 ? $depositoId : null,
-                $loteDesde !== '' ? $loteDesde : null,
-                $loteHasta !== '' ? $loteHasta : null,
-                $pickingId > 0 ? $pickingId : null,
-                $pickingId <= 0 && $pickingCodigo > 0 ? $pickingCodigo : null,
-                false,
-                $estado,
-            );
-        }
+        $lineas = PedidoPickingFerliSupport::lineasPendientes(
+            $clienteId > 0 ? $clienteId : null,
+            $depositoId > 0 ? $depositoId : null,
+            $loteDesde !== '' ? $loteDesde : null,
+            $loteHasta !== '' ? $loteHasta : null,
+            $pickingId > 0 ? $pickingId : null,
+            $pickingId <= 0 && $pickingCodigo > 0 ? $pickingCodigo : null,
+            false,
+            $estado,
+        );
 
-        $cliente_query = $this->clienteQuery->allQueryCargaPedido(['id', 'nombre', 'codigo']);
+        $clienteSeleccionado = $clienteId > 0
+            ? $this->clienteQuery->traeClienteporId($clienteId, ['id', 'codigo', 'nombre'])
+            : null;
+        if ($clienteId > 0 && ! $clienteSeleccionado) {
+            $clienteId = 0;
+        }
         $depositoQuery = Depmae::query()->paraUsuarioAutorizado()->orderBy('nombre');
         ReporteStockOtDepositoAmbitoSupport::aplicarSobreMaestro(
             $depositoQuery,
@@ -90,8 +91,10 @@ class PickingPedidoFerliController extends Controller
 
         return view('stock.picking_pedido.index', [
             'lineas' => $lineas,
-            'consultar' => $consultar,
+            'consultar' => true,
             'cliente_id' => $clienteId,
+            'cliente_codigo' => $clienteSeleccionado->codigo ?? '',
+            'cliente_nombre' => $clienteSeleccionado->nombre ?? '',
             'deposito_id' => $depositoId,
             'lote_desde' => $loteDesde,
             'lote_hasta' => $loteHasta,
@@ -100,7 +103,6 @@ class PickingPedidoFerliController extends Controller
             'picking_codigo' => $pickingCodigo > 0 ? $pickingCodigo : '',
             'picking_no_encontrado' => $pickingCodigo > 0 && $pickingActivo === null,
             'puede_borrar_picking' => PedidoPickingFerliSupport::puedeBorrarPicking($pickingId),
-            'cliente_query' => $cliente_query,
             'deposito_query' => $deposito_query,
             'puntoventa_query' => $puntoventa_query,
             'tipotransaccion_query' => $tipotransaccion_query,
