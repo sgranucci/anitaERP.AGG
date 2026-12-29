@@ -10,6 +10,20 @@ $(function () {
 
     var $form = $('#form-comprobante-proveedor');
     var comprobanteId = parseInt($form.attr('data-comprobante-id') || $form.data('comprobanteId') || '0', 10);
+
+    function soloDigitosCampoNumeracion(campo) {
+        if (!campo) {
+            return;
+        }
+        var limpio = String(campo.value || '').replace(/\D+/g, '');
+        if (campo.value !== limpio) {
+            campo.value = limpio;
+        }
+    }
+
+    $form.on('input', '#sucursal, #numerocomprobante', function () {
+        soloDigitosCampoNumeracion(this);
+    });
     // Deuda CC importada: la cabecera trae total y la grilla de conceptos viene vacía.
     // No pisar ese total hasta que el operador cargue un monto.
     var totalCabeceraInicial = 0;
@@ -4126,6 +4140,64 @@ $(function () {
         return '';
     }
 
+    function mensajeConceptoCcRepetido() {
+        var grupos = {};
+        $('#tbody-concepto-table tr.item-concepto').each(function () {
+            var $row = $(this);
+            var conceptoId = parseInt($row.find('.concepto_ivacompra_id').val() || '0', 10) || 0;
+            var ccId = parseInt($row.find('.cp-concepto-centrocosto').val() || '0', 10) || 0;
+            var monto = Math.abs(parseMonto($row.find('.monto').val() || '0'));
+            if (conceptoId <= 0 || ccId <= 0 || monto < 0.0001) {
+                return;
+            }
+            var clave = 'c:' + conceptoId + ':' + ccId;
+            if (!grupos[clave]) {
+                grupos[clave] = {
+                    nombre: String($row.find('.nombre_concepto_ivacompra').val() || ('concepto #' + conceptoId)),
+                    cc: String($row.find('.cp-concepto-centrocosto').attr('data-cc-codigo') || ccId),
+                    montos: []
+                };
+            }
+            grupos[clave].montos.push(monto);
+        });
+        if (typeof leerDebeGastoDesdeTabla === 'function') {
+            leerDebeGastoDesdeTabla().forEach(function (l) {
+                var cuentaId = parseInt(l.cuenta_id, 10) || 0;
+                var ccId = parseInt(l.centrocosto_id, 10) || 0;
+                var importe = Math.abs(parseFloat(l.importe) || 0);
+                if (cuentaId <= 0 || ccId <= 0 || importe < 0.0001) {
+                    return;
+                }
+                var clave = 'g:' + cuentaId + ':' + ccId;
+                if (!grupos[clave]) {
+                    grupos[clave] = {
+                        nombre: String(l.codigo || '') + ' ' + String(l.nombre || ('cuenta #' + cuentaId)),
+                        cc: String(ccId),
+                        montos: []
+                    };
+                }
+                grupos[clave].montos.push(importe);
+            });
+        }
+        var aviso = '';
+        $.each(grupos, function (_clave, g) {
+            if (aviso || !g.montos || g.montos.length < 2) {
+                return;
+            }
+            var min = Math.min.apply(null, g.montos);
+            var max = Math.max.apply(null, g.montos);
+            if ((max - min) > 1) {
+                return;
+            }
+            aviso = 'No se puede grabar: «' + String(g.nombre).trim() + '» está '
+                + g.montos.length + ' veces con el centro de costo ' + g.cc
+                + ' e importes iguales. Si es un prorrateo, cada renglón tiene que ir a un centro distinto'
+                + ' (solapa Asiento → Prorratear cuenta por CC).'
+                + ' Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';
+        });
+        return aviso;
+    }
+
     // Solo change: input corre en cada dígito del año y, en Chrome de Windows, deja el año en 000X.
     $('#fechacomprobante, #fechaiva').on('change', mensajeFechasCargaComprobante);
     mensajeFechasCargaComprobante();
@@ -4145,6 +4217,14 @@ $(function () {
         // El total es readonly y sale de los conceptos. En tipos sin asiento el preview
         // no lo recalcula: si no se vuelca acá, se graba 0 y el Libro IVA corta por V04.
         sincronizarTotalesDesdeConceptos();
+        var avisoCcRepetido = mensajeConceptoCcRepetido();
+        if (avisoCcRepetido) {
+            e.preventDefault();
+            mostrarSolapa('#cp-solapa-conceptos');
+            marcarTabActivo('cp-boton-conceptos');
+            alert(avisoCcRepetido);
+            return;
+        }
         if (contabilizado || String($form.attr('data-edicion-cuentas-con-pagos') || '') === '1') {
             return;
         }

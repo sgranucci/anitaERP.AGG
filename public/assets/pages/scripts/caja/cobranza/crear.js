@@ -1572,6 +1572,19 @@ var saldoFinalCobranza = 0;
 		return '';
 	}
 
+	function fechaComprobanteTexto(ymd)
+	{
+		var m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+		return m ? (m[3] + '/' + m[2] + '/' + m[1]) : '';
+	}
+
+	function asignarFechaComprobante($input, valor)
+	{
+		var ymd = normalizaFechaInputDate(valor);
+		$input.val(ymd);
+		$input.closest('td').find('.cob-fecha-texto').text(fechaComprobanteTexto(ymd));
+	}
+
 	function ncValorAutorizaCliente(valor) {
 		var texto = String(valor || '').trim().toLowerCase();
 		return texto === 'emite nota de credito' || texto === 's';
@@ -1707,8 +1720,8 @@ var saldoFinalCobranza = 0;
 				$fila.find('.idventa').val(item.idventa);
 				$fila.find('.idcuentacorriente').val(item.idcuentacorriente);
 				$fila.find('.codigocomprobante').val(item.codigo);
-				$fila.find('.fechacomprobante').val(normalizaFechaInputDate(item.fecha));
-				$fila.find('.fechavencimientocomprobante').val(normalizaFechaInputDate(item.fechavencimiento));
+				asignarFechaComprobante($fila.find('.fechacomprobante'), item.fecha);
+				asignarFechaComprobante($fila.find('.fechavencimientocomprobante'), item.fechavencimiento);
 				$fila.find('.monedacomprobante').val(item.moneda_id);
 				$fila.find('.cotizacioncomprobante').val(Number(item.cotizacion || 0).toFixed(4));
 

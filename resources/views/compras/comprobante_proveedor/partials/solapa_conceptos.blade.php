@@ -48,6 +48,8 @@
             En una nota de crédito o débito esa elección se hace al enviar el legajo (cuenta de la OC u otra cuenta).
             En ND/NC se puede cambiar después en la solapa <strong>Asiento contable</strong>.
             Sin OC ni COM se indica también en esa solapa.
+            Si el mismo concepto se abre en varios centros, use <strong>Prorratear cuenta por CC</strong>:
+            no puede repetirse el mismo centro con importes iguales.
             Los impuestos usan la cuenta del maestro de conceptos.
             @if ($cpImputacionManual)
                 El contrato exige la <strong>cuenta DEBE</strong> del neto: se toma de la cuenta cargada en el contrato.

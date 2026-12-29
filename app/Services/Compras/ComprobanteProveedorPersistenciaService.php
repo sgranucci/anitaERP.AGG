@@ -23,6 +23,7 @@ use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
+use App\Support\Compras\ComprobanteProveedorConceptoCcRepetidoSupport;
 use App\Support\Compras\ComprobanteProveedorConceptosIvaCoherenciaSupport;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
 use App\Support\Compras\ComprobanteProveedorCuotasTotalSupport;
@@ -860,6 +861,10 @@ class ComprobanteProveedorPersistenciaService
                 'monto' => $concepto->monto,
             ]);
         }
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertComprobante($comprobante->fresh([
+            'comprobante_proveedor_conceptos',
+            'comprobante_proveedor_debe_gastos',
+        ]) ?? $comprobante);
 
         foreach ($prefill['articulos'] ?? [] as $i => $articulo) {
             Comprobante_Proveedor_Articulo::query()->create([
@@ -1155,6 +1160,7 @@ class ComprobanteProveedorPersistenciaService
 
         $totalGuardado = round(abs((float) ($comprobante->total ?? 0)), 2);
         $lineas = $this->assertConceptosConservanMontos($comprobante, $request, $totalGuardado);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas);
 
         $snapshotConceptos = [];
         foreach ($comprobante->comprobante_proveedor_conceptos as $fila) {
@@ -1431,6 +1437,7 @@ class ComprobanteProveedorPersistenciaService
         );
         // Importes del formulario: no recalcular el gravado desde el IVA.
         $lineas = ComprobanteProveedorConceptosIvaCoherenciaSupport::normalizarYValidar($lineas, [], true);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas);
         $fechaYmd = null;
         if ($comprobante->fechacomprobante instanceof \DateTimeInterface) {
             $fechaYmd = $comprobante->fechacomprobante->format('Y-m-d');
@@ -1532,6 +1539,7 @@ class ComprobanteProveedorPersistenciaService
             return;
         }
         ComprobanteProveedorDebeGastoSupport::assertSumaCuadraConNeto($lineas, $neto);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasDebeGasto($lineas);
         ComprobanteProveedorNetoCuentaIvaSupport::assertCuentasDebeGasto(
             array_map(static fn (array $l): int => (int) ($l['cuentacontable_id'] ?? 0), $lineas)
         );

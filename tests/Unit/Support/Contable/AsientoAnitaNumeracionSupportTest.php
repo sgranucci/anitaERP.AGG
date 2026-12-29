@@ -97,6 +97,24 @@ class AsientoAnitaNumeracionSupportTest extends TestCase
         }
     }
 
+    public function test_where_asiento_empresa_entra_por_numero_y_conserva_la_empresa(): void
+    {
+        $where = AsientoAnitaNumeracionSupport::whereAsientoEmpresa('2', '866724');
+
+        $this->assertSame(' WHERE ctav_nro_asiento = 866724 AND ctav_empresa + 0 = 2', $where);
+        $this->assertNull(\App\ApiAnita::mensajeWhereArmadoInseguro('delete', 'ctamov', $where));
+        $this->assertSame(
+            " WHERE ctav_empresa = 'A1' AND ctav_nro_asiento = '10'",
+            AsientoAnitaNumeracionSupport::whereAsientoEmpresa('A1', 10),
+        );
+    }
+
+    public function test_where_asiento_empresa_no_arma_borrado_sin_clave(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        AsientoAnitaNumeracionSupport::whereAsientoEmpresa('', 866724);
+    }
+
     public function test_where_ocupacion_solo_numero_ferli_e_interforming(): void
     {
         $prev = config('app.empresa');

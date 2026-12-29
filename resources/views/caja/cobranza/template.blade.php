@@ -11,14 +11,16 @@
             <input type="hidden" class="descuento_cc_origen_id" name="descuento_cc_origen_ids[]" value="" />
             <input type="hidden" class="descuento_leyenda" name="descuento_leyendas[]" value="" />
         </td>
-        <td>
+        <td class="cob-col-comprobante">
             <input type="text" class="codigocomprobante form-control" name="codigocomprobantes[]" value="" >
         </td>
-        <td>
-            <input type="date" class="fechacomprobante form-control" name="fechacomprobantes[]" value="" readonly>
+        <td class="cob-col-fecha align-middle">
+            <input type="hidden" class="fechacomprobante" name="fechacomprobantes[]" value="">
+            <span class="cob-fecha-texto"></span>
         </td>
-        <td>
-            <input type="date" class="fechavencimientocomprobante form-control" name="fechavencimientocomprobantes[]" value="" readonly>
+        <td class="cob-col-fecha align-middle">
+            <input type="hidden" class="fechavencimientocomprobante" name="fechavencimientocomprobantes[]" value="">
+            <span class="cob-fecha-texto"></span>
         </td>
         <td>
             <select name="monedacomprobante_ids[]" data-placeholder="Moneda" class="monedacomprobante form-control" readonly data-fouc>

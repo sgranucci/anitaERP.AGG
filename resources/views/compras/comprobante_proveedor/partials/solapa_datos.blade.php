@@ -265,10 +265,12 @@
                         @endforeach
                     </select>
                     <span class="text-muted">#</span>
-                    <input type="number" name="sucursal" id="sucursal" class="form-control text-right"
+                    <input type="text" name="sucursal" id="sucursal" class="form-control text-right"
+                        inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"
                         value="{{ old('sucursal', $data->sucursal ?? '') }}" required style="width:5.5rem; flex:0 0 5.5rem;">
                     <span class="text-muted">#</span>
-                    <input type="number" name="numerocomprobante" id="numerocomprobante" class="form-control text-right"
+                    <input type="text" name="numerocomprobante" id="numerocomprobante" class="form-control text-right"
+                        inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"
                         value="{{ old('numerocomprobante', $data->numerocomprobante ?? '') }}" required style="flex:1; min-width:7rem;">
                 </div>
                 <small id="cp-numeracion-auto-hint" class="form-text text-info d-none">
