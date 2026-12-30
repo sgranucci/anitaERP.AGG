@@ -56,14 +56,18 @@ class ConsultaMaestro_SueldosController extends Controller
         return response()->json(['data' => $html]);
     }
 
-    public function leerPorCodigo(string $maestro, string $codigo): JsonResponse
+    public function leerPorCodigo(Request $request, string $maestro, string $codigo): JsonResponse
     {
         $cfg = $this->config($maestro);
         $this->assertPuedeConsultar($cfg);
 
+        // Código inexistente: 200 + id 0 cuando el JS lo sabe manejar. Las pantallas abiertas con el JS
+        // anterior siguen recibiendo 404; si no, conservarían el registro elegido antes.
+        $estadoNoEncontrado = $request->boolean('acepta_vacio') ? 200 : 404;
+
         $codigo = trim($codigo);
         if ($codigo === '') {
-            return response()->json(['error' => 'Código vacío'], 404);
+            return response()->json(['id' => 0, 'error' => 'Código vacío'], $estadoNoEncontrado);
         }
 
         $model = $cfg['model'];
@@ -73,7 +77,7 @@ class ConsultaMaestro_SueldosController extends Controller
             $row = $model::query()->where('codigo', (int) $codigo)->first();
         }
         if ($row === null) {
-            return response()->json(['error' => $cfg['label'].' no encontrado'], 404);
+            return response()->json(['id' => 0, 'error' => $cfg['label'].' no encontrado'], $estadoNoEncontrado);
         }
 
         return response()->json($this->payload($cfg, $row));

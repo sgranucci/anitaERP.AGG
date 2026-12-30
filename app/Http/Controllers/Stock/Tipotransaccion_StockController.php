@@ -201,7 +201,8 @@ class Tipotransaccion_StockController extends Controller
                 ? $abrevUpper.' es un comprobante de venta. En movimientos de stock no existe: usá ENT, SAL, TRA u otro tipo de esta pantalla.'
                 : 'Tipo de transacción no encontrado';
 
-            return response()->json(['error' => $mensaje], 404);
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (código mal tipeado).
+            return response()->json(['id' => 0, 'error' => $mensaje]);
         }
 
         return response()->json([

@@ -5,6 +5,7 @@ namespace App\Services\Stock;
 use App\ApiAnita;
 use App\Models\Compras\Ordencompra;
 use App\Models\Configuracion\Moneda;
+use App\Support\Compras\AnticipoFacturaSinOcAnitaSupport;
 use App\Support\Compras\AnticipoProrrateoComSupport;
 use App\Support\Compras\ComprobanteProveedorAnticipoPctSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
@@ -1200,8 +1201,9 @@ class RecepcionProveedorAsientoService
 
     /**
      * Saldo de anticipo en la moneda de la recepción.
-     * Primero el asiento del ERP (factura y COM ya confirmadas de la OC).
-     * Si ese comprobante no está en el ERP, ctamov y subdiario de Anita:
+     * Primero el asiento del ERP (factura y COM ya confirmadas de la OC), más las facturas
+     * importadas sin OC que aplicped asigna a esta ({@see AnticipoFacturaSinOcAnitaSupport}).
+     * Si una COM previa no está en el ERP, ctamov y subdiario de Anita:
      * el detalle del subdiario manda y el ctamov cubre lo que no está ahí.
      *
      * @param  array<int, string>  $codigosCuenta  cuentacontable_id => codigo
@@ -1327,6 +1329,14 @@ class RecepcionProveedorAsientoService
                 (int) $fila->numerocomprobante,
             )] = true;
             $asientosFactura[] = (int) $fila->asiento_id;
+        }
+        foreach (AnticipoFacturaSinOcAnitaSupport::deOrden(
+            (int) $oc->empresa_id,
+            (int) $oc->proveedor_id,
+            (int) $oc->numeroordencompra,
+            array_map('intval', array_keys($codigosCuenta)),
+        ) as $factura) {
+            $asientosFactura[] = (int) $factura['asiento_id'];
         }
         $this->acumularMovimientosAsientoErp(
             $saldos,
@@ -1565,6 +1575,7 @@ class RecepcionProveedorAsientoService
 
     /**
      * Comprobantes distintos en aplicped vinculados a la OC (aplp_ref_* = PEP).
+     * excluirCom false trae solo COM; true trae todo menos COM.
      *
      * @return list<object>
      */

@@ -40,6 +40,7 @@ use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPeriodoLockSup
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReclaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaCanjeLegajoSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReferenciaSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReglasSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaResidualReglaSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaResultadoCache;
@@ -847,6 +848,11 @@ class ConciliacionBancariaService
             array_merge($contables, $anteriores),
             static fn (array $mov): bool => ! ConciliacionBancariaSinConciliarReporteSupport::esMovimientoCierreRendicionMaquinas($mov),
         ));
+        $contablesTablero = ConciliacionBancariaReemplazoEcheqSupport::enriquecer(
+            $contablesTablero,
+            $empresaId,
+            $cuentacajaId,
+        );
 
         return [
             'contables' => $contablesTablero,
@@ -993,6 +999,7 @@ class ConciliacionBancariaService
         }
         // Relee origen/revertido por caja_movimiento_id / asiento_id aunque el POST traiga poco.
         $contables = ConciliacionBancariaAnulacionVinculoSupport::enriquecerContables($contables);
+        $contables = ConciliacionBancariaReemplazoEcheqSupport::enriquecer($contables, $empresaId, $cuentacajaId);
 
         $fechaRef = self::fechaDesdeYmdOString($contables[0]['fecha'] ?? $contables[0]['fecha_fmt'] ?? null);
         $this->assertEditableDesdeFechas($empresaId, $cuentacajaId, $fechaRef, null, $usuarioId);
@@ -1060,6 +1067,7 @@ class ConciliacionBancariaService
                 $hayAnula = $hayAnula
                     || ConciliacionBancariaAnulacionVinculoSupport::esAnulacionEstructural($mov)
                     || ConciliacionBancariaPendienteSupport::esAnulaChequeContable($mov)
+                    || ConciliacionBancariaReemplazoEcheqSupport::esPataAnulacion($mov)
                     || ConciliacionBancariaReferenciaSupport::extraerTransferenciaAnulada($mov) !== null
                     || ConciliacionBancariaReferenciaSupport::extraerOrdenPagoAnulada($mov) !== null
                     || ConciliacionBancariaReferenciaSupport::extraerEgresoIngresoAnulado($mov) !== null;
@@ -2786,7 +2794,7 @@ class ConciliacionBancariaService
             $movs[] = $fila;
         }
 
-        return $movs;
+        return ConciliacionBancariaReemplazoEcheqSupport::enriquecer($movs, 0, $cuentacajaId);
     }
 
     /** @var array<int, array<string, true>> */

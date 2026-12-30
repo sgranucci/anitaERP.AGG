@@ -12,6 +12,44 @@ base del día anterior. Los desvíos con el mismo exceso se listan como **ya inf
 
 OPA no entra: las mira `compras:auditar-deuda-ficha-proveedor`.
 
+Desde el 30/12/2026 también se cuentan las facturas importadas de Anita sin `ordencompra_id`
+cuando `aplicped` las asigna a una sola OC (`AnticipoFacturaSinOcAnitaSupport`). Son las mismas
+que usa la recepción para calcular el saldo de anticipo. Si Anita no responde, el mail lo avisa
+y no se guarda la base del día.
+
+Desde la misma fecha, los asientos manuales que reclasifican entre anticipo y provisión con el
+número de OC suman del lado de la recepción. Así cierran las OC 223429 (asiento 240973) y
+223218 (asiento 371030).
+
+## Anticipo sin aplicar en la COM
+
+Control agregado el 30/12/2026 por la OC 217717 (COM 170592). Código: `AnticipoSinAplicarComSupport`.
+
+Alerta cuando una OC tiene saldo en anticipos y una COM acreditó provisión de facturas a recibir.
+La alerta se repite **todos los días** hasta que se corrija.
+
+- Mira OC con cualquier tratamiento (ANTICIPADA y NO ANTICIPADA), salvo contratos.
+- Toma las cuentas de anticipo que usa la recepción (proveedores, bienes de uso e intangibles).
+- Solo alerta por COM generadas en el ERP desde la primera factura anticipada y desde
+  `COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_SIN_APLICAR_DESDE` (vacío = todas). En producción
+  es `2026-10-27`, el día siguiente al arreglo del cálculo de anticipos; deja afuera residuos
+  anteriores en USD de las OC 222199, 222445 y 221625.
+- Importe = el menor entre el anticipo disponible y lo que esas COM dejaron en provisión.
+  En OC con prorrateo se respeta el porcentaje hasta completar la OC.
+- Descuenta devoluciones y asientos manuales que referencian la OC (`nro_ordencompra` en la línea
+  u `ordencompra_id` en la cabecera).
+- Para corregir: pasar el Haber de la COM a la cuenta de anticipo, o hacer un asiento de
+  reclasificación con el número de OC en las dos líneas.
+
+### Correcciones del 30/12/2026
+
+- OC abiertas de Biyemas pasadas a ANTICIPADA (ERP y `penmp_es_anticipo`): 221772, 221520 y 214960.
+  Las de Bocamazzi (206679 y 206680) quedaron afuera: los asientos 221993 y 226110 del 01/06/2026
+  ya mandaron el anticipo a gasto, aunque contra 114040001 y la factura estaba en 123010007.
+- Haber de COM pasado de 211010004 a anticipos (ERP y `ctamov`): 170345, 170978, 170591, 170983,
+  170271, 171189 (USD 27.263,85 contra 27.263,84 facturados) y 171233 (530.447,58 a anticipos y
+  52.706,84 en provisión). La 170986 la corrigió Contabilidad ese mismo día.
+
 ---
 
 ## Base vigente (aceptada)
@@ -140,6 +178,7 @@ en la base del 20/11 para que queden como ya informadas.
 - El desvío es de atribución: el auditor solo toma una factura para la OC por
   `comprobante_proveedor.ordencompra_id`, y esta factura no lo tiene (factura 0 contra recepción 265.000).
 - Pendiente: vincular CP 33963 con la OC 34318 (y su cuota 34704). Con eso el exceso pasa a 0.
+- 30/12/2026: el auditor reconoce la factura por `aplicped` y el desvío desaparece.
 
 ### Por qué 222473 y 223750 alertaron el 28/11
 
@@ -154,4 +193,6 @@ para que queden como ya informadas desde el 29/11. Si cambia el exceso de cualqu
 
 ```bash
 php artisan compras:auditar-factura-anticipada-recepcion --empresa=1 --sin-mail
+# Sin mail y sin guardar la base del día
+php artisan compras:auditar-factura-anticipada-recepcion --dry-run
 ```

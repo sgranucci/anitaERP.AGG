@@ -20,11 +20,19 @@ class RevisarEnvaseFacturaRecepcionJob implements ShouldBeUnique, ShouldQueue
     use InteractsWithQueue;
     use Queueable;
 
-    public int $tries = 1;
+    /** Espera entre intentos cuando el worker todavía tiene la configuración anterior a un deploy. */
+    private const ESPERA_SIN_HANDLER_SEGUNDOS = 900;
+
+    /** Los intentos extra solo cubren la espera sin handler (6 × 15 min > reciclado horario de workers). */
+    public int $tries = 7;
+
+    public int $maxExceptions = 1;
+
+    public bool $failOnTimeout = true;
 
     public int $timeout = 900;
 
-    public int $uniqueFor = 1800;
+    public int $uniqueFor = 7200;
 
     public function __construct(
         public readonly int $precargaId,
@@ -39,7 +47,18 @@ class RevisarEnvaseFacturaRecepcionJob implements ShouldBeUnique, ShouldQueue
     public function handle(RecepcionProveedorEnvaseFacturaService $service): void
     {
         try {
-            $service->revisarYAvisar($this->precargaId, $this->recepcionId);
+            if ($service->revisarYAvisar($this->precargaId, $this->recepcionId)) {
+                return;
+            }
+
+            $contexto = ['precarga_id' => $this->precargaId, 'recepcion_id' => $this->recepcionId, 'intento' => $this->attempts()];
+            if ($this->job !== null && $this->connection !== 'sync' && $this->attempts() < $this->tries) {
+                Log::info('envase_factura.reprogramado_sin_handler', $contexto);
+                $this->release(self::ESPERA_SIN_HANDLER_SEGUNDOS);
+
+                return;
+            }
+            Log::warning('envase_factura.sin_handler', $contexto);
         } catch (Throwable $e) {
             // Es un control informativo: sin PDF legible o sin OCR instalado, se registra y sigue.
             Log::warning('envase_factura.revisar', [

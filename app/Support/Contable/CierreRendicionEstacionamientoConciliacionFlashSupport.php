@@ -153,7 +153,7 @@ final class CierreRendicionEstacionamientoConciliacionFlashSupport
         try {
             $desglose = $this->flashSupport->desglosePorEmpresaJornada($desde, $hasta, [$empresaCodigoAnita]);
         } catch (\Throwable $e) {
-            throw new \RuntimeException('No se pudo leer flash (caja Anita): '.$e->getMessage(), 0, $e);
+            throw new \RuntimeException((GastronomiaControlFlashSupport::leeDesdeErp() ? 'No se pudo leer el flash: ' : 'No se pudo leer flash (caja Anita): ').$e->getMessage(), 0, $e);
         }
 
         $porEmpresa = $desglose[$empresaCodigoAnita] ?? [];

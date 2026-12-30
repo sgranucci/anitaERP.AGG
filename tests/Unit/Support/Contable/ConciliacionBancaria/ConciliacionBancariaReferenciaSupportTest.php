@@ -297,4 +297,25 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerOrdenPagoContable($original));
         $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($original));
     }
+
+    public function test_iev_reemplazo_echeq_reconoce_prefijo_y_pata(): void
+    {
+        $debe = [
+            'tipo_comp' => 'IEV',
+            'descripcion' => 'REEMPLAZO DE ECHEQ NRO 7580341',
+            'debe' => 21100.01,
+            'haber' => 0,
+        ];
+        $haber = [
+            'tipo_comp' => 'IEV',
+            'descripcion' => 'REEMPLAZO DE ECHEQ NRO 7580341',
+            'debe' => 0,
+            'haber' => 21100.01,
+        ];
+
+        $this->assertSame('7580341', \App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::prefijoDesdeDescripcion($debe));
+        $this->assertTrue(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::esPataAnulacion($debe));
+        $this->assertTrue(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::esPataVigente($haber));
+        $this->assertFalse(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($debe));
+    }
 }

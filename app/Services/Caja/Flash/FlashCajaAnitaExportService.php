@@ -160,7 +160,7 @@ final class FlashCajaAnitaExportService
         if (! (bool) config('flash_caja_anita.escritura_habilitada', true)) {
             return [
                 'resultado' => self::RESULTADO_OMITIDO_DESHABILITADO,
-                'mensaje' => 'Escritura Anita deshabilitada.',
+                'mensaje' => '',
             ];
         }
 

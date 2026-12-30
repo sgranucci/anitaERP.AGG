@@ -126,11 +126,19 @@ final class GastronomiaConciliacionFlashSupport
             ? ' [jornada flash '.$fechaFlashEtiqueta.']'
             : '';
 
-        $descripcion = $esGastro
-            ? ($incluyeVending
-                ? 'Flash gastro: flash_ayb Anita (AyB+vending, sin discriminar) vs ERP/Rendg gastro+vending'
-                : 'Flash gastro: flash_ayb (Informix caja) vs rendgastro salón (AyB)')
-            : 'Flash estacionamiento: flash_estac (Informix caja) vs rendgastro estacionamiento';
+        if (GastronomiaControlFlashSupport::leeDesdeErp()) {
+            $descripcion = $esGastro
+                ? ($incluyeVending
+                    ? 'Flash gastro: AyB+vending del flash vs ERP/Rendg gastro+vending'
+                    : 'Flash gastro: AyB del flash vs rendgastro salón (AyB)')
+                : 'Flash estacionamiento: estacionamiento del flash vs rendgastro estacionamiento';
+        } else {
+            $descripcion = $esGastro
+                ? ($incluyeVending
+                    ? 'Flash gastro: flash_ayb Anita (AyB+vending, sin discriminar) vs ERP/Rendg gastro+vending'
+                    : 'Flash gastro: flash_ayb (Informix caja) vs rendgastro salón (AyB)')
+                : 'Flash estacionamiento: flash_estac (Informix caja) vs rendgastro estacionamiento';
+        }
 
         return [
             'tipo_fila' => $esGastro ? 'control_flash_gastro' : 'control_flash_estacionamiento',

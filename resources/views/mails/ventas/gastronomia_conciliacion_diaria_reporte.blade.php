@@ -24,7 +24,9 @@
             'total_vending' => 'TOTAL VENDING',
             'control_gastro_total' => 'Control día (neto)',
             'control_flash' => 'Control flash (caja)',
-            'control_flash_gastro' => 'Flash gastro (AyB+vending Anita vs ERP/Rendg)',
+            'control_flash_gastro' => \App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp()
+                ? 'Flash gastro (AyB+vending vs ERP/Rendg)'
+                : 'Flash gastro (AyB+vending Anita vs ERP/Rendg)',
             'control_flash_estacionamiento' => 'Flash estac. (vs rendg)',
             default => (string) ($fila['tipo_pv'] ?? $fila['tipo_fila'] ?? '—'),
         };
@@ -70,7 +72,7 @@
 @endif
 
 <p style="margin:16px 0 8px 0;">
-    Adjunto Excel (y CSV) por circuito: <strong>GASTRO</strong> (sal&oacute;n), <strong>ESTACIONAMIENTO</strong> (PV ERP vs rendgastro), <strong>VENDING</strong> (rendiciones ERP vs rendgastro), <strong>FLASH</strong> (caja Informix: flash_ayb = AyB + vending; flash_estac vs rendgastro; jornada anterior a la auditada).
+    Adjunto Excel (y CSV) por circuito: <strong>GASTRO</strong> (sal&oacute;n), <strong>ESTACIONAMIENTO</strong> (PV ERP vs rendgastro), <strong>VENDING</strong> (rendiciones ERP vs rendgastro), <strong>FLASH</strong> ({{ \App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp() ? 'flash ERP: AyB + vending y estacionamiento vs rendgastro' : 'caja Informix: flash_ayb = AyB + vending; flash_estac vs rendgastro' }}; jornada anterior a la auditada).
 </p>
 
 @foreach ($informe['empresas'] ?? [] as $empresa)

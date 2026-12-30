@@ -11,7 +11,8 @@ class AuditarFacturaAnticipadaRecepcionCommand extends Command
 {
     protected $signature = 'compras:auditar-factura-anticipada-recepcion
                             {--empresa= : Solo esta empresa_id}
-                            {--sin-mail : No envía correo}';
+                            {--sin-mail : No envía correo}
+                            {--dry-run : No envía correo ni guarda la base del día}';
 
     protected $description = 'Auditor factura anticipada vs recepción en cuenta de anticipos';
 
@@ -25,18 +26,19 @@ class AuditarFacturaAnticipadaRecepcionCommand extends Command
 
         $empresaOpt = trim((string) ($this->option('empresa') ?? ''));
         $empresaId = $empresaOpt !== '' ? (int) $empresaOpt : null;
-        $enviarMail = ! (bool) $this->option('sin-mail');
+        $dryRun = (bool) $this->option('dry-run');
+        $enviarMail = ! $dryRun && ! (bool) $this->option('sin-mail');
 
         $this->line(sprintf(
             'Auditor factura anticipada vs recepción · empresas %s%s',
             $empresaId !== null && $empresaId > 0
                 ? (string) $empresaId
                 : implode(',', (array) config('compras.factura_anticipada_recepcion_auditor.empresas', [1, 2, 3])),
-            $enviarMail ? '' : ' · sin mail',
+            $dryRun ? ' · simulación' : ($enviarMail ? '' : ' · sin mail'),
         ));
 
         try {
-            $salida = $service->ejecutar($enviarMail, $empresaId);
+            $salida = $service->ejecutar($enviarMail, $empresaId, ! $dryRun);
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
 
@@ -45,12 +47,13 @@ class AuditarFacturaAnticipadaRecepcionCommand extends Command
 
         foreach ($salida['empresas'] ?? [] as $emp) {
             $this->table(
-                ['Empresa', 'Órdenes', 'Nuevos', 'Ya informados', 'Diff cotiz.', 'Pendientes', 'Exceso', 'Mail'],
+                ['Empresa', 'Órdenes', 'Nuevos', 'Ya informados', 'Sin aplicar', 'Diff cotiz.', 'Pendientes', 'Exceso', 'Mail'],
                 [[
                     (string) ($emp['empresa_nombre'] ?? $emp['empresa_id'] ?? ''),
                     (string) ($emp['ordenes_total'] ?? 0),
                     (string) ($emp['desvios_nuevos_total'] ?? 0),
                     (string) ($emp['desvios_informados_total'] ?? 0),
+                    (string) ($emp['sin_aplicar_total'] ?? 0),
                     (string) ($emp['diff_cotizacion_total'] ?? 0),
                     (string) ($emp['pendientes_total'] ?? 0),
                     number_format((float) ($emp['exceso_recepcion'] ?? 0), 2, ',', '.'),
@@ -67,6 +70,21 @@ class AuditarFacturaAnticipadaRecepcionCommand extends Command
                     number_format((float) ($fila['factura'] ?? 0), 2, ',', '.'),
                     number_format((float) ($fila['recepcion'] ?? 0), 2, ',', '.'),
                     number_format((float) ($fila['exceso_recepcion'] ?? 0), 2, ',', '.'),
+                ));
+            }
+            if (! empty($emp['sin_aplicar_error'])) {
+                $this->error((string) $emp['sin_aplicar_error']);
+            }
+            foreach ($emp['sin_aplicar'] ?? [] as $fila) {
+                $this->warn(sprintf(
+                    'SIN APLICAR OC %s | %s | COM %s | %s %s | cuenta %s | %s',
+                    $fila['numeroordencompra'],
+                    $fila['proveedor'],
+                    implode(', ', $fila['coms']),
+                    $fila['moneda'],
+                    number_format((float) $fila['sin_aplicar'], 2, ',', '.'),
+                    $fila['cuenta_codigo'],
+                    $fila['motivo'],
                 ));
             }
             foreach (array_slice($emp['desvios_informados'] ?? [], 0, 15) as $fila) {

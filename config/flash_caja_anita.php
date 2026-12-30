@@ -12,6 +12,7 @@ return [
 
     /**
      * Al generar el flash en el ERP, insertar en Anita si no hay registro nativo.
+     * false: el flash vive solo en el ERP y los controles de conciliación lo leen de flash_caja.
      */
     'escritura_habilitada' => filter_var(env('FLASH_CAJA_ANITA_ESCRITURA', true), FILTER_VALIDATE_BOOLEAN),
 ];

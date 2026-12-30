@@ -6,6 +6,7 @@ namespace App\Services\Compras;
 
 use App\Mail\Compras\ProveedorFacturaAnticipadaRecepcionAuditorMail;
 use App\Models\Configuracion\Empresa;
+use App\Support\Compras\AnticipoSinAplicarComSupport;
 use App\Support\Compras\ProveedorFacturaAnticipadaRecepcionDesvioBaselineSupport;
 use App\Support\Compras\ProveedorFacturaAnticipadaRecepcionSupport;
 use App\Support\Mail\EmailsMultiplesSupport;
@@ -17,25 +18,29 @@ use Throwable;
 /**
  * Auditor diario: recepción en anticipos no puede superar la factura anticipada de la OC.
  * Persiste desvíos por día; alerta solo si hay desvío nuevo o el exceso cambió.
+ * Además alerta todos los días por COM que fueron a provisión con anticipo disponible.
  */
 final class ProveedorFacturaAnticipadaRecepcionAuditorService
 {
     public function __construct(
         private readonly ProveedorFacturaAnticipadaRecepcionSupport $support,
         private readonly ProveedorFacturaAnticipadaRecepcionDesvioBaselineSupport $baseline,
+        private readonly AnticipoSinAplicarComSupport $sinAplicar,
     ) {
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function ejecutar(bool $enviarMail = true, ?int $empresaId = null): array
+    public function ejecutar(bool $enviarMail = true, ?int $empresaId = null, bool $guardarBase = true): array
     {
         $config = config('compras.factura_anticipada_recepcion_auditor', []);
         $tolerancia = (float) ($config['tolerancia'] ?? 1);
         $limite = max(10, (int) ($config['limite_filas_mail'] ?? 120));
         $mailSiempre = filter_var($config['mail_siempre'] ?? true, FILTER_VALIDATE_BOOLEAN);
         $fecha = Carbon::today()->toDateString();
+        $sinAplicarDesde = trim((string) ($config['sin_aplicar_desde'] ?? ''));
+        $sinAplicarDesde = $sinAplicarDesde !== '' ? Carbon::parse($sinAplicarDesde)->toDateString() : null;
 
         $empresasCfg = $this->empresasAAuditar($empresaId, $config);
         $salida = [
@@ -58,10 +63,17 @@ final class ProveedorFacturaAnticipadaRecepcionAuditorService
                 $fecha,
                 $desvios,
                 $tolerancia,
+                // Sin Anita faltarían facturas: no se pisa la base con desvíos incompletos.
+                $guardarBase && empty($detalle['error_anita']),
             );
             $nuevos = array_values($base['desvios_nuevos'] ?? []);
             $informados = array_values($base['desvios_informados'] ?? []);
-            $requiereAlerta = ! empty($base['requiere_alerta']);
+            $sinAplicar = $this->auditarSinAplicar((int) $empresa->id, $tolerancia, $sinAplicarDesde);
+            if (! empty($detalle['error_anita'])) {
+                $sinAplicar['error'] ??= 'No se pudo leer Anita: faltan las facturas importadas sin vínculo con la OC.';
+            }
+            $casos = $sinAplicar['casos'];
+            $requiereAlerta = ! empty($base['requiere_alerta']) || $casos !== [];
             $paquete = [
                 'fecha' => $fecha,
                 'fecha_fmt' => $salida['fecha_fmt'],
@@ -94,6 +106,11 @@ final class ProveedorFacturaAnticipadaRecepcionAuditorService
                     static fn (array $f): float => (float) ($f['exceso_recepcion'] ?? 0),
                     $nuevos
                 )), 2),
+                'sin_aplicar' => array_slice($casos, 0, $limite),
+                'sin_aplicar_total' => count($casos),
+                'sin_aplicar_truncados' => max(0, count($casos) - $limite),
+                'sin_aplicar_importe' => round(array_sum(array_column($casos, 'sin_aplicar_local')), 2),
+                'sin_aplicar_error' => $sinAplicar['error'],
                 'mail_enviado' => false,
                 'mail_destino' => null,
                 'mail_error' => null,
@@ -118,6 +135,32 @@ final class ProveedorFacturaAnticipadaRecepcionAuditorService
         }
 
         return $salida;
+    }
+
+    /**
+     * Una falla de este control se informa en el mail y no frena el resto del auditor.
+     *
+     * @return array{casos: list<array<string, mixed>>, error: ?string}
+     */
+    private function auditarSinAplicar(int $empresaId, float $tolerancia, ?string $desde): array
+    {
+        try {
+            $r = $this->sinAplicar->auditar($empresaId, $tolerancia, $desde);
+
+            return [
+                'casos' => $r['casos'],
+                'error' => $r['error_anita'] === null
+                    ? null
+                    : 'No se pudo leer Anita: faltan las facturas importadas sin vínculo con la OC.',
+            ];
+        } catch (Throwable $e) {
+            Log::error('factura_anticipada_recepcion_auditor.sin_aplicar_error', [
+                'empresa_id' => $empresaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['casos' => [], 'error' => 'No se pudo controlar el anticipo sin aplicar: '.$e->getMessage()];
+        }
     }
 
     /**

@@ -345,6 +345,7 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             if (in_array($fila['tip'], ['OPP', 'OPA'], true) && (string) ($fila['cheque_ref'] ?? '') !== '') {
                 $fila['tip'] = 'CHP';
             }
+            $fila = self::tipificarReemplazoEcheq($fila, $mov);
             $fila['detalle'] = (string) ($mov['descripcion'] ?? $mov['emisor'] ?? '');
             $filas[] = $fila;
         }
@@ -1181,12 +1182,43 @@ final class ConciliacionBancariaSinConciliarReporteSupport
             $tip = 'CHP';
         }
         $f['tip'] = $tip;
+        $f = self::tipificarReemplazoEcheq($f, $mov);
 
         return [
             'tip' => (string) $f['tip'],
             'numero' => (string) $f['numero'],
             'f_mov_ord' => (string) $f['f_mov_ord'],
         ];
+    }
+
+    /**
+     * IEV «REEMPLAZO DE ECHEQ»: Anita lo lista como ACP del cheque anulado y CHP del vigente.
+     *
+     * @param  array<string, mixed>  $fila
+     * @param  array<string, mixed>  $mov
+     * @return array<string, mixed>
+     */
+    private static function tipificarReemplazoEcheq(array $fila, array $mov): array
+    {
+        if (! ConciliacionBancariaReemplazoEcheqSupport::esReemplazo($mov)) {
+            return $fila;
+        }
+        $nro = (string) ($fila['cheque_ref'] ?? '');
+        if ($nro === '') {
+            $nro = (string) (ConciliacionBancariaReemplazoEcheqSupport::numeroChequeDelMovimiento($mov) ?? '');
+        }
+        if ($nro === '') {
+            return $fila;
+        }
+        $fila['cheque_ref'] = $nro;
+        $fila['numero'] = $nro;
+        if (ConciliacionBancariaReemplazoEcheqSupport::esPataVigente($mov)) {
+            $fila['tip'] = 'CHP';
+        } elseif (ConciliacionBancariaReemplazoEcheqSupport::esPataAnulacion($mov)) {
+            $fila['tip'] = 'ACP';
+        }
+
+        return $fila;
     }
 
     private static function desdeContable(array $mov): array

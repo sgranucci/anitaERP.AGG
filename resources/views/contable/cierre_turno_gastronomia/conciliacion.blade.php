@@ -21,9 +21,13 @@
                     <strong>C&oacute;mo leer la conciliaci&oacute;n</strong>
                     <ul class="mb-0 pl-3">
                         <li><strong>Facturaci&oacute;n</strong> = &Sigma; cierres de turno + post-cierre Waitry (+ totem / agregados CAEA si hay).</li>
+                        @if (\App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp())
+                        <li><strong>Flash</strong> = AyB del flash diario de Caja de la misma fecha de jornada.</li>
+                        @else
                         <li><strong>Flash</strong> = <code>flash_ayb</code> Informix (caja) de la misma fecha de jornada.
                             Informix no discrimina vending (<code>flash_ayb</code> = AyB + vending); se resta el vending ERP
                             antes de comparar con la facturaci&oacute;n gastronom&iacute;a.</li>
+                        @endif
                         <li><strong>Asientos Waitry</strong> = snapshot del proceso de cierre (mismos componentes que la facturaci&oacute;n).</li>
                         <li><strong>Mayor Anita</strong> = neto haber (subdiario+ctamov) del d&iacute;a en las cuentas del control
                             (ventas / kiosco / tabaco / IVA d&eacute;bito y cr&eacute;dito fiscal), solo detalle gastronom&iacute;a;

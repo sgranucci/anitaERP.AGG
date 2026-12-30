@@ -14,6 +14,7 @@ use App\Repositories\Ventas\CategoriafidelidadEntregaGastronomiaRepositoryInterf
 use App\Repositories\Ventas\CategoriafidelidadGastronomiaRepositoryInterface;
 use App\Services\Stock\PrecioService;
 use App\Support\Stock\FormulaArticuloGastronomia;
+use App\Support\Ventas\Gastronomia\CanjeFidelidadCuentaExclusivaSupport;
 use App\Support\Ventas\GastronomiaDescuentoClienteInternoSupport;
 use App\Support\Ventas\GastronomiaFormulaOpcionalSeleccion;
 use App\Support\Wigos\WigosTrackdataNormalizer;
@@ -130,6 +131,8 @@ final class GastronomiaCategoriafidelidadCanjeService
         if ($cuenta->canje_fidelidad_pendiente) {
             throw new InvalidArgumentException('La cuenta ya tiene un canje de fidelidad pendiente de facturar.');
         }
+
+        CanjeFidelidadCuentaExclusivaSupport::exigirCuentaVacia($cuenta);
 
         $validacion = $this->validarTarjeta(
             $trackdata,

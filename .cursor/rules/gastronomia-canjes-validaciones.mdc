@@ -63,6 +63,7 @@ Se ejecuta en `erroresAntesDeEmitir` (validar-emision y emitir-factura).
 | Pendiente premio y código descuento ≠ `gastronomia.canje_premio_descuento_codigo` | Descuento incorrecto para canje premio |
 | Pendiente fidelidad y código descuento ≠ `gastronomia.canje_fidelidad_descuento_codigo` | Descuento incorrecto para canje fidelidad |
 | Pendiente y preview sin `sin_cobranza` | Debe ser cortesía ($0,01) con 100 % descuento |
+| Pendiente fidelidad con otros artículos o cantidad > 1 | La cuenta solo lleva el artículo canjeado |
 
 **API:** `POST validar-emision` y `POST emitir-factura` aceptan `facturacion_con_descuento` (boolean).
 
@@ -228,6 +229,7 @@ En el mismo preflight (no exclusivas de canje):
 | Cuenta `abierta` | |
 | Sin `canje_premio_pendiente` | |
 | Sin `canje_fidelidad_pendiente` previo | |
+| Cuenta sin líneas | `CanjeFidelidadCuentaExclusivaSupport`; en el POS, si la cuenta tiene artículos se abre una nueva |
 | Re-valida tarjeta (incluye canje hoy) | |
 | Artículo pertenece a categoría | |
 | Transacción | 1 línea cantidad 1, descuento, **cliente_interno_descuento_id** (no `cliente_id` factura), JSON pendiente |

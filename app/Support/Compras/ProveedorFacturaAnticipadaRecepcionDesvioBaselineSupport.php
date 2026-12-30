@@ -36,6 +36,7 @@ final class ProveedorFacturaAnticipadaRecepcionDesvioBaselineSupport
         string $fecha,
         array $desvios,
         float $tolerancia,
+        bool $guardar = true,
     ): array {
         $fecha = Carbon::parse($fecha)->toDateString();
         $tolerancia = abs($tolerancia);
@@ -74,7 +75,9 @@ final class ProveedorFacturaAnticipadaRecepcionDesvioBaselineSupport
         usort($nuevos, static fn (array $a, array $b): int => $b['exceso_recepcion'] <=> $a['exceso_recepcion']);
         usort($informados, static fn (array $a, array $b): int => $b['exceso_recepcion'] <=> $a['exceso_recepcion']);
 
-        $this->guardar($empresaId, $fecha, $desvios);
+        if ($guardar) {
+            $this->guardar($empresaId, $fecha, $desvios);
+        }
 
         return [
             'fecha' => $fecha,

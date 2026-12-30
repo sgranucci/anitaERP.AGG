@@ -72,6 +72,16 @@ class InterbankingPersistirSaldosDiarios extends Command
         }
 
         $mensaje = 'Cierre '.$cierre.' incompleto: faltan cuentas respecto de la última foto real. No se usa como saldo de la posición.';
+
+        // A las 07:15 algunos bancos todavía no publicaron: avisa y deja el error para los reintentos.
+        if (! $this->option('solo-si-incompleta') && ! $huboErrorApi) {
+            $mensaje .= ' Se reintenta a las 09:30.';
+            Log::warning('Interbanking persistir: '.$mensaje);
+            $this->warn($mensaje);
+
+            return self::SUCCESS;
+        }
+
         Log::warning('Interbanking persistir: '.$mensaje);
         $this->warn($mensaje);
 

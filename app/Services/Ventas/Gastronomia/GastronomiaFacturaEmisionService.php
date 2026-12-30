@@ -12,6 +12,7 @@ use App\Models\Ventas\VentaGastronomiaEmision;
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\Tipotransaccion;
 use App\Support\Ventas\Gastronomia\GastronomiaAnitaColaSupport;
+use App\Support\Ventas\Gastronomia\GastronomiaNumeroPreviewSupport;
 use App\Support\Ventas\GastronomiaComentarioCocinaSupport;
 use App\Support\Ventas\GastronomiaEmisionProfiler;
 use App\Support\Ventas\GastronomiaIdentificadorPc;
@@ -339,9 +340,23 @@ final class GastronomiaFacturaEmisionService
             && $numerocomprobanteSugerido !== null
             && $numerocomprobanteSugerido > 0
         ) {
-            $payload['numerocomprobante_forzado'] = $numerocomprobanteSugerido;
-            $usoNumeroPreview = true;
-            $profiler?->marcar('numero_preview_aplicado');
+            if (GastronomiaNumeroPreviewSupport::correspondeDescartar(
+                $numerocomprobanteSugerido,
+                (int) $puntoventaId,
+                (int) ($cfg->puntoventa_caea_id ?? 0),
+                $tipoFacturaId,
+                $this->letraComprobanteDesdePayload($payload),
+            )) {
+                Log::info('gastronomia.emitir_factura.numero_preview_descartado', [
+                    'cuenta_id' => $cuenta->id,
+                    'puntoventa_id' => $puntoventaId,
+                    'numero_preview' => $numerocomprobanteSugerido,
+                ]);
+            } else {
+                $payload['numerocomprobante_forzado'] = $numerocomprobanteSugerido;
+                $usoNumeroPreview = true;
+                $profiler?->marcar('numero_preview_aplicado');
+            }
         }
 
         try {

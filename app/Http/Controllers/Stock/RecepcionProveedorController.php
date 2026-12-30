@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Stock;
 
 use App\Http\Controllers\Controller;
+use App\Support\Stock\RecepcionProveedorVisibilidadSupport;
 use App\Exports\Stock\RecepcionProveedorListadoExport;
 use App\Http\Requests\ValidacionRecepcionProveedor;
 use App\Models\Stock\Configuracion_RecepcionProveedor;
@@ -519,8 +520,16 @@ class RecepcionProveedorController extends Controller
             ])
             : null;
 
+        // Una devolución cargada por otro centro de costo solo se puede abrir en modo consulta.
+        $devolucionesSoloConsulta = [];
+        foreach ($recepcion->devoluciones_confirmadas ?? [] as $devolucion) {
+            if ($soloConsulta || ! RecepcionProveedorVisibilidadSupport::recepcionAccesiblePorId((int) $devolucion->id)) {
+                $devolucionesSoloConsulta[] = (int) $devolucion->id;
+            }
+        }
+
         return view('stock.recepcion_proveedor.editar', compact(
-            'recepcion', 'empresa_query', 'moneda_query', 'asientoPreview',
+            'recepcion', 'empresa_query', 'moneda_query', 'asientoPreview', 'devolucionesSoloConsulta',
             'soloConsulta', 'ocultarVolver', 'puedeActualizarRecepcion', 'filtrosQuery',
             'politicaValidacionAbono', 'validacionAbono', 'urlValidacionAbono',
             'accionValidacionAbono', 'validacionAbonoCompleta',

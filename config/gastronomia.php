@@ -312,7 +312,7 @@ return [
         'refrescar_cache_anita' => filter_var(env('GASTRONOMIA_CONCILIACION_REFRESCAR_CACHE_ANITA', true), FILTER_VALIDATE_BOOLEAN),
         /** Reintentos bridge cuando usar_cache_anita=false o fallback live. */
         'anita_reintentos_bridge' => max(1, (int) env('GASTRONOMIA_CONCILIACION_ANITA_REINTENTOS_BRIDGE', 3)),
-        /** Control flash (Informix caja: flash_ayb + flash_estac) vs rendgastro neto por unidad de negocio (AyB / estacionamiento). */
+        /** Control flash (flash_caja o Informix caja según flash_caja_anita.escritura_habilitada: flash_ayb + flash_estac) vs rendgastro neto por unidad de negocio (AyB / estacionamiento). */
         'control_flash_habilitado' => filter_var(env('GASTRONOMIA_CONCILIACION_CONTROL_FLASH_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
         /**
          * Días hacia atrás respecto de la jornada del reporte para el cuadro FLASH.

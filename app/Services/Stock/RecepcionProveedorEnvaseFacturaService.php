@@ -38,7 +38,8 @@ final class RecepcionProveedorEnvaseFacturaService
         private readonly RecepcionProveedorOcrTextoExtractor $ocr,
     ) {}
 
-    public function revisarYAvisar(int $precargaId, int $recepcionId): void
+    /** @return bool false si este worker no conoce el handler del aviso y conviene reintentar más tarde */
+    public function revisarYAvisar(int $precargaId, int $recepcionId): bool
     {
         $tipo = ModuloAvisoTipo::query()
             ->where('modulo', self::AVISO_MODULO)
@@ -47,21 +48,19 @@ final class RecepcionProveedorEnvaseFacturaService
             ->first();
         // Sin destinatarios no se gasta el OCR (instalaciones que no usan el aviso).
         if ($tipo === null || ! $tipo->destinatarios()->where('activo', true)->exists()) {
-            return;
+            return true;
         }
 
         // Un worker levantado antes del deploy no conoce el handler: no dar la factura por revisada.
         if (! isset(config('modulo_aviso.handlers', [])[self::AVISO_MODULO.'.'.self::AVISO_CODIGO])) {
-            Log::warning('envase_factura.sin_handler', ['precarga_id' => $precargaId, 'recepcion_id' => $recepcionId]);
-
-            return;
+            return false;
         }
 
         $dias = $tipo->parametro_dias !== null ? (int) $tipo->parametro_dias : self::DIAS_SIN_REPETIR;
         // Compras puede rearmar la asignación varias veces: la misma factura se lee una sola vez.
         $claveLeida = 'envase_factura:leida:'.$precargaId.':'.$recepcionId;
         if (Cache::has($claveLeida)) {
-            return;
+            return true;
         }
 
         $nuevas = [];
@@ -73,7 +72,7 @@ final class RecepcionProveedorEnvaseFacturaService
         }
         Cache::put($claveLeida, true, now()->addDays(max(1, $dias)));
         if ($nuevas === []) {
-            return;
+            return true;
         }
 
         $this->avisos->enviar(self::AVISO_MODULO, self::AVISO_CODIGO, $recepcionId, [
@@ -81,6 +80,8 @@ final class RecepcionProveedorEnvaseFacturaService
             'cantidad_diferencias' => count($nuevas),
             'diferencias' => implode("\n\n", array_column($nuevas, 'texto')),
         ]);
+
+        return true;
     }
 
     /**

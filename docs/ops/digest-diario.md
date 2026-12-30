@@ -204,6 +204,23 @@ Para confirmar el salto a CAEA en el próximo corte (estacionamiento no escribe 
 grep -hE 'gastronomia(_crown)?\.emitir_factura\.reintento_caea' storage/logs/laravel-*.log | cut -c1-300
 ```
 
+### Warnings Laravel / tráfico (AGG / 2026-12-29)
+
+| Señal en digest | Causa | Estado |
+|---|---|---|
+| HTTP 500 al exportar Cta. cte. fallos | A `FalloCuentaCorrienteExport` le faltaba el trait `Exportable` | Agregado. Probada la generación de Excel y CSV |
+| 404 `/sueldos/plan-cuota/{id}` | `planes_cuota.js` armaba la URL sin `carpetaBase`; lo mismo en `familiares.js` y `concepto/elegibilidad.js` | Los tres usan `carpetaBase` |
+| `emitir_factura.fallo` ARCA 10048 (cuenta 329804) | Canje de fidelidad aplicado sobre una cuenta con cigarrillos; el 100 % alcanzó un artículo con impuesto interno | `CanjeFidelidadCuentaExclusivaSupport` exige cuenta vacía y frena la emisión con artículos extra. El POS abre otra cuenta |
+| Canjes de premio con artículos extra (no sale en el digest) | 111 cuentas de Biyemas desde el 14/12 (108 en 10.20.30.92) salieron a $0,01 con artículos ajenos al cupón | **Abierto:** decidir si se extiende la misma restricción |
+| `envase_factura.sin_handler` (precargas 6484 a 6486) | Worker con la configuración anterior al deploy | El job se reprograma cada 15 min, hasta 6 veces. Las tres facturas se revisaron sin diferencias |
+| HTTP 404 al abrir la devolución 171259 | La devolución es de otro centro de costo | Si el usuario no la alcanza, el enlace abre en modo consulta en otra solapa |
+| `emitir_factura.releer_numero_arca` 55507 (30/12 01:43) | El POS arrastró el número de la serie CAEA al volver a CAE | El POS descarta el número al cambiar de serie y `GastronomiaNumeroPreviewSupport` lo descarta en el servidor |
+| HTTP 404 en búsquedas por código | Tipo de transacción de stock, actividad UIF, partida de gasto y maestros de sueldos | Responden 200. Maestros de sueldos solo con `acepta_vacio=1`, para no afectar pantallas abiertas con el JS anterior |
+| `interbanking:persistir-saldos-diarios` falló 07:15 | Banco 322 publica más tarde; el reintento de 09:30 lo completa | A las 07:15 queda solo el aviso; los reintentos siguen marcando error |
+| `interbanking:persistir-transferencias` falló 09:00 y 21:00 | Rechazos aislados de acceso en Interbanking | En días hábiles las dos primeras fallas seguidas quedan como aviso; la tercera marca error |
+| Diferencia flash Rebisco 28/12 ($8.900) | La FAC B 00030-00055504 se corrigió después de calcular el flash | AyB del flash 3288 corregido en el ERP a 1.836.541,43 el 30/12, sin envío a Anita. Con `FLASH_CAJA_ANITA_ESCRITURA=false` el flash ya no se envía a Anita y `GastronomiaControlFlashSupport` lo lee de `flash_caja`. El control del 28/12 da OK |
+| Vending duplicado en tres flashes de julio (no sale en el digest) | En los flashes 2812, 2814 y 2819 el AyB guardado ya incluye el vending, que además está en su columna | AyB restaurado el 30/12 al valor original y los tres quedan validados. La conciliación da OK |
+
 ### Warnings Laravel (El Bierzo / 2026-12)
 
 | Señal en digest | Causa | Estado |

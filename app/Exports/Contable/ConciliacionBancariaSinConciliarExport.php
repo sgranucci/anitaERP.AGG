@@ -202,13 +202,6 @@ class ConciliacionBancariaSinConciliarExport implements FromView, WithColumnForm
                         $sheet->getStyle($col.$excelRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                         $sheet->getStyle($col.$excelRow)->getNumberFormat()->setFormatCode('#,##0.00');
                     }
-                    if (! empty($fila['cheque_anulado'])) {
-                        $estilo = $sheet->getStyle('A'.$excelRow.':'.self::COL_ULTIMA.$excelRow);
-                        $estilo->getFont()->setBold(true)->getColor()->setRGB('C00000');
-                        $estilo->getFill()
-                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                            ->getStartColor()->setRGB('F8D7DA');
-                    }
                 }
 
                 $this->aplicarTotalesFinales($sheet);

@@ -3,6 +3,12 @@
 
     var cargado = false;
 
+    function carpeta() {
+        return (typeof carpetaBase !== 'undefined' && carpetaBase)
+            ? String(carpetaBase).replace(/\/$/, '')
+            : '';
+    }
+
     function token() {
         return $('#form-general input[name="_token"]').val() || $('meta[name="csrf-token"]').attr('content') || '';
     }
@@ -81,7 +87,7 @@
         }
         var id = $(this).closest('tr').data('id');
         $.ajax({
-            url: '/sueldos/familiar/' + id,
+            url: carpeta() + '/sueldos/familiar/' + id,
             method: 'POST',
             data: { _token: token(), _method: 'DELETE' }
         }).done(pintar).fail(function () {
@@ -94,7 +100,7 @@
         var id = $tr.data('id');
         var activo = Number($tr.data('activo')) === 1 ? 0 : 1;
         $.ajax({
-            url: '/sueldos/familiar/' + id,
+            url: carpeta() + '/sueldos/familiar/' + id,
             method: 'POST',
             data: {
                 _token: token(),

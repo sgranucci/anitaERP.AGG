@@ -8,9 +8,6 @@
     #tabla-sin-conciliar a.text-primary { font-weight: 600; }
     #tabla-sin-conciliar td.num { text-align: right; white-space: nowrap; }
     #tabla-sin-conciliar thead th { white-space: nowrap; }
-    #tabla-sin-conciliar tr.fila-cheque-anulado td { background: #F8D7DA; }
-    #tabla-sin-conciliar tr.fila-cheque-anulado td,
-    #tabla-sin-conciliar tr.fila-cheque-anulado a.text-primary { color: #C00000 !important; font-weight: 700; }
     .sin-conciliar-meta { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
 </style>
 @endsection
@@ -158,7 +155,7 @@
                                 </thead>
                                 <tbody>
                                     @forelse ($reporte['filas'] as $fila)
-                                        <tr class="{{ !empty($fila['cheque_anulado']) ? 'fila-cheque-anulado' : '' }}">
+                                        <tr>
                                             <td>{{ $fila['tip'] ?? '' }}</td>
                                             <td>
                                                 @if (!empty($fila['url_numero']))
@@ -219,7 +216,6 @@
                         <p class="text-muted small mt-2 mb-0">
                             Lista lo mismo que la pantalla de conciliación: movimientos del mayor, del período y anteriores, que no están en ningún cruce.
                             Links azules abren cheque, orden de pago o asiento en consulta.
-                            En <strong style="color:#C00000;">rojo</strong>: cheques anulados y su anulación.
                         </p>
                     @endif
                 </div>

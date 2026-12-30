@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Uif;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Models\Uif\Actividad_Uif;
@@ -119,7 +120,12 @@ class Actividad_UifController extends Controller
 
     public function leeUnaActividad_Uif($actividad_uif_id)
     {
-        return ($this->repository->find($actividad_uif_id));
+        try {
+            return $this->repository->find($actividad_uif_id);
+        } catch (ModelNotFoundException) {
+            // Lookup inexistente: 200 con cuerpo vacío, que actividad_uif/consulta.js ignora.
+            return response('', 200);
+        }
 	}
     
 }

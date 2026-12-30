@@ -39,6 +39,50 @@ function chequeraTipoCoincide(ch, preferirDiferido) {
     return preferirDiferido ? String(ch.tipocheque) === 'D' : String(ch.tipocheque) !== 'D';
 }
 
+function diferidoDesdeTipoChequera(tipo) {
+    tipo = String(tipo || '').toUpperCase();
+    if (tipo === 'D') {
+        return 1;
+    }
+    if (tipo === 'N' || tipo === 'C') {
+        return 0;
+    }
+    return null;
+}
+
+function marcarChequeraElegidaPorUsuario($tr, elegida) {
+    if (!$tr || !$tr.length) {
+        return;
+    }
+    if (elegida) {
+        $tr.data('chequera-elegida-usuario', 1);
+    } else {
+        $tr.removeData('chequera-elegida-usuario');
+    }
+}
+
+function diferidoParaPedidoChequera($tr, extras, campoTipo) {
+    extras = extras || {};
+    if (extras.diferido === 1 || extras.diferido === 0) {
+        return extras.diferido;
+    }
+    // La chequera elegida a mano conserva su tipo en las recargas siguientes.
+    if ($tr.data('chequera-elegida-usuario') !== 1) {
+        return null;
+    }
+    return diferidoDesdeTipoChequera($tr.find(campoTipo).val());
+}
+
+function siguienteSeqEmisionCheque($tr) {
+    var seq = (parseInt($tr.data('cheque-emision-seq') || '0', 10) || 0) + 1;
+    $tr.data('cheque-emision-seq', seq);
+    return seq;
+}
+
+function respuestaEmisionChequeVigente($tr, seq) {
+    return (parseInt($tr.data('cheque-emision-seq') || '0', 10) || 0) === seq;
+}
+
 function chequeraEnLista(lista, id) {
     id = String(id || '');
     if (!id || id === '0') {
@@ -244,8 +288,10 @@ function aplicarChequeraDesdeConsulta($tr, ch) {
     $tr.removeData('chequera-desde-memoria');
     if (ch && parseInt(ch.id || '0', 10) > 0) {
         guardarUltimaChequeraEmitida($tr.find('.cuentacaja_emitido_id').val(), ch.id);
+        marcarChequeraElegidaPorUsuario($tr, true);
     } else {
         olvidarUltimaChequeraEmitida($tr.find('.cuentacaja_emitido_id').val());
+        marcarChequeraElegidaPorUsuario($tr, false);
     }
     if (typeof flModificaAsiento !== 'undefined') {
         flModificaAsiento = true;
@@ -254,10 +300,11 @@ function aplicarChequeraDesdeConsulta($tr, ch) {
         return;
     }
     var extras = { forzarNumero: true };
-    var tipo = String((ch && ch.tipocheque) || '').toUpperCase();
-    if (tipo === 'D' || tipo === 'N' || tipo === 'C') {
-        extras.diferido = tipo === 'D' ? 1 : 0;
+    var diferido = diferidoDesdeTipoChequera(ch && ch.tipocheque);
+    if (diferido === 1 || diferido === 0) {
+        extras.diferido = diferido;
     }
+    $tr.find('.tctes_emitido_lbl').text('Buscando número de la chequera…').removeClass('text-danger').addClass('text-muted');
     cargarEmisionChequeEmitido($tr, extras);
 }
 
@@ -274,6 +321,7 @@ function aplicarCuentaChequeEmitido($tr, data, forzarNumero) {
         $tr.removeData('chequera-desde-memoria');
         $tr.removeData('chequera-memoria-descartada');
         $tr.removeData('chequera-realineando');
+        marcarChequeraElegidaPorUsuario($tr, false);
         $tr.find('.chequera_emitido_id').val('');
         pintarChequeraEmitido($tr, null);
     }
@@ -298,9 +346,16 @@ function aplicarCuentaChequeEmitido($tr, data, forzarNumero) {
         $tr.data('chequera-realineando', 1);
         var $nroPrevio = $tr.find('.numerocheque_emitido');
         var cbRealineo = $tr.data('chequera-onok');
-        cargarEmisionChequeEmitido($tr, {
-            forzarNumero: $nroPrevio.data('auto') === 1 || !String($nroPrevio.val() || '').trim()
-        }, typeof cbRealineo === 'function' ? cbRealineo : undefined);
+        var extrasRealineo = {
+            forzarNumero: $tr.data('chequera-elegida-usuario') === 1
+                || $nroPrevio.data('auto') === 1
+                || !String($nroPrevio.val() || '').trim()
+        };
+        var diferidoRealineo = diferidoParaPedidoChequera($tr, {}, '.chequera_emitido_tipo');
+        if (diferidoRealineo === 1 || diferidoRealineo === 0) {
+            extrasRealineo.diferido = diferidoRealineo;
+        }
+        cargarEmisionChequeEmitido($tr, extrasRealineo, typeof cbRealineo === 'function' ? cbRealineo : undefined);
         return;
     }
     $tr.removeData('chequera-realineando');
@@ -364,11 +419,9 @@ function cargarEmisionChequeEmitido($tr, extras, onOk) {
         fecha_pago: $tr.find('.fechapago_emitido').val() || $('#fecha').val() || '',
         fecha_emision: $('#fecha').val() || ''
     };
-    if (extras.diferido === 1 || extras.diferido === 0) {
-        params.diferido = extras.diferido;
-    }
     if (extras.porCodigo) {
         $tr.removeData('chequera-desde-memoria');
+        marcarChequeraElegidaPorUsuario($tr, false);
         $tr.find('.chequera_emitido_id').val('');
     } else if (cuentaId > 0 && !(parseInt($tr.find('.chequera_emitido_id').val() || '0', 10) > 0)) {
         var recordada = leerUltimaChequeraEmitida(cuentaId);
@@ -384,6 +437,10 @@ function cargarEmisionChequeEmitido($tr, extras, onOk) {
     if (parseInt($tr.find('.chequera_emitido_id').val() || '0', 10) > 0) {
         params.chequera_id = $tr.find('.chequera_emitido_id').val();
     }
+    var diferidoPedido = diferidoParaPedidoChequera($tr, extras, '.chequera_emitido_tipo');
+    if (diferidoPedido === 1 || diferidoPedido === 0) {
+        params.diferido = diferidoPedido;
+    }
     var url = (typeof carpetaBase !== 'undefined' ? carpetaBase : '') + '/caja/cuentacaja/api/cheque-emision';
     if (cuentaId > 0 && !extras.porCodigo) {
         params.cuentacaja_id = cuentaId;
@@ -395,8 +452,17 @@ function cargarEmisionChequeEmitido($tr, extras, onOk) {
         }
         return;
     }
-    $.getJSON(url, params)
+    var seq = siguienteSeqEmisionCheque($tr);
+    $.ajax({
+        url: url,
+        data: params,
+        dataType: 'json',
+        cache: false
+    })
         .done(function (data) {
+            if (!respuestaEmisionChequeVigente($tr, seq)) {
+                return;
+            }
             if ($tr.data('chequera-desde-memoria') === 1) {
                 var pedida = String($tr.find('.chequera_emitido_id').val() || '');
                 if (!chequeraEnLista(data.chequeras || [], pedida)) {
@@ -422,6 +488,9 @@ function cargarEmisionChequeEmitido($tr, extras, onOk) {
             }
         })
         .fail(function (xhr) {
+            if (!respuestaEmisionChequeVigente($tr, seq)) {
+                return;
+            }
             if (typeof avisoCuentaInexistente === 'function') {
                 avisoCuentaInexistente(xhr);
             } else {
@@ -498,13 +567,21 @@ function abrirConsultaChequeraReemplazo($tr) {
             pintarChequeraReemplazo($tr, ch);
             if (ch && parseInt(ch.id || '0', 10) > 0) {
                 guardarUltimaChequeraEmitida($tr.find('.cuentacaja_reemplazo_id').val(), ch.id);
+                marcarChequeraElegidaPorUsuario($tr, true);
             } else {
                 olvidarUltimaChequeraEmitida($tr.find('.cuentacaja_reemplazo_id').val());
+                marcarChequeraElegidaPorUsuario($tr, false);
             }
             if (typeof flModificaAsiento !== 'undefined') {
                 flModificaAsiento = true;
             }
-            cargarEmisionChequeReemplazo($tr, { forzarNumero: true });
+            var extras = { forzarNumero: true };
+            var diferido = diferidoDesdeTipoChequera(ch && ch.tipocheque);
+            if (diferido === 1 || diferido === 0) {
+                extras.diferido = diferido;
+            }
+            $tr.find('.tctes_reemplazo_lbl').text('Buscando número de la chequera…').removeClass('text-danger').addClass('text-muted');
+            cargarEmisionChequeReemplazo($tr, extras);
         }
     });
 }
@@ -584,11 +661,12 @@ function cargarEmisionChequeReemplazo($tr, extras, onOk) {
         fecha_pago: $tr.find('.fechapago_reemplazo').val() || $('#fecha').val() || '',
         fecha_emision: $('#fecha').val() || ''
     };
-    if (extras.diferido === 1 || extras.diferido === 0) {
-        params.diferido = extras.diferido;
-    }
     if (parseInt($tr.find('.chequera_reemplazo_id').val() || '0', 10) > 0) {
         params.chequera_id = $tr.find('.chequera_reemplazo_id').val();
+    }
+    var diferidoPedido = diferidoParaPedidoChequera($tr, extras, '.chequera_reemplazo_tipo');
+    if (diferidoPedido === 1 || diferidoPedido === 0) {
+        params.diferido = diferidoPedido;
     }
     var url = (typeof carpetaBase !== 'undefined' ? carpetaBase : '') + '/caja/cuentacaja/api/cheque-emision';
     if (cuentaId > 0 && !extras.porCodigo) {
@@ -601,14 +679,26 @@ function cargarEmisionChequeReemplazo($tr, extras, onOk) {
         }
         return;
     }
-    $.getJSON(url, params)
+    var seq = siguienteSeqEmisionCheque($tr);
+    $.ajax({
+        url: url,
+        data: params,
+        dataType: 'json',
+        cache: false
+    })
         .done(function (data) {
+            if (!respuestaEmisionChequeVigente($tr, seq)) {
+                return;
+            }
             aplicarCuentaChequeReemplazo($tr, data, !!extras.forzarNumero);
             if (typeof onOk === 'function') {
                 onOk(true);
             }
         })
         .fail(function (xhr) {
+            if (!respuestaEmisionChequeVigente($tr, seq)) {
+                return;
+            }
             if (typeof avisoCuentaInexistente === 'function') {
                 avisoCuentaInexistente(xhr);
             } else {
@@ -822,10 +912,11 @@ function activaEventosChequesIngresoEgreso() {
         if (parseInt($tr.find('.cuentacaja_emitido_id').val() || '0', 10) <= 0) {
             return;
         }
-        var tipo = String($tr.find('.chequera_emitido_tipo').val() || '').toUpperCase();
+        marcarChequeraElegidaPorUsuario($tr, parseInt($tr.find('.chequera_emitido_id').val() || '0', 10) > 0);
         var extras = { forzarNumero: true };
-        if (tipo === 'D' || tipo === 'N' || tipo === 'C') {
-            extras.diferido = tipo === 'D' ? 1 : 0;
+        var diferido = diferidoDesdeTipoChequera($tr.find('.chequera_emitido_tipo').val());
+        if (diferido === 1 || diferido === 0) {
+            extras.diferido = diferido;
         }
         cargarEmisionChequeEmitido($tr, extras);
     });

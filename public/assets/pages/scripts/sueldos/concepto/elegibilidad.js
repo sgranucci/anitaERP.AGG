@@ -1,6 +1,12 @@
 (function ($) {
     'use strict';
 
+    function carpeta() {
+        return (typeof carpetaBase !== 'undefined' && carpetaBase)
+            ? String(carpetaBase).replace(/\/$/, '')
+            : '';
+    }
+
     function token() {
         return $('#form-general input[name="_token"]').val() || $('meta[name="csrf-token"]').attr('content') || '';
     }
@@ -51,7 +57,7 @@
         var concepto = $('#elegibilidad-concepto-panel').data('concepto');
         var data = $(this).serializeArray();
         data.push({ name: '_token', value: token() });
-        $.post('/sueldos/concepto/' + concepto + '/elegibilidad', data).done(pintar)
+        $.post(carpeta() + '/sueldos/concepto/' + concepto + '/elegibilidad', data).done(pintar)
             .fail(function (xhr) {
                 var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Error al guardar regla';
                 if (xhr.responseJSON && xhr.responseJSON.errors) {
@@ -65,7 +71,7 @@
         if (!confirm('¿Eliminar esta regla?')) return;
         var id = $(this).data('id');
         $.ajax({
-            url: '/sueldos/concepto-elegibilidad/' + id,
+            url: carpeta() + '/sueldos/concepto-elegibilidad/' + id,
             method: 'POST',
             data: { _token: token(), _method: 'DELETE' }
         }).done(pintar);
