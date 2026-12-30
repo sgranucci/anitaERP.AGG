@@ -116,11 +116,13 @@ class MovimientoStockSurmarEtiquetaService
      * Revierte piqueo Surmar de uno o más movimientos: reactiva etiquetas consumidas,
      * anula hijas generadas y borra consumos/movimientos de etiqueta.
      * Falla si alguna hija ya fue consumida o figura en un certificado SENASA no anulado.
+     * Con $diferirControlHijas (solo edición AP) ese control lo hace sincronizarHijasApEnUpdate()
+     * etiqueta por etiqueta, para poder agregar renglones a un AP con hijas ya usadas.
      *
      * @param  list<int>  $movimientoIds
      * @return array{reactivadas:int, hijas_anuladas:int, consumos_borrados:int}
      */
-    public function revertirEtiquetasPorMovimientos(array $movimientoIds, bool $anularHijas = true): array
+    public function revertirEtiquetasPorMovimientos(array $movimientoIds, bool $anularHijas = true, bool $diferirControlHijas = false): array
     {
         $stats = ['reactivadas' => 0, 'hijas_anuladas' => 0, 'consumos_borrados' => 0];
         // AGG / no-Bierzo: no tocar tablas Surmar (id 3 = Rebisco; stock_etiqueta puede no existir).
@@ -139,7 +141,7 @@ class MovimientoStockSurmarEtiquetaService
             ->lockForUpdate()
             ->get();
 
-        if ($hijas->isNotEmpty()) {
+        if ($hijas->isNotEmpty() && ($anularHijas || ! $diferirControlHijas)) {
             $hijaIds = $hijas->pluck('id')->map(fn ($v) => (int) $v)->all();
             $consumidas = $hijas->filter(fn (Stock_Etiqueta $e) => $e->estado === SurmarSupport::ESTADO_CONSUMIDA);
             if ($consumidas->isNotEmpty()) {
@@ -210,9 +212,62 @@ class MovimientoStockSurmarEtiquetaService
     }
 
     /**
+     * Antes de regrabar las líneas de un AP: toma el snapshot de hijas y libera los consumos.
+     * El control de hijas usadas se difiere solo si procesarDespuesDeGrabar() va a sincronizarlas todas.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{lineas:list<array<string, mixed>>, hijas_por_am:array<int, list<Stock_Etiqueta>>}
+     */
+    public function prepararEdicionAp(int $movimientoId, ?Tipotransaccion_Stock $tipo, array $data): array
+    {
+        if ($movimientoId <= 0 || ! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            return ['lineas' => [], 'hijas_por_am' => []];
+        }
+
+        // Bloquea antes del snapshot: otro AP no puede consumir una hija mientras se edita.
+        $vigentes = Stock_Etiqueta::query()
+            ->where('empresa_id', SurmarSupport::EMPRESA_ID)
+            ->where('origen_id', $movimientoId)
+            ->whereIn('origen_tipo', [SurmarSupport::ORIGEN_AP, SurmarSupport::ORIGEN_DES, SurmarSupport::ORIGEN_TRA])
+            ->where('estado', '!=', SurmarSupport::ESTADO_ANULADA)
+            ->lockForUpdate()
+            ->pluck('id')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+
+        $snapshot = $this->snapshotHijasAp($movimientoId);
+        $cubiertas = [];
+        foreach ($snapshot['hijas_por_am'] as $lista) {
+            foreach ($lista as $hija) {
+                $cubiertas[] = (int) $hija->id;
+            }
+        }
+
+        $diferir = empty($data['omitir_surmar_etiquetas'])
+            && strtoupper(trim((string) ($tipo->abreviatura ?? ''))) === 'AP'
+            && $this->debeProcesar($this->empresaIdDesdeRequest($data), $tipo)
+            && array_diff($vigentes, $cubiertas) === [];
+
+        $this->revertirEtiquetasPorMovimientos([$movimientoId], false, $diferir);
+
+        return $snapshot;
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function empresaIdDesdeRequest(array $data): int
+    {
+        $empresaId = (int) ($data['empresa_id'] ?? 0);
+        if ($empresaId <= 0 && ! empty($data['deposito_id'])) {
+            $empresaId = (int) (DB::table('depmae')->where('id', (int) $data['deposito_id'])->value('empresa_id') ?? 0);
+        }
+
+        return $empresaId;
+    }
+
+    /**
      * Hijas AP vigentes agrupadas por renglón, para conservar IDs al actualizar.
      *
-     * @return array{lineas:list<array{id:int, articulo_id:int}>, hijas_por_am:array<int, list<Stock_Etiqueta>>}
+     * @return array{lineas:list<array{id:int, articulo_id:int, deposito_id:int, lote:string, cantidad:float, pieza:float}>, hijas_por_am:array<int, list<Stock_Etiqueta>>}
      */
     public function snapshotHijasAp(int $movimientoId): array
     {
@@ -226,6 +281,10 @@ class MovimientoStockSurmarEtiquetaService
             $out['lineas'][] = [
                 'id' => (int) $linea->id,
                 'articulo_id' => (int) $linea->articulo_id,
+                'deposito_id' => (int) $linea->deposito_id,
+                'lote' => trim((string) $linea->lote),
+                'cantidad' => abs((float) $linea->cantidad),
+                'pieza' => abs((float) ($linea->pieza ?? 0)),
             ];
         }
 
@@ -268,10 +327,7 @@ class MovimientoStockSurmarEtiquetaService
             return $stats;
         }
 
-        $empresaId = (int) ($data['empresa_id'] ?? 0);
-        if ($empresaId <= 0 && ! empty($data['deposito_id'])) {
-            $empresaId = (int) (DB::table('depmae')->where('id', (int) $data['deposito_id'])->value('empresa_id') ?? 0);
-        }
+        $empresaId = $this->empresaIdDesdeRequest($data);
         if (! $this->debeProcesar($empresaId, $tipo)) {
             return $stats;
         }
@@ -718,7 +774,7 @@ class MovimientoStockSurmarEtiquetaService
      *
      * @param  \Illuminate\Support\Collection<int, Articulo_Movimiento>  $lineasProducto
      * @param  array<string, mixed>  $data
-     * @param  array{lineas?:list<array{id:int, articulo_id:int}>, hijas_por_am?:array<int, list<Stock_Etiqueta>>}  $snapshot
+     * @param  array{lineas?:list<array<string, mixed>>, hijas_por_am?:array<int, list<Stock_Etiqueta>>}  $snapshot
      * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>, hijas_nuevas_ids?:list<int>}  $stats
      */
     private function sincronizarHijasApEnUpdate(
@@ -739,6 +795,13 @@ class MovimientoStockSurmarEtiquetaService
         $lineasSnap = array_values((array) ($snapshot['lineas'] ?? []));
         $hijasPorAm = (array) ($snapshot['hijas_por_am'] ?? []);
         $conservadas = [];
+        $todasHijas = [];
+        foreach ($hijasPorAm as $lista) {
+            foreach ((array) $lista as $hija) {
+                $todasHijas[] = $hija;
+            }
+        }
+        $enUso = $this->usoHijasAp($todasHijas);
 
         foreach ($lineasProducto->values() as $idx => $linea) {
             $emi = $emisiones[$idx] ?? null;
@@ -748,17 +811,11 @@ class MovimientoStockSurmarEtiquetaService
             $oldHijas = $oldAmId > 0 ? array_values((array) ($hijasPorAm[$oldAmId] ?? [])) : [];
             $mismoArticulo = is_array($snapLinea) && (int) ($snapLinea['articulo_id'] ?? 0) === (int) $linea->articulo_id;
 
-            if ($unidades === [] && $parcial && $mismoArticulo && $oldHijas !== []) {
-                $this->relinkHijasAp($oldHijas, $linea, $depositoForm, $loteCab, $stats, false);
-                foreach ($oldHijas as $hija) {
-                    $conservadas[(int) $hija->id] = true;
-                }
-
-                continue;
-            }
-
-            if ($mismoArticulo && $this->hijasApCoincidenConEmision($oldHijas, is_array($emi) ? $emi : [])) {
-                $this->relinkHijasAp($oldHijas, $linea, $depositoForm, $loteCab, $stats, false);
+            $conservar = ($unidades === [] && $parcial && $mismoArticulo && $oldHijas !== [])
+                || ($mismoArticulo && $this->hijasApCoincidenConEmision($oldHijas, is_array($emi) ? $emi : []));
+            if ($conservar) {
+                $this->assertLineaHijasEnUsoSinCambios($oldHijas, $enUso, $snapLinea, $linea, $idx + 1);
+                $this->relinkHijasAp($oldHijas, $linea, $depositoForm, $loteCab, $stats, false, $enUso);
                 foreach ($oldHijas as $hija) {
                     $conservadas[(int) $hija->id] = true;
                 }
@@ -809,7 +866,7 @@ class MovimientoStockSurmarEtiquetaService
      * @param  list<Stock_Etiqueta>  $hijas
      * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>, hijas_nuevas_ids?:list<int>}  $stats
      */
-    private function relinkHijasAp(array $hijas, Articulo_Movimiento $linea, int $depositoForm, string $loteCab, array &$stats, bool $nueva): void
+    private function relinkHijasAp(array $hijas, Articulo_Movimiento $linea, int $depositoForm, string $loteCab, array &$stats, bool $nueva, array $enUso = []): void
     {
         $now = now();
         $depositoHija = (int) ($linea->deposito_id ?: $depositoForm);
@@ -819,8 +876,14 @@ class MovimientoStockSurmarEtiquetaService
             }
             $hija->origen_linea_id = (int) $linea->id;
             $hija->articulo_movimiento_id = (int) $linea->id;
-            $hija->deposito_id = $depositoHija > 0 ? $depositoHija : null;
-            $hija->lote_proveedor = mb_substr($loteCab, 0, 30);
+            $depositoDestino = $depositoHija > 0 ? $depositoHija : null;
+            if (isset($enUso[(int) $hija->id])) {
+                // Una hija en uso conserva el depósito y el lote con los que se usó.
+                $depositoDestino = $hija->deposito_id ?: $depositoDestino;
+            } else {
+                $hija->deposito_id = $depositoDestino;
+                $hija->lote_proveedor = mb_substr($loteCab, 0, 30);
+            }
             $hija->save();
 
             DB::table('stock_etiqueta_movimiento')->insert([
@@ -828,7 +891,7 @@ class MovimientoStockSurmarEtiquetaService
                 'articulo_movimiento_id' => $linea->id,
                 'rol' => 'ENTRADA',
                 'deposito_origen_id' => null,
-                'deposito_destino_id' => $depositoHija > 0 ? $depositoHija : null,
+                'deposito_destino_id' => $depositoDestino,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -897,6 +960,115 @@ class MovimientoStockSurmarEtiquetaService
     }
 
     /**
+     * Hijas AP que ya no se pueden alterar: consumidas o en un certificado SENASA activo.
+     *
+     * @param  array<int, mixed>  $hijas
+     * @return array<int, array{movimientos:list<int>, consumida:bool, certificado:bool}>
+     */
+    private function usoHijasAp(array $hijas): array
+    {
+        $out = [];
+        $vacio = ['movimientos' => [], 'consumida' => false, 'certificado' => false];
+        $ids = [];
+        foreach ($hijas as $hija) {
+            if (! $hija instanceof Stock_Etiqueta) {
+                continue;
+            }
+            $ids[] = (int) $hija->id;
+            if ($hija->estado === SurmarSupport::ESTADO_CONSUMIDA) {
+                $out[(int) $hija->id] = ['consumida' => true] + $vacio;
+            }
+        }
+        if ($ids === []) {
+            return [];
+        }
+
+        $consumos = DB::table('stock_etiqueta_consumo')
+            ->whereIn('etiqueta_id', $ids)
+            ->get(['etiqueta_id', 'movimientostock_id']);
+        foreach ($consumos as $c) {
+            $id = (int) $c->etiqueta_id;
+            $out[$id] ??= $vacio;
+            $out[$id]['consumida'] = true;
+            $movId = (int) ($c->movimientostock_id ?? 0);
+            if ($movId > 0 && ! in_array($movId, $out[$id]['movimientos'], true)) {
+                $out[$id]['movimientos'][] = $movId;
+            }
+        }
+
+        $enCert = DB::table('certificado_senasa_surmar_etiqueta as ce')
+            ->join('certificado_senasa_surmar as c', 'c.id', '=', 'ce.certificado_senasa_surmar_id')
+            ->whereIn('ce.etiqueta_id', $ids)
+            ->where('c.estado', '!=', CertificadoSenasaSurmar::ESTADO_ANULADO)
+            ->pluck('ce.etiqueta_id');
+        foreach ($enCert as $id) {
+            $id = (int) $id;
+            $out[$id] ??= $vacio;
+            $out[$id]['certificado'] = true;
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    /** @param  array<int, array{movimientos:list<int>, consumida:bool, certificado:bool}>  $enUso */
+    private function describirUsoHijasAp(array $enUso): string
+    {
+        $partes = [];
+        foreach ($enUso as $id => $uso) {
+            $motivos = [];
+            if ($uso['movimientos'] !== []) {
+                $motivos[] = 'se usó en el movimiento '.implode(', ', $uso['movimientos']);
+            } elseif ($uso['consumida']) {
+                $motivos[] = 'ya fue consumida';
+            }
+            if ($uso['certificado']) {
+                $motivos[] = 'está en un certificado SENASA activo';
+            }
+            $partes[] = 'la etiqueta #'.$id.' '.implode(' y ', $motivos);
+        }
+
+        return implode('; ', $partes);
+    }
+
+    /**
+     * @param  list<Stock_Etiqueta>  $hijas
+     * @param  array<int, array{movimientos:list<int>, consumida:bool, certificado:bool}>  $enUso
+     * @param  array<string, mixed>  $snapLinea
+     */
+    private function assertLineaHijasEnUsoSinCambios(array $hijas, array $enUso, array $snapLinea, Articulo_Movimiento $linea, int $nroRenglon): void
+    {
+        $usadas = [];
+        foreach ($hijas as $hija) {
+            if ($hija instanceof Stock_Etiqueta && isset($enUso[(int) $hija->id])) {
+                $usadas[(int) $hija->id] = $enUso[(int) $hija->id];
+            }
+        }
+        if ($usadas === [] || ! array_key_exists('deposito_id', $snapLinea)) {
+            return;
+        }
+
+        $cambios = [];
+        if ((int) $snapLinea['deposito_id'] !== (int) $linea->deposito_id) {
+            $cambios[] = 'el depósito';
+        }
+        if ((string) $snapLinea['lote'] !== trim((string) $linea->lote)) {
+            $cambios[] = 'el lote';
+        }
+        if (! $this->mismoDecimal((float) $snapLinea['cantidad'], abs((float) $linea->cantidad))) {
+            $cambios[] = 'el peso del renglón '.$nroRenglon;
+        }
+        if (! $this->mismoDecimal((float) $snapLinea['pieza'], abs((float) ($linea->pieza ?? 0)))) {
+            $cambios[] = 'las piezas del renglón '.$nroRenglon;
+        }
+        if ($cambios !== []) {
+            throw ValidationException::withMessages([
+                'etiquetas' => 'No se puede modificar '.implode(', ', $cambios).': '.$this->describirUsoHijasAp($usadas).'.',
+            ]);
+        }
+    }
+
+    /**
      * @param  list<Stock_Etiqueta>|array<int, mixed>  $hijas
      * @param  array{hijas_anuladas?:int}  $stats
      */
@@ -913,13 +1085,10 @@ class MovimientoStockSurmarEtiquetaService
         }
 
         $fresh = Stock_Etiqueta::query()->whereIn('id', $ids)->lockForUpdate()->get();
-        $usadas = DB::table('stock_etiqueta_consumo')
-            ->whereIn('etiqueta_id', $ids)
-            ->pluck('etiqueta_id');
-        if ($usadas->isNotEmpty()) {
+        $enUso = $this->usoHijasAp($fresh->all());
+        if ($enUso !== []) {
             throw ValidationException::withMessages([
-                'etiquetas' => 'No se puede modificar: etiqueta(s) hija ya usada(s) en otro movimiento: #'
-                    .$usadas->unique()->implode(', #').'.',
+                'etiquetas' => 'No se puede modificar ni quitar el renglón: '.$this->describirUsoHijasAp($enUso).'.',
             ]);
         }
 

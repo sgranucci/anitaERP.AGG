@@ -258,16 +258,19 @@ class MovimientoStockService
 						$curvasNumeracionAntes = MovimientoStockLoteNumeracionSupport::leerCurvasMovimiento((int) $movimientostock_id);
 					}
 					// Surmar: revertir piqueo antes de borrar líneas AM.
-					// En AP se conservan las hijas (mismos IDs) si la emisión no cambió.
+					// En AP se conservan las hijas (mismos IDs) si la emisión no cambió,
+					// aunque alguna ya se haya usado en otro movimiento.
 					$surmarEtiquetas = app(MovimientoStockSurmarEtiquetaService::class);
 					$abrevSurmar = strtoupper(trim((string) ($tipotransaccion->abreviatura ?? '')));
 					if ($abrevSurmar === 'AP') {
-						$hijasApSnapshot = $surmarEtiquetas->snapshotHijasAp((int) $movimientostock_id);
+						$hijasApSnapshot = $surmarEtiquetas->prepararEdicionAp(
+							(int) $movimientostock_id,
+							$tipotransaccion,
+							$data
+						);
+					} else {
+						$surmarEtiquetas->revertirEtiquetasPorMovimientos([(int) $movimientostock_id]);
 					}
-					$surmarEtiquetas->revertirEtiquetasPorMovimientos(
-						[(int) $movimientostock_id],
-						$abrevSurmar !== 'AP'
-					);
 					$this->articulo_movimientoService->deletePorMovimientoStockId($movimientostock_id);
 				}
 				$articulos = $this->normalizarArrayLineasFormulario($data['articulos_id'] ?? []);

@@ -483,7 +483,7 @@ class MovimientoStockController extends Controller
                 return $this->jsonGuardadoError($msgBloqueo);
             }
 
-            return redirect()->back()->withInput()->with('mensaje', $msgBloqueo);
+            return redirect()->back()->withInput()->with('mensaje-error', $msgBloqueo);
         }
 
 		$resultado = null;
@@ -500,13 +500,13 @@ class MovimientoStockController extends Controller
                 return $this->jsonGuardadoError($msg);
             }
 
-            return redirect()->back()->withInput()->with('mensaje', $msg);
+            return redirect()->back()->withInput()->with('mensaje-error', $msg);
         } catch (\Exception $e) {
             if ($this->quiereJsonGuardado($request)) {
                 return $this->jsonGuardadoError($e->getMessage());
             }
 
-			return redirect()->back()->withInput()->with('mensaje', $e->getMessage());
+			return redirect()->back()->withInput()->with('mensaje-error', $e->getMessage());
 		}
 
         $mensaje = 'Movimiento de Stock actualizado con éxito';
