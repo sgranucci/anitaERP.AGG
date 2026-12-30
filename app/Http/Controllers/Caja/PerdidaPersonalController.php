@@ -11,7 +11,7 @@ use App\Models\Caja\PerdidaPersonal;
 use App\Models\Contable\Centrocosto;
 use App\Models\Sueldos\Empleado_Sueldos;
 use App\Repositories\Caja\PerdidaPersonalRepositoryInterface;
-use App\Repositories\Configuracion\EmpresaRepositoryInterface;
+use App\Support\Caja\PerdidaPersonalEmpresaSupport;
 use App\Support\Caja\PerdidaPersonalListadoFiltros;
 use App\Support\Listado\FiltrosListadoRequest;
 use App\Support\Listado\QueryRetornoListado;
@@ -23,7 +23,6 @@ class PerdidaPersonalController extends Controller
 {
     public function __construct(
         private readonly PerdidaPersonalRepositoryInterface $repository,
-        private readonly EmpresaRepositoryInterface $empresaRepository,
     ) {}
 
     public function index(Request $request)
@@ -40,7 +39,7 @@ class PerdidaPersonalController extends Controller
             'filtros' => $filtros,
             'filtrosQuery' => PerdidaPersonalListadoFiltros::paraQueryString($filtros),
             'camposFiltro' => PerdidaPersonalListadoFiltros::CAMPOS,
-            'empresa_query' => $this->empresaRepository->allFiltrado(),
+            'empresa_query' => PerdidaPersonalEmpresaSupport::empresas(),
         ]);
     }
 
@@ -196,6 +195,9 @@ class PerdidaPersonalController extends Controller
         }
 
         $campoCodigo = $tipo === 'empleado' ? 'legajo' : 'codigo';
+        if ($tipo === 'empleado') {
+            $query->with('empresa:id,nombre');
+        }
         $filas = $query
             ->orderBy($campoCodigo)
             ->limit(100)
@@ -218,24 +220,43 @@ class PerdidaPersonalController extends Controller
         }
 
         $campoCodigo = $tipo === 'empleado' ? 'legajo' : 'codigo';
-        $fila = $this->queryCatalogo($tipo, $empresaId)
+        $query = $this->queryCatalogo($tipo, $empresaId)
             ->where($campoCodigo, $valor)
-            ->orderBy('id')
-            ->first();
+            ->orderBy('id');
+        if ($tipo === 'empleado') {
+            $query->with('empresa:id,nombre');
+        }
+        $filas = $query->get();
 
-        if ($fila === null) {
+        if ($filas->isEmpty()) {
             return response()->json([
                 'ok' => false,
                 'mensaje' => 'No se encontró el registro indicado.',
             ]);
         }
 
+        $fila = $filas->first();
+        if ($tipo === 'empleado' && $filas->count() > 1) {
+            $deLaEmpresa = $filas->first(
+                fn ($candidata) => (int) $candidata->empresa_id === $empresaId
+            );
+            if ($deLaEmpresa === null) {
+                return response()->json([
+                    'ok' => false,
+                    'mensaje' => 'Hay más de un empleado con ese legajo. Use la lupa y elija la empresa.',
+                ]);
+            }
+            $fila = $deLaEmpresa;
+        }
+
+        $serial = $this->serializarFilaCatalogo($tipo, $fila, $campoCodigo);
+
         return response()->json([
             'ok' => true,
-            'id' => (int) $fila->id,
-            'codigo' => (string) $fila->{$campoCodigo},
-            'nombre' => (string) $fila->nombre,
-            'consultar_url' => $this->urlConsultaAbmCatalogo($tipo, (int) $fila->id),
+            'id' => (int) $serial['id'],
+            'codigo' => (string) $serial['codigo'],
+            'nombre' => (string) $serial['nombre'],
+            'consultar_url' => $serial['consultar_url'],
         ]);
     }
 
@@ -244,10 +265,12 @@ class PerdidaPersonalController extends Controller
      */
     private function datosFormulario(PerdidaPersonal $data): array
     {
-        $empresaQuery = $this->empresaRepository->allFiltrado();
+        $empresaQuery = PerdidaPersonalEmpresaSupport::empresas();
         $empresaId = (int) old('empresa_id', $data->empresa_id ?? 0);
-        if ($empresaId <= 0 && ! $data->id && $empresaQuery->count() === 1) {
-            $empresaId = (int) $empresaQuery->first()->id;
+        if ($empresaId <= 0 && ! $data->id) {
+            $empresaId = $empresaQuery->count() === 1
+                ? (int) $empresaQuery->first()->id
+                : PerdidaPersonalEmpresaSupport::empresaIdDefaultUsuario();
         }
         $centrocostoId = (int) old('centrocosto_id', $data->centrocosto_id ?? 0);
         $imputacionId = (int) old('imputacion_perdida_id', $data->imputacion_perdida_id ?? 0);
@@ -267,6 +290,7 @@ class PerdidaPersonalController extends Controller
 
         return [
             'empresa_query' => $empresaQuery,
+            'empresa_id_seleccionada' => $empresaId > 0 ? $empresaId : null,
             'centrocostoSeleccionado' => $centrocostoId > 0
                 ? Centrocosto::query()->select('id', 'codigo', 'nombre')->find($centrocostoId)
                 : null,
@@ -274,8 +298,8 @@ class PerdidaPersonalController extends Controller
             'conceptoSeleccionado' => $conceptoId > 0
                 ? ConceptoPerdida::query()->select('id', 'codigo', 'nombre')->find($conceptoId)
                 : null,
-            'empleadoSeleccionado' => $this->empleadoSeleccionado($empleadoId, $empresaId),
-            'supervisorSeleccionado' => $this->empleadoSeleccionado($supervisorId, $empresaId),
+            'empleadoSeleccionado' => $this->empleadoSeleccionadoParaFormulario($empleadoId, $empresaId),
+            'supervisorSeleccionado' => $this->empleadoSeleccionadoParaFormulario($supervisorId, $empresaId),
             'turno_enum' => PerdidaPersonal::$enumTurno,
             'estado_enum' => PerdidaPersonal::$enumEstado,
             'conceptos_con_maquina' => PerdidaPersonal::CONCEPTOS_CON_MAQUINA,
@@ -289,7 +313,7 @@ class PerdidaPersonalController extends Controller
             return ConceptoPerdida::query()->select('id', 'codigo', 'nombre');
         }
 
-        if ($empresaId <= 0 || ! $this->empresaRepository->empresaIdPermitida($empresaId)) {
+        if ($empresaId <= 0 || ! PerdidaPersonalEmpresaSupport::empresaIdPermitida($empresaId)) {
             abort(403);
         }
 
@@ -300,9 +324,11 @@ class PerdidaPersonalController extends Controller
         }
 
         if ($tipo === 'empleado') {
-            return Empleado_Sueldos::query()
-                ->select('id', 'legajo', 'nombre', 'documento', 'estado', 'fecha_egreso')
-                ->where('empresa_id', $empresaId);
+            $query = Empleado_Sueldos::query()
+                ->select('id', 'legajo', 'nombre', 'documento', 'estado', 'fecha_egreso', 'empresa_id', 'cuenta_empresa_id');
+            PerdidaPersonalEmpresaSupport::aplicarFiltroEmpleado($query, $empresaId);
+
+            return $query;
         }
 
         abort(404);
@@ -325,9 +351,15 @@ class PerdidaPersonalController extends Controller
             $fechaEgreso = $fila->fecha_egreso
                 ? $fila->fecha_egreso->format('d/m/Y')
                 : '';
+            $empresaNombre = (string) ($fila->empresa->nombre ?? '');
             $datos['estado'] = (string) ($fila->estado ?? '');
             $datos['fecha_egreso'] = $fechaEgreso;
             $datos['de_baja'] = EmpleadoEstados::esBaja($fila->estado ?? null);
+            $datos['empresa'] = $empresaNombre;
+            $datos['empresa_id'] = (int) ($fila->empresa_id ?? 0);
+            if ($empresaNombre !== '') {
+                $datos['nombre'] = trim((string) $fila->nombre).' — '.$empresaNombre;
+            }
         }
 
         return $datos;
@@ -339,10 +371,27 @@ class PerdidaPersonalController extends Controller
             return null;
         }
 
-        return Empleado_Sueldos::query()
-            ->select('id', 'legajo', 'nombre', 'empresa_id')
-            ->where('empresa_id', $empresaId)
-            ->find($id);
+        $query = Empleado_Sueldos::query()
+            ->select('id', 'legajo', 'nombre', 'empresa_id', 'cuenta_empresa_id')
+            ->with('empresa:id,nombre');
+        PerdidaPersonalEmpresaSupport::aplicarFiltroEmpleado($query, $empresaId);
+
+        return $query->find($id);
+    }
+
+    private function empleadoSeleccionadoParaFormulario(int $id, int $empresaId): ?Empleado_Sueldos
+    {
+        $empleado = $this->empleadoSeleccionado($id, $empresaId);
+        if ($empleado === null) {
+            return null;
+        }
+
+        $empresaNombre = trim((string) ($empleado->empresa->nombre ?? ''));
+        if ($empresaNombre !== '') {
+            $empleado->nombre = trim((string) $empleado->nombre).' — '.$empresaNombre;
+        }
+
+        return $empleado;
     }
 
     private function urlConsultaAbmCatalogo(string $tipo, int $id): ?string
@@ -392,14 +441,14 @@ class PerdidaPersonalController extends Controller
     private function resolverFiltrosListado(Request $request, ?string $busquedaRuta = null): array
     {
         $filtros = PerdidaPersonalListadoFiltros::resolverDesdeRequest($request, $busquedaRuta);
-        $asignadas = $this->empresaRepository->traeEmpresasAsignadas();
+        $asignadas = PerdidaPersonalEmpresaSupport::ids();
         $filtros['empresas_asignadas'] = $asignadas;
 
         if (FiltrosListadoRequest::solicitudLimpiaFiltros($request)) {
             return $filtros;
         }
 
-        $empresaQuery = $this->empresaRepository->allFiltrado();
+        $empresaQuery = PerdidaPersonalEmpresaSupport::empresas();
         $empresaId = (int) ($filtros['empresa_id'] ?? 0);
 
         if ($empresaId <= 0 && count($asignadas) === 1 && ! $request->has('empresa_id')) {
@@ -420,7 +469,7 @@ class PerdidaPersonalController extends Controller
 
     private function assertEmpresaPermitida(int $empresaId): void
     {
-        if ($empresaId <= 0 || ! $this->empresaRepository->empresaIdPermitida($empresaId)) {
+        if ($empresaId <= 0 || ! PerdidaPersonalEmpresaSupport::empresaIdPermitida($empresaId)) {
             abort(403);
         }
     }

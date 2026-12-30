@@ -28,6 +28,7 @@
                 @if (($filtros['fecha_hasta'] ?? '') !== ($filtros['fecha_desde'] ?? ''))
                     → <strong>{{ $filtros['fecha_hasta'] ?? '—' }}</strong>
                 @endif
+                {{ \App\Support\Ventas\GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros ?? []) }}
             </p>
         @endif
         <table class="table table-striped table-bordered table-hover">

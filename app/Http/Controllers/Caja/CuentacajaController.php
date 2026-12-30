@@ -316,12 +316,14 @@ class CuentacajaController extends Controller
 
         $cuenta = $query->orderByRaw('LENGTH(codigo) DESC')->first();
         if ($cuenta === null) {
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest
+            // (blur con código parcial, p. ej. "A") y algunos $.get no tenían fail().
             return response()->json([
                 'id' => 0,
                 'error' => $empresaId > 0
                     ? 'No se encontró cuenta de caja para esa empresa.'
                     : 'No se encontró cuenta de caja.',
-            ], 404);
+            ]);
         }
 
         if (! $cuenta->esOperativa()) {
@@ -384,7 +386,7 @@ class CuentacajaController extends Controller
                 'error' => $empresaId > 0
                     ? 'No se encontró cuenta de caja para esa empresa.'
                     : 'No se encontró cuenta de caja.',
-            ], 404);
+            ]);
         }
 
         if ($cuentaId <= 0 && ! $cuenta->esOperativa()) {

@@ -13,6 +13,7 @@ use App\Support\Configuracion\EmpresaLogoArchivo;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaCentrocostoFiltroSupport;
 use App\Support\Contable\MayorPlanoCuenta\MayorPlanoCuentaSupport;
 use App\Support\Contable\MovCcosto\MovCcostoRuntimeSupport;
+use App\Support\Contable\CentrocostoGrupoSupport;
 use App\Support\Contable\MovCcostoListadoFiltros;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Reportes\ReportePreferenciasUsuario;
@@ -655,10 +656,9 @@ class MovCcostoController extends Controller
         }
 
         $nombres = [];
-        foreach (DB::table('centrocosto')->get(['grupo_codigo', 'grupo_nombre']) as $cc) {
-            $codigo = MovCcostoListadoFiltros::normalizarGrupo($cc->grupo_codigo);
-            if (! isset($nombres[$codigo]) && trim((string) $cc->grupo_nombre) !== '') {
-                $nombres[$codigo] = trim((string) $cc->grupo_nombre);
+        if (CentrocostoGrupoSupport::tablaLista()) {
+            foreach (CentrocostoGrupoSupport::listarConCantidad() as $g) {
+                $nombres[$g['codigo']] = $g['nombre'];
             }
         }
 

@@ -27,6 +27,10 @@ use App\Support\Sueldos\ConceptoAjusteRedondeoSupport;
  * 230/997/520 por automática duplicaba el Debe y desbalanceaba el cierre.
  * Si falta el AS 3522 —o difiere del neto de recibos—, el haber a pagar es
  * el neto de los recibos (el neto manda).
+ * En Anita la línea de cargas resta las provisiones (3534/3536/3560). En una
+ * corrida SAC sola esa resta puede superar el debe de 3502: el neto negativo
+ * se imputa al haber de la misma cuenta, igual que el neto de la línea Anita.
+ * Descartar el negativo desbalanceaba el asiento del SAC.
  */
 final class SueldosAsientoAgrupador
 {
@@ -188,22 +192,39 @@ final class SueldosAsientoAgrupador
             );
         }
 
+        $restasAlHaber = 0.0;
+        $advertenciasResta = null;
         foreach ($restas as $resta) {
             $cuentaId = self::cuentaIdPorCodigo($empresaId, $resta['codigo']);
             if ($cuentaId === null) {
                 $errores[] = 'No existe la cuenta '.$resta['codigo'].' para restar cargas (empresa '.$empresaId.').';
                 continue;
             }
-            $clave = self::clave($cuentaId, (int) $resta['cc_id'], 'D');
-            if (! isset($acum[$clave])) {
-                $errores[] = 'Resta '.$resta['codigo'].' sin línea de debe en el centro de costo '
-                    .((int) $resta['cc_id'] > 0 ? $resta['cc_id'] : 'sin CC').'.';
+            $ccId = (int) $resta['cc_id'];
+            $claveD = self::clave($cuentaId, $ccId, 'D');
+            $claveH = self::clave($cuentaId, $ccId, 'H');
+            $debe = isset($acum[$claveD]) ? round((float) $acum[$claveD]['importe'], 2) : 0.0;
+            $haber = isset($acum[$claveH]) ? round((float) $acum[$claveH]['importe'], 2) : 0.0;
+            $obs = (string) ($acum[$claveD]['observacion'] ?? $acum[$claveH]['observacion'] ?? 'Cargas sociales');
+            if ($debe < 0.01 && $haber < 0.01) {
+                $errores[] = 'Resta '.$resta['codigo'].' sin línea de cargas en el centro de costo '
+                    .($ccId > 0 ? $ccId : 'sin CC').'.';
                 continue;
             }
-            $acum[$clave]['importe'] = round($acum[$clave]['importe'] - (float) $resta['importe'], 2);
-            if ($acum[$clave]['importe'] < -0.009) {
-                $errores[] = 'La resta sobre '.$resta['codigo'].' deja la línea en negativo.';
+            // Neto de la línea Anita: +cargas − provisión. Si queda negativo, va al haber.
+            $neto = round($debe - $haber - (float) $resta['importe'], 2);
+            unset($acum[$claveD], $acum[$claveH]);
+            if ($neto >= 0.01) {
+                self::sumar($acum, $cuentaId, $ccId, 'D', $neto, $obs);
+            } elseif ($neto <= -0.01) {
+                self::sumar($acum, $cuentaId, $ccId, 'H', abs($neto), $obs);
+                $restasAlHaber = round($restasAlHaber + abs($neto) - $haber, 2);
             }
+        }
+        if ($restasAlHaber >= 0.01) {
+            $advertenciasResta = 'La provisión superó las cargas de esta corrida en $ '
+                .number_format($restasAlHaber, 2, ',', '.')
+                .': el neto se imputó al haber de la cuenta de cargas, como en el asiento Anita.';
         }
 
         $recibos = Liquidacion_Recibo_Sueldos::query()
@@ -241,6 +262,9 @@ final class SueldosAsientoAgrupador
         $haberAPagarExistente = round($haberAPagarExistente, 2);
         $netoCab = round((float) ($liq->total_neto ?? 0), 2);
         $advertencias = [];
+        if (! empty($advertenciasResta)) {
+            $advertencias[] = $advertenciasResta;
+        }
         $tolNeto = SueldosAsientoCalidadCierreSupport::toleranciaCabecera();
 
         if ($netoCab >= 0.01 && $aPagarId <= 0) {

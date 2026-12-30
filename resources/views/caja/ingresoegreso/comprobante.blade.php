@@ -277,7 +277,7 @@
         @forelse ($movimiento->caja_movimiento_cuentacajas as $linea)
             <tr>
                 <td>{{ $linea->cuentacajas->codigo ?? '' }} — {{ $linea->cuentacajas->nombre ?? '' }}</td>
-                <td class="right">{{ number_format((float) $linea->monto, 2, ',', '.') }}</td>
+                <td class="right">{{ \App\Support\Caja\IngresoEgresoAsientoPesosSupport::formatearCaja((float) $linea->monto) }}</td>
                 <td>{{ $linea->monedas->abreviatura ?? $linea->moneda_id }}</td>
                 <td class="right">{{ number_format((float) ($linea->cotizacion ?: 1), 4, ',', '.') }}</td>
             </tr>

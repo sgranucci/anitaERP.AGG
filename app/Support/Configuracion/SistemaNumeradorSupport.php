@@ -128,6 +128,69 @@ final class SistemaNumeradorSupport
     }
 
     /**
+     * Devuelve el correlativo de caja si sigue siendo el último y no hay comprobante con ese número.
+     */
+    public static function devolverCajaSiUltimo(int $empresaId, string $abreviatura, int $numero): bool
+    {
+        $abrev = strtoupper(substr(trim($abreviatura), 0, 3));
+        if ($empresaId <= 0 || $abrev === '' || $numero <= 0) {
+            return false;
+        }
+
+        $codigo = self::codigoCaja($abrev);
+        $row = SistemaNumerador::query()
+            ->where('codigo', $codigo)
+            ->where('empresa_id', $empresaId)
+            ->where('activo', true)
+            ->where('numera_en_erp', true)
+            ->first();
+        if ($row === null) {
+            return false;
+        }
+
+        return (bool) DB::transaction(function () use ($row, $empresaId, $abrev, $numero): bool {
+            /** @var SistemaNumerador $locked */
+            $locked = SistemaNumerador::query()
+                ->whereKey($row->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $locked->ultimo_numero !== $numero) {
+                Log::info('sistema_numerador.devolucion_omitida', [
+                    'id' => $locked->id,
+                    'motivo' => 'ya_no_es_el_ultimo',
+                    'numero' => $numero,
+                    'ultimo' => (int) $locked->ultimo_numero,
+                ]);
+
+                return false;
+            }
+
+            if (self::numeroCajaOcupado($empresaId, $abrev, $numero)) {
+                Log::warning('sistema_numerador.devolucion_omitida', [
+                    'id' => $locked->id,
+                    'motivo' => 'numero_ocupado',
+                    'numero' => $numero,
+                ]);
+
+                return false;
+            }
+
+            $locked->ultimo_numero = $numero - 1;
+            $locked->save();
+            Log::info('sistema_numerador.devuelto', [
+                'id' => $locked->id,
+                'codigo' => $locked->codigo,
+                'empresa_id' => $empresaId,
+                'numero' => $numero,
+                'ultimo' => $numero - 1,
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
      * La empresa numera este tipo de caja en el ERP (último + 1), sin Anita ni el máximo grabado.
      */
     public static function numeraDocumentoCajaEnErp(int $empresaId, string $abreviatura): bool
@@ -195,6 +258,98 @@ final class SistemaNumeradorSupport
 
             return $siguiente;
         });
+    }
+
+    /**
+     * Reserva en una conexión propia: el avance se commitea solo y no retiene el lock de la
+     * fila mientras dura la transacción del comprobante (facturas en paralelo no se encolan).
+     * Si el comprobante hace rollback queda un hueco, igual que con el numerador de Anita.
+     * Devuelve null si no hay fila activa con numera_en_erp (el caller sigue con su circuito).
+     *
+     * @param  (callable(int): bool)|null  $ocupado  true si el número ya está usado (se salta)
+     */
+    public static function reservarAutonomoSiNumeraEnErp(
+        string $codigo,
+        int $empresaId,
+        int $pisoExterno = 0,
+        ?callable $ocupado = null,
+    ): ?int {
+        if ($empresaId <= 0 || ! self::numeraEnErp($codigo, $empresaId)) {
+            return null;
+        }
+
+        $conexion = self::conexionAutonoma();
+
+        return (int) DB::connection($conexion)->transaction(function () use ($conexion, $codigo, $empresaId, $pisoExterno, $ocupado): int {
+            /** @var SistemaNumerador $row */
+            $row = SistemaNumerador::on($conexion)
+                ->where('codigo', $codigo)
+                ->where('empresa_id', $empresaId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $siguiente = max((int) $row->ultimo_numero, max(0, $pisoExterno));
+            $saltados = [];
+            do {
+                $siguiente++;
+                if (count($saltados) >= 500) {
+                    throw new \RuntimeException(
+                        'No hay número libre en el numerador '.$codigo.' (empresa '.$empresaId.').'
+                    );
+                }
+                $libre = $ocupado === null || ! $ocupado($siguiente);
+                if (! $libre) {
+                    $saltados[] = $siguiente;
+                }
+            } while (! $libre);
+
+            $row->ultimo_numero = $siguiente;
+            $row->save();
+
+            Log::info('sistema_numerador.reservado', [
+                'id' => $row->id,
+                'codigo' => $codigo,
+                'empresa_id' => $empresaId,
+                'piso_externo' => $pisoExterno,
+                'asignado' => $siguiente,
+                'saltados' => $saltados,
+                'sync_anita' => false,
+                'numera_en_erp' => true,
+                'autonomo' => true,
+            ]);
+
+            return $siguiente;
+        });
+    }
+
+    public static function numeraEnErp(string $codigo, int $empresaId): bool
+    {
+        return SistemaNumerador::query()
+            ->where('codigo', $codigo)
+            ->where('empresa_id', $empresaId)
+            ->where('activo', true)
+            ->where('numera_en_erp', true)
+            ->exists();
+    }
+
+    /**
+     * Misma base que la conexión default, otro PDO. SQLite :memory: no se comparte entre
+     * conexiones: ahí se usa la default.
+     */
+    private static function conexionAutonoma(): string
+    {
+        $default = (string) config('database.default');
+        $base = config('database.connections.'.$default);
+        if (! is_array($base) || ($base['driver'] ?? '') === 'sqlite') {
+            return $default;
+        }
+
+        $nombre = 'sistema_numerador_autonomo';
+        if (config('database.connections.'.$nombre) === null) {
+            config(['database.connections.'.$nombre => $base]);
+        }
+
+        return $nombre;
     }
 
     /**

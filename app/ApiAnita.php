@@ -761,6 +761,8 @@ class ApiAnita
         $timingActivo = IngresoEgresoGrabacionTimingSupport::activa();
         $t0 = $timingActivo ? microtime(true) : null;
 
+        \App\Support\Ventas\AnitaNumeradorReservaSupport::esperarSiHayReserva();
+
         try {
             $accGuard = strtolower(trim((string) ($data['acc'] ?? '')));
             if ($accGuard === 'update' || $accGuard === 'delete') {

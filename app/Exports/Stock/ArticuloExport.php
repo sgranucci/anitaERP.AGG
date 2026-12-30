@@ -118,7 +118,7 @@ class ArticuloExport implements FromView, WithColumnFormatting, WithColumnWidths
     {
         $formats = [];
         foreach ($this->columnasEfectivasExport() as $i => $key) {
-            if (in_array($key, ['sku', 'codigobarra', 'numeroparte', 'cuentaventa', 'cuentacompra', 'cuentagasto'], true)) {
+            if (in_array($key, ['sku', 'skualternativo', 'codigobarra', 'numeroparte', 'cuentaventa', 'cuentacompra', 'cuentagasto'], true)) {
                 $formats[ListadoExportPresentacionSupport::columnaLetra($i)] = NumberFormat::FORMAT_TEXT;
             }
         }

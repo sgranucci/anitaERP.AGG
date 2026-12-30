@@ -5,6 +5,16 @@
     $desvios = $informe['desvios'] ?? [];
     $desviosInformados = $informe['desvios_informados'] ?? [];
     $pendientes = $informe['pendientes'] ?? [];
+    $sinAplicar = $informe['sin_aplicar'] ?? [];
+    $sinAplicarTotal = (int) ($informe['sin_aplicar_total'] ?? 0);
+    $sinAplicarError = (string) ($informe['sin_aplicar_error'] ?? '');
+    $motivosAlerta = [];
+    if ((int) ($informe['desvios_nuevos_total'] ?? 0) > 0 || $sinAplicarTotal === 0) {
+        $motivosAlerta[] = 'hay OC con desvío nuevo o exceso distinto';
+    }
+    if ($sinAplicarTotal > 0) {
+        $motivosAlerta[] = $sinAplicarTotal.' OC con anticipo sin aplicar en la COM';
+    }
     $bannerBg = $alerta ? '#fadbd8' : '#d5f5e3';
     $bannerBorder = $alerta ? '#c0392b' : '#1e8449';
     $bannerText = $alerta ? '#7b241c' : '#145a32';
@@ -23,7 +33,7 @@
     <div style="font-size:20px; font-weight:700; margin:0 0 4px 0;">{{ $empresa }}</div>
     <div style="font-size:15px; margin:0;">
         @if ($alerta)
-            ALERTA — hay OC con desvío nuevo o exceso distinto al {{ $fecha }}
+            ALERTA — {{ implode(' y ', $motivosAlerta) }} al {{ $fecha }}
         @elseif (! empty($informe['hay_base_anterior']) && (int) ($informe['desvios_informados_total'] ?? 0) > 0)
             OK — sin desvíos nuevos; {{ (int) $informe['desvios_informados_total'] }} ya informada(s) al {{ $fecha }}
         @elseif (! empty($informe['hay_base_anterior']))
@@ -36,13 +46,15 @@
 
 <p style="margin:0 0 12px 0;">
     Control <strong>factura anticipada vs recepción</strong> en la cuenta de anticipos.
-    Por cada OC se suma el Debe de facturas anticipadas y el Haber de recepciones.
+    Por cada OC se suma el Debe de facturas anticipadas y el Haber de recepciones, incluidas las reclasificaciones manuales entre anticipo y provisión.
     Si la recepción acredita más de lo facturado, es desvío.
     La alerta es solo por desvío <strong>nuevo</strong> o por cambio del exceso respecto de la base del día anterior;
     los que ya se informaron siguen en el mail como información.
     Si FA y COM están en la misma moneda extranjera y el importe en ME cierra, la diferencia
     en pesos por cotización se informa y no alerta.
     El pendiente (factura sin recepción completa) se informa y no alerta.
+    También alerta, todos los días hasta que se corrija, cuando una COM fue a provisión de facturas
+    a recibir y la OC tenía anticipo disponible, cualquiera sea su tratamiento.
     Las OPA no entran: las mira el auditor de deuda vs ficha / delta conjunto.
 </p>
 
@@ -57,7 +69,7 @@
         <td align="right">{{ (int) ($informe['ordenes_total'] ?? 0) }}</td>
     </tr>
     <tr
-        @if ($alerta)
+        @if ((int) ($informe['desvios_nuevos_total'] ?? 0) > 0)
             style="background:#fadbd8;"
         @endif
     >
@@ -75,6 +87,18 @@
     <tr>
         <td>Suma exceso nuevos</td>
         <td align="right">{{ $fmt($informe['exceso_recepcion_nuevo'] ?? 0) }}</td>
+    </tr>
+    <tr
+        @if ($sinAplicarTotal > 0)
+            style="background:#fadbd8;"
+        @endif
+    >
+        <td>OC con anticipo sin aplicar en la COM</td>
+        <td align="right"><strong>{{ $sinAplicarTotal }}</strong></td>
+    </tr>
+    <tr>
+        <td>Suma anticipo sin aplicar (pesos)</td>
+        <td align="right">{{ $fmt($informe['sin_aplicar_importe'] ?? 0) }}</td>
     </tr>
     <tr>
         <td>Pendientes de recepción (info)</td>
@@ -99,6 +123,54 @@
         <td align="right">{{ $fmt($informe['tolerancia'] ?? 1) }}</td>
     </tr>
 </table>
+
+@if ($sinAplicarError !== '')
+    <p style="margin:18px 0 0 0; padding:10px; background:#fdebd0; border:1px solid #b9770e; color:#7e5109;">
+        {{ $sinAplicarError }}
+    </p>
+@endif
+
+@if ($sinAplicar !== [])
+    <h3 style="margin:18px 0 6px 0;">Anticipo sin aplicar en la COM</h3>
+    <p style="margin:0 0 8px 0; color:#7b241c; font-size:13px;">
+        La OC tiene saldo en anticipos y la COM acreditó provisión de facturas a recibir.
+        Para corregirlo, pase ese importe del Haber de la COM a la cuenta de anticipo, o haga un asiento
+        de reclasificación indicando el número de OC en sus líneas.
+    </p>
+    <table cellpadding="5" cellspacing="0" border="1" style="border-collapse:collapse; font-size:12px; width:100%;">
+        <tr style="background:#f5b7b1; color:#17202A;">
+            <th align="left">OC</th>
+            <th align="left">Proveedor</th>
+            <th align="left">COM</th>
+            <th align="left">Fecha COM</th>
+            <th align="left">Cuenta anticipo</th>
+            <th align="left">Mon.</th>
+            <th align="right">Anticipo facturado</th>
+            <th align="right">Aplicado</th>
+            <th align="right">Sin aplicar</th>
+            <th align="left">Motivo</th>
+        </tr>
+        @foreach ($sinAplicar as $fila)
+            <tr>
+                <td>{{ $fila['numeroordencompra'] }}</td>
+                <td>{{ $fila['proveedor'] }}</td>
+                <td>{{ implode(', ', $fila['coms']) }}</td>
+                <td>{{ $fila['fecha_com'] ? \Carbon\Carbon::parse($fila['fecha_com'])->format('d/m/Y') : '' }}</td>
+                <td>{{ $fila['cuenta_codigo'] }}</td>
+                <td>{{ $fila['moneda'] }}</td>
+                <td align="right">{{ $fmt($fila['facturado']) }}</td>
+                <td align="right">{{ $fmt($fila['aplicado']) }}</td>
+                <td align="right"><strong>{{ $fmt($fila['sin_aplicar']) }}</strong></td>
+                <td>{{ $fila['motivo'] }}</td>
+            </tr>
+        @endforeach
+    </table>
+    @if ((int) ($informe['sin_aplicar_truncados'] ?? 0) > 0)
+        <p style="margin:8px 0 0 0; color:#666; font-size:12px;">
+            Se omitieron {{ (int) $informe['sin_aplicar_truncados'] }} fila(s) por límite de mail.
+        </p>
+    @endif
+@endif
 
 @if ($desvios !== [])
     <h3 style="margin:18px 0 6px 0;">Desvíos nuevos</h3>

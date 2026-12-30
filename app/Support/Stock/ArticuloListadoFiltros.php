@@ -66,6 +66,11 @@ class ArticuloListadoFiltros
         'proveedor_art' => ['column' => 'art_prov.proveedor_nombre', 'type' => 'texto', 'label' => 'Proveedor'],
         'precio_proveedor' => ['column' => 'art_prov.precio_min', 'type' => 'decimal', 'label' => 'Precio proveedor'],
         'nofactura' => ['column' => 'articulo.nofactura', 'type' => 'texto', 'label' => 'Facturable (0/1)'],
+        'skualternativo' => ['column' => 'articulo.skualternativo', 'type' => 'texto', 'label' => 'SKU Alt./Insumo'],
+        'unidadesxenvase' => ['column' => 'articulo.unidadesxenvase', 'type' => 'decimal', 'label' => 'Unidades x envase'],
+        'peso' => ['column' => 'articulo.peso', 'type' => 'decimal', 'label' => 'Peso'],
+        'coeficienteconversion' => ['column' => 'articulo.coeficienteconversion', 'type' => 'decimal', 'label' => 'Coeficiente de conversión'],
+        'formula' => ['column' => 'articulo.formula', 'type' => 'entero', 'label' => 'Fórmula'],
         'fecha_alta' => ['column' => 'articulo.created_at', 'type' => 'fecha', 'label' => 'Fecha de alta'],
         'fecha_modificacion' => ['column' => 'articulo.updated_at', 'type' => 'fecha', 'label' => 'Fecha de modificación'],
     ];
@@ -157,7 +162,6 @@ class ArticuloListadoFiltros
         'usoarticulo.nombre',
         'empresa.nombre',
         'cuentacontable.nombre',
-        'cuentacontable.codigo',
     ];
 
     /** @var array<string, string> */
@@ -493,13 +497,14 @@ class ArticuloListadoFiltros
                     self::camposQbeDisponibles(),
                     static fn (string $op, string $campo): string => self::normalizarOperador($op, $campo)
                 ),
-                static function (Builder $q, array $criterio): void {
+                static function (Builder $q, array $criterio, string $boolean = 'and'): void {
                     self::aplicarEnCampo(
                         $q,
                         (string) ($criterio['campo'] ?? 'descripcion'),
                         (string) ($criterio['op'] ?? 'contiene'),
                         (string) ($criterio['valor'] ?? ''),
-                        (string) ($criterio['valor_hasta'] ?? '')
+                        (string) ($criterio['valor_hasta'] ?? ''),
+                        $boolean
                     );
                 }
             );
@@ -607,8 +612,13 @@ class ArticuloListadoFiltros
                 $textCols[] = 'empresa.nombre';
             }
             foreach ($textCols as $col) {
-                $q->orWhereRaw(self::expresionTextoMinusculas($col).' LIKE ?', [self::normalizarTextoBusqueda($like)]);
-                if ($operador === 'contiene' && self::usaCoincidenciaFlexibleEnColumna($col)) {
+                // Collation spanish_ci: LIKE ya ignora mayúsculas. LOWER() impedía usar índices y el OR flexible en cada join pasaba de 1 s.
+                if (SqlDialectSupport::esPostgres()) {
+                    $q->orWhereRaw(self::expresionTextoMinusculas($col).' LIKE ?', [self::normalizarTextoBusqueda($like)]);
+                } else {
+                    $q->orWhere($col, 'like', $like);
+                }
+                if ($operador === 'contiene' && $col === 'articulo.descripcion') {
                     CoincidenciaFlexibleTexto::aplicar(
                         $q,
                         $col,
@@ -638,21 +648,32 @@ class ArticuloListadoFiltros
      */
     private static function orWhereCuentaImputacionCualquiera(Builder $query, string $operador, string $valor): void
     {
-        $cuentas = (new Articulo_Cuentacontable())->cuentacontables()->getRelated()->newQuery()
-            ->select('cuentacontable.id')
+        // Resolver cuentas en PHP: el IN anidado hacía que MySQL recorriera
+        // articulo_cuentacontable (~200k) aunque ninguna cuenta coincidiera.
+        $cuentaIds = (new Articulo_Cuentacontable())->cuentacontables()->getRelated()->newQuery()
             ->where(function ($w) use ($operador, $valor) {
                 self::aplicarTexto($w, 'cuentacontable.codigo', $operador, $valor);
                 $w->orWhere(function ($nombre) use ($operador, $valor) {
                     self::aplicarTexto($nombre, 'cuentacontable.nombre', $operador, $valor);
                 });
-            });
+            })
+            ->pluck('cuentacontable.id')
+            ->all();
+        if ($cuentaIds === []) {
+            return;
+        }
 
-        $query->orWhereIn('articulo.id', function ($sub) use ($cuentas) {
-            $sub->select('acc.articulo_id')
-                ->from('articulo_cuentacontable as acc')
-                ->whereIn('acc.tipoimputacion', array_values(self::TIPOS_IMPUTACION_FILTRO))
-                ->whereIn('acc.cuentacontable_id', $cuentas->toBase());
-        });
+        $articuloIds = Articulo_Cuentacontable::query()
+            ->whereIn('tipoimputacion', array_values(self::TIPOS_IMPUTACION_FILTRO))
+            ->whereIn('cuentacontable_id', $cuentaIds)
+            ->distinct()
+            ->pluck('articulo_id')
+            ->all();
+        if ($articuloIds === []) {
+            return;
+        }
+
+        $query->orWhereIn('articulo.id', $articuloIds);
     }
 
     private static function usaCoincidenciaFlexibleEnColumna(string $column): bool
@@ -715,7 +736,7 @@ class ArticuloListadoFiltros
      */
     private static function whereCodigoIgual(Builder $query, string $column, string $valor): void
     {
-        if (self::esColumnaCodigo($column) && ! SqlDialectSupport::esPostgres()) {
+        if (! SqlDialectSupport::esPostgres()) {
             $query->where($column, $valor);
 
             return;
@@ -732,8 +753,16 @@ class ArticuloListadoFiltros
     /**
      * @param  Builder<\App\Models\Stock\Articulo>  $query
      */
-    private static function aplicarEnCampo(Builder $query, string $campoKey, string $operador, string $valor, string $valorHasta): void
+    private static function aplicarEnCampo(Builder $query, string $campoKey, string $operador, string $valor, string $valorHasta, string $boolean = 'and'): void
     {
+        if ($boolean === ListadoQbeSupport::LOGIC_OR) {
+            $query->orWhere(function (Builder $q) use ($campoKey, $operador, $valor, $valorHasta) {
+                self::aplicarEnCampo($q, $campoKey, $operador, $valor, $valorHasta, ListadoQbeSupport::LOGIC_AND);
+            });
+
+            return;
+        }
+
         if (ListadoRelacionCatalogo::aplica(ArticuloListadoColumnas::RECURSO, $campoKey)) {
             ListadoRelacionCatalogo::aplicar(
                 $query,
@@ -886,7 +915,7 @@ class ArticuloListadoFiltros
      */
     private static function whereTextoInsensitive(Builder $query, string $column, string $patronLike): void
     {
-        if (self::esColumnaCodigo($column) && ! SqlDialectSupport::esPostgres()) {
+        if (! SqlDialectSupport::esPostgres()) {
             $query->where($column, 'like', $patronLike);
 
             return;

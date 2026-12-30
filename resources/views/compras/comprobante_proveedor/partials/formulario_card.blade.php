@@ -43,7 +43,7 @@
     $textoConfirmActualizarContabilizado = $anitaEnLinea
         ? 'El comprobante está contabilizado. Al guardar se regenerará el asiento, la cuenta corriente y Anita. ¿Continuar?'
         : 'El comprobante está contabilizado. Al guardar se regenera el asiento y la cuenta corriente. Si ya estaba en Anita se borra ahora y se vuelve a grabar en segundo plano. ¿Continuar?';
-    $textoConfirmActualizarConPagos = 'El comprobante tiene pagos. Se actualizan las cuentas y los centros de costo del asiento. El monto total no puede cambiar y los pagos siguen aplicados. ¿Continuar?';
+    $textoConfirmActualizarConPagos = 'El comprobante tiene pagos. Se actualizan los conceptos, las cuentas y los centros de costo, y se reemplaza el asiento. El monto total no puede cambiar y los pagos siguen aplicados. ¿Continuar?';
     if (! $generaAsientoTipoConfirm) {
         $textoConfirmActualizarContabilizado = 'El comprobante está contabilizado. Al guardar se regenerará la cuenta corriente (este tipo no lleva asiento). ¿Continuar?';
     }
@@ -272,6 +272,7 @@
                 data-verificar-duplicado-url="{{ route('comprobante_proveedor_verificar_duplicado_cabecera') }}"
                 data-constatar-wscdc-url="{{ route('comprobante_proveedor_constatar_wscdc') }}"
                 data-sync-oc-com-url="{{ route('comprobante_proveedor_sincronizar_oc_com') }}"
+                data-sugerir-leyenda-oc-url="{{ route('comprobante_proveedor_sugerir_leyenda_oc') }}"
                 data-precarga-cargada-url="{{ route('precarga_comprobante_proveedor', ['estado' => \App\Support\Compras\PrecargaComprobanteEstados::CARGADA_ANITA]) }}">
                 @csrf
                 @if ($esEdicion)
@@ -516,7 +517,7 @@
                 @if ($esEdicion && empty($origen_ingreso_egreso) && ! empty($edicion_cuentas_con_pagos))
                     <div class="alert alert-warning mx-3 mt-3">
                         <i class="fa fa-unlock-alt"></i>
-                        Comprobante con pagos aplicados. Puede cambiar las <strong>cuentas</strong> y los <strong>centros de costo</strong>.
+                        Comprobante con pagos aplicados. Puede cambiar los <strong>conceptos</strong>, las <strong>cuentas</strong> y los <strong>centros de costo</strong> si el período está abierto.
                         El monto total queda en {{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}
                         y los pagos siguen aplicados.
                         @if (($data->estado ?? '') === \App\Support\Compras\ComprobanteProveedorEstados::CONTABILIZADO)
@@ -651,7 +652,9 @@ window.cpProveedorSuspendidoSeveridad = @json($cpSuspendidoSeveridad);
 <script type="application/json" id="cp-conceptos-cuenta-meta">@json($conceptos_cuenta_meta ?? [])</script>
 <script type="application/json" id="cp-tipos-asiento-contable">@json($tipos_asiento_contable ?? [])</script>
 <script type="application/json" id="cp-tipos-genera-bien-de-uso">@json($tipos_genera_bien_de_uso ?? [])</script>
+<script type="application/json" id="cp-tipos-numeracion-automatica">@json($tipos_numeracion_automatica ?? [])</script>
 <script>
+window.cpEsEdicion = {{ ! empty($esEdicion) ? 'true' : 'false' }};
 window.cpAbrirSolapaComAlInicio = false;
 window.cpCentrocostoOcId = {{ (int) \App\Support\Compras\ComprobanteProveedorCentrocostoSupport::resolverDesdeOc($data->ordencompras ?? null) }};
 window.cpTiposAsientoContable = (function () {
@@ -670,6 +673,23 @@ window.cpTiposGeneraBienDeUso = (function () {
         return {};
     }
 })();
+window.cpTiposNumeracionAutomatica = (function () {
+    try {
+        var el = document.getElementById('cp-tipos-numeracion-automatica');
+        return el ? JSON.parse(el.textContent || '{}') : {};
+    } catch (e) {
+        return {};
+    }
+})();
+window.cpTipoNumeracionAutomatica = function (tipoId) {
+    var id = parseInt(String(tipoId || '0'), 10) || 0;
+    if (id <= 0) {
+        return false;
+    }
+    var mapa = window.cpTiposNumeracionAutomatica || {};
+    var flag = String(mapa[id] || mapa[String(id)] || 'N').toUpperCase();
+    return flag === 'S';
+};
 window.cpConfirmContabilizarConAsiento = @json($textoConfirmContabilizarConAsiento);
 window.cpConfirmContabilizarSinAsiento = @json($textoConfirmContabilizarSinAsiento);
 window.cpConfirmGuardarYContabilizarConAsiento = @json($textoConfirmGuardarYContabilizarConAsiento);

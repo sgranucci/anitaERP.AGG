@@ -142,6 +142,12 @@
 
                     <div class="form-group row mb-2">
                         <div class="col-lg-8 offset-lg-2">
+                            <div class="mb-3">
+                                @include('ventas.gastronomia.partials.tilde_criterio_nuevo', [
+                                    'filtros' => $filtros ?? [],
+                                    'ayuda' => 'Solo para la lista de precios: suma las viandas como staff, no cuenta los componentes de promo a precio 0 y pasa a venta externa el costo de la parte que paga la persona en los descuentos parciales.',
+                                ])
+                            </div>
                             <button type="submit"
                                 class="btn btn-outline-primary"
                                 formaction="{{ route('gastronomia_reporte_contaduria_ventas') }}">

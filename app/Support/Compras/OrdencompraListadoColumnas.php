@@ -129,6 +129,16 @@ final class OrdencompraListadoColumnas
                 'attr' => 'estadoordencompra',
                 'group' => self::GRUPO_ORDEN,
             ],
+            'cambio_precio' => [
+                'label' => 'Precio modificado',
+                'default' => false,
+                'export' => true,
+                'filterable' => false,
+                'type' => 'texto',
+                'source' => '',
+                'attr' => 'cambio_precio',
+                'group' => self::GRUPO_CONTROL,
+            ],
             'recepcion_numero' => [
                 'label' => 'Recepción',
                 'default' => true,
@@ -452,6 +462,9 @@ final class OrdencompraListadoColumnas
     {
         if ($key === 'nombreempresa') {
             return self::empresaVisible($data);
+        }
+        if ($key === 'cambio_precio') {
+            return ! empty($data->cambio_precio) ? 'Sí' : '';
         }
 
         $meta = self::catalogoActivo()[$key] ?? null;

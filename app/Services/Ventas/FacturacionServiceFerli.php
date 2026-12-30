@@ -101,7 +101,7 @@ class FacturacionServiceFerli extends FacturacionService
             return ['error' => $armado['error']];
         }
 
-        return $this->emitirFacturaOtDesdeDataFactura(
+        return \App\Support\Ventas\ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico($this->emitirFacturaOtDesdeDataFactura(
             $data,
             $armado['dataFactura'],
             $armado['cliente'],
@@ -116,7 +116,7 @@ class FacturacionServiceFerli extends FacturacionService
             $armado['pedidos_combinacion_id'],
             $armado['ordenestrabajo_id'],
             $armado['despuesGrabar']
-        );
+        ));
     }
 
     /**

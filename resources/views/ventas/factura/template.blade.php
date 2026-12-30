@@ -53,7 +53,7 @@
 			<input type="text" name="descuentos[]" class="form-control descuento" value="" />
 		</td>			
 		<td class="factura-col-precio">
-			<input type="text" style="text-align: right;" name="precios[]" class="form-control precio" value="" />
+			<input type="text" style="text-align: right;" name="precios[]" class="form-control precio{{ ! empty($puedeModificarPrecioFactura) ? ' precio-factura-editable' : '' }}" value="" />
 		</td>	
         <td class="text-nowrap factura-col-acciones">
 			<button type="button" title="Leyenda / comentario de la l&iacute;nea" class="btn-accion-tabla factura-abrir-leyenda-linea tooltipsC">
@@ -61,6 +61,7 @@
 			</button>
 			@include('ventas.factura.partials.boton_ot_pedido')
 			@include('ventas.factura.partials.boton_picking_pedido')
+			@include('ventas.factura.partials.boton_stock_lote')
 			@include('ventas.factura.partials.boton_nc_sin_factura')
 			<button type="button" title="Elimina esta l&iacute;nea" class="btn-accion-tabla eliminar tooltipsC">
         		<i class="fa fa-times-circle text-danger"></i>

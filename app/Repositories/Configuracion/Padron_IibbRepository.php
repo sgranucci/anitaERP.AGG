@@ -4,6 +4,7 @@ namespace App\Repositories\Configuracion;
 
 use App\Models\Configuracion\Padron_Iibb;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Cache;
 use App\ApiAnita;
 
 class Padron_IibbRepository implements Padron_IibbRepositoryInterface
@@ -108,18 +109,38 @@ class Padron_IibbRepository implements Padron_IibbRepositoryInterface
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
+        $busqueda = trim((string) $busqueda);
+        $cuit = str_replace(['-', '.', ' '], '', $busqueda);
+
         $padron_iibbs = $this->model->select('padron_iibb.id as id',
                                         'padron_iibb.nombre as nombre',
 										'padron_iibb.cuit as cuit')
-                                ->where('padron_iibb.id', $busqueda)
-                                ->orWhere('padron_iibb.nombre', 'like', '%'.$busqueda.'%')
-                                ->orWhere('padron_iibb.cuit', 'like', '%'.$busqueda.'%')
                                 ->orderby('id', 'DESC');
-                                
+
+        // La tabla tiene millones de filas: sin búsqueda no se filtra (un LIKE '%%'
+        // la recorre entera) y un CUIT completo va directo por el índice.
+        if ($busqueda !== '')
+        {
+            if (strlen($cuit) === 11 && ctype_digit($cuit))
+                $padron_iibbs->where('padron_iibb.cuit', $cuit);
+            else
+                $padron_iibbs->where(function ($query) use ($busqueda) {
+                    $query->where('padron_iibb.id', $busqueda)
+                        ->orWhere('padron_iibb.nombre', 'like', '%'.$busqueda.'%')
+                        ->orWhere('padron_iibb.cuit', 'like', '%'.$busqueda.'%');
+                });
+        }
+
         if (isset($flPaginando))
         {
             if ($flPaginando)
-                $padron_iibbs = $padron_iibbs->paginate(10);
+            {
+                // El total sin filtro cambia solo con las importaciones: no contar en cada visita.
+                $total = $busqueda === ''
+                    ? (int) Cache::remember('padron_iibb:total_filas', now()->addHour(), fn () => $this->model->newQuery()->count())
+                    : null;
+                $padron_iibbs = $padron_iibbs->paginate(10, ['*'], 'page', null, $total);
+            }
             else
                 $padron_iibbs = $padron_iibbs->get();
         }

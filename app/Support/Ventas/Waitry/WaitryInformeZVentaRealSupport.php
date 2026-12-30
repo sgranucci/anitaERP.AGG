@@ -84,7 +84,7 @@ final class WaitryInformeZVentaRealSupport
      * El asiento TOTEM usa el total de la factura ERP, no el cobro Waitry.
      * El Informe Z, al regenerarse desde el proceso, tiene que usar el mismo importe
      * para no desalinearse de ventas / asientos / medios.
-     * Una nota de crédito de esa factura baja el Z igual que el asiento: si la anula, la orden sale del Z.
+     * Una nota de crédito de esa factura baja el Z igual que el asiento, ver {@see aplicarNotasCreditoALineasInformeZ()}.
      *
      * @param  list<array<string, mixed>>  $lineas
      * @return list<array<string, mixed>>
@@ -112,6 +112,10 @@ final class WaitryInformeZVentaRealSupport
             if ($ventaId <= 0 || ! isset($totales[$ventaId])) {
                 continue;
             }
+            // Sin facturar (p. ej. anulada por NC): el proceso factura el importe Waitry.
+            if (array_key_exists('facturada_erp', $ln) && empty($ln['facturada_erp'])) {
+                continue;
+            }
             $erp = round((float) $totales[$ventaId], 2);
             if ($erp <= 0.0001) {
                 continue;
@@ -125,7 +129,8 @@ final class WaitryInformeZVentaRealSupport
 
     /**
      * Resta las notas de crédito gastronomía de la factura Waitry.
-     * Anulación total: la orden no entra al Informe Z (el asiento ya la deja en cero).
+     * Anulación total de una factura TOTEM (facturada_erp = false): queda en el Z, el proceso la vuelve a facturar.
+     * Anulación total del resto: la orden no entra al Informe Z (el asiento ya la deja en cero).
      * Anulación parcial: el Z queda por el neto, igual que {@see CierreJornadaProcesoAsientosPreviewSupport::netoFacturaMenosNotasCredito()}.
      *
      * @param  list<array<string, mixed>>  $lineas
@@ -187,6 +192,11 @@ final class WaitryInformeZVentaRealSupport
             }
             $nc = round((float) $notasCreditoPorVentaId[$ventaId], 2);
             if ($nc >= -0.0001) {
+                continue;
+            }
+            // Anulada con cobro TOTEM: vuelve a «sin facturar» y el proceso la factura.
+            // El cobro sigue en Waitry, así que el Z la mantiene por el total.
+            if (array_key_exists('facturada_erp', $ln) && empty($ln['facturada_erp'])) {
                 continue;
             }
             $factura = round((float) ($totalesFacturaPorVentaId[$ventaId] ?? 0), 2);

@@ -58,7 +58,7 @@ class VentasEmitirDivisionVillafrancaPendienteCommand extends Command
             return self::FAILURE;
         }
 
-        $data = $this->payloadDesdeVenta($origen);
+        $data = self::payloadDesdeVenta($origen);
         if ($data === null) {
             $this->error('La venta no tiene renglones en venta_emision.');
 
@@ -121,7 +121,7 @@ class VentasEmitirDivisionVillafrancaPendienteCommand extends Command
     /**
      * @return array<string, mixed>|null
      */
-    private function payloadDesdeVenta(Venta $venta): ?array
+    public static function payloadDesdeVenta(Venta $venta): ?array
     {
         $items = DB::table('venta_emision')->where('venta_id', $venta->id)->orderBy('numeroitem')->get();
         if ($items->isEmpty()) {

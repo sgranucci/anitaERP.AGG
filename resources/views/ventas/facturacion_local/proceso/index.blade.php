@@ -32,6 +32,7 @@ window.FL_POS = {
         consultaStockPrecios: @json(route('facturacion_local_api_consulta_stock_precios')),
         abrirTurno: @json(route('facturacion_local_turno_abrir')),
         cerrarTurno: @json($turno ? route('facturacion_local_turno_cerrar', $turno->id) : ''),
+        csrf: @json(route('csrf_token_refresh')),
     },
     csrf: @json(csrf_token()),
 };

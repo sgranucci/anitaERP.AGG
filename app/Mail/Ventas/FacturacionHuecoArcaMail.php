@@ -17,25 +17,92 @@ class FacturacionHuecoArcaMail extends Mailable
     /** @var list<string> Textos de «Acción requerida», uno por clase de comprobante recuperado. */
     public readonly array $accionesRequeridas;
 
+    /** @var list<array{titulo: string, motivo: string, pasos: list<string>, url: string, urgente: bool}> */
+    public readonly array $avisosPorComprobante;
+
     /**
      * @param  array{cargados: list<array<string, mixed>>, errores: list<array<string, mixed>>, omitidos: list<array<string, mixed>>}  $informe
      */
     public function __construct(
         public readonly array $informe,
     ) {
-        $cargados = count($informe['cargados'] ?? []);
+        $this->accionesRequeridas = self::accionesRequeridas($informe['cargados'] ?? []);
+        $this->avisosPorComprobante = self::avisosPorComprobante($informe['cargados'] ?? []);
+        $this->subject(self::asunto($informe));
+    }
+
+    /**
+     * @param  array{cargados?: list<array<string, mixed>>, errores?: list<array<string, mixed>>}  $informe
+     */
+    public static function asunto(array $informe): string
+    {
+        $cargados = $informe['cargados'] ?? [];
         $errores = count($informe['errores'] ?? []);
         $fecha = now()->format('d/m/Y');
-        if ($cargados > 0 && $errores === 0) {
-            $asunto = 'Comprobantes de ARCA recuperados en el ERP — '.$fecha;
-        } elseif ($cargados > 0) {
-            $asunto = 'Comprobantes de ARCA recuperados, con errores — '.$fecha;
-        } else {
-            $asunto = 'No se pudieron cargar comprobantes autorizados en ARCA — '.$fecha;
+        $revisar = count(array_filter(
+            $cargados,
+            static fn (array $f): bool => ($f['estado'] ?? '') === FacturacionHuecoArca::REVISAR,
+        ));
+
+        return match (true) {
+            $revisar === 1 => 'ACCIÓN REQUERIDA: 1 factura de ARCA para revisar — '.$fecha,
+            $revisar > 1 => 'ACCIÓN REQUERIDA: '.$revisar.' facturas de ARCA para revisar — '.$fecha,
+            $cargados !== [] && $errores === 0 => 'Comprobantes de ARCA recuperados en el ERP — '.$fecha,
+            $cargados !== [] => 'Comprobantes de ARCA recuperados, con errores — '.$fecha,
+            default => 'No se pudieron cargar comprobantes autorizados en ARCA — '.$fecha,
+        };
+    }
+
+    /**
+     * Pasos por factura: las que decide el operador y las que esperan la NC automática.
+     *
+     * @param  list<array<string, mixed>>  $cargados
+     * @return list<array{titulo: string, motivo: string, pasos: list<string>, url: string, urgente: bool}>
+     */
+    public static function avisosPorComprobante(array $cargados): array
+    {
+        $revisar = [];
+        $esperar = [];
+        foreach ($cargados as $fila) {
+            $codigo = (string) ($fila['codigo'] ?? '');
+            $identificacion = $codigo.' — '.($fila['cliente'] ?? '').' — $ '
+                .number_format((float) ($fila['total'] ?? 0), 2, ',', '.');
+            $url = (string) ($fila['url_editar'] ?? '');
+
+            if (($fila['estado'] ?? '') === FacturacionHuecoArca::REVISAR) {
+                $parecidas = $fila['parecidas'] ?? [];
+                $revisar[] = [
+                    'titulo' => 'Acción requerida: '.$identificacion,
+                    'motivo' => 'Está autorizada en ARCA y cargada en el ERP. No se anuló porque no se encontró otra factura '
+                        .'del mismo cliente por el mismo total: puede ser la única factura de esa venta.',
+                    'pasos' => [
+                        'Preguntale a quien facturó ese día si la venta se volvió a facturar, aunque sea a nombre de otro cliente. '
+                            .($parecidas !== []
+                                ? 'Facturas parecidas para mirar: '.implode('; ', $parecidas).'.'
+                                : 'No hay facturas parecidas en esos días.'),
+                        'Si se volvió a facturar: emití una nota de crédito por el total contra '.$codigo.'.',
+                        'Si no se volvió a facturar: no emitas nada. '.$codigo.' es la factura válida; enviásela al cliente.',
+                    ],
+                    'url' => $url,
+                    'urgente' => true,
+                ];
+            } elseif (! empty($fila['nc_pendiente'])) {
+                $esperar[] = [
+                    'titulo' => 'No emitas nada: '.$identificacion,
+                    'motivo' => 'Está duplicada'
+                        .(! empty($fila['reemplazo']) ? ' (la factura válida es '.$fila['reemplazo'].')' : '')
+                        .' y falló la nota de crédito automática.',
+                    'pasos' => [
+                        'El proceso la reintenta en la próxima corrida. Si la emitís a mano, puede quedar anulada dos veces.',
+                        'Cuando quede anulada llega otro mail. Si mañana no llegó, avisá a sistemas.',
+                    ],
+                    'url' => $url,
+                    'urgente' => false,
+                ];
+            }
         }
 
-        $this->accionesRequeridas = self::accionesRequeridas($informe['cargados'] ?? []);
-        $this->subject($asunto);
+        return array_merge($revisar, $esperar);
     }
 
     public function build(): self
@@ -63,6 +130,7 @@ class FacturacionHuecoArcaMail extends Mailable
 
     /**
      * Un texto de acción por cada clase de comprobante presente entre los cargados.
+     * Las anuladas no requieren nada; las que hay que revisar tienen su propio aviso.
      *
      * @param  list<array<string, mixed>>  $cargados
      * @return list<string>
@@ -71,7 +139,8 @@ class FacturacionHuecoArcaMail extends Mailable
     {
         $presentes = [];
         foreach ($cargados as $fila) {
-            if (($fila['estado'] ?? '') === FacturacionHuecoArca::ANULADO) {
+            if (in_array($fila['estado'] ?? '', [FacturacionHuecoArca::ANULADO, FacturacionHuecoArca::REVISAR], true)
+                || ! empty($fila['nc_pendiente'])) {
                 continue;
             }
             $presentes[self::claseComprobante((int) ($fila['codigo_afip'] ?? 0))] = true;

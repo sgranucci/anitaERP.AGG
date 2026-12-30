@@ -21,6 +21,7 @@ use App\Support\Contable\Anita\AsientoCtamovAltaSupport;
 use App\Support\Contable\Anita\AsientoSubdiarioAnitaSyncSupport;
 use App\Support\Contable\AsientoAnitaNumeracionLock;
 use App\Support\Contable\AsientoAnitaNumeracionSupport;
+use App\Support\Contable\AsientoNumeradorErpSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCtamovRollbackSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
@@ -1246,8 +1247,10 @@ class AsientoRepository implements AsientoRepositoryInterface
 				'tabla' => $this->tableAnita[0],
 				'sistema' => 'contab',
 				'campos' => 'ctav_nro_linea,ctav_d_h,ctav_importe,ctav_desc_mov',
-				'whereArmado' => " WHERE ctav_empresa = '".$codigoEmpresa
-					."' AND ctav_nro_asiento = '".(string) $request['numeroasiento']."'",
+				'whereArmado' => AsientoAnitaNumeracionSupport::whereAsientoEmpresa(
+					$codigoEmpresa,
+					(string) $request['numeroasiento'],
+				),
 				'orderBy' => 'ctav_nro_linea',
 			];
 			if (isset($this->path_sistema)) {
@@ -1455,8 +1458,10 @@ class AsientoRepository implements AsientoRepositoryInterface
 		$apiAnita = new ApiAnita();
         $data = array( 'acc' => 'delete', 'tabla' => $this->tableAnita[0], 
 				'sistema' => 'contab',
-				'whereArmado' => " WHERE ctav_empresa = '".$codigoEmpresa."' and ctav_nro_asiento = '".
-									$request['numeroasiento']."' ");
+				'whereArmado' => AsientoAnitaNumeracionSupport::whereAsientoEmpresa(
+					$codigoEmpresa,
+					(string) $request['numeroasiento'],
+				));
 		if (isset($this->path_sistema))
 			$data['path_sistema'] = $this->path_sistema;										
         $apiAnita->apiCallEscritura($data, 'asiento_ctamov_delete');
@@ -1483,10 +1488,15 @@ class AsientoRepository implements AsientoRepositoryInterface
 
 	private function eliminarAnita($empresa, $codigo) 
 	{
+		// Sin número no hay nada que ubicar en ctamov.
+		if (trim((string) $codigo) === '') {
+			return;
+		}
+
         $apiAnita = new ApiAnita();
         $data = array( 'acc' => 'delete', 'tabla' => $this->tableAnita[0], 
 				'sistema' => 'contab',
-				'whereArmado' => " WHERE ctav_empresa = '".$empresa."' and ctav_nro_asiento = '".$codigo."' ");
+				'whereArmado' => AsientoAnitaNumeracionSupport::whereAsientoEmpresa($empresa, (string) $codigo));
 		if (isset($this->path_sistema))
 			$data['path_sistema'] = $this->path_sistema;
 		// No usar apiCallEscritura: bajo carga el bridge responde "unloaded" y tumbaría la limpieza.
@@ -1514,9 +1524,8 @@ class AsientoRepository implements AsientoRepositoryInterface
 			'tabla' => $this->tableAnita[0],
 			'sistema' => 'contab',
 			'campos' => 'ctav_nro_linea',
-			'whereArmado' => " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
-				." AND ctav_nro_asiento = '".(int) $nroAsiento."'"
-				." AND ctav_nro_linea = '".(int) $nroLinea."'",
+			'whereArmado' => AsientoAnitaNumeracionSupport::whereAsientoEmpresa($codigoEmpresa, $nroAsiento)
+				.' AND ctav_nro_linea = '.(int) $nroLinea,
 		];
 		if (isset($this->path_sistema)) {
 			$data['path_sistema'] = $this->path_sistema;
@@ -1548,24 +1557,21 @@ class AsientoRepository implements AsientoRepositoryInterface
 			return;
 		}
 
-		// Factura de proveedor: el número lo pone el emisor y se suma la fecha de IVA.
-		// COM / venta: el número es nuestro; la clave sigue sin fecha.
-		$fechaAnita = 0;
-		if ((int) ($request['comprobante_proveedor_id'] ?? 0) > 0) {
-			$fechaAnita = $this->fechaCtamovAnita((string) ($request['fecha'] ?? ''));
-			if ($fechaAnita <= 0) {
-				return;
-			}
+		// La fecha va siempre. En factura de proveedor, porque el número lo pone el emisor
+		// y puede repetirse. En el resto, porque sin fecha Informix recorre toda la empresa
+		// (~3,4 s contra ~30 ms). El huérfano que buscamos sale de renumerar en este mismo
+		// guardado, así que comparte la fecha.
+		$fechaAnita = $this->fechaCtamovAnita((string) ($request['fecha'] ?? ''));
+		if ($fechaAnita <= 0) {
+			return;
 		}
 
 		$where = " WHERE ctav_empresa = '".str_replace("'", "''", (string) $codigoEmpresa)."'"
 			." AND ctav_tipo = '".str_replace("'", "''", $tipo)."'"
 			." AND ctav_letra = '".str_replace("'", "''", $letra)."'"
 			.' AND ctav_sucursal = '.(int) $sucursal
-			.' AND ctav_nro = '.(int) $nro;
-		if ($fechaAnita > 0) {
-			$where .= ' AND ctav_fecha = '.$fechaAnita;
-		}
+			.' AND ctav_nro = '.(int) $nro
+			.' AND ctav_fecha = '.$fechaAnita;
 
 		$apiAnita = new ApiAnita();
 		$data = [
@@ -1779,6 +1785,11 @@ class AsientoRepository implements AsientoRepositoryInterface
 	 */
 	private function reservarNumeroAsientoAnita(int $empresa_id)
 	{
+		$numeroErp = AsientoNumeradorErpSupport::reservarSiHabilitado($empresa_id);
+		if ($numeroErp !== null) {
+			return $numeroErp;
+		}
+
 		$empresa = $this->empresaRepository->find($empresa_id);
 		$codigoEmpresa = $empresa ? $empresa->codigo : $empresa_id;
 

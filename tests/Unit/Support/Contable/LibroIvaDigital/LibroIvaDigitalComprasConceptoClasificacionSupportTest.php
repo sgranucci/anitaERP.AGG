@@ -51,6 +51,17 @@ class LibroIvaDigitalComprasConceptoClasificacionSupportTest extends TestCase
         $this->assertSame('perc_nacional', $retGan['destino']);
         $this->assertSame('iva_importacion', $ivaImport['destino']);
         $this->assertEqualsWithDelta(21.0, $ivaImport['tasa'], 0.001);
+
+        $ivaImportAgg = LibroIvaDigitalComprasConceptoClasificacionSupport::clasificar(
+            $this->concepto('104', 'Iva de importacion', 'N', '80'),
+        );
+        $this->assertSame('iva_importacion', $ivaImportAgg['destino']);
+        $this->assertEqualsWithDelta(21.0, $ivaImportAgg['tasa'], 0.001);
+
+        $interno = LibroIvaDigitalComprasConceptoClasificacionSupport::clasificar(
+            $this->concepto('5', 'Impuesto interno', 'N', '10'),
+        );
+        $this->assertSame('imp_interno', $interno['destino']);
     }
 
     public function test_tipo_ya_cargado_no_se_pisa(): void

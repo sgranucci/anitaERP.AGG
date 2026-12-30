@@ -28,6 +28,9 @@ class IngresosBrutosRetencionSignoSupportTest extends TestCase
         $this->assertTrue(IngresosBrutosRetencionSignoSupport::esDevolucionRetencionDetalle(
             'DEVOLUCION DE IIBB'
         ));
+        $this->assertTrue(IngresosBrutosRetencionSignoSupport::esDevolucionRetencionDetalle(
+            'devolucion de retenciones IIBB mal ejecutadas'
+        ));
         $this->assertFalse(IngresosBrutosRetencionSignoSupport::esDevolucionRetencionDetalle(
             'Orden de pago Nro. 125457'
         ));

@@ -201,11 +201,11 @@ class ArcaMtxcaFacturaElectronicaService
     /**
      * @return array{cae: string, fechavencimientocae: string}|int -1 si no autorizado
      */
-    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero): array|int
+    public function consultaComprobanteEmitido(int $empresaId, int $ptoVta, int $cbteTipo, int $numero, ?int $soapTimeoutSeconds = null): array|int
     {
         $this->assertTransporteSoap();
         try {
-            $result = $this->consultarComprobante($empresaId, $ptoVta, $cbteTipo, $numero);
+            $result = $this->consultarComprobante($empresaId, $ptoVta, $cbteTipo, $numero, $soapTimeoutSeconds);
         } catch (Exception $e) {
             return -1;
         }
@@ -229,16 +229,20 @@ class ArcaMtxcaFacturaElectronicaService
         return [
             'cae' => $cae,
             'fechavencimientocae' => $this->fechaArcaToYmd($vto),
+            'imp_total' => isset($comp->importeTotal) ? (float) $comp->importeTotal : null,
+            'doc_tipo' => isset($comp->codigoTipoDocumento) ? (int) $comp->codigoTipoDocumento : null,
+            'doc_nro' => isset($comp->numeroDocumento) ? (string) $comp->numeroDocumento : null,
+            'cbte_fch' => isset($comp->fechaEmision) ? $this->fechaArcaToYmd((string) $comp->fechaEmision) : '',
         ];
     }
 
-    public function consultarComprobante(int $empresaId, int $ptoVta, int $cbteTipo, int $numero): object
+    public function consultarComprobante(int $empresaId, int $ptoVta, int $cbteTipo, int $numero, ?int $soapTimeoutSeconds = null): object
     {
         $this->assertTransporteSoap();
         $cuit = $this->cuitEmisor($empresaId);
         $ctx = $this->resolveWsaaContext($empresaId);
         $ts = $this->wsaa->getTokenSign((string) config('arca_mtxca.wsaa_service_id'), $ctx);
-        $client = $this->soapClient();
+        $client = $this->soapClient($soapTimeoutSeconds);
 
         try {
             $raw = $client->consultarComprobante([

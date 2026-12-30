@@ -3,6 +3,8 @@
 namespace App\Support\Compras\AnitaSync\Pagoproveedor;
 
 use App\ApiAnita;
+use App\Support\Caja\AnitaSync\CobranzaAnitaCheBanEsquemaSupport;
+use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +139,141 @@ final class PagoproveedorAnitaNumeracionSupport
     }
 
     /**
+     * Con el correlativo en el ERP, Anita tiene que quedar al menos en ese número
+     * para que un proceso viejo no vuelva a emitir uno ya usado.
+     */
+    public static function alinearNumeradorSiMenor(int $empresaId, ?string $tipoComprobante, int $numero): void
+    {
+        if ($numero <= 0 || ! self::estaHabilitada()) {
+            return;
+        }
+
+        $tipo = self::normalizarTipoComprobante($tipoComprobante);
+        $segundos = max(5, (int) config('pagoproveedor.numeracion_lock_segundos', 15));
+        $claveTcomp = self::claveTCompParaEmpresa($empresaId, $tipo);
+        $lock = Cache::lock('pagoproveedor:numeracion:opp:'.$claveTcomp, $segundos);
+
+        $lock->block($segundos, function () use ($tipo, $numero, $claveTcomp) {
+            $clave = self::resolverClaveNumeradorDesdeTComp($claveTcomp);
+            $ultimo = self::leerUltimoNumero($clave);
+            if ($ultimo >= $numero) {
+                return;
+            }
+
+            self::actualizarNumerador($clave, $numero);
+            Log::info('pagoproveedor.numeracion.anita_alineado', [
+                'tipo' => $tipo,
+                'clave' => $clave,
+                'anterior' => $ultimo,
+                'numero' => $numero,
+            ]);
+        });
+    }
+
+    /**
+     * Devuelve el número al numerador Anita si sigue siendo el último y no hay pago grabado.
+     * Un alta que reservó y no llegó a persistir no debe dejar un hueco de correlativo.
+     */
+    public static function devolverNumeroSiUltimo(int $empresaId, ?string $tipoComprobante, int $numero): bool
+    {
+        if ($numero <= 0 || ! self::estaHabilitada()) {
+            return false;
+        }
+
+        $tipo = self::normalizarTipoComprobante($tipoComprobante);
+        $segundos = max(5, (int) config('pagoproveedor.numeracion_lock_segundos', 15));
+        $claveTcomp = self::claveTCompParaEmpresa($empresaId, $tipo);
+        $lock = Cache::lock('pagoproveedor:numeracion:opp:'.$claveTcomp, $segundos);
+
+        return (bool) $lock->block($segundos, function () use ($empresaId, $tipo, $numero, $claveTcomp) {
+            $clave = self::resolverClaveNumeradorDesdeTComp($claveTcomp);
+            $ultimo = self::leerUltimoNumero($clave);
+            if ($ultimo !== $numero) {
+                Log::info('pagoproveedor.numeracion.devolucion_omitida', [
+                    'motivo' => 'ya_no_es_el_ultimo',
+                    'empresa_id' => $empresaId,
+                    'tipo' => $tipo,
+                    'numero' => $numero,
+                    'ultimo' => $ultimo,
+                ]);
+
+                return false;
+            }
+
+            if (self::pagoExisteEnAnita($empresaId, $numero)) {
+                Log::warning('pagoproveedor.numeracion.devolucion_omitida', [
+                    'motivo' => 'pago_anita_existe',
+                    'empresa_id' => $empresaId,
+                    'tipo' => $tipo,
+                    'numero' => $numero,
+                ]);
+
+                return false;
+            }
+
+            self::escribirUltimoNumero($clave, $numero - 1);
+            Log::info('pagoproveedor.numeracion.devuelto', [
+                'empresa_id' => $empresaId,
+                'tipo' => $tipo,
+                'numero' => $numero,
+                'ultimo' => $numero - 1,
+            ]);
+
+            return true;
+        });
+    }
+
+    /**
+     * True si che_ban.pago ya tiene OPP u OPA con ese correlativo.
+     * Si el bridge falla, se trata como ocupado para no reutilizar un número vivo.
+     */
+    public static function pagoExisteEnAnita(int $empresaId, int $numero): bool
+    {
+        if ($numero <= 0 || ! self::estaHabilitada()) {
+            return false;
+        }
+
+        $empresaAnita = PagoproveedorAnitaCrownClaveSupport::aplica()
+            ? PagoproveedorAnitaCrownClaveSupport::empresaAnita()
+            : self::codigoEmpresaAnita($empresaId);
+        $sucursal = self::sucursalParaOp($empresaId);
+
+        try {
+            $api = new ApiAnita;
+            $raw = $api->apiCallEscritura([
+                'acc' => 'list',
+                'sistema' => IngresoEgresoAnitaTesmovSupport::sistema(),
+                'tabla' => 'pago',
+                'campos' => 'pag_tipo,pag_rec,pag_empresa,pag_sucursal',
+                'whereArmado' => " WHERE pag_tipo IN ('OPP','OPA') AND pag_rec = ".$numero
+                    .' AND pag_sucursal = '.$sucursal
+                    .CobranzaAnitaCheBanEsquemaSupport::andFiltroEmpresaPago($empresaAnita),
+            ], 'pagoproveedor pago existe '.$numero);
+
+            $err = ApiAnita::extraerMensajeError($raw);
+            if ($err !== null) {
+                Log::warning('pagoproveedor.numeracion.pago_anita_lectura', [
+                    'numero' => $numero,
+                    'error' => $err,
+                ]);
+
+                return true;
+            }
+
+            $filas = json_decode((string) $raw, true);
+
+            return is_array($filas) && $filas !== [];
+        } catch (\Throwable $e) {
+            Log::warning('pagoproveedor.numeracion.pago_anita_lectura', [
+                'numero' => $numero,
+                'error' => $e->getMessage(),
+            ]);
+
+            return true;
+        }
+    }
+
+    /**
      * Correlativo local (testing/local con Anita off): max(numerotransaccion)+1 por empresa/tipo/sucursal.
      */
     private static function siguienteNumeroLocalErp(int $empresaId, string $tipoComprobante): int
@@ -232,6 +369,18 @@ final class PagoproveedorAnitaNumeracionSupport
     public static function actualizarNumerador(string $claveNumerador, int $numero): void
     {
         if ($numero <= 0) {
+            throw new \InvalidArgumentException('Número OP inválido.');
+        }
+
+        self::escribirUltimoNumero($claveNumerador, $numero);
+    }
+
+    /**
+     * Escribe num_ult_numero. 0 solo vale al devolver el primer correlativo de una serie.
+     */
+    private static function escribirUltimoNumero(string $claveNumerador, int $numero): void
+    {
+        if ($numero < 0) {
             throw new \InvalidArgumentException('Número OP inválido.');
         }
 

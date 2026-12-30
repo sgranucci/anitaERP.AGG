@@ -29,6 +29,7 @@ final class ListadoVistaSupport
         }
 
         return ListadoVista::query()
+            ->with(['usuario:id,usuario,nombre'])
             ->where('recurso', $recurso)
             ->where(function ($q) use ($usuarioId) {
                 self::aplicarVisibilidad($q, $usuarioId);
@@ -46,6 +47,7 @@ final class ListadoVistaSupport
 
         /** @var ListadoVista|null $vista */
         $vista = ListadoVista::query()
+            ->with(['usuario:id,usuario,nombre'])
             ->whereKey($id)
             ->where('recurso', $recurso)
             ->where(function ($q) use ($usuarioId) {
@@ -259,6 +261,39 @@ final class ListadoVistaSupport
         return self::tablasDisponibles() && Schema::hasColumn('listado_vista', 'rol_id');
     }
 
+    public static function sesionEsAdministrador(): bool
+    {
+        return (string) session('rol_nombre') === 'administrador';
+    }
+
+    /**
+     * Texto del selector. El administrador ve el dueño cuando la vista es de otro usuario.
+     */
+    public static function etiquetaSelector(ListadoVista $vista): string
+    {
+        $txt = (string) $vista->nombre;
+        if ($vista->es_default) {
+            $txt .= ' ★';
+        }
+        if ($vista->compartida) {
+            $txt .= ' (compartida)';
+        }
+        if (self::sesionEsAdministrador() && (int) $vista->usuario_id !== (int) auth()->id()) {
+            $dueno = '';
+            if ($vista->relationLoaded('usuario') && $vista->usuario) {
+                $dueno = trim((string) ($vista->usuario->nombre ?: $vista->usuario->usuario));
+            }
+            if ($dueno === '' && (int) $vista->usuario_id > 0) {
+                $dueno = 'usuario '.$vista->usuario_id;
+            }
+            if ($dueno !== '') {
+                $txt .= ' — '.$dueno;
+            }
+        }
+
+        return $txt;
+    }
+
     /**
      * Vista de instalación del rol de la sesión. El default personal tiene prioridad.
      */
@@ -280,6 +315,10 @@ final class ListadoVistaSupport
      */
     private static function aplicarVisibilidad($query, int $usuarioId): void
     {
+        if (self::sesionEsAdministrador()) {
+            return;
+        }
+
         $rolId = (int) session('rol_id');
         $query->where('usuario_id', $usuarioId)
             ->orWhere('compartida', true);

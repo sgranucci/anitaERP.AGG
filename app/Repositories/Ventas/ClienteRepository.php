@@ -93,6 +93,8 @@ class ClienteRepository implements ClienteRepositoryInterface
 		) {
 			if (ClienteCodigoSecuenciaSupport::esPedidoGastronomia($secuencia)) {
 				$data['codigo'] = ClienteCodigoSecuenciaSupport::proximoGastronomia(true);
+			} elseif (ClienteCodigoSecuenciaSupport::esPedidoGastronomia2500($secuencia)) {
+				$data['codigo'] = ClienteCodigoSecuenciaSupport::proximoGastronomia2500(true);
 			} elseif (ClienteCodigoEmpleadoBierzoSupport::esPedidoEmpleado($secuencia)) {
 				$data['codigo'] = ClienteCodigoEmpleadoBierzoSupport::reservarSiguiente();
 			} else {
@@ -349,6 +351,27 @@ class ClienteRepository implements ClienteRepositoryInterface
 
         return $cliente;
     }
+
+	public function motivoNoEncontradoPorCodigo($codigo): string
+	{
+		$codigo = trim((string) $codigo);
+		$cliente = $this->model->with('vendedores:id,nombre')
+			->where('codigo', $codigo)
+			->first(['id', 'codigo', 'vendedor_id']);
+
+		if ($cliente === null) {
+			return 'No existe el cliente con código '.$codigo.'.';
+		}
+
+		$vendedores = $this->vendedorRepository->leeVendedoresAsociados();
+		if (count($vendedores) > 0 && ! in_array((int) $cliente->vendedor_id, array_map('intval', $vendedores), true)) {
+			$nombreVendedor = $cliente->vendedores->nombre ?? ('id '.$cliente->vendedor_id);
+
+			return 'El cliente '.$codigo.' es del vendedor '.$nombreVendedor.', que no está asociado a su usuario.';
+		}
+
+		return 'No se encontró el cliente con código '.$codigo.'.';
+	}
 
 	public function findPorCodigo($codigo)
     {
@@ -2631,23 +2654,7 @@ class ClienteRepository implements ClienteRepositoryInterface
 		}
 
 		if (config('app.empresa') == 'AGG') {
-			$apiAnita = new ApiAnita();
-			$data = [
-				'acc' => 'list',
-				'tabla' => $this->tableAnita[0],
-				'sistema' => 'ventas',
-				'campos' => " max(clim_cliente) as $this->keyFieldAnita ",
-				'whereArmado' => " WHERE clim_cliente[1,3] = 'ERP' ",
-			];
-			$dataAnita = json_decode($apiAnita->apiCall($data));
-			$rawAnita = '';
-			if (is_array($dataAnita) && isset($dataAnita[0]->{$this->keyFieldAnita})) {
-				$rawAnita = (string) $dataAnita[0]->{$this->keyFieldAnita};
-			}
-			$numeroAnita = $rawAnita !== ''
-				? (int) filter_var($rawAnita, FILTER_SANITIZE_NUMBER_INT)
-				: 0;
-			$codigo = ClienteCodigoSecuenciaSupport::proximoCodigoAdministracion($numeroAnita);
+			$codigo = ClienteCodigoSecuenciaSupport::proximoAdministracion();
 
 			return;
 		}

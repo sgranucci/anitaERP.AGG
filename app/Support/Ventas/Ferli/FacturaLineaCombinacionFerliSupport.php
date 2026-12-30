@@ -256,6 +256,13 @@ final class FacturaLineaCombinacionFerliSupport
         if (! empty($emision->modulo_id)) {
             $item['modulo_id'] = (int) $emision->modulo_id;
         }
+        $loteStock = (int) ($emision->lotestock ?? 0);
+        if ($loteStock > 0 && trim((string) ($item['lote_stock'] ?? '')) === '') {
+            $item['lote_stock'] = (string) $loteStock;
+        }
+        if (! empty($emision->deposito_id) && empty($item['deposito_id'])) {
+            $item['deposito_id'] = (int) $emision->deposito_id;
+        }
 
         $item['despacho'] = self::despachoDesdeEmision($emision);
         if (! array_key_exists('loteimportacion_id', $item) || $item['loteimportacion_id'] === null) {

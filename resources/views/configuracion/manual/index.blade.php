@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('assets/css/manual-compras.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/manual-compras.css') }}?v={{ @filemtime(public_path('assets/css/manual-compras.css')) ?: time() }}">
 </head>
 <body class="manual-compras">
 <div id="mc-progress" class="mc-progress"></div>
@@ -142,6 +142,7 @@
     </div>
 </div>
 
-<script src="{{ asset('assets/js/manual-compras.js') }}"></script>
+<script src="{{ asset('assets/js/manual-compras.js') }}?v={{ @filemtime(public_path('assets/js/manual-compras.js')) ?: time() }}"></script>
+@include('manual.partials.buscador')
 </body>
 </html>

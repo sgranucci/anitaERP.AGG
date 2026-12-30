@@ -1,10 +1,16 @@
 <tr>
 	<td>
-		<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[0] ?? null, $sku[0] ?? null, $codigo[0] ?? null) }}" width="200" height="200" />
+		@php
+			$fotoCatalogoUrl0 = \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[0] ?? null, $sku[0] ?? null, $codigo[0] ?? null);
+			$fotoCatalogoUrl1 = \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[1] ?? null, $sku[1] ?? null, $codigo[1] ?? null);
+		@endphp
+		@if ($fotoCatalogoUrl0 !== '')
+			<img src="{{ $fotoCatalogoUrl0 }}" width="200" height="200" alt="" />
+		@endif
 	</td>
 	<td>
-		@if (\App\Support\Stock\ArticuloCombinacionFotoSupport::nombreArchivoValido($foto[1] ?? null))
-			<img src="{{ \App\Support\Stock\ArticuloCombinacionFotoSupport::urlParaVista($foto[1] ?? null, $sku[1] ?? null, $codigo[1] ?? null) }}" width="200" height="200" />
+		@if ($fotoCatalogoUrl1 !== '')
+			<img src="{{ $fotoCatalogoUrl1 }}" width="200" height="200" alt="" />
 		@endif
 	</td>
 </tr>

@@ -8,6 +8,8 @@ class OrdencompraArticuloPrecioHistoriaOrigen
 
     public const APLICACION_MANUAL = 'aplicacion_manual';
 
+    public const EDICION_OC = 'edicion_oc';
+
     /**
      * @return array<string, string>
      */
@@ -16,6 +18,7 @@ class OrdencompraArticuloPrecioHistoriaOrigen
         return [
             self::RECEPCION_CONFIRMADA => 'Confirmación de recepción',
             self::APLICACION_MANUAL => 'Aplicación manual desde OC',
+            self::EDICION_OC => 'Edición de la orden de compra',
         ];
     }
 

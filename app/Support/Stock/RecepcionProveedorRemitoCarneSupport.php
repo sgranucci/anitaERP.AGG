@@ -5,6 +5,7 @@ namespace App\Support\Stock;
 use App\ApiAnita;
 use App\Models\Compras\Proveedor;
 use App\Services\Arca\ArcaWsremcarneService;
+use App\Services\Stock\RecepcionProveedorOrdencompraResolverService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\RemitoPrecioEditableSupport;
 use Illuminate\Support\Facades\DB;
@@ -143,7 +144,7 @@ final class RecepcionProveedorRemitoCarneSupport
     /**
      * @return array<string, mixed>
      */
-    public static function consultar(int $proveedorId, string $numero, int $ordencompraId = 0): array
+    public static function consultar(int $proveedorId, string $numero, int $ordencompraId = 0, ?string $fechaRecepcion = null): array
     {
         self::assertHabilitado();
         $puntoFijo = self::esProveedorSurmar($proveedorId) ? self::puntoRecordado() : null;
@@ -173,7 +174,7 @@ final class RecepcionProveedorRemitoCarneSupport
         $mercaderiasArca = $remitoArca['mercaderias'] ?? [];
         $fuenteLineas = 'arca';
         if ($lineasAnita !== []) {
-            $lineasArca = self::cruzarMercaderiaConOc($mercaderiasArca, $ordencompraId);
+            $lineasArca = self::cruzarMercaderiaConOc($mercaderiasArca, $ordencompraId, false);
             $lineas = self::enriquecerLineasAnitaConTropasArca($lineasAnita, $lineasArca, $mercaderiasArca);
             $fuenteLineas = self::contarTropasEnLineas($lineas) > 0
                 ? 'surmar_anita_arca'
@@ -183,6 +184,8 @@ final class RecepcionProveedorRemitoCarneSupport
         }
         $lineas = self::aplicarLoteDesdeTropa($lineas);
         $lineas = self::completarArticulosFueraDeOc($lineas);
+        $lineas = self::completarDatosLineasSinSaldo($lineas, $ordencompraId, $fechaRecepcion);
+        $yaEntregado = in_array($estado, ['ACE', 'ACP'], true);
 
         if ($lineas === []) {
             $avisoArca = (string) ($remitoArca['aviso'] ?? '');
@@ -219,7 +222,10 @@ final class RecepcionProveedorRemitoCarneSupport
             'extras_fuera_oc' => self::contarExtrasFueraDeOc($lineas),
             'sin_articulo' => self::contarSinArticulo($lineas),
             'tropas_aplicadas' => self::contarTropasEnLineas($lineas),
-            'ya_entregado' => in_array($estado, ['ACE', 'ACP'], true),
+            'ya_entregado' => $yaEntregado,
+            'aceptacion_arca' => $yaEntregado
+                ? self::aceptacionArca((int) ($remitoArca['cod_remito'] ?? 0))
+                : null,
             'aviso_arca' => (string) ($remitoArca['aviso'] ?? ''),
         ];
     }
@@ -464,7 +470,7 @@ final class RecepcionProveedorRemitoCarneSupport
      */
     private static function cruzarStkmovSurmarConOc(array $filasStkmov, int $ordencompraId): array
     {
-        $ocPorSku = self::ocPorSku($ordencompraId);
+        [$ocPorSku, $sinSaldoPorSku] = self::ocPorSku($ordencompraId);
         $indiceSku = [];
         $lineas = [];
         $ordenFallback = 0;
@@ -486,9 +492,10 @@ final class RecepcionProveedorRemitoCarneSupport
                 ? $candidatas[min($pos, count($candidatas) - 1)]
                 : null;
             $indiceSku[$sku] = $pos + 1;
+            $sinSaldo = $match ? null : ($sinSaldoPorSku[$sku] ?? null);
 
             $ordenStk = $f['stkv_nro_orden'] ?? null;
-            $lineas[] = [
+            $lineas[] = self::marcaSinSaldo($sinSaldo) + [
                 'orden' => ($ordenStk !== null && $ordenStk !== '')
                     ? (int) $ordenStk
                     : $ordenFallback,
@@ -633,6 +640,16 @@ final class RecepcionProveedorRemitoCarneSupport
 
             $sku = ltrim(trim((string) ($lin['sku'] ?? '')), '0');
             $art = $sku !== '' ? ($mapa[$sku] ?? null) : null;
+            if (! empty($lin['oc_linea_sin_saldo_id'])) {
+                // El artículo está en la OC: se respeta el de esa línea aunque haya SKU repetido.
+                $lin['articulo_id'] = (int) $lin['articulo_sin_saldo_id'];
+                $lin['ordencompra_articulo_id'] = 0;
+                $lin['tipo_linea'] = 'EXTRA';
+                $lin['fuera_oc'] = true;
+                $lin['sin_saldo_oc'] = true;
+
+                continue;
+            }
             if ($art !== null) {
                 $lin['articulo_id'] = (int) $art->id;
                 $lin['sku'] = (string) $art->sku;
@@ -729,28 +746,148 @@ final class RecepcionProveedorRemitoCarneSupport
     }
 
     /**
-     * @return array<string, list<object>>
+     * Separa las líneas OC con saldo (las que muestra la grilla) de las agotadas o cerradas.
+     *
+     * @return array{0: array<string, list<object>>, 1: array<string, object>}
      */
     private static function ocPorSku(int $ordencompraId): array
     {
         $ocPorSku = [];
+        $sinSaldoPorSku = [];
         if ($ordencompraId <= 0) {
-            return $ocPorSku;
+            return [$ocPorSku, $sinSaldoPorSku];
         }
+        $recibidos = RecepcionProveedorOcPendienteSupport::cantidadesRecibidasPorLineaOc($ordencompraId);
         $filas = DB::table('ordencompra_articulo as oa')
             ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
             ->where('oa.ordencompra_id', $ordencompraId)
             ->orderBy('oa.id')
-            ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion']);
+            ->get([
+                'oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion',
+                'oa.cantidad', 'oa.estado_linea_oc',
+            ]);
         foreach ($filas as $fila) {
             $sku = ltrim(trim((string) $fila->sku), '0');
             if ($sku === '') {
                 continue;
             }
-            $ocPorSku[$sku][] = $fila;
+            if (self::lineaOcDisponible($fila, $recibidos)) {
+                $ocPorSku[$sku][] = $fila;
+            } else {
+                $sinSaldoPorSku[$sku] ??= $fila;
+            }
         }
 
-        return $ocPorSku;
+        return [$ocPorSku, $sinSaldoPorSku];
+    }
+
+    /**
+     * @param  array<int, float>  $recibidos
+     */
+    private static function lineaOcDisponible(object $fila, array $recibidos): bool
+    {
+        return RecepcionProveedorOcPendienteSupport::lineaDisponibleParaRecepcion(
+            $fila,
+            (float) ($recibidos[(int) $fila->ordencompra_articulo_id] ?? 0)
+        );
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private static function marcaSinSaldo(?object $fila): array
+    {
+        if ($fila === null) {
+            return [];
+        }
+
+        return [
+            'oc_linea_sin_saldo_id' => (int) $fila->ordencompra_articulo_id,
+            'articulo_sin_saldo_id' => (int) $fila->articulo_id,
+            'sku' => (string) $fila->sku,
+            'descripcion' => (string) $fila->descripcion,
+        ];
+    }
+
+    /**
+     * El extra por falta de saldo toma precio, coeficiente, depósito y moneda de su línea OC.
+     *
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<array<string, mixed>>
+     */
+    private static function completarDatosLineasSinSaldo(array $lineas, int $ordencompraId, ?string $fechaRecepcion): array
+    {
+        $ids = array_values(array_unique(array_map('intval', array_column($lineas, 'oc_linea_sin_saldo_id'))));
+        if ($ids === []) {
+            return $lineas;
+        }
+
+        $datos = app(RecepcionProveedorOrdencompraResolverService::class)
+            ->datosLineasOc($ordencompraId, $ids, $fechaRecepcion);
+        $campos = array_flip([
+            'precio', 'moneda_id', 'cotizacion', 'centrocosto_id',
+            'coeficienteconversion', 'coeficiente_proveedor', 'coeficiente_articulo',
+            'um_compra', 'um_stock', 'deposito_id', 'depositoentrega_id', 'deposito_nombre',
+            'es_deposito_formula', 'articulo_stock_id', 'articulo_stock_sku',
+        ]);
+
+        foreach ($lineas as &$lin) {
+            $id = (int) ($lin['oc_linea_sin_saldo_id'] ?? 0);
+            unset($lin['oc_linea_sin_saldo_id'], $lin['articulo_sin_saldo_id']);
+            if ($id <= 0) {
+                continue;
+            }
+            $lin['datos_oc'] = isset($datos[$id]) ? array_intersect_key($datos[$id], $campos) : null;
+        }
+        unset($lin);
+
+        return $lineas;
+    }
+
+    /**
+     * Fecha y CUIT de quien aceptó el remito. Si el historial falla, el aviso sale sin esos datos.
+     *
+     * @return array{fecha: string, cuit: string, usuario: string}|null
+     */
+    private static function aceptacionArca(int $codRemito): ?array
+    {
+        if ($codRemito <= 0) {
+            return null;
+        }
+
+        try {
+            $estados = app(ArcaWsremcarneService::class)->consultarEstadosRemito(self::empresaCertificado(), $codRemito);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return self::aceptacionDesdeHistorial($estados);
+    }
+
+    /**
+     * @param  list<array{estado: string, fecha: string, cuit_usuario: string, desc_usuario: string}>  $estados
+     * @return array{fecha: string, cuit: string, usuario: string}|null
+     */
+    public static function aceptacionDesdeHistorial(array $estados): ?array
+    {
+        foreach (array_reverse($estados) as $e) {
+            $estado = mb_strtolower(trim((string) ($e['estado'] ?? '')));
+            if (! in_array($estado, ['ace', 'acp'], true) && ! str_starts_with($estado, 'aceptado')) {
+                continue;
+            }
+
+            $cuit = (string) ($e['cuit_usuario'] ?? '');
+            $usuario = trim((string) ($e['desc_usuario'] ?? ''));
+            $fecha = (string) ($e['fecha'] ?? '');
+
+            return [
+                'fecha' => preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $fecha, $m) === 1 ? "{$m[3]}/{$m[2]}/{$m[1]}" : $fecha,
+                'cuit' => preg_match('/^(\d{2})(\d{8})(\d)$/', $cuit, $m) === 1 ? "{$m[1]}-{$m[2]}-{$m[3]}" : $cuit,
+                'usuario' => $usuario !== $cuit ? $usuario : '',
+            ];
+        }
+
+        return null;
     }
 
     /**
@@ -779,7 +916,7 @@ final class RecepcionProveedorRemitoCarneSupport
             $porSku[$sku]['unidades'] += (float) ($f['penv_pieza'] ?? 0);
         }
 
-        $ocPorSku = self::ocPorSku($ordencompraId);
+        [$ocPorSku, $sinSaldoPorSku] = self::ocPorSku($ordencompraId);
         $usadas = [];
         $lineas = [];
         $orden = 0;
@@ -797,7 +934,7 @@ final class RecepcionProveedorRemitoCarneSupport
             }
             $kilos = round($agg['kilos'], 4);
             $unidades = round($agg['unidades'], 4);
-            $lineas[] = [
+            $lineas[] = self::marcaSinSaldo($match ? null : ($sinSaldoPorSku[$sku] ?? null)) + [
                 'orden' => $agg['orden'] > 0 ? $agg['orden'] : $orden,
                 'cod_tipo_prod' => '',
                 'tropa' => 0,
@@ -838,18 +975,30 @@ final class RecepcionProveedorRemitoCarneSupport
      * @param  list<array<string, mixed>>  $mercaderias
      * @return list<array<string, mixed>>
      */
-    private static function cruzarMercaderiaConOc(array $mercaderias, int $ordencompraId): array
+    private static function cruzarMercaderiaConOc(array $mercaderias, int $ordencompraId, bool $soloConSaldo = true): array
     {
         $porCodigo = [];
+        $sinSaldoPorCodigo = [];
         if ($ordencompraId > 0) {
+            $recibidos = $soloConSaldo
+                ? RecepcionProveedorOcPendienteSupport::cantidadesRecibidasPorLineaOc($ordencompraId)
+                : [];
             $filas = DB::table('ordencompra_articulo as oa')
                 ->join('articulo as a', 'a.id', '=', 'oa.articulo_id')
                 ->where('oa.ordencompra_id', $ordencompraId)
                 ->orderBy('oa.id')
-                ->get(['oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion', 'a.grupocarne', 'a.tipocarne']);
+                ->get([
+                    'oa.id as ordencompra_articulo_id', 'a.id as articulo_id', 'a.sku', 'a.descripcion',
+                    'a.grupocarne', 'a.tipocarne', 'oa.cantidad', 'oa.estado_linea_oc',
+                ]);
             foreach ($filas as $fila) {
                 $clave = ((int) $fila->grupocarne).'.'.((int) $fila->tipocarne);
                 if ($clave === '0.0') {
+                    continue;
+                }
+                if ($soloConSaldo && ! self::lineaOcDisponible($fila, $recibidos)) {
+                    $sinSaldoPorCodigo[$clave] ??= $fila;
+
                     continue;
                 }
                 $porCodigo[$clave][] = $fila;
@@ -875,7 +1024,7 @@ final class RecepcionProveedorRemitoCarneSupport
             }
 
             $tropa = (int) ($m['tropa'] ?? 0);
-            $lineas[] = [
+            $lineas[] = self::marcaSinSaldo($match ? null : ($sinSaldoPorCodigo[$clave] ?? null)) + [
                 'orden' => (int) ($m['orden'] ?? 0),
                 'cod_tipo_prod' => (string) ($m['cod_tipo_prod'] ?? ''),
                 'tropa' => $tropa,

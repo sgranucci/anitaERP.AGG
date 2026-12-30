@@ -42,13 +42,77 @@ class OrdencompraLegajoBandejaFiltrosTest extends TestCase
 
         $this->assertSame(OrdencompraLegajoBandejaFiltros::VISTA_CXP, $filtros['vista']);
         $this->assertSame(OrdencompraLegajoBandejaFiltros::TAB_GASTRONOMIA, $filtros['tab']);
-        $this->assertSame(OrdencompraLegajoBandejaFiltros::ATAJO_LISTO_CARGAR, $filtros['atajo']);
+        $this->assertSame('', $filtros['atajo']);
         $this->assertSame('4012', $filtros['nro_oc']);
         $this->assertSame('1234', $filtros['nro_factura']);
         $this->assertSame('88', $filtros['nro_com']);
         $this->assertSame('55', $filtros['nro_op']);
         $this->assertSame('86691-1', $filtros['nro_cliente']);
         $this->assertNull($filtros['empresa_id']);
+    }
+
+    public function test_buscar_por_nro_oc_limpia_atajo_devueltos(): void
+    {
+        $filtros = OrdencompraLegajoBandejaFiltros::resolverDesdeRequest(
+            Request::create('/compras/legajos', 'GET', [
+                'vista' => OrdencompraLegajoBandejaFiltros::VISTA_CXP,
+                'atajo' => OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS,
+                'nro_oc' => '226595',
+            ])
+        );
+
+        $this->assertSame('', $filtros['atajo']);
+        $this->assertSame('226595', $filtros['nro_oc']);
+        $this->assertSame(OrdencompraLegajoBandejaFiltros::VISTA_CXP, $filtros['vista']);
+        $this->assertSame('todas', $filtros['empresa_scope']);
+        $this->assertNull($filtros['empresa_id']);
+    }
+
+    public function test_buscar_por_nro_factura_limpia_atajo_y_abre_todas_las_empresas(): void
+    {
+        $filtros = OrdencompraLegajoBandejaFiltros::resolverDesdeRequest(
+            Request::create('/compras/legajos', 'GET', [
+                'vista' => OrdencompraLegajoBandejaFiltros::VISTA_PENDIENTES,
+                'atajo' => OrdencompraLegajoBandejaFiltros::ATAJO_LISTO_CARGAR,
+                'nro_factura' => '17467',
+                'empresa_id' => 1,
+            ]),
+            1
+        );
+
+        $this->assertSame('', $filtros['atajo']);
+        $this->assertSame('17467', $filtros['nro_factura']);
+        $this->assertSame('todas', $filtros['empresa_scope']);
+        $this->assertNull($filtros['empresa_id']);
+        $this->assertSame(OrdencompraLegajoBandejaFiltros::VISTA_PENDIENTES, $filtros['vista']);
+    }
+
+    public function test_campos_directos_abren_todas_las_empresas(): void
+    {
+        foreach (['nro_oc' => '225626', 'nro_com' => '169874', 'nro_op' => '58625', 'nro_cliente' => '9102535', 'filtro_valor' => 'PINTURERIAS REX'] as $campo => $valor) {
+            $filtros = OrdencompraLegajoBandejaFiltros::resolverDesdeRequest(
+                Request::create('/compras/legajos', 'GET', [
+                    'vista' => OrdencompraLegajoBandejaFiltros::VISTA_PENDIENTES,
+                    'atajo' => OrdencompraLegajoBandejaFiltros::ATAJO_DEVUELTOS,
+                    $campo => $valor,
+                    'empresa_id' => 1,
+                ]),
+                1
+            );
+
+            $this->assertSame('', $filtros['atajo'], $campo);
+            $this->assertSame('todas', $filtros['empresa_scope'], $campo);
+            $this->assertNull($filtros['empresa_id'], $campo);
+        }
+    }
+
+    public function test_numero_documento_acepta_formato_afip(): void
+    {
+        $this->assertSame(17467, OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto('17467'));
+        $this->assertSame(17467, OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto('00017467'));
+        $this->assertSame(17467, OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto('0370-00017467'));
+        $this->assertSame(17467, OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto('A 0370-00017467'));
+        $this->assertNull(OrdencompraLegajoBandejaFiltros::numeroDocumentoDesdeTexto('PINTURERIAS REX'));
     }
 
     public function test_listo_cargar_desde_pendientes_abre_cuentas_a_pagar(): void

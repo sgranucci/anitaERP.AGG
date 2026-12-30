@@ -20,6 +20,7 @@ use App\Services\Compras\ComprobanteProveedorComplianceValidacionService;
 use App\Services\Compras\ComprobanteProveedorPersistenciaService;
 use App\Services\Compras\PrecargaComprobanteMarcarCargadaAnitaService;
 use App\Services\Compras\ComprobanteProveedorPrefillService;
+use App\Services\Compras\ComprobanteProveedorLeyendaOcIaService;
 use App\Services\Compras\ComprobanteProveedorRecepcionesSupport;
 use App\Services\Compras\ComprobanteProveedorComLegajoResolucionService;
 use App\Services\Compras\ComprobanteProveedorContabilizarService;
@@ -1043,6 +1044,42 @@ class Comprobante_ProveedorController extends Controller
         ]);
     }
 
+    public function apiSugerirLeyendaOc(Request $request, ComprobanteProveedorLeyendaOcIaService $leyendaOcIa): JsonResponse
+    {
+        if (! can('crear-comprobante-proveedor', false)
+            && ! can('editar-comprobante-proveedor', false)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $ordencompraId = (int) $request->query('ordencompra_id', 0);
+        if ($ordencompraId <= 0) {
+            return response()->json(['ok' => false, 'leyenda' => '', 'message' => 'Falta la orden de compra.'], 422);
+        }
+
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance($ordencompraId)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $ordencompra = Ordencompra::query()->find($ordencompraId);
+        if (! $ordencompra) {
+            return response()->json(['ok' => false, 'leyenda' => '', 'message' => 'Orden de compra no encontrada.'], 404);
+        }
+
+        $empresasAsignadas = collect(session('usuario_empresas'))->pluck('id')->map(fn ($id) => (int) $id)->filter()->all();
+        if ($empresasAsignadas !== [] && ! in_array((int) $ordencompra->empresa_id, $empresasAsignadas, true)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $resultado = $leyendaOcIa->sugerir($ordencompra);
+
+        return response()->json([
+            'ok' => (bool) ($resultado['ok'] ?? false),
+            'leyenda' => (string) ($resultado['leyenda'] ?? ''),
+            'fuente' => (string) ($resultado['fuente'] ?? ''),
+            'error' => $resultado['error'] ?? null,
+        ]);
+    }
+
     public function apiCotizacionMonedaFecha(Request $request): JsonResponse
     {
         if (! can('crear-comprobante-proveedor', false)
@@ -1774,7 +1811,7 @@ class Comprobante_ProveedorController extends Controller
             : false;
         $bloqueadoEdicion = $tienePagos
             || ($data->estado ?? '') === ComprobanteProveedorEstados::ANULADO;
-        // Con pagos el resto del comprobante sigue cerrado. Las cuentas sí, si el total no cambia.
+        // Con pagos el resto del comprobante sigue cerrado. Conceptos y cuentas sí, si el total no cambia.
         $edicionCuentasConPagos = false;
         // Consulta (Control de Gestión, etc.): listar/editar sin actualizar → formulario solo lectura.
         if ($comprobanteId && ! can('actualizar-comprobante-proveedor', false)) {
@@ -1892,8 +1929,8 @@ class Comprobante_ProveedorController extends Controller
                     ));
                     $avisos[] = [
                         'tipo' => 'info',
-                        'mensaje' => 'Puede cambiar cuentas y centros de costo. El monto total de la factura no se modifica'
-                            .' y los pagos siguen aplicados. Al guardar se reemplaza solo el asiento.',
+                        'mensaje' => 'Puede cambiar conceptos, cuentas y centros de costo. El monto total de la factura no se modifica'
+                            .' y los pagos siguen aplicados. Al guardar se reemplaza el asiento.',
                     ];
                     $asientoPreview['avisos'] = $avisos;
                 }
@@ -1990,6 +2027,7 @@ class Comprobante_ProveedorController extends Controller
         $toleranciaPct = 0.0;
         $yaFacturadoPorRecepcion = [];
         $anticipadasSinCom = 0.0;
+        $anticipoPorCom = null;
         $ocAnticipadaForm = false;
         $cupoNcLegajo = 0.0;
         $ncPendienteSinImporte = false;
@@ -2084,6 +2122,13 @@ class Comprobante_ProveedorController extends Controller
                     $cotYa,
                     $fechaFactura,
                 )['importe'];
+                $anticipoPorCom = \App\Support\Compras\AnticipoProrrateoComSupport::porRecepcion(
+                    (int) $data->ordencompras->id,
+                    $anticipadasSinCom,
+                    $monedaYa,
+                    $cotYa,
+                    $fechaFactura,
+                );
             }
         }
 
@@ -2140,6 +2185,7 @@ class Comprobante_ProveedorController extends Controller
             'com_tolerancia_pct' => $toleranciaPct,
             'com_ya_facturado_por_recepcion' => (object) $yaFacturadoPorRecepcion,
             'com_anticipadas_sin_com' => $anticipadasSinCom,
+            'com_anticipo_por_recepcion' => $anticipoPorCom === null ? null : (object) $anticipoPorCom,
             'com_oc_anticipada' => $ocAnticipadaForm,
             'legajo_cupo_nc_importe' => $cupoNcLegajo,
             'legajo_nc_sin_importe' => $ncPendienteSinImporte,
@@ -2152,6 +2198,7 @@ class Comprobante_ProveedorController extends Controller
             'generaAsientoTipo' => $generaAsientoTipo,
             'tipos_asiento_contable' => TipotransaccionCompraAsientoSupport::mapaDesdeColeccion($tiposCompra),
             'tipos_genera_bien_de_uso' => TipotransaccionCompraBienUsoSupport::mapaDesdeColeccion($tiposCompra),
+            'tipos_numeracion_automatica' => \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::mapaDesdeColeccion($tiposCompra),
             'tiene_pagos' => $tienePagos,
             'edicion_cuentas_con_pagos' => $edicionCuentasConPagos,
             'origen_ingreso_egreso' => $origenIngresoEgreso,

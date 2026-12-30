@@ -13,6 +13,20 @@ use App\Support\Stock\Surmar\SurmarEtiquetaBarcodeSupport;
 final class SurmarEtiquetaZplSupport
 {
     /**
+     * Origen X del formato. Anita usa 5; en la Zebra de planta el borde
+     * izquierdo recorta la primera letra, así que se corre a la derecha.
+     */
+    private const LABEL_HOME_X = 40;
+
+    private const LABEL_HOME_Y = 30;
+
+    /**
+     * Ancho 4" a 203 dpi. No se manda ^LL: el largo lo mide cada Zebra al calibrar
+     * (varía entre impresoras) y fijarlo acá pisa ese valor.
+     */
+    private const LABEL_WIDTH_DOTS = 812;
+
+    /**
      * @param  array{
      *   id:int,
      *   codigo_articulo?:string,
@@ -68,13 +82,30 @@ final class SurmarEtiquetaZplSupport
 
         [$lin1, $lin2] = self::partirDescripcion($desc, 17);
 
+        $qr = self::qrJson(
+            $d,
+            $codigo,
+            $desc,
+            $cantUnid,
+            $umdSepara,
+            $nroApertura,
+            $netoNum,
+            (float) ($d['peso_bruto'] ?? 0),
+            $lote !== '' ? $lote.'/'.$nroApertura : (string) $nroApertura,
+            $fecha,
+            $fvto,
+            $promedio !== '' ? (float) $promedio : null,
+        );
+
         $lines = [
             '^XA',
             '^SZ2',
             '^JMA',
             '^MCY',
-            '^PW800',
-            '^LH5,30',
+            '^PW'.self::LABEL_WIDTH_DOTS,
+            '^LH'.self::LABEL_HOME_X.','.self::LABEL_HOME_Y,
+            // Campos en orden de Y (el QR va arriba).
+            '^FO540,0^BQN,2,3^FDMA,'.self::zplSafe($qr).'^FS',
             '^FO5,10',
             '^ARN,70,70^FDArticulo: '.$codigo.'^FS',
         ];
@@ -90,10 +121,10 @@ final class SurmarEtiquetaZplSupport
         $lines[] = '^ARN,80,80^FD'.$lin2.'^FS';
         $lines[] = '^FO5,350';
         $lines[] = '^ARN,60,60^FDPESO BRUTO^FS';
-        $lines[] = '^FO40,430';
-        $lines[] = '^ARN,90,90^FD'.$bruto.'^FS';
         $lines[] = '^FO500,350';
         $lines[] = '^ARN,60,60^FDPESO NETO^FS';
+        $lines[] = '^FO40,430';
+        $lines[] = '^ARN,90,90^FD'.$bruto.'^FS';
         $lines[] = '^FO510,430';
         $lines[] = '^ARN,90,90^FD'.$neto.'^FS';
         $lines[] = '^FO5,520';
@@ -109,7 +140,7 @@ final class SurmarEtiquetaZplSupport
 
         if ($fecha !== '') {
             $lines[] = '^FO100,650';
-            $lines[] = '^ARN,90,90^FDFecha : '.$fecha.'^FS';
+            $lines[] = '^ARN,90,90^FDFecha: '.$fecha.'^FS';
         }
         if ($fvto !== '') {
             $lines[] = '^FO100,750';
@@ -121,26 +152,10 @@ final class SurmarEtiquetaZplSupport
         $lines[] = '^ARN,60,60^FDLote Nro.: '.$loteTxt.'^FS';
         // Code39: anita (sku-nint-nap-tipo-orden) o id — SURMAR_ETIQUETA_BARCODE_FORMATO
         $lines[] = '^FO100,950^BY2,2.2,10^B3N,N,80,Y,N^FD'.$barcode.'^FS';
-
-        $qr = self::qrJson(
-            $d,
-            $codigo,
-            $desc,
-            $cantUnid,
-            $umdSepara,
-            $nroApertura,
-            $netoNum,
-            (float) ($d['peso_bruto'] ?? 0),
-            $loteTxt,
-            $fecha,
-            $fvto,
-            $promedio !== '' ? (float) $promedio : null,
-        );
-
-        $lines[] = '^FO575,0^BQN,2,3^FDMA,'.self::zplSafe($qr).'^FS';
         // Sin ^PQ la Zebra reusa la cantidad en memoria (a menudo >1) y saca varias copias.
-        // Las N copias del modal se resuelven repitiendo este formato (^PQ1 cada uno).
-        $lines[] = '^PQ1,0,1,Y';
+        // Las N copias del modal se resuelven repitiendo este formato. Solo cantidad 1:
+        // el resto de parámetros de ^PQ (pausa/corte) en algunas Zebra avanza una etiqueta de más.
+        $lines[] = '^PQ1';
         $lines[] = '^XZ';
 
         return implode("\n", $lines)."\n";

@@ -245,7 +245,7 @@ function leerTipotransaccionStockPorAbreviatura(abreviatura, ptrrenglon, onDone)
                     $ctx.find('.operacion-tipotransaccion-stock').val('');
                     $ctx.find('.abreviaturatipotransaccionstock').val(abrevOriginal);
                 }
-                alert('Tipo de transacci\u00f3n no encontrado');
+                alert((data && data.error) || 'Tipo de transacci\u00f3n no encontrado');
                 if (typeof onDone === 'function') {
                     onDone(null);
                 }

@@ -48,6 +48,7 @@ use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Models\Ventas\Remito;
 use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
+use App\Support\Ventas\Gastronomia\FacturaCortesiaMinimoSupport;
 use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
 use App\Support\Ventas\ArcaFacturaQrSupport;
@@ -55,6 +56,8 @@ use App\Support\Ventas\ArcaPuntoventaWebserviceSupport;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\QrCodePngSupport;
 use App\Models\Configuracion\Impuesto;
+use App\Models\Ordenventa\Concepto_Ordenventa;
+use App\Support\Ordenventa\ConceptoOrdenventaIvaSupport;
 use App\Models\Stock\Articulo;
 use App\Models\Stock\Combinacion;
 use App\Models\Stock\Categoria;
@@ -74,6 +77,7 @@ use App\Models\Contable\Asiento_Movimiento;
 use App\Support\Ventas\Ferli\FacturaDespachoFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport;
 use App\Support\Ventas\Ferli\NotaCreditoSinFacturaStockFerliSupport;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
@@ -118,6 +122,7 @@ use App\Support\Ventas\VentaEmisionCajaPiezaSupport;
 use App\Support\Stock\UnidadesCajaPiezaSupport;
 use App\Support\Ventas\ArcaCaeaAnitaTipoAfipSupport;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
+use App\Support\Ventas\ArcaReceptorDocumentoSupport;
 use App\Support\Ventas\ArcaFceDatosAdicionalesSupport;
 use App\Support\Ventas\ArcaFceNcMostradorSupport;
 use App\Support\Ventas\ClienteAnitaZonamultSupport;
@@ -545,6 +550,10 @@ class FacturacionService
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
 
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
+
 		// Trae el pedido
 		$pedido_query = $this->pedidoQuery->leePedidoporId($data['pedido_id']);
 
@@ -801,6 +810,13 @@ class FacturacionService
 		$totalComprobante = $this->impuestoService->buscaValor($conceptosTotales, 'concepto', 'Total', 'importe');
 
 		if ($dataFactura === []) {
+			if (EntornoEmpresaSupport::esElBierzo() && $this->flDivide && $this->flGrabaComprobanteDividido) {
+				return [
+					'error' => 'La división no deja ítems en este comprobante.',
+					'division_sin_lineas' => true,
+				];
+			}
+
 			return ['error' => 'No se puede facturar: el pedido no tiene ítems pesados. Cargue la pesada de al menos un ítem.'];
 		}
 
@@ -1015,9 +1031,15 @@ class FacturacionService
 				$retorno2 = PedidoFacturaAnitaDeferSupport::tomarYProgramar(
 					Self::generaUnaFacturaPorPedido($data, $cliente, $pedido)
 				);
-				$retorno2 = $this->ocultarComprobanteDivididoEnMensaje($retorno2);
 
-				$retorno = [$retorno1, $retorno2];
+				// Solo artículos NO DIVIDE: la factura Bierzo ya lleva todo el pedido.
+				// Con 100 % Villafranca no hay factura Bierzo y la pata vacía sigue siendo error.
+				if (! empty($retorno2['division_sin_lineas']) && $this->coeficienteCliente < 100) {
+					$retorno = [$retorno1];
+				} else {
+					$retorno2 = $this->ocultarComprobanteDivididoEnMensaje($retorno2);
+					$retorno = [$retorno1, $retorno2];
+				}
 		}
 
 		if ($retorno === null) {
@@ -1237,6 +1259,7 @@ class FacturacionService
 							$empresa->nroinscripcion,
 							$codigoTipoTransaccion,
 							$puntoventa,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
 						);
 					}
 					break;
@@ -1785,7 +1808,9 @@ class FacturacionService
 						PedidoFacturacionProfiler::etapa('arca_caea_inicio');
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							$deferAnitaPedido && $replicaAnitaPedido, [], false, false, $replicaAnitaPedido);
+							$deferAnitaPedido && $replicaAnitaPedido,
+							ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
+							false, false, $replicaAnitaPedido);
 						PedidoFacturacionProfiler::etapa('arca_caea_fin');
 
 						if ($omitirAnitaAsiento && ! $deferAnitaPedido && $replicaAnitaPedido) {
@@ -1887,10 +1912,10 @@ class FacturacionService
 					$msg = $e->getMessage();
 					if ($e instanceof QueryException
 						&& str_contains($msg, 'venta_codigo_afip_puntoventa_numerocomprobante_unique')) {
-						$msg = 'Ya existe un comprobante con ese punto de venta, tipo AFIP y número. Reintente.';
+						return ['error' => 'Ya existe un comprobante con ese punto de venta, tipo AFIP y número. Reintente.'];
 					}
 
-					return ['error' => $msg];
+					return $this->errorFacturacionParaOperador($e);
 				}
 			}
 
@@ -2135,10 +2160,12 @@ class FacturacionService
 
 	/**
 	 * IVA y percepciones del cliente sobre el bruto de la orden (precio sin impuesto).
+	 * Cada renglón usa el tipo de IVA del concepto: gravado, exento o no gravado.
 	 *
+	 * @param  list<array<string, mixed>>  $lineas
 	 * @return array{iva: float, percepcion: float, bruto: float, total: float}|array{error: string}
 	 */
-	public function calculaImpuestosBrutoOrdenventa(int $clienteId, int $empresaId, string $fecha, float $bruto): array
+	public function calculaImpuestosBrutoOrdenventa(int $clienteId, int $empresaId, string $fecha, float $bruto, array $lineas = []): array
 	{
 		$cliente = $this->clienteQuery->traeClienteporId($clienteId);
 		if (! $cliente) {
@@ -2146,17 +2173,11 @@ class FacturacionService
 		}
 
 		$bruto = round($bruto, 2);
-		$dataFactura = [[
-			'precio' => $bruto,
-			'preciosindescuento' => $bruto,
-			'cantidad' => 1,
-			'descuento' => 0,
-			'descuentointegrado' => '',
-			'descuentofinal' => 0,
-			'incluyeimpuesto' => 'N',
-			'impuesto_id' => config('ordenventa.IMPUESTO_ID'),
-			'moneda_id' => 1,
-		]];
+		$dataFactura = $this->itemsCalculoImpuestoOrdenventa($lineas, $bruto);
+		if ($dataFactura === []) {
+			return ['error' => 'No hay conceptos para calcular impuestos'];
+		}
+
 		$datosCliente = [
 			'condicioniva_id' => $cliente->condicioniva_id,
 			'numerodocumento' => $cliente->numerodocumento,
@@ -2177,7 +2198,7 @@ class FacturacionService
 			if (str_starts_with($nombre, 'Iva')) {
 				$iva += $importe;
 			}
-			if ($nombre === 'Exento' || str_contains($nombre, 'Gravado')) {
+			if ($nombre === 'Exento' || $nombre === 'No Gravado' || str_starts_with($nombre, 'Gravado')) {
 				$neto += $importe;
 			}
 		}
@@ -2191,6 +2212,63 @@ class FacturacionService
 			'bruto' => round($neto > 0 ? $neto : $bruto, 2),
 			'total' => $total,
 		];
+	}
+
+	/**
+	 * @param  list<array<string, mixed>>  $lineas
+	 * @return list<array<string, mixed>>
+	 */
+	private function itemsCalculoImpuestoOrdenventa(array $lineas, float $bruto): array
+	{
+		$ids = [];
+		foreach ($lineas as $linea) {
+			$id = (int) ($linea['concepto_ordenventa_id'] ?? 0);
+			if ($id > 0) {
+				$ids[$id] = $id;
+			}
+		}
+
+		$conceptos = $ids === []
+			? collect()
+			: Concepto_Ordenventa::query()->with('impuesto')->whereIn('id', array_values($ids))->get()->keyBy('id');
+
+		$items = [];
+		foreach ($lineas as $linea) {
+			$cantidad = (float) str_replace(',', '.', (string) ($linea['cantidad'] ?? 0));
+			$precio = (float) str_replace(',', '.', (string) ($linea['monto'] ?? $linea['precio'] ?? 0));
+			if ($cantidad == 0.0 || $precio == 0.0) {
+				continue;
+			}
+
+			$concepto = $conceptos->get((int) ($linea['concepto_ordenventa_id'] ?? 0));
+			$iva = ConceptoOrdenventaIvaSupport::desdeConcepto($concepto instanceof Concepto_Ordenventa ? $concepto : null);
+
+			$items[] = [
+				'precio' => $precio,
+				'preciosindescuento' => $precio,
+				'cantidad' => $cantidad,
+				'descuento' => 0,
+				'descuentointegrado' => '',
+				'descuentofinal' => 0,
+				'incluyeimpuesto' => 'N',
+				'impuesto_id' => $iva['impuesto_id'],
+				'tratamiento_fiscal' => $iva['tratamiento_fiscal'],
+				'incluye_percepcion_iva' => ConceptoOrdenventaIvaSupport::incluyePercepcionIva(
+					$concepto instanceof Concepto_Ordenventa ? $concepto : null
+				),
+				'incluye_percepcion_iibb' => ConceptoOrdenventaIvaSupport::incluyePercepcionIibb(
+					$concepto instanceof Concepto_Ordenventa ? $concepto : null
+				),
+				'moneda_id' => 1,
+			];
+		}
+
+		if ($items !== []) {
+			return $items;
+		}
+
+		// Sin renglones no se usa el total de cabecera: el bruto sale de los conceptos.
+		return [];
 	}
 
 	// Calcula la factura por orden de venta
@@ -2229,6 +2307,10 @@ class FacturacionService
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
 
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
+
 		// Trae la orden de venta
 		$ordenventa = $this->ordenventaService->leeOrdenVenta($ordenventa_id);
 
@@ -2264,7 +2346,7 @@ class FacturacionService
 			$coeficienteCuota = $precioUnitario / $ordenventa->monto;
 
 		$moneda_id = $ordenventa->moneda_id;
-		$impuesto_id = config('ordenventa.IMPUESTO_ID');
+		$impuesto_id = ConceptoOrdenventaIvaSupport::impuestoIdPorDefecto();
 		// El concepto es el bruto de la OV. El IVA y las percepciones van aparte.
 		$incluyeimpuesto = 'N';
 
@@ -2282,6 +2364,8 @@ class FacturacionService
 				}
 			}
 
+			$ivaConcepto = ConceptoOrdenventaIvaSupport::desdeConcepto($concepto->concepto_ordenventas);
+
 			$dataFactura[] = [
 				"precio" => $concepto->monto * $coeficienteCuota,
 				"preciosindescuento" => $concepto->monto * $coeficienteCuota,
@@ -2291,7 +2375,10 @@ class FacturacionService
 				"descuentofinal" => $this->descuentoPie,
 				"descuentointegradofinal" => '',
 				"incluyeimpuesto" => $incluyeimpuesto,
-				"impuesto_id" => $impuesto_id,
+				"impuesto_id" => $ivaConcepto['impuesto_id'],
+				"tratamiento_fiscal" => $ivaConcepto['tratamiento_fiscal'],
+				"incluye_percepcion_iva" => ConceptoOrdenventaIvaSupport::incluyePercepcionIva($concepto->concepto_ordenventas),
+				"incluye_percepcion_iibb" => ConceptoOrdenventaIvaSupport::incluyePercepcionIibb($concepto->concepto_ordenventas),
 				'moneda_id' => $moneda_id,
 				'ordenventa_id' => $ordenventa_id,
 				'concepto_ordenventa_id' => $concepto->concepto_ordenventa_id,
@@ -2446,7 +2533,7 @@ class FacturacionService
 						$puntoventa,
 					);
 					if (is_array($numero)) {
-						return $numero;
+						return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico($numero);
 					}
 					break;
 				case 'A':
@@ -2734,7 +2821,9 @@ class FacturacionService
 						self::borraAnita(substr($venta['codigo'], 0, 3), $letra, 
 											$puntoventa->codigo, $venta['numerocomprobante'], $empresa->codigo);
 
-					return $this->errorFacturacionParaOperador($e);
+					return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico(
+						$this->errorFacturacionParaOperador($e)
+					);
 				}
 			}
 		}
@@ -2761,6 +2850,21 @@ class FacturacionService
 			$dataFactura,
 			$requestData
 		);
+	}
+
+	/**
+	 * venta_emision.lotestock es entero: guarda el lote/OT numérico del renglón de mostrador.
+	 *
+	 * @param  array<string, mixed>  $itemEmision
+	 */
+	protected static function lotestockEmisionDesdeLinea(array $itemEmision): int
+	{
+		$lote = trim((string) ($itemEmision['lote_stock'] ?? $itemEmision['lotestock'] ?? ''));
+		if ($lote === '' || $lote === '0' || ! ctype_digit($lote)) {
+			return 0;
+		}
+
+		return (int) $lote;
 	}
 
 	/**
@@ -2924,10 +3028,6 @@ class FacturacionService
 	 */
 	private function completarPuntoventaDesdeFacturaOrigen(array $data): array
 	{
-		if ((int) ($data['puntoventa_id'] ?? 0) > 0) {
-			return $data;
-		}
-
 		$ventaId = (int) ($data['venta_id'] ?? 0);
 		$tipoId = (int) ($data['tipotransaccion_id'] ?? 0);
 		if ($ventaId <= 0 || ! VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId($tipoId)) {
@@ -2935,9 +3035,21 @@ class FacturacionService
 		}
 
 		$pvOrigen = (int) (Venta::query()->whereKey($ventaId)->value('puntoventa_id') ?? 0);
-		if ($pvOrigen > 0) {
-			$data['puntoventa_id'] = $pvOrigen;
+		if ($pvOrigen <= 0) {
+			return $data;
 		}
+
+		$pvActualId = (int) ($data['puntoventa_id'] ?? 0);
+		if ($pvActualId > 0 && $pvActualId !== $pvOrigen) {
+			$pvActual = $this->puntoventaRepository->find($pvActualId);
+			$pvOrigenObj = $this->puntoventaRepository->find($pvOrigen);
+			// Si el usuario eligió otro PV de la misma empresa, se respeta su elección.
+			if ($pvActual && $pvOrigenObj && (int) $pvActual->empresa_id === (int) $pvOrigenObj->empresa_id) {
+				return $data;
+			}
+		}
+
+		$data['puntoventa_id'] = $pvOrigen;
 
 		return $data;
 	}
@@ -3062,6 +3174,10 @@ class FacturacionService
 		$letra = 'Z';
 		if ($condicioniva)
 			$letra = $condicioniva->letra;
+
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, (string) $letra)) {
+			return $errorDoc;
+		}
 
 		// Letra B: no IIBB ni perc. IVA 3 % (RG 5329). La perc. RG 2126 de no categorizado sí va.
 		// El Bierzo: CABA 901 se cobra igual en letra B (padrón o tasa de descarte).
@@ -3208,6 +3324,14 @@ class FacturacionService
 		$lotesStockInput = $data['lotes_stock'] ?? [];
 		if (! is_array($lotesStockInput)) {
 			$lotesStockInput = [];
+		}
+		$depositosLineaInput = $data['depositos_linea'] ?? [];
+		if (! is_array($depositosLineaInput)) {
+			$depositosLineaInput = [];
+		}
+		$curvasStockInput = $data['curvas_stock'] ?? [];
+		if (! is_array($curvasStockInput)) {
+			$curvasStockInput = [];
 		}
 		$colorIdsInput = $data['color_ids'] ?? [];
 		if (! is_array($colorIdsInput)) {
@@ -3517,7 +3641,9 @@ class FacturacionService
 			if (is_array($data['ordentrabajo_ids'] ?? null)) {
 				$otIdLinea = (int) ($data['ordentrabajo_ids'][$offItem] ?? 0);
 			}
-			$lineaDesdePedidoOt = $pickingCombId > 0 || $pedidoCombId > 0 || $otIdLinea > 0;
+			// Ferli: un lote de stock que es una OT no viene de pedido; es artículo cargado a mano.
+			$lineaDesdePedidoOt = $pickingCombId > 0 || $pedidoCombId > 0
+				|| ($otIdLinea > 0 && ! FacturaMostradorStockLoteFerliSupport::renglonPosteadoEsStockLibre($data, $offItem));
 			$lineaSinArticulo = (int) ($articulo_id ?? 0) <= 0;
 
 			$incluyeDesdeForm = null;
@@ -3642,6 +3768,10 @@ class FacturacionService
 			$colorIdLinea = (int) ($colorIdsInput[$offItem] ?? 0);
 			$moduloIdDesdeRequest = (int) ($moduloIdsInput[$offItem] ?? 0);
 			$loteStockLinea = trim((string) ($lotesStockInput[$offItem] ?? ''));
+			$curvaStockLinea = EntornoEmpresaSupport::esFerli()
+				? trim((string) ($curvasStockInput[$offItem] ?? ''))
+				: '';
+			$depositoLinea = (int) ($depositosLineaInput[$offItem] ?? 0);
 			$otLineaMostrador = FacturaMostradorPickingFerliSupport::lineaSiCorresponde(
 				$data,
 				$offItem,
@@ -3726,6 +3856,32 @@ class FacturacionService
 			if ($talleIdLinea > 0) {
 				$medidaLinea = (string) (Talle::query()->whereKey($talleIdLinea)->value('nombre') ?? '');
 			}
+			$origenMostradorLinea = is_array($otLineaMostrador) ? ($otLineaMostrador['origen_mostrador'] ?? null) : null;
+			if ($origenMostradorLinea === null
+				&& EntornoEmpresaSupport::esFerli()
+				&& ! $esPosMostrador
+				&& ! $omitirResolucionOtMostrador
+				&& FacturaMostradorStockLoteFerliSupport::esLineaStockLibre([
+					'articulo_id' => $articulo_id,
+					'pedido_combinacion_id' => $pedidoCombinacionIdLinea,
+					'combinacion_id' => $combinacionIdLinea,
+					'talle_id' => $talleIdLinea,
+					'lote_stock' => $loteStockLinea,
+					'curva_stock' => $curvaStockLinea,
+					'origen_mostrador' => null,
+				])
+			) {
+				$origenMostradorLinea = FacturaMostradorStockLoteFerliSupport::ORIGEN;
+				if ($moduloIdLinea === null || (int) $moduloIdLinea <= 0) {
+					$moduloIdLinea = $moduloIdDesdeRequest > 0
+						? $moduloIdDesdeRequest
+						: FacturaMostradorStockLoteFerliSupport::MODULO_ABIERTO_ID;
+				}
+				if ($ordentrabajoIdLinea === null) {
+					$otStockLibre = (int) ($data['ordentrabajo_ids'][$offItem] ?? 0);
+					$ordentrabajoIdLinea = $otStockLibre > 0 ? $otStockLibre : null;
+				}
+			}
 
 			if (EntornoEmpresaSupport::esElBierzo() && $this->flDivide && ! $esPosMostrador && ! $esNcMostrador) {
 				$divideArticulo = ($articulo_id && isset($articulo)) ? (string) ($articulo->divide ?? '') : null;
@@ -3808,7 +3964,9 @@ class FacturacionService
 				'despacho' => $despachoLinea,
 				'loteimportacion_id' => $loteImportacionIdLinea,
 				'lote_stock' => $loteStockLinea,
-				'origen_mostrador' => is_array($otLineaMostrador) ? ($otLineaMostrador['origen_mostrador'] ?? null) : null,
+				'curva_stock' => $curvaStockLinea,
+				'deposito_id' => EntornoEmpresaSupport::esFerli() && $depositoLinea > 0 ? $depositoLinea : null,
+				'origen_mostrador' => $origenMostradorLinea,
 			];
 			$totCantidad += $cantidadLinea;
 		}
@@ -3827,6 +3985,15 @@ class FacturacionService
 		if ($errorNcSinFactura = NotaCreditoSinFacturaStockFerliSupport::validarLineas($dataFactura, $data)) {
 			return $errorNcSinFactura;
 		}
+		if ($errorStockLote = FacturaMostradorStockLoteFerliSupport::validarLineas(
+			$dataFactura,
+			$data,
+			$esPosMostrador,
+			$omitirResolucionOtMostrador
+		)) {
+			return $errorStockLote;
+		}
+		$dataFactura = FacturaMostradorStockLoteFerliSupport::aplicarDetalleAgrupado($dataFactura);
 		// Arma datos del cliente
 		$provinciaDatosCliente = $this->esEmisionPos($data)
 			? ($cliente->provincia_id ? (int) $cliente->provincia_id : null)
@@ -3937,6 +4104,15 @@ class FacturacionService
 
 		// Arma total de comprobante
 		$totalComprobante = $this->impuestoService->buscaValor($conceptosTotales, 'concepto', 'Total', 'importe');
+
+		$calculoCortesia = FacturaCortesiaMinimoSupport::aplicarSiCorresponde($data, [
+			'datosfactura' => $dataFactura,
+			'datoscliente' => $datosCliente,
+			'totalcomprobante' => $totalComprobante,
+			'conceptostotales' => $conceptosTotales,
+		]);
+		$totalComprobante = $calculoCortesia['totalcomprobante'];
+		$conceptosTotales = $calculoCortesia['conceptostotales'];
 
 		return $this->conSugerenciaTipoPreview(
 			['datosfactura' => $dataFactura, 'datoscliente' => $datosCliente, 'totalcomprobante' => $totalComprobante,
@@ -4978,7 +5154,7 @@ class FacturacionService
 			};
 		}
 
-		return $this->emitirFacturaOtDesdeDataFactura(
+		return ElBierzoFacturacionCaeaSaltoSupport::sinErrorTecnico($this->emitirFacturaOtDesdeDataFactura(
 			$data,
 			$dataFactura,
 			$cliente,
@@ -4993,7 +5169,7 @@ class FacturacionService
 			$pedidos_combinacion_id,
 			$ordenestrabajo_id,
 			$hookConsumoOt
-		);
+		));
 	}
 
 	/**
@@ -5510,7 +5686,8 @@ class FacturacionService
 					{
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							true, [], false, false, $this->replicaFacturacionAdministrativaEnAnita());
+							true, ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($data['opciones_emision'] ?? null),
+							false, false, $this->replicaFacturacionAdministrativaEnAnita());
 					}
 
 					// Remito físico ERP (Ferli OT / Bierzo FAC): misma regla que facturación por pedido.
@@ -6182,7 +6359,9 @@ class FacturacionService
 				$dataEmision = VentaEmisionCajaPiezaSupport::filtrarPayload([
 					'venta_id' => $vta->id,
 					'numeroitem' => ++$numeroItem, 
-					'lotestock' => 0,
+					'lotestock' => EntornoEmpresaSupport::esFerli()
+						? self::lotestockEmisionDesdeLinea($itemEmision)
+						: 0,
 					'detalle' => $itemEmision['detalle'] ?? $itemEmision['descripcion'],
 					'cantidad' => abs($itemEmision['cantidad']),
 					'pieza' => $itemEmision['pieza'] ?? 0,
@@ -6196,6 +6375,12 @@ class FacturacionService
 				]);
 				if ($depositoIdEmision > 0) {
 					$dataEmision['deposito_id'] = $depositoIdEmision;
+				}
+				if (EntornoEmpresaSupport::esFerli()) {
+					$depositoLineaEmision = (int) ($itemEmision['deposito_id'] ?? 0);
+					if ($depositoLineaEmision > 0) {
+						$dataEmision['deposito_id'] = $depositoLineaEmision;
+					}
 				}
 				if (! empty($itemEmision['articulo_id'])) {
 					$dataEmision['articulo_id'] = $itemEmision['articulo_id'];
@@ -6252,6 +6437,12 @@ class FacturacionService
 					$dataFactura,
 					(int) $vta->id,
 					(string) $fechaFactura
+				);
+				FacturaMostradorStockLoteFerliSupport::consumirAlFacturar(
+					$dataFactura,
+					(int) $vta->id,
+					(string) $fechaFactura,
+					(int) $depositoIdEmision
 				);
 			}
 			if ($emiteRemitoMostrador) {
@@ -6395,7 +6586,9 @@ class FacturacionService
 						// Solicita CAE/CAEA en ARCA (último paso del flujo estándar).
 						Self::solicitaComprobanteARCA($empresa, $codigoTipoTransaccion, substr($venta['codigo'], 0, 3),
 							$letra, $puntoventa, $venta['numerocomprobante'], $fechaFactura, $dataCAE, $vta->id,
-							$deferVencaeAnita, [], false, ! empty($data['omitir_envio_mail_automatico']),
+							$deferVencaeAnita,
+							ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap(is_array($opcionesEmision) ? $opcionesEmision : null),
+							false, ! empty($data['omitir_envio_mail_automatico']),
 							$this->replicaFacturacionAdministrativaEnAnita() && ! $omitirSincronizacionAnita);
 						if ($deferVencaeAnita) {
 							$vencaePendiente = $this->armarVencaePendienteDesdeCaePendiente([
@@ -6442,6 +6635,13 @@ class FacturacionService
 						(string) $fechaFactura,
 						$depositoIdEmision,
 						(int) $venta_id
+					);
+				}
+				if ((int) $venta_id > 0 && empty($opcionesNc['omitir_movimiento_stock'])) {
+					FacturaMostradorStockLoteFerliSupport::devolverSiCorresponde(
+						(int) $venta_id,
+						(int) $vta->id,
+						(string) $fechaFactura
 					);
 				}
 			}
@@ -9491,6 +9691,10 @@ class FacturacionService
 		if ($this->esTramoDivisionVillafranca($data)) {
 			return null;
 		}
+		// NC de una factura Villafranca: va al PV manual de esa factura. La preferencia la mandaría a 00010 (CAE).
+		if ($this->esNotaCreditoSobrePataVillafranca($data, $tipotransaccion)) {
+			return null;
+		}
 
 		// RIN usa PV manual. La preferencia de factura reescribe ese PV a uno CAE.
 		if (! FacturacionCircuitoAfipSupport::esTipoRin($tipotransaccion)) {
@@ -9525,6 +9729,16 @@ class FacturacionService
 		}
 
 		$pvId = (int) ($data['puntoventa_id'] ?? 0);
+		if (PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision($pvId)) {
+			return;
+		}
+
+		// NC referenciada a una factura: su PV ya se copió de la factura origen; no pisarlo con la preferencia.
+		if ((int) ($data['venta_id'] ?? 0) > 0
+			&& VentaNotaCreditoPrecioLiteralSupport::esNotaCreditoTipotransaccionId((int) ($data['tipotransaccion_id'] ?? 0))) {
+			return;
+		}
+
 		$login = (string) (auth()->user()->usuario ?? '');
 		$normalizado = UsuarioPreferenciaFacturacionSupport::normalizarPuntoventaFacturaId(
 			$pvId > 0 ? $pvId : null,
@@ -9539,6 +9753,16 @@ class FacturacionService
 	 * Pata Villafranca (PV división 00015 / reparto 101, modo manual): su PV lo fija el plan,
 	 * no la preferencia del usuario. Normalizarlo la manda al PV de prueba y pisa la preferencia.
 	 */
+	private function esNotaCreditoSobrePataVillafranca(array $data, ?object $tipotransaccion): bool
+	{
+		$pvId = (int) ($data['puntoventa_id'] ?? 0);
+		if ($pvId <= 0 || ! $tipotransaccion || ! $tipotransaccion->esNotaCredito()) {
+			return false;
+		}
+
+		return PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision($pvId);
+	}
+
 	private function esTramoDivisionVillafranca(array $data): bool
 	{
 		$pvDivision = (int) ($this->puntoVentaDivision_id ?? 0);
@@ -9596,7 +9820,7 @@ class FacturacionService
 			->where('numerocomprobante', $numero)
 			->exists();
 		if ($ocupado) {
-			Log::warning('facturacion.numeracion.preview_ocupado', [
+			Log::info('facturacion.numeracion.preview_ocupado', [
 				'puntoventa_id' => $puntoventaId,
 				'codigo_afip' => $codigoAfip,
 				'numerocomprobante' => $numero,
@@ -12604,6 +12828,11 @@ class FacturacionService
 		$asientoCuentasPuedeGuardar = ! $esNcNd && ! empty($asientoCuentasEstado['puede_editar']);
 		$puedeModificarPrecioNc = ! empty($flGeneraNotaDeCredito)
 			&& \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
+		$permisoModificarPrecioFactura = \App\Support\Ventas\FacturaPrecioEditableSupport::puedeModificarPrecio();
+		$puedeModificarPrecioFactura = empty($flGeneraNotaDeCredito)
+			&& empty($flGeneraNotaDeDebito)
+			&& empty($layoutItemsPedido)
+			&& $permisoModificarPrecioFactura;
 
         return view('ventas.factura.editar', compact('data', 
 			'mventa_query', 'modulo_query', 
@@ -12618,7 +12847,8 @@ class FacturacionService
 			'ncPendientesPorEmision', 'articuloNcFiltro', 'articuloNcCodigo', 'articuloNcDescripcion',
 			'flGeneraNotaDeDebito', 'tipoNd', 'conceptoPrecioNeto', 'kilosFinalesBonificacion',
 			'asientoCuentasEditables', 'asientoCuentasMensaje', 'asientoCuentasUrl',
-			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado', 'puedeModificarPrecioNc')); 
+			'asientoCuentasPuedeGuardar', 'asientoCuentasEstado', 'puedeModificarPrecioNc',
+			'permisoModificarPrecioFactura', 'puedeModificarPrecioFactura')); 
 	}
 
 	/**
@@ -12855,7 +13085,32 @@ class FacturacionService
 		bool $omitirEnvioMailAutomatico = false,
 		?bool $grabarVencaeAnita = null,
 	) {
+		// Villafranca (división 00015 y reparto 101 00001) y todo PV manual no piden CAE.
+		// Los circuitos dividido y 101 pasan por acá con la pata Villafranca y esperan seguir sin error.
+		$modoFacturacionPv = strtoupper(trim((string) ($puntoventa->modofacturacion ?? '')));
+		if (PedidoFacturaAnitaArchivosSupport::esPuntoVentaDivision((int) ($puntoventa->id ?? 0))
+			|| $modoFacturacionPv === 'M'
+		) {
+			return 'Success';
+		}
+		if (in_array($modoFacturacionPv, ['C', 'E'], true) && trim((string) ($puntoventa->webservice ?? '')) === '') {
+			throw new Exception(
+				'El punto de venta '.($puntoventa->codigo ?? $puntoventa->id ?? '?')
+				.' no tiene webservice configurado: no puede solicitar CAE en ARCA.'
+			);
+		}
+
 		$replicaVencaeAnita = $grabarVencaeAnita ?? $this->replicaVentaAdministrativaEnAnita();
+		if (strtoupper((string) $letra) !== 'E' && isset($dataCAE['tipodoc'])) {
+			$errorDoc = ArcaReceptorDocumentoSupport::errorSiInvalido(
+				(int) $dataCAE['tipodoc'],
+				$dataCAE['numerodocumento'] ?? '',
+				isset($dataCAE['nombrecliente']) ? (string) $dataCAE['nombrecliente'] : null,
+			);
+			if ($errorDoc !== null) {
+				throw new \Exception($errorDoc);
+			}
+		}
 		// Solicita CAE o CAEA
 		$flGrabaCae = false;
 		switch($puntoventa->modofacturacion)
@@ -12903,13 +13158,6 @@ class FacturacionService
 
 				if (isset($cae['Error'])) {
 					$msgError = (string) $cae['Error'];
-					Log::error('facturacion.arca.cae_rechazado', [
-						'numero' => $numeroComprobante,
-						'puntoventa' => $puntoventa->codigo ?? null,
-						'tipo' => $tipoAnita,
-						'letra' => $letra,
-						'msg' => $msgError,
-					]);
 					$wsPv = (string) ($puntoventa->webservice ?? '');
 					if (\App\Support\Ventas\ArcaWsfeEmisionResiliencia::esFallaComunicacionSinRespuestaClara($msgError, $wsPv)) {
 						$caeRecuperado = $this->recuperarCaeTrasFallaComunicacion(
@@ -12917,17 +13165,76 @@ class FacturacionService
 							$codigoTipoTransaccion,
 							$puntoventa,
 							(int) $numeroComprobante,
+							$dataCAE,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
 						);
 						if ($caeRecuperado !== null) {
+							Log::warning('facturacion.arca.cae_verificacion_recuperada', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'cae' => $caeRecuperado['cae'] ?? null,
+								'msg' => $msgError,
+							]);
 							$cae = $caeRecuperado;
 						} else {
+							Log::error('facturacion.arca.cae_rechazado', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'tipo' => $tipoAnita,
+								'letra' => $letra,
+								'msg' => $msgError,
+							]);
 							throw new Exception(
 								'No hubo respuesta de ARCA al solicitar el CAE del comprobante '.$numeroComprobante
 								.'. Se consultó el último número autorizado y ARCA no confirma ese comprobante. Detalle: '.$msgError
 							);
 						}
+					} elseif ($this->esErrorNumeroYaAutorizadoArca($msgError)) {
+						// Deadlock/rollback después del CAE, o reenvío del mismo número: ARCA ya lo tiene.
+						// Reusar ese CAE si es el mismo comprobante. Si no lo tiene, el rechazo sigue y no salta a CAEA.
+						$caeRecuperado = $this->recuperarCaeSiNumeroYaAutorizado(
+							$empresa,
+							$codigoTipoTransaccion,
+							$puntoventa,
+							(int) $numeroComprobante,
+							$dataCAE,
+							\App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutSoap($opcionesEmisionArca),
+						);
+						if ($caeRecuperado !== null) {
+							Log::warning('facturacion.arca.cae_reutilizado_tras_10016', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'cae' => $caeRecuperado['cae'] ?? null,
+								'msg' => $msgError,
+							]);
+							$cae = $caeRecuperado;
+						} else {
+							Log::error('facturacion.arca.cae_rechazado', [
+								'numero' => $numeroComprobante,
+								'puntoventa' => $puntoventa->codigo ?? null,
+								'tipo' => $tipoAnita,
+								'letra' => $letra,
+								'msg' => $msgError,
+							]);
+							throw new Exception(
+								ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
+									? $msgError
+									: 'No pudo asignar CAE. '.$msgError
+							);
+						}
 					} else {
-						throw new Exception('No pudo asignar CAE. '.$msgError);
+						Log::error('facturacion.arca.cae_rechazado', [
+							'numero' => $numeroComprobante,
+							'puntoventa' => $puntoventa->codigo ?? null,
+							'tipo' => $tipoAnita,
+							'letra' => $letra,
+							'msg' => $msgError,
+						]);
+						throw new Exception(
+							ArcaReceptorDocumentoSupport::esMensajeOperador($msgError)
+								? $msgError
+								: 'No pudo asignar CAE. '.$msgError
+						);
 					}
 				}
 
@@ -12939,6 +13246,11 @@ class FacturacionService
 					]);
 					throw new Exception('No pudo asignar CAE');
 				}
+				// Si la transacción cae después de este punto, el reintento usa este mismo número.
+				\App\Support\Ventas\EmisionContencionSupport::registrarCaeOtorgado(
+					(int) $numeroComprobante,
+					(string) ($cae['cae'] ?? ''),
+				);
 				break;
 			case 'A':
 				if ($empresa->nroinscripcion)
@@ -13113,13 +13425,63 @@ class FacturacionService
 	}
 
 	/**
-	 * @return array{error: string}
+	 * El aviso al operador no puede tapar el texto de ARCA: el salto a CAEA
+	 * clasifica `error_tecnico`. `error` sigue siendo lo que ve la pantalla.
+	 *
+	 * @return array{error: string, error_tecnico?: string}
 	 */
 	private function errorFacturacionParaOperador(\Throwable $e, ?string $siNoEsTransporte = null): array
 	{
-		$aviso = ArcaWsfeEmisionResiliencia::mensajeOperadorSiTransporte($e->getMessage());
+		$tecnico = trim($e->getMessage());
+		$aviso = ArcaWsfeEmisionResiliencia::mensajeOperadorSiTransporte($tecnico);
+		if ($aviso !== null) {
+			return [
+				'error' => $aviso,
+				'error_tecnico' => $tecnico,
+			];
+		}
 
-		return ['error' => $aviso ?? ($siNoEsTransporte ?? $e->getMessage())];
+		$original = $siNoEsTransporte ?? $e->getMessage();
+
+		return ['error' => ArcaReceptorDocumentoSupport::mensajeParaOperador($original)];
+	}
+
+	/**
+	 * @param  array<string, mixed>  $data
+	 * @return array{error: string}|null
+	 */
+	private function errorReceptorDocumentoArcaSiCorresponde($cliente, array $data, string $letra): ?array
+	{
+		if (strtoupper($letra) === 'E') {
+			return null;
+		}
+
+		$tipo = (int) ($cliente->tipodocumentos?->codigoexterno ?? 99);
+		$nro = (string) ($cliente->numerodocumento ?? '');
+		$nombre = trim((string) ($cliente->nombre ?? ''));
+		$codigo = trim((string) ($cliente->codigo ?? ''));
+
+		if (! empty($data['arca_receptor']) && is_array($data['arca_receptor'])) {
+			$ar = $data['arca_receptor'];
+			if (isset($ar['tipodoc'])) {
+				$tipo = (int) $ar['tipodoc'];
+			}
+			if (isset($ar['numerodocumento'])) {
+				$nro = (string) $ar['numerodocumento'];
+			}
+			if (! empty($ar['nombre'])) {
+				$nombre = (string) $ar['nombre'];
+			}
+		}
+
+		$etiqueta = trim($codigo !== '' ? $codigo.' — '.$nombre : $nombre);
+		$error = ArcaReceptorDocumentoSupport::errorSiInvalido(
+			$tipo,
+			$nro,
+			$etiqueta !== '' ? $etiqueta : null,
+		);
+
+		return $error !== null ? ['error' => $error] : null;
 	}
 
 	/**
@@ -13127,34 +13489,127 @@ class FacturacionService
 	 *
 	 * @return array{cae:string,fechavencimientocae:string}|null
 	 */
-	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante): ?array
+	private function recuperarCaeTrasFallaComunicacion($empresa, $codigoTipoTransaccion, $puntoventa, int $numeroComprobante, array $dataCAE, array $opcionesTimeout = []): ?array
 	{
 		if (! FacturacionCircuitoAfipSupport::esModoEmisionArcaOnline($puntoventa->modofacturacion ?? null)) {
 			return null;
 		}
+
+		// ARCA ya no contestó el CAE: la verificación espera menos para saltar antes a CAEA.
+		$opcionesTimeout = \App\Support\Ventas\ArcaWsfeEmisionResiliencia::opcionesTimeoutVerificacion(
+			$opcionesTimeout,
+			$puntoventa->webservice ?? null,
+		);
+		$socketTimeoutPrevio = ini_get('default_socket_timeout');
 
 		try {
 			$ultimo = $this->facturaelectronicaService->traeUltimoNumeroComprobante(
 				$empresa->nroinscripcion,
 				$codigoTipoTransaccion,
 				$puntoventa,
+				$opcionesTimeout,
+			);
+
+			if ($ultimo === -1 || (int) $ultimo < $numeroComprobante) {
+				return null;
+			}
+
+			$consulta = $this->facturaelectronicaService->consultaCompEnviado(
+				$empresa->nroinscripcion,
+				$codigoTipoTransaccion,
+				$puntoventa,
+				$numeroComprobante,
+				$opcionesTimeout,
 			);
 		} catch (\Throwable $e) {
 			return null;
+		} finally {
+			// El cliente SOAP cambia este ini para todo el proceso; no dejar el valor corto.
+			ini_set('default_socket_timeout', (string) $socketTimeoutPrevio);
 		}
 
-		if ($ultimo === -1 || (int) $ultimo < $numeroComprobante) {
+		if (! is_array($consulta) || empty($consulta['cae'])) {
 			return null;
 		}
 
+		// Otro proceso pudo haber usado el número. WSFEX no informa importe ni receptor: ahí no se puede comparar.
+		if (array_key_exists('imp_total', $consulta)) {
+			$motivo = \App\Support\Ventas\ArcaCaeRecuperadoSupport::motivoNoCoincide($dataCAE, $consulta);
+			if ($motivo !== null) {
+				Log::warning('facturacion.arca.cae_verificacion_no_coincide', [
+					'numero' => $numeroComprobante,
+					'puntoventa' => $puntoventa->codigo ?? null,
+					'motivo' => $motivo,
+					'total_local' => $dataCAE['total'] ?? null,
+					'total_arca' => $consulta['imp_total'] ?? null,
+				]);
+
+				return null;
+			}
+		}
+
+		return [
+			'cae' => (string) $consulta['cae'],
+			'fechavencimientocae' => (string) ($consulta['fechavencimientocae'] ?? ''),
+		];
+	}
+
+	private function esErrorNumeroYaAutorizadoArca(string $mensaje): bool
+	{
+		$m = strtolower($mensaje);
+
+		if (str_contains($m, '10016')
+			|| str_contains($m, 'proximo a autorizar')
+			|| str_contains($m, 'próximo a autorizar')) {
+			return true;
+		}
+
+		// MTXCA no usa 10016: el número fuera de secuencia es el 102 y la fecha anterior a la última, el 104.
+		// Si el reenvío trae ese rechazo, el número pudo haber quedado autorizado en el intento anterior.
+		return preg_match('/\[\s*(?:102|104)\s*\]/', $m) === 1
+			|| str_contains($m, 'mayor en 1 al último informado')
+			|| str_contains($m, 'mayor en 1 al ultimo informado')
+			|| str_contains($m, 'fecha de emisión debe ser mayor o igual')
+			|| str_contains($m, 'fecha de emision debe ser mayor o igual');
+	}
+
+	/**
+	 * Si ARCA ya autorizó este número (p. ej. CAE otorgado y rollback local), reusa el CAE
+	 * cuando importe, fecha y receptor coinciden con el comprobante que se está grabando.
+	 *
+	 * @param  array<string, mixed>  $dataCAE
+	 * @return array{cae:string,fechavencimientocae:string}|null
+	 */
+	private function recuperarCaeSiNumeroYaAutorizado(
+		$empresa,
+		$codigoTipoTransaccion,
+		$puntoventa,
+		int $numeroComprobante,
+		array $dataCAE,
+		array $opcionesTimeout = [],
+	): ?array {
 		$consulta = $this->facturaelectronicaService->consultaCompEnviado(
 			$empresa->nroinscripcion,
 			$codigoTipoTransaccion,
 			$puntoventa,
 			$numeroComprobante,
+			$opcionesTimeout,
 		);
 
 		if (! is_array($consulta) || empty($consulta['cae'])) {
+			return null;
+		}
+
+		$motivo = \App\Support\Ventas\ArcaCaeRecuperadoSupport::motivoNoCoincide($dataCAE, $consulta);
+		if ($motivo !== null) {
+			Log::warning('facturacion.arca.cae_10016_no_coincide', [
+				'numero' => $numeroComprobante,
+				'puntoventa' => $puntoventa->codigo ?? null,
+				'motivo' => $motivo,
+				'total_local' => $dataCAE['total'] ?? null,
+				'total_arca' => $consulta['imp_total'] ?? null,
+			]);
+
 			return null;
 		}
 
@@ -13377,6 +13832,11 @@ class FacturacionService
 		}
 		if ($cliente->numerodocumento == null) {
 			return ['error' => 'No tiene Documento'];
+		}
+
+		$letraRemitoDoc = (string) (optional($cliente->condicionivas)->letra ?? 'A');
+		if ($errorDoc = $this->errorReceptorDocumentoArcaSiCorresponde($cliente, $data, $letraRemitoDoc)) {
+			return $errorDoc;
 		}
 
 		$remito = app(\App\Services\Ventas\RemitoService::class)->leeRemito($data['remito_id'] ?? 0);
@@ -13945,6 +14405,96 @@ class FacturacionService
 			$this->usaNumeradorVillafrancaPropio = false;
 			$this->ventaOrigenIdDivision = 0;
 			$this->numeroComprobanteDivision = 0;
+			$this->puntoVentaDivision_id = 0;
+			$this->coeficienteCliente = 0;
+			$this->coeficienteExtraCliente = 0;
+		}
+	}
+
+	/**
+	 * Reparto 101: emite la FAC Villafranca de un pedido cuyo REM Bierzo ya quedó grabado y
+	 * cuyo número ya se reservó en Anita (pendmae del REM lo referencia). Repite solo la
+	 * segunda pata de emitirFacturasDePedido, sin reservar otro número ni generar otro REM.
+	 * $soloCalcular = true no graba nada.
+	 *
+	 * @param  array<string, mixed>  $data  mismo payload que facturar por pedido
+	 * @return array<int|string, mixed>
+	 */
+	public function facturaVillafrancaReparto101ConNumeroReservado(array $data, int $numeroReservado, bool $soloCalcular): array
+	{
+		if (! EntornoEmpresaSupport::esElBierzo()) {
+			return ['error' => 'Solo El Bierzo.'];
+		}
+		if ($numeroReservado <= 0) {
+			return ['error' => 'Falta el número de FAC Villafranca reservado.'];
+		}
+
+		$cliente = $this->clienteQuery->traeClienteporId($data['cliente_id'] ?? 0);
+		if (! $cliente) {
+			return ['error' => 'Cliente inexistente'];
+		}
+		$tipotransaccion = $this->tipotransaccionRepository->find($data['tipotransaccion_id'] ?? 0);
+		if (! $tipotransaccion) {
+			return ['error' => 'Tipo de transacción inexistente'];
+		}
+		$pedidoQuery = $this->pedidoQuery->leePedidoporId($data['pedido_id'] ?? 0);
+		if (! $pedidoQuery) {
+			return ['error' => 'Pedido inexistente'];
+		}
+		$pedido = $pedidoQuery[0];
+		if (PedidoEstadoErpSupport::esTransferido($pedido->estado ?? null, $pedido->estadopedido ?? null)) {
+			return ['error' => 'El pedido ya fue transferido al despacho.'];
+		}
+
+		$plan = ElBierzoDivisionFacturaSupport::plan(
+			$cliente,
+			(string) ($pedido->transportes?->tipoexpreso ?? ''),
+			(string) ($tipotransaccion->codigo ?? '')
+		);
+		if ($plan === null || ! $plan['reparto101']) {
+			return ['error' => 'El pedido no es reparto 101.'];
+		}
+		$pv101 = VillafrancaFacturacionSupport::idPuntoVentaReparto101();
+		if ($pv101 <= 0) {
+			return ['error' => 'No está configurado el punto de venta Villafranca sucursal 1 para el reparto 101.'];
+		}
+
+		if ($errorPolitica = $this->errorPoliticaComercialFactura($cliente, $data)) {
+			return $errorPolitica;
+		}
+		if ($errorEntrega = $this->resolverLugarEntregaPedido($cliente, $pedido, $data, ! $soloCalcular)) {
+			return $errorEntrega;
+		}
+
+		$this->flCalculaDesdeGeneracionFactura = true;
+		$this->flDivide = true;
+		$this->flGrabaComprobanteDividido = true;
+		$this->usaNumeradorVillafrancaPropio = true;
+		$this->coeficienteExtraCliente = (float) $plan['extra'];
+		$this->coeficienteCliente = (float) $plan['porcentaje'];
+		$this->tasaImpuesto = (float) $plan['tasa'];
+		$this->numeroReservadoVillafrancaReparto101 = $numeroReservado;
+		$this->ventaOrigenIdDivision = 0;
+		$this->puntoVentaDivision_id = $pv101;
+		$data['puntoventa_id'] = $pv101;
+
+		try {
+			if ($soloCalcular) {
+				$resultado = $this->calculaFacturaPorPedido($data);
+
+				return is_array($resultado) ? $resultado + ['plan' => $plan] : ['error' => 'Respuesta inesperada'];
+			}
+
+			return PedidoFacturacionExclusivaSupport::ejecutar((int) $pedido->id, function () use ($data, $cliente, $pedido) {
+				return [PedidoFacturaAnitaDeferSupport::tomarYProgramar(
+					$this->generaUnaFacturaPorPedido($data, $cliente, $pedido)
+				)];
+			});
+		} finally {
+			$this->flDivide = false;
+			$this->flGrabaComprobanteDividido = false;
+			$this->usaNumeradorVillafrancaPropio = false;
+			$this->numeroReservadoVillafrancaReparto101 = 0;
 			$this->puntoVentaDivision_id = 0;
 			$this->coeficienteCliente = 0;
 			$this->coeficienteExtraCliente = 0;

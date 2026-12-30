@@ -55,4 +55,10 @@
             </div>
         @endif
     </div>
+    <div class="mt-2">
+        @include('ventas.gastronomia.partials.tilde_criterio_nuevo', [
+            'filtros' => $filtros ?? [],
+            'ayuda' => 'No cuenta los componentes de promo a precio 0: queda solo el artículo de la promo.',
+        ])
+    </div>
 </div>

@@ -210,7 +210,7 @@ class PedidoController extends Controller
 	public function contextoFacturacion(int $id)
 	{
 		if (! PedidoListadoSupport::usuarioPuedeFacturarPedido()) {
-			can('editar-pedidos');
+			can('crear-factura');
 		}
 
 		$pedido = $this->pedidoService->leePedido($id);
@@ -1110,7 +1110,9 @@ class PedidoController extends Controller
 			&& can('transferir-pedido-despacho', false)
 			&& empty($soloConsulta);
 
+		$puedeFacturarPedido = PedidoListadoSupport::usuarioPuedeEmitirFacturaPedido();
 		$abrirFacturaPedidoAlCargar = request()->boolean('facturar') && $mostrarFacturarPedido
+			&& $puedeFacturarPedido
 			&& $pedido->estadopedido != 'Suspendido';
 
 		$pedidoOrigenAnita = PedidoOrigenSupport::esDeAnita((int) $pedido->id);
@@ -1124,7 +1126,7 @@ class PedidoController extends Controller
 			'tipotransacciondefault_id', 'puntoventaremitodefault_id', 'formapago_query', 'incoterm_query',
 			'unidadmedida_query', 'actividad_arca_query', 'soloConsulta', 'ocultarVolver', 'puedeActualizarPedido',
 			'filtrosQuery', 'esPedidoDespacho', 'pedidoTransferido', 'pedidoCerradoComoFacturado',
-			'mostrarFacturarPedido', 'mostrarTransferirDespacho',
+			'mostrarFacturarPedido', 'puedeFacturarPedido', 'mostrarTransferirDespacho',
 			'abrirFacturaPedidoAlCargar'));
     }
 
@@ -1187,12 +1189,13 @@ class PedidoController extends Controller
 		if ($grabadoPrevioFacturar) {
 			$lineas = Pedido_Articulo::query()
 				->where('pedido_id', (int) $id)
-				->get(['id', 'numeroitem', 'articulo_id'])
+				->get(['id', 'numeroitem', 'articulo_id', 'estado'])
 				->map(static function ($linea) {
 					return [
 						'id' => (int) $linea->id,
 						'numeroitem' => (int) $linea->numeroitem,
 						'articulo_id' => (int) $linea->articulo_id,
+						'estado' => PedidoEstadoErpSupport::normalizarEstadoItem($linea->estado),
 					];
 				})
 				->values();

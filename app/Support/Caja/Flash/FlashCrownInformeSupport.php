@@ -6,6 +6,7 @@ use App\Models\Caja\Flash\FlashCrown;
 use App\Models\Caja\TesoreriaCrownJornada;
 use App\Models\Caja\TesoreriaCrownResultadoOnline;
 use App\Models\Configuracion\Sala;
+use App\Support\Caja\TesoreriaCrownBetsurApuestasSupport;
 use App\Support\Caja\TesoreriaCrownSalaSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -912,6 +913,7 @@ final class FlashCrownInformeSupport
     {
         $desdeYmd = $desde->toDateString();
         $hastaYmd = $hasta->toDateString();
+        TesoreriaCrownBetsurApuestasSupport::precargarAnita($desdeYmd, $hastaYmd);
 
         $flashes = FlashCrown::query()
             ->whereDate('fecha', '>=', $desdeYmd)

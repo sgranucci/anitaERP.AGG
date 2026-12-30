@@ -3,6 +3,12 @@
 
     var cargado = false;
 
+    function carpeta() {
+        return (typeof carpetaBase !== 'undefined' && carpetaBase)
+            ? String(carpetaBase).replace(/\/$/, '')
+            : '';
+    }
+
     function token() {
         return $('#form-general input[name="_token"]').val() || $('meta[name="csrf-token"]').attr('content') || '';
     }
@@ -116,7 +122,7 @@
         var req;
         if (id) {
             data.push({ name: '_method', value: 'PUT' });
-            req = $.post('/sueldos/plan-cuota/' + id, data);
+            req = $.post(carpeta() + '/sueldos/plan-cuota/' + id, data);
         } else {
             req = $.post(panelUrl(), data);
         }
@@ -187,7 +193,7 @@
             return;
         }
         $.ajax({
-            url: '/sueldos/plan-cuota/' + id,
+            url: carpeta() + '/sueldos/plan-cuota/' + id,
             method: 'POST',
             data: { _token: token(), _method: 'PUT', solo_estado: accion }
         }).done(pintar).fail(function (xhr) {
@@ -201,7 +207,7 @@
         }
         var id = $(this).closest('tr').data('id');
         $.ajax({
-            url: '/sueldos/plan-cuota/' + id,
+            url: carpeta() + '/sueldos/plan-cuota/' + id,
             method: 'POST',
             data: { _token: token(), _method: 'DELETE' }
         }).done(pintar).fail(function (xhr) {

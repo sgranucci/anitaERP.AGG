@@ -131,6 +131,15 @@ Configurar aviso — {{ $tipo->nombre }}
                                             placeholder="Vacío = default sistema">
                                     </div>
                                 </div>
+                                @if (! empty($usa_dias_sin_repetir))
+                                <div class="col-md-4 mt-2">
+                                    <div class="form-group mb-0">
+                                        <label for="parametro_dias" class="control-label">No repetir la misma diferencia por (días)</label>
+                                        <input type="number" min="0" max="365" step="1" class="form-control" name="parametro_dias" id="parametro_dias"
+                                            value="{{ old('parametro_dias', $tipo->parametro_dias) }}">
+                                    </div>
+                                </div>
+                                @endif
                             </div>
                         </div>
 

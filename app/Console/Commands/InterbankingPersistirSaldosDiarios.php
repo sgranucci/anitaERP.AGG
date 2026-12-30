@@ -36,6 +36,7 @@ class InterbankingPersistirSaldosDiarios extends Command
         }
 
         $totalCuentas = 0;
+        $huboErrorApi = false;
 
         foreach ($customerIds as $idx => $_customerId) {
             $empresaId = (int) $idx + 1;
@@ -47,6 +48,7 @@ class InterbankingPersistirSaldosDiarios extends Command
             foreach (['ARS', 'USD'] as $currency) {
                 $resultado = $interbankingService->leeSaldos($empresaId, $currency);
                 if (empty($resultado['ok'])) {
+                    $huboErrorApi = true;
                     if (! empty($resultado['error'])) {
                         Log::warning('Interbanking persistir: '.$empresa->nombre.' '.$currency.' — '.$resultado['error']);
                     }
@@ -70,8 +72,23 @@ class InterbankingPersistirSaldosDiarios extends Command
         }
 
         $mensaje = 'Cierre '.$cierre.' incompleto: faltan cuentas respecto de la última foto real. No se usa como saldo de la posición.';
+
+        // A las 07:15 algunos bancos todavía no publicaron: avisa y deja el error para los reintentos.
+        if (! $this->option('solo-si-incompleta') && ! $huboErrorApi) {
+            $mensaje .= ' Se reintenta a las 09:30.';
+            Log::warning('Interbanking persistir: '.$mensaje);
+            $this->warn($mensaje);
+
+            return self::SUCCESS;
+        }
+
         Log::warning('Interbanking persistir: '.$mensaje);
         $this->warn($mensaje);
+
+        // Caída / 500 de Interbanking: el warning queda; el schedule no marca ERROR de app.
+        if ($huboErrorApi) {
+            return self::SUCCESS;
+        }
 
         return self::FAILURE;
     }

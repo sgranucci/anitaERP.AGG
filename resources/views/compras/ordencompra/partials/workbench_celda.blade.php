@@ -20,8 +20,31 @@
                data-ws-edit="{{ $urlConsultaFila }}">
                 {{ $row->numeroordencompra }}
             </a>
-            @if (!empty($row->requisicion_id))
-                <span class="oc-meta">Req. {{ $row->requisicion_id }}</span>
+            @php
+                $ocMetaNovedad = ! empty($row->cambio_precio)
+                    || ! empty($row->cambio_cantidad)
+                    || ! empty($row->cambio_items)
+                    || ! empty($row->cambio_condiciones)
+                    || ! empty($row->requisicion_id);
+            @endphp
+            @if ($ocMetaNovedad)
+                <span class="oc-numero-meta">
+                    @if (!empty($row->requisicion_id))
+                        <span class="oc-meta">Req. {{ $row->requisicion_id }}</span>
+                    @endif
+                    @if (!empty($row->cambio_precio))
+                        <span class="badge badge-warning oc-badge-cambio-precio" title="Hay ítems con precio modificado respecto del original">Precio</span>
+                    @endif
+                    @if (!empty($row->cambio_cantidad))
+                        <span class="badge badge-warning oc-badge-cambio-precio" title="Cantidad modificada después del alta">Cant.</span>
+                    @endif
+                    @if (!empty($row->cambio_items))
+                        <span class="badge badge-warning oc-badge-cambio-precio" title="Ítems agregados, quitados o reemplazados">Ítems</span>
+                    @endif
+                    @if (!empty($row->cambio_condiciones))
+                        <span class="badge badge-warning oc-badge-cambio-precio" title="Proveedor, pago, descuento o anticipo modificado">Cond.</span>
+                    @endif
+                </span>
             @endif
         </td>
         @break
@@ -39,6 +62,16 @@
     @case ('estadoordencompra')
         <td>
             @include('compras.ordencompra.partials.estado_badge', ['estado' => $row->estadoordencompra ?? ''])
+        </td>
+        @break
+
+    @case ('cambio_precio')
+        <td>
+            @if (!empty($row->cambio_precio))
+                <span class="badge badge-warning" title="Hay ítems con precio modificado respecto del original">Sí</span>
+            @else
+                —
+            @endif
         </td>
         @break
 

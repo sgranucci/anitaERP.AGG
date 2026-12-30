@@ -143,13 +143,30 @@ final class PadronIibbVigenciaSupport
                 return $query;
             };
 
-            $vigente = $base()
-                ->where('desdefecha', '<=', $fecha)
-                ->where('hastafecha', '>=', $fecha)
-                ->limit(1)
-                ->exists();
+            if ($propia) {
+                // ARBA (~16 M) y CABA no tienen índice que arranque por desdefecha.
+                // MAX() y el EXISTS de vigencia recorrían la tabla entera.
+                $periodo = self::periodoTablaPropia($tabla, $jurisdiccion);
+                $ultima = $periodo['desdefecha'];
+                $vigente = $ultima !== null
+                    && $periodo['hastafecha'] !== null
+                    && $ultima <= $fecha
+                    && $periodo['hastafecha'] >= $fecha;
 
-            $ultima = $base()->max('desdefecha');
+                // El mes siguiente se carga antes de que termine el vigente: la
+                // última carga no cubre hoy, pero la anterior sigue en la tabla.
+                if (! $vigente && $ultima !== null && $ultima > $fecha) {
+                    $vigente = self::cubreFechaPorMuestra($tabla, $fecha);
+                }
+            } else {
+                $vigente = $base()
+                    ->where('desdefecha', '<=', $fecha)
+                    ->where('hastafecha', '>=', $fecha)
+                    ->limit(1)
+                    ->exists();
+
+                $ultima = $base()->max('desdefecha');
+            }
 
             // El conteo por período solo es barato en padron_iibb_tasa, que tiene
             // índice (provincia_id, desdefecha, hastafecha). En ARBA y CABA se
@@ -181,5 +198,52 @@ final class PadronIibbVigenciaSupport
         }
 
         return $estado;
+    }
+
+    /**
+     * Busca la fecha en los CUIT de las últimas filas insertadas. Usa el índice
+     * por CUIT; un EXISTS por fecha recorre millones de filas.
+     */
+    private static function cubreFechaPorMuestra(string $tabla, string $fecha): bool
+    {
+        $cuits = DB::table($tabla)->orderByDesc('id')->limit(200)->pluck('cuit')->unique()->values()->all();
+        if ($cuits === []) {
+            return false;
+        }
+
+        return DB::table($tabla)
+            ->whereIn('cuit', $cuits)
+            ->where('desdefecha', '<=', $fecha)
+            ->where('hastafecha', '>=', $fecha)
+            ->exists();
+    }
+
+    /**
+     * Período de la última carga propia. Si la carga no guardó fechas, usa la
+     * última fila insertada (la importación agrega el período nuevo al final).
+     *
+     * @return array{desdefecha:?string,hastafecha:?string}
+     */
+    private static function periodoTablaPropia(string $tabla, int $jurisdiccion): array
+    {
+        $carga = DB::table('padron_iibb_carga')
+            ->where('jurisdiccion', $jurisdiccion)
+            ->where('estado', 'ok')
+            ->orderByDesc('id')
+            ->first(['desdefecha', 'hastafecha']);
+
+        if ($carga !== null && $carga->desdefecha !== null && $carga->hastafecha !== null) {
+            return [
+                'desdefecha' => (string) $carga->desdefecha,
+                'hastafecha' => (string) $carga->hastafecha,
+            ];
+        }
+
+        $fila = DB::table($tabla)->orderByDesc('id')->first(['desdefecha', 'hastafecha']);
+
+        return [
+            'desdefecha' => $fila !== null && $fila->desdefecha !== null ? (string) $fila->desdefecha : null,
+            'hastafecha' => $fila !== null && $fila->hastafecha !== null ? (string) $fila->hastafecha : null,
+        ];
     }
 }

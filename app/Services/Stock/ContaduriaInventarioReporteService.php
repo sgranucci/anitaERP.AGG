@@ -6,8 +6,10 @@ use App\Models\Stock\Articulo;
 use App\Models\Stock\Depmae;
 use App\Models\Stock\Recuento;
 use App\Support\Stock\ArticuloPrecioUltimaCompraSupport;
+use App\Support\Stock\ContaduriaInventarioExclusionSupport;
 use App\Support\Stock\ContaduriaInventarioRecuentoSupport;
 use App\Support\Stock\ContaduriaInventarioRubroSupport;
+use App\Support\Stock\TipoarticuloMueveStockSupport;
 use Carbon\Carbon;
 
 final class ContaduriaInventarioReporteService
@@ -85,6 +87,18 @@ final class ContaduriaInventarioReporteService
             $depositoPorId[$deposito['id']] = $deposito;
         }
 
+        $conReceta = [];
+        $sinStock = [];
+        if ($origen === 'saldo') {
+            $articuloIds = [];
+            foreach ($filas as $fila) {
+                $articuloIds[] = (int) (((array) $fila)['articulo_id'] ?? 0);
+            }
+            $conReceta = $this->articulosConReceta($articuloIds);
+            $sinStock = TipoarticuloMueveStockSupport::articulosSinStock($articuloIds);
+        }
+        $excluidos = [];
+
         foreach ($filas as $fila) {
             $fila = (array) $fila;
             $articuloId = (int) ($fila['articulo_id'] ?? 0);
@@ -92,6 +106,19 @@ final class ContaduriaInventarioReporteService
             foreach ($depositos as $deposito) {
                 $saldo = round((float) ($fila['saldos'][$deposito['id']] ?? 0), 4);
                 if (abs($saldo) <= 0.0001) {
+                    continue;
+                }
+                $motivo = ContaduriaInventarioExclusionSupport::motivo(
+                    $saldo,
+                    isset($conReceta[$articuloId]),
+                    isset($sinStock[$articuloId]),
+                );
+                if ($motivo !== null) {
+                    $previo = $excluidos[$deposito['id']][$motivo] ?? ['lineas' => 0, 'valor' => 0.0];
+                    $excluidos[$deposito['id']][$motivo] = [
+                        'lineas' => $previo['lineas'] + 1,
+                        'valor' => round($previo['valor'] + round($saldo * $precio, 2), 2),
+                    ];
                     continue;
                 }
                 $recuentoId = (int) ($fila['recuento_por_deposito'][$deposito['id']] ?? 0);
@@ -149,7 +176,8 @@ final class ContaduriaInventarioReporteService
                 $encabezado = $this->encabezadoHoja($depositoPorId[$deposito['id']], $detalle['filas'], $origen);
                 $detalle['encabezado_titulo'] = $encabezado['titulo'];
                 $detalle['encabezado_datos'] = $encabezado['datos'];
-                $detalle['encabezado_pie'] = $encabezado['pie'];
+                $leyenda = ContaduriaInventarioExclusionSupport::leyenda($excluidos[$deposito['id']] ?? []);
+                $detalle['encabezado_pie'] = $encabezado['pie'].($leyenda !== '' ? ' | '.$leyenda : '');
                 $detallesConDatos[] = $detalle;
             }
         }
@@ -162,6 +190,22 @@ final class ContaduriaInventarioReporteService
             'subtotal' => array_values($acumulado),
             'detalles' => $detallesConDatos,
         ];
+    }
+
+    /**
+     * @param  list<int>  $articuloIds
+     * @return array<int, true>
+     */
+    private function articulosConReceta(array $articuloIds): array
+    {
+        $conReceta = [];
+        foreach (array_chunk(array_values(array_unique($articuloIds)), 1000) as $lote) {
+            foreach (Articulo::query()->whereIn('id', $lote)->where('formula', '>', 0)->pluck('id') as $id) {
+                $conReceta[(int) $id] = true;
+            }
+        }
+
+        return $conReceta;
     }
 
     /**

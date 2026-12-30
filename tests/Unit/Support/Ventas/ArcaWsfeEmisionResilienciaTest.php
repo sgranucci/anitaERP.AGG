@@ -362,6 +362,17 @@ class ArcaWsfeEmisionResilienciaTest extends TestCase
         self::assertStringContainsString('Reintentar con CAEA no corrige', $msg);
     }
 
+    public function test_formatear_mensaje_datos_padron_cuit_con_dni(): void
+    {
+        $msg = R::formatearMensajeOperador(
+            'WSFE — comprobante no autorizado. Resultado: R | [10015] Factura B (CbteDesde igual a CbteHasta), DocTipo: 80, DocNro 34255150 no se encuentra registrado en los padrones de AFIP y no corresponde a una cuit pais.'
+        );
+
+        self::assertStringContainsString('es un DNI, no un CUIT', $msg);
+        self::assertStringContainsString('ficha del cliente', $msg);
+        self::assertStringNotContainsString('ARCA rechazó el comprobante por datos inválidos', $msg);
+    }
+
     public function test_formatear_mensaje_sistema_oculta_jerga_pero_muestra_detalle(): void
     {
         $msg = R::formatearMensajeOperador(

@@ -84,6 +84,7 @@ use App\Support\Ventas\ClienteDocumentoUnicoSupport;
 use App\Support\Ventas\ClienteHabilitacionAbmSupport;
 use App\Support\Ventas\ClienteAvisoSupport;
 use App\Support\Ventas\ClientePoliticaComercialSupport;
+use App\Support\Ventas\ClienteCodigoRecodificarSupport;
 use App\Support\Ventas\ClienteEtiquetaBierzoSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Services\Ventas\ClienteEtiquetaBierzoImpresionService;
@@ -1303,8 +1304,18 @@ class ClienteController extends Controller
 
     public function leeUnClientePorCodigo($cliente_id)
     {
+        try {
+            $cliente = $this->clienteRepository->findPorCodigo($cliente_id);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            // Lookup de código inexistente: 200 + id 0. El 404 ensuciaba el digest (blur/código parcial).
+            return response()->json([
+                'id' => 0,
+                'mensaje' => $this->clienteRepository->motivoNoEncontradoPorCodigo($cliente_id),
+            ]);
+        }
+
         return $this->clienteConAvisos(
-            ClientePoliticaComercialSupport::anexarPayloadAlCliente($this->clienteRepository->findPorCodigo($cliente_id))
+            ClientePoliticaComercialSupport::anexarPayloadAlCliente($cliente)
         );
 	}
 
@@ -1327,6 +1338,41 @@ class ClienteController extends Controller
             'ok' => true,
             'emitenotadecredito' => $resultado['emitenotadecredito'] ?? '',
             'aviso' => $resultado['aviso'] ?? null,
+        ]);
+    }
+
+    public function recodificar(Request $request, int $id)
+    {
+        can('actualizar-clientes');
+
+        if (! ClienteCodigoRecodificarSupport::habilitada()) {
+            abort(404);
+        }
+
+        $datos = $request->validate([
+            'modo' => 'required|in:secuencia,manual',
+            'secuencia_codigo' => 'nullable|in:administracion,gastronomia,gastronomia_2500',
+            'codigo' => 'nullable|string|max:20',
+        ]);
+
+        try {
+            $resultado = ClienteCodigoRecodificarSupport::recodificar(
+                $id,
+                (string) $datos['modo'],
+                $datos['secuencia_codigo'] ?? null,
+                $datos['codigo'] ?? null
+            );
+        } catch (\Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'codigo_anterior' => $resultado['codigo_anterior'],
+            'codigo' => $resultado['codigo'],
         ]);
     }
 

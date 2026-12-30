@@ -1336,20 +1336,23 @@ final class EstacionamientoTurnoOperativoService
             return $query->whereRaw('1 = 0');
         }
 
-        return $query
-            ->where(function ($q) use ($cfgId, $pc) {
-                if ($cfgId > 0) {
-                    $q->where('configuracion_puntoventa_estacionamiento_id', $cfgId);
-                }
-                if ($pc !== '') {
-                    if ($cfgId > 0) {
-                        $q->orWhere('identificador_pc', $pc);
-                    } else {
-                        $q->where('identificador_pc', $pc);
-                    }
-                }
-            })
-            ->orderBy('numero_ticket');
+        $ids = self::idsPorPvOIdentificadorPc(
+            'ticket_estacionamiento',
+            'configuracion_puntoventa_estacionamiento_id',
+            $cfgId,
+            $pc,
+            [
+                ['empresa_id', '=', $empresaId],
+                ['jornada_estacionamiento_id', '=', $jornadaId],
+                ['estado', '=', TicketEstacionamiento::ESTADO_INGRESO],
+            ],
+        );
+
+        if ($ids === []) {
+            return $query->whereRaw('1 = 0')->orderBy('numero_ticket');
+        }
+
+        return $query->whereIn('id', $ids)->orderBy('numero_ticket');
     }
 
     /**
@@ -1367,20 +1370,63 @@ final class EstacionamientoTurnoOperativoService
             return $query->whereRaw('1 = 0');
         }
 
-        return $query
-            ->where(function ($q) use ($cfgId, $pc) {
-                if ($cfgId > 0) {
-                    $q->where('configuracion_puntoventa_estacionamiento_id', $cfgId);
+        $ids = self::idsPorPvOIdentificadorPc(
+            'cuenta_estacionamiento',
+            'configuracion_puntoventa_estacionamiento_id',
+            $cfgId,
+            $pc,
+            [
+                ['empresa_id', '=', $empresaId],
+                ['estado', 'in', $estados],
+            ],
+        );
+
+        if ($ids === []) {
+            return $query->whereRaw('1 = 0')->orderBy('id');
+        }
+
+        return $query->whereIn('id', $ids)->orderBy('id');
+    }
+
+    /**
+     * @param  list<array{0:string,1:string,2:mixed}>  $filtros
+     * @return list<int>
+     */
+    private static function idsPorPvOIdentificadorPc(
+        string $tabla,
+        string $columnaCfg,
+        int $cfgId,
+        string $pc,
+        array $filtros,
+    ): array {
+        $base = static function () use ($tabla, $filtros) {
+            $copia = DB::table($tabla);
+            foreach ($filtros as [$columna, $operador, $valor]) {
+                if ($operador === 'in') {
+                    $copia->whereIn($columna, $valor);
+                } else {
+                    $copia->where($columna, $operador, $valor);
                 }
-                if ($pc !== '') {
-                    if ($cfgId > 0) {
-                        $q->orWhere('identificador_pc', $pc);
-                    } else {
-                        $q->where('identificador_pc', $pc);
-                    }
-                }
-            })
-            ->orderBy('id');
+            }
+
+            return $copia;
+        };
+
+        $ids = [];
+        if ($cfgId > 0) {
+            $ids = $base()->where($columnaCfg, $cfgId)->pluck('id')->all();
+        }
+        if ($pc !== '') {
+            $porPc = $base()->where('identificador_pc', $pc);
+            if ($cfgId > 0) {
+                $porPc->where(function ($q) use ($columnaCfg, $cfgId) {
+                    $q->whereNull($columnaCfg)->orWhere($columnaCfg, '!=', $cfgId);
+                });
+            }
+            $ids = array_merge($ids, $porPc->pluck('id')->all());
+        }
+
+        return array_values(array_unique(array_map('intval', $ids)));
     }
 
     /**

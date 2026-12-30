@@ -6,7 +6,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 
 /**
- * Fecha de vencimiento de etiqueta Surmar (COM): fecha base + articulo.vencimientoendia
+ * Fecha de vencimiento de etiqueta Surmar (COM y AP): fecha base + articulo.vencimientoendia
  * (Anita stkmae.stkm_vto_en_dias).
  */
 final class SurmarEtiquetaFechaVtoSupport

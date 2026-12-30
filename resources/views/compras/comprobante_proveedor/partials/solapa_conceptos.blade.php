@@ -23,7 +23,6 @@
             collect($conceptos)->map(static fn ($r) => (int) ($r->centrocosto_id ?? 0))->filter(static fn ($id) => $id > 0)
         );
     }
-    $bloquearMontosConcepto = ! empty($edicion_cuentas_con_pagos);
     $ccCodigosPorId = $ccIdsParaCodigo->isEmpty()
         ? collect()
         : \App\Models\Contable\Centrocosto::query()
@@ -48,6 +47,8 @@
             En una nota de crédito o débito esa elección se hace al enviar el legajo (cuenta de la OC u otra cuenta).
             En ND/NC se puede cambiar después en la solapa <strong>Asiento contable</strong>.
             Sin OC ni COM se indica también en esa solapa.
+            Si el mismo concepto se abre en varios centros, use <strong>Prorratear cuenta por CC</strong>:
+            no puede repetirse la misma cuenta y centro con importes iguales; con importes distintos se avisa.
             Los impuestos usan la cuenta del maestro de conceptos.
             @if ($cpImputacionManual)
                 El contrato exige la <strong>cuenta DEBE</strong> del neto: se toma de la cuenta cargada en el contrato.
@@ -108,16 +109,13 @@
                                         <input type="text" class="form-control form-control-sm codigo_concepto_ivacompra mr-1"
                                             value="{{ $codigo }}" style="width:5.5rem;" autocomplete="off"
                                             @if ($conceptoId && $codigo !== '') data-codigo-resuelto="{{ $codigo }}" @endif
-                                            @if ($bloquearMontosConcepto) readonly @endif
                                             title="Enter pasa al monto · F1 consulta" placeholder="Cód.">
                                         <input type="text" class="form-control form-control-sm nombre_concepto_ivacompra mr-1"
                                             value="{{ $nombre }}" readonly style="min-width:8rem;flex:1;" placeholder="Descripción">
-                                        @if (! $bloquearMontosConcepto)
                                         <button type="button" class="btn btn-outline-primary btn-sm consultaconcepto_ivacompra tooltipsC flex-shrink-0"
                                             title="Consulta conceptos (F1)">
                                             <i class="fa fa-search"></i>
                                         </button>
-                                        @endif
                                     </div>
                                     <div class="d-none cp-celda-cuenta-debe">
                                         @include('compras.comprobante_proveedor.partials.celda_cuenta_debe_concepto', [
@@ -133,15 +131,12 @@
                                 <td>
                                     <input type="text" inputmode="decimal" name="montos[]"
                                         class="form-control form-control-sm monto js-monto-ar text-right"
-                                        value="{{ filled($montoVal) ? number_format((float) $montoVal, 2, ',', '.') : '' }}"
-                                        @if ($bloquearMontosConcepto) readonly @endif>
+                                        value="{{ filled($montoVal) ? number_format((float) $montoVal, 2, ',', '.') : '' }}">
                                 </td>
                                 <td class="text-center align-middle">
-                                    @if (! $bloquearMontosConcepto)
                                     <button type="button" class="btn-accion-tabla eliminar_concepto tooltipsC" title="Eliminar línea">
                                         <i class="fa fa-times-circle text-danger"></i>
                                     </button>
-                                    @endif
                                 </td>
                             </tr>
                         @endforeach
@@ -191,16 +186,13 @@
                                         <input type="text" class="form-control form-control-sm codigo_concepto_ivacompra mr-1"
                                             value="{{ $concepto->codigo ?? '' }}" style="width:5.5rem;" autocomplete="off"
                                             @if (($renglon->concepto_ivacompra_id ?? 0) && ($concepto->codigo ?? '') !== '') data-codigo-resuelto="{{ $concepto->codigo }}" @endif
-                                            @if ($bloquearMontosConcepto) readonly @endif
                                             title="Enter pasa al monto · F1 consulta" placeholder="Cód.">
                                         <input type="text" class="form-control form-control-sm nombre_concepto_ivacompra mr-1"
                                             value="{{ $concepto->nombre ?? '' }}" readonly style="min-width:8rem;flex:1;" placeholder="Descripción">
-                                        @if (! $bloquearMontosConcepto)
                                         <button type="button" class="btn btn-outline-primary btn-sm consultaconcepto_ivacompra tooltipsC flex-shrink-0"
                                             title="Consulta conceptos (F1)">
                                             <i class="fa fa-search"></i>
                                         </button>
-                                        @endif
                                     </div>
                                     <div class="d-none cp-celda-cuenta-debe">
                                         @include('compras.comprobante_proveedor.partials.celda_cuenta_debe_concepto', [
@@ -216,15 +208,12 @@
                                 <td>
                                     <input type="text" inputmode="decimal" name="montos[]"
                                         class="form-control form-control-sm monto js-monto-ar text-right"
-                                        value="{{ number_format((float) ($renglon->monto ?? 0), 2, ',', '.') }}"
-                                        @if ($bloquearMontosConcepto) readonly @endif>
+                                        value="{{ number_format((float) ($renglon->monto ?? 0), 2, ',', '.') }}">
                                 </td>
                                 <td class="text-center align-middle">
-                                    @if (! $bloquearMontosConcepto)
                                     <button type="button" class="btn-accion-tabla eliminar_concepto tooltipsC" title="Eliminar línea">
                                         <i class="fa fa-times-circle text-danger"></i>
                                     </button>
-                                    @endif
                                 </td>
                             </tr>
                         @endforeach
@@ -234,9 +223,7 @@
         </div>
         <div class="row">
             <div class="col-md-12">
-                @if (! $bloquearMontosConcepto)
                 <button type="button" id="agrega_renglon_concepto" class="btn btn-outline-primary btn-sm pull-right">+ Agrega renglón</button>
-                @endif
             </div>
         </div>
     </div>
@@ -260,7 +247,7 @@
             <div class="card-body p-2" style="max-height:70vh;overflow:auto;">
                 @if (! empty($edicion_cuentas_con_pagos))
                 <p class="small text-muted mb-2">
-                    Puede cambiar la cuenta y el centro de costo. El monto total de la factura no se modifica.
+                    Puede cambiar conceptos, cuentas y centros de costo. El monto total de la factura no se modifica.
                 </p>
                 @elseif (! empty($bloqueado_edicion))
                 <p class="small text-muted mb-2">

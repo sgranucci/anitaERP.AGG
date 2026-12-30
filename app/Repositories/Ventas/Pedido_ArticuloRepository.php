@@ -131,7 +131,7 @@ class Pedido_ArticuloRepository implements Pedido_ArticuloRepositoryInterface
 
 	public function findPorPedidoId($pedido_id)
     {
-    	$query = $this->model->select('pedido_articulo.id as id')
+    	$query = $this->model->select('pedido_articulo.id as id', 'pedido_articulo.estado as estado')
 										->where('pedido_articulo.pedido_id', $pedido_id);
 		PedidoArticuloOrdenSupport::aplicarAQuery($query);
 

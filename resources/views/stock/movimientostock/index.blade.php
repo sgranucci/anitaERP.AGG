@@ -13,57 +13,25 @@
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/filtro.js') }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/movimientostock/revertir.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/movimientostock/revertir.js')) ?: time() }}" type="text/javascript"></script>
 @php $surmarImprimir = session('surmar_imprimir_etiquetas', []); @endphp
+@if (! empty($modo_surmar) || ! empty($surmarImprimir))
+    @include('stock.movimientostock.partials.scripts_salida_surmar')
+@endif
 @if (is_array($surmarImprimir) && count($surmarImprimir))
 <script>
-(function ($) {
-    var ids = @json(array_values(array_map('intval', $surmarImprimir)));
-    var url = @json(route('movimientostock_zpl_etiquetas_surmar'));
-    function descargar(zpl) {
-        var blob = new Blob([zpl], { type: 'text/plain' });
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'etiqueta_surmar.zpl';
-        a.click();
+$(function () {
+    var ids = @json($surmarImprimir);
+    var $aviso = $('#ms-surmar-aviso-impresion');
+    function avisar(clase, texto) {
+        $aviso.removeClass('d-none alert-info alert-success alert-danger').addClass(clase).text(texto);
     }
-    function enviarZpl(zpl) {
-        if (!zpl) return;
-        if (window.BrowserPrint) {
-            try {
-                var hecho = false;
-                var fallback = function () {
-                    if (hecho) return;
-                    hecho = true;
-                    descargar(zpl);
-                };
-                // Timeout: Browser Print colgado dejaba la solapa sin respuesta.
-                var to = window.setTimeout(fallback, 4000);
-                BrowserPrint.getDefaultDevice('printer', function (device) {
-                    window.clearTimeout(to);
-                    if (hecho) return;
-                    hecho = true;
-                    if (device) device.send(zpl);
-                    else descargar(zpl);
-                }, function () {
-                    window.clearTimeout(to);
-                    fallback();
-                });
-                return;
-            } catch (e) {}
-        }
-        descargar(zpl);
-    }
-    $(function () {
-        $.ajax({
-            url: url,
-            method: 'POST',
-            data: { _token: $('meta[name="csrf-token"]').attr('content') || $('#csrf_token').val(), ids: ids },
-            success: function (resp) {
-                if (!resp || !resp.ok || !resp.etiquetas) return;
-                resp.etiquetas.forEach(function (e) { enviarZpl(e.zpl); });
-            }
-        });
-    });
-})(jQuery);
+    avisar('alert-info', 'Enviando etiquetas a la impresora…');
+    window.msSurmarImprimirEtiquetas(ids, function (ok, mensaje) {
+        avisar(
+            ok ? 'alert-success' : 'alert-danger',
+            ok ? mensaje : mensaje + ' Las etiquetas (#' + ids.join(', #') + ') ya están grabadas: puede reimprimirlas entrando al movimiento.'
+        );
+    }, {{ (int) session('surmar_imprimir_copias', 1) }});
+});
 </script>
 @endif
 @endsection
@@ -87,6 +55,7 @@ $puedeNuevaTransferencia = ! $modoSurmar && can('crear-transferencia-mercaderia'
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
+        <div id="ms-surmar-aviso-impresion" class="alert d-none" role="status"></div>
         <div class="card card-info">
             <div class="card-header">
                 <h3 class="card-title">
@@ -97,6 +66,9 @@ $puedeNuevaTransferencia = ! $modoSurmar && can('crear-transferencia-mercaderia'
                     @endif
                 </h3>
                 <div class="card-tools d-flex flex-wrap align-items-center justify-content-end">
+                    @if (! empty($modo_surmar))
+                        @include('stock.movimientostock.partials.boton_salida_surmar')
+                    @endif
                     @if (can('listar-transferencias-pendientes', false))
                         <a href="{{ url('mis-aprobaciones') }}?fuente=transferencia" class="btn btn-warning btn-sm mr-1" title="Transferencias pendientes de recepci&oacute;n">
                             <i class="fa fa-inbox"></i> Pendientes TRA

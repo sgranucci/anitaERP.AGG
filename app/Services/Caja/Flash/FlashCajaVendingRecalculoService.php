@@ -83,7 +83,8 @@ final class FlashCajaVendingRecalculoService
                 'mensaje' => 'Dry-run: se actualizaría vending de $ '
                     .number_format($vendingAnterior, 2, ',', '.')
                     .' a $ '.number_format($vendingNuevo, 2, ',', '.')
-                    .' (flash id '.$flash->id.') y se enviaría AyB+vending a Anita.',
+                    .' (flash id '.$flash->id.')'
+                    .(config('flash_caja_anita.escritura_habilitada', true) ? ' y se enviaría AyB+vending a Anita.' : '.'),
             ];
         }
 
@@ -108,10 +109,10 @@ final class FlashCajaVendingRecalculoService
 
             return $base + [
                 'estado' => self::ESTADO_ACTUALIZADO,
-                'mensaje' => 'Vending actualizado de $ '
+                'mensaje' => trim('Vending actualizado de $ '
                     .number_format($vendingAnterior, 2, ',', '.')
                     .' a $ '.number_format($vendingNuevo, 2, ',', '.')
-                    .'. '.($syncAnita['mensaje'] ?? ''),
+                    .'. '.($syncAnita['mensaje'] ?? '')),
                 'anita_sync' => $syncAnita['resultado'] ?? null,
             ];
         } catch (Throwable $e) {

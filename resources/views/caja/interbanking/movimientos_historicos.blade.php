@@ -26,6 +26,23 @@ $(function () {
     @if (request()->boolean('abrir_sincronizacion') || session()->has('errores'))
     setPanelAbierto(true);
     @endif
+
+    var tipo = document.getElementById('sync_movement_type');
+    var desde = document.getElementById('sync_date_since');
+    var hasta = document.getElementById('sync_date_until');
+    if (tipo && desde && hasta) {
+        function syncFechas() {
+            var acepta = tipo.value === 'anteriores' || tipo.value === 'zughus';
+            desde.disabled = !acepta;
+            hasta.disabled = !acepta;
+            if (!acepta) {
+                desde.value = '';
+                hasta.value = '';
+            }
+        }
+        tipo.addEventListener('change', syncFechas);
+        syncFechas();
+    }
 });
 </script>
 @endif

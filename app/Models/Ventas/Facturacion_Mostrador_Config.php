@@ -20,11 +20,13 @@ class Facturacion_Mostrador_Config extends Model implements Auditable
         'contado_genera_cc_climov',
         'usocuentacaja_id',
         'tipotransaccion_caja_id',
+        'tolerancia_redondeo',
     ];
 
     protected $casts = [
         'cobranza_contado_habilitada' => 'boolean',
         'contado_genera_cc_climov' => 'boolean',
+        'tolerancia_redondeo' => 'float',
     ];
 
     public function empresa()

@@ -7,7 +7,7 @@
 return [
     'titulo' => 'Manual de Usuario',
     'subtitulo' => 'Anita ERP — Caja, posición financiera, Flash, máquinas y bingo',
-    'version' => '1.1',
+    'version' => '1.2',
     'fecha' => null,
     'empresa' => null,
     'url_base' => null,
@@ -38,7 +38,7 @@ return [
                 'headers' => ['Pantalla', 'Ruta', 'Para qué sirve'],
                 'rows' => [
                     ['Cuentas de caja', 'caja/cuentacaja', 'Maestro de medios (efectivo, banco, QR, etc.) por empresa.'],
-                    ['Ingresos / egresos', 'caja/ingresoegreso', 'Movimientos de tesorería (TRA, canje, Multicheque IMC, tarjeta). Ver manual dedicado.'],
+                    ['Ingresos / egresos', 'caja/ingresoegreso', 'Movimientos de tesorería (TRA, canje, Multicheque IMC, tarjeta). Caja en la moneda de cada cuenta; TRA mixta con asiento en pesos. Ver manual dedicado.'],
                     ['Saldo Multicheque', 'caja/multicheque/saldo', 'Control del clearing Multicheque (cuenta + mayor).'],
                     ['Configuración I/E', 'caja/ingresoegreso/configuracion', 'Visible/Oculta Multicheque y cobranza de tarjeta.'],
                     ['Remesas', 'caja/remesa', 'Envío de efectivo a banco / destinos (Macro, Provincia, etc.).'],
@@ -298,6 +298,8 @@ return [
                     ['Turno C sin rendición', 'slot_d/slot_r usarán VentaTickets Wigos como venta de fichas y quedarán sin impuesto drop. Cargue turno C antes del flash para alinear con rendición.'],
                     ['Bingo: pozo incorrecto', 'Verifique cierres contables bingo; BingoPozoAcumuladoSupport recalcula desde semilla. Anular cierre y re-ejecutar si hubo error.'],
                     ['¿Dónde está el EFE completo?', 'Contable → EFE mensual. Posición financiera es solo la solapa tesorería (l-posfinanc.c).'],
+                    ['¿Cómo cargo una TRA de dólares a pesos?', 'En caja, cada cuenta va en su moneda. Los dólares admiten 6 decimales. El asiento de esa TRA mixta se graba en pesos para que el redondeo cierre. Ejemplo: 1.335.000 ÷ 1.655 = 806,646526 U$S. Manual de Ingresos y egresos, §8.'],
+                    ['ING de rendición de fondo: el fondo sale en positivo', 'En el ingreso el fondo se carga con signo menos (la cuenta que entrega). Ejemplo: efectivo +61.000 y fondo −61.000.'],
                 ],
             ],
         ],

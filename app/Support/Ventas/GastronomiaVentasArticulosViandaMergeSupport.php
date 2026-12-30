@@ -3,7 +3,7 @@
 namespace App\Support\Ventas;
 
 /**
- * El informe de ventas de artículos suma las viandas como staff.
+ * Con el tilde «criterio nuevo», el informe de ventas de artículos suma las viandas como staff.
  * La vianda no genera factura: sin este cruce no aparecen refrigerios ni fruta de personal.
  */
 final class GastronomiaVentasArticulosViandaMergeSupport
@@ -53,6 +53,7 @@ final class GastronomiaVentasArticulosViandaMergeSupport
                 'importe_externa' => round((float) ($fila->importe_externa ?? 0), 2),
                 'cant_invitacion' => round((float) ($fila->cant_invitacion ?? 0), 4),
                 'cant_staff' => round((float) ($fila->cant_staff ?? 0), 4),
+                'cant_externa_parcial' => round((float) ($fila->cant_externa_parcial ?? 0), 4),
             ];
         }
 
@@ -73,6 +74,7 @@ final class GastronomiaVentasArticulosViandaMergeSupport
                     'importe_externa' => 0.0,
                     'cant_invitacion' => 0.0,
                     'cant_staff' => 0.0,
+                    'cant_externa_parcial' => 0.0,
                 ];
             }
 

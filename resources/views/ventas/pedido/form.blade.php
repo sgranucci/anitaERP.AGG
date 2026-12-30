@@ -143,8 +143,15 @@
 					<div class="col-lg-9">
 						<select name="lote_id" id="lote_id" data-placeholder="Lote de stock" class="form-control" data-fouc>
 							<option value="">-- Seleccionar lote --</option>
+							@php
+								$loteIdPedidoForm = old('lote_id');
+								if ($loteIdPedidoForm === null || $loteIdPedidoForm === '') {
+									$primerItemPedidoForm = optional($pedido ?? null)->pedido_articulos?->first();
+									$loteIdPedidoForm = optional(optional($primerItemPedidoForm)->lotes)->id ?? '';
+								}
+							@endphp
 							@foreach($lote_query as $key => $value)
-								@if( (int) $value->id == (int) old('lote_id', $pedido->pedido_articulos[0]->lotes->id ?? ''))
+								@if( (int) $value->id == (int) $loteIdPedidoForm)
 									<option value="{{ $value->id }}" selected="select">{{ $value->numerodespacho }}</option>
 								@else
 									<option value="{{ $value->id }}">{{ $value->numerodespacho}}</option>
@@ -194,8 +201,8 @@
     			</tr>
     		</thead>
     		<tbody id="tbody-tabla">
-		 		@if ($pedido->pedido_articulos ?? '')
-					@foreach (old('items', $pedido->pedido_articulos->count() ? $pedido->pedido_articulos : ['']) as $pedidoitem)
+		 		@if (! empty($pedido))
+					@foreach (($pedido->pedido_articulos ?? collect()) as $pedidoitem)
             			<tr class="item-pedido">
                 			<td>
 								@if ($pedidoitem->estado == 'A')
@@ -210,7 +217,7 @@
                 				<input type="hidden" name="ids[]" class="form-control ids" value="{{$pedidoitem->id??''}}" />
 								<input type="hidden" name="estados[]" class="form-control estados" value="{{$pedidoitem->estado??'P'}}" />
 								<input type="hidden" name="loteids[]" class="form-control loteids" value="{{$pedidoitem->lotes->id ?? ''}}" />
-								@foreach ($pedidoitem->pedido_articulo_estados as $estado)
+								@foreach (($pedidoitem->pedido_articulo_estados ?? []) as $estado)
 									@php
 										$ultnombrecliente = $estado->clientes->nombre ?? '';
 										$ultnombremotivocierrepedido = $estado->motivoscierrepedido->nombre ?? '';
@@ -293,7 +300,7 @@
 										<i class="fa fa-trash text-danger"></i>
 									</button>
 								@endif
-								@if (count($pedidoitem->pedido_articulo_estados) > 0)
+								@if (count($pedidoitem->pedido_articulo_estados ?? []) > 0)
 									<button type="button" title="Historia de anulaci&oacute;nes" class="btn-accion-tabla historiaitem tooltipsC">
                             			<i class="fa fa-book text-danger"></i>
 									</button>

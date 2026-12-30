@@ -8,12 +8,16 @@ use App\Models\Caja\Usocuentacaja;
 use App\Models\Ventas\Condicionventa;
 use App\Models\Ventas\Facturacion_Mostrador_Config;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Config y helpers de cobranza al contado en facturación mostrador.
  */
 final class FacturacionMostradorCobranzaConfigSupport
 {
+    /** Respaldo en pesos mientras la empresa no tenga configurado el redondeo. */
+    public const TOLERANCIA_REDONDEO_DEFAULT = 1.00;
+
     public static function paraEmpresa(int $empresaId): Facturacion_Mostrador_Config
     {
         $config = Facturacion_Mostrador_Config::query()->where('empresa_id', $empresaId)->first();
@@ -40,6 +44,19 @@ final class FacturacionMostradorCobranzaConfigSupport
     public static function contadoGeneraCcClimov(int $empresaId): bool
     {
         return (bool) self::paraEmpresa($empresaId)->contado_genera_cc_climov;
+    }
+
+    /** Diferencia máxima en pesos que se ajusta entre lo cobrado y el total de la factura. */
+    public static function toleranciaRedondeo(int $empresaId): float
+    {
+        $valor = self::paraEmpresa($empresaId)->tolerancia_redondeo;
+
+        return $valor === null ? self::TOLERANCIA_REDONDEO_DEFAULT : max(0., round((float) $valor, 2));
+    }
+
+    public static function toleranciaRedondeoEditable(): bool
+    {
+        return Schema::hasColumn('facturacion_mostrador_config', 'tolerancia_redondeo');
     }
 
     public static function debeAbrirModalCobranza(int $empresaId, ?int $condicionventaId): bool
@@ -109,6 +126,7 @@ final class FacturacionMostradorCobranzaConfigSupport
             'genera_cc_climov' => (bool) $config->contado_genera_cc_climov,
             'usocuentacaja_id' => (int) ($config->usocuentacaja_id ?? 0),
             'tipotransaccion_caja_id' => (int) ($config->tipotransaccion_caja_id ?? 0),
+            'tolerancia_redondeo' => self::toleranciaRedondeo($empresaId),
             'cuentas' => $cuentas,
             'efectivo_cuentacaja_id' => (int) ($efectivo['id'] ?? 0),
         ];

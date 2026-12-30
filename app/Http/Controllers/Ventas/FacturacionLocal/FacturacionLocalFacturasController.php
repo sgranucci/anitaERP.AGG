@@ -77,8 +77,13 @@ class FacturacionLocalFacturasController extends Controller
             'busqueda' => $busqueda !== '' ? $busqueda : null,
             'turno_operativo_local_id' => $turnoId > 0 ? $turnoId : null,
         ], fn ($v) => $v !== null && $v !== '');
+        $numeroComprobante = $this->numeroComprobanteFiltro($request);
+        if ($numeroComprobante !== '') {
+            $filtrosQuery = ['numero_comprobante' => $numeroComprobante];
+        }
 
         return view('ventas.facturacion_local.facturas.index', [
+            'numero_comprobante' => $numeroComprobante,
             'registros' => $registros,
             'notas_credito_por_factura' => $notasCreditoPorFactura,
             'locales' => $locales,
@@ -115,6 +120,12 @@ class FacturacionLocalFacturasController extends Controller
         $localNombre = $localId > 0
             ? (LocalVenta::query()->whereKey($localId)->value('nombre') ?? '')
             : '';
+        $numeroComprobante = $this->numeroComprobanteFiltro($request);
+        if ($numeroComprobante !== '') {
+            $desde = '';
+            $hasta = '';
+            $localNombre = 'todos · Comprobante Nº '.$numeroComprobante;
+        }
 
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
@@ -360,11 +371,19 @@ class FacturacionLocalFacturasController extends Controller
 
         $q = Venta::query();
 
+        // «N° factura»: número exacto, sin fechas, local, turno ni búsqueda.
+        $numeroComprobante = $this->numeroComprobanteFiltro($request);
+        if ($numeroComprobante !== '') {
+            FacturacionLocalFacturasBusquedaSupport::aplicarSoloNumero($q, $numeroComprobante);
+            $this->limitarAVentasDeLocales($q);
+
+            return $q->orderByDesc('venta.id');
+        }
+
         if ($busqueda !== '' && ctype_digit($busqueda)) {
             $id = (int) $busqueda;
             $digitosComprobante = (int) config('facturacion.DIGITOS_COMPROBANTE', 8);
             $numeroComprobantePadded = str_pad((string) $id, max(1, $digitosComprobante), '0', STR_PAD_LEFT);
-            $pvTodos = FacturacionLocalEmisionVinculoSupport::puntoventaIds(null);
 
             $idsBusqueda = FacturacionLocalFacturasBusquedaSupport::idsVentaPorNumero(
                 $id,
@@ -372,11 +391,7 @@ class FacturacionLocalFacturasController extends Controller
                 $numeroComprobantePadded
             );
             $q->whereIn('venta.id', $idsBusqueda !== [] ? $idsBusqueda : [0]);
-            $q->where(function ($w) use ($pvTodos) {
-                $w->whereHas('facturacionLocalEmision')
-                    ->orWhereHas('facturacionLocalEmisionComoNc')
-                    ->orWhereIn('venta.puntoventa_id', $pvTodos !== [] ? $pvTodos : [0]);
-            });
+            $this->limitarAVentasDeLocales($q);
 
             return $q->orderByDesc('venta.id');
         }
@@ -419,6 +434,27 @@ class FacturacionLocalFacturasController extends Controller
         return $q->orderByDesc('venta.fecha')
             ->orderByDesc('venta.numerocomprobante')
             ->orderByDesc('venta.id');
+    }
+
+    /**
+     * Cualquier local: emitidas por el POS, sus notas de crédito o del punto de venta de un local.
+     *
+     * @param  Builder<Venta>  $q
+     */
+    private function limitarAVentasDeLocales(Builder $q): void
+    {
+        $pvTodos = FacturacionLocalEmisionVinculoSupport::puntoventaIds(null);
+
+        $q->where(function ($w) use ($pvTodos) {
+            $w->whereHas('facturacionLocalEmision')
+                ->orWhereHas('facturacionLocalEmisionComoNc')
+                ->orWhereIn('venta.puntoventa_id', $pvTodos !== [] ? $pvTodos : [0]);
+        });
+    }
+
+    private function numeroComprobanteFiltro(Request $request): string
+    {
+        return trim((string) $request->input('numero_comprobante', ''));
     }
 
     /**

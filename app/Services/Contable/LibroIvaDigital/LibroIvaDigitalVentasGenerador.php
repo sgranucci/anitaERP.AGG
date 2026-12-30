@@ -5,6 +5,7 @@ namespace App\Services\Contable\LibroIvaDigital;
 use App\Support\Configuracion\Sircip\SircipConceptoSupport;
 use App\Models\Ventas\Venta;
 use App\Support\Configuracion\PercepcionNoCategorizadoSupport;
+use App\Support\Contable\LibroIvaDigital\LibroIvaConfigSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalFormatoSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalIvaSimpleSupport;
 use App\Support\Contable\LibroIvaDigital\LibroIvaDigitalMapeosSupport;
@@ -27,6 +28,8 @@ class LibroIvaDigitalVentasGenerador
 {
     private const CHUNK_SIZE = 8000;
 
+    private ?string $actividadEstacionamiento = null;
+
     public function __construct(
         private readonly LibroIvaDigitalVentasFslAnitaBridgeReader $fslAnitaBridgeReader,
     ) {
@@ -46,6 +49,7 @@ class LibroIvaDigitalVentasGenerador
         $hasta = date('Y-m-t', strtotime($desde));
         $porFechaJornada = (bool) ($opciones['por_fecha_jornada'] ?? false);
         $completarFslAnita = (bool) ($opciones['completar_fsl_anita'] ?? true);
+        $this->actividadEstacionamiento = LibroIvaConfigSupport::actividadEstacionamiento($empresaId);
 
         $contenidoCbte = '';
         $contenidoAlicuotas = '';
@@ -243,6 +247,7 @@ class LibroIvaDigitalVentasGenerador
             'puntoventas:id,codigo,actividad_arca_id',
             'puntoventas.actividad_arcas:id,codigoarca,nombre',
             'actividad_arca:id,codigoarca,nombre',
+            'estacionamientoEmision:venta_id',
             'condicionivas:id,nombre,codigoexterno',
             'clientes:id,nombre,numerodocumento,condicioniva_id,tipodocumento_id',
             'clientes.tipodocumentos:id,codigoexterno',
@@ -408,6 +413,14 @@ class LibroIvaDigitalVentasGenerador
         $codigo = LibroIvaDigitalIvaSimpleSupport::normalizarCodigoActividad(
             (string) ($actividad->codigoarca ?? '0'),
         );
+        $nombre = (string) ($actividad->nombre ?? '');
+
+        // Las ventas de estacionamiento van en su actividad por origen, aunque el punto de venta
+        // (p. ej. CAEA BSA, código 00020) esté configurado con gastronomía. No se modifica la venta.
+        if ($this->actividadEstacionamiento !== null && ! $restitucion && $venta->estacionamientoEmision !== null) {
+            $codigo = $this->actividadEstacionamiento;
+            $nombre = 'ESTACIONAMIENTO';
+        }
 
         if ($restitucion) {
             $codigo = LibroIvaDigitalIvaSimpleSupport::ACTIVIDAD_NC_VENTAS;
@@ -423,7 +436,7 @@ class LibroIvaDigitalVentasGenerador
 
         return [
             'actividad_codigo' => $codigo,
-            'actividad_nombre' => (string) ($actividad->nombre ?? ''),
+            'actividad_nombre' => $nombre,
             'tipo_sujeto' => LibroIvaDigitalMapeosSupport::tipoSujetoCompradorIvaSimple(
                 (string) ($venta->condicionivas->codigoexterno ?? ''),
                 $tipoCbte,

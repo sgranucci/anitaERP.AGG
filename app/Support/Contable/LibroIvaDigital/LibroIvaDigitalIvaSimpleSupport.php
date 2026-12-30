@@ -214,8 +214,107 @@ final class LibroIvaDigitalIvaSimpleSupport
      *     detalle_restitucion: list<array<string, mixed>>
      * }
      */
+    /**
+     * Una factura B consolidada por día se abre en sus partes para separar la actividad de cada factura.
+     *
+     * @param  list<array<string, mixed>>  $registros
+     * @return list<array<string, mixed>>
+     */
+    private static function aplanarPartesIvaSimple(array $registros): array
+    {
+        $salida = [];
+        foreach ($registros as $registro) {
+            if (empty($registro['partes_iva_simple']) || ! is_array($registro['partes_iva_simple'])) {
+                $salida[] = $registro;
+
+                continue;
+            }
+
+            $partes = $registro['partes_iva_simple'];
+
+            // El grupo consolidado redondea por alícuota. La diferencia con el detalle por factura
+            // se asigna a la factura de mayor neto de esa alícuota: el total queda igual al libro.
+            $consolidado = [];
+            foreach ($registro['alicuotas'] ?? [] as $al) {
+                $c = (string) ($al['alicuota_iva'] ?? '');
+                if ($c === '') {
+                    continue;
+                }
+                $consolidado[$c]['neto'] = ($consolidado[$c]['neto'] ?? 0.0) + (float) ($al['neto_gravado'] ?? 0);
+                $consolidado[$c]['iva'] = ($consolidado[$c]['iva'] ?? 0.0) + (float) ($al['impuesto_liquidado'] ?? 0);
+            }
+            $sumaPartes = [];
+            foreach ($partes as $p) {
+                foreach ($p['alicuotas'] as $al) {
+                    $c = (string) ($al['alicuota_iva'] ?? '');
+                    $sumaPartes[$c]['neto'] = ($sumaPartes[$c]['neto'] ?? 0.0) + (float) ($al['neto_gravado'] ?? 0);
+                    $sumaPartes[$c]['iva'] = ($sumaPartes[$c]['iva'] ?? 0.0) + (float) ($al['impuesto_liquidado'] ?? 0);
+                }
+            }
+            foreach ($consolidado as $c => $tot) {
+                $dNeto = round($tot['neto'] - ($sumaPartes[$c]['neto'] ?? 0.0), 2);
+                $dIva = round($tot['iva'] - ($sumaPartes[$c]['iva'] ?? 0.0), 2);
+                if (abs($dNeto) < 0.005 && abs($dIva) < 0.005) {
+                    continue;
+                }
+                $mejor = null;
+                $max = -INF;
+                foreach ($partes as $pi => $p) {
+                    foreach ($p['alicuotas'] as $ai => $al) {
+                        if ((string) ($al['alicuota_iva'] ?? '') === $c && (float) ($al['neto_gravado'] ?? 0) > $max) {
+                            $max = (float) ($al['neto_gravado'] ?? 0);
+                            $mejor = [$pi, $ai];
+                        }
+                    }
+                }
+                if ($mejor !== null) {
+                    $partes[$mejor[0]]['alicuotas'][$mejor[1]]['neto_gravado'] = (float) ($partes[$mejor[0]]['alicuotas'][$mejor[1]]['neto_gravado'] ?? 0) + $dNeto;
+                    $partes[$mejor[0]]['alicuotas'][$mejor[1]]['impuesto_liquidado'] = (float) ($partes[$mejor[0]]['alicuotas'][$mejor[1]]['impuesto_liquidado'] ?? 0) + $dIva;
+                }
+            }
+
+            // El no gravado del grupo a veces nace al cerrar el renglón consolidado (residual de redondeo).
+            // Si las facturas no lo traen, se asigna a la de mayor neto para que el CSV cierre con el TXT.
+            $cabGrupo = is_array($registro['cabecera'] ?? null) ? $registro['cabecera'] : [];
+            foreach (['no_integra_neto', 'operaciones_exentas'] as $campo) {
+                $sumaPartesCampo = 0.0;
+                foreach ($partes as $parte) {
+                    $sumaPartesCampo += (float) ($parte['cabecera'][$campo] ?? 0);
+                }
+                $residual = round((float) ($cabGrupo[$campo] ?? 0) - $sumaPartesCampo, 2);
+                if (abs($residual) < 0.005 || $partes === []) {
+                    continue;
+                }
+                $mejor = 0;
+                $max = -INF;
+                foreach ($partes as $pi => $parte) {
+                    $netoParte = 0.0;
+                    foreach ($parte['alicuotas'] ?? [] as $al) {
+                        $netoParte += (float) ($al['neto_gravado'] ?? 0);
+                    }
+                    if ($netoParte > $max) {
+                        $max = $netoParte;
+                        $mejor = $pi;
+                    }
+                }
+                $partes[$mejor]['cabecera'][$campo] = (float) ($partes[$mejor]['cabecera'][$campo] ?? 0) + $residual;
+            }
+
+            foreach ($partes as $parte) {
+                $salida[] = [
+                    'iva_simple' => $parte['iva_simple'] ?? [],
+                    'cabecera' => $parte['cabecera'] ?? [],
+                    'alicuotas' => $parte['alicuotas'] ?? [],
+                ];
+            }
+        }
+
+        return $salida;
+    }
+
     public static function debitoDesdeRegistrosLibro(array $registros): array
     {
+        $registros = self::aplanarPartesIvaSimple($registros);
         $acum = [];
         $acumRest = [];
         $acumExento = [];
@@ -226,6 +325,12 @@ final class LibroIvaDigitalIvaSimpleSupport
             $actividad = self::normalizarCodigoActividad((string) ($meta['actividad_codigo'] ?? '0'));
             $actividadNombre = (string) ($meta['actividad_nombre'] ?? '');
             $cabecera = is_array($registro['cabecera'] ?? null) ? $registro['cabecera'] : [];
+            $tipoComprobante = (string) ($cabecera['tipo_comprobante'] ?? '');
+            $restitucion = (bool) ($meta['restitucion'] ?? false);
+            // TurIVA (195/196) va en su sección propia del Portal, no en el débito ordinario.
+            if (! $restitucion && LibroIvaDigitalMapeosSupport::esTipoTuriva($tipoComprobante)) {
+                continue;
+            }
             // Reaplica clase A→RI: el meta puede venir con CF si condicioniva estaba mal.
             $sujeto = LibroIvaDigitalMapeosSupport::tipoSujetoCompradorIvaSimple(
                 match ((int) ($meta['tipo_sujeto'] ?? 3)) {
@@ -233,9 +338,8 @@ final class LibroIvaDigitalIvaSimpleSupport
                     2 => '6',
                     default => '5',
                 },
-                (string) ($cabecera['tipo_comprobante'] ?? ''),
+                $tipoComprobante,
             );
-            $restitucion = (bool) ($meta['restitucion'] ?? false);
             if ($restitucion) {
                 $actividad = self::ACTIVIDAD_NC_VENTAS;
             }
@@ -279,7 +383,8 @@ final class LibroIvaDigitalIvaSimpleSupport
                 unset($destino);
             }
 
-            $exentoRaw = (float) ($cabecera['operaciones_exentas'] ?? 0);
+            // ARCA compara el tipo 3 del CSV con exento + no gravado del comprobante.
+            $exentoRaw = (float) ($cabecera['operaciones_exentas'] ?? 0) + (float) ($cabecera['no_integra_neto'] ?? 0);
             $exento = $restitucion ? abs($exentoRaw) : $exentoRaw;
             if (abs($exento) <= 0.0001) {
                 continue;
@@ -343,7 +448,8 @@ final class LibroIvaDigitalIvaSimpleSupport
             $abreviaturaTipo = (string) ($meta['abreviatura_tipo'] ?? '');
             $restitucion = (bool) ($meta['restitucion'] ?? false)
                 || LibroIvaDigitalMapeosSupport::esTipoNotaCredito($tipo);
-            $esTipoC = in_array($tipo, LibroIvaDigitalVentasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true);
+            $esTipoC = in_array($tipo, LibroIvaDigitalVentasAlicuotaSupport::TIPOS_SIN_ALICUOTA, true)
+                || in_array($tipo, LibroIvaDigitalComprasAlicuotaSupport::TIPOS_C, true);
 
             $exento = (float) ($cabecera['operaciones_exentas'] ?? 0);
             $noIntegra = (float) ($cabecera['no_integra_neto'] ?? 0);

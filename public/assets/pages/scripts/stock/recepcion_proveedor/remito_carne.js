@@ -18,6 +18,25 @@
         $el.text(texto || '');
     }
 
+    function avisoAceptado(data) {
+        var $el = $('#rp-remito-carne-aceptado');
+        if (!data || !data.ya_entregado) {
+            $el.addClass('d-none').empty();
+            return;
+        }
+        var ac = data.aceptacion_arca || {};
+        var texto = 'El remito ' + (data.punto_emision || '') + '-' + (data.nro_remito || '')
+            + (data.estado === 'ACP' ? ' ya fue aceptado parcialmente en ARCA' : ' ya fue aceptado en ARCA');
+        if (ac.fecha) {
+            texto += ' el ' + ac.fecha;
+        }
+        if (ac.cuit) {
+            texto += ' por el CUIT ' + ac.cuit + (ac.usuario ? ' (' + ac.usuario + ')' : '');
+        }
+        texto += '. No hace falta volver a enviarlo; puede seguir cargando la recepción.';
+        $el.removeClass('d-none').text(texto);
+    }
+
     function pintarDetalle(data) {
         var lineas = data.lineas || [];
         var html = '<div class="small mb-1"><strong>'
@@ -40,7 +59,8 @@
                 art = 'Sin artículo en el maestro';
                 claseFila = ' class="table-danger"';
             } else if (fueraOc) {
-                art = 'Extra (no está en la OC): ' + esc(lin.sku || '') + ' ' + esc(lin.descripcion || '');
+                art = (lin.sin_saldo_oc ? 'Extra (sin saldo en la OC): ' : 'Extra (no está en la OC): ')
+                    + esc(lin.sku || '') + ' ' + esc(lin.descripcion || '');
                 claseFila = ' class="table-warning"';
             } else {
                 art = esc(lin.sku || '') + ' ' + esc(lin.descripcion || '');
@@ -89,12 +109,14 @@
         var proveedorId = parseInt($('#proveedor_id').val(), 10) || 0;
         var ordencompraId = parseInt($('#ordencompra_id').val(), 10) || 0;
         aviso('Consultando remito Surmar…', true);
+        avisoAceptado(null);
         $('#rp-remito-carne-entregado').prop('disabled', true);
         $.get(cfg.consultarUrl, {
             numero: numero,
             punto: punto,
             proveedor_id: proveedorId,
-            ordencompra_id: ordencompraId
+            ordencompra_id: ordencompraId,
+            fecha: String($('#fecha').val() || $('input[name="fecha"]').val() || '').substring(0, 10)
         }).done(function (data) {
             if ($numeroCampo.length && !$numeroCampo.prop('disabled')) {
                 if (data.punto_emision) {
@@ -106,8 +128,9 @@
             }
             $('#rp-remito-carne-cod').val(data.cod_remito || '');
             $('#rp-remito-carne-categoria').val(data.categoria_receptor || '');
-            pintarDetalle(data);
             var cruce = aplicarEnGrilla(data);
+            pintarDetalle(data);
+            avisoAceptado(data);
             var texto = 'Remito ' + (data.punto_emision || '') + '-' + (data.nro_remito || '')
                 + ', ' + (data.estado_etiqueta || data.estado || 'sin estado') + '.';
             if (data.fuente_lineas === 'surmar_anita_arca') {
@@ -128,8 +151,16 @@
             }
             var extras = (cruce && cruce.extras) ? parseInt(cruce.extras, 10) : (parseInt(data.extras_fuera_oc, 10) || 0);
             var sinArticulo = (cruce && cruce.sin_articulo) ? parseInt(cruce.sin_articulo, 10) : (parseInt(data.sin_articulo, 10) || 0);
+            var extrasSinSaldo = (cruce && parseInt(cruce.extras_sin_saldo, 10)) || 0;
+            var extrasFuera = extras - extrasSinSaldo;
+            if (extrasSinSaldo > 0) {
+                texto += ' ' + extrasSinSaldo + ' renglón(es) ya no tienen saldo en la OC: se cargaron como artículo extra.';
+            }
+            if (extrasFuera > 0) {
+                texto += ' ' + extrasFuera + ' renglón(es) no están en la OC: se cargaron como artículo extra.';
+            }
             if (extras > 0) {
-                texto += ' ' + extras + ' renglón(es) no están en la OC: se cargaron como artículo extra. Revíselos antes de confirmar.';
+                texto += ' Revíselos antes de confirmar.';
             }
             if (sinArticulo > 0) {
                 texto += ' ' + sinArticulo + ' renglón(es) no se pudieron cargar';
@@ -150,6 +181,7 @@
         }).fail(function (xhr) {
             var msg = (xhr.responseJSON && xhr.responseJSON.error) || 'No se pudo consultar el remito.';
             aviso(msg, false);
+            avisoAceptado(null);
             $('#rp-remito-carne-detalle').empty();
         });
     });

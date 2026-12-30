@@ -43,6 +43,12 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
 @section('contenido')
 @php
     $volverListadoUrl = route('recepcion_proveedor', $filtrosQuery ?? []);
+    $enlacesDevolucion = [];
+    foreach ($recepcion->devoluciones_confirmadas ?? [] as $depEnlace) {
+        $enlacesDevolucion[$depEnlace->id] = in_array((int) $depEnlace->id, $devolucionesSoloConsulta ?? [], true)
+            ? ['url' => route('editar_recepcion_proveedor', ['id' => $depEnlace->id, 'origen' => 'modal_consulta', 'vista' => 'consulta']), 'target' => '_blank']
+            : ['url' => route('editar_recepcion_proveedor', $depEnlace->id), 'target' => '_self'];
+    }
 @endphp
 @include('compras.partials.documentos_relacionados_circuito_modal')
 <div class="row">
@@ -53,7 +59,7 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
         <div class="alert alert-warning">
             Este COM tiene devolución(es) confirmada(s):
             @foreach($recepcion->devoluciones_confirmadas as $dep)
-                <a href="{{ route('editar_recepcion_proveedor', $dep->id) }}" class="font-weight-bold">
+                <a href="{{ $enlacesDevolucion[$dep->id]['url'] }}" target="{{ $enlacesDevolucion[$dep->id]['target'] }}" rel="noopener" class="font-weight-bold">
                     DEP {{ $dep->numerorecepcion }}
                 </a>@if(! $loop->last), @endif
             @endforeach
@@ -71,7 +77,7 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                     @else
                         Recepción {{ $recepcion->numerorecepcion }}
                         @foreach($recepcion->devoluciones_confirmadas ?? [] as $dep)
-                            <a href="{{ route('editar_recepcion_proveedor', $dep->id) }}"
+                            <a href="{{ $enlacesDevolucion[$dep->id]['url'] }}" target="{{ $enlacesDevolucion[$dep->id]['target'] }}" rel="noopener"
                                class="badge badge-warning ml-2" title="Devolución confirmada">
                                 DEP {{ $dep->numerorecepcion }}
                             </a>

@@ -4,6 +4,7 @@
     $empresaScope = $filtros['empresa_scope'] ?? 'una';
     $empresaActual = (int) ($filtros['empresa_id'] ?? 0);
     $estadoActual = (string) ($filtros['estado'] ?? RecepcionProveedorEstados::FILTRO_TODOS);
+    $diferenciasActuales = \App\Support\Stock\RecepcionProveedorListadoFiltros::normalizarDiferencias((array) ($filtros['diferencias'] ?? []));
     $baseQ = $filtrosQuery ?? [];
     $rutaIndex = 'recepcion_proveedor';
 
@@ -26,6 +27,33 @@
             $q['estado_todas'] = 1;
         } else {
             $q['estado'] = $estado;
+        }
+
+        return route($rutaIndex, $q);
+    };
+
+    $urlDiferencia = function (string $codigo) use ($baseQ, $rutaIndex, $diferenciasActuales) {
+        $q = $baseQ;
+        unset($q['diferencia']);
+        if ($codigo === 'todas') {
+            return route($rutaIndex, $q);
+        }
+        if ($codigo === \App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIA_CUALQUIERA) {
+            $q['diferencia'] = \App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIA_CUALQUIERA;
+
+            return route($rutaIndex, $q);
+        }
+        $sel = $diferenciasActuales;
+        if (in_array(\App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIA_CUALQUIERA, $sel, true)) {
+            $sel = [];
+        }
+        if (in_array($codigo, $sel, true)) {
+            $sel = array_values(array_diff($sel, [$codigo]));
+        } else {
+            $sel[] = $codigo;
+        }
+        if ($sel !== []) {
+            $q['diferencia'] = implode(',', $sel);
         }
 
         return route($rutaIndex, $q);
@@ -63,6 +91,28 @@
                    class="btn {{ RecepcionProveedorEstados::filtroBotonClases(RecepcionProveedorEstados::FILTRO_TODOS, $estadoActual === RecepcionProveedorEstados::FILTRO_TODOS) }}">
                     Todos
                 </a>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center">
+            <span class="text-muted small mr-2"><i class="fa fa-exclamation-triangle"></i> Diferencia:</span>
+            <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Filtro de diferencias">
+                <a href="{{ $urlDiferencia('todas') }}"
+                   class="btn {{ $diferenciasActuales === [] ? 'btn-primary' : 'btn-outline-primary' }}">
+                    Todas
+                </a>
+                <a href="{{ $urlDiferencia(\App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIA_CUALQUIERA) }}"
+                   class="btn {{ $diferenciasActuales === [\App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIA_CUALQUIERA] ? 'btn-warning' : 'btn-outline-warning' }}"
+                   title="Cualquier marca de la columna Diferencias">
+                    Cualquiera
+                </a>
+                @foreach (\App\Support\Stock\RecepcionProveedorListadoFiltros::DIFERENCIAS as $codDiff => $metaDiff)
+                    @php $activaDiff = in_array($codDiff, $diferenciasActuales, true); @endphp
+                    <a href="{{ $urlDiferencia($codDiff) }}"
+                       class="btn {{ $activaDiff ? $metaDiff['btn'] : $metaDiff['outline'] }}"
+                       title="{{ $metaDiff['title'] }}">
+                        {{ $metaDiff['label'] }}
+                    </a>
+                @endforeach
             </div>
         </div>
         <span class="ml-auto">

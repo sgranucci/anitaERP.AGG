@@ -85,11 +85,15 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
         $cotizacion = (float) ($compra['com_cotizacion'] ?? 1);
         $coeficiente = self::coeficienteMoneda($codigoMoneda, $cotizacion);
         $cuit = preg_replace('/\D+/', '', (string) ($compra['com_cuit_prov'] ?? '')) ?? '';
+        $nombreProv = trim((string) ($compra['com_nombre_prov'] ?? ''));
+        $alicuotasOrigen = abs($coeficiente - 1.0) < 0.000001
+            ? []
+            : (self::desglosarConcmov($conceptos, $letra, 1.0, $nombreProv, $tipoAbrev, $cuit)['alicuotas'] ?? []);
         $totales = self::desglosarConcmov(
             $conceptos,
             $letra,
             $coeficiente,
-            trim((string) ($compra['com_nombre_prov'] ?? '')),
+            $nombreProv,
             $tipoAbrev,
             $cuit,
         );
@@ -156,6 +160,11 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
         ]);
         $registro['iva_importacion'] = (float) ($totales['iva_importacion'] ?? 0);
         $registro['tasa_iva_importacion'] = (float) ($totales['tasa_iva_importacion'] ?? 21);
+        $registro = LibroIvaDigitalComprasImportesSupport::ajustarIvaConversionPesos(
+            $registro,
+            $alicuotasOrigen,
+            $coeficiente,
+        );
 
         return $registro;
     }
@@ -171,7 +180,8 @@ final class LibroIvaDigitalComprasAnitaArmadoSupport
         string $abreviatura = '',
         string $cuitVendedor = '',
     ): array {
-        $conceptos = LibroIvaDigitalComprasImportesSupport::conceptosSinDuplicar($conceptos);
+        // concmov se lee por nro. interno: dos renglones con el mismo concepto e
+        // importe son el neto/IVA partido por centro de costo, no un join duplicado.
         $esGastoBancario = in_array(self::normalizarAbreviaturaTipo($abreviatura), ['ICO', 'IDO'], true);
         $noIntegra = 0.0;
         $exento = 0.0;

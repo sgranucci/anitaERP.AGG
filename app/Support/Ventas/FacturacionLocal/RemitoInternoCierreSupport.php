@@ -58,10 +58,39 @@ final class RemitoInternoCierreSupport
             ->get();
 
         $valorizados = self::valorizar($remitos);
-
-        return self::armarResumen($valorizados) + [
+        $resumen = self::armarResumen($valorizados) + [
             'por_medio' => self::porMedioDesdeRemitos($remitos),
         ];
+        $resumen['remitos'] = self::filasConsulta($turno, $valorizados, null);
+
+        return $resumen;
+    }
+
+    /**
+     * REX del turno para el modal de consulta del cierre (todos o un medio de pago).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function remitosConsultaTurno(TurnoOperativoLocal $turno, int $cuentacajaId, bool $todos): array
+    {
+        if (! self::disponible() || $turno->apertura_en === null) {
+            return [];
+        }
+
+        $desde = $turno->apertura_en;
+        $hasta = $turno->cierre_en ?? Carbon::now();
+
+        $remitos = self::consultaBase()
+            ->where('local_venta_id', (int) $turno->local_venta_id)
+            ->whereHas('movimientoStock', static function ($q) use ($desde, $hasta): void {
+                $q->where('created_at', '>=', $desde)->where('created_at', '<=', $hasta);
+            })
+            ->orderBy('id')
+            ->get();
+
+        $filtroMedio = $todos ? null : $cuentacajaId;
+
+        return self::filasConsulta($turno, self::valorizar($remitos), $filtroMedio);
     }
 
     /**
@@ -223,7 +252,7 @@ final class RemitoInternoCierreSupport
      */
     private static function consultaBase(): Builder
     {
-        $with = ['lineas'];
+        $with = ['lineas', 'movimientoStock:id,created_at', 'cajaMovimiento:id,caja_movimiento_revertido_por_id'];
         if (Schema::hasTable('remito_interno_medio')) {
             $with[] = 'medios.cuentacaja:id,codigo,nombre';
         }
@@ -370,6 +399,7 @@ final class RemitoInternoCierreSupport
                 'unidades' => $item['unidades'],
                 'total' => $item['total'],
                 'lineas_sin_precio' => $item['lineas_sin_precio'],
+                'medios' => self::etiquetaMedios($remito),
             ];
         }
 
@@ -380,6 +410,142 @@ final class RemitoInternoCierreSupport
             'lineas_sin_precio' => $sinPrecio,
             'remitos' => $remitos,
         ];
+    }
+
+    /**
+     * @param  list<array{remito:RemitoInterno,unidades:float,total:float,lineas_sin_precio:int}>  $valorizados
+     * @return list<array<string, mixed>>
+     */
+    private static function filasConsulta(TurnoOperativoLocal $turno, array $valorizados, ?int $cuentacajaId): array
+    {
+        $permiteMoverTurno = $turno->estaAbierto()
+            && $turno->cierre_en === null
+            && can('cambiar-medio-pago-facturacion-local', false);
+        $puedeVer = can('ver-remito-interno-facturacion-local', false);
+        $puedePdf = can('pdf-remito-interno-facturacion-local', false);
+
+        $out = [];
+        foreach ($valorizados as $item) {
+            /** @var RemitoInterno $remito */
+            $remito = $item['remito'];
+            $montos = self::montosPorMedioRemito($remito);
+            if ($cuentacajaId !== null && $cuentacajaId > 0 && ! isset($montos[$cuentacajaId])) {
+                continue;
+            }
+            if ($cuentacajaId !== null && $cuentacajaId <= 0 && $montos !== []) {
+                continue;
+            }
+
+            $montoMedio = $item['total'];
+            if ($cuentacajaId !== null && $cuentacajaId > 0) {
+                $montoMedio = (float) ($montos[$cuentacajaId] ?? 0);
+            }
+
+            $cuando = '';
+            $marca = $remito->movimientoStock?->created_at ?: $remito->created_at;
+            if ($marca instanceof \DateTimeInterface) {
+                $cuando = Carbon::parse($marca)->format('d/m/Y H:i');
+            } elseif ($remito->fecha instanceof \DateTimeInterface) {
+                $cuando = $remito->fecha->format('d/m/Y');
+            }
+
+            $urlVer = '';
+            if ($puedeVer) {
+                $urlVer = route('editar_remito_interno', [
+                    'id' => (int) $remito->id,
+                    'origen' => 'modal_consulta',
+                    'vista' => 'consulta',
+                ]);
+            }
+            $urlPdf = '';
+            if ($puedePdf) {
+                $urlPdf = route('pdf_remito_interno', (int) $remito->id);
+            }
+
+            $out[] = [
+                'id' => (int) $remito->id,
+                'numero' => (int) $remito->numero,
+                'codigo' => 'REX '.$remito->numero,
+                'fecha' => $remito->fecha instanceof \DateTimeInterface ? $remito->fecha->format('d/m/Y') : '',
+                'cuando' => $cuando,
+                'destinatario' => trim((string) ($remito->destinatario ?? '')),
+                'unidades' => $item['unidades'],
+                'total' => $item['total'],
+                'monto_medio' => round((float) $montoMedio, 2),
+                'lineas_sin_precio' => $item['lineas_sin_precio'],
+                'medios' => self::etiquetaMedios($remito),
+                'puede_cambiar_medio' => $permiteMoverTurno && RemitoInternoMedioPagoUiSupport::puedeCambiarMedioPago($remito),
+                'url_ver' => $urlVer,
+                'url_pdf' => $urlPdf,
+            ];
+        }
+
+        usort($out, static fn (array $a, array $b): int => strcmp((string) $a['cuando'], (string) $b['cuando']));
+
+        return $out;
+    }
+
+    /**
+     * @return array<int, float> cuentacaja_id => monto
+     */
+    private static function montosPorMedioRemito(RemitoInterno $remito): array
+    {
+        $por = [];
+        if (Schema::hasTable('remito_interno_medio')) {
+            foreach ($remito->medios ?? [] as $medio) {
+                $ccId = (int) $medio->cuentacaja_id;
+                if ($ccId <= 0) {
+                    continue;
+                }
+                $cot = (float) ($medio->cotizacion ?: 1);
+                $monto = round((float) $medio->monto * ($cot > 0 ? $cot : 1), 2);
+                $por[$ccId] = round(($por[$ccId] ?? 0) + $monto, 2);
+            }
+        }
+
+        if ($por === [] && (int) ($remito->caja_movimiento_id ?: 0) > 0) {
+            $filas = DB::table('caja_movimiento_cuentacaja')
+                ->where('caja_movimiento_id', (int) $remito->caja_movimiento_id)
+                ->get(['cuentacaja_id', 'monto', 'cotizacion']);
+            foreach ($filas as $fila) {
+                $ccId = (int) $fila->cuentacaja_id;
+                if ($ccId <= 0) {
+                    continue;
+                }
+                $cot = (float) ($fila->cotizacion ?: 1);
+                $monto = round(abs((float) $fila->monto) * ($cot > 0 ? $cot : 1), 2);
+                $por[$ccId] = round(($por[$ccId] ?? 0) + $monto, 2);
+            }
+        }
+
+        return $por;
+    }
+
+    private static function etiquetaMedios(RemitoInterno $remito): string
+    {
+        $partes = [];
+        if (Schema::hasTable('remito_interno_medio')) {
+            foreach ($remito->medios ?? [] as $medio) {
+                $etiqueta = trim((string) ($medio->cuentacaja->codigo ?? '').' '.(string) ($medio->cuentacaja->nombre ?? ''));
+                if ($etiqueta !== '') {
+                    $partes[] = $etiqueta;
+                }
+            }
+        }
+        if ($partes === [] && (int) ($remito->caja_movimiento_id ?: 0) > 0) {
+            $filas = DB::table('caja_movimiento_cuentacaja as cc')
+                ->leftJoin('cuentacaja as c', 'c.id', '=', 'cc.cuentacaja_id')
+                ->where('cc.caja_movimiento_id', (int) $remito->caja_movimiento_id)
+                ->get(['c.codigo', 'c.nombre']);
+            foreach ($filas as $fila) {
+                $etiqueta = trim((string) ($fila->codigo ?? '').' '.(string) ($fila->nombre ?? ''));
+                if ($etiqueta !== '') {
+                    $partes[] = $etiqueta;
+                }
+            }
+        }
+
+        return $partes === [] ? '—' : implode(' · ', array_unique($partes));
     }
 
     /**

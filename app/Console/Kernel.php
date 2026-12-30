@@ -205,9 +205,10 @@ class Kernel extends ConsoleKernel
 
         // Salvo ARBA, los padrones se bajan a mano con clave fiscal. Se avisa antes
         // de que arranque el mes y en los primeros días, que es cuando todavía se
-        // puede cargar sin haber facturado con la tasa de descarte.
+        // puede cargar sin haber facturado con la tasa de descarte. Del 28 al 31 corre
+        // todos los días: ahí se carga el mes siguiente y podría pisar el vigente.
         $schedule->command('padron-iibb:alertar-vencidos')
-            ->cron('0 8 1,3,5,26,28 * *')
+            ->cron('0 8 1,3,5,26,28-31 * *')
             ->withoutOverlapping(60)
             ->appendOutputTo(storage_path('logs/padron-iibb-alertar-vencidos.log'))
             ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
@@ -255,9 +256,9 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/pdf-temporarios-purge.log'));
 
         // Deshabilitada por defecto: activar con AUDITS_PURGA_HABILITADA=true.
-        // 05:20: la facturación de madrugada (03:54) chocaba con el DELETE de audits.
+        // El DELETE de audits choca con la facturación: va en la hora con menos ventas.
         $schedule->command('audits:purge')
-            ->dailyAt('05:20')
+            ->dailyAt((string) config('audits_purga.hora', '07:05'))
             ->withoutOverlapping(120)
             ->appendOutputTo(storage_path('logs/audits-purge.log'))
             ->when(fn () => (bool) config('audits_purga.habilitada', false));
@@ -493,8 +494,9 @@ class Kernel extends ConsoleKernel
         // Los errores de talles se miran solo desde ayer; el histórico ya está relevado.
         // Formato tabla (legible) para reenviar el log a usuarios de negocio.
         // --locales-por-articulo es flag VALUE_NONE: no pasar => true (Symfony lo toma como =1).
+        // --sin-validadores: picking/F1/egreso se comparan una sola vez, en el aviso de las 08:00.
         $schedule->command(
-            'stock:control-ferli-ot --locales-por-articulo --desde='
+            'stock:control-ferli-ot --locales-por-articulo --sin-validadores --desde='
             .Carbon::yesterday()->toDateString()
             .' --formato=tabla'
         )
@@ -645,6 +647,14 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(180)
             ->appendOutputTo(storage_path('logs/ingresoegreso-imputacion-schedule.log'))
             ->when(fn () => (bool) config('caja.ingresoegreso_imputacion_diaria.habilitada', true));
+
+        // Prorrateo CC colapsado: revalida casos abiertos (pendientes_dias) y avisa por mail.
+        $schedule->command('contable:control-prorrateo-cc')
+            ->dailyAt((string) config('contable.prorrateo_cc_control.hora', '09:10'))
+            ->runInBackground()
+            ->withoutOverlapping(120)
+            ->appendOutputTo(storage_path('logs/contable-prorrateo-cc-schedule.log'))
+            ->when(fn () => (bool) config('contable.prorrateo_cc_control.habilitada', true));
 
         // Anita l-ciecaja -m: cierre de tesorería del día por mail
         $schedule->command('caja:enviar-cierre-caja-diario')

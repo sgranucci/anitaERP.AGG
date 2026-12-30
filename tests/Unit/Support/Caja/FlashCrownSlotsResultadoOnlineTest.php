@@ -40,11 +40,16 @@ class FlashCrownSlotsResultadoOnlineTest extends TestCase
         self::assertTrue(FlashCrownCalculoSupport::puedeRefrescarSlotsDesdeResultadoOnline($base));
     }
 
-    public function test_no_pisa_si_anita_trajo_resulol(): void
+    public function test_refresca_aunque_anita_haya_traido_resulol(): void
     {
+        // GRO 06/12 y LGR 01/12: Anita pisó la carga y después la carga vigente no volvía al flash.
         $base = [
             'coin_in' => 1000000,
             'slot_r' => 50000,
+            'validado' => false,
+            'proc_slot' => '',
+            'venta_slot_id' => null,
+            'asiento_slot_id' => null,
             'detalle_json' => [
                 'fuentes' => ['resultado_anita', 'resulol'],
                 'anita' => ['slot_fuente' => 'resulol'],
@@ -52,6 +57,34 @@ class FlashCrownSlotsResultadoOnlineTest extends TestCase
         ];
 
         self::assertTrue(FlashCrownCalculoSupport::slotFuenteEsResulolAnita($base));
+        self::assertTrue(FlashCrownCalculoSupport::puedeRefrescarSlotsDesdeResultadoOnline($base));
+    }
+
+    public function test_no_refresca_si_flash_validado(): void
+    {
+        $base = [
+            'coin_in' => 1000000,
+            'slot_r' => 50000,
+            'validado' => true,
+            'detalle_json' => [
+                'fuentes' => ['resultado_anita', 'resulol'],
+                'anita' => ['slot_fuente' => 'resulol'],
+            ],
+        ];
+
+        self::assertTrue(FlashCrownCalculoSupport::slotsFlashBloqueados($base));
+        self::assertFalse(FlashCrownCalculoSupport::puedeRefrescarSlotsDesdeResultadoOnline($base));
+    }
+
+    public function test_no_refresca_si_slots_facturados(): void
+    {
+        $base = [
+            'coin_in' => 1000000,
+            'slot_r' => 50000,
+            'validado' => false,
+            'proc_slot' => '*',
+        ];
+
         self::assertFalse(FlashCrownCalculoSupport::puedeRefrescarSlotsDesdeResultadoOnline($base));
     }
 

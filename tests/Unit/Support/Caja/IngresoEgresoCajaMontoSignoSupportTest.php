@@ -31,12 +31,16 @@ class IngresoEgresoCajaMontoSignoSupportTest extends TestCase
         );
     }
 
-    public function test_ingreso_form_positivo_o_negativo_persiste_positivo(): void
+    public function test_ingreso_conserva_el_signo_de_la_linea(): void
     {
         $ing = $this->tipo('ING', 'I', 'I');
 
         $this->assertSame(100.0, IngresoEgresoCajaMontoSignoSupport::aBaseDatos(100.0, $ing));
-        $this->assertSame(100.0, IngresoEgresoCajaMontoSignoSupport::aBaseDatos(-100.0, $ing));
+        $this->assertSame(-100.0, IngresoEgresoCajaMontoSignoSupport::aBaseDatos(-100.0, $ing));
+        $this->assertSame(
+            -61000.0,
+            IngresoEgresoCajaMontoSignoSupport::importeFirmadoParaAsiento(-61000.0, $ing)
+        );
     }
 
     public function test_transferencia_conserva_signo_del_formulario(): void
@@ -54,7 +58,7 @@ class IngresoEgresoCajaMontoSignoSupportTest extends TestCase
         $this->assertSame(-9000000.0, IngresoEgresoCajaMontoSignoSupport::montoAnulacion(9000000.0));
     }
 
-    public function test_formulario_ie_siempre_absoluto(): void
+    public function test_formulario_egreso_absoluto_e_ingreso_con_signo(): void
     {
         $egr = $this->tipo('EGR', 'E', 'E');
         $ing = $this->tipo('ING', 'I', 'I');
@@ -62,5 +66,6 @@ class IngresoEgresoCajaMontoSignoSupportTest extends TestCase
         $this->assertSame(100.0, IngresoEgresoCajaMontoSignoSupport::aFormulario(-100.0, $egr));
         $this->assertSame(100.0, IngresoEgresoCajaMontoSignoSupport::aFormulario(100.0, $egr));
         $this->assertSame(100.0, IngresoEgresoCajaMontoSignoSupport::aFormulario(100.0, $ing));
+        $this->assertSame(-61000.0, IngresoEgresoCajaMontoSignoSupport::aFormulario(-61000.0, $ing));
     }
 }

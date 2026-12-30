@@ -30,6 +30,7 @@ use App\Support\Stock\OtClienteCompartidoStockSupport;
 use App\Support\Stock\OtListaEntregaSupport;
 use App\Support\Stock\ReporteStockOtSituacionSupport;
 use App\Support\Stock\UnidadesCajaPiezaSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Ventas\Ferli\NotaCreditoLineasFacturadasFerliSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -1257,14 +1258,20 @@ final class PedidoPickingFerliSupport
         return implode('; ', $parts);
     }
 
+    /** @var array<int, string> */
+    private static array $etiquetaDeposito = [];
+
     private static function etiquetaDeposito(int $depositoId): string
     {
+        if (isset(self::$etiquetaDeposito[$depositoId])) {
+            return self::$etiquetaDeposito[$depositoId];
+        }
         $dep = Depmae::query()->find($depositoId, ['id', 'codigo', 'nombre']);
         if (! $dep) {
-            return '#'.$depositoId;
+            return self::$etiquetaDeposito[$depositoId] = '#'.$depositoId;
         }
 
-        return trim(($dep->codigo ?? '').' — '.($dep->nombre ?? ''), ' —') ?: '#'.$depositoId;
+        return self::$etiquetaDeposito[$depositoId] = trim(($dep->codigo ?? '').' — '.($dep->nombre ?? ''), ' —') ?: '#'.$depositoId;
     }
 
     /**
@@ -1272,12 +1279,19 @@ final class PedidoPickingFerliSupport
      *
      * @return list<int>
      */
+    /** @var list<int>|null */
+    private static ?array $idsDepositosExcluidosPicking = null;
+
     private static function idsDepositosExcluidosDePicking(): array
     {
-        return array_values(array_unique(array_merge(
-            DepmaeDisponibleVentaSupport::idsNoVendibles(),
-            MovimientoStockFerliSupport::idsDepositosDeLocalVenta()
-        )));
+        if (self::$idsDepositosExcluidosPicking === null) {
+            self::$idsDepositosExcluidosPicking = array_values(array_unique(array_merge(
+                DepmaeDisponibleVentaSupport::idsNoVendibles(),
+                MovimientoStockFerliSupport::idsDepositosDeLocalVenta()
+            )));
+        }
+
+        return self::$idsDepositosExcluidosPicking;
     }
 
     private static function nombreDepositoEsCopiaAnitaLocal(string $nombre): bool
@@ -1288,22 +1302,31 @@ final class PedidoPickingFerliSupport
     /**
      * Solo fábrica (y vendible): sin canal LOCAL ni copias Anita «(local …)».
      */
+    /** @var array<int, bool> */
+    private static array $depositoPermitidoPicking = [];
+
     public static function depositoPermitidoParaPicking(int $depositoId): bool
     {
         if ($depositoId <= 0) {
             return false;
         }
+        if (array_key_exists($depositoId, self::$depositoPermitidoPicking)) {
+            return self::$depositoPermitidoPicking[$depositoId];
+        }
+        $ok = true;
         if (! DepmaeDisponibleVentaSupport::esVendible($depositoId)) {
-            return false;
-        }
-        // Canal LOCAL del maestro (tiendas + Junín local, etc.): nunca picking.
-        if (DepmaeCanalSupport::esLocal($depositoId)
+            $ok = false;
+        } elseif (DepmaeCanalSupport::esLocal($depositoId)
             || MovimientoStockFerliSupport::depositoEsDeLocalVenta($depositoId)) {
-            return false;
+            // Canal LOCAL del maestro (tiendas + Junín local, etc.): nunca picking.
+            $ok = false;
+        } else {
+            $nombre = (string) (Depmae::query()->whereKey($depositoId)->value('nombre') ?? '');
+            $ok = ! self::nombreDepositoEsCopiaAnitaLocal($nombre);
         }
-        $nombre = (string) (Depmae::query()->whereKey($depositoId)->value('nombre') ?? '');
+        self::$depositoPermitidoPicking[$depositoId] = $ok;
 
-        return ! self::nombreDepositoEsCopiaAnitaLocal($nombre);
+        return $ok;
     }
 
     public static function errorSiDepositoNoPermitidoParaPicking(int $depositoId): ?string
@@ -2874,6 +2897,19 @@ final class PedidoPickingFerliSupport
             $otId = (int) ($linea->ot_id ?? 0);
             if ($otId > 0) {
                 $otIds[$otId] = $otId;
+            }
+        }
+
+        // Lote de mostrador que es una OT: su consumo ya lleva el venta_id de esta factura.
+        // Buscarlo por OT traería también los pares de ese lote vendidos en otras facturas.
+        if ($otIds !== []) {
+            $otMostrador = Articulo_Movimiento::query()
+                ->where('venta_id', $ventaOrigenId)
+                ->where('concepto', FacturaMostradorStockLoteFerliSupport::CONCEPTO_CONSUMO)
+                ->whereIn('ordentrabajo_id', array_values($otIds))
+                ->pluck('ordentrabajo_id');
+            foreach ($otMostrador as $otId) {
+                unset($otIds[(int) $otId]);
             }
         }
 

@@ -43,11 +43,19 @@
                     </div>
                 </div>
                 <div class="form-group row mb-2">
+                    <label class="col-sm-4 col-form-label text-right pr-2" for="ms_ap_etiq_copias">Copias de cada etiqueta</label>
+                    <div class="col-sm-3">
+                        <input type="number" id="ms_ap_etiq_copias" class="form-control form-control-sm ms-ap-etiq-nav"
+                               min="1" max="10" value="1" step="1" inputmode="numeric"
+                               title="Copias a imprimir de cada etiqueta (1 a 10). No genera unidades nuevas.">
+                    </div>
+                </div>
+                <div class="form-group row mb-2">
                     <label class="col-sm-4 col-form-label text-right pr-2" for="ms_ap_etiq_nro">Nro. de unidad</label>
                     <div class="col-sm-3">
                         <input type="number" id="ms_ap_etiq_nro" class="form-control form-control-sm ms-ap-etiq-nav"
                                min="1" value="1" step="1" inputmode="numeric" readonly>
-                        <small class="form-text text-muted">Al confirmar avanza a la siguiente unidad.</small>
+                        <small class="form-text text-muted">Enter avanza. En el último campo confirma la unidad. Con todas cargadas, cambiá tara o pesos y Enter o F8 reemplaza la etiqueta, graba e imprime. Para otra etiqueta, subí la cantidad que separa.</small>
                     </div>
                 </div>
                 <div class="form-group row mb-2">
@@ -78,6 +86,7 @@
                     <label class="col-sm-4 col-form-label text-right pr-2" for="ms_ap_etiq_vto">Fecha de vencimiento</label>
                     <div class="col-sm-4">
                         <input type="date" id="ms_ap_etiq_vto" class="form-control form-control-sm ms-ap-etiq-nav">
+                        <small class="form-text text-muted" id="ms_ap_etiq_vto_ayuda">Se calcula con los días de vencimiento del artículo.</small>
                     </div>
                 </div>
                 <div class="table-responsive mt-2" style="max-height: 180px; overflow:auto;">
@@ -99,16 +108,16 @@
                         </tbody>
                     </table>
                 </div>
-                <p class="small text-muted mb-0 mt-2" id="ms_ap_etiq_msg"></p>
+                <div class="alert py-2 px-3 mb-0 mt-2 d-none" id="ms_ap_etiq_msg" role="alert"></div>
             </div>
             <div class="modal-footer justify-content-between">
                 <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancela</button>
                 <div>
-                    <button type="button" class="btn btn-outline-primary btn-sm" id="ms_ap_etiq_confirmar_unidad">
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="ms_ap_etiq_confirmar_unidad" title="Confirma esta unidad">
                         <i class="fa fa-plus"></i> Confirma unidad y siguiente
                     </button>
-                    <button type="button" class="btn btn-success btn-sm" id="ms_ap_etiq_listo">
-                        <i class="fa fa-check"></i> Listo
+                    <button type="button" class="btn btn-success btn-sm" id="ms_ap_etiq_listo" title="Graba el movimiento e imprime (Enter en el último campo o F8)">
+                        <i class="fa fa-print"></i> Listo e imprime (F8)
                     </button>
                 </div>
             </div>

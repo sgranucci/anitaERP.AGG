@@ -5,6 +5,7 @@ namespace App\Support\Compras;
 use App\ApiAnita;
 use App\Models\Compras\Ordencompra;
 use App\Services\Compras\OrdencompraLegajoScanAnitaDescartarService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -21,11 +22,35 @@ final class OrdencompraLegajoAnitaScanFacturaSupport
     /** @var array<int, list<array<string, mixed>>> cache sin filtrar descartes (para resolver al borrar) */
     private static array $facturasPorOcCacheCrudo = [];
 
-    public static function forgetCache(): void
+    /**
+     * `scanfactura` se lee por iotid, que en Anita es lento (~0,5 s; con 5 pedidos a la vez, ~4 s cada
+     * uno). La lista por OC se comparte entre pedidos por este tiempo: un escaneo recién vinculado en
+     * Anita puede tardar hasta 2 minutos en verse. La búsqueda por documento va siempre al bridge.
+     */
+    private const SEGUNDOS_CACHE_COMPARTIDA = 120;
+
+    /**
+     * Con $oc también borra la lista compartida de esa OC (al descartar o revertir un escaneo).
+     */
+    public static function forgetCache(?Ordencompra $oc = null): void
     {
         self::$filasPorNrosCache = [];
         self::$facturasPorOcCache = [];
         self::$facturasPorOcCacheCrudo = [];
+
+        $nro = $oc !== null ? (int) preg_replace('/\D+/', '', (string) $oc->numeroordencompra) : 0;
+        if ($nro > 0) {
+            try {
+                Cache::forget(self::claveCacheCompartida($nro));
+            } catch (\Throwable $e) {
+                Log::warning('bandeja.anita_scan_factura.cache', ['error' => $e->getMessage()]);
+            }
+        }
+    }
+
+    private static function claveCacheCompartida(int $nroOc): string
+    {
+        return 'compras:legajo:scanfactura-oc:'.$nroOc;
     }
 
     /**
@@ -387,17 +412,94 @@ final class OrdencompraLegajoAnitaScanFacturaSupport
             return [];
         }
 
+        $cacheKey = implode(',', $nrosOc).'|'.(int) ($documentoId ?? 0);
+        if (array_key_exists($cacheKey, self::$filasPorNrosCache)) {
+            return self::$filasPorNrosCache[$cacheKey];
+        }
+
+        if ($documentoId !== null && $documentoId > 0) {
+            return self::$filasPorNrosCache[$cacheKey] = self::consultarScanFactura($nrosOc, $documentoId) ?? [];
+        }
+
+        $porNro = self::leerCacheCompartida($nrosOc);
+        $faltantes = array_values(array_filter($nrosOc, static fn (int $n) => ! isset($porNro[$n])));
+        if ($faltantes !== []) {
+            $filas = self::consultarScanFactura($faltantes);
+            if ($filas !== null) {
+                $nuevas = array_fill_keys($faltantes, []);
+                foreach ($filas as $fila) {
+                    $nro = (int) ($fila['iotid'] ?? 0);
+                    if (isset($nuevas[$nro])) {
+                        $nuevas[$nro][] = $fila;
+                    }
+                }
+                self::guardarCacheCompartida($nuevas);
+                $porNro += $nuevas;
+            }
+        }
+
+        $out = [];
+        foreach ($nrosOc as $nro) {
+            foreach ($porNro[$nro] ?? [] as $fila) {
+                $out[] = $fila;
+            }
+        }
+
+        return self::$filasPorNrosCache[$cacheKey] = $out;
+    }
+
+    /**
+     * @param  list<int>  $nrosOc
+     * @return array<int, list<array<string, mixed>>> solo las OC que están en la caché
+     */
+    private static function leerCacheCompartida(array $nrosOc): array
+    {
+        $out = [];
+        try {
+            $claves = [];
+            foreach ($nrosOc as $nro) {
+                $claves[self::claveCacheCompartida($nro)] = $nro;
+            }
+            foreach (Cache::many(array_keys($claves)) as $clave => $filas) {
+                if (is_array($filas) && isset($claves[$clave])) {
+                    $out[$claves[$clave]] = $filas;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('bandeja.anita_scan_factura.cache', ['error' => $e->getMessage()]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<int, list<array<string, mixed>>>  $porNro
+     */
+    private static function guardarCacheCompartida(array $porNro): void
+    {
+        try {
+            $valores = [];
+            foreach ($porNro as $nro => $filas) {
+                $valores[self::claveCacheCompartida((int) $nro)] = $filas;
+            }
+            Cache::putMany($valores, self::SEGUNDOS_CACHE_COMPARTIDA);
+        } catch (\Throwable $e) {
+            Log::warning('bandeja.anita_scan_factura.cache', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * @param  list<int>  $nrosOc
+     * @return list<array<string, mixed>>|null null = falló la lectura (no se guarda en la caché compartida)
+     */
+    private static function consultarScanFactura(array $nrosOc, ?int $documentoId = null): ?array
+    {
         $where = ' WHERE iotid IN ('.implode(',', $nrosOc).') AND idocumentoid > 0';
         if ($documentoId !== null && $documentoId > 0) {
             $where .= ' AND idocumentoid = '.(int) $documentoId;
         }
 
         try {
-            $cacheKey = implode(',', $nrosOc).'|'.(int) ($documentoId ?? 0);
-            if (array_key_exists($cacheKey, self::$filasPorNrosCache)) {
-                return self::$filasPorNrosCache[$cacheKey];
-            }
-
             $raw = (new ApiAnita())->apiCall([
                 'acc' => 'list',
                 'sistema' => 'base_admin',
@@ -409,16 +511,20 @@ final class OrdencompraLegajoAnitaScanFacturaSupport
         } catch (\Throwable $e) {
             Log::warning('bandeja.anita_scan_factura', ['error' => $e->getMessage()]);
 
-            return self::$filasPorNrosCache[$cacheKey ?? ''] = [];
+            return null;
         }
 
-        $filas = ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : json_encode($raw));
-        $out = [];
-        foreach ($filas as $fila) {
-            $out[] = (array) $fila;
+        $texto = is_string($raw) ? $raw : (string) json_encode($raw);
+        $lectura = ApiAnita::parsearRespuestaLista($texto);
+        if (trim($texto) === '' || $lectura['error_lectura'] !== null) {
+            Log::warning('bandeja.anita_scan_factura', [
+                'error' => $lectura['error_lectura'] ?? 'Respuesta vacía del bridge Anita',
+            ]);
+
+            return null;
         }
 
-        return self::$filasPorNrosCache[$cacheKey] = $out;
+        return array_map(static fn ($fila) => (array) $fila, $lectura['filas']);
     }
 
     /** @param  array<string, mixed>  $fila */

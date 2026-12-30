@@ -131,22 +131,27 @@
         if ($('#consultamaestro_sueldosModal').hasClass('show') || modalAbriendose) {
             return;
         }
-        $.get(carpetaBase + '/sueldos/maestro/' + encodeURIComponent(maestro) + '/leerporcodigo/' + encodeURIComponent(codigo))
+        function noEncontrado() {
+            $campo.find('.codigomaestro_sueldos').data('maestro-invalido', 1);
+            limpiar($campo, true);
+            if (alertar) {
+                window.setTimeout(function () {
+                    window.alert((titulos[maestro] || 'Registro') + ' inexistente');
+                }, 0);
+            }
+        }
+        $.get(carpetaBase + '/sueldos/maestro/' + encodeURIComponent(maestro) + '/leerporcodigo/' + encodeURIComponent(codigo), { acepta_vacio: 1 })
             .done(function (data) {
+                if (!data || !data.id) {
+                    noEncontrado();
+                    return;
+                }
                 aplicar($campo, data);
                 if (pasarSiguiente) {
                     enfocarSiguiente($campo);
                 }
             })
-            .fail(function () {
-                $campo.find('.codigomaestro_sueldos').data('maestro-invalido', 1);
-                limpiar($campo, true);
-                if (alertar) {
-                    window.setTimeout(function () {
-                        window.alert((titulos[maestro] || 'Registro') + ' inexistente');
-                    }, 0);
-                }
-            });
+            .fail(noEncontrado);
     }
 
     function abrirModal($campo) {

@@ -4,6 +4,7 @@
     $omitidos = $informe['omitidos'] ?? [];
     $hayMtxca = collect($cargados)->contains(fn ($f) => ($f['modo'] ?? '') === 'mtxca');
     $hayResumen = collect($cargados)->contains(fn ($f) => ($f['modo'] ?? '') !== 'mtxca');
+    $hayReemplazo = collect($cargados)->contains(fn ($f) => ! empty($f['reemplazo']));
     $hayAnulados = collect($cargados)->contains(fn ($f) => ! empty($f['nota_credito']));
 @endphp
 <!doctype html>
@@ -14,11 +15,34 @@
 </head>
 <body style="font-family: Arial, sans-serif; color:#222; font-size:14px;">
 <h2 style="margin:0 0 8px 0;">Comprobantes autorizados en ARCA que no estaban en el ERP</h2>
+@foreach ($avisosPorComprobante as $aviso)
+<div style="margin:0 0 16px 0; padding:10px; {{ $aviso['urgente'] ? 'background:#FFF3CD; border:2px solid #E0A800;' : 'background:#F5F5F5; border:1px solid #CCCCCC;' }}">
+    <strong style="font-size:15px;">{{ $aviso['titulo'] }}</strong>
+    <p style="margin:6px 0;">{{ $aviso['motivo'] }}</p>
+    <ol style="margin:0; padding-left:22px;">
+        @foreach ($aviso['pasos'] as $paso)
+            <li style="margin-bottom:4px;">{{ $paso }}</li>
+        @endforeach
+    </ol>
+    @if ($aviso['url'] !== '')
+        <p style="margin:6px 0 0 0;"><a href="{{ $aviso['url'] }}">Abrir la factura</a></p>
+    @endif
+</div>
+@endforeach
+@foreach ($accionesRequeridas as $accion)
+<p style="margin:0 0 16px 0; background:#FFF3CD; padding:10px; border:1px solid #FFECB5;">
+    <strong>Acción requerida:</strong> {{ $accion }}
+</p>
+@endforeach
+@if ($hayAnulados)
+<p style="margin:0 0 16px 0; background:#D4EDDA; padding:10px; border:1px solid #B1DFBB;">
+    <strong>Sin acción:</strong> las facturas que figuran con «Anulada con» eran duplicados. Ya quedaron anuladas
+    con una nota de crédito con CAE. No hay que emitir nada por ellas.
+</p>
+@endif
 <p style="margin:0 0 16px 0;">
-    El proceso diario encontró números de comprobante que ARCA ya había autorizado y el ERP no tenía
-    (el caso típico es un rollback después del CAE). Los que se pudieron armar quedaron grabados
-    con el CAE original, imputados al medio del punto de venta cuando el local tiene un solo medio
-    (por ejemplo L-MERCADOLIBRE), para poder imprimirlos y cuadrar con ARCA.
+    Son comprobantes que ARCA autorizó y el ERP no había grabado, casi siempre por un corte de comunicación.
+    El proceso diario los cargó con su CAE original.
 </p>
 @if ($hayResumen)
 <p style="margin:0 0 16px 0;">
@@ -28,19 +52,10 @@
 @endif
 @if ($hayMtxca)
 <p style="margin:0 0 16px 0;">
-    Las facturas del punto de venta MTXCA se recuperaron con los artículos que informó ARCA:
+    Las facturas del punto de venta MTXCA se cargaron con los artículos que informó ARCA:
     movieron stock y se grabaron en Anita.
-    @if ($hayAnulados)
-        <strong>Como son duplicados de una venta que se volvió a facturar, cada una quedó anulada con una
-        nota de crédito con CAE propio, en el ERP, en ARCA y en Anita.</strong> No hay que emitir nada.
-    @endif
 </p>
 @endif
-@foreach ($accionesRequeridas as $accion)
-<p style="margin:0 0 16px 0; background:#FFF3CD; padding:10px; border:1px solid #FFECB5;">
-    <strong>Acción requerida:</strong> {{ $accion }}
-</p>
-@endforeach
 
 @if ($cargados !== [])
     <h3 style="margin:18px 0 6px 0;">Cargados</h3>
@@ -52,7 +67,10 @@
             <th>Total</th>
             <th>CAE</th>
             <th>Asociado</th>
-            @if ($hayMtxca)
+            @if ($hayReemplazo)
+                <th>Factura válida</th>
+            @endif
+            @if ($hayMtxca || $hayAnulados)
                 <th>Anulada con</th>
             @endif
             <th></th>
@@ -65,7 +83,14 @@
                 <td style="text-align:right;">{{ number_format((float) ($fila['total'] ?? 0), 2, ',', '.') }}</td>
                 <td>{{ $fila['cae'] ?? '' }}</td>
                 <td>{{ $fila['asociado'] ?? '' }}</td>
-                @if ($hayMtxca)
+                @if ($hayReemplazo)
+                    <td>
+                        @if (! empty($fila['url_reemplazo']))
+                            <a href="{{ $fila['url_reemplazo'] }}">{{ $fila['reemplazo'] ?? '' }}</a>
+                        @endif
+                    </td>
+                @endif
+                @if ($hayMtxca || $hayAnulados)
                     <td>
                         @if (! empty($fila['nota_credito']))
                             {{ $fila['nota_credito'] }}
@@ -75,6 +100,8 @@
                             @if (! empty($fila['url_nc_pdf']))
                                 · <a href="{{ $fila['url_nc_pdf'] }}">Imprimir</a>
                             @endif
+                        @elseif (($fila['estado'] ?? '') === 'revisar')
+                            <strong>No anulada: revisar</strong>
                         @elseif (($fila['modo'] ?? '') === 'mtxca')
                             {{ $fila['detalle'] ?? '' }}
                         @endif

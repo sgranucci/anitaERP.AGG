@@ -149,6 +149,18 @@
         var form = document.getElementById('form-estadistica-ventas-linea');
         if (form) {
             form.addEventListener('submit', function () {
+                var origenes = form.querySelectorAll('.js-origen-estadistica');
+                var alguno = false;
+                origenes.forEach(function (chk) {
+                    if (chk.checked) {
+                        alguno = true;
+                    }
+                });
+                if (!alguno) {
+                    origenes.forEach(function (chk) {
+                        chk.checked = true;
+                    });
+                }
                 if (form.checkValidity && !form.checkValidity()) {
                     return;
                 }

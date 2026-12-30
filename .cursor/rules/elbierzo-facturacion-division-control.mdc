@@ -1,0 +1,58 @@
+---
+description: El Bierzo — todo cambio en facturación se cierra con el control de división Villafranca / reparto 101
+globs: app/Services/Ventas/FacturacionService.php,app/Services/Ventas/RemitoService.php,app/Services/Ventas/FacturaelectronicaService.php,app/Support/Ventas/ElBierzo*.php,app/Support/Ventas/Villafranca*.php,app/Support/Ventas/PedidoFacturaAnita*.php,app/Support/Ventas/RemitoKilosVillafrancaSupport.php,app/Support/Ventas/FacturacionAnitaGrabacionSupport.php,app/Repositories/Ventas/VentaRepository.php,config/facturacion.php
+alwaysApply: false
+---
+
+# El Bierzo: control de división tras tocar facturación
+
+Facturar un pedido de El Bierzo no emite un comprobante: emite **dos patas** (Bierzo 00010 + Villafranca 00015) o, en el reparto 101, **remito Bierzo + FAC Villafranca 00001**. La primera pata **se confirma antes** de emitir la segunda. Si la segunda corta, no hay rollback de la primera: queda una factura Bierzo al 50 % sin su mitad, el operador ve OK y F5 (remito Z) dice «No hay comprobantes del día en Villafranca».
+
+Incidente 28/dic/2026: `40e3f090a` (NC Villafranca sin CAE) agregó un `throw` en `solicitaComprobanteARCA` para PV manuales. La pata Villafranca pasa por ese mismo método: 15 facturas divididas y un 101 quedaron sin pata. Se repararon con `ventas:emitir-division-villafranca-pendiente`.
+
+El mismo día, Udaondo (cliente 005704) tenía **dos pedidos**: 519227 en reparto 95 (Divide) y 519228 en reparto 101. El 95 emitió FAC A-00010-00009981 en Bierzo; el operador la consideró equivocada y se anuló con NCD A-00010-00004807. Mientras tanto la pata Villafranca FAC A-00015-00009981 se completó desde otro chat y quedó **viva**: la factura quedó anulada en una sola pata.
+
+## Factura dividida = una unidad
+
+- Bierzo 00010 y Villafranca 00015 del mismo número son **un solo comprobante comercial**. Anular una pata exige la NC de la otra (precedente 25/12: NCD A-00010-4806 + NCD A-00015-00000003, ambas con `venta_origen_id` = FAC Bierzo).
+- Un pedido **Solo Remito (101)** nunca factura en Bierzo: REM Bierzo + FAC Villafranca 00001. Una FAC 00010 con reparto 101 (en la venta o en el pedido) es un error.
+- Cliente con pedidos 95 y 101 el mismo día: el reparto lo define **cada pedido** (ERP `pedido.transporte_id` y Anita `pendmae.penm_expreso`). Antes de anular o refacturar, mostrar al operador el reparto de cada pedido en las dos bases.
+- Antes de completar patas faltantes en lote, confirmar con el operador que ninguna FAC Bierzo de la lista está por anularse (y revisar si otro chat está trabajando el mismo cliente).
+
+## Contrato
+
+- PV Villafranca (`PedidoFacturaAnitaArchivosSupport::idsPuntoVentaDivision()`, modo `M`) atraviesan el **mismo** camino de emisión que el 00010 y tienen que salir **sin error y sin CAE**.
+- Un guard, `throw` o validación nueva en el camino compartido (numeración, CAE/CAEA, Anita, asiento, stock, actividad ARCA, política comercial) **exceptúa** esos PV o se prueba contra ellos.
+- Arreglar un caso puntual (NC, mostrador, POS) no puede cambiar la pata de pedido ni la del 101.
+
+## Obligatorio al cerrar el cambio
+
+```bash
+php artisan ventas:control-division-villafranca            # hoy, con regresión de 12 pares reales
+php artisan ventas:control-division-villafranca --fecha=Y-m-d --regresion=30
+```
+
+Solo lectura. Controla: (1) PV Villafranca no piden CAE, (2) FAC Bierzo divididas sin pata, (3) remitos 101 sin FAC 00001 (se vinculan por `pedido_id`), (4) `facturacion.pedido.emision_rollback` en el log, (5) el cálculo de la pata Villafranca da **al centavo** lo ya emitido, (6) NC del día que anula una sola pata de una factura dividida, (7) FAC Bierzo de un pedido o venta con reparto 101.
+
+- Antes del deploy: (1) y (5) en OK. Si (5) da diferencia, el cambio alteró la factura Villafranca: no se publica.
+- Después del deploy: correrlo otra vez **tras el primer reparto facturado del día** (el camino de emisión real solo se ejercita facturando). (2), (3), (4) y (7) en OK.
+- Tras emitir una NC sobre una factura dividida: (6) en OK.
+- Informar al operador el resultado del comando, no solo `php -l`.
+
+## Si falla en producción
+
+1. Corregir el código primero (que no siga pasando).
+2. Pata faltante: `ventas:emitir-division-villafranca-pendiente {venta_id}` **sin** `--ejecutar`, mostrar el dry-run y esperar OK (`base-datos-no-escribir-sin-preguntar`). Después cargar `pedido_id` de la factura Bierzo en la pata y en `venta_anita_replica`, como la facturación normal.
+3. 101: no refacturar el pedido (genera otro REM y otro número Villafranca). El número ya está reservado en el `pendmae` del REM.
+4. Anulación despareja (6): mostrar las dos patas y la NC existente; la NC de la otra pata (mismo importe, `venta_origen_id` = FAC Bierzo, reingreso de stock igual a la pata) se emite solo con OK del operador.
+5. 101 facturado en Bierzo (7): no anular por cuenta propia. Mostrar pedido, reparto ERP/Anita y comprobantes, y que el operador decida.
+
+## Prohibido
+
+```text
+❌ Cerrar un cambio de FacturacionService / Support Villafranca sin correr el control.
+❌ throw genérico para «PV manual» en el camino de emisión compartido.
+❌ Dar por bueno el arreglo porque la factura Bierzo salió: la que falla es la segunda pata.
+❌ Anular (NC) una pata de factura dividida y dejar la otra viva.
+❌ Completar patas en lote sin confirmar que ninguna Bierzo de la lista se va a anular.
+```

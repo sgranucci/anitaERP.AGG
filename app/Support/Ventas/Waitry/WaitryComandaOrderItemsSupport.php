@@ -11,6 +11,7 @@ use App\Models\Ventas\Venta_Emision;
 use App\Services\Ventas\Gastronomia\GastronomiaFacturacionService;
 use App\Support\Stock\FormulaArticuloSubformulaPosSupport;
 use App\Support\Ventas\GastronomiaFormulaOpcionalSeleccion;
+use App\Support\Ventas\GastronomiaSkuCatalogoSupport;
 use App\Support\Ventas\GastronomiaVentaEmisionMapSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -91,16 +92,19 @@ final class WaitryComandaOrderItemsSupport
         ];
 
         $items = [];
-        $ultimoIndice = $emisionesActivas->count() - 1;
 
-        foreach ($emisionesActivas as $indice => $emision) {
+        foreach ($emisionesActivas as $emision) {
+            $articulo = $emision->articulos;
+            if ($articulo !== null && array_key_exists('waitry_preparar', $articulo->getAttributes())
+                && ! (bool) $articulo->waitry_preparar) {
+                continue;
+            }
+
             $cantidad = (float) $emision->cantidad;
             $count = (int) max(1, round($cantidad));
 
             if ($preciosCortesia) {
-                $precio = $indice === $ultimoIndice
-                    ? round(GastronomiaFacturacionService::IMPORTE_MINIMO_FACTURA / $count, 4)
-                    : 0.;
+                $precio = 0.;
             } else {
                 $precio = round((float) $emision->precio, 4);
                 if ($precio < 0.) {
@@ -111,13 +115,30 @@ final class WaitryComandaOrderItemsSupport
             $item = self::armarOrderItem($emision, $precio, $count, $tsItem);
             $variaciones = $metaVariaciones['variaciones_por_emision_id'][(int) $emision->id] ?? [];
             if ($variaciones !== []) {
-                $item['orderItemVariations'] = $variaciones;
+                [$variacionesCatalogo, $notasFueraCatalogo] = self::separarVariacionesCatalogo($variaciones);
+                if ($variacionesCatalogo !== []) {
+                    $item['orderItemVariations'] = $variacionesCatalogo;
+                }
+                if ($notasFueraCatalogo !== []) {
+                    $notaActual = trim((string) ($item['notes'] ?? ''));
+                    $extra = implode(', ', $notasFueraCatalogo);
+                    $item['notes'] = $notaActual !== '' ? $notaActual.' · '.$extra : $extra;
+                }
             }
             $items[] = $item;
         }
 
         if ($items === []) {
-            throw new InvalidArgumentException('Waitry: la venta no tiene ítems válidos para enviar a cocina.');
+            return [];
+        }
+
+        if ($preciosCortesia) {
+            $ultimo = count($items) - 1;
+            $countUltimo = (int) $items[$ultimo]['count'];
+            $precioUltimo = round(GastronomiaFacturacionService::IMPORTE_MINIMO_FACTURA / max(1, $countUltimo), 4);
+            $items[$ultimo]['price'] = $precioUltimo;
+            $items[$ultimo]['item']['price'] = $precioUltimo;
+            $items[$ultimo]['subtotal'] = round($precioUltimo * $countUltimo, 2);
         }
 
         if (! $preciosCortesia) {
@@ -470,6 +491,33 @@ final class WaitryComandaOrderItemsSupport
         }
 
         return null;
+    }
+
+    /**
+     * Waitry rechaza el ítem padre si la variación usa un SKU que no está en el catálogo
+     * (p. ej. insumos I0112). Esas opciones van a la nota de cocina.
+     *
+     * @param  list<array<string, mixed>>  $variaciones
+     * @return array{0: list<array<string, mixed>>, 1: list<string>}
+     */
+    private static function separarVariacionesCatalogo(array $variaciones): array
+    {
+        $catalogo = [];
+        $notas = [];
+        foreach ($variaciones as $variacion) {
+            $sku = mb_strtoupper(trim((string) ($variacion['externalId'] ?? '')), 'UTF-8');
+            if ($sku !== '' && GastronomiaSkuCatalogoSupport::skuPermitido($sku)) {
+                $catalogo[] = $variacion;
+
+                continue;
+            }
+            $nombre = trim((string) ($variacion['name'] ?? $sku));
+            if ($nombre !== '') {
+                $notas[] = $nombre;
+            }
+        }
+
+        return [$catalogo, $notas];
     }
 
     /**

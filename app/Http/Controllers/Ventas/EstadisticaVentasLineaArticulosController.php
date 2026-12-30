@@ -48,7 +48,13 @@ class EstadisticaVentasLineaArticulosController extends Controller
             ini_set('memory_limit', '-1');
             ini_set('max_execution_time', '0');
 
-            $resultado = $this->reporteService->generar($filtros);
+            try {
+                $resultado = $this->reporteService->generar($filtros);
+            } catch (\Throwable $e) {
+                return redirect()
+                    ->route('estadistica_ventas_linea_articulos', EstadisticaVentasLineaArticulosListadoFiltros::paraQueryString($filtros))
+                    ->with('error', 'No se pudo armar el reporte: '.$e->getMessage());
+            }
             $perPage = max(10, min(200, (int) $request->input('per_page', self::PER_PAGE_FILAS)));
             $filasPag = $this->reporteService->paginarFilas(
                 $resultado['filas'],
@@ -102,7 +108,16 @@ class EstadisticaVentasLineaArticulosController extends Controller
                 ->with('errores', ['Consulte el reporte antes de exportar.']);
         }
 
-        $resultado = $this->reporteService->generar($filtros);
+        try {
+            $resultado = $this->reporteService->generar($filtros);
+        } catch (\Throwable $e) {
+            return redirect()
+                ->route('estadistica_ventas_linea_articulos', array_merge(
+                    EstadisticaVentasLineaArticulosListadoFiltros::paraQueryString($filtros),
+                    ['consultar' => 1],
+                ))
+                ->with('errores', ['No se pudo exportar: '.$e->getMessage()]);
+        }
         if (($resultado['filas'] ?? []) === []) {
             return redirect()
                 ->route('estadistica_ventas_linea_articulos', array_merge(
@@ -164,9 +179,8 @@ class EstadisticaVentasLineaArticulosController extends Controller
         if (($filtros['fecha_hasta'] ?? '') === '') {
             $filtros['fecha_hasta'] = $filtros['fecha_desde'];
         }
-        $filtros['origen'] = VentaOrigenPuntoventaSupport::normalizarOrigen(
-            (string) ($filtros['origen'] ?? VentaOrigenPuntoventaSupport::ORIGEN_TODOS)
-        );
+        $filtros['origenes'] = EstadisticaVentasLineaArticulosListadoFiltros::origenesDe($filtros);
+        $filtros['origen'] = EstadisticaVentasLineaArticulosListadoFiltros::origenDesdeLista($filtros['origenes']);
 
         return $filtros;
     }

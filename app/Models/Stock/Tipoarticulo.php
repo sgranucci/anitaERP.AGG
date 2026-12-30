@@ -17,6 +17,7 @@ class Tipoarticulo extends Model implements Auditable
         'usa_control_contable_cigarrillos',
         'letra_comprobante_compra',
         'comprobante_compra_iva_indirecto',
+        'mueve_stock',
     ];
 
     protected $table = 'tipoarticulo';
@@ -24,6 +25,7 @@ class Tipoarticulo extends Model implements Auditable
     protected $casts = [
         'usa_control_contable_cigarrillos' => 'boolean',
         'comprobante_compra_iva_indirecto' => 'boolean',
+        'mueve_stock' => 'boolean',
     ];
 
     /**

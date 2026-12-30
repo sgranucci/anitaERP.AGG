@@ -8,6 +8,7 @@ use App\Queries\Ventas\GastronomiaAnaliticoReporteQuery;
 use App\Support\Ventas\Gastronomia\GastronomiaInformeGerenteCostoListaSupport;
 use App\Support\Ventas\GastronomiaAnaliticoPrecioCeroSupport;
 use App\Support\Ventas\GastronomiaAnaliticoReporteFiltros;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\LengthAwarePaginator as PaginatorImpl;
@@ -62,6 +63,7 @@ final class GastronomiaAnaliticoReporteService
         if ($filasRaw instanceof LengthAwarePaginator) {
             $items = $itemsBase->map($mapear)->values();
             GastronomiaAnaliticoPrecioCeroSupport::enriquecer($items);
+            $this->anularCostoComponentesPromo($items, $filtros);
             if (GastronomiaAnaliticoReporteFiltros::debeSepararPorEmpresa($filtros)) {
                 $items = $this->insertarHeadersEmpresa($items, true);
             }
@@ -70,6 +72,7 @@ final class GastronomiaAnaliticoReporteService
         } else {
             $filas = $itemsBase->map($mapear)->values();
             GastronomiaAnaliticoPrecioCeroSupport::enriquecer($filas);
+            $this->anularCostoComponentesPromo($filas, $filtros);
             if (GastronomiaAnaliticoReporteFiltros::debeSepararPorEmpresa($filtros)) {
                 $filas = $this->insertarHeadersEmpresa($filas, false);
             }
@@ -266,6 +269,7 @@ final class GastronomiaAnaliticoReporteService
         $row->total = $total;
         $row->costo_unitario = $costoUnit;
         $row->costo = $costo;
+        $row->es_componente_promo = false;
         $row->tipo_venta = trim((string) ($row->tipo_venta ?? 'venta'));
         $row->tipo_descuento = trim((string) ($row->tipo_descuento ?? ''));
         $row->observacion_precio = '';
@@ -283,6 +287,30 @@ final class GastronomiaAnaliticoReporteService
         $row->nombreempresa = trim((string) ($row->nombreempresa ?? $row->sala ?? ''));
 
         return $row;
+    }
+
+    /**
+     * El costo del componente ya está en el artículo padre de la promo.
+     * Solo con el tilde «criterio nuevo».
+     *
+     * @param  Collection<int, object>  $filas
+     * @param  array<string, mixed>  $filtros
+     */
+    private function anularCostoComponentesPromo(Collection $filas, array $filtros): void
+    {
+        if (! GastronomiaCriterioNuevoSupport::activo($filtros)) {
+            return;
+        }
+
+        foreach ($filas as $fila) {
+            if (($fila->tipo_fila ?? 'detalle') !== 'detalle') {
+                continue;
+            }
+            if (empty($fila->es_componente_promo)) {
+                continue;
+            }
+            $fila->costo = 0.0;
+        }
     }
 
     /**

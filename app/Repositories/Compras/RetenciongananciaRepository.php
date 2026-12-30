@@ -7,6 +7,7 @@ use App\Models\Compras\Retencionganancia_Escala;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\ApiAnita;
 use App\Support\Compras\Retencion\AnitaRetencionEsquemaSupport;
+use App\Support\Compras\Retencion\RetencionGananciasEscalaGrabacionSupport;
 
 class RetenciongananciaRepository implements RetenciongananciaRepositoryInterface
 {
@@ -50,6 +51,8 @@ class RetenciongananciaRepository implements RetenciongananciaRepositoryInterfac
 
         // Graba anita
 		self::guardarAnita($data);
+
+        return $retencionganancia;
     }
 
     public function update(array $data, $id)
@@ -276,14 +279,19 @@ class RetenciongananciaRepository implements RetenciongananciaRepositoryInterfac
         );
         $apiAnita->apiCallEscritura($data);
 
-		$desdeMontos = $request['desdemontos'];
-		$hastaMontos = $request['hastamontos'];
-		$montoRetenciones = $request['montoretenciones'];
-		$porcentajeRetenciones = $request['porcentajeretenciones'];
+		$desdeMontos = $request['desdemontos'] ?? [];
+		$hastaMontos = $request['hastamontos'] ?? [];
+		$montoRetenciones = $request['montoretenciones'] ?? [];
+		$porcentajeRetenciones = $request['porcentajeretenciones'] ?? [];
 
     	for ($i_rango=0; $i_rango < count($desdeMontos); $i_rango++) 
 		{
-			if ($hastaMontos[$i_rango] > 0)
+			if (RetencionGananciasEscalaGrabacionSupport::filaParaAnita(
+                $desdeMontos[$i_rango] ?? 0,
+                $hastaMontos[$i_rango] ?? 0,
+                $montoRetenciones[$i_rango] ?? 0,
+                $porcentajeRetenciones[$i_rango] ?? 0,
+            ))
 			{
 				$apiAnita = new ApiAnita();
 
@@ -347,15 +355,20 @@ class RetenciongananciaRepository implements RetenciongananciaRepositoryInterfac
             'whereArmado' => " WHERE esc_codigo = '".$request['codigo']."' " );
         $apiAnita->apiCallEscritura($data);
 
-		$desdeMontos = $request['desdemontos'];
-		$hastaMontos = $request['hastamontos'];
-		$montoRetenciones = $request['montoretenciones'];
-		$porcentajeRetenciones = $request['porcentajeretenciones'];
+		$desdeMontos = $request['desdemontos'] ?? [];
+		$hastaMontos = $request['hastamontos'] ?? [];
+		$montoRetenciones = $request['montoretenciones'] ?? [];
+		$porcentajeRetenciones = $request['porcentajeretenciones'] ?? [];
 
 		// Graba los movimientos
     	for ($i_rango=0; $i_rango < count($desdeMontos); $i_rango++) 
 		{
-			if ($hastaMontos[$i_rango] > 0)
+			if (RetencionGananciasEscalaGrabacionSupport::filaParaAnita(
+                $desdeMontos[$i_rango] ?? 0,
+                $hastaMontos[$i_rango] ?? 0,
+                $montoRetenciones[$i_rango] ?? 0,
+                $porcentajeRetenciones[$i_rango] ?? 0,
+            ))
 			{
 				$data = array( 'tabla' => $this->tableAnita[1], 
 					'acc' => 'insert',

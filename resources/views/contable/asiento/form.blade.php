@@ -111,6 +111,18 @@
             <label for="observacion" class="col-lg-2 control-label text-right pr-2">Observaciones</label>
             <div class="col-lg-9">
                 <input type="text" name="observacion" id="observacion" class="form-control" value="{{old('observacion', $data->observacion ?? '')}}">
+                @if (\App\Support\Contable\LibroIvaDigital\LibroIvaConfigSupport::algunaActiva())
+                <div class="form-check mt-2">
+                    <input type="hidden" name="es_liquidacion_iva" value="0">
+                    <input type="checkbox" class="form-check-input" name="es_liquidacion_iva" id="es_liquidacion_iva" value="1"
+                        {{ old('es_liquidacion_iva', (int) ($data->es_liquidacion_iva ?? 0)) ? 'checked' : '' }}>
+                    <label class="form-check-label small" for="es_liquidacion_iva">
+                        Asiento de liquidación de IVA (se excluye del cálculo de la solapa Borrador)
+                    </label>
+                </div>
+                @else
+                <input type="hidden" name="es_liquidacion_iva" value="{{ (int) ($data->es_liquidacion_iva ?? 0) }}">
+                @endif
                 @php
                     $recepcionAsientoForm = null;
                     if (isset($data) && (int) ($data->recepcionproveedor_id ?? 0) > 0) {

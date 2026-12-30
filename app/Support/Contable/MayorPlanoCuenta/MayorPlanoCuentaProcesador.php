@@ -182,6 +182,7 @@ class MayorPlanoCuentaProcesador
                 ? true
                 : ($omitirCargaSaldoErpCompleto && $fechaSaldoMovimientosDesde <= 0),
             $soloPeriodoBridge,
+            $centrocostoFiltro,
         );
 
         $erroresBridge = $datos['errores'] ?? [];
@@ -394,6 +395,7 @@ class MayorPlanoCuentaProcesador
         array $cuentas,
         bool $omitirCargaSaldoErp = false,
         bool $soloPeriodoBridge = false,
+        ?MayorPlanoCuentaCentrocostoFiltroSupport $centrocostoFiltro = null,
     ): array {
         $tramos = MayorFuenteConsultaSupport::resolverTramos(
             $fechaDesde,
@@ -455,6 +457,7 @@ class MayorPlanoCuentaProcesador
                 $cuentas,
                 false,
                 $this->moduloMovimientos,
+                $centrocostoFiltro,
             );
             $ctamov = array_merge($ctamov, $erp['ctamov'] ?? []);
             $errores = array_merge($errores, $erp['errores'] ?? []);
@@ -478,6 +481,7 @@ class MayorPlanoCuentaProcesador
                 $cuentas,
                 true,
                 $this->moduloMovimientos,
+                $centrocostoFiltro,
             );
             $ctamov = array_merge($ctamov, $erp['ctamov'] ?? []);
             $errores = array_merge($errores, $erp['errores'] ?? []);
@@ -1187,8 +1191,19 @@ class MayorPlanoCuentaProcesador
             : $fechaDesde;
 
         usort($lineasCuenta, function (array $a, array $b) {
-            return [$a['fecha'], $a['nro_asiento'], $a['orden_sort'], $a['nro_linea']]
-                <=> [$b['fecha'], $b['nro_asiento'], $b['orden_sort'], $b['nro_linea']];
+            return [
+                $a['fecha'],
+                MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($a['tipo_asiento'] ?? '')),
+                $a['nro_asiento'],
+                $a['orden_sort'],
+                $a['nro_linea'],
+            ] <=> [
+                $b['fecha'],
+                MayorPlanoCuentaSupport::ordenAperturaPrimero((string) ($b['tipo_asiento'] ?? '')),
+                $b['nro_asiento'],
+                $b['orden_sort'],
+                $b['nro_linea'],
+            ];
         });
 
         // Con saldo_mes: solo suma el tramo parcial del mes (si hubo). Sin él: acumula desde fechaSaldoDesde.

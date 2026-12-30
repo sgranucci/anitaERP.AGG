@@ -8,6 +8,7 @@ use App\Models\Caja\Flash\FlashCrown;
 use App\Services\Caja\Flash\FlashCrownResultadoAnitaImportService;
 use App\Services\Caja\Flash\FlashCrownService;
 use App\Support\Caja\Flash\FlashCrownCalculoSupport;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
 use App\Support\Caja\Flash\FlashCrownListadoFiltros;
 use App\Support\Caja\Flash\FlashCrownNumeroSupport;
 use App\Support\Caja\Flash\FlashCrownResultadoAnitaSalasSupport;
@@ -84,6 +85,9 @@ class FlashCrownController extends Controller
             $avisosDesfase = $this->avisosDesfaseAnita($fecha, $sala);
         }
 
+        $fuenteSoloErp = ($filtros['consultar'] ?? false)
+            && FlashCrownFuenteErpSupport::soloErp((string) ($filtros['fecha'] ?? ''));
+
         return view('caja.flash_crown.index', [
             'filtros' => $filtros,
             'filtrosQuery' => $filtrosQuery,
@@ -94,6 +98,8 @@ class FlashCrownController extends Controller
             'onlineEmpresa' => $onlineEmpresa,
             'avisos' => $avisos,
             'avisosDesfaseAnita' => $avisosDesfase ?? [],
+            'fuenteSoloErp' => $fuenteSoloErp ?? false,
+            'fuenteErpDesde' => FlashCrownFuenteErpSupport::fechaDesde(),
             'puedeValidar' => can('validar-flash-crown', false),
             'puedeEditar' => can('editar-flash-crown', false),
         ]);
@@ -282,6 +288,9 @@ class FlashCrownController extends Controller
      */
     private function avisosDesfaseAnita(string $fechaYmd, mixed $sala = null): array
     {
+        if (FlashCrownFuenteErpSupport::soloErp($fechaYmd)) {
+            return [];
+        }
         $codigos = null;
         $incluirCip = false;
         if ($sala !== null) {

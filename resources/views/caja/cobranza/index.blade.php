@@ -198,6 +198,11 @@
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
+        @if (! empty($avisoTiposObligatorios))
+            <div class="alert alert-danger" role="alert">
+                <i class="icon fa fa-ban"></i> {{ $avisoTiposObligatorios }}
+            </div>
+        @endif
         <div class="card card-info lw-workbench shadow-sm">
             <div class="card-header lw-header d-flex flex-wrap align-items-center justify-content-between">
                 <h3 class="card-title mb-0">Cobranzas</h3>
@@ -256,9 +261,7 @@
                             <option value="">Vista estándar</option>
                             @foreach (($vistasListado ?? []) as $vista)
                                 <option value="{{ $vista->id }}" @if ($vistaActiva && (int) $vistaActiva->id === (int) $vista->id) selected @endif>
-                                    {{ $vista->nombre }}
-                                    @if ($vista->es_default) ★ @endif
-                                    @if ($vista->compartida) (compartida) @endif
+                                    @include('includes.listado.vista_option_label', ['vista' => $vista])
                                 </option>
                             @endforeach
                         </select>

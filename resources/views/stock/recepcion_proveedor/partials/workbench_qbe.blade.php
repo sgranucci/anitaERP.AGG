@@ -27,7 +27,7 @@
     <div class="lw-qbe-title">
         <div>
             <h4><i class="fa fa-filter text-info"></i> Consulta avanzada</h4>
-            <div class="lw-hint">Se combina con la empresa y el estado de arriba. Estado acepta el nombre o el código (por ejemplo CONFIRMADA). Factura CxP y Orden de pago buscan en los documentos vinculados a la recepción.</div>
+            <div class="lw-hint">Se combina con la empresa, el estado y la diferencia de arriba. Estado acepta el nombre o el código (por ejemplo CONFIRMADA). Factura CxP y Orden de pago buscan en los documentos vinculados a la recepción.</div>
         </div>
         <div class="d-flex" style="gap:.35rem;">
             <button type="button" class="btn btn-sm btn-outline-primary" id="btn-lw-add-criterio">

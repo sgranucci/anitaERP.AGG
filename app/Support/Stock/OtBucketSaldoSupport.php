@@ -3,6 +3,7 @@
 namespace App\Support\Stock;
 
 use App\Models\Ventas\Ordentrabajo;
+use App\Support\Database\ConsultaTmpAmpliaSupport;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -15,6 +16,47 @@ use Illuminate\Support\Facades\DB;
  */
 final class OtBucketSaldoSupport
 {
+    private static int $cacheNivel = 0;
+
+    /** @var array<string, array<int, array{codigo: string, nombre: string, buckets: list<array<string, mixed>>}>> */
+    private static array $cachePorDeposito = [];
+
+    /**
+     * Filas agrupadas de todo el stock por lote/OT, indexadas por artículo|combinación
+     * y después por lote / OT. Null = todavía no se precargó en este bloque de cache.
+     *
+     * @var array<string, array{lote: array<string, list<object>>, ot: array<int, list<object>>}>|null
+     */
+    private static ?array $precargaPorArticuloCombinacion = null;
+
+    /**
+     * Durante el control diario, picking / egreso / F1 / consumo OT releen el mismo
+     * lote miles de veces. La cache vive solo dentro de este bloque (la corrida es
+     * de solo lectura). Una sola consulta agrupada evita el N+1 de porDeposito.
+     *
+     * @template T
+     * @param  callable(): T  $fn
+     * @param  array{articulo_id?: int, combinacion_id?: int}  $filtro
+     * @return T
+     */
+    public static function duranteCache(callable $fn, array $filtro = []): mixed
+    {
+        self::$cacheNivel++;
+        try {
+            if (self::$cacheNivel === 1) {
+                self::precargarFilasPorDeposito($filtro);
+            }
+
+            return $fn();
+        } finally {
+            self::$cacheNivel--;
+            if (self::$cacheNivel === 0) {
+                self::$cachePorDeposito = [];
+                self::$precargaPorArticuloCombinacion = null;
+            }
+        }
+    }
+
     /**
      * Buckets del lote y de la OT, por depósito.
      *
@@ -28,6 +70,30 @@ final class OtBucketSaldoSupport
         int $excluirPedidoCombinacionId = 0,
         int $excluirMovimientoStockId = 0
     ): array {
+        $cacheKey = null;
+        if (self::$cacheNivel > 0) {
+            $cacheKey = $articuloId.'|'.$combinacionId.'|'.$loteCodigo.'|'.$otId
+                .'|'.$excluirPedidoCombinacionId.'|'.$excluirMovimientoStockId;
+            if (isset(self::$cachePorDeposito[$cacheKey])) {
+                return self::$cachePorDeposito[$cacheKey];
+            }
+            if (
+                self::$precargaPorArticuloCombinacion !== null
+                && $excluirPedidoCombinacionId <= 0
+                && $excluirMovimientoStockId <= 0
+            ) {
+                $out = self::armarPorDeposito(
+                    self::filasPrecarga($articuloId, $combinacionId, $loteCodigo, $otId),
+                    $articuloId,
+                    $combinacionId,
+                    $otId
+                );
+                self::$cachePorDeposito[$cacheKey] = $out;
+
+                return $out;
+            }
+        }
+
         $rows = DB::table('articulo_movimiento as am')
             ->join('articulo_movimiento_talle as amt', 'amt.articulo_movimiento_id', '=', 'am.id')
             ->join('talle as t', 't.id', '=', 'amt.talle_id')
@@ -69,6 +135,21 @@ final class OtBucketSaldoSupport
             ))
             ->get();
 
+        $out = self::armarPorDeposito($rows, $articuloId, $combinacionId, $otId);
+
+        if ($cacheKey !== null) {
+            self::$cachePorDeposito[$cacheKey] = $out;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  iterable<int, object>  $rows
+     * @return array<int, array{codigo: string, nombre: string, buckets: list<array{clave: string, lote: int|string, ordentrabajo_id: int, saldo: float, talles: array<string, float>}>}>
+     */
+    private static function armarPorDeposito(iterable $rows, int $articuloId, int $combinacionId, int $otId): array
+    {
         $out = [];
         foreach ($rows as $row) {
             $depId = (int) ($row->deposito_id ?? 0);
@@ -128,6 +209,104 @@ final class OtBucketSaldoSupport
 
         foreach ($out as $depId => $info) {
             $out[$depId]['buckets'] = array_values($info['buckets']);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array{articulo_id?: int, combinacion_id?: int}  $filtro
+     */
+    private static function precargarFilasPorDeposito(array $filtro = []): void
+    {
+        $columnasClave = [
+            'am.articulo_id',
+            'am.combinacion_id',
+            'am.deposito_id',
+            'd.codigo',
+            'd.nombre',
+            'am.lote',
+            'am.ordentrabajo_id',
+        ];
+        if (MovimientoStockClaveFerliSupport::columnasDisponibles()) {
+            $columnasClave[] = 'am.ot_bucket_id';
+        }
+
+        $q = DB::table('articulo_movimiento as am')
+            ->join('articulo_movimiento_talle as amt', 'amt.articulo_movimiento_id', '=', 'am.id')
+            ->join('talle as t', 't.id', '=', 'amt.talle_id')
+            ->leftJoin('depmae as d', 'd.id', '=', 'am.deposito_id')
+            ->where('am.combinacion_id', '>', 0)
+            ->where('am.deposito_id', '>', 0)
+            ->where(function ($w) {
+                $w->where('am.lote', '>', 0)->orWhere('am.ordentrabajo_id', '>', 0);
+            });
+        OtClienteCompartidoStockSupport::excluirConsumoFacturaCompanero($q, 'am');
+        if ((int) ($filtro['articulo_id'] ?? 0) > 0) {
+            $q->where('am.articulo_id', (int) $filtro['articulo_id']);
+        }
+        if ((int) ($filtro['combinacion_id'] ?? 0) > 0) {
+            $q->where('am.combinacion_id', (int) $filtro['combinacion_id']);
+        }
+
+        $rows = ConsultaTmpAmpliaSupport::durante(function () use ($q, $columnasClave) {
+            return $q
+                ->groupBy(...array_merge($columnasClave, ['t.nombre']))
+                ->select(array_merge(
+                    [
+                        'am.articulo_id',
+                        'am.combinacion_id',
+                        'am.deposito_id',
+                        'd.codigo as deposito_codigo',
+                        'd.nombre as deposito_nombre',
+                        'am.lote',
+                        'am.ordentrabajo_id',
+                    ],
+                    MovimientoStockClaveFerliSupport::columnasDisponibles() ? ['am.ot_bucket_id'] : [],
+                    ['t.nombre as talle', DB::raw('SUM(amt.cantidad) as saldo')]
+                ))
+                ->get();
+        });
+        OtBucketStockSupport::precargar($rows);
+
+        $idx = [];
+        foreach ($rows as $row) {
+            $k = (int) $row->articulo_id.'|'.(int) $row->combinacion_id;
+            if (! isset($idx[$k])) {
+                $idx[$k] = ['lote' => [], 'ot' => []];
+            }
+            $loteFila = trim((string) ($row->lote ?? ''));
+            $idx[$k]['lote'][$loteFila][] = $row;
+            $otFila = (int) ($row->ordentrabajo_id ?? 0);
+            if ($otFila > 0) {
+                $idx[$k]['ot'][$otFila][] = $row;
+            }
+        }
+        self::$precargaPorArticuloCombinacion = $idx;
+    }
+
+    /**
+     * @return list<object>
+     */
+    private static function filasPrecarga(int $articuloId, int $combinacionId, string $loteCodigo, int $otId): array
+    {
+        $grupo = self::$precargaPorArticuloCombinacion[$articuloId.'|'.$combinacionId] ?? ['lote' => [], 'ot' => []];
+        $loteCodigo = trim($loteCodigo);
+        $out = [];
+        $vistos = [];
+        foreach ($grupo['lote'][$loteCodigo] ?? [] as $row) {
+            $vistos[spl_object_id($row)] = true;
+            $out[] = $row;
+        }
+        if ($otId > 0) {
+            foreach ($grupo['ot'][$otId] ?? [] as $row) {
+                $oid = spl_object_id($row);
+                if (isset($vistos[$oid])) {
+                    continue;
+                }
+                $vistos[$oid] = true;
+                $out[] = $row;
+            }
         }
 
         return $out;

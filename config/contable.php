@@ -2,6 +2,15 @@
 
 return [
     /*
+    | Año de una fecha de operación. Por debajo de 2000 entra un año de 2 dígitos
+    | (16/10/26 → 0026-10-16) y el asiento sale del mes.
+    */
+    'fecha_grabacion' => [
+        'anio_minimo' => (int) env('CONTABLE_FECHA_GRABACION_ANIO_MINIMO', 2000),
+        'anio_maximo' => (int) env('CONTABLE_FECHA_GRABACION_ANIO_MAXIMO', 2100),
+    ],
+
+    /*
     | Saldos mensuales por cuenta contable (tabla cuentacontable_saldo_mes).
     | Mantenidos on-line por Asiento_MovimientoObserver cuando está habilitado.
     | Desactivado por defecto: activar tras contable:reconstruir-saldos-cuenta-mes.
@@ -180,6 +189,35 @@ return [
         // false = solo mail cuando hay alerta
         'mail_siempre' => filter_var(
             env('CONTABLE_ASIENTO_SUBDIARIO_DUP_AUDITOR_MAIL_SIEMPRE', false),
+            FILTER_VALIDATE_BOOLEAN
+        ),
+    ],
+
+    /*
+    | Control diario: facturas de proveedor e I/E cuyo prorrateo de centros de costo
+    | quedó grabado en un solo centro. Solo lectura; no reasigna centros.
+    | Comando: contable:control-prorrateo-cc
+    | Email vacío cae al auditor de asientos subdiario duplicados y luego a saldos.
+    */
+    'prorrateo_cc_control' => [
+        'habilitada' => filter_var(
+            env('CONTABLE_PRORRATEO_CC_HABILITADA', true),
+            FILTER_VALIDATE_BOOLEAN
+        ),
+        'hora' => env('CONTABLE_PRORRATEO_CC_HORA', '09:10'),
+        'email' => env(
+            'CONTABLE_PRORRATEO_CC_EMAIL',
+            env('CONTABLE_ASIENTO_SUBDIARIO_DUP_AUDITOR_EMAIL', env('CONTABLE_SALDOS_INTEGRIDAD_EMAIL', ''))
+        ),
+        'ventana_dias' => max(1, (int) env('CONTABLE_PRORRATEO_CC_VENTANA_DIAS', 7)),
+        'pendientes_dias' => max(0, (int) env('CONTABLE_PRORRATEO_CC_PENDIENTES_DIAS', 90)),
+        'mail_siempre' => filter_var(
+            env('CONTABLE_PRORRATEO_CC_MAIL_SIEMPRE', false),
+            FILTER_VALIDATE_BOOLEAN
+        ),
+        'max_filas_mail' => max(10, (int) env('CONTABLE_PRORRATEO_CC_MAX_FILAS_MAIL', 80)),
+        'incluir_aviso_mail' => filter_var(
+            env('CONTABLE_PRORRATEO_CC_INCLUIR_AVISO_MAIL', false),
             FILTER_VALIDATE_BOOLEAN
         ),
     ],

@@ -52,7 +52,8 @@ class GastronomiaControlCtamovRendgDiaAnita extends Command
         $this->comment('  2. Rendiciones: Σ rendg_total_z − Σ rendg_tot_nc (rendgastro Anita).');
         $this->comment('  3. Venta Informix: Σ venta Anita + RMV Z vending del día (rendgastro Anita; 0 si no hay filas).');
         $this->comment('  4. Venta ERP: Σ venta MySQL + maquinavending_rendicion (detalle en venta_erp_tabla / venta_erp_vending).');
-        $this->comment('  5. Flash (caja): Σ flash_ayb + flash_estac por jornada (Informix tabla flash).');
+        $this->comment('  5. Flash (caja): Σ flash_ayb + flash_estac por jornada ('
+            .(\App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp() ? 'flash_caja ERP' : 'Informix tabla flash').').');
         $dirReportes = config('gastronomia.control_ctamov_rendg_dia_anita.directorio_reportes', 'reportes/gastronomia/cuadre_jornada');
         $this->comment('Reporte CSV: storage/app/'.$dirReportes.'/cuadre_jornada_{desde}_{hasta}.csv');
         if ($soloReporte) {

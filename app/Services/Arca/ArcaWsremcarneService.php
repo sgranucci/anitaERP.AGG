@@ -203,6 +203,53 @@ class ArcaWsremcarneService
     }
 
     /**
+     * Historial de estados del remito. ARCA devuelve el estado como descripción («Aceptado»).
+     *
+     * @return list<array{estado: string, fecha: string, cuit_usuario: string, desc_usuario: string}>
+     */
+    public function consultarEstadosRemito(int $empresaId, int $codRemito): array
+    {
+        $this->assertHabilitado();
+        $cuit = $this->cuitRepresentada($empresaId, null);
+        $ctx = $this->resolveWsaaContext($empresaId);
+        $ts = $this->wsaa->getTokenSign((string) config('arca_wsremcarne.wsaa_service_id'), $ctx);
+        $client = $this->soapClient();
+
+        $req = [
+            'authRequest' => [
+                'token' => $ts['token'],
+                'sign' => $ts['sign'],
+                'cuitRepresentada' => $cuit,
+            ],
+            'codRemito' => $codRemito,
+        ];
+
+        try {
+            $raw = $client->consultarEstadosRemito($req);
+        } catch (SoapFault $e) {
+            throw new Exception($this->formatSoapFault('consultarEstadosRemito', $e, $client));
+        }
+
+        $ret = $raw->estadosRemitosReturn ?? null;
+        if (! is_object($ret)) {
+            throw new Exception('wsremcarne: consultarEstadosRemito sin estadosRemitosReturn.');
+        }
+        $this->assertSinErrores($ret, 'consultarEstadosRemito');
+
+        $estados = [];
+        foreach ($this->nodosLista($ret->arrayEstados->estados ?? null) as $item) {
+            $estados[] = [
+                'estado' => trim((string) ($item->estado ?? '')),
+                'fecha' => substr((string) ($item->fecha ?? ''), 0, 10),
+                'cuit_usuario' => trim((string) ($item->cuitUsuario ?? '')),
+                'desc_usuario' => trim((string) ($item->descUsuario ?? '')),
+            ];
+        }
+
+        return $estados;
+    }
+
+    /**
      * El receptor informa la recepción. ACE = aceptación total (entregado).
      *
      * @param  list<array{orden: int, kilos: float, unidades: float}>  $mercaderias

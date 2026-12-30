@@ -19,8 +19,62 @@
         return new Date(anio, mes, 0).getDate();
     }
 
+    // Pago a cuenta Salta: fechas libres. El hasta copia al desde hasta que el usuario lo cambia.
+    var modoFechas = false;
+    var hastaManual = false;
+    var liquidacionPrevia = '1';
+
+    function esPagoCuentaSalta(tipo) {
+        return tipo === 'acta_salta';
+    }
+
+    function acompanarHasta() {
+        if (!modoFechas) {
+            return;
+        }
+        var desde = String($('#fecha_desde').val() || '');
+        if (!desde) {
+            return;
+        }
+        if (!hastaManual || String($('#fecha_hasta').val() || '') < desde) {
+            $('#fecha_hasta').val(desde);
+            hastaManual = false;
+        }
+        $('#fecha_hasta').attr('min', desde);
+    }
+
+    function marcarHastaManual() {
+        if (modoFechas) {
+            hastaManual = String($('#fecha_hasta').val() || '') !== String($('#fecha_desde').val() || '');
+        }
+    }
+
+    function aplicarModoFechas(activo) {
+        if (activo && !modoFechas) {
+            var $liquidacion = $('#liquidacion');
+            var yaVienePorFechas = !$('#fecha_desde').prop('readonly');
+            if (!yaVienePorFechas) {
+                liquidacionPrevia = String($liquidacion.val() || '1');
+                var hoy = String($('#fecha_desde').data('hoy') || '');
+                $('#fecha_desde, #fecha_hasta').val(hoy);
+            }
+            modoFechas = true;
+            marcarHastaManual();
+            acompanarHasta();
+        } else if (!activo && modoFechas) {
+            modoFechas = false;
+            hastaManual = false;
+            $('#fecha_hasta').removeAttr('min');
+        }
+        $('#fecha_desde, #fecha_hasta').prop('readonly', !activo);
+        $('.js-iibb-periodo').toggleClass('d-none', activo);
+    }
+
     function actualizarFechasDesdeLiquidacion() {
         syncPeriodoFromSelects();
+        if (esPagoCuentaSalta(String($('#tipo').val() || ''))) {
+            return;
+        }
         var periodo = String($('#periodo').val() || '');
         var liquidacion = parseInt($('#liquidacion').val(), 10) || 0;
         if (!/^\d{6}$/.test(periodo)) {
@@ -64,11 +118,20 @@
         var caba = esCaba(tipo);
         var rioNegro = esRioNegro(tipo);
         var salta = esSalta(tipo);
-        var mensual = caba || rioNegro || salta;
+        var porFechas = esPagoCuentaSalta(tipo);
+        var mensual = !porFechas && (caba || rioNegro || salta);
+        aplicarModoFechas(porFechas);
         $('#liquidacion option').each(function () {
             var valor = parseInt(this.value, 10);
-            this.disabled = mensual && (valor === 1 || valor === 2);
+            this.disabled = porFechas
+                ? valor !== 0
+                : (valor === 0 || (mensual && (valor === 1 || valor === 2)));
         });
+        if (porFechas) {
+            $('#liquidacion').val('0');
+        } else if (String($('#liquidacion').val() || '0') === '0') {
+            $('#liquidacion').val(liquidacionPrevia === '0' ? '1' : liquidacionPrevia);
+        }
         if (mensual && parseInt($('#liquidacion').val(), 10) !== 3) {
             $('#liquidacion').val('3');
         }
@@ -153,6 +216,8 @@
         actualizarFechasDesdeLiquidacion();
         aplicarFisco();
         $('#periodo_mes_num, #periodo_anio, #liquidacion').on('change', actualizarFechasDesdeLiquidacion);
+        $('#fecha_desde').on('change', acompanarHasta);
+        $('#fecha_hasta').on('change', marcarHastaManual);
         $('#tipo').on('change', aplicarFisco);
         $('#empresa_id').on('change', refrescarTipos);
 

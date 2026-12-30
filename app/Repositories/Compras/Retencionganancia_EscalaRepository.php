@@ -4,6 +4,7 @@ namespace App\Repositories\Compras;
 
 use App\Models\Compras\Retencionganancia;
 use App\Models\Compras\Retencionganancia_Escala;
+use App\Support\Database\EloquentAuditDeleteSupport;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class Retencionganancia_EscalaRepository implements Retencionganancia_EscalaRepositoryInterface
@@ -50,9 +51,9 @@ class Retencionganancia_EscalaRepository implements Retencionganancia_EscalaRepo
 
     public function deletePorRetencionGanancia($retencionganancia_id)
     {
-    	$retencionganancia = $this->model->where('retencionganancia_id', $retencionganancia_id)->delete();
-
-		return $retencionganancia;
+        return EloquentAuditDeleteSupport::each(
+            $this->model->where('retencionganancia_id', $retencionganancia_id)
+        );
     }
 
     public function find($id)

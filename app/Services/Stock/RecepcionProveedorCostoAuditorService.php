@@ -6,8 +6,11 @@ namespace App\Services\Stock;
 
 use App\Mail\Stock\RecepcionProveedorCostoAuditorMail;
 use App\Models\Stock\Articulo;
+use App\Models\Stock\Articulo_Proveedor;
 use App\Models\Stock\Recepcion_Proveedor;
 use App\Services\Ventas\Gastronomia\GastronomiaRecetasReporteService;
+use App\Support\Navegacion\ModoConsultaUrlSupport;
+use App\Support\Stock\ArticuloCambioEnvaseSupport;
 use App\Support\Stock\ArticuloPrecioUltimaCompraSupport;
 use App\Support\Stock\RecepcionProveedorCostoAuditorSupport as Reglas;
 use App\Support\Stock\RecepcionProveedorDepositoSupport;
@@ -34,6 +37,8 @@ final class RecepcionProveedorCostoAuditorService
     public const UM_SIN_CONVERSION = 'UM de línea sin conversión';
 
     public const PROVEEDOR_SIN_COEF = 'Proveedor sin coeficiente';
+
+    public const CAMBIO_ENVASE = 'Cambio de envase';
 
     public const MAESTRO_MODIFICADO = 'Maestro de conversión modificado';
 
@@ -292,6 +297,8 @@ final class RecepcionProveedorCostoAuditorService
     }
 
     /**
+     * Cambios de envase (artículo ligado a un insumo) y demás cambios de conversión del maestro.
+     *
      * @param  array<string, mixed>  $informe
      * @param  array<string, true>  $skusConDesvio
      */
@@ -300,27 +307,52 @@ final class RecepcionProveedorCostoAuditorService
         $audits = DB::table('audits')
             ->where('created_at', '>=', $desde.' 00:00:00')
             ->where('created_at', '<=', $hasta.' 23:59:59')
-            ->where('auditable_type', Articulo::class)
+            ->whereIn('auditable_type', [Articulo::class, Articulo_Proveedor::class])
             ->where('event', 'updated')
             ->orderBy('id')
-            ->get(['id', 'auditable_id', 'user_id', 'old_values', 'new_values', 'created_at']);
+            ->get(['id', 'auditable_type', 'auditable_id', 'user_id', 'old_values', 'new_values', 'created_at']);
 
         $filas = [];
+        $lineaIds = [];
         foreach ($audits as $audit) {
-            $cambios = Reglas::cambiosConversion(
-                (array) (json_decode((string) $audit->old_values, true) ?: []),
+            $esProveedor = $audit->auditable_type === Articulo_Proveedor::class;
+            $antes = (array) (json_decode((string) $audit->old_values, true) ?: []);
+            if ($esProveedor && array_key_exists('articulo_id', $antes)) {
+                // El renglón pasó a otro artículo: no es un cambio de envase.
+                continue;
+            }
+            $cambios = ArticuloCambioEnvaseSupport::cambios(
+                $antes,
                 (array) (json_decode((string) $audit->new_values, true) ?: []),
+                $esProveedor ? ArticuloCambioEnvaseSupport::CAMPOS_PROVEEDOR : ArticuloCambioEnvaseSupport::CAMPOS_ARTICULO,
             );
-            if ($cambios !== []) {
-                $filas[] = [$audit, $cambios];
+            if ($esProveedor) {
+                $cambios = ArticuloCambioEnvaseSupport::sinCargaInicial($cambios);
+            }
+            if ($cambios === []) {
+                continue;
+            }
+            $filas[] = [$audit, $cambios, $esProveedor];
+            if ($esProveedor) {
+                $lineaIds[] = (int) $audit->auditable_id;
             }
         }
         if ($filas === []) {
             return;
         }
 
-        $articuloIds = array_values(array_unique(array_map(fn ($f) => (int) $f[0]->auditable_id, $filas)));
-        $articulos = DB::table('articulo')->whereIn('id', $articuloIds)->get(['id', 'sku', 'descripcion'])->keyBy('id');
+        $lineas = $lineaIds === [] ? collect() : DB::table('articulo_proveedor as ap')
+            ->leftJoin('proveedor as p', 'p.id', '=', 'ap.proveedor_id')
+            ->whereIn('ap.id', array_unique($lineaIds))
+            ->get(['ap.id', 'ap.articulo_id', 'p.nombre as proveedor'])
+            ->keyBy('id');
+        $articuloDe = static fn (array $f): int => $f[2]
+            ? (int) ($lineas->get((int) $f[0]->auditable_id)->articulo_id ?? 0)
+            : (int) $f[0]->auditable_id;
+
+        $articuloIds = array_values(array_unique(array_filter(array_map($articuloDe, $filas))));
+        $articulos = Articulo::query()->whereIn('id', $articuloIds)->get()->keyBy('id');
+        $precios = ArticuloPrecioUltimaCompraSupport::resolverPorArticulos($articulos->all());
         $usuarios = DB::table('usuario')
             ->whereIn('id', array_values(array_unique(array_map(fn ($f) => (int) $f[0]->user_id, $filas))))
             ->pluck('nombre', 'id');
@@ -331,26 +363,52 @@ final class RecepcionProveedorCostoAuditorService
             ->map(fn ($id) => (int) $id)
             ->flip();
 
-        foreach ($filas as [$audit, $cambios]) {
-            $articuloId = (int) $audit->auditable_id;
-            if (! $conCompras->has($articuloId)) {
+        foreach ($filas as $fila) {
+            [$audit, $cambios, $esProveedor] = $fila;
+            $articulo = $articulos->get($articuloDe($fila));
+            if ($articulo === null) {
                 continue;
             }
-            $art = $articulos->get($articuloId);
-            $texto = implode('; ', array_map(fn ($c) => sprintf(
-                '%s: %s → %s',
-                $c['campo'],
-                $this->valorCampo($c['campo'], $c['antes']),
-                $this->valorCampo($c['campo'], $c['despues']),
-            ), $cambios));
-            $this->agregar($informe, $skusConDesvio, self::MAESTRO_MODIFICADO, 'Media', [
+            $articuloId = (int) $articulo->id;
+            $proveedor = $esProveedor ? trim((string) ($lineas->get((int) $audit->auditable_id)->proveedor ?? '')) : '';
+            $textos = ArticuloCambioEnvaseSupport::textosCambios($cambios);
+            $usuario = (string) ($usuarios[(int) $audit->user_id] ?? '');
+            $base = [
                 'fecha' => substr((string) $audit->created_at, 0, 16),
-                'documento' => 'Usuario: '.(string) ($usuarios[(int) $audit->user_id] ?? '#'.(int) $audit->user_id),
-                'proveedor' => '',
-                'sku' => (string) ($art->sku ?? ''),
-                'descripcion' => (string) ($art->descripcion ?? ''),
-                'url' => null,
-                'detalle' => $texto,
+                'documento' => 'Usuario: '.($usuario !== '' ? $usuario : '#'.(int) $audit->user_id),
+                'proveedor' => $proveedor,
+                'sku' => (string) $articulo->sku,
+                'descripcion' => (string) $articulo->descripcion,
+                'url' => ModoConsultaUrlSupport::route('editar_articulo', ['id' => $articuloId]),
+                'detalle' => implode('; ', $textos),
+            ];
+
+            $ficha = ArticuloCambioEnvaseSupport::ficha(
+                $articulo,
+                $esProveedor ? [] : $cambios,
+                $esProveedor ? $textos : [],
+                $precios[$articuloId] ?? ['precio' => null, 'moneda_id' => null],
+            );
+            if ($ficha !== null) {
+                $this->agregar($informe, $skusConDesvio, self::CAMBIO_ENVASE, $esProveedor || $ficha['desvinculado'] ? 'Media' : 'Alta', $base + [
+                    'pista' => implode(' · ', array_filter([
+                        'Insumo: '.$ficha['insumo'],
+                        'Costo: '.$ficha['costo'],
+                        'Recetas que lo usan: '.$ficha['cantidad_recetas'],
+                        $ficha['atencion'],
+                    ])),
+                    'ficha' => $ficha,
+                ]);
+
+                continue;
+            }
+
+            if ($esProveedor
+                || ! $conCompras->has($articuloId)
+                || ArticuloCambioEnvaseSupport::esTipoExcluido((int) ($articulo->tipoarticulo_id ?? 0), (string) $articulo->sku)) {
+                continue;
+            }
+            $this->agregar($informe, $skusConDesvio, self::MAESTRO_MODIFICADO, 'Media', $base + [
                 'pista' => 'Verificar que las recepciones y el maestro proveedor sigan convirtiendo a la nueva UM.',
             ]);
         }
@@ -617,15 +675,6 @@ final class RecepcionProveedorCostoAuditorService
         return $id > 0 ? ($this->unidades[$id] ?? '#'.$id) : 's/UM';
     }
 
-    private function valorCampo(string $campo, string $valor): string
-    {
-        if ($campo === 'unidadmedida_id' && $valor !== '' && ctype_digit($valor)) {
-            return $this->um((int) $valor);
-        }
-
-        return $valor === '' ? '∅' : $valor;
-    }
-
     private function numero(float $n, int $decimales = 2): string
     {
         return number_format($n, $decimales, ',', '.');
@@ -647,8 +696,17 @@ final class RecepcionProveedorCostoAuditorService
 
         $maxFilas = max(10, (int) ($config['max_filas_mail'] ?? 80));
         $informeMail = $informe;
-        $informeMail['hallazgos'] = array_slice($informe['hallazgos'], 0, $maxFilas);
-        $informeMail['hallazgos_truncados'] = count($informe['hallazgos']) > $maxFilas;
+        // Los cambios de envase van en su propia sección, arriba: no compiten por el tope de filas.
+        [$envases, $desfasajes] = collect($informe['hallazgos'])
+            ->partition(fn (array $h): bool => $h['tipo'] === self::CAMBIO_ENVASE);
+        [$desvinculados, $conInsumo] = $envases->partition(fn (array $h): bool => $h['ficha']['desvinculado']);
+        $informeMail['cambios_envase'] = $conInsumo->take($maxFilas)->values()->all();
+        $informeMail['cambios_envase_truncados'] = $conInsumo->count() > $maxFilas;
+        $informeMail['cambios_envase_desvinculados'] = $desvinculados->values()->all();
+        $informeMail['cambios_envase_total'] = $envases->count();
+        $informeMail['hallazgos'] = $desfasajes->take($maxFilas)->values()->all();
+        $informeMail['hallazgos_total'] = $desfasajes->count();
+        $informeMail['hallazgos_truncados'] = $desfasajes->count() > $maxFilas;
 
         try {
             Mail::to(array_map('trim', explode(',', $destino)))->send(new RecepcionProveedorCostoAuditorMail($informeMail));

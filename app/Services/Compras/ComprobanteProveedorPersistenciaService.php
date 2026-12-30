@@ -23,6 +23,7 @@ use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorConceptoIvaTipos;
+use App\Support\Compras\ComprobanteProveedorConceptoCcRepetidoSupport;
 use App\Support\Compras\ComprobanteProveedorConceptosIvaCoherenciaSupport;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
 use App\Support\Compras\ComprobanteProveedorCuotasTotalSupport;
@@ -419,6 +420,24 @@ class ComprobanteProveedorPersistenciaService
             }
         }
 
+        if (\App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::esAutomaticaDesdeTipoId(
+            (int) $payload['tipotransaccion_compra_id']
+        )) {
+            if (trim((string) ($payload['letra'] ?? '')) === '') {
+                $payload['letra'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::LETRA_DEFAULT;
+            }
+            if ($request->input('sucursal') === null || $request->input('sucursal') === '') {
+                $payload['sucursal'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::SUCURSAL_DEFAULT;
+            }
+            if ((int) ($payload['numerocomprobante'] ?? 0) <= 0) {
+                $payload['numerocomprobante'] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::siguienteNumero(
+                    (int) $payload['empresa_id'],
+                    (int) $payload['tipotransaccion_compra_id'],
+                    (int) $payload['sucursal'],
+                );
+            }
+        }
+
         ComprobanteProveedorUnicidadSupport::assertUnico(
             (int) $payload['empresa_id'],
             (int) $payload['tipotransaccion_compra_id'],
@@ -495,6 +514,7 @@ class ComprobanteProveedorPersistenciaService
         app(ContratoValidacionAbonoService::class)->asegurarParaComprobante($comprobante);
         app(ComprobanteProveedorDiferenciaCambioAvisoService::class)->sincronizarBorrador($comprobante);
         app(ComprobanteProveedorAnticipoDesvioAvisoService::class)->sincronizarBorrador($comprobante);
+        $this->anexarAvisoRepartoCentros($comprobante);
 
         return $comprobante;
     }
@@ -655,6 +675,7 @@ class ComprobanteProveedorPersistenciaService
         app(ContratoValidacionAbonoService::class)->asegurarParaComprobante($comprobante);
         app(ComprobanteProveedorDiferenciaCambioAvisoService::class)->sincronizarBorrador($comprobante);
         app(ComprobanteProveedorAnticipoDesvioAvisoService::class)->sincronizarBorrador($comprobante);
+        $this->anexarAvisoRepartoCentros($comprobante);
 
         return $comprobante;
     }
@@ -842,6 +863,10 @@ class ComprobanteProveedorPersistenciaService
                 'monto' => $concepto->monto,
             ]);
         }
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertComprobante($comprobante->fresh([
+            'comprobante_proveedor_conceptos',
+            'comprobante_proveedor_debe_gastos',
+        ]) ?? $comprobante);
 
         foreach ($prefill['articulos'] ?? [] as $i => $articulo) {
             Comprobante_Proveedor_Articulo::query()->create([
@@ -974,8 +999,7 @@ class ComprobanteProveedorPersistenciaService
             'fechaiva' => $request->input('fechaiva'),
             'fechavencimiento' => $request->input('fechavencimiento'),
             'fecharecepcion' => $request->input('fecharecepcion'),
-            'subtotal' => MontoEsArSupport::parse($request->input('subtotal', 0)),
-            'total' => MontoEsArSupport::parse($request->input('total', 0)),
+            ...$this->totalesCabeceraDesdeRequest($request),
             'moneda_id' => (int) $request->input('moneda_id', 1),
             'cotizacion' => ComprobanteProveedorCotizacionSupport::cotizacionParaGrabar(
                 (int) $request->input('moneda_id', 1),
@@ -997,6 +1021,52 @@ class ComprobanteProveedorPersistenciaService
             'origen_entrada' => $origen,
             'pararevisar' => $request->boolean('pararevisar'),
         ];
+    }
+
+    /**
+     * El total y el subtotal de pantalla son readonly. Si llegan en 0 y hay conceptos con importe,
+     * se toma la suma de los renglones para no grabar una cabecera vacía.
+     *
+     * @return array{subtotal: float, total: float}
+     */
+    private function totalesCabeceraDesdeRequest(Request $request): array
+    {
+        $subtotal = MontoEsArSupport::parse($request->input('subtotal', 0));
+        $total = MontoEsArSupport::parse($request->input('total', 0));
+        $ids = array_values((array) $request->input('concepto_ivacompra_ids', []));
+        $montos = array_values((array) $request->input('montos', []));
+        $suma = 0.0;
+        $sumaNeto = 0.0;
+        $idsConsulta = [];
+        foreach ($ids as $id) {
+            if ((int) $id > 0) {
+                $idsConsulta[] = (int) $id;
+            }
+        }
+        $tipos = $idsConsulta === []
+            ? []
+            : DB::table('concepto_ivacompra')->whereIn('id', array_unique($idsConsulta))->pluck('tipoconcepto', 'id')->all();
+        foreach ($ids as $i => $id) {
+            $id = (int) $id;
+            if ($id <= 0) {
+                continue;
+            }
+            $monto = MontoEsArSupport::parse($montos[$i] ?? 0);
+            $suma += $monto;
+            if (ComprobanteProveedorConceptoIvaTipos::esNeto((string) ($tipos[$id] ?? ''))) {
+                $sumaNeto += $monto;
+            }
+        }
+        $suma = round($suma, 2);
+        $sumaNeto = round($sumaNeto, 2);
+        if (abs($total) < 0.005 && abs($suma) >= 0.005) {
+            $total = $suma;
+        }
+        if (abs($subtotal) < 0.005 && abs($sumaNeto) >= 0.005) {
+            $subtotal = $sumaNeto;
+        }
+
+        return ['subtotal' => $subtotal, 'total' => $total];
     }
 
     /**
@@ -1054,8 +1124,8 @@ class ComprobanteProveedorPersistenciaService
     }
 
     /**
-     * Factura con pagos: se cambian cuentas y centros de costo.
-     * El total, los importes de los conceptos, las cuotas y las aplicaciones quedan.
+     * Factura con pagos: se cambian cuentas, centros de costo y el desglose de conceptos.
+     * El total, la deuda con el proveedor, las cuotas y las aplicaciones quedan.
      */
     private function reimputarCuentasConservandoPagos(Request $request, Comprobante_Proveedor $comprobante): Comprobante_Proveedor
     {
@@ -1091,14 +1161,33 @@ class ComprobanteProveedorPersistenciaService
         ]);
 
         $totalGuardado = round(abs((float) ($comprobante->total ?? 0)), 2);
-        $lineas = $this->assertConceptosConservanMontos($comprobante, $request, $totalGuardado);
+        $lineas = $this->lineasConceptosConservandoTotal($request, $totalGuardado);
+        $cambiaConceptos = $this->conceptosCambian($comprobante, $lineas);
+        if ($cambiaConceptos) {
+            // El tipo y la OC son los grabados: con pagos la cabecera no se modifica.
+            $request->merge([
+                'tipotransaccion_compra_id' => (int) $comprobante->tipotransaccion_compra_id,
+                'ordencompra_id' => (int) ($comprobante->ordencompra_id ?? 0) ?: null,
+            ]);
+            $this->alinearConceptosAlTipo($request);
+            $lineas = $this->lineasConceptosConservandoTotal($request, $totalGuardado);
+        }
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas, null, $comprobante);
 
         $snapshotConceptos = [];
         foreach ($comprobante->comprobante_proveedor_conceptos as $fila) {
             $snapshotConceptos[(int) $fila->id] = [
+                'concepto_ivacompra_id' => (int) $fila->concepto_ivacompra_id,
+                'orden' => (int) ($fila->orden ?? 0),
+                'monto' => $fila->monto,
                 'cuentacontabledebe_id' => $fila->cuentacontabledebe_id,
                 'centrocosto_id' => $fila->centrocosto_id,
             ];
+        }
+        $subtotalAnterior = $comprobante->subtotal;
+        $concmovAnterior = $this->lineasConcmov($comprobante);
+        if ($cambiaConceptos) {
+            app(ComprobanteProveedorAnitaSyncService::class)->assertConceptosCoinciden($comprobante, $concmovAnterior);
         }
         $snapshotGastos = $comprobante->comprobante_proveedor_debe_gastos
             ->map(static fn ($fila) => [
@@ -1114,10 +1203,16 @@ class ComprobanteProveedorPersistenciaService
         $payloadNuevo = [];
         $totalTexto = number_format($totalGuardado, 2, ',', '.');
 
-        DB::transaction(function () use ($request, $comprobante, $lineas, $totalGuardado, &$payloadAnterior, &$payloadNuevo) {
-            $this->aplicarCuentasYCentrosSinCambiarMontos($comprobante, $lineas);
+        DB::transaction(function () use ($request, $comprobante, $lineas, $cambiaConceptos, $totalGuardado, &$payloadAnterior, &$payloadNuevo) {
+            if ($cambiaConceptos) {
+                $comprobante = $this->reemplazarConceptosConMismoTotal($request, $comprobante, $lineas);
+            } else {
+                $this->aplicarCuentasYCentrosSinCambiarMontos($comprobante, $lineas);
+            }
             if ($request->exists('debe_gasto_cuenta_ids') || $request->exists('debe_gasto_importes')) {
                 $this->sincronizarDebeGastos($request, $comprobante);
+            } elseif ($cambiaConceptos) {
+                $this->assertRepartoGuardadoCuadraConNeto($comprobante);
             }
 
             $fresco = $this->comprobanteRepository->find((int) $comprobante->id);
@@ -1133,7 +1228,7 @@ class ComprobanteProveedorPersistenciaService
                     'No se puede actualizar: el comprobante tiene pagos y el monto total pasaría de '
                     .number_format($totalGuardado, 2, ',', '.')
                     .' a '.number_format($totalTras, 2, ',', '.')
-                    .'. Puede cambiar las cuentas y los centros de costo mientras el total quede igual.'
+                    .'. Puede cambiar conceptos, cuentas y centros de costo mientras el total quede igual.'
                 );
             }
             if (! empty($preview['cuentas_pendientes'])) {
@@ -1147,6 +1242,9 @@ class ComprobanteProveedorPersistenciaService
                 $preview['payload_asiento']
             );
             $payloadNuevo = $preview['payload_asiento'];
+            if ($cambiaConceptos) {
+                $this->assertDeudaProveedorSinCambios($payloadAnterior, $payloadNuevo);
+            }
         });
 
         $fresco = $this->comprobanteRepository->find((int) $comprobante->id);
@@ -1157,15 +1255,20 @@ class ComprobanteProveedorPersistenciaService
         if (ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada()) {
             try {
                 $this->asientoService->empujarCtamovAsientoGrabado($fresco, $payloadNuevo);
+                if ($cambiaConceptos) {
+                    app(ComprobanteProveedorAnitaSyncService::class)->resyncConceptos($fresco, $concmovAnterior);
+                }
             } catch (Throwable $e) {
                 $this->restaurarImputacionTrasFalloAnita(
                     (int) $comprobante->id,
                     $snapshotConceptos,
                     $snapshotGastos,
-                    $payloadAnterior
+                    $payloadAnterior,
+                    $cambiaConceptos,
+                    $subtotalAnterior,
                 );
                 throw new RuntimeException(
-                    'No se pudo actualizar el asiento en Anita ('.$e->getMessage()
+                    'No se pudo actualizar Anita ('.$e->getMessage()
                     .'). La imputación volvió a la anterior. El total sigue en '.$totalTexto.'.'
                 );
             }
@@ -1178,12 +1281,19 @@ class ComprobanteProveedorPersistenciaService
             'fecha' => now()->format('Y-m-d'),
             'estado' => ComprobanteProveedorEstados::CONTABILIZADO,
             'usuario_id' => Auth::id(),
-            'observacion' => 'Imputación actualizada con pagos aplicados. El total '.$totalTexto
+            'observacion' => ($cambiaConceptos ? 'Conceptos e imputación actualizados' : 'Imputación actualizada')
+                .' con pagos aplicados. El total '.$totalTexto
                 .' y la cuenta corriente no se modificaron.',
         ]);
 
-        $this->ultimosAvisosControles[] = 'Se actualizaron las cuentas del asiento. El monto total ('
+        if ($cambiaConceptos) {
+            $this->ultimosAvisosControles = array_merge($this->ultimosAvisosControles, $this->avisosConceptosTipo);
+        }
+        $this->ultimosAvisosControles[] = ($cambiaConceptos
+            ? 'Se actualizaron los conceptos y el asiento. El monto total ('
+            : 'Se actualizaron las cuentas del asiento. El monto total (')
             .$totalTexto.') y los pagos quedaron igual.';
+        $this->anexarAvisoRepartoCentros($fresco);
 
         return $fresco->fresh([
             'comprobante_proveedor_conceptos',
@@ -1196,11 +1306,8 @@ class ComprobanteProveedorPersistenciaService
     /**
      * @return list<array<string, mixed>>
      */
-    private function assertConceptosConservanMontos(
-        Comprobante_Proveedor $comprobante,
-        Request $request,
-        float $totalGuardado,
-    ): array {
+    private function lineasConceptosConservandoTotal(Request $request, float $totalGuardado): array
+    {
         $lineas = ComprobanteProveedorConceptosIvaCoherenciaSupport::lineasDesdeArrays(
             $request->input('concepto_ivacompra_ids', []),
             $request->input('montos', []),
@@ -1219,37 +1326,132 @@ class ComprobanteProveedorPersistenciaService
                 'No se puede actualizar: el comprobante tiene pagos y el monto total pasaría de '
                 .number_format($totalGuardado, 2, ',', '.')
                 .' a '.number_format($suma, 2, ',', '.')
-                .'. Puede cambiar las cuentas y los centros de costo mientras el total quede igual.'
+                .'. Puede cambiar conceptos, cuentas y centros de costo mientras el total quede igual.'
             );
         }
 
+        return $lineas;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private function conceptosCambian(Comprobante_Proveedor $comprobante, array $lineas): bool
+    {
         $guardados = $comprobante->comprobante_proveedor_conceptos
             ->filter(static fn ($fila) => abs((float) ($fila->monto ?? 0)) >= 0.0001)
             ->sortBy(static fn ($fila) => sprintf('%08d-%08d', (int) ($fila->orden ?? 0), (int) $fila->id))
             ->values();
 
         if ($guardados->count() !== count($lineas)) {
-            throw new RuntimeException(
-                'No se puede actualizar: el comprobante tiene pagos. Los conceptos y sus importes tienen que quedar igual'
-                .' (el total sigue en '.number_format($totalGuardado, 2, ',', '.').').'
-                .' Puede cambiar las cuentas y los centros de costo.'
-            );
+            return true;
         }
-
         foreach ($guardados as $i => $fila) {
-            $linea = $lineas[$i];
-            $conceptoOk = (int) ($fila->concepto_ivacompra_id ?? 0) === (int) ($linea['concepto_ivacompra_id'] ?? 0);
-            $montoOk = abs((float) ($fila->monto ?? 0) - (float) ($linea['monto'] ?? 0)) <= 0.01;
-            if (! $conceptoOk || ! $montoOk) {
-                throw new RuntimeException(
-                    'No se puede actualizar: el comprobante tiene pagos. Los importes de los conceptos tienen que quedar igual'
-                    .' (el total sigue en '.number_format($totalGuardado, 2, ',', '.').').'
-                    .' Puede cambiar las cuentas y los centros de costo.'
-                );
+            if ((int) ($fila->concepto_ivacompra_id ?? 0) !== (int) ($lineas[$i]['concepto_ivacompra_id'] ?? 0)
+                || abs((float) ($fila->monto ?? 0) - (float) ($lineas[$i]['monto'] ?? 0)) >= 0.005) {
+                return true;
             }
         }
 
-        return $lineas;
+        return false;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     */
+    private function reemplazarConceptosConMismoTotal(
+        Request $request,
+        Comprobante_Proveedor $comprobante,
+        array $lineas,
+    ): Comprobante_Proveedor {
+        EloquentAuditDeleteSupport::each(
+            Comprobante_Proveedor_Concepto::query()->where('comprobante_proveedor_id', (int) $comprobante->id)
+        );
+        $this->sincronizarConceptos($request, $comprobante);
+
+        // Sin las relaciones viejas: el reparto de gasto y el asiento se calculan con los conceptos nuevos.
+        $fresco = $this->comprobanteRepository->find((int) $comprobante->id)?->fresh();
+        if (! $fresco) {
+            throw new RuntimeException('Comprobante de proveedor inexistente.');
+        }
+        $totales = ComprobanteProveedorConceptosIvaCoherenciaSupport::totalesCabeceraDesdeLineas($lineas);
+        if ($totales !== null) {
+            $fresco->subtotal = $totales['subtotal'];
+            $fresco->save();
+        }
+
+        return $fresco;
+    }
+
+    /**
+     * El formulario no mandó el reparto de gasto: el que está grabado tiene que sumar el neto nuevo.
+     */
+    private function assertRepartoGuardadoCuadraConNeto(Comprobante_Proveedor $comprobante): void
+    {
+        $reparto = ComprobanteProveedorDebeGastoSupport::lineasDesdeComprobante($comprobante);
+        if ($reparto === [] || ! $this->modoPermiteRepartoGasto($comprobante)) {
+            return;
+        }
+
+        $comprobante->loadMissing('comprobante_proveedor_conceptos.concepto_ivacompras');
+        ConceptoIvacompraFormulaSupport::inferirTiposYTasasEnColeccion(
+            $comprobante->comprobante_proveedor_conceptos
+                ->map(static fn ($l) => $l->concepto_ivacompras)
+                ->filter()
+                ->keyBy('id')
+        );
+        ComprobanteProveedorDebeGastoSupport::assertSumaCuadraConNeto(
+            $reparto,
+            ComprobanteProveedorDebeGastoSupport::totalNetoImputable($comprobante)
+        );
+    }
+
+    /**
+     * Los pagos están aplicados contra esa deuda: el asiento nuevo tiene que dejarla igual.
+     *
+     * @param  array<string, mixed>  $anterior
+     * @param  array<string, mixed>  $nuevo
+     */
+    private function assertDeudaProveedorSinCambios(array $anterior, array $nuevo): void
+    {
+        $cuentas = [];
+        foreach ($nuevo['origenes'] ?? [] as $i => $origen) {
+            if ($origen === 'proveedor') {
+                $cuentas[(int) ($nuevo['cuentacontable_ids'][$i] ?? 0)] = true;
+            }
+        }
+        $saldo = static function (array $payload) use ($cuentas): float {
+            $suma = 0.0;
+            foreach ($payload['cuentacontable_ids'] ?? [] as $i => $cuentaId) {
+                if (isset($cuentas[(int) $cuentaId])) {
+                    $suma += (float) ($payload['debes'][$i] ?? 0) - (float) ($payload['haberes'][$i] ?? 0);
+                }
+            }
+
+            return round($suma, 2);
+        };
+
+        if ($cuentas === [] || abs($saldo($anterior) - $saldo($nuevo)) > 0.01) {
+            throw new RuntimeException(
+                'No se puede actualizar: el comprobante tiene pagos y el asiento nuevo cambiaría la deuda con el proveedor.'
+            );
+        }
+    }
+
+    /**
+     * @return list<array{concepto: int, importe: float}>  código Anita e importe
+     */
+    private function lineasConcmov(Comprobante_Proveedor $comprobante): array
+    {
+        $comprobante->loadMissing('comprobante_proveedor_conceptos.concepto_ivacompras');
+
+        return $comprobante->comprobante_proveedor_conceptos
+            ->map(static fn ($fila): array => [
+                'concepto' => (int) ($fila->concepto_ivacompras?->codigo ?? 0),
+                'importe' => (float) $fila->monto,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -1304,7 +1506,7 @@ class ComprobanteProveedorPersistenciaService
     }
 
     /**
-     * @param  array<int, array{cuentacontabledebe_id: mixed, centrocosto_id: mixed}>  $snapshotConceptos
+     * @param  array<int, array<string, mixed>>  $snapshotConceptos  fila completa por id
      * @param  list<array{orden: int, cuentacontable_id: int, importe: float, centrocosto_id: ?int}>  $snapshotGastos
      * @param  array<string, mixed>  $payloadAnterior
      */
@@ -1313,14 +1515,29 @@ class ComprobanteProveedorPersistenciaService
         array $snapshotConceptos,
         array $snapshotGastos,
         array $payloadAnterior,
+        bool $cambiaConceptos = false,
+        mixed $subtotalAnterior = null,
     ): void {
         $comprobante = $this->comprobanteRepository->find($comprobanteId);
         if (! $comprobante) {
             return;
         }
+        $concmovNuevo = $cambiaConceptos ? $this->lineasConcmov($comprobante) : [];
 
-        DB::transaction(function () use ($comprobante, $snapshotConceptos, $snapshotGastos, $payloadAnterior) {
-            foreach ($snapshotConceptos as $conceptoFilaId => $previo) {
+        DB::transaction(function () use ($comprobante, $snapshotConceptos, $snapshotGastos, $payloadAnterior, $cambiaConceptos, $subtotalAnterior) {
+            if ($cambiaConceptos) {
+                EloquentAuditDeleteSupport::each(
+                    Comprobante_Proveedor_Concepto::query()->where('comprobante_proveedor_id', (int) $comprobante->id)
+                );
+                foreach ($snapshotConceptos as $previo) {
+                    Comprobante_Proveedor_Concepto::query()->create(
+                        ['comprobante_proveedor_id' => (int) $comprobante->id] + $previo
+                    );
+                }
+                $comprobante->subtotal = $subtotalAnterior;
+                $comprobante->save();
+            }
+            foreach ($cambiaConceptos ? [] : $snapshotConceptos as $conceptoFilaId => $previo) {
                 $filaConcepto = Comprobante_Proveedor_Concepto::query()->find((int) $conceptoFilaId);
                 if (! $filaConcepto) {
                     continue;
@@ -1355,6 +1572,18 @@ class ComprobanteProveedorPersistenciaService
             } catch (Throwable $e) {
                 $this->ultimosAvisosControles[] = 'Anita no pudo volver al asiento anterior: '.$e->getMessage();
             }
+            if ($cambiaConceptos) {
+                try {
+                    // Pudo quedar a mitad de camino: se sacan los renglones nuevos y los viejos, y se graban los viejos.
+                    $restaurado = $comprobante->fresh();
+                    app(ComprobanteProveedorAnitaSyncService::class)->resyncConceptos(
+                        $restaurado,
+                        array_merge($concmovNuevo, $this->lineasConcmov($restaurado)),
+                    );
+                } catch (Throwable $e) {
+                    $this->ultimosAvisosControles[] = 'Anita no pudo volver a los conceptos anteriores: '.$e->getMessage();
+                }
+            }
         }
     }
 
@@ -1379,6 +1608,7 @@ class ComprobanteProveedorPersistenciaService
                 ? Ordencompra::query()->find((int) $comprobante->ordencompra_id)
                 : null);
         $lineas = OrdencompraContratoRutaFacturaSupport::rellenarCuentaManualEnLineas($oc, $lineas, $fechaYmd);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas, null, $comprobante);
 
         foreach ($lineas as $i => $linea) {
             $conceptoId = (int) ($linea['concepto_ivacompra_id'] ?? 0);
@@ -1469,6 +1699,7 @@ class ComprobanteProveedorPersistenciaService
             return;
         }
         ComprobanteProveedorDebeGastoSupport::assertSumaCuadraConNeto($lineas, $neto);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasDebeGasto($lineas, null, $comprobante);
         ComprobanteProveedorNetoCuentaIvaSupport::assertCuentasDebeGasto(
             array_map(static fn (array $l): int => (int) ($l['cuentacontable_id'] ?? 0), $lineas)
         );
@@ -1992,6 +2223,14 @@ class ComprobanteProveedorPersistenciaService
         $this->ultimosAvisosControles = array_values(array_unique(array_merge(
             $this->ultimosAvisosControles,
             [(string) $eval['aviso']]
+        )));
+    }
+
+    private function anexarAvisoRepartoCentros(Comprobante_Proveedor $comprobante): void
+    {
+        $this->ultimosAvisosControles = array_values(array_unique(array_merge(
+            $this->ultimosAvisosControles,
+            $this->asientoService->avisosRepartoCentros($comprobante->fresh() ?? $comprobante)
         )));
     }
 

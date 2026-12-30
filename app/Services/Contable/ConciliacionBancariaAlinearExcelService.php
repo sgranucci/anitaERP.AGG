@@ -9,6 +9,7 @@ use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaHashSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaMatcher;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaPendienteSupport;
 use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReferenciaSupport;
+use App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport;
 use Carbon\Carbon;
 use RuntimeException;
 
@@ -720,7 +721,8 @@ class ConciliacionBancariaAlinearExcelService
         // tipNumero poblado = alineación Anita Bridge (Tip|Numero). Contaduría suele ir solo con $cheques.
         $modoAnita = $tipNumero !== [];
         $tipo = strtoupper(trim((string) ($mov['tipo_comp'] ?? '')));
-        $esTipCheque = in_array($tipo, self::TIPS_CHEQUE, true);
+        $esTipCheque = in_array($tipo, self::TIPS_CHEQUE, true)
+            || ConciliacionBancariaReemplazoEcheqSupport::esPataVigente($mov);
 
         if (ConciliacionBancariaPendienteSupport::esAnulaChequeContable($mov)) {
             // Contaduría: las ANULA se mantienen. Anita Bridge no las lista → se cierran.
@@ -824,7 +826,9 @@ class ConciliacionBancariaAlinearExcelService
     private function numeroChequeTipCheque(array $mov): ?string
     {
         $tipo = strtoupper(trim((string) ($mov['tipo_comp'] ?? '')));
-        if (! in_array($tipo, self::TIPS_CHEQUE, true)) {
+        if (! in_array($tipo, self::TIPS_CHEQUE, true)
+            && ! ConciliacionBancariaReemplazoEcheqSupport::esPataVigente($mov)
+        ) {
             return null;
         }
         $n = ConciliacionBancariaReferenciaSupport::extraerChequeContable($mov);

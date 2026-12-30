@@ -17,7 +17,9 @@
     }
     $logosCabecera = $esExcel ? [] : EmpresaLogoArchivo::logosCabeceraDesdeColeccion($ventas);
     $repartoTexto = FacturaListadoFiltros::formatearRepartoTexto($filtros ?? []);
+    $canalTexto = FacturaListadoFiltros::formatearCanalTexto($filtros ?? []);
     $subtitulo = 'Generado '.date('d/m/Y H:i').' — '.(is_countable($ventas) ? count($ventas) : 0).' registro(s)'
+        .($canalTexto !== '' ? ' — '.$canalTexto : '')
         .($repartoTexto !== '' ? ' — '.$repartoTexto : '')
         .' — Orden: '.FacturaListadoFiltros::formatearOrdenTexto($filtros ?? []);
 

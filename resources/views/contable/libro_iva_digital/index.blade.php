@@ -13,6 +13,7 @@
 <div class="row">
     <div class="col-lg-12">
         @include('includes.mensaje')
+        @include('includes.form-error')
         <div class="card card-info">
             <div class="card-header">
                 <h3 class="card-title">Presentación Libro IVA Digital — cierre de mes</h3>
@@ -147,13 +148,12 @@
                                        id="completar_compras_anita" value="1"
                                        @checked(! empty($filtros['completar_compras_anita']))>
                                 <label class="form-check-label" for="completar_compras_anita">
-                                    Priorizar compras Anita (libro / Portal)
+                                    Completar compras solo en Anita
                                 </label>
                             </div>
                             <small class="form-text text-muted mb-2 d-block">
-                                Lee el libro de Anita de una sola vez (<code>compra</code> con <code>concmov</code>,
-                                por <code>com_fecha_iva</code>). Por ahora no completa con comprobantes que est&eacute;n
-                                s&oacute;lo en el ERP.
+                                El libro de compras sale del ERP. Con el tilde se agregan los comprobantes
+                                del per&iacute;odo que est&eacute;n en Anita y no en el ERP.
                             </small>
 
                             <input type="hidden" name="completar_fsl_anita" value="0">
@@ -190,7 +190,7 @@
                                     <i class="fa fa-download"></i> Solo IVA Simple (CSV)
                                 </a>
                                 <small class="form-text text-muted d-inline-block ml-1">
-                                    El ZIP vuelve a armar el libro. En BSA septiembre tarda cerca de un minuto.
+                                    Cada descarga arma el libro de nuevo. En BSA septiembre tarda cerca de un minuto.
                                 </small>
                             @endif
                         </div>
@@ -198,6 +198,49 @@
                 </form>
 
                     @if ($consultado && $resultado)
+                    @php
+                        $conBorradorLid = ($borrador ?? null) !== null || ($borrador_error ?? null) !== null;
+                        $tabActivaLid = ! $conBorradorLid || ($tab_activa ?? 'borrador') === 'detalle' ? 'detalle' : 'borrador';
+                    @endphp
+                    @if ($conBorradorLid)
+                    <ul class="nav nav-tabs mb-3" id="tabs-libro-iva-digital" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link {{ $tabActivaLid === 'borrador' ? 'active' : '' }}"
+                               id="tab-lid-borrador"
+                               data-toggle="tab"
+                               href="#pane-lid-borrador"
+                               role="tab"
+                               aria-controls="pane-lid-borrador"
+                               aria-selected="{{ $tabActivaLid === 'borrador' ? 'true' : 'false' }}">
+                                <i class="fa fa-clipboard-check"></i> Borrador
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link {{ $tabActivaLid === 'detalle' ? 'active' : '' }}"
+                               id="tab-lid-detalle"
+                               data-toggle="tab"
+                               href="#pane-lid-detalle"
+                               role="tab"
+                               aria-controls="pane-lid-detalle"
+                               aria-selected="{{ $tabActivaLid === 'detalle' ? 'true' : 'false' }}">
+                                <i class="fa fa-table"></i> Detalle y archivos
+                            </a>
+                        </li>
+                    </ul>
+                    @endif
+                    <div class="tab-content" id="tabs-libro-iva-digital-content">
+                        @if ($conBorradorLid)
+                        <div class="tab-pane fade {{ $tabActivaLid === 'borrador' ? 'show active' : '' }}"
+                             id="pane-lid-borrador" role="tabpanel" aria-labelledby="tab-lid-borrador">
+                            @if ($borrador_error)
+                                <div class="alert alert-danger">{{ $borrador_error }}</div>
+                            @else
+                                @include('contable.libro_iva_digital._borrador', ['b' => $borrador])
+                            @endif
+                        </div>
+                        @endif
+                        <div class="tab-pane fade {{ $tabActivaLid === 'detalle' ? 'show active' : '' }}"
+                             id="pane-lid-detalle" role="tabpanel" aria-labelledby="tab-lid-detalle">
                     <p class="text-muted small mb-2">
                         Ventas filtradas por
                         @if (! empty($resultado['opciones']['por_fecha_jornada']) || ! empty($resultado['ventas']['resumen']['por_fecha_jornada']))
@@ -222,7 +265,7 @@
                             CF computable = IVA del comprobante
                         @endif
                         @if (! empty($resultado['opciones']['completar_compras_anita']) || ! empty($resultado['compras']['resumen']['completar_compras_anita']))
-                            ; compras le&iacute;das de Anita
+                            ; compras del ERP, completadas con las que solo est&aacute;n en Anita
                         @endif
                         @if (! empty($resultado['opciones']['completar_fsl_anita']) || ! empty($resultado['ventas']['resumen']['completar_fsl_anita']))
                             ; FSL m&aacute;quinas completadas desde Anita
@@ -508,9 +551,9 @@
                             El CSV de crédito solo admite gravado + IVA. Las NC van en <strong>Neto NC</strong>
                             e <strong>IVA restitución</strong> (Portal = gravado − NC).
                             En el TXT, las facturas C (monotributo) van en no gravado para que
-                            el total cierre; el tipo 011-016 las identifica. En este resumen
+                            el total cierre; el tipo 011-016 y la FCE C 211-216 las identifican. En este resumen
                             quedan en <strong>Monotributo</strong> para cruzar con el Libro IVA
-                            Compras de Anita (Portal suele sumarlas en «No gravado + exento»).
+                            Compras (el Portal suele sumarlas en «No gravado + exento»).
                             El descuento exento (p. ej. Edesur) netea y conserva el signo.
                             Las retenciones SIRTAC de liquidaciones FISE / medio de cobro
                             van a Otros tributos, no a esta columna.
@@ -610,6 +653,8 @@
                         &laquo;Va al IVA ventas&raquo;; no exige CAE; incluye letra T / TurIVA
                         cuando el tipo va al IVA ventas).
                     </p>
+                        </div>
+                    </div>
                 @elseif ($consultado)
                     <p class="text-muted">No se generaron datos para los filtros indicados.</p>
                 @endif
@@ -786,6 +831,48 @@
             }, 500);
             iframe.src = urlConToken(url, token);
         }
+
+        document.addEventListener('click', function (event) {
+            var btn = event.target.closest('.btn-copiar-importe-arca');
+            if (!btn) {
+                return;
+            }
+            var valor = btn.getAttribute('data-valor') || '';
+            var avisar = function () {
+                var orig = btn.innerHTML;
+                btn.innerHTML = '<i class="fa fa-check"></i> Copiado';
+                window.setTimeout(function () {
+                    btn.innerHTML = orig;
+                }, 1200);
+            };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(valor).then(avisar);
+                return;
+            }
+            var campo = document.createElement('textarea');
+            campo.value = valor;
+            campo.style.position = 'fixed';
+            campo.style.opacity = '0';
+            document.body.appendChild(campo);
+            campo.select();
+            try {
+                document.execCommand('copy');
+                avisar();
+            } finally {
+                document.body.removeChild(campo);
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var fila = event.target.closest('.lid-fila-credito');
+            if (!fila) {
+                return;
+            }
+            var detalle = document.getElementById(fila.getAttribute('data-detalle'));
+            if (detalle) {
+                detalle.classList.toggle('d-none');
+            }
+        });
 
         ocultarProcesoOverlay();
         window.addEventListener('pageshow', ocultarProcesoOverlay);

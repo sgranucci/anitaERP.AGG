@@ -25,6 +25,7 @@ return [
         'compras.ordencompra_contrato_vencimiento' => 'compras:alertas-contratos-vencimiento',
         'compras.suscripcion_comprobante_faltante' => 'compras:alertas-suscripcion-comprobantes',
         'compras.comprobante_proveedor_borrador_pendiente' => 'compras:avisar-comprobantes-borrador',
+        'compras.precarga_cambio_tipo_comprobante' => 'compras:control-cambio-tipo-precarga',
         'arca.certificado_vencimiento' => 'arca:avisar-vencimiento-certificados',
         'seguridad.ingreso_proveedor_recordatorio' => 'seguridad:recordatorio-tickets-ingreso',
         'stock.prestamo_recordatorio' => 'prestamo:recordatorios',
@@ -67,6 +68,7 @@ return [
     */
     'programados_entorno' => [
         'flash.distribuir_reportes' => 'agg',
+        'compras.precarga_cambio_tipo_comprobante' => 'agg',
         'flash_crown.distribuir_reportes' => 'crown',
         'tesoreria_crown.avisos' => 'crown',
         'ventas.kilos_pedidos_manana_1' => 'elbierzo',
@@ -120,6 +122,7 @@ return [
         'compras.ordencompra_contrato_vencimiento' => 'comando_artisan',
         'compras.suscripcion_comprobante_faltante' => 'comando_artisan',
         'compras.comprobante_proveedor_borrador_pendiente' => 'comando_artisan',
+        'compras.precarga_cambio_tipo_comprobante' => 'comando_artisan',
         'arca.certificado_vencimiento' => 'comando_artisan',
         'seguridad.ingreso_proveedor_recordatorio' => 'comando_artisan',
         'stock.prestamo_recordatorio' => 'comando_artisan',
@@ -195,6 +198,7 @@ return [
         'stock.recepcion_proveedor_ingresada' => App\Services\Configuracion\Handlers\StockRecepcionProveedorIngresadaAvisoHandler::class,
         'stock.recepcion_proveedor_linea_rechazada' => App\Services\Configuracion\Handlers\StockRecepcionProveedorAvisoHandler::class,
         'stock.recepcion_proveedor_parte_unica' => App\Services\Configuracion\Handlers\StockRecepcionProveedorAvisoHandler::class,
+        'stock.recepcion_proveedor_envase_factura' => App\Services\Configuracion\Handlers\StockRecepcionProveedorEnvaseFacturaAvisoHandler::class,
         'stock.recepcion_proveedor_encuesta' => App\Services\Configuracion\Handlers\StockRecepcionProveedorEncuestaAvisoHandler::class,
         'compras.contrato_validacion_abono_pendiente' => App\Services\Configuracion\Handlers\ComprasContratoValidacionAbonoPendienteAvisoHandler::class,
         'compras.suscripcion_comprobante_faltante' => App\Services\Configuracion\Handlers\ComprasSuscripcionComprobanteFaltanteAvisoHandler::class,
@@ -204,6 +208,7 @@ return [
         'compras.precarga_cotizacion_invalida' => App\Services\Configuracion\Handlers\ComprasPrecargaCotizacionInvalidaAvisoHandler::class,
         'compras.precarga_prorrateo_multi_cc' => App\Services\Configuracion\Handlers\ComprasPrecargaProrrateoMultiCcAvisoHandler::class,
         'compras.comprobante_proveedor_borrador_pendiente' => App\Services\Configuracion\Handlers\ComprasComprobanteProveedorBorradorPendienteAvisoHandler::class,
+        'compras.precarga_cambio_tipo_comprobante' => App\Services\Configuracion\Handlers\ComprasPrecargaCambioTipoAvisoHandler::class,
         'compras.proveedor_padron_arca_suspension' => App\Services\Configuracion\Handlers\ComprasProveedorPadronArcaSuspensionAvisoHandler::class,
         'compras.proveedor_retencion_ganancias_arca_mono' => App\Services\Configuracion\Handlers\ComprasProveedorRetencionGananciasArcaMonoAvisoHandler::class,
         'compras.proveedor_retencion_ganancias_sin_codigo' => App\Services\Configuracion\Handlers\ComprasProveedorRetencionGananciasSinCodigoAvisoHandler::class,
@@ -257,6 +262,7 @@ return [
         'stock.stkmov_int_agrupacion_semanal' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.stkmov_int_agrupacion_semanal_viernes' => App\Services\Configuracion\Handlers\ListadoEnviosProgramadosAvisoHandler::class,
         'stock.control_ferli_ot' => App\Services\Configuracion\Handlers\StockControlFerliOtAvisoHandler::class,
+        'stock.articulo_cambio_envase' => App\Services\Configuracion\Handlers\StockArticuloCambioEnvaseAvisoHandler::class,
     ],
 
 ];

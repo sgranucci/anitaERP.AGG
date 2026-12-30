@@ -23,6 +23,11 @@ class FlashCajaImportarAnita extends Command
 
         $this->line('Bridge: '.ApiAnita::urlBridge());
         $soloFaltantes = (bool) $this->option('solo-faltantes');
+        if (! $soloFaltantes && ! (bool) config('flash_caja_anita.escritura_habilitada', true)) {
+            // Sin envío a Anita, esa copia queda vieja y pisaría correcciones hechas en el ERP.
+            $soloFaltantes = true;
+            $this->warn('El envío del flash a Anita está desactivado: solo se crean días faltantes.');
+        }
         $this->line("Importando flash Anita → flash_caja | {$desde} → {$hasta}"
             .($soloFaltantes ? ' | solo faltantes' : ''));
         $this->line('Mapeo salas: 21→emp1, 38→emp2, 43→emp3');

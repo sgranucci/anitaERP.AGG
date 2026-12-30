@@ -23,7 +23,7 @@ class Concepto_OrdenventaRepository implements Concepto_OrdenventaRepositoryInte
 
     public function all()
     {
-        return $this->model->with('concepto_cuentacontable_ordenventas')->orderBy('nombre','ASC')->get();
+        return $this->model->with(['concepto_cuentacontable_ordenventas', 'impuesto'])->orderBy('nombre','ASC')->get();
     }
 
     public function create(array $data)
@@ -52,7 +52,7 @@ class Concepto_OrdenventaRepository implements Concepto_OrdenventaRepositoryInte
 
     public function find($id)
     {
-        if (null == $concepto_ordenventa = $this->model->with('concepto_cuentacontable_ordenventas')->find($id)) {
+        if (null == $concepto_ordenventa = $this->model->with(['concepto_cuentacontable_ordenventas', 'impuesto'])->find($id)) {
             throw new ModelNotFoundException("Registro no encontrado");
         }
 
@@ -61,7 +61,7 @@ class Concepto_OrdenventaRepository implements Concepto_OrdenventaRepositoryInte
 
     public function findOrFail($id)
     {
-        if (null == $concepto_ordenventa = $this->model->with('concepto_cuentacontable_ordenventas')->findOrFail($id)) {
+        if (null == $concepto_ordenventa = $this->model->with(['concepto_cuentacontable_ordenventas', 'impuesto'])->findOrFail($id)) {
             throw new ModelNotFoundException("Registro no encontrado");
         }
 

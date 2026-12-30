@@ -47,6 +47,7 @@ use App\Support\Ventas\ComprobanteReferenciaConsultaSupport;
 use App\Support\Ventas\FacturaCopiarItemsSupport;
 use App\Support\Ventas\NotaCreditoClienteAprobacionSupport;
 use App\Support\Ventas\NotaCreditoCompletaUnicaSupport;
+use App\Support\Ventas\RepartoObligatorioMostradorSupport;
 use App\Support\Ventas\RinBorradoFisicoSupport;
 use App\Support\Ventas\PedidoFacturaFleteSupport;
 use App\Support\Ventas\ComprobanteAjustePercepcionSupport;
@@ -55,7 +56,9 @@ use App\Services\Ventas\AjustePercepcionComprobanteService;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorOtFerliSupport;
 use App\Support\Ventas\Ferli\FacturaMostradorPickingFerliSupport;
+use App\Support\Ventas\Ferli\FacturaMostradorStockLoteFerliSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Ventas\PedidoListadoSupport;
 use App\Support\Ventas\LogisticaBierzoSupport;
 use App\Support\Ventas\PedidoFacturaAnitaReplicaAvisoSupport;
 use App\Support\Ventas\FacturacionMostradorCobranzaConfigSupport;
@@ -315,9 +318,15 @@ class FacturacionController extends Controller
         }
         $permisoModificarPrecioNc = \App\Support\Ventas\NotaCreditoPrecioEditableSupport::puedeModificarPrecio();
         $puedeModificarPrecioNc = $modoNc && $permisoModificarPrecioNc;
+        $permisoModificarPrecioFactura = \App\Support\Ventas\FacturaPrecioEditableSupport::puedeModificarPrecio();
+        $puedeModificarPrecioFactura = ! $modoNc
+            && empty($layoutItemsPedido)
+            && $permisoModificarPrecioFactura;
 
         return view('ventas.factura.crear', compact(
             'permisoModificarPrecioNc',
+            'permisoModificarPrecioFactura',
+            'puedeModificarPrecioFactura',
             'data',
             'mventa_query', 'modulo_query', 'listaprecio_query',
             'tipotransaccion_query', 'tipotransacciondefault_id', 'puntoventa_query', 'puntoventadefault_id',
@@ -370,7 +379,9 @@ class FacturacionController extends Controller
             // entra por facturarItemOt, que sí manda pedido_combinacion_id.
             // Contado con modal: factura + cobranza vía orquestador.
             $data = app(FacturacionMostradorCobranzaService::class)
-                ->emitirConCobranzaSiCorresponde($this->payloadMostrador($request));
+                ->emitirConCobranzaSiCorresponde(
+                    RepartoObligatorioMostradorSupport::completarOExigir($this->payloadMostrador($request))
+                );
 
 			if (is_array($data) && ! empty($data['error']) && empty($data['factura'])) {
 				return $this->responderComprobanteMostrador($request, false, $data['error']);
@@ -597,6 +608,10 @@ class FacturacionController extends Controller
     {
         if (MovimientoStockFerliSupport::esCalzadosFerli()) {
             return response()->json(['error' => 'La facturación Ferli es por OT y combinación.'], 422);
+        }
+
+        if (! PedidoListadoSupport::usuarioPuedeEmitirFacturaPedido()) {
+            return ['error' => 'No tiene permiso para facturar pedidos.'];
         }
 
         return $this->facturacionService->generaFacturaPorPedido($request->all());
@@ -929,7 +944,69 @@ class FacturacionController extends Controller
                 (string) $request->query('q', '')
             ),
         ]);
-    }    
+    }
+
+    public function consultaLotesStockMostrador(Request $request): JsonResponse
+    {
+        if (! EntornoEmpresaSupport::esFerli()) {
+            abort(404);
+        }
+        if (
+            ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('actualizar-factura', false)
+        ) {
+            abort(403, 'Sin permiso para facturar');
+        }
+
+        $articuloId = (int) $request->input('articulo_id', 0);
+        $combinacionId = (int) $request->input('combinacion_id', 0);
+        $moduloId = (int) $request->input('modulo_id', 0);
+        $texto = trim((string) $request->input('texto', $request->input('consulta', '')));
+        $soloModuloLinea = $request->boolean('solo_modulo_linea');
+
+        $result = FacturaMostradorStockLoteFerliSupport::consultaLotes(
+            $articuloId,
+            $combinacionId,
+            $soloModuloLinea && $moduloId > 0 ? $moduloId : null,
+            $texto !== '' ? $texto : null,
+            (int) $request->input('deposito_id', 0) ?: null,
+        );
+        if (! empty($result['error'])) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
+    }
+
+    public function curvaLoteStockMostrador(Request $request): JsonResponse
+    {
+        if (! EntornoEmpresaSupport::esFerli()) {
+            abort(404);
+        }
+        if (
+            ! can('crear-factura', false)
+            && ! can('editar-factura', false)
+            && ! can('actualizar-factura', false)
+        ) {
+            abort(403, 'Sin permiso para facturar');
+        }
+
+        $result = FacturaMostradorStockLoteFerliSupport::curvaDeLote(
+            (int) $request->input('articulo_id', 0),
+            (int) $request->input('combinacion_id', 0),
+            (int) $request->input('modulo_id', 0),
+            trim((string) $request->input('lote', '')),
+            (int) $request->input('deposito_id', 0),
+            (int) $request->input('ordentrabajo_id', 0),
+            (string) $request->input('fecha', date('Y-m-d')),
+        );
+        if (! empty($result['error'])) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
+    }
 
     // Graba el comprobante
     public function grabaComprobante(Request $request)
@@ -939,7 +1016,13 @@ class FacturacionController extends Controller
         }
 
         try {
-            $comprobante = $this->facturacionService->generaComprobanteGeneral($this->payloadMostrador($request));
+            $payload = RepartoObligatorioMostradorSupport::completarOExigir($this->payloadMostrador($request));
+        } catch (InvalidArgumentException $e) {
+            return $this->responderComprobanteMostrador($request, false, $e->getMessage());
+        }
+
+        try {
+            $comprobante = $this->facturacionService->generaComprobanteGeneral($payload);
         } catch (\Throwable $e) {
             Log::error('ventas.factura.grabacomprobante.excepcion', [
                 'error' => $e->getMessage(),

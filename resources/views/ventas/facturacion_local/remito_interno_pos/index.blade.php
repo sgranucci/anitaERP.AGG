@@ -111,6 +111,7 @@ window.RI_POS = {
         emitir: @json(route('api_emitir_remito_interno_pos')),
         contextoPos: @json(route('api_contexto_remito_interno_pos')),
         listado: @json(route('facturacion_local_remitos_internos')),
+        csrf: @json(route('csrf_token_refresh')),
     },
     csrf: @json(csrf_token()),
 };

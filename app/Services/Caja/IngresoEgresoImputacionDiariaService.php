@@ -160,7 +160,7 @@ final class IngresoEgresoImputacionDiariaService
                 'No incluye cobros REX de Facturación Local (ni sus ANULA REX): solo mueven caja, sin venta/asiento/Anita; van al bloque REX del cierre.',
                 'No incluye las OP de proveedores con facturas/anticipo (esas van al control AP).',
                 'Caja + cheques ERP se cruza con tesmov Anita. El cheque propio se toma del tesmov CHP que auxpag imputa al comprobante (un OPP solo-cheque no tiene tesmov con el nro del OPP). El asiento ERP se cruza con ctamov.',
-                'En ING/EGR/TRA además se exige que caja+cheques cuadre con el total del asiento.',
+                'En ING/EGR/TRA además se exige que caja+cheques cuadre con el total del asiento. Si la caja tiene entrada y salida, se compara un solo lado, igual que en TRA.',
                 'Liquidación de tarjeta (DTC): caja = |cupones − gastos|; el asiento es mayor (incluye Haber de cupones). El control suma esa parte no-caja, igual que el cuadre al grabar.',
                 'Dólares y otras monedas se comparan en pesos con la cotización de cada línea (caja, asiento, tesmov y ctamov).',
                 'OPP/OPA de I/E no exigen caja = asiento (el asiento incluye AP/retenciones).',
@@ -366,7 +366,10 @@ final class IngresoEgresoImputacionDiariaService
                 $mov->comprobante_proveedores ?? []
             );
 
-            $tesoreriaVsAsiento = Ie::esTransferencia($tipo)
+            // TRA, o ING/EGR con pata de entrada y de salida: el asiento es un solo lado.
+            // Sumar |debe| + |haber| duplica el pase (ING 992: 61.000 + 61.000).
+            $cajaDosLados = $cajaDebe >= $tolerancia && $cajaHaber >= $tolerancia;
+            $tesoreriaVsAsiento = (Ie::esTransferencia($tipo) || $cajaDosLados)
                 ? round(max($cajaDebe, $cajaHaber) + $chequesArs + $asientoNoEnCaja, 2)
                 : round($cajaArs + $chequesArs + $asientoNoEnCaja, 2);
 

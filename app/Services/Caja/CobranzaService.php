@@ -33,6 +33,7 @@ use App\Models\Caja\Banco;
 use App\Models\Caja\Tipotransaccion_Caja;
 use App\Support\Caja\CobranzaGrabacionConfigSupport;
 use App\Support\Caja\CobranzaNumeracionTransaccion;
+use App\Support\Caja\CobranzaTiposObligatoriosSupport;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
 use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
 use App\Support\Caja\IngresoEgresoAnitaNumeracionSupport;
@@ -166,6 +167,7 @@ class CobranzaService
 	public function guardaCobranza($request, $origen = null)
 	{
 		try {
+			CobranzaTiposObligatoriosSupport::assertDisponibles();
 			session(['empresa_id' => $request->empresa_id]);
 			$data = $request->all();
 			$this->aplicarRepartoBierzoEnData($data);
@@ -382,11 +384,11 @@ class CobranzaService
 	}
 
 	/**
-	 * Sin comprobantes aplicados la cobranza es COA. Si se aplican facturas, vuelve a COB.
+	 * Sin comprobantes aplicados la cobranza es COA. Si se aplican facturas, es COB.
 	 *
 	 * @param  array<string, mixed>  $data
 	 */
-	private function aplicarTipoCobranzaSegunComprobantes(array &$data): void
+	private function aplicarTipoCobranzaSegunComprobantes(array &$data, $existente = null): void
 	{
 		if (! empty($data['venta_id'])) {
 			return;
@@ -407,10 +409,35 @@ class CobranzaService
 		}
 
 		$actual = (int) ($data['tipotransaccion_caja_id'] ?? 0);
-		if ($cobId > 0 && $coaId > 0 && $actual === $coaId) {
+		if ($cobId <= 0) {
+			return;
+		}
+		if ($coaId > 0 && $actual === $coaId) {
 			$data['tipotransaccion_caja_id'] = $cobId;
 			$this->renombrarDetalleCobranza($data, 'COA', 'Cobranza');
+
+			return;
 		}
+
+		if ($actual === $cobId) {
+			return;
+		}
+		// El formulario de edición no reenvía venta_id: se mira el grabado.
+		if ((int) ($existente->venta_id ?? 0) > 0) {
+			return;
+		}
+		// Una cobranza histórica conserva su tipo: pasarla a COB con el mismo número
+		// puede chocar con la serie COB. Para eso está caja:corregir-cobranzas-tipo-cob.
+		if ($actual > 0 && $actual === (int) ($existente->tipotransaccion_caja_id ?? 0)) {
+			return;
+		}
+		if (CobranzaTiposObligatoriosSupport::respetaConComprobantes(
+			IngresoEgresoAnitaNumeracionSupport::abreviaturaTipo($actual)
+		)) {
+			return;
+		}
+
+		$data['tipotransaccion_caja_id'] = $cobId;
 	}
 
 	/**
@@ -547,6 +574,7 @@ class CobranzaService
 		$this->aplicarRepartoBierzoEnData($data);
 
 		try {
+			CobranzaTiposObligatoriosSupport::assertDisponibles();
 			$existente = $this->cobranzaRepository->find($id);
 			$clienteGrabado = (int) ($existente->cliente_id ?? 0);
 			$clienteRequest = (int) ($data['cliente_id'] ?? 0);
@@ -570,7 +598,7 @@ class CobranzaService
 			$data['estados'][] = $data['estado'];
 			$data['observacionestados'][] = "Actualización de Cobranza";
 			$data['usuario_ids'][] = Auth::user()->id;
-			$this->aplicarTipoCobranzaSegunComprobantes($data);
+			$this->aplicarTipoCobranzaSegunComprobantes($data, $existente);
 
 			if ($origen) {
 				Self::actualiza($data, $id, $request);
@@ -2352,7 +2380,8 @@ class CobranzaService
 			'tipotransaccion_caja_id' => $payload['tipotransaccion_caja_id'],
 			'cliente_id' => (int) $venta->cliente_id,
 			'venta_id' => (int) $venta->id,
-			'transporte_id' => $transporteId,
+			// Mostrador puede no tener reparto: NULL, nunca 0 (fk_cobranza_transporte).
+			'transporte_id' => $transporteId > 0 ? $transporteId : null,
 			'fecha' => $fecha,
 			'caja_id' => null,
 			'ordenventa_id' => 0,

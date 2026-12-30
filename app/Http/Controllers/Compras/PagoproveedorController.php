@@ -556,33 +556,58 @@ class PagoproveedorController extends Controller
                 ])
                 ->values()
                 ->all();
-            $datos['chequeras'] = \App\Models\Caja\Chequera::query()
-                ->with('cuentacajas:id,nombre,codigo')
-                ->when($empresaId > 0, function ($q) use ($empresaId) {
-                    $q->whereHas('cuentacajas', fn ($c) => $c->where('empresa_id', $empresaId));
-                })
-                ->orderBy('id')
-                ->get()
-                ->map(function ($ch) {
-                    $cuenta = $ch->cuentacajas;
-                    $etiquetaCuenta = $cuenta
-                        ? trim((string) (($cuenta->codigo ? $cuenta->codigo.' — ' : '').$cuenta->nombre))
-                        : '';
-
-                    return [
-                        'id' => (int) $ch->id,
-                        'nombre' => trim('Chequera '.($ch->codigo ?: '#'.$ch->id)
-                            .($etiquetaCuenta !== '' ? ' ('.$etiquetaCuenta.')' : '')),
-                        'cuentacaja_id' => (int) ($ch->cuentacaja_id ?: 0),
-                    ];
-                })
-                ->values()
-                ->all();
+            $datos['chequeras'] = $this->chequerasParaDevolucionCheque($empresaId);
 
             return response()->json(['mensaje' => 'ok', 'datos' => $datos]);
         } catch (\Throwable $e) {
             return response()->json(['mensaje' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * Chequeras activas de la empresa que todavía tienen números en el talonario,
+     * con el próximo número ya calculado (mismo criterio que la emisión de cheques).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function chequerasParaDevolucionCheque(int $empresaId): array
+    {
+        $chequeras = \App\Models\Caja\Chequera::query()
+            ->with('cuentacajas:id,nombre,codigo')
+            ->where(function ($w) {
+                $w->where('estado', 'A')->orWhereNull('estado');
+            })
+            ->when($empresaId > 0, function ($q) use ($empresaId) {
+                $q->whereHas('cuentacajas', fn ($c) => $c->where('empresa_id', $empresaId));
+            })
+            ->orderBy('codigo')
+            ->orderBy('id')
+            ->get();
+
+        $out = [];
+        foreach ($chequeras as $ch) {
+            try {
+                $proximo = \App\Support\Caja\ChequeConsultaChequeraSupport::siguienteNumero((int) $ch->id, $ch);
+            } catch (\Throwable $e) {
+                // Talonario agotado o sin rango válido: no se ofrece para la devolución.
+                continue;
+            }
+
+            $cuenta = $ch->cuentacajas;
+            $etiquetaCuenta = $cuenta
+                ? trim((string) (($cuenta->codigo ? $cuenta->codigo.' — ' : '').$cuenta->nombre))
+                : '';
+
+            $out[] = [
+                'id' => (int) $ch->id,
+                'nombre' => trim('Chequera '.($ch->codigo ?: '#'.$ch->id)
+                    .($etiquetaCuenta !== '' ? ' ('.$etiquetaCuenta.')' : '')),
+                'cuentacaja_id' => (int) ($ch->cuentacaja_id ?: 0),
+                'proximo_numero' => $proximo,
+            ];
+        }
+
+        return $out;
     }
 
     public function devolverRetenciones(Request $request, int $id)

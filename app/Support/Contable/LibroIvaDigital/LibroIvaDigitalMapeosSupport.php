@@ -362,7 +362,33 @@ final class LibroIvaDigitalMapeosSupport
     }
 
     /**
+     * Comprobantes clase B (FAC/ND/NC/FCE B, tique B). En ARCA el comprador
+     * es siempre Consumidor Final / Exento / No alcanzado (nunca RI ni Monotributo).
+     */
+    public static function esComprobanteClaseB(?string $tipoComprobante = null, ?string $letra = null): bool
+    {
+        if ($letra !== null && strtoupper(trim($letra)) === 'B') {
+            return true;
+        }
+
+        $tipo = str_pad(preg_replace('/\D+/', '', (string) $tipoComprobante) ?: '0', 3, '0', STR_PAD_LEFT);
+        if ($tipo === '000' || in_array($tipo, self::TIPOS_TURIVA, true)) {
+            return false;
+        }
+
+        $n = (int) $tipo;
+        // 006-010 FAC/ND/NC/recibo/nota contado B; 082-083 tique factura B; 206-210 FCE B.
+        if (($n >= 6 && $n <= 10) || $n === 82 || $n === 83 || ($n >= 206 && $n <= 210)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * IVA simple — tipo de sujeto comprador (1=RI, 2=Monotributo, 3=CF/Exento/No alcanzado).
+     * Si el comprobante es clase B, siempre va como CF/Exento (3), aunque el cliente
+     * tenga condicioniva RI/Monotributo en el ERP.
      * Si el comprobante es clase A y la condición vino mal como CF, fuerza RI
      * (Crown: muchas FAC A quedan con condicioniva=Consumidor Final).
      */
@@ -371,6 +397,10 @@ final class LibroIvaDigitalMapeosSupport
         ?string $tipoComprobante = null,
         ?string $letra = null,
     ): int {
+        if (self::esComprobanteClaseB($tipoComprobante, $letra)) {
+            return 3;
+        }
+
         $codigo = trim((string) $codigoExternoCondicionIva);
         if (in_array($codigo, ['6', '13'], true)) {
             return 2;

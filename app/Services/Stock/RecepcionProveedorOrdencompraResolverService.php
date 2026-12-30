@@ -94,8 +94,38 @@ class RecepcionProveedorOrdencompraResolverService
         $oc->refresh();
     }
 
-    /** @return list<array<string, mixed>> */
-    private function armarLineasPrecarga(Ordencompra $oc, ?string $fechaRecepcion = null): array
+    /**
+     * Datos de precarga (precio, coeficiente, depósito, moneda) de líneas OC puntuales,
+     * aunque estén cerradas o sin saldo. Solo lectura: no sincroniza con Anita.
+     *
+     * @param  list<int>  $lineaIds
+     * @return array<int, array<string, mixed>> ordencompra_articulo_id => línea
+     */
+    public function datosLineasOc(int $ordencompraId, array $lineaIds, ?string $fechaRecepcion = null): array
+    {
+        if ($lineaIds === [] || ! RecepcionProveedorVisibilidadSupport::ordencompraAccesible($ordencompraId)) {
+            return [];
+        }
+
+        $oc = $this->ordencompraRepository->find($ordencompraId);
+        if ($oc === null) {
+            return [];
+        }
+        $oc->loadMissing(['ordencompra_articulos.articulos', 'ordencompra_articulos.color', 'ordencompra_articulos.talle']);
+
+        $out = [];
+        foreach ($this->armarLineasPrecarga($oc, $fechaRecepcion, $lineaIds) as $linea) {
+            $out[(int) $linea['ordencompra_articulo_id']] = $linea;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<int>|null  $soloLineaIds  Si se indica, arma esas líneas aunque no tengan saldo.
+     * @return list<array<string, mixed>>
+     */
+    private function armarLineasPrecarga(Ordencompra $oc, ?string $fechaRecepcion = null, ?array $soloLineaIds = null): array
     {
         $lineas = [];
         $orden = 1;
@@ -156,8 +186,11 @@ class RecepcionProveedorOrdencompraResolverService
         $descuentoCabeceraOc = OrdencompraDescuentoSupport::porcentajeEfectivoDesdeOrdencompra($oc);
 
         foreach ($articulosOc as $ocArt) {
-            if ((string) ($ocArt->estado_linea_oc ?? \App\Support\Compras\OrdencompraLineaEstados::ACTIVA)
-                === \App\Support\Compras\OrdencompraLineaEstados::CERRADA) {
+            $recibido = (float) ($recibidosPorLinea[$ocArt->id] ?? 0);
+            $incluir = $soloLineaIds === null
+                ? RecepcionProveedorOcPendienteSupport::lineaDisponibleParaRecepcion($ocArt, $recibido)
+                : in_array((int) $ocArt->id, $soloLineaIds, true);
+            if (! $incluir) {
                 continue;
             }
 
@@ -212,15 +245,10 @@ class RecepcionProveedorOrdencompraResolverService
             }
 
             $cantidadOc = (float) $ocArt->cantidad;
-            $recibido = (float) ($recibidosPorLinea[$ocArt->id] ?? 0);
             $cantidadPendiente = RecepcionProveedorOcPendienteSupport::saldoPendienteLineaEstricto(
                 $cantidadOc,
                 $recibido
             );
-
-            if ($cantidadPendiente <= 0.000001) {
-                continue;
-            }
 
             $cantidadInicial = ParametroSistemaSupport::noPrecargarCantidadRecibida()
                 ? null

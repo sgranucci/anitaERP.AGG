@@ -45,7 +45,7 @@ class ValidacionClienteProvisorio extends FormRequest
             'vaweb' => ['required', new RuleCliente('vaweb')],
         ];
 
-        $reglas['secuencia_codigo'] = 'nullable|in:administracion,gastronomia,cliente,empleado';
+        $reglas['secuencia_codigo'] = 'nullable|in:administracion,gastronomia,gastronomia_2500,cliente,empleado';
 
         if (ClienteAnitaNumeracionSupport::codigoManual()) {
             $reglas['codigo'] = [

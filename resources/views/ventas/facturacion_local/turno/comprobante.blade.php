@@ -73,8 +73,8 @@
                 $ccId = (int) ($m['cuentacaja_id'] ?? 0);
                 $contado = $arqueoPorCuenta[$ccId]['contado'] ?? null;
                 $neto = (float) ($m['neto'] ?? 0);
-                $rex = (float) ($m['rex'] ?? 0);
-                $total = (float) ($m['total'] ?? ($neto + $rex));
+                $rexMedio = (float) ($m['rex'] ?? 0);
+                $total = (float) ($m['total'] ?? ($neto + $rexMedio));
                 $dif = $contado === null ? null : ((float) $contado - $total);
             @endphp
             <tr>
@@ -82,7 +82,7 @@
                 <td style="text-align:right;">{{ (int) ($m['cantidad'] ?? 0) }}</td>
                 <td style="text-align:right;">{{ number_format($neto, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ number_format((float) ($m['devuelto'] ?? 0), 2, ',', '.') }}</td>
-                <td style="text-align:right;">{{ number_format($rex, 2, ',', '.') }}</td>
+                <td style="text-align:right;">{{ number_format($rexMedio, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ number_format($total, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ $contado === null ? '—' : number_format((float) $contado, 2, ',', '.') }}</td>
                 <td style="text-align:right;">{{ $dif === null ? '—' : number_format($dif, 2, ',', '.') }}</td>
@@ -100,6 +100,7 @@
                     <th>Remito</th>
                     <th>Fecha</th>
                     <th>Destinatario</th>
+                    <th>Medio de pago</th>
                     <th>Unidades</th>
                     <th>Importe</th>
                 </tr>
@@ -108,14 +109,15 @@
                 @foreach ($rex['remitos'] as $remitoRex)
                     <tr>
                         <td>REX {{ $remitoRex['numero'] }}</td>
-                        <td>{{ $remitoRex['fecha'] }}</td>
-                        <td>{{ $remitoRex['destinatario'] }}</td>
+                        <td>{{ $remitoRex['cuando'] ?? $remitoRex['fecha'] }}</td>
+                        <td>{{ ($remitoRex['destinatario'] ?? '') !== '' ? $remitoRex['destinatario'] : '—' }}</td>
+                        <td>{{ $remitoRex['medios'] ?? '—' }}</td>
                         <td style="text-align:right;">{{ number_format((float) $remitoRex['unidades'], 0, ',', '.') }}</td>
                         <td style="text-align:right;">{{ number_format((float) $remitoRex['total'], 2, ',', '.') }}</td>
                     </tr>
                 @endforeach
                 <tr>
-                    <td colspan="3"><strong>Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</strong></td>
+                    <td colspan="4"><strong>Total REX ({{ (int) $rex['cantidad_remitos'] }} remitos)</strong></td>
                     <td style="text-align:right;"><strong>{{ number_format((float) $rex['unidades'], 0, ',', '.') }}</strong></td>
                     <td style="text-align:right;"><strong>{{ number_format((float) $rex['total'], 2, ',', '.') }}</strong></td>
                 </tr>

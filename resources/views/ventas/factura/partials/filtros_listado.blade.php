@@ -22,6 +22,9 @@
     @elseif ($fEmp > 0)
         <input type="hidden" name="empresa_id" value="{{ $fEmp }}">
     @endif
+    @if (FacturaListadoFiltros::normalizarCanal($f['canal'] ?? null) !== FacturaListadoFiltros::CANAL_TODOS)
+        <input type="hidden" name="filtro_canal" value="{{ $f['canal'] }}">
+    @endif
     <div class="form-row align-items-end" data-listado-filtros-externos>
         <div class="form-group col-md-4 col-lg-3 col-sm-12 mb-2 mb-md-0">
             <label class="small mb-1" for="filtro_reparto">{{ $etiqTransporte }}</label>
@@ -83,6 +86,7 @@
                 </label>
             </div>
         </div>
+        @include('ventas.factura.partials.filtro_canal')
     </div>
     <small class="form-text text-muted mb-0 mt-1">
         {{ $etiqTransporte }}: lista con coma (1,3,5); rango con barra (10/20). Vac&iacute;o = todos.

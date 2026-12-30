@@ -12,10 +12,13 @@ use App\Models\Ventas\VentaGastronomiaEmision;
 use App\Models\Ventas\Venta;
 use App\Models\Ventas\Tipotransaccion;
 use App\Support\Ventas\Gastronomia\GastronomiaAnitaColaSupport;
+use App\Support\Ventas\Gastronomia\GastronomiaNumeroPreviewSupport;
 use App\Support\Ventas\GastronomiaComentarioCocinaSupport;
 use App\Support\Ventas\GastronomiaEmisionProfiler;
 use App\Support\Ventas\GastronomiaIdentificadorPc;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
+use App\Support\Ventas\EmisionContencionSupport;
+use App\Support\Ventas\EmisionPostCommitSupport;
 use App\Support\Ventas\GastronomiaMovimientoStockSupport;
 use App\Support\Ventas\CaeaEmisionNumeracionSupport;
 use App\Support\Ventas\GastronomiaPuntoventaEmisionLock;
@@ -27,7 +30,6 @@ use App\Services\Ventas\Gastronomia\GastronomiaTicketCanjePremioService;
 use App\Services\Ventas\Gastronomia\Waitry\WaitryComandaService;
 use App\Services\Ventas\Gastronomia\Waitry\WaitrySyncStatusPosService;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
@@ -338,9 +340,23 @@ final class GastronomiaFacturaEmisionService
             && $numerocomprobanteSugerido !== null
             && $numerocomprobanteSugerido > 0
         ) {
-            $payload['numerocomprobante_forzado'] = $numerocomprobanteSugerido;
-            $usoNumeroPreview = true;
-            $profiler?->marcar('numero_preview_aplicado');
+            if (GastronomiaNumeroPreviewSupport::correspondeDescartar(
+                $numerocomprobanteSugerido,
+                (int) $puntoventaId,
+                (int) ($cfg->puntoventa_caea_id ?? 0),
+                $tipoFacturaId,
+                $this->letraComprobanteDesdePayload($payload),
+            )) {
+                Log::info('gastronomia.emitir_factura.numero_preview_descartado', [
+                    'cuenta_id' => $cuenta->id,
+                    'puntoventa_id' => $puntoventaId,
+                    'numero_preview' => $numerocomprobanteSugerido,
+                ]);
+            } else {
+                $payload['numerocomprobante_forzado'] = $numerocomprobanteSugerido;
+                $usoNumeroPreview = true;
+                $profiler?->marcar('numero_preview_aplicado');
+            }
         }
 
         try {
@@ -408,16 +424,18 @@ final class GastronomiaFacturaEmisionService
             ? (Tipotransaccion::query()->find($tipoFacturaId) ?? null)
             : null;
 
+        // Con valor: la factura ya se grabó con CAE y ningún error posterior puede volver a emitirla.
+        $facturaConfirmada = null;
+
         try {
             try {
                 $profiler?->marcar('antes_transaccion');
                 $reintentosNumeracion = 0;
                 do {
                     try {
-                        $resultado = DB::transaction(function () use (
+                        $resultado = EmisionContencionSupport::transaccion(function (array $payload) use (
                             $cuenta,
                             $cfg,
-                            $payload,
                             $mediosPago,
                             $monedaId,
                             $tipoFacturaId,
@@ -434,7 +452,7 @@ final class GastronomiaFacturaEmisionService
                                 $puntoventaId,
                                 $profiler,
                             );
-                        });
+                        }, $payload, 'gastronomia', (int) $cuenta->id);
                         break;
                     } catch (QueryException $e) {
                         if (
@@ -467,6 +485,7 @@ final class GastronomiaFacturaEmisionService
                         ]);
                     }
                 } while (true);
+                $facturaConfirmada = $resultado;
                 $profiler?->marcar('despues_transaccion');
 
                 $impresionTicketTrasWaitry = $this->debeImprimirTicketTrasWaitry($cuenta, $cfg);
@@ -544,11 +563,20 @@ final class GastronomiaFacturaEmisionService
 
                 return $this->adjuntarProfileEmision($resultado, $profiler, $cuenta);
             } catch (Throwable $e) {
-                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($e->getMessage());
+                if ($facturaConfirmada !== null) {
+                    return $this->adjuntarProfileEmision(
+                        EmisionPostCommitSupport::respuesta($facturaConfirmada, $e, 'gastronomia', (int) $cuenta->id),
+                        $profiler,
+                        $cuenta,
+                    );
+                }
+
+                $textoFalla = \App\Support\Ventas\PosFallaArcaSupport::textoParaClasificar($e->getMessage());
+                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($textoFalla);
                 $reintentoHabilitado = ArcaWsfeEmisionResiliencia::reintentarCaeaSiFallaComunicacion();
                 if ($claseError === ArcaWsfeEmisionResiliencia::CLASE_TRANSPORTE) {
                     ArcaWsfeEmisionResiliencia::notificarFallaTransporteEmision(
-                        $e->getMessage(),
+                        $textoFalla,
                         null,
                         ['probe' => 'gastronomia.emitir_factura'],
                     );
@@ -586,7 +614,7 @@ final class GastronomiaFacturaEmisionService
                     );
                 }
 
-                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
+                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($textoFalla, $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
                     Log::warning('gastronomia.emitir_factura.reintento_caea', [
                         'cuenta_id' => $cuenta->id,
                         'pv_cae_fallado' => $puntoventaId,
@@ -721,6 +749,11 @@ final class GastronomiaFacturaEmisionService
             ->whereKey($cuenta->id)
             ->lockForUpdate()
             ->firstOrFail();
+
+        // Se revisa con la fila bloqueada: el modelo recibido puede ser anterior a otra emisión.
+        if ($cuenta->estado !== CuentaGastronomia::ESTADO_ABIERTA) {
+            throw new InvalidArgumentException('La cuenta no está abierta.');
+        }
 
         try {
             $profiler?->marcar('tx_emitir_comprobante_inicio');

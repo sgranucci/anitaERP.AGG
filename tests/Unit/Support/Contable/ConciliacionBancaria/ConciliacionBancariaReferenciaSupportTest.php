@@ -146,6 +146,18 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeParaAnulacion($canje));
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($canje));
+
+        $anula = [
+            'tipo_comp' => 'CAN',
+            'descripcion' => 'Canje: anula ch. propio N° 82020303',
+        ];
+        $transferencia = [
+            'tipo_comp' => 'CAN',
+            'descripcion' => 'Canje: transferencia reemplazo de ch. propio N° 82020303',
+        ];
+        $this->assertSame('82020303', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($anula));
+        $this->assertSame('82020303', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($transferencia));
+        $this->assertNull(ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($transferencia));
     }
 
     public function test_canje_con_vigente_en_texto_prioriza_nuevo_para_banco(): void
@@ -159,6 +171,14 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
         $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($canje));
         $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($canje));
         $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($canje));
+
+        $reemplazo = [
+            'tipo_comp' => 'CAN',
+            'descripcion' => 'Canje: ch. propio N° 82048538 reemplazado por Ch N° 82048654',
+        ];
+        $this->assertSame('82048538', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeContable($reemplazo));
+        $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeCanjeVigenteContable($reemplazo));
+        $this->assertSame('82048654', ConciliacionBancariaReferenciaSupport::extraerChequeContableParaBanco($reemplazo));
     }
 
     public function test_cheque_vigente_post_canje_prioriza_numero_nuevo(): void
@@ -276,5 +296,26 @@ class ConciliacionBancariaReferenciaSupportTest extends TestCase
 
         $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerOrdenPagoContable($original));
         $this->assertSame('125457', ConciliacionBancariaReferenciaSupport::extraerReferenciaOrdenPago($original));
+    }
+
+    public function test_iev_reemplazo_echeq_reconoce_prefijo_y_pata(): void
+    {
+        $debe = [
+            'tipo_comp' => 'IEV',
+            'descripcion' => 'REEMPLAZO DE ECHEQ NRO 7580341',
+            'debe' => 21100.01,
+            'haber' => 0,
+        ];
+        $haber = [
+            'tipo_comp' => 'IEV',
+            'descripcion' => 'REEMPLAZO DE ECHEQ NRO 7580341',
+            'debe' => 0,
+            'haber' => 21100.01,
+        ];
+
+        $this->assertSame('7580341', \App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::prefijoDesdeDescripcion($debe));
+        $this->assertTrue(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::esPataAnulacion($debe));
+        $this->assertTrue(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReemplazoEcheqSupport::esPataVigente($haber));
+        $this->assertFalse(\App\Support\Contable\ConciliacionBancaria\ConciliacionBancariaReferenciaSupport::esCanjeChequeContable($debe));
     }
 }

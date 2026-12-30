@@ -160,8 +160,16 @@ final class OrdencompraLegajoBandejaFiltros
         if (! in_array($tab, [self::TAB_GASTRONOMIA, self::TAB_RESTO, self::TAB_TODOS], true)) {
             $tab = self::TAB_TODOS;
         }
+        $nroOc = trim((string) $request->query('nro_oc', ''));
+        $nroFactura = trim((string) $request->query('nro_factura', ''));
+        $nroCom = trim((string) $request->query('nro_com', ''));
+        $nroOp = trim((string) $request->query('nro_op', ''));
+        $nroCliente = trim((string) $request->query('nro_cliente', ''));
+        $valorDirecto = trim((string) $request->query('filtro_valor', $request->query('busqueda', '')));
         $atajo = trim((string) $request->query('atajo', ''));
-        if ($atajo !== '' && ! in_array($atajo, self::ATAJOS, true)) {
+        $lookupDocumento = $nroOc !== '' || $nroFactura !== '' || $nroCom !== '' || $nroOp !== '' || $nroCliente !== '' || $valorDirecto !== '';
+        // Lookup directo: el atajo (Devueltos, Listo para cargar, etc.) no debe vaciar la grilla.
+        if ($lookupDocumento || ($atajo !== '' && ! in_array($atajo, self::ATAJOS, true))) {
             $atajo = '';
         }
         // Cargar factura es trabajo de CxP. Pendientes+Listo para cargar dejaba
@@ -198,16 +206,55 @@ final class OrdencompraLegajoBandejaFiltros
         $listado['sort'] = $sort;
         $listado['agrupar'] = $agrupar;
 
+        $valorLookup = trim((string) ($listado['valor'] ?? ''));
+        $lookupDirecto = $lookupDocumento || $valorLookup !== '';
+        // Cualquier campo directo puede apuntar a otra empresa: no recortar a la primera asignada.
+        if ($lookupDirecto) {
+            $atajo = '';
+            $listado['empresa_id'] = null;
+            $listado['empresa_scope'] = 'todas';
+        }
+
         return array_merge($listado, [
             'vista' => $vista,
             'tab' => $tab,
             'atajo' => $atajo,
-            'nro_oc' => trim((string) $request->query('nro_oc', '')),
-            'nro_factura' => trim((string) $request->query('nro_factura', '')),
-            'nro_com' => trim((string) $request->query('nro_com', '')),
-            'nro_op' => trim((string) $request->query('nro_op', '')),
-            'nro_cliente' => trim((string) $request->query('nro_cliente', '')),
+            'nro_oc' => $nroOc,
+            'nro_factura' => $nroFactura,
+            'nro_com' => $nroCom,
+            'nro_op' => $nroOp,
+            'nro_cliente' => $nroCliente,
         ]);
+    }
+
+    /**
+     * Número de OC/factura/COM/OP a partir de dígitos o formato AFIP (0370-00017467).
+     */
+    public static function numeroDocumentoDesdeTexto(string $valor): ?int
+    {
+        $valor = trim($valor);
+        if ($valor === '' || ! self::pareceNumeroDocumento($valor)) {
+            return null;
+        }
+        if (ctype_digit($valor)) {
+            $n = (int) $valor;
+
+            return $n > 0 ? $n : null;
+        }
+        if (preg_match('/(\d+)\D*$/', $valor, $m)) {
+            $n = (int) $m[1];
+
+            return $n > 0 ? $n : null;
+        }
+
+        return null;
+    }
+
+    public static function pareceNumeroDocumento(string $valor): bool
+    {
+        $valor = trim($valor);
+
+        return $valor !== '' && (bool) preg_match('/^[A-Za-z]?\s*\d[\d\s\-\/\.]*$/', $valor);
     }
 
     /**

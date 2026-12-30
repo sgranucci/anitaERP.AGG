@@ -3,7 +3,9 @@
     $esExcel = ! empty($esExcel);
     $formatoNumero = $formatoNumero ?? \App\Support\Export\ExcelFormatoNumero::preferenciaGlobal();
     $autoExcelNum = \App\Support\Export\ExcelFormatoNumero::esAuto($formatoNumero);
-    $colspan = 6;
+    $modoComparado = ($resultado['modo'] ?? 'simple') === 'comparado';
+    $origenesColumnas = $resultado['origenes_columnas'] ?? [];
+    $colspan = $modoComparado ? (4 + (count($origenesColumnas) * 2) + 2) : 6;
     $fmtCant = static function ($v) use ($esExcel, $formatoNumero, $autoExcelNum) {
         $v = (float) $v;
         $dec = abs($v - round($v)) <= 0.0001 ? 0 : 2;
@@ -46,8 +48,17 @@
         <th>Línea</th>
         <th>Artículo</th>
         <th>Descripción</th>
-        <th style="text-align: right;">Cantidad</th>
-        <th style="text-align: right;">Neto gravado</th>
+        @if ($modoComparado)
+            @foreach ($origenesColumnas as $origenCol)
+                <th style="text-align: right;">Cant. {{ \App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport::etiquetaOrigen($origenCol) }}</th>
+                <th style="text-align: right;">Neto {{ \App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport::etiquetaOrigen($origenCol) }}</th>
+            @endforeach
+            <th style="text-align: right;">Cant. total</th>
+            <th style="text-align: right;">Neto total</th>
+        @else
+            <th style="text-align: right;">Cantidad</th>
+            <th style="text-align: right;">Neto gravado</th>
+        @endif
     </tr>
     @foreach ($filas as $fila)
         @php $tipo = $fila['tipo_fila'] ?? 'detalle'; @endphp
@@ -60,6 +71,12 @@
                 <td>{{ $fila['codigolinea'] ?? '' }}</td>
                 <td>{{ $fila['nombrelinea'] ?? '' }}</td>
                 <td colspan="2"><strong>Subtotal línea</strong></td>
+                @if ($modoComparado)
+                    @foreach ($origenesColumnas as $origenCol)
+                        <td style="text-align: right;">{{ $fmtCant($fila['cantidades'][$origenCol] ?? 0) }}</td>
+                        <td style="text-align: right;">{{ $fmtImp($fila['netos'][$origenCol] ?? 0) }}</td>
+                    @endforeach
+                @endif
                 <td style="text-align: right;">{{ $fmtCant($fila['cantidad'] ?? 0) }}</td>
                 <td style="text-align: right;">{{ $fmtImp($fila['neto_gravado'] ?? 0) }}</td>
             </tr>
@@ -72,15 +89,27 @@
         @elseif ($tipo === 'total_final')
             <tr>
                 <td colspan="4"><strong>TOTAL</strong></td>
+                @if ($modoComparado)
+                    @foreach ($origenesColumnas as $origenCol)
+                        <td style="text-align: right;">{{ $fmtCant($fila['cantidades'][$origenCol] ?? 0) }}</td>
+                        <td style="text-align: right;">{{ $fmtImp($fila['netos'][$origenCol] ?? 0) }}</td>
+                    @endforeach
+                @endif
                 <td style="text-align: right;">{{ $fmtCant($fila['cantidad'] ?? 0) }}</td>
                 <td style="text-align: right;">{{ $fmtImp($fila['neto_gravado'] ?? 0) }}</td>
             </tr>
         @else
             <tr>
-                <td></td>
-                <td></td>
+                <td>{{ $modoComparado ? ($fila['codigolinea'] ?? '') : '' }}</td>
+                <td>{{ $modoComparado ? ($fila['nombrelinea'] ?? '') : '' }}</td>
                 <td>{{ $fila['sku'] ?? '' }}</td>
                 <td>{{ $fila['descripcion'] ?? '' }}</td>
+                @if ($modoComparado)
+                    @foreach ($origenesColumnas as $origenCol)
+                        <td style="text-align: right;">{{ $fmtCant($fila['cantidades'][$origenCol] ?? 0) }}</td>
+                        <td style="text-align: right;">{{ $fmtImp($fila['netos'][$origenCol] ?? 0) }}</td>
+                    @endforeach
+                @endif
                 <td style="text-align: right;">{{ $fmtCant($fila['cantidad'] ?? 0) }}</td>
                 <td style="text-align: right;">{{ $fmtImp($fila['neto_gravado'] ?? 0) }}</td>
             </tr>

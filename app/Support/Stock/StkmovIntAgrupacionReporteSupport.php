@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Kilos vendidos totales (Anita l-stkmovint.c, formato Completo por agrupación).
  *
- * Suma stkmov de Villafranca + Bierzo. Entran todos los comprobantes de venta
+ * Suma stkmov de Villafranca + Bierzo, o de una sola línea si el filtro `linea`
+ * lo pide. Entran todos los comprobantes de venta
  * (tcomp_oper_stk 2 y 3: facturas y notas de crédito), no la lista del informe
  * de Marcela. El saldo es salida − entrada + bonificación.
  *
@@ -21,7 +22,7 @@ final class StkmovIntAgrupacionReporteSupport
     private const TIPOS_COMP_BONIFICACION = ['01', '02', '03'];
 
     /**
-     * @param  array{fecha_desde?: string, fecha_hasta?: string, dto_cobro?: float|string}  $filtros
+     * @param  array{fecha_desde?: string, fecha_hasta?: string, dto_cobro?: float|string, linea?: string}  $filtros
      * @return array{
      *   filas: list<array<string, mixed>>,
      *   totales: array<string, mixed>,
@@ -37,20 +38,22 @@ final class StkmovIntAgrupacionReporteSupport
         }
 
         $dto = StkmovIntAgrupacionReporteFiltros::dtoCobro($filtros['dto_cobro'] ?? null);
+        $linea = StkmovIntAgrupacionReporteFiltros::linea($filtros['linea'] ?? null);
+        $vacio = ['por_clave' => [], 'usadas' => 0, 'error' => ''];
         // Ambos: precio 0 + % descuento de línea como kilos bonificados.
-        $villa = self::leerAnita(StkmovIntMailSupport::pathVillafranca(), $desde, $hasta, true);
-        $bierzo = self::leerAnita(StkmovIntMailSupport::pathBierzo(), $desde, $hasta, true);
+        $villa = StkmovIntAgrupacionReporteFiltros::leeVillafranca($linea)
+            ? self::leerAnita(StkmovIntMailSupport::pathVillafranca(), $desde, $hasta, true)
+            : $vacio;
+        $bierzo = StkmovIntAgrupacionReporteFiltros::leeBierzo($linea)
+            ? self::leerAnita(StkmovIntMailSupport::pathBierzo(), $desde, $hasta, true)
+            : $vacio;
         $claves = array_values(array_unique(array_merge(array_keys($villa['por_clave']), array_keys($bierzo['por_clave']))));
         $skus = [];
         foreach ($claves as $clave) {
             $skus[] = explode('|', $clave, 2)[1] ?? '';
         }
         $articulos = self::articulosPorSku($skus);
-        $maestros = self::maestrosAnita(StkmovIntMailSupport::pathBierzo(), $skus);
-        $faltan = array_values(array_diff($skus, array_keys($maestros)));
-        if ($faltan !== []) {
-            $maestros += self::maestrosAnita(StkmovIntMailSupport::pathVillafranca(), $faltan);
-        }
+        $maestros = self::maestrosSegunLinea($linea, $skus);
         $nombres = self::nombresAgrupacion();
         $presentacion = self::presentar($villa['por_clave'], $bierzo['por_clave'], $articulos, $maestros, $nombres, $dto);
 
@@ -66,6 +69,7 @@ final class StkmovIntAgrupacionReporteSupport
             'filas' => $presentacion['filas'],
             'totales' => $presentacion['totales'] + [
                 'dto_cobro' => $dto,
+                'linea' => $linea,
                 'lineas_villafranca' => $villa['usadas'],
                 'lineas_bierzo' => $bierzo['usadas'],
             ],
@@ -646,6 +650,28 @@ final class StkmovIntAgrupacionReporteSupport
         }
 
         return $out;
+    }
+
+    /**
+     * @param  list<string>  $skus
+     * @return array<string, array{descripcion: string, peso: float, unidad: string}>
+     */
+    private static function maestrosSegunLinea(string $linea, array $skus): array
+    {
+        if ($linea === StkmovIntAgrupacionReporteFiltros::LINEA_VILLAFRANCA) {
+            return self::maestrosAnita(StkmovIntMailSupport::pathVillafranca(), $skus);
+        }
+        if ($linea === StkmovIntAgrupacionReporteFiltros::LINEA_BIERZO) {
+            return self::maestrosAnita(StkmovIntMailSupport::pathBierzo(), $skus);
+        }
+
+        $maestros = self::maestrosAnita(StkmovIntMailSupport::pathBierzo(), $skus);
+        $faltan = array_values(array_diff($skus, array_keys($maestros)));
+        if ($faltan !== []) {
+            $maestros += self::maestrosAnita(StkmovIntMailSupport::pathVillafranca(), $faltan);
+        }
+
+        return $maestros;
     }
 
     /**

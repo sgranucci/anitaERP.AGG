@@ -16,7 +16,12 @@ final class PagoproveedorDevolucionRetencionSupport
 
     public static function esDevolucion(Pagoproveedor $pago): bool
     {
-        return preg_match('/^'.preg_quote(self::PREFIJO_DETALLE, '/').'\b/iu', trim((string) $pago->detalle)) === 1;
+        return self::esDevolucionDetalle((string) $pago->detalle);
+    }
+
+    public static function esDevolucionDetalle(string $detalle): bool
+    {
+        return preg_match('/^'.preg_quote(self::PREFIJO_DETALLE, '/').'\b/iu', trim($detalle)) === 1;
     }
 
     public static function leyenda(Pagoproveedor $origen, string $extra = ''): string
@@ -26,6 +31,23 @@ final class PagoproveedorDevolucionRetencionSupport
         $extra = trim($extra);
 
         return $extra === '' ? $base : $base.': '.$extra;
+    }
+
+    /**
+     * Texto de la línea de banco cuando la devolución se paga con cheque propio. El « Ch: N» final es
+     * lo que usa la conciliación para no listar la OPP y el cheque como dos pendientes.
+     */
+    public static function leyendaConCheque(string $leyenda, string $numeroCheque): string
+    {
+        $leyenda = trim($leyenda);
+        $nro = ltrim((string) preg_replace('/\D+/', '', $numeroCheque), '0');
+        if ($nro === '' || preg_match('/\bCh:\s*0*'.$nro.'\b/i', $leyenda) === 1) {
+            return $leyenda;
+        }
+        $sufijo = ' Ch: '.$nro;
+
+        // asiento_movimiento.observacion es varchar(255): se recorta la leyenda, nunca el cheque.
+        return rtrim(mb_substr($leyenda, 0, 255 - mb_strlen($sufijo))).$sufijo;
     }
 
     /**

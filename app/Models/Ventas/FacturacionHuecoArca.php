@@ -11,6 +11,9 @@ class FacturacionHuecoArca extends Model
     /** Factura recuperada y anulada con NC (PV MTXCA). */
     public const ANULADO = 'anulado';
 
+    /** Factura recuperada sin refacturación encontrada: decide el operador, el proceso no la anula. */
+    public const REVISAR = 'revisar';
+
     public const INEXISTENTE = 'inexistente';
 
     public const OMITIDO = 'omitido';

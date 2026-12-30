@@ -30,7 +30,18 @@ class ProveedorFacturaAnticipadaRecepcionAuditorMail extends Mailable
         $nuevos = (int) ($this->informe['desvios_nuevos_total'] ?? 0);
         $informados = (int) ($this->informe['desvios_informados_total'] ?? 0);
 
-        if ($nuevos > 0) {
+        $sinAplicar = (int) ($this->informe['sin_aplicar_total'] ?? 0);
+
+        if ($sinAplicar > 0) {
+            $partes = $nuevos > 0 ? [$nuevos.' nuevas'] : [];
+            $partes[] = $sinAplicar.' con anticipo sin aplicar';
+            $asunto = sprintf(
+                '%s — Factura anticipada vs recepción — %s — ALERTA (%s)',
+                $empresa,
+                $fecha,
+                implode(', ', $partes)
+            );
+        } elseif ($nuevos > 0) {
             $asunto = sprintf(
                 '%s — Factura anticipada vs recepción — %s — ALERTA (%d nuevas)',
                 $empresa,

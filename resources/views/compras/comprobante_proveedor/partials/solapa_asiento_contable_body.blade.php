@@ -73,7 +73,7 @@
 @if(! empty($preview['es_preview']))
 <div class="alert alert-info py-2 mb-2">
     @if (! empty($preview['reimputacion_con_pagos']))
-    Vista previa: al <strong>Actualizar</strong> se reemplazan las cuentas y los centros de costo del asiento.
+    Vista previa: al <strong>Actualizar</strong> se reemplaza el asiento con los conceptos, las cuentas y los centros de costo cargados.
     El monto total de la factura no cambia y los pagos siguen aplicados.
     @else
     Vista previa en tiempo real: el asiento se grabará al <strong>Contabilizar</strong> el comprobante.
@@ -218,7 +218,7 @@
             <tr class="{{ $editableCuenta ? 'cp-asiento-linea-editable' : '' }}{{ $esDebeGasto ? ' cp-debe-gasto-row' : '' }}"
                 data-origen="{{ $origenLinea }}"
                 @if($conceptoLineaId > 0) data-concepto-ivacompra-id="{{ $conceptoLineaId }}" @endif
-                @if($cuentaLineaId > 0) data-cuenta-id="{{ $cuentaLineaId }}" @endif
+                @if($cuentaLineaId > 0) data-cuenta-id="{{ $cuentaLineaId }}" data-maneja-cc="{{ ! empty($linea['maneja_centrocosto']) ? 1 : 0 }}" @endif
                 @if($esDebeGasto) data-debe-gasto="1" data-debe-gasto-idx="{{ $debeGastoIdx }}" @endif>
                 <td class="cp-asiento-col-cuenta">
                     @if($editableCuenta)

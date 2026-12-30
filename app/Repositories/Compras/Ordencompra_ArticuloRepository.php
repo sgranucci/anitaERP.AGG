@@ -5,15 +5,24 @@ namespace App\Repositories\Compras;
 use App\Models\Compras\Ordencompra_Articulo;
 use App\Models\Compras\Ordencompra_Articulo_Entrega;
 use App\Models\Compras\Requisicion_Articulo;
+use App\Services\Compras\OrdencompraArticuloPrecioHistoriaService;
 use App\Support\Compras\AhorroLineaSupport;
 use App\Models\Stock\Articulo;
+use App\Support\Compras\OrdencompraLineaRecepcionSupport;
+use App\Support\Compras\OrdencompraNovedadSupport;
+use App\Support\Compras\OrdencompraPrecioCambioSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
+use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Support\Stock\ArticuloStockColorTalleSupport;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 
 class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryInterface
 {
-    public function __construct(private Ordencompra_Articulo $model)
-    {
+    public function __construct(
+        private Ordencompra_Articulo $model,
+        private OrdencompraArticuloPrecioHistoriaService $precioHistoriaService,
+    ) {
     }
 
     public function createDesdeAnita(array $data)
@@ -23,8 +32,20 @@ class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryIn
 
     public function syncFromRequest(array $data, int $ordencompra_id): void
     {
+        $registrarNovedades = ! empty($data['registrar_novedades']);
+        $usuarioNovedad = Auth::id() ? (int) Auth::id() : null;
+
         if (! isset($data['articulo_ids']) || ! is_array($data['articulo_ids'])) {
-            $this->model->where('ordencompra_id', $ordencompra_id)->delete();
+            $lineasBaja = $this->model->where('ordencompra_id', $ordencompra_id)->get();
+            OrdencompraLineaRecepcionSupport::assertPuedeQuitarLineas(
+                $lineasBaja->pluck('id')->map(static fn ($id) => (int) $id)->all()
+            );
+            if ($registrarNovedades) {
+                foreach ($lineasBaja as $lineaBaja) {
+                    OrdencompraNovedadSupport::registrarBajaLinea($lineaBaja, $usuarioNovedad);
+                }
+            }
+            EloquentAuditDeleteSupport::each($this->model->where('ordencompra_id', $ordencompra_id));
 
             return;
         }
@@ -161,12 +182,46 @@ class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryIn
         if (! empty($idsAConservar)) {
             $queryEliminar->whereNotIn('id', $idsAConservar);
         }
-        $queryEliminar->delete();
+        $lineasBaja = $queryEliminar->get();
+        OrdencompraLineaRecepcionSupport::assertPuedeQuitarLineas(
+            $lineasBaja->pluck('id')->map(static fn ($id) => (int) $id)->all()
+        );
+        if ($registrarNovedades) {
+            foreach ($lineasBaja as $lineaBaja) {
+                OrdencompraNovedadSupport::registrarBajaLinea($lineaBaja, $usuarioNovedad);
+            }
+        }
+        EloquentAuditDeleteSupport::each($queryEliminar);
 
         foreach ($aActualizar as $id => $payload) {
             $registro = $this->model->where('id', $id)->where('ordencompra_id', $ordencompra_id)->first();
             if ($registro) {
+                $precioAnterior = (float) $registro->precio;
+                $cantidadAnterior = (float) $registro->cantidad;
+                $articuloAnterior = (int) $registro->articulo_id;
                 $registro->update($payload);
+                if ($registrarNovedades) {
+                    OrdencompraNovedadSupport::registrarCambioLinea(
+                        $registro,
+                        $cantidadAnterior,
+                        (float) ($payload['cantidad'] ?? $cantidadAnterior),
+                        $articuloAnterior,
+                        (int) ($payload['articulo_id'] ?? $articuloAnterior),
+                        $usuarioNovedad,
+                    );
+                }
+                $precioNuevo = (float) ($payload['precio'] ?? $precioAnterior);
+                if (
+                    Schema::hasTable('ordencompra_articulo_precio_historia')
+                    && OrdencompraPrecioCambioSupport::preciosDistintos($precioAnterior, $precioNuevo)
+                ) {
+                    $this->precioHistoriaService->registrarEdicionOc(
+                        $registro,
+                        $precioAnterior,
+                        $precioNuevo,
+                        Auth::id() ? (int) Auth::id() : null,
+                    );
+                }
             }
             if (isset($entregasPorIndice['u:'.$id])) {
                 $this->syncEntregasLinea((int) $id, $entregasPorIndice['u:'.$id]);
@@ -175,6 +230,9 @@ class Ordencompra_ArticuloRepository implements Ordencompra_ArticuloRepositoryIn
 
         foreach ($aInsertar as $item) {
             $registro = $this->model->create($item['payload']);
+            if ($registrarNovedades) {
+                OrdencompraNovedadSupport::registrarAltaLinea($registro, $usuarioNovedad);
+            }
             if ($item['entregas'] !== null) {
                 $this->syncEntregasLinea((int) $registro->id, $item['entregas']);
             }

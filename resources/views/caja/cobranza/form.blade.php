@@ -58,10 +58,22 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                         'tipotransaccion_caja_id',
                         $data->tipotransaccion_caja_id ?? ($tipotransaccion_caja_id ?? session('tipotransaccioncobranza_caja_id'))
                     );
+                    $ventaIdTipoCob = (int) (($venta_id ?? 0) ?: ($data->venta_id ?? 0));
+                    $tiposFormCob = \App\Support\Caja\CobranzaTiposObligatoriosSupport::paraFormulario(
+                        $tipotransaccion_caja_query,
+                        $ventaIdTipoCob,
+                        $data->tipotransaccion_caja_id ?? null
+                    );
+                    if ($ventaIdTipoCob <= 0 && ! $tiposFormCob->contains(fn ($t) => (int) $t->id === (int) $tipoTransaccionSel)) {
+                        $tipoTransaccionSel = $tiposFormCob->first(
+                            fn ($t) => \App\Support\Caja\CobranzaTiposObligatoriosSupport::normalizar($t->abreviatura ?? '')
+                                === \App\Support\Caja\CobranzaListadoSupport::ABREV_COBRANZA
+                        )?->id;
+                    }
                 @endphp
-                <select name="tipotransaccion_caja_id" id="tipotransaccion_caja_id" data-placeholder="Tipo de transacci&oacute;n" class="form-control required" data-fouc required>
+                <select name="tipotransaccion_caja_id" id="tipotransaccion_caja_id" data-placeholder="Tipo de transacci&oacute;n" class="form-control required" data-fouc required data-forzar-cob="{{ $ventaIdTipoCob > 0 ? '0' : '1' }}">
                     <option value="">-- Seleccionar --</option>
-                    @foreach($tipotransaccion_caja_query as $value)
+                    @foreach($tiposFormCob as $value)
                         <option value="{{ $value->id }}" data-abreviatura="{{ strtoupper(trim((string) ($value->abreviatura ?? ''))) }}" @selected((int) $tipoTransaccionSel === (int) $value->id)>
                             {{ $value->nombre }}
                         </option>
@@ -234,6 +246,32 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
         </div>
         <style>
             #comprobante-table .cob-col-aplicar { width: 9.5rem; min-width: 8.5rem; }
+            #comprobante-table .cob-col-comprobante {
+                width: 13.2rem;
+                min-width: 13.2rem;
+                white-space: nowrap;
+            }
+            #comprobante-table .codigocomprobante {
+                width: 100%;
+                min-width: 12.8rem;
+            }
+            #comprobante-table .cob-col-fecha {
+                width: 5.5rem;
+                min-width: 5.5rem;
+                max-width: 5.7rem;
+                white-space: nowrap;
+                font-size: .72rem;
+                padding-left: .28rem;
+                padding-right: .28rem;
+                vertical-align: middle;
+            }
+            #comprobante-table .cob-fecha-texto {
+                display: inline-block;
+                font-size: .72rem;
+                line-height: 1.25;
+                white-space: nowrap;
+                vertical-align: middle;
+            }
             #comprobante-table .cob-monto-aplicar {
                 width: 100%;
                 max-width: 9rem;
@@ -267,9 +305,9 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                 <thead style="background:#85C1E9;color:#17202A;">
                     <tr>
                         <th class="text-center" style="width:2.5rem;" title="Aplicar">Ap</th>
-                        <th>Comprobante</th>
-                        <th>Fecha</th>
-                        <th>Vencimiento</th>
+                        <th class="cob-col-comprobante">Comprobante</th>
+                        <th class="cob-col-fecha">Fecha</th>
+                        <th class="cob-col-fecha">Vencimiento</th>
                         <th>Moneda</th>
                         <th class="text-right">Cotizaci&oacute;n</th>
                         <th class="text-right">Monto</th>
@@ -338,21 +376,25 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                                 <input type="hidden" class="descuento_cc_origen_id" name="descuento_cc_origen_ids[]" value="{{ $tieneDescuentoPendiente ? $descuentoFila->cliente_cuentacorriente_origen_id : '' }}" />
                                 <input type="hidden" class="descuento_leyenda" name="descuento_leyendas[]" value="{{ $descuentoFila->leyenda ?? '' }}" />
                             </td>
-                            <td>
+                            <td class="cob-col-comprobante">
                                 <input type="text" class="codigocomprobante form-control" name="codigocomprobantes[]" value="{{ $comprobante->cliente_cuentacorrientes->ventas->codigo ?? '' }}" >
                             </td>
-                            <td>
+                            <td class="cob-col-fecha align-middle">
                                 @php
                                     $ccFila = $comprobante->cliente_cuentacorrientes ?? null;
                                     $fechaComp = optional(optional($ccFila)->ventas)->fecha ?? optional($ccFila)->fecha;
                                     $fechaVenc = optional($ccFila)->fechavencimiento;
                                     $fechaCompYmd = $fechaComp instanceof \DateTimeInterface ? $fechaComp->format('Y-m-d') : (preg_match('/^(\d{4}-\d{2}-\d{2})/', (string) $fechaComp, $mFc) ? $mFc[1] : '');
                                     $fechaVencYmd = $fechaVenc instanceof \DateTimeInterface ? $fechaVenc->format('Y-m-d') : (preg_match('/^(\d{4}-\d{2}-\d{2})/', (string) $fechaVenc, $mFv) ? $mFv[1] : '');
+                                    $fechaCompTxt = $fechaCompYmd !== '' ? substr($fechaCompYmd, 8, 2).'/'.substr($fechaCompYmd, 5, 2).'/'.substr($fechaCompYmd, 0, 4) : '';
+                                    $fechaVencTxt = $fechaVencYmd !== '' ? substr($fechaVencYmd, 8, 2).'/'.substr($fechaVencYmd, 5, 2).'/'.substr($fechaVencYmd, 0, 4) : '';
                                 @endphp
-                                <input type="date" class="fechacomprobante form-control" name="fechacomprobantes[]" value="{{ $fechaCompYmd }}" readonly>
+                                <input type="hidden" class="fechacomprobante" name="fechacomprobantes[]" value="{{ $fechaCompYmd }}">
+                                <span class="cob-fecha-texto">{{ $fechaCompTxt }}</span>
                             </td>
-                            <td>
-                                <input type="date" class="fechavencimientocomprobante form-control" name="fechavencimientocomprobantes[]" value="{{ $fechaVencYmd }}" readonly>
+                            <td class="cob-col-fecha align-middle">
+                                <input type="hidden" class="fechavencimientocomprobante" name="fechavencimientocomprobantes[]" value="{{ $fechaVencYmd }}">
+                                <span class="cob-fecha-texto">{{ $fechaVencTxt }}</span>
                             </td>
                             <td>
                                 <select name="monedacomprobante_ids[]" data-placeholder="Moneda" class="monedacomprobante form-control required" required readonly data-fouc>

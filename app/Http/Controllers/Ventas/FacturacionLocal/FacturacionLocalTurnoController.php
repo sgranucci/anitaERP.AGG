@@ -141,6 +141,39 @@ class FacturacionLocalTurnoController extends Controller
         ]);
     }
 
+    public function rexMedio(Request $request, int $id)
+    {
+        $this->assertFerli();
+        $this->assertPuedeVerCierre();
+
+        $turno = $this->turnoParaCierre($id);
+        $todos = (int) $request->input('todos', 0) === 1;
+        $cuentacajaId = (int) $request->input('cuentacaja_id', 0);
+        $remitos = RemitoInternoCierreSupport::remitosConsultaTurno($turno, $cuentacajaId, $todos);
+
+        $titulo = 'REX del turno';
+        if (! $todos) {
+            $resumen = FacturacionLocalTurnoCierreSupport::resumen($turno);
+            $titulo = 'REX';
+            foreach ($resumen['por_medio'] as $medio) {
+                if ((int) $medio['cuentacaja_id'] === $cuentacajaId) {
+                    $nombre = trim((string) $medio['codigo'].' '.(string) $medio['nombre']);
+                    $titulo = 'REX — '.($nombre !== '' ? $nombre : 'Medio de pago');
+                    break;
+                }
+            }
+            if ($cuentacajaId <= 0) {
+                $titulo = 'REX — Sin medio de pago';
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'titulo' => $titulo,
+            'remitos' => $remitos,
+        ]);
+    }
+
     public function cerrar(Request $request, int $id)
     {
         $this->assertFerli();

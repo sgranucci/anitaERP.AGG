@@ -56,6 +56,31 @@ final class AsientoAnitaNumeracionSupport
     }
 
     /**
+     * WHERE de UN asiento (empresa + número) para leer, verificar o borrar ctamov.
+     *
+     * Con `ctav_empresa = E` Informix entra por el índice de empresa y recorre toda la
+     * empresa (~3 s). `ctav_empresa + 0 = E` filtra igual pero no usa ese índice: entra
+     * por el número (~30 ms). No «simplificar» el + 0 ni quitar la empresa: el DELETE
+     * borraría el mismo número de otra empresa.
+     */
+    public static function whereAsientoEmpresa(int|string $codigoEmpresa, int|string $nroAsiento): string
+    {
+        $empresa = trim((string) $codigoEmpresa);
+        $nro = trim((string) $nroAsiento);
+
+        if ($empresa === '' || $nro === '') {
+            throw new RuntimeException('Falta empresa o número de asiento para ubicarlo en ctamov.');
+        }
+
+        if (! ctype_digit($empresa) || ! ctype_digit($nro)) {
+            return " WHERE ctav_empresa = '".str_replace("'", "''", $empresa)."'"
+                ." AND ctav_nro_asiento = '".str_replace("'", "''", $nro)."'";
+        }
+
+        return ' WHERE ctav_nro_asiento = '.$nro.' AND ctav_empresa + 0 = '.$empresa;
+    }
+
+    /**
      * true: la ocupación es de esta empresa (numabm por empresa, o verificación
      * posterior a un DELETE). false: numerador global, cualquier empresa ocupa el nro.
      */

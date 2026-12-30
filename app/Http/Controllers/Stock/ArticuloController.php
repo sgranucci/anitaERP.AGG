@@ -78,6 +78,7 @@ use App\Support\Listado\ListadoLienzoSupport;
 use App\Support\Listado\ListadoVisualSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Stock\ArticuloMarketplaceGrillaSupport;
+use App\Support\Stock\ArticuloProveedorCodigoEnUsoSupport;
 use App\Support\Stock\ArticuloListadoColumnas;
 use App\Support\Stock\ArticuloListadoCuentasSupport;
 use App\Support\Stock\ArticuloListadoFiltros;
@@ -993,7 +994,7 @@ class ArticuloController extends Controller
             ]);
         }
 
-        $comando = trim((string) $seteosalida->salidas->comando);
+        $comando = \App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $seteosalida->salidas->comando));
         if ($comando === '' || ! str_contains($comando, '%s')) {
             Storage::disk('local')->delete($nombreEtiqueta);
 
@@ -1221,6 +1222,10 @@ class ArticuloController extends Controller
     {
         can('crear-articulos');
 
+        if ($rechazo = $this->rechazoCodigoProveedorEnUso($request, 0)) {
+            return $rechazo;
+        }
+
         $nombre_foto = $request->sku;
         if ($foto = Articulo::setFoto($request, $nombre_foto)) {
             $request->request->add(['foto' => $foto]);
@@ -1434,6 +1439,10 @@ class ArticuloController extends Controller
     public function actualizar(ValidacionArticulo $request, $id)
     {
         can('actualizar-articulos');
+
+        if ($rechazo = $this->rechazoCodigoProveedorEnUso($request, (int) $id)) {
+            return $rechazo;
+        }
 
         $nombre_foto = $request->sku;
         if ($foto = Articulo::setFoto($request, $nombre_foto)) {
@@ -1942,6 +1951,48 @@ class ArticuloController extends Controller
         }
 
         return response()->json(array_merge($vigente, ['tiene_precio' => true]));
+    }
+
+    /**
+     * Códigos de la solapa Proveedores que ya usa otro artículo.
+     * GET stock/articulo-proveedor/codigos-en-uso
+     */
+    public function codigosProveedorEnUso(Request $request)
+    {
+        if (! can('editar-compras-articulos', false) && ! can('actualizar-compras-articulos', false)) {
+            abort(403);
+        }
+
+        $filas = [];
+        foreach (ArticuloProveedorCodigoEnUsoSupport::revisar($request->query(), (int) $request->query('articulo_id', 0)) as $i => $fila) {
+            $filas[] = $fila + [
+                'renglon' => $i,
+                'url' => ArticuloProveedorCodigoEnUsoSupport::urlArticulo($fila['articulo_id']),
+            ];
+        }
+
+        return response()->json(['en_uso' => $filas]);
+    }
+
+    /** La pantalla ya lo frena; esto cubre un guardado que llegue sin pasar por ese control. */
+    private function rechazoCodigoProveedorEnUso(Request $request, int $articuloId)
+    {
+        if (! can('actualizar-compras-articulos', false)) {
+            return null;
+        }
+        $bloqueo = ArticuloProveedorCodigoEnUsoSupport::primerBloqueo($request->all(), $articuloId);
+        if ($bloqueo === null) {
+            return null;
+        }
+
+        return redirect()
+            ->back()
+            ->withInput($request->except('_token', '_method', 'foto_up', 'nombrearchivos'))
+            ->with('errores', [$bloqueo['mensaje']])
+            ->with('errores_enlace', [
+                'url' => ArticuloProveedorCodigoEnUsoSupport::urlArticulo($bloqueo['articulo_id']),
+                'texto' => 'Abrir '.trim($bloqueo['sku'].' '.$bloqueo['descripcion']),
+            ]);
     }
 
     public function resolverArticuloProveedor(int $proveedor_id, Request $request)

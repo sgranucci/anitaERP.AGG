@@ -9,6 +9,7 @@ use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Stock\ArticuloUsoInsumoSupport;
 use App\Support\Stock\RecuentoMovimientosArticuloSupport;
 use App\Support\Ventas\GastronomiaArticulosVendidosListadoFiltros;
+use App\Support\Ventas\GastronomiaPromoComponenteLineaSupport;
 use App\Support\Ventas\GastronomiaVentaComprobanteSignoSupport;
 use App\Support\Ventas\GastronomiaVentaDetalleSupport;
 use Carbon\Carbon;
@@ -269,6 +270,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
 
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
@@ -297,6 +299,7 @@ class GastronomiaArticulosVendidosQuery
             ->distinct();
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
         $this->aplicarFiltrosEstructurales($query, $filtros);
 
         $valor = trim((string) ($filtros['valor'] ?? ''));
@@ -392,6 +395,7 @@ class GastronomiaArticulosVendidosQuery
         $this->aplicarJoinsDeposito($query, $filtros);
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
 
         $query
             ->select([
@@ -664,6 +668,7 @@ class GastronomiaArticulosVendidosQuery
             ->leftJoin('puntoventa as pv', 'pv.id', '=', 'v.puntoventa_id');
 
         $this->aplicarExclusionInsumos($query);
+        GastronomiaPromoComponenteLineaSupport::aplicarExclusion($query, $filtros);
         $this->aplicarFiltrosEstructuralesSinDeposito($query, $filtros);
 
         return $query

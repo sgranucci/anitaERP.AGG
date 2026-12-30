@@ -4,6 +4,7 @@ namespace App\Support\Ventas\FacturacionLocal;
 
 use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Listado\FiltrosListadoRequest;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -96,6 +97,11 @@ class RemitoInternoListadoFiltros
         }
 
         $localId = (int) $request->input('filtro_local_venta_id', 0);
+        $fechaDesde = self::parsearFecha((string) $request->input('filtro_fecha_desde', ''));
+        $fechaHasta = self::parsearFecha((string) $request->input('filtro_fecha_hasta', ''));
+        if ($fechaDesde !== '' && $fechaHasta !== '' && $fechaDesde > $fechaHasta) {
+            [$fechaDesde, $fechaHasta] = [$fechaHasta, $fechaDesde];
+        }
 
         return [
             'modo' => $modo,
@@ -108,6 +114,8 @@ class RemitoInternoListadoFiltros
             'estado' => $estado,
             'tipo' => $tipo,
             'local_venta_id' => $localId > 0 ? $localId : 0,
+            'fecha_desde' => $fechaDesde,
+            'fecha_hasta' => $fechaHasta,
         ];
     }
 
@@ -124,6 +132,8 @@ class RemitoInternoListadoFiltros
             'estado' => '',
             'tipo' => '',
             'local_venta_id' => 0,
+            'fecha_desde' => '',
+            'fecha_hasta' => '',
         ];
     }
 
@@ -139,6 +149,12 @@ class RemitoInternoListadoFiltros
             return true;
         }
         if ((int) ($filtros['local_venta_id'] ?? 0) > 0) {
+            return true;
+        }
+        if (trim((string) ($filtros['fecha_desde'] ?? '')) !== '') {
+            return true;
+        }
+        if (trim((string) ($filtros['fecha_hasta'] ?? '')) !== '') {
             return true;
         }
 
@@ -173,6 +189,14 @@ class RemitoInternoListadoFiltros
         if ($localId > 0) {
             $out['filtro_local_venta_id'] = $localId;
         }
+        $fechaDesde = trim((string) ($filtros['fecha_desde'] ?? ''));
+        if ($fechaDesde !== '') {
+            $out['filtro_fecha_desde'] = $fechaDesde;
+        }
+        $fechaHasta = trim((string) ($filtros['fecha_hasta'] ?? ''));
+        if ($fechaHasta !== '') {
+            $out['filtro_fecha_hasta'] = $fechaHasta;
+        }
 
         return $out;
     }
@@ -197,6 +221,8 @@ class RemitoInternoListadoFiltros
         if ($localId > 0) {
             $query->where('remito_interno.local_venta_id', $localId);
         }
+
+        self::aplicarRangoFecha($query, $filtros);
 
         $valor = trim((string) ($filtros['valor'] ?? ''));
         if ($valor === '') {
@@ -357,5 +383,52 @@ class RemitoInternoListadoFiltros
                 CoincidenciaFlexibleTexto::aplicar($q, $column, $valor);
             }
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private static function aplicarRangoFecha(Builder $query, array $filtros): void
+    {
+        $desde = trim((string) ($filtros['fecha_desde'] ?? ''));
+        $hasta = trim((string) ($filtros['fecha_hasta'] ?? ''));
+
+        if ($desde !== '' && $hasta === '') {
+            $query->where('remito_interno.fecha', $desde);
+
+            return;
+        }
+        if ($hasta !== '' && $desde === '') {
+            $query->where('remito_interno.fecha', $hasta);
+
+            return;
+        }
+        if ($desde !== '') {
+            $query->where('remito_interno.fecha', '>=', $desde);
+        }
+        if ($hasta !== '') {
+            $query->where('remito_interno.fecha', '<=', $hasta);
+        }
+    }
+
+    private static function parsearFecha(string $valor): string
+    {
+        $valor = trim($valor);
+        if ($valor === '') {
+            return '';
+        }
+
+        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y'] as $fmt) {
+            try {
+                $fecha = Carbon::createFromFormat($fmt, $valor);
+                if ($fecha instanceof Carbon) {
+                    return $fecha->format('Y-m-d');
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+
+        return '';
     }
 }

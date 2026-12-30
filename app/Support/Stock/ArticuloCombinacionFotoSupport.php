@@ -103,27 +103,12 @@ final class ArticuloCombinacionFotoSupport
     }
 
     /**
-     * URL para <img> en pantallas: archivo en disco, o el candidato sku-codigo.jpg.
+     * URL para <img> en pantallas. Vacío si el archivo no está en disco:
+     * el candidato sku-codigo.jpg sin archivo genera HTTP 404 en cada fila.
      */
     public static function urlParaVista(?string $foto, ?string $sku = null, ?string $codigoCombinacion = null): string
     {
-        $url = self::urlPublica($foto, $sku, $codigoCombinacion);
-        if ($url !== null && $url !== '') {
-            return $url;
-        }
-
-        $nombre = self::nombreArchivoValido($foto);
-        if ($nombre !== null) {
-            return asset('storage/imagenes/fotos_articulos/'.$nombre);
-        }
-
-        $sku = trim((string) $sku);
-        $codigo = trim((string) $codigoCombinacion);
-        if ($sku !== '' && $codigo !== '') {
-            return asset('storage/imagenes/fotos_articulos/'.$sku.'-'.$codigo.'.jpg');
-        }
-
-        return '';
+        return self::urlPublica($foto, $sku, $codigoCombinacion) ?? '';
     }
 
     /**

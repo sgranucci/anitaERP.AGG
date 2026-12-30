@@ -16,6 +16,7 @@ use App\Support\Compras\ComprobanteProveedorAnitaBridgeGate;
 use App\Support\Compras\ComprobanteProveedorAnitaSyncEstado;
 use App\Support\Compras\ComprobanteProveedorUnicidadSupport;
 use App\Support\Compras\ComprobanteProveedorAsientoPreviewSupport;
+use App\Support\Compras\ComprobanteProveedorConceptoCcRepetidoSupport;
 use App\Support\Compras\ComprobanteProveedorConceptogastoResolverSupport;
 use App\Support\Compras\ComprobanteProveedorCondicionPagoNcNdSupport;
 use App\Support\Compras\ComprobanteProveedorCuotasTotalSupport;
@@ -351,6 +352,7 @@ class ComprobanteProveedorContabilizarService
 
         $this->assertIvaDelTipo($comprobante);
         ComprobanteProveedorNetoCuentaIvaSupport::assertComprobante($comprobante);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertComprobante($comprobante);
         $this->alinearIvaProrrateoDesdeOcSiCorresponde($comprobante);
 
         // Total desfasado de conceptos (ej. solo EXENTO con total=1): alinear y persistir

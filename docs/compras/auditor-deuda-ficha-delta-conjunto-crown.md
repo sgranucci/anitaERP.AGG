@@ -3,7 +3,7 @@
 Bitácora del control diario `compras:auditar-deuda-ficha-proveedor`  
 Empresa **1 — Emprendimientos Crown SA** · expresión **origen** · tabla `proveedor_deuda_mayor_delta`
 
-**Base vigente:** **−845.854.846,37** (aceptada 19/12/2026; snapshot del **19/12/2026**).
+**Base vigente:** **−857.576.500,12** (aceptada 24/12/2026; snapshot del **24/12/2026**).
 
 ---
 
@@ -278,4 +278,53 @@ El resto del 18/12 (facturas, OPP y la aplicación de anticipo) movió deuda y m
 Contaduría acepta el piso nuevo el **19/12/2026**. La tabla no se reescribe.
 
 **Base vigente del control:** **−845.854.846,37** al **19/12/2026**.  
+El aviso día a día compara contra este snapshot (tolerancia 1,00).
+
+---
+
+## 24/12/2026 — Se acepta nuevo delta conjunto
+
+**Empresa:** 1 — Emprendimientos Crown SA  
+**Comando:** `compras:auditar-deuda-ficha-proveedor` (corrida 07:50, snapshot ya grabado)  
+**Tabla:** `proveedor_deuda_mayor_delta`  
+**Mail:** ALERTA (delta −11.721.653,75) · ficha 0 · sin I/E
+
+| | Valor |
+|---|---:|
+| Delta conjunto 23/12 | **−845.854.846,37** |
+| **Base aceptada (desde 24/12)** | **−857.576.500,12** |
+| Variación vs 23/12 | **−11.721.653,75** |
+| Ficha (deuda vs ficha) | **0** |
+
+Snapshot 24/12: deuda 1.946.621.742,31 · mayor 1.089.045.242,19 · delta **−857.576.500,12**.
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 130302000 ANTICIPOS A PROVEEDORES $ | −62.742.592,69 | −75.901.121,34 | −13.158.528,65 |
+| 310101000 PROVEEDORES $ | 1.971.991.588,81 | 1.029.815.337,98 | −942.176.250,83 |
+| 310120000 PROVEEDORES MON.EXT. | 122.732,00 | 0,00 | −122.732,00 |
+| 310150000 PROVEEDORES BS.REC.EN LEASING | −1.123.719,06 | 96.757.280,95 | 97.881.000,01 |
+| 330180000 GALENO | 38.373.733,25 | 38.373.744,60 | 11,35 |
+
+Anticipos: deuda y mayor −105.000,00; delta sin cambio. Proveedores $, moneda extranjera y Galeno: delta sin cambio. El salto entero está en `310150000` (delta 109.602.653,76 → 97.881.000,01). La deuda de leasing no se movió; bajó solo el mayor.
+
+### Por qué se movió
+
+El 23/12, 08:55–09:25, `jcofre` cargó y pagó tres cuotas de **2111 HPE Financial Services**. En cada factura el neto fue al Debe de `310150000` (la cuenta del proveedor) y el total al Haber de la misma cuenta. El IVA fue a `711331000` o `130201000`. La OPP 220703 pagó las tres debitando `310150000` por el total: esa pierna está bien.
+
+| Comprobante | Contrato | Neto en `310150000` | Total |
+|---|---|---:|---:|
+| FNS A-4-201732 (#35240), asiento 866547 | AR000758.002B 26-36 | 534.455,57 | 646.691,24 |
+| FNS A-4-202185 (#35241), asiento 866548 | AR000758.003 32-36 | 7.900.970,00 | 9.560.173,70 |
+| FIS A-4-202184 (#35242), asiento 866549 | AR000758.002A 37-37 | 3.286.228,18 | 3.976.336,10 |
+| OPP 220703 (#8069), asiento 866560 | pago de las tres | | 14.183.201,04 |
+| | **Neto** | **11.721.653,75** | |
+
+La deuda sube con la factura y baja con el pago. En el mayor, el neto entra y sale de la cuenta del proveedor; el pago debita el total. Queda un Debe de más por el neto.
+
+Es el mismo esquema de la FNS A-4-201370, reimputada el 19/11 a `715335000`. Esa cuota sigue siendo la única de HPE con el neto fuera de `310150000`. El mismo Debe en la cuenta del proveedor aparece en el resto de las facturas de HPE y en todas las de **4950 Merkur Gaming**. El 15/12 Merkur ya había movido el leasing por 2.081.647,97 (FNU A-1-2482 y A-1-2483); ese piso quedó absorbido en la base del 19/12.
+
+No se reimputan asientos en esta aceptación. Contaduría acepta el piso nuevo el **24/12/2026**. La tabla no se reescribe.
+
+**Base vigente del control:** **−857.576.500,12** al **24/12/2026**.  
 El aviso día a día compara contra este snapshot (tolerancia 1,00).

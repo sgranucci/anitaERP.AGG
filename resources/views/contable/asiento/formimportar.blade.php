@@ -66,6 +66,16 @@
     <div class="col-lg-6">
         <input type="text" name="observacion" id="observacion" class="form-control" maxlength="500"
             value="{{ old('observacion', '') }}" placeholder="Opcional" />
+        @if (\App\Support\Contable\LibroIvaDigital\LibroIvaConfigSupport::algunaActiva())
+        <div class="form-check mt-2">
+            <input type="hidden" name="es_liquidacion_iva" value="0">
+            <input type="checkbox" class="form-check-input" name="es_liquidacion_iva" id="es_liquidacion_iva" value="1"
+                {{ old('es_liquidacion_iva') ? 'checked' : '' }}>
+            <label class="form-check-label small" for="es_liquidacion_iva">
+                Asiento de liquidación de IVA (se excluye del cálculo de la solapa Borrador)
+            </label>
+        </div>
+        @endif
     </div>
 </div>
 

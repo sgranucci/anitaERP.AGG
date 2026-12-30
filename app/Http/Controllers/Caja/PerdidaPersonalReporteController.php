@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Caja;
 use App\Exports\Caja\PerdidaPersonalReporteExport;
 use App\Http\Controllers\Controller;
 use App\Models\Caja\ConceptoPerdida;
-use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Caja\PerdidaPersonalReporteService;
+use App\Support\Caja\PerdidaPersonalEmpresaSupport;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -14,14 +14,13 @@ class PerdidaPersonalReporteController extends Controller
 {
     public function __construct(
         private readonly PerdidaPersonalReporteService $service,
-        private readonly EmpresaRepositoryInterface $empresaRepository,
     ) {}
 
     public function index(Request $request)
     {
         can('listar-perdida-personal-reporte');
 
-        $empresaQuery = $this->empresaRepository->allFiltrado();
+        $empresaQuery = PerdidaPersonalEmpresaSupport::empresas();
         $filtros = $this->filtrosDesdeRequest($request, $empresaQuery);
         $consultado = $request->boolean('consultar');
         $resultado = null;
@@ -60,7 +59,7 @@ class PerdidaPersonalReporteController extends Controller
         ini_set('memory_limit', '-1');
         ini_set('max_execution_time', '0');
 
-        $filtros = $this->filtrosDesdeRequest($request, $this->empresaRepository->allFiltrado());
+        $filtros = $this->filtrosDesdeRequest($request, PerdidaPersonalEmpresaSupport::empresas());
         $resultado = $this->service->generar($filtros);
         $filas = $resultado['filas'];
         $titulo = 'Pérdidas de empleados';
@@ -106,6 +105,9 @@ class PerdidaPersonalReporteController extends Controller
     private function filtrosDesdeRequest(Request $request, $empresaQuery = null): array
     {
         $empresaId = (int) $request->input('empresa_id', 0);
+        if ($empresaId > 0 && ! PerdidaPersonalEmpresaSupport::empresaIdPermitida($empresaId)) {
+            $empresaId = 0;
+        }
         if ($empresaId <= 0 && $empresaQuery !== null && $empresaQuery->count() === 1) {
             $empresaId = (int) $empresaQuery->first()->id;
         }

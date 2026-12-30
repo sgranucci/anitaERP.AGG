@@ -20,7 +20,7 @@ class Ordenventa_Concepto extends Model implements Auditable
 
     public function concepto_ordenventas()
 	{
-    	return $this->belongsTo(Concepto_Ordenventa::class, 'concepto_ordenventa_id')->with('concepto_cuentacontable_ordenventas');
+    	return $this->belongsTo(Concepto_Ordenventa::class, 'concepto_ordenventa_id')->with(['concepto_cuentacontable_ordenventas', 'impuesto']);
 	}
 
 }

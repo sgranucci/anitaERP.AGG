@@ -196,7 +196,25 @@ final class IngresoEgresoChequeAsientoSupport
             $d_h = self::dhRecibido($signo, $esAnulacion);
         }
 
-        self::agregaCuenta($asiento, $cuentacontableId, $monedaId, $cotizacion, $d_h, $monto, $cuentacontableRepository);
+        $datos = IngresoEgresoCanjeChequeSupport::datosPataAsiento($par);
+        $observacion = IngresoEgresoCanjeChequeSupport::observacionAsientoPata(
+            $datos['origen_anulado'],
+            $datos['nro_anulado'],
+            $esAnulacion,
+            $datos['origen_reemplazo'],
+            $datos['nro_reemplazo'],
+        );
+
+        self::agregaCuenta(
+            $asiento,
+            $cuentacontableId,
+            $monedaId,
+            $cotizacion,
+            $d_h,
+            $monto,
+            $cuentacontableRepository,
+            $observacion,
+        );
     }
 
     /**

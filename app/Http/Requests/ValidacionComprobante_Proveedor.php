@@ -91,15 +91,20 @@ class ValidacionComprobante_Proveedor extends FormRequest
 
     public function rules(): array
     {
+        $esAlta = (int) $this->route('id') <= 0;
+        $numeracionAuto = $esAlta && \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::esAutomaticaDesdeTipoId(
+            (int) $this->input('tipotransaccion_compra_id', 0)
+        );
+
         return [
             'empresa_id' => 'required|integer|min:1',
             'proveedor_id' => 'required|integer|min:1',
             'proveedor_servicio_id' => 'nullable|integer|min:1',
             'servicio_cliente' => 'nullable|string|max:255',
             'tipotransaccion_compra_id' => 'required|integer|min:1',
-            'letra' => ['required', 'string', 'size:1', Rule::in($this->letrasPermitidas())],
-            'sucursal' => 'required|integer|min:0',
-            'numerocomprobante' => 'required|integer|min:1',
+            'letra' => [$numeracionAuto ? 'nullable' : 'required', 'string', 'size:1', Rule::in($this->letrasPermitidas($numeracionAuto))],
+            'sucursal' => ($numeracionAuto ? 'nullable' : 'required').'|integer|min:0',
+            'numerocomprobante' => ($numeracionAuto ? 'nullable' : 'required').'|integer|min:1',
             'fechacomprobante' => 'required|date|before_or_equal:'.ComprobanteProveedorFechaContableSupport::fechaComprobanteMaximaYmd(),
             'fechaiva' => 'nullable|date',
             'moneda_id' => 'required|integer|min:1',
@@ -133,9 +138,12 @@ class ValidacionComprobante_Proveedor extends FormRequest
      *
      * @return array<int, string>
      */
-    private function letrasPermitidas(): array
+    private function letrasPermitidas(bool $incluirInterna = false): array
     {
         $letras = ProveedorExteriorSupport::LETRAS_COMPROBANTE;
+        if ($incluirInterna && ! in_array(\App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::LETRA_DEFAULT, $letras, true)) {
+            $letras[] = \App\Support\Compras\TipotransaccionCompraNumeracionAutomaticaSupport::LETRA_DEFAULT;
+        }
         $id = (int) $this->route('id');
         if ($id > 0) {
             $actual = strtoupper(trim((string) Comprobante_Proveedor::query()->whereKey($id)->value('letra')));

@@ -60,10 +60,18 @@ Historial del Programador
                                     </td>
                                     <td class="small">{{ $log->comando }}</td>
                                     <td class="small">
-                                        @if ($log->error)
-                                            <span class="text-danger">{{ \Illuminate\Support\Str::limit($log->error, 240) }}</span>
+                                        @php
+                                            $textoLog = trim((string) ($log->error ?: ($log->salida ?? '')));
+                                        @endphp
+                                        @if ($textoLog === '')
+                                            —
                                         @else
-                                            {{ \Illuminate\Support\Str::limit($log->salida ?? '—', 240) }}
+                                            <details>
+                                                <summary class="{{ $log->error || (int) $log->exit_code !== 0 ? 'text-danger' : '' }}">
+                                                    {{ \Illuminate\Support\Str::limit($textoLog, 240) }}
+                                                </summary>
+                                                <pre class="mb-0 mt-1 small" style="white-space:pre-wrap;max-height:22rem;overflow:auto;">{{ $textoLog }}</pre>
+                                            </details>
                                         @endif
                                     </td>
                                     <td class="text-right text-nowrap">

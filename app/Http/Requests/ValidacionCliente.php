@@ -87,7 +87,7 @@ class ValidacionCliente extends FormRequest
                 'email' => ['nullable', 'string', 'max:255', new EmailsMultiples],
             ];
 
-            $reglas['secuencia_codigo'] = 'nullable|in:administracion,gastronomia,cliente,empleado';
+            $reglas['secuencia_codigo'] = 'nullable|in:administracion,gastronomia,gastronomia_2500,cliente,empleado';
 
             if (ClienteAnitaNumeracionSupport::codigoManual()) {
                 $reglas['codigo'] = [

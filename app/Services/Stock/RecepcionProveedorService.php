@@ -38,6 +38,7 @@ use App\Support\Stock\RecepcionProveedorArchivoSupport;
 use App\Support\Stock\RecepcionProveedorArticuloProveedorSyncSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Stock\RecepcionProveedorEstados;
+use App\Support\Stock\TipoarticuloMueveStockSupport;
 use App\Support\Stock\RecepcionProveedorLineaEstados;
 use App\Support\Stock\RecepcionProveedorParteUnicaSupport;
 use App\Support\Stock\RecepcionProveedorPrecioPendienteSupport;
@@ -106,9 +107,12 @@ class RecepcionProveedorService
             if ($tipo === Recepcion_Proveedor::TIPO_DEVOLUCION) {
                 $origenId = (int) ($data['recepcion_referencia_id'] ?? 0);
                 if ($origenId > 0) {
-                    $ocOrigen = (int) Recepcion_Proveedor::query()->whereKey($origenId)->value('ordencompra_id');
-                    if ($ocOrigen > 0) {
-                        $data['ordencompra_id'] = $ocOrigen;
+                    $origen = Recepcion_Proveedor::query()->find($origenId);
+                    if ($origen instanceof Recepcion_Proveedor) {
+                        RecepcionProveedorDevolucionDisponibleSupport::assertOrigenSinFacturasCargadas($origen);
+                        if ((int) $origen->ordencompra_id > 0) {
+                            $data['ordencompra_id'] = (int) $origen->ordencompra_id;
+                        }
                     }
                 }
             }
@@ -509,25 +513,8 @@ class RecepcionProveedorService
 
         $this->encolarVerificacionAnitaTrasConfirmacion((int) $recepcion->id);
         $this->enviarAvisosConfirmacion($recepcion);
-        $this->religarFacturasAComVigenteTrasConfirmacion($recepcion);
 
         return $recepcion;
-    }
-
-    /**
-     * Si la FAC del legajo quedó atada a COM ya devueltas, religá a la última vigente
-     * y genera Dif. complementario cuando la FAC ya está contabilizada.
-     */
-    private function religarFacturasAComVigenteTrasConfirmacion(Recepcion_Proveedor $recepcion): void
-    {
-        try {
-            $this->religarComVigenteService->trasConfirmarRecepcion($recepcion->fresh());
-        } catch (\Throwable $e) {
-            Log::warning('RecepcionProveedor: fallo religue FAC→COM vigente tras confirmar', [
-                'recepcion_id' => (int) $recepcion->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 
     /**
@@ -658,6 +645,7 @@ class RecepcionProveedorService
             throw new \RuntimeException('Solo se puede devolver contra una recepción (COM), no contra otra devolución.');
         }
 
+        RecepcionProveedorDevolucionDisponibleSupport::assertOrigenSinFacturasCargadas($origen);
         RecepcionProveedorDevolucionDisponibleSupport::assertOrigenTieneDisponible($origen);
         $this->validarCantidadesDevolucion($origen, $data['items'] ?? []);
 
@@ -769,6 +757,7 @@ class RecepcionProveedorService
             throw new \RuntimeException('Solo se puede devolver contra una recepción confirmada.');
         }
 
+        RecepcionProveedorDevolucionDisponibleSupport::assertOrigenSinFacturasCargadas($origen);
         $this->validarCantidadesDevolucion($origen, $items, (int) $devolucion->id);
     }
 
@@ -1306,9 +1295,19 @@ class RecepcionProveedorService
             'usuario_id' => Auth::id(),
         ]);
 
+        $sinStock = TipoarticuloMueveStockSupport::articulosSinStock(
+            $recepcion->recepcion_proveedor_articulos
+                ->map(static fn ($linea): int => (int) ($linea->articulo_stock_id ?: $linea->articulo_id))
+                ->all()
+        );
+
         foreach ($recepcion->recepcion_proveedor_articulos as $linea) {
             $cantidad = (float) $linea->cantidad;
             if ($cantidad <= 0.000001) {
+                continue;
+            }
+            // Un servicio se recibe y se contabiliza, pero no es mercadería del depósito.
+            if (isset($sinStock[(int) ($linea->articulo_stock_id ?: $linea->articulo_id)])) {
                 continue;
             }
 

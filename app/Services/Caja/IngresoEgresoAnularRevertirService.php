@@ -67,6 +67,7 @@ class IngresoEgresoAnularRevertirService
             $this->fechaYmd($movimiento->fecha),
             PeriodoContableCierreSupport::ALCANCE_CAJA
         );
+        $this->assertComprobantesIvaSinCierreCompras($movimiento);
 
         $abrev = $this->abreviaturaTipo($movimiento);
         $nro = (string) ($movimiento->numerotransaccion ?? '');
@@ -148,6 +149,7 @@ class IngresoEgresoAnularRevertirService
             $fechaOp,
             PeriodoContableCierreSupport::ALCANCE_CAJA
         );
+        $this->assertComprobantesIvaSinCierreCompras($movimiento);
 
         $abrev = $this->abreviaturaTipo($movimiento);
         $nroOrig = (string) ($movimiento->numerotransaccion ?? '');
@@ -289,6 +291,23 @@ class IngresoEgresoAnularRevertirService
             ->whereNull('caja_movimiento_origen_id')
             ->orderByDesc('id')
             ->get();
+    }
+
+    private function assertComprobantesIvaSinCierreCompras(Caja_Movimiento $movimiento): void
+    {
+        $comprobantes = Comprobante_Proveedor::query()
+            ->where('caja_movimiento_id', (int) $movimiento->id)
+            ->where('origen_entrada', ComprobanteProveedorOrigenEntrada::INGRESO_EGRESO)
+            ->get(['id', 'empresa_id', 'fechaiva', 'fechacomprobante']);
+
+        foreach ($comprobantes as $comprobante) {
+            $fecha = $comprobante->fechaiva ?: $comprobante->fechacomprobante ?: $movimiento->fecha;
+            PeriodoContableCierreSupport::assertOperacionPermitida(
+                (int) ($comprobante->empresa_id ?: $movimiento->empresa_id),
+                $this->fechaYmd($fecha),
+                PeriodoContableCierreSupport::ALCANCE_COMPRAS
+            );
+        }
     }
 
     /**

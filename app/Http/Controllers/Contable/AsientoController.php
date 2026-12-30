@@ -285,6 +285,7 @@ class AsientoController extends Controller
         // ERP primero (omitir Anita); sync ctamov al final dentro de la TX.
         // Evita huérfanos desbalanceados en Anita si falla el alta de movimientos (incidente 363199-363201).
         $data['omitir_anita'] = true;
+        $data['es_liquidacion_iva'] = $request->boolean('es_liquidacion_iva');
 
         DB::beginTransaction();
         try
@@ -297,6 +298,11 @@ class AsientoController extends Controller
             if ($asiento)
             {
                 $this->asiento_movimientoRepository->create($request->all(), $asiento->id);
+                // Liquidación de IVA: se reconoce por la leyenda de un renglón (o el tilde manual).
+                \App\Support\Contable\LibroIvaDigital\LibroIvaLiquidacionSupport::marcar(
+                    (int) $asiento->id,
+                    $request->boolean('es_liquidacion_iva'),
+                );
                 $this->asiento_archivoRepository->create($request, $asiento->id);
             }
 
@@ -457,6 +463,7 @@ class AsientoController extends Controller
             $data = AsientoReferenciaAnitaSupport::aplicarAPayload($data);
             // Cabecera ERP primero; Anita se sincroniza al final desde movimientos ya grabados.
             $data['omitir_anita'] = true;
+            $data['es_liquidacion_iva'] = $request->boolean('es_liquidacion_iva');
             $asiento = $this->asientoRepository->update($data, $id);
 
             if ($asiento === 'Error')

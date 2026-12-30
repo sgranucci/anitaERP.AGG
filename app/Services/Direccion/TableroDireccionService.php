@@ -37,7 +37,7 @@ class TableroDireccionService
     private int $sinCotizacion = 0;
 
     /**
-     * Fecha de salida de producción por OT. Se arma una vez por request:
+     * Fecha de empaque cerrado por OT. Se arma una vez por request:
      * el tablero la usa en el total, el período anterior, la serie y el ranking.
      *
      * @var array<int, string>|null
@@ -1400,7 +1400,7 @@ class TableroDireccionService
 
         return [
             'vendidos' => $cajaVendidos,
-            'producidos' => $this->cajaPares($producidos, $producidosAnt, 'Pares que salieron de producción, con la misma regla de Stock por OT.'),
+            'producidos' => $this->cajaPares($producidos, $producidosAnt, 'Pares de OT con empaque cerrado. La fecha es el día en que terminó el empaque.'),
             'serie' => $this->seriePares($empresaIds, $hasta),
             'lineas_venta' => $this->rankingLineasVendidas($empresaIds, $desde, $hasta, $vendidos),
             'lineas_produccion' => $this->rankingLineasProducidas($empresaIds, $desde, $hasta, $producidos),
@@ -1479,11 +1479,10 @@ class TableroDireccionService
     }
 
     /**
-     * Pares de OT que dejaron de estar en producción en el período.
-     * Misma lectura de tareas que Stock por OT: empaque con fecha de fin en todas
-     * sus filas, o tarea de cierre (Terminada, Terminada stock, Facturada).
-     * Cuenta el día en que eso ocurre por primera vez. El depósito del reporte
-     * de stock es una foto de hoy y no fecha la producción.
+     * Pares de OT con empaque cerrado en el período.
+     * Entran solo si todas las filas de EMPAQUE tienen fecha de fin.
+     * Terminada, Terminada stock o Facturada no fechan la producción.
+     * El depósito del reporte de stock es una foto de hoy y no fecha la producción.
      *
      * @param  list<int>  $empresaIds
      */
@@ -1584,53 +1583,23 @@ class TableroDireccionService
     }
 
     /**
-     * Una fila por OT, con la fecha en que pasó a entrega inmediata según las tareas.
+     * Una fila por OT con empaque cerrado: todas las filas de EMPAQUE tienen fecha de fin.
+     * La fecha de producción es la última de esas fechas de fin.
      */
     private function otSalieronDeProduccion(): Builder
     {
         $empaqueId = ReporteStockOtSituacionSupport::idTareaEmpaque();
-        $cierres = ReporteStockOtSituacionSupport::idsTareasCierre();
         $fechaReal = static function (string $columna): string {
             return 'CASE WHEN '.$columna." IS NOT NULL AND ".$columna." > '1900-01-01' THEN ".$columna.' ELSE NULL END';
         };
 
-        $empaque = DB::table('ordentrabajo_tarea')
+        return DB::table('ordentrabajo_tarea')
             ->where('tarea_id', $empaqueId)
             ->groupBy('ordentrabajo_id')
+            ->havingRaw('SUM(CASE WHEN '.$fechaReal('hastafecha').' IS NULL THEN 1 ELSE 0 END) = 0')
             ->selectRaw(
-                'ordentrabajo_id, COUNT(*) as empaques, '
-                .'SUM(CASE WHEN NOT (hastafecha IS NOT NULL AND hastafecha > \'1900-01-01\') THEN 1 ELSE 0 END) as abiertos, '
-                .'MAX('.$fechaReal('hastafecha').') as fecha_empaque'
+                'ordentrabajo_id, MAX('.$fechaReal('hastafecha').') as fecha'
             );
-
-        $fechaCierre = 'COALESCE('.$fechaReal('hastafecha').', '.$fechaReal('desdefecha').')';
-        $cierre = DB::table('ordentrabajo_tarea')
-            ->whereIn('tarea_id', $cierres)
-            ->groupBy('ordentrabajo_id')
-            ->selectRaw('ordentrabajo_id, MIN('.$fechaCierre.') as fecha_cierre');
-
-        $fecha = 'CASE
-            WHEN e.empaques > 0 AND e.abiertos = 0 AND c.fecha_cierre IS NOT NULL THEN LEAST(e.fecha_empaque, c.fecha_cierre)
-            WHEN e.empaques > 0 AND e.abiertos = 0 THEN e.fecha_empaque
-            ELSE c.fecha_cierre
-        END';
-
-        $ids = DB::table('ordentrabajo_tarea')
-            ->where(function (Builder $q) use ($empaqueId, $cierres) {
-                $q->where('tarea_id', $empaqueId);
-                if ($cierres !== []) {
-                    $q->orWhereIn('tarea_id', $cierres);
-                }
-            })
-            ->select('ordentrabajo_id')
-            ->distinct();
-
-        return DB::query()
-            ->fromSub($ids, 'ots')
-            ->leftJoinSub($empaque, 'e', 'e.ordentrabajo_id', '=', 'ots.ordentrabajo_id')
-            ->leftJoinSub($cierre, 'c', 'c.ordentrabajo_id', '=', 'ots.ordentrabajo_id')
-            ->selectRaw('ots.ordentrabajo_id as ordentrabajo_id, '.$fecha.' as fecha')
-            ->whereRaw('('.$fecha.') IS NOT NULL');
     }
 
     /**

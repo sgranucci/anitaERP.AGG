@@ -17,13 +17,14 @@ class Tipotransaccion_Compra extends Model implements Auditable
     use \OwenIt\Auditing\Auditable;
     protected $fillable = ['nombre', 'operacion', 'abreviatura', 'codigoafip', 'signo', 'subdiario',
                             'asientocontable', 'genera_bien_de_uso', 'es_despacho_importacion',
-                            'es_factura_importacion',
+                            'es_factura_importacion', 'numeracion_automatica',
                             'retieneiva', 'retieneganancia', 'retieneIIBB', 'estado'];
     protected $table = 'tipotransaccion_compra';
 
     protected $casts = [
         'es_despacho_importacion' => 'boolean',
         'es_factura_importacion' => 'boolean',
+        'numeracion_automatica' => 'boolean',
     ];
 
     public function tipotransaccion_compra_centrocostos()

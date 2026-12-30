@@ -2575,8 +2575,17 @@ class OrdencompraLegajoBandejaPaqueteService
         $sucursal = (int) ($fila['isucursal'] ?? 0);
         $numero = (int) ($fila['inumero'] ?? 0);
 
+        // Prefiltro en SQL: sin esto se traían todas las precargas de la empresa por cada scan.
+        // El patrón (%2%2%6…%) admite separadores; la pertenencia exacta la decide el filter de abajo.
+        $digitosOc = preg_replace('/\D+/', '', (string) $oc->numeroordencompra) ?? '';
+
         $candidatas = Precarga_Comprobante_Proveedor::query()
             ->where('empresa_id', (int) $oc->empresa_id)
+            ->when($digitosOc !== '', fn ($q) => $q->where(
+                'numeroordencompra',
+                'like',
+                '%'.implode('%', str_split($digitosOc)).'%'
+            ))
             ->where(function ($q) {
                 $q->whereNull('estado')
                     ->orWhereRaw('UPPER(TRIM(estado)) != ?', ['ANULADA']);
@@ -2738,7 +2747,7 @@ class OrdencompraLegajoBandejaPaqueteService
                 try {
                     $this->precargaDesdeFacturaAnita($oc, $docId);
                 } catch (\Throwable $e) {
-                    Log::warning('bandeja.scan_pdf_precarga', [
+                    Log::info('bandeja.scan_pdf_precarga', [
                         'oc' => (int) $oc->id,
                         'documento' => $docId,
                         'error' => $e->getMessage(),

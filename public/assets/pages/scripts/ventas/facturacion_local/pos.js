@@ -36,43 +36,161 @@
         el.textContent = text || '';
     }
 
+    var MSG_SESION = 'Sesión vencida. Iniciá sesión en otra pestaña y volvé a intentar acá: lo cargado no se pierde.';
+    var csrfRefreshPromise = null;
+
+    function esTokenVencido(status) {
+        return status === 419 || status === 401;
+    }
+
+    function csrfRefreshUrl() {
+        if (CFG.urls && CFG.urls.csrf) {
+            return CFG.urls.csrf;
+        }
+        var base = (typeof carpetaBase !== 'undefined' && carpetaBase) ? String(carpetaBase).replace(/\/$/, '') : '';
+        return base + '/csrf-token';
+    }
+
+    function aplicarCsrf(token) {
+        if (!token) {
+            return;
+        }
+        CFG.csrf = token;
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) {
+            meta.setAttribute('content', token);
+        }
+    }
+
+    function refrescarCsrf() {
+        if (csrfRefreshPromise) {
+            return csrfRefreshPromise;
+        }
+        csrfRefreshPromise = fetch(csrfRefreshUrl(), {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        }).then(function (r) {
+            var ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (!r.ok || ct.indexOf('json') === -1) {
+                return false;
+            }
+            return r.json().then(function (j) {
+                var token = j && j.token ? String(j.token) : '';
+                if (!token) {
+                    return false;
+                }
+                aplicarCsrf(token);
+                return true;
+            });
+        }).catch(function () {
+            return false;
+        }).then(function (ok) {
+            csrfRefreshPromise = null;
+            return ok;
+        });
+        return csrfRefreshPromise;
+    }
+
+    function respuestaSesion(status) {
+        return { status: status || 419, body: { error: MSG_SESION } };
+    }
+
+    function conReintentoCsrf(ejecutar) {
+        return ejecutar().then(function (res) {
+            if (!esTokenVencido(res.status)) {
+                return res;
+            }
+            return refrescarCsrf().then(function (ok) {
+                if (!ok) {
+                    return respuestaSesion(res.status);
+                }
+                return ejecutar().then(function (res2) {
+                    if (esTokenVencido(res2.status)) {
+                        return respuestaSesion(res2.status);
+                    }
+                    return res2;
+                });
+            });
+        });
+    }
+
     function parseJsonResponse(r) {
-        var ct = r.headers.get('content-type') || '';
+        var ct = (r.headers.get('content-type') || '').toLowerCase();
         if (ct.indexOf('json') === -1) {
             return r.text().then(function () {
-                throw new Error(r.status === 403 || r.status === 401
-                    ? 'Sin permiso o sesión vencida'
+                // Solo rechazos previos a ejecutar la acción: reintentar no puede duplicar una emisión.
+                if (esTokenVencido(r.status)) {
+                    return respuestaSesion(r.status);
+                }
+                if (r.redirected && /\/seguridad\/login/.test(r.url || '')) {
+                    return respuestaSesion(419);
+                }
+                throw new Error(r.status === 403
+                    ? 'Sin permiso'
                     : 'Respuesta inválida del servidor (' + r.status + ')');
             });
         }
         return r.json().then(function (j) {
+            j = j || {};
+            if (esTokenVencido(r.status) && !j.error) {
+                j.error = MSG_SESION;
+            }
             return { status: r.status, body: j };
+        }).catch(function () {
+            if (esTokenVencido(r.status)) {
+                return respuestaSesion(r.status);
+            }
+            throw new Error('Respuesta inválida del servidor (' + r.status + ')');
         });
     }
 
     function post(url, body) {
-        return fetch(url, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': CFG.csrf,
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: JSON.stringify(Object.assign({ _token: CFG.csrf }, body || {}))
-        }).then(parseJsonResponse);
+        return conReintentoCsrf(function () {
+            return fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': CFG.csrf,
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify(Object.assign({ _token: CFG.csrf }, body || {}))
+            }).then(parseJsonResponse);
+        });
     }
 
     function get(url) {
-        return fetch(url, {
-            credentials: 'same-origin',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': CFG.csrf
-            }
-        }).then(parseJsonResponse);
+        return conReintentoCsrf(function () {
+            return fetch(url, {
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': CFG.csrf
+                }
+            }).then(parseJsonResponse);
+        });
+    }
+
+    function postForm(url, armarFd) {
+        return conReintentoCsrf(function () {
+            return fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': CFG.csrf
+                },
+                body: armarFd()
+            }).then(parseJsonResponse);
+        });
     }
 
     function escapeHtml(s) {
@@ -1361,21 +1479,14 @@
         }
         var fondo = $('fl-fondo-inicial') ? ($('fl-fondo-inicial').value || '0') : '0';
         overlay(true, 'Abriendo caja…');
-        var fd = new FormData();
-        fd.append('_token', CFG.csrf);
-        fd.append('local_id', CFG.localId);
-        fd.append('fondo_inicial', fondo);
-        fd.append('turno_local_id', turnoLocalId);
-        fetch(CFG.urls.abrirTurno, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': CFG.csrf
-            },
-            body: fd
-        }).then(parseJsonResponse).then(function (res) {
+        postForm(CFG.urls.abrirTurno, function () {
+            var fd = new FormData();
+            fd.append('_token', CFG.csrf);
+            fd.append('local_id', CFG.localId);
+            fd.append('fondo_inicial', fondo);
+            fd.append('turno_local_id', turnoLocalId);
+            return fd;
+        }).then(function (res) {
             overlay(false);
             var j = res.body || {};
             if (res.status >= 400 || !j.ok) {
@@ -1817,18 +1928,11 @@
             $('fl-cerrar-turno').addEventListener('click', function () {
                 if (!confirm('¿Cerrar turno de este local?')) return;
                 overlay(true, 'Cerrando…');
-                var fd = new FormData();
-                fd.append('_token', CFG.csrf);
-                fetch(CFG.urls.cerrarTurno, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                        'Accept': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'X-CSRF-TOKEN': CFG.csrf
-                    },
-                    body: fd
-                }).then(parseJsonResponse).then(function (res) {
+                postForm(CFG.urls.cerrarTurno, function () {
+                    var fd = new FormData();
+                    fd.append('_token', CFG.csrf);
+                    return fd;
+                }).then(function (res) {
                     overlay(false);
                     var j = res.body || {};
                     if (res.status >= 400 || !j.ok) {

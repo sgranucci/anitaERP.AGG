@@ -408,6 +408,19 @@ return [
             ],
         ],
         [
+            'titulo' => '14.1 Controles del Libro IVA Digital al grabar',
+            'parrafos' => [
+                'En empresas con el Libro IVA Digital (solapa Borrador) activo, al guardar, modificar o eliminar un comprobante de proveedor el sistema ejecuta validaciones fiscales automáticas.',
+                'Si la empresa tiene el modo «error» activo, los Errores impiden grabar y muestran el motivo; las Alertas dejan grabar con advertencia y quedan pendientes de aprobación en la solapa Borrador. En modo «aviso» nunca bloquean.',
+            ],
+            'items' => [
+                'Período presentado en ARCA: si el mes de la fecha de IVA ya fue marcado como Presentado en el Libro IVA Digital, no se puede grabar, modificar ni borrar el comprobante hasta reabrir el período.',
+                'Errores que bloquean (en modo error): proveedor sin CUIT o CUIT inválido (V01), IVA distinto de neto × alícuota con tolerancia $1 (V02), neto gravado con IVA en cero (V03), fecha de IVA anterior a la fecha del comprobante (V05), percepción de IVA sin IVA en el comprobante (V07), IVA cargado como percepción (V14) y reverso de IVA/percepción/retención sin comprobante de origen — usar Reverso contable (V15).',
+                'Alertas (dejan grabar y se aprueban en la solapa): diferencia entre total y suma de componentes mayor a $50 (V04) y posible comprobante duplicado en otro mes (V12).',
+                'Excepción conocida: la carga desde precarga todavía no pasa por estos controles al grabar (sí aparece luego al recalcular la solapa Borrador).',
+            ],
+        ],
+        [
             'titulo' => '15. Avisos y seguimiento de contratos',
             'captura_id' => 'contrato_reporte',
             'herramientas_grupos' => [

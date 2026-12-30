@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Ventas\GastronomiaVentasArticulosConciliacionService;
 use App\Services\Ventas\GastronomiaVentasArticulosReporteService;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use App\Support\Ventas\GastronomiaVentasArticulosReporteFiltros;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -149,7 +150,8 @@ class GastronomiaVentasArticulosReporteController extends Controller
         $subtitulo = 'Empresa: '.$empresaTexto
             .' · '.$resultado['periodo_texto']
             .' · P.Vta. lista '.$resultado['listaprecio_venta_codigo']
-            .' · Costo lista '.($resultado['listas_costo']['lista_actual'] ?? '');
+            .' · Costo lista '.($resultado['listas_costo']['lista_actual'] ?? '')
+            .GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros);
 
         switch (strtoupper($formato)) {
             case 'PDF':

@@ -127,9 +127,12 @@ switch(config('app.empresa'))
             'SINCRONIZA_CLIMA_ANITA' => true,
             'permitir_cuit_duplicado' => $permitirCuitDuplicado,
             // Clientes internos de gastronomía: serie numérica propia (7000, 7001…).
+            // Serie 2500: invitaciones / eventos / centros internos (2500, 2501…).
             // Administración sigue la serie ERP (ERP001…).
             'SECUENCIA_GASTRONOMIA_DESDE' => 7000,
             'SECUENCIA_GASTRONOMIA_HASTA' => 7999,
+            'SECUENCIA_GASTRONOMIA_2500_DESDE' => 2500,
+            'SECUENCIA_GASTRONOMIA_2500_HASTA' => 2599,
             // Etiquetas listado factura (VentasListadoEtiquetasSupport)
             'listado_etiqueta_transporte' => 'Transporte',
             'listado_etiqueta_transporte_plural' => 'Transportes',

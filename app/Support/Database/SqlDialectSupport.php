@@ -420,4 +420,68 @@ final class SqlDialectSupport
     {
         return '('.$columna.' IS NULL OR '.$columna.' = 0)';
     }
+
+    /**
+     * Columnas de otras tablas que apuntan a $tabla: claves foráneas declaradas
+     * más columnas enteras cuyo nombre coincide con $patronLike (referencias sin FK).
+     * Una columna con FK hacia otra tabla queda afuera aunque coincida el nombre.
+     *
+     * @return list<array{tabla: string, columna: string}>
+     */
+    public static function columnasQueReferencian(string $tabla, string $patronLike): array
+    {
+        if (self::esPostgres()) {
+            $fks = DB::select(
+                'select tc.relname as tabla, la.attname as columna, fc.relname as destino'
+                .' from pg_constraint c'
+                .' join pg_class tc on tc.oid = c.conrelid'
+                .' join pg_namespace tn on tn.oid = tc.relnamespace'
+                .' join pg_class fc on fc.oid = c.confrelid'
+                .' join pg_attribute la on la.attrelid = c.conrelid and la.attnum = any(c.conkey)'
+                ." where c.contype = 'f' and tn.nspname = current_schema()"
+            );
+            $porNombre = DB::select(
+                'select c.table_name as tabla, c.column_name as columna'
+                .' from information_schema.columns c'
+                .' join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name'
+                ." where c.table_schema = current_schema() and t.table_type = 'BASE TABLE'"
+                ." and c.data_type in ('smallint', 'integer', 'bigint') and c.column_name like ?",
+                [$patronLike]
+            );
+        } elseif (in_array(self::driver(), ['mysql', 'mariadb'], true)) {
+            $fks = DB::select(
+                'select table_name as tabla, column_name as columna, referenced_table_name as destino'
+                .' from information_schema.key_column_usage'
+                .' where table_schema = database() and referenced_table_name is not null'
+            );
+            $porNombre = DB::select(
+                'select c.table_name as tabla, c.column_name as columna'
+                .' from information_schema.columns c'
+                .' join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name'
+                ." where c.table_schema = database() and t.table_type = 'BASE TABLE'"
+                ." and c.data_type in ('tinyint', 'smallint', 'mediumint', 'int', 'bigint') and c.column_name like ?",
+                [$patronLike]
+            );
+        } else {
+            return [];
+        }
+
+        $conFk = [];
+        $out = [];
+        foreach ($fks as $fk) {
+            $clave = $fk->tabla.'.'.$fk->columna;
+            $conFk[$clave] = true;
+            if ((string) $fk->destino === $tabla) {
+                $out[$clave] = ['tabla' => (string) $fk->tabla, 'columna' => (string) $fk->columna];
+            }
+        }
+        foreach ($porNombre as $col) {
+            $clave = $col->tabla.'.'.$col->columna;
+            if (! isset($conFk[$clave]) && (string) $col->tabla !== $tabla) {
+                $out[$clave] = ['tabla' => (string) $col->tabla, 'columna' => (string) $col->columna];
+            }
+        }
+
+        return array_values($out);
+    }
 }

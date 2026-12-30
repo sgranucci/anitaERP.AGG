@@ -271,7 +271,9 @@
     };
 
     window.msRecalcularCantidadesStandard = function ($tr, origen) {
-        var uxenv = parseFloat($tr.find('.unidadesxenvase').val()) || 0;
+        // Surmar: la segunda cantidad son piezas contadas; no se convierte a peso ni al revés.
+        var esSurmar = $('#formgeneral input[name="modo_surmar"]').val() === '1';
+        var uxenv = esSurmar ? 0 : (parseFloat($tr.find('.unidadesxenvase').val()) || 0);
         var $cant = $tr.find('.cantidad-stock');
         var $alt = $tr.find('.cant-unidad');
         var cant = parseFloat($cant.val()) || 0;
@@ -302,6 +304,7 @@
         $tr.find('.codigoarticulo').val(dataArticulo.sku || '');
         $tr.find('.descripcionarticulo').val(dataArticulo.descripcion || dataArticulo.nombre || '');
         $tr.find('.articulo_id_previo').val(articuloId > 0 ? articuloId : '');
+        $tr.attr('data-vencimientoendia', String(parseInt(dataArticulo.vencimientoendia, 10) || 0));
         msLimpiarPrecioManual($tr);
         $tr.find('.precio').val('');
         msAplicarTipoTransferenciaContableSiCorresponde($tr, articuloId);
@@ -545,6 +548,7 @@
             // Al editar el SKU invalidamos la línea para forzar revalidación con Enter/blur
             $tr.find('input.articulo_id[name="articulos_id[]"]').val('');
             $tr.find('.descripcionarticulo').val('');
+            $tr.removeAttr('data-vencimientoendia');
             if (typeof actualizarLinkEditarArticulo === 'function') {
                 actualizarLinkEditarArticulo($tr, 0);
             }

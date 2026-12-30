@@ -24,6 +24,9 @@ class RecepcionProveedorRemitoCarneController extends Controller
                 (int) $request->input('proveedor_id'),
                 $numero,
                 (int) $request->input('ordencompra_id'),
+                preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->input('fecha', '')) === 1
+                    ? (string) $request->input('fecha')
+                    : null,
             );
         } catch (\Throwable $e) {
             return response()->json(['error' => $e->getMessage()], 422);

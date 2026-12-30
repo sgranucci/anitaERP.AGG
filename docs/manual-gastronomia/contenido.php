@@ -244,6 +244,7 @@ return [
             'items' => [
                 'Filtros inteligentes: SKU, descripción, categoría, empresa, rango de fechas jornada.',
                 'Exportación PDF/Excel/CSV con logos y estilo unificado del ERP.',
+                'Tilde «Usar criterio nuevo»: los renglones a $0 posteriores a un ítem con precio en la misma factura se toman como componentes de promo y no suman cantidad (queda solo el artículo padre). Sin tildar, que es lo normal, sale con el método anterior para cualquier fecha. El mismo tilde está en Ventas de artículos, Reporte para Contaduría y Reporte analítico.',
             ],
         ],
         [

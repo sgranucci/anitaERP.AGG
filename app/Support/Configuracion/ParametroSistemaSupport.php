@@ -61,6 +61,9 @@ final class ParametroSistemaSupport
     /** El Bierzo: SKU del artículo de flete al facturar un pedido (default 903). */
     public const CLAVE_VENTAS_ARTICULO_FLETE_SKU = 'ventas_articulo_flete_sku';
 
+    /** El Bierzo: % de los kilos de la línea que la pesada puede diferir sin avisar (default 12; a-pedido.c usaba 10). */
+    public const CLAVE_PEDIDO_PESADA_TOLERANCIA_PCT = 'pedido_pesada_tolerancia_pct';
+
     /** Exigir motivo de devolución en NC de mostrador y depósito según tabla de motivos. */
     public const CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA = 'nc_motivo_devolucion_fabrica';
     public const CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO = 'sircip_alicuota_no_inscripto';
@@ -366,6 +369,13 @@ final class ParametroSistemaSupport
                 'ayuda' => 'SKU del artículo que se agrega con el botón «Agregar flete» en el modal de facturación del pedido. Se multiplica por el precio de lista del cliente. Default: 903 (Flete). Vacío desactiva el botón.',
                 'tipo' => 'texto',
                 'orden' => 40,
+            ];
+            $defs[self::CLAVE_PEDIDO_PESADA_TOLERANCIA_PCT] = [
+                'grupo' => 'Ventas',
+                'etiqueta' => 'Pedido: tolerancia de pesada (%)',
+                'ayuda' => 'Al cargar la pesada, avisa si la diferencia supera este porcentaje de los kilos de la línea. Ejemplo con 12 %: una línea de 44 kg admite hasta 5,28 kg de diferencia. Mientras no se cargue, 12 % (Anita usaba 10 %). Con 0 avisa ante cualquier diferencia.',
+                'tipo' => 'decimal',
+                'orden' => 42,
             ];
             $defs[self::CLAVE_OC_SOLICITANTE_EDITABLE] = [
                 'grupo' => 'Compras',
@@ -718,6 +728,22 @@ final class ParametroSistemaSupport
     }
 
     /**
+     * El Bierzo: tolerancia de pesada del pedido, en % de los kilos de la línea.
+     * null = la instalación no usa porcentaje (el pedido avisa por kilos fijos).
+     */
+    public static function pedidoPesadaToleranciaPct(): ?float
+    {
+        if (! EntornoEmpresaSupport::esElBierzo()) {
+            return null;
+        }
+
+        return max(0.0, self::decimal(
+            self::CLAVE_PEDIDO_PESADA_TOLERANCIA_PCT,
+            (float) self::fallbackValor(self::CLAVE_PEDIDO_PESADA_TOLERANCIA_PCT)
+        ));
+    }
+
+    /**
      * NC mostrador con motivo → depósito del formulario o el fijado en el motivo.
      */
     public static function ncMotivoDevolucionFabricaHabilitado(): bool
@@ -952,6 +978,7 @@ final class ParametroSistemaSupport
             self::CLAVE_PROVEEDOR_ALTA_CUENTACONTABLE_ID => '',
             self::CLAVE_PEDIDO_IMPRIME_IVA_IIBB => '0',
             self::CLAVE_VENTAS_ARTICULO_FLETE_SKU => EntornoEmpresaSupport::esElBierzo() ? '903' : '',
+            self::CLAVE_PEDIDO_PESADA_TOLERANCIA_PCT => '12',
             self::CLAVE_NC_MOTIVO_DEVOLUCION_FABRICA => '0',
             self::CLAVE_MAIL_CONSULTA_PROVEEDOR => '',
             self::CLAVE_SIRCIP_ALICUOTA_NO_INSCRIPTO => '2',

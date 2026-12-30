@@ -83,8 +83,9 @@
                     <table class="table" id="ordenventa-conceptofactura-table">
                         <thead>
                             <tr>
-                                <th style="width: 25%;">Concepto</th>
-                                <th style="width: 50%;">Detalle</th>
+                                <th style="width: 22%;">Concepto</th>
+                                <th style="width: 14%;">Tipo de IVA</th>
+                                <th style="width: 38%;">Detalle</th>
                                 <th style="width: 7%;">Cantidad</th>
                                 <th style="width: 15%;">Monto total</th>
                             </tr>
@@ -97,14 +98,14 @@
                                         <td>
                                             <input type="hidden" name="conceptofacturas[]" class="form-control iiconceptofactura" readonly value="{{ $loop->index+1 }}" />
                                             <select name="concepto_ordenventa_ids[]" id="concepto_ordenventa_id" data-placeholder="Concepto" class="form-control required" data-fouc readonly>
-                                                @foreach($concepto_ordenventa_query as $key => $value)
-                                                    @if( (int) $value->id == (int) old('concepto_ordenventa_id', $concepto->concepto_ordenventa_id ?? ''))
-                                                        <option value="{{ $value->id }}" selected="select">{{ $value->nombre }}</option>    
-                                                    @else
-                                                        <option value="{{ $value->id }}">{{ $value->nombre }}</option>    
-                                                    @endif
-                                                @endforeach
+                                                @include('ordenventa.ordenventa.partials.opciones_concepto', [
+                                                    'conceptoSelId' => (int) old('concepto_ordenventa_id', $concepto->concepto_ordenventa_id ?? 0),
+                                                ])
                                             </select>
+                                        </td>
+                                        <td>
+                                            <input type="text" class="form-control" readonly
+                                                value="{{ \App\Support\Ordenventa\ConceptoOrdenventaIvaSupport::etiqueta($concepto->concepto_ordenventas ?? null) }}">
                                         </td>
                                         <td>
                                             <textarea id="detalle" name="detalleconceptofacturas[]" class="form-control required" rows="3" readonly placeholder="Detalle ...">{{old('detalle', $concepto->detalle ?? '')}}</textarea>

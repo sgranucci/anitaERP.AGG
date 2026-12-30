@@ -23,7 +23,7 @@ class FlashCrownSanearFallbackAnita extends Command
                             {--sala= : Código o ID de sala (default: todas)}
                             {--ejecutar : Graba. Sin este flag solo lista candidatos}';
 
-    protected $description = 'Sanea flash_crown incompletos: reintenta Anita (incl. CIP) en días no validados.';
+    protected $description = 'Sanea flash_crown incompletos: reintenta Anita (incl. CIP) en días no validados anteriores al corte ERP.';
 
     public function handle(FlashCrownService $service): int
     {

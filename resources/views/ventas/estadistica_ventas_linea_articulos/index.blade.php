@@ -5,7 +5,9 @@
 @endsection
 
 @section('scripts')
+<link rel="stylesheet" href="{{ asset('assets/css/tabla-ancha-reporte.css') }}?v={{ @filemtime(public_path('assets/css/tabla-ancha-reporte.css')) ?: time() }}">
 <script src="{{ asset('assets/pages/scripts/admin/index.js') }}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/admin/tabla-ancha-reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/admin/tabla-ancha-reporte.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/linea/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/linea/consulta.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/stock/mventa/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/mventa/consulta.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/estadistica_ventas_linea_articulos/reporte.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/estadistica_ventas_linea_articulos/reporte.js')) ?: time() }}" type="text/javascript"></script>
@@ -31,6 +33,8 @@
                         Totales de ventas (facturas menos notas de crédito) agrupados por línea y artículo.
                         Separá fábrica, locales físicos y tiendas online/marketplaces. El importe es
                         <strong>neto gravado</strong> (sin IVA; exentos en 0).
+                        Desde el 01/10/2026 los datos salen de anitaERP. Antes de esa fecha se leen las facturas
+                        y los pares en Anita, clasificando el canal por punto de venta.
                     </p>
 
                     <div class="form-group row">
@@ -47,15 +51,22 @@
                     </div>
 
                     <div class="form-group row">
-                        <label for="origen" class="col-lg-2 control-label text-right pr-2">Origen</label>
-                        <div class="col-lg-4">
-                            <select name="origen" id="origen" class="form-control">
-                                @foreach ($origenes as $op)
-                                    <option value="{{ $op['valor'] }}" @selected(($filtros['origen'] ?? 'todos') === $op['valor'])>
-                                        {{ $op['etiqueta'] }}
-                                    </option>
-                                @endforeach
-                            </select>
+                        <label class="col-lg-2 control-label text-right pr-2">Origen</label>
+                        <div class="col-lg-8">
+                            @php
+                                $origenesMarcados = $filtros['origenes'] ?? ['fabrica', 'locales', 'tiendas'];
+                            @endphp
+                            @foreach ($origenes as $op)
+                                @if ($op['valor'] !== 'todos')
+                                    <div class="custom-control custom-checkbox custom-control-inline">
+                                        <input type="checkbox" class="custom-control-input js-origen-estadistica"
+                                            id="origen_{{ $op['valor'] }}" name="origenes[]" value="{{ $op['valor'] }}"
+                                            @checked(in_array($op['valor'], $origenesMarcados, true))>
+                                        <label class="custom-control-label" for="origen_{{ $op['valor'] }}">{{ $op['etiqueta'] }}</label>
+                                    </div>
+                                @endif
+                            @endforeach
+                            <small class="form-text text-muted">Marcá uno o varios. Con más de un origen, cada artículo muestra fábrica, locales y tiendas en columnas.</small>
                         </div>
                     </div>
 
@@ -123,6 +134,9 @@
                             @endif
                             <strong>Período:</strong> {{ $periodo_texto ?? '' }}
                             · <strong>Origen:</strong> {{ $resultado['origen_texto'] ?? '' }}
+                            @if (! empty($resultado['fuente_texto']))
+                                · {{ $resultado['fuente_texto'] }}
+                            @endif
                             @if (! empty($resultado))
                                 · <strong>Artículos:</strong> {{ (int) ($resultado['totales']['cantidad_detalle'] ?? 0) }}
                             @endif
@@ -145,14 +159,36 @@
                         @endif
                     </div>
 
-                    <div class="table-responsive px-2 pb-2">
-                        <table class="table table-sm table-bordered table-striped mb-0" id="tabla-paginada">
-                            @include('ventas.estadistica_ventas_linea_articulos.partials.tabla_datos', [
-                                'filas' => $filas_vista ?? [],
-                                'puede_ver_articulo' => $puede_ver_articulo ?? false,
-                                'puede_ver_linea' => $puede_ver_linea ?? false,
-                            ])
-                        </table>
+                    @if (($resultado['modo'] ?? '') === 'comparado' && ! empty($resultado['totales_por_origen']))
+                        <div class="px-3 py-2 border-bottom">
+                            <div class="d-flex flex-wrap" style="gap: .75rem;">
+                                @foreach ($resultado['origenes_columnas'] as $origenResumen)
+                                    @php $totOri = $resultado['totales_por_origen'][$origenResumen] ?? []; @endphp
+                                    <div class="small border rounded px-2 py-1 bg-white">
+                                        <strong>{{ \App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport::etiquetaOrigen($origenResumen) }}</strong>
+                                        · Cant. {{ number_format((float) ($totOri['cantidad'] ?? 0), 0, ',', '.') }}
+                                        · $ {{ number_format((float) ($totOri['neto_gravado'] ?? 0), 2, ',', '.') }}
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
+                    <div class="tabla-ancha-grilla px-2 pb-2" data-tabla-ancha>
+                        <div class="tabla-ancha-scroll-top" hidden>
+                            <div class="tabla-ancha-scroll-top-inner"></div>
+                        </div>
+                        <div class="tabla-ancha-wrap">
+                            <table class="table table-sm table-bordered table-striped mb-0 tabla-ancha" id="tabla-paginada">
+                                @include('ventas.estadistica_ventas_linea_articulos.partials.tabla_datos', [
+                                    'filas' => $filas_vista ?? [],
+                                    'puede_ver_articulo' => $puede_ver_articulo ?? false,
+                                    'puede_ver_linea' => $puede_ver_linea ?? false,
+                                    'modo' => $resultado['modo'] ?? 'simple',
+                                    'origenes_columnas' => $resultado['origenes_columnas'] ?? [],
+                                ])
+                            </table>
+                        </div>
                     </div>
 
                     @if ($filas_pag ?? null)
@@ -179,7 +215,7 @@
     'tituloId' => 'estadistica-ventas-linea-titulo',
     'subtituloId' => 'estadistica-ventas-linea-subtitulo',
     'titulo' => 'Consultando…',
-    'subtitulo' => 'Puede demorar según el período. No cierre la página.',
+    'subtitulo' => 'Puede demorar según el período, sobre todo si incluye fechas anteriores al 01/10/2026. No cierre la página.',
 ])
 @include('includes.stock.modalconsultalinea')
 @include('includes.stock.modalconsultamventa')

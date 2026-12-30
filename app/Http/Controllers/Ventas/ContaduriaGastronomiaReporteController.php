@@ -10,6 +10,7 @@ use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Services\Stock\ContaduriaInventarioReporteService;
 use App\Services\Ventas\ContaduriaGastronomiaReporteService;
 use App\Services\Ventas\GastronomiaVentasArticulosReporteService;
+use App\Support\Ventas\GastronomiaCriterioNuevoSupport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +61,7 @@ class ContaduriaGastronomiaReporteController extends Controller
             'fecha_cierre' => $fechaCierre,
             'depositos' => $depositos,
             'origen_inventario' => $this->origenInventario($request),
+            'filtros' => [GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request)],
         ]);
     }
 
@@ -195,6 +197,7 @@ class ContaduriaGastronomiaReporteController extends Controller
             'empresa_id' => $empresaId,
             'fecha_desde' => $desde,
             'fecha_hasta' => $hasta,
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request),
         ];
         $resultado = $this->ventasArticulos->generar($filtros);
         if (($resultado['filas'] ?? []) === []) {
@@ -208,7 +211,8 @@ class ContaduriaGastronomiaReporteController extends Controller
         $subtitulo = 'Empresa: '.$empresaNombre
             .' · '.$resultado['periodo_texto']
             .' · P.Vta. lista '.$resultado['listaprecio_venta_codigo']
-            .' · Costo lista '.($resultado['listas_costo']['lista_actual'] ?? '');
+            .' · Costo lista '.($resultado['listas_costo']['lista_actual'] ?? '')
+            .GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros);
 
         return (new GastronomiaVentasArticulosReporteExport($this->ventasArticulos))
             ->parametros($filtros, $titulo, $subtitulo, $empresaNombre)
@@ -348,6 +352,7 @@ class ContaduriaGastronomiaReporteController extends Controller
             'fecha_cierre' => $request->input('fecha_cierre'),
             'depositos' => $request->input('depositos'),
             'origen_inventario' => $request->input('origen_inventario'),
+            GastronomiaCriterioNuevoSupport::CAMPO => GastronomiaCriterioNuevoSupport::desdeRequest($request) ? 1 : null,
         ];
     }
 

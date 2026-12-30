@@ -129,50 +129,62 @@
         });
 		
 		$( ".botonsubmit" ).click(function() {
-
-			// Suma totales y, si no hay cuotas, arma una con el total final.
-			recalculaTotalOrdenventa();
-			sincronizaCuotaConTotal();
-			let totalCuota = numeroImporte($("#totalcuota").val());
-			let totalOrdenventa = numeroImporte($("#monto").val());
-			let flError = false;
-			let total = totalCuota - totalOrdenventa;
-
-			if (Math.abs(total) > 0.09)
-			{
-				alert(
-					'No coincide total de cuotas a facturar con el total final de la orden de venta.\n'+
-					'Cuotas: '+totalCuota.toFixed(2)+'\n'+
-					'Total OV (bruto + percepciones + IVA): '+totalOrdenventa.toFixed(2)+'\n'+
-					'Revisá la solapa Cuotas: el monto de las cuotas tiene que ser el total con IVA y percepciones.'
-				);
-				flError = true;
+			sumaConcepto();
+			if (timerImpuestosOv) {
+				clearTimeout(timerImpuestosOv);
+				timerImpuestosOv = null;
 			}
+			calculaImpuestosOrdenventa(function () {
+				recalculaTotalOrdenventa();
+				sincronizaCuotaConTotal();
+				let totalCuota = numeroImporte($("#totalcuota").val());
+				let totalOrdenventa = numeroImporte($("#monto").val());
+				let flError = false;
+				let total = totalCuota - totalOrdenventa;
 
-			if (!flError)
-			{
-				// Los conceptos cierran contra el bruto. Percepciones e IVA van aparte.
-				let totalConcepto = numeroImporte($("#totalconcepto").val());
-				let subtotal = numeroImporte($("#subtotal").val());
-				let controlConcepto = totalConcepto - subtotal;
-
-				if (Math.abs(controlConcepto) > 0.09)
+				if (Math.abs(total) > 0.09)
 				{
-					alert('No coincide total de conceptos con el subtotal (bruto) de la orden de venta');
+					alert(
+						'No coincide total de cuotas a facturar con el total final de la orden de venta.\n'+
+						'Cuotas: '+totalCuota.toFixed(2)+'\n'+
+						'Total OV (bruto + percepciones + IVA): '+totalOrdenventa.toFixed(2)+'\n'+
+						'Revisá la solapa Cuotas: el monto de las cuotas tiene que ser el total con IVA y percepciones.'
+					);
 					flError = true;
 				}
 
-				if (!flError) {
-					verificarAvisoArbolGrabacion(function (aviso) {
-						if (aviso) {
-							mostrarAvisoArbolOv(aviso);
-							alert(aviso);
-							return;
-						}
-						$("#form-general").submit();
-					});
+				if (!flError)
+				{
+					let totalConcepto = numeroImporte($("#totalconcepto").val());
+					let subtotal = numeroImporte($("#subtotal").val());
+					let controlConcepto = totalConcepto - subtotal;
+
+					if (totalConcepto <= 0)
+					{
+						alert('Cargá al menos un concepto con cantidad y monto. El total se arma desde los conceptos.');
+						flError = true;
+					}
+					else if (Math.abs(controlConcepto) > 0.09)
+					{
+						alert(
+							'No coincide el total de conceptos ('+totalConcepto.toFixed(2)+
+							') con el subtotal de la orden ('+subtotal.toFixed(2)+').'
+						);
+						flError = true;
+					}
+
+					if (!flError) {
+						verificarAvisoArbolGrabacion(function (aviso) {
+							if (aviso) {
+								mostrarAvisoArbolOv(aviso);
+								alert(aviso);
+								return;
+							}
+							$("#form-general").submit();
+						});
+					}
 				}
-			}
+			});
 		});
 
 		function mostrarAvisoArbolOv(aviso) {
@@ -246,9 +258,8 @@
 		window.programarVerificacionAvisoArbolOv = programarVerificacionAvisoArbolOv;
 		$(document).on('change', '#centrocosto_id, #moneda_id, #fecha, #estado', programarVerificacionAvisoArbolOv);
 		$(document).on('change', '#cliente_id, #empresa_id, #fecha', programarCalculoImpuestosOrdenventa);
-		$(document).on('input change blur', '#subtotal', programarCalculoImpuestosOrdenventa);
-		$(document).on('input change blur', '#subtotal, #percepcion, #iva', function () {
-			recalculaTotalOrdenventa();
+		$(document).on('input change blur', '#tbody-ordenventa-concepto-table .montoconcepto, #tbody-ordenventa-concepto-table .cantidadconcepto', function () {
+			sumaConcepto();
 		});
 		recalculaTotalOrdenventa();
 
@@ -303,6 +314,10 @@
 
 		muestraBotonAnulacion(estadoOrdenVenta);
 
+		$('#tbody-ordenventa-concepto-table tr').each(function () {
+			actualizaTipoIvaRenglon($(this));
+		});
+
 		if (parseInt($('#cliente_id').val() || '0', 10) > 0) {
 			programarCalculoImpuestosOrdenventa();
 		}
@@ -315,8 +330,8 @@
 		if (!flInicio)
 		{
 			$('.montofactura').off('change');
-			$('.montoconcepto').off('change');
-			$('.cantidadconcepto').off('change');
+			$('.montoconcepto').off('input change');
+			$('.cantidadconcepto').off('input change');
 			$('.editacomprobante').off('click');
 			$('.generanotadecredito').off('click');
 			$('.listacomprobante').off('click');
@@ -333,16 +348,17 @@
 			sumaCuota();
 		});
 
-		$('.montoconcepto').on('change', function (event) {
-			event.preventDefault();
-
+		$('.montoconcepto').off('input change').on('input change', function () {
 			sumaConcepto();
 		});
 
-		$('.cantidadconcepto').on('change', function (event) {
-			event.preventDefault();
-
+		$('.cantidadconcepto').off('input change').on('input change', function () {
 			sumaConcepto();
+		});
+
+		$('.concepto_ordenventa_id').off('change').on('change', function () {
+			actualizaTipoIvaRenglon($(this).closest('tr'));
+			programarCalculoImpuestosOrdenventa();
 		});
 
 		$('.editacomprobante').on('click', function (event) {
@@ -435,8 +451,10 @@
 		// Hace focus sobre el primer elemento de la tabla
 		let ptrUltimoRenglon = $("#tbody-ordenventa-concepto-table tr:last");
 		$(ptrUltimoRenglon).find('.concepto_ordenventa_id').focus();
+		actualizaTipoIvaRenglon(ptrUltimoRenglon);
 
 		activa_eventos(false);
+		sumaConcepto();
 		
     }
 
@@ -1203,13 +1221,9 @@
 
 	function recalculaTotalOrdenventa()
 	{
-		// El TOTAL cierra con los conceptos, no con el subtotal editable de arriba.
+		// El bruto, las percepciones y el total salen de los conceptos.
 		var bruto = numeroImporte($('#totalconcepto').val());
-		if (bruto <= 0) {
-			bruto = numeroImporte($('#subtotal').val());
-		} else {
-			$('#subtotal').val(bruto.toFixed(2));
-		}
+		$('#subtotal').val(bruto.toFixed(2));
 		var percepcion = numeroImporte($('#percepcion').val());
 		var iva = numeroImporte($('#iva').val());
 		var total = bruto + percepcion + iva;
@@ -1228,16 +1242,20 @@
 		let totalConcepto = 0;
 
 		$("#tbody-ordenventa-concepto-table .montoconcepto").each(function() {
-            let valor = parseFloat($(this).val());
-			let cantidad = parseFloat($(this).parents("tr").find(".cantidadconcepto").val());
+			let valor = numeroImporte($(this).val());
+			let cantidad = numeroImporte($(this).parents("tr").find(".cantidadconcepto").val());
 
-			if (valor > 0 && cantidad > 0)
+			if (valor !== 0 && cantidad > 0) {
 				totalConcepto += (valor * cantidad);
+			}
         });
 
+		totalConcepto = Math.round(totalConcepto * 100) / 100;
 		$('#totalconcepto').val(totalConcepto.toFixed(2));
-		if (totalConcepto > 0) {
-			$('#subtotal').val(totalConcepto.toFixed(2));
+		$('#subtotal').val(totalConcepto.toFixed(2));
+		if (totalConcepto <= 0) {
+			$('#percepcion').val('0.00');
+			$('#iva').val('0.00');
 		}
 		recalculaTotalOrdenventa();
 		programarCalculoImpuestosOrdenventa();
@@ -1253,14 +1271,42 @@
 		timerImpuestosOv = setTimeout(calculaImpuestosOrdenventa, 400);
 	}
 
-	function calculaImpuestosOrdenventa()
+	function actualizaTipoIvaRenglon($tr)
+	{
+		if (!$tr || !$tr.length) {
+			return;
+		}
+		var etiqueta = $tr.find('select[name="concepto_ordenventa_ids[]"] option:selected').attr('data-tipo-iva-label') || '';
+		$tr.find('.tipoivaconcepto').val(etiqueta);
+	}
+
+	function lineasConceptoOrdenventa()
+	{
+		var lineas = [];
+		$('#tbody-ordenventa-concepto-table tr').each(function () {
+			var conceptoId = parseInt($(this).find('select[name="concepto_ordenventa_ids[]"]').val() || '0', 10) || 0;
+			var cantidad = numeroImporte($(this).find('.cantidadconcepto').val());
+			var monto = numeroImporte($(this).find('.montoconcepto').val());
+			if (conceptoId > 0 && cantidad > 0 && monto !== 0) {
+				lineas.push({
+					concepto_ordenventa_id: conceptoId,
+					cantidad: cantidad,
+					monto: monto
+				});
+			}
+		});
+		return lineas;
+	}
+
+	function calculaImpuestosOrdenventa(callback)
 	{
 		var clienteId = parseInt($('#cliente_id').val() || '0', 10) || 0;
+		var lineas = lineasConceptoOrdenventa();
 		var bruto = numeroImporte($('#totalconcepto').val());
-		if (bruto <= 0) {
-			bruto = numeroImporte($('#subtotal').val());
-		}
-		if (clienteId <= 0 || bruto <= 0) {
+		if (clienteId <= 0 || lineas.length === 0 || bruto <= 0) {
+			if (typeof callback === 'function') {
+				callback();
+			}
 			return;
 		}
 
@@ -1274,7 +1320,8 @@
 				cliente_id: clienteId,
 				empresa_id: $('#empresa_id').val() || 0,
 				fecha: $('#fecha').val() || '',
-				bruto: bruto.toFixed(2)
+				bruto: bruto.toFixed(2),
+				lineas: lineas
 			}
 		}).done(function (resp) {
 			if (!resp || resp.error) {
@@ -1282,10 +1329,11 @@
 			}
 			$('#percepcion').val(numeroImporte(resp.percepcion).toFixed(2));
 			$('#iva').val(numeroImporte(resp.iva).toFixed(2));
-			if (numeroImporte(resp.bruto) > 0) {
-				$('#subtotal').val(numeroImporte(resp.bruto).toFixed(2));
-			}
 			recalculaTotalOrdenventa();
+		}).always(function () {
+			if (typeof callback === 'function') {
+				callback();
+			}
 		});
 	}
 

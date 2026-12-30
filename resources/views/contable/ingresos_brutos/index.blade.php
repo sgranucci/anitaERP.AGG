@@ -33,10 +33,11 @@
                         Rentas Río Negro (916, retenciones de compras) o Salta (917).
                         Salta percibe por SIRCAR (diseño 1) y, aparte, el archivo de ítems de pago a cuenta
                         (<code>actasalta.txt</code>: descripción, kilos, kilogramo y precio unitario con descuento de renglón; sin flete).
+                        El pago a cuenta va por fecha de factura: propone el día de hoy y el hasta acompaña al desde, salvo que se lo cambie.
                         Cada fisco aparece solo si la empresa tiene tildado Percibe o Retiene en
                         Configuración general → Agentes IIBB.
                         CABA (e-ARCIBA): un archivo con retenciones y percepciones; las notas de crédito van en otro.
-                        AGIP, Rentas RN y Salta son declaración mensual.
+                        AGIP, Rentas RN y Salta (SIRCAR) son declaración mensual.
                         Los datos salen de Anita (<code>retibrmov</code> / <code>retibmov</code> Bierzo / <code>venibr</code>) y, si no hay, del ERP.
                         Las percepciones de IIBB de gastos bancarios (ICO/IDO) no entran en esta liquidación.
                     </p>
@@ -64,6 +65,7 @@
                         ];
                         $anioMinPeriodo = 2015;
                         $anioMaxPeriodo = (int) date('Y') + 1;
+                        $porFechas = ! empty($es_acta_salta);
                     @endphp
 
                     <div class="form-group row">
@@ -113,8 +115,8 @@
                                 </div>
                             </div>
                         </div>
-                        <label class="{{ $colLabel }} requerido">Período</label>
-                        <div class="{{ $colInput }}">
+                        <label class="{{ $colLabel }} requerido js-iibb-periodo {{ $porFechas ? 'd-none' : '' }}">Período</label>
+                        <div class="{{ $colInput }} js-iibb-periodo {{ $porFechas ? 'd-none' : '' }}">
                             <input type="hidden" name="periodo" id="periodo" value="{{ $periodoYm }}">
                             <div class="form-row">
                                 <div class="col-7">
@@ -142,6 +144,7 @@
                         <label for="liquidacion" class="{{ $colLabel }} requerido">Liquidación</label>
                         <div class="{{ $colInput }}">
                             <select name="liquidacion" id="liquidacion" class="form-control" required>
+                                <option value="0" @selected($porFechas) @disabled(! $porFechas)>Por fechas</option>
                                 @foreach ($liquidaciones_enum as $value => $label)
                                     <option value="{{ $value }}" @selected((int) ($filtros['liquidacion'] ?? 1) === (int) $value)>
                                         {{ $label }}
@@ -153,11 +156,13 @@
                         <div class="{{ $colInput }}">
                             <div class="form-row">
                                 <div class="col-6">
-                                    <input type="date" name="fecha_desde" id="fecha_desde" class="form-control" readonly
+                                    <input type="date" name="fecha_desde" id="fecha_desde" class="form-control" required
+                                        data-hoy="{{ date('Y-m-d') }}" @readonly(! $porFechas)
                                         value="{{ $filtros['fecha_desde'] ?? '' }}">
                                 </div>
                                 <div class="col-6">
-                                    <input type="date" name="fecha_hasta" id="fecha_hasta" class="form-control" readonly
+                                    <input type="date" name="fecha_hasta" id="fecha_hasta" class="form-control" required
+                                        @readonly(! $porFechas)
                                         value="{{ $filtros['fecha_hasta'] ?? '' }}">
                                 </div>
                             </div>

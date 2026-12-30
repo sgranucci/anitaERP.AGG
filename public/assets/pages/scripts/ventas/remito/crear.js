@@ -2675,8 +2675,10 @@
 			if (flCambioCliente)
 			{
 				aplicarVendedorPedidoDesdeCliente(data);
-				// Si el cliente no tiene reparto, no pisar el ya cargado (ej. F5 con 95)
-				if (parseInt(transporte_id, 10) > 0) {
+				// Si el cliente no tiene reparto, no pisar el ya cargado (ej. F5 con 95).
+				// Remito Z (F5): el reparto es el de los kilos Villafranca, no el del cliente.
+				var esRemitoZ = $('#origen_remito').val() === 'asignakilos';
+				if (parseInt(transporte_id, 10) > 0 && !esRemitoZ) {
 					$('#transporte_id').val(transporte_id);
 					$('#codigotransporte').val(codigotransporte);
 					$('#nombretransporte, input[name="nombretransporte"]').val(nombretransporte);

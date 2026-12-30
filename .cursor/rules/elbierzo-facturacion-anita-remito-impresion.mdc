@@ -67,6 +67,8 @@ Modal facturar pedido/remito: columna **Bonificación** alineada a esa lógica.
 
 ## Comprobación rápida
 
+Todo cambio de facturación se cierra además con `php artisan ventas:control-division-villafranca` (regla `elbierzo-facturacion-division-control`).
+
 ```bash
 rg "FacturacionAnitaGrabacionSupport|traeUltimoNumeroRemito|pedido_solo_si_cliente_divide|PedidoAnitaBonificacionSupport|PedidoRemitoPdfLineasSupport" app --glob '*.php' -l
 php -l app/Support/Ventas/FacturacionAnitaGrabacionSupport.php

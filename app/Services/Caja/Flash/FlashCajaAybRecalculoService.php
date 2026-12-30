@@ -159,7 +159,8 @@ final class FlashCajaAybRecalculoService
                 'mensaje' => 'Dry-run: se actualizaría AyB de $ '
                     .number_format($aybAnterior, 2, ',', '.')
                     .' a $ '.number_format($aybNuevo, 2, ',', '.')
-                    .' (flash id '.$flash->id.') y se enviaría a Anita.',
+                    .' (flash id '.$flash->id.')'
+                    .(config('flash_caja_anita.escritura_habilitada', true) ? ' y se enviaría a Anita.' : '.'),
             ];
         }
 
@@ -184,10 +185,10 @@ final class FlashCajaAybRecalculoService
 
             return $base + [
                 'estado' => self::ESTADO_ACTUALIZADO,
-                'mensaje' => 'AyB actualizado de $ '
+                'mensaje' => trim('AyB actualizado de $ '
                     .number_format($aybAnterior, 2, ',', '.')
                     .' a $ '.number_format($aybNuevo, 2, ',', '.')
-                    .'. '.($syncAnita['mensaje'] ?? ''),
+                    .'. '.($syncAnita['mensaje'] ?? '')),
                 'anita_sync' => $syncAnita['resultado'] ?? null,
             ];
         } catch (Throwable $e) {

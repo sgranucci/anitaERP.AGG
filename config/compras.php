@@ -175,6 +175,8 @@ return [
     | Alerta solo si el desvío es nuevo o cambió el exceso vs el día anterior.
     | Bitácora: docs/compras/auditor-factura-anticipada-recepcion.md
     | No mezcla OPA: eso queda en deuda_ficha_auditor / delta conjunto.
+    | Anticipo sin aplicar (COM a provisión con saldo de anticipo): alerta todos los días
+    | hasta que se corrija. sin_aplicar_desde = primera fecha de COM controlada (vacío = todas).
     */
     'factura_anticipada_recepcion_auditor' => [
         'habilitada' => filter_var(env('COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_HABILITADA', true), FILTER_VALIDATE_BOOLEAN),
@@ -186,6 +188,7 @@ return [
         'tolerancia' => (float) env('COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_TOLERANCIA', 1),
         'limite_filas_mail' => max(10, (int) env('COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_LIMITE_MAIL', 120)),
         'mail_siempre' => filter_var(env('COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_MAIL_SIEMPRE', true), FILTER_VALIDATE_BOOLEAN),
+        'sin_aplicar_desde' => trim((string) env('COMPRAS_FACTURA_ANTICIPADA_RECEPCION_AUDITOR_SIN_APLICAR_DESDE', '')),
         'empresas' => array_values(array_unique(array_filter(array_map(
             static fn ($id) => (int) $id,
             explode(',', (string) env(

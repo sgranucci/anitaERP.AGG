@@ -313,6 +313,11 @@ function mostrarSolapaArticulo(numero) {
         });
 
         $('#form-general').on('submit', function (e) {
+            if (typeof window.articuloCodigoProveedorBloqueado === 'function' && window.articuloCodigoProveedorBloqueado()) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return false;
+            }
             if (!articuloEsAlta()) {
                 return;
             }

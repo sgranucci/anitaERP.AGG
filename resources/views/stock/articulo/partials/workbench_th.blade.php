@@ -15,6 +15,11 @@
         'proveedor_art' => 'Proveedor',
         'precio_proveedor' => 'Precio proveedor',
         'nofactura' => 'Fact.',
+        'skualternativo' => 'SKU Alt./Insumo',
+        'unidadesxenvase' => 'Unidades x envase',
+        'peso' => 'Peso',
+        'coeficienteconversion' => 'Coeficiente de conversión',
+        'formula' => 'Fórmula',
         'estado' => 'Estado',
         'fecha_alta' => 'Fecha de alta',
         'fecha_modificacion' => 'Fecha de modificación',
@@ -23,7 +28,7 @@
         'cuentagasto' => 'Cta. contable gasto',
     ];
     $titulo = ($etiquetasColumnas ?? [])[$key] ?? ($titulos[$key] ?? $key);
-    $alineacion = in_array($key, ['saldo', 'precio_proveedor'], true) ? 'text-right' : '';
+    $alineacion = in_array($key, ['saldo', 'precio_proveedor', 'unidadesxenvase', 'peso', 'coeficienteconversion', 'formula'], true) ? 'text-right' : '';
     $titleTh = $key === 'saldo'
         ? 'Saldo en anitaERP del depósito de entrega'
         : $titulo;

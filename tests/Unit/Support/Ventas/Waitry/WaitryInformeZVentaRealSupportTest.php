@@ -162,6 +162,32 @@ final class WaitryInformeZVentaRealSupportTest extends TestCase
         $this->assertSame(0.0, $resumen['total_general']['total_ingreso']);
     }
 
+    public function test_factura_totem_anulada_por_nc_sigue_en_el_z_porque_el_proceso_la_factura(): void
+    {
+        config(['waitry.tipo_pago_cuentacaja' => ['totalcoin' => 201]]);
+
+        $lineas = WaitryInformeZVentaRealSupport::ajustarLineasInformeZPorNotaCredito(
+            [[
+                'venta_id' => 403947,
+                'waitry_order_id' => 20398980,
+                'empresa_id' => 3,
+                'facturada_erp' => false,
+                'anita_es_totem' => true,
+                'waitry_cobro_totem' => true,
+                'waitry_tipo_pago' => 'totalcoin',
+                'paid_waitry' => true,
+                'total' => 8900.0,
+                'monto_cobro_waitry' => 8900.0,
+            ]],
+            [403947 => 8900.0],
+            [403947 => -8900.0],
+        );
+
+        $this->assertSame(8900.0, $lineas[0]['monto_cobro_waitry']);
+        $this->assertArrayNotHasKey('anulada_por_nota_credito', $lineas[0]);
+        $this->assertTrue(WaitryTotemJornadaResumenSupport::lineaEntraInformeZSistema($lineas[0]));
+    }
+
     public function test_nota_credito_parcial_deja_el_neto_en_el_informe_z(): void
     {
         $lineas = WaitryInformeZVentaRealSupport::ajustarLineasInformeZPorNotaCredito(

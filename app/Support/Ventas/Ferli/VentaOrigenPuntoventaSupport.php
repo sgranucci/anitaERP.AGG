@@ -2,6 +2,7 @@
 
 namespace App\Support\Ventas\Ferli;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -94,6 +95,39 @@ final class VentaOrigenPuntoventaSupport
     }
 
     /**
+     * Filtra un listado de comprobantes por origen. Fábrica es todo lo que no es local ni tienda
+     * (incluye remitos internos y ajustes, sin webservice o fuera de IVA ventas), para que
+     * los tres grupos sumen el total. Mismo criterio que el tablero de dirección.
+     *
+     * @param  Builder<*>  $query
+     */
+    public static function aplicarFiltroListado(Builder $query, string $origen, string $columna = 'venta.puntoventa_id'): void
+    {
+        $origen = self::normalizarOrigen($origen);
+        if ($origen === self::ORIGEN_TODOS) {
+            return;
+        }
+
+        $mapa = self::mapaIdsPorOrigen();
+        if ($origen !== self::ORIGEN_FABRICA) {
+            $query->whereIn($columna, $mapa[$origen]);
+
+            return;
+        }
+
+        $noFabrica = array_values(array_unique(array_merge(
+            $mapa[self::ORIGEN_LOCALES],
+            $mapa[self::ORIGEN_TIENDAS]
+        )));
+        if ($noFabrica === []) {
+            return;
+        }
+        $query->where(static function ($q) use ($columna, $noFabrica): void {
+            $q->whereNotIn($columna, $noFabrica)->orWhereNull($columna);
+        });
+    }
+
+    /**
      * @return array{fabrica:list<int>,locales:list<int>,tiendas:list<int>}
      */
     public static function mapaIdsPorOrigen(): array
@@ -117,6 +151,135 @@ final class VentaOrigenPuntoventaSupport
     public static function limpiaCache(): void
     {
         self::$cacheIds = null;
+        self::$cacheOrigenPorSucursal = null;
+    }
+
+    /** @var array<int, string>|null */
+    private static ?array $cacheOrigenPorSucursal = null;
+
+    /**
+     * Canal de un punto de venta Anita (ven_sucursal / código ERP).
+     * Usa el mapa actual de local_venta; si el PV viejo no está asignado,
+     * clasifica por nombre (Lugano, Caballito, Palermo, manual, etc.).
+     */
+    public static function origenDeSucursalAnita(int $sucursal): string
+    {
+        $mapa = self::mapaOrigenPorSucursalAnita();
+
+        return $mapa[$sucursal] ?? self::ORIGEN_FABRICA;
+    }
+
+    /**
+     * @return array<int, string> sucursal Anita → fabrica|locales|tiendas
+     */
+    public static function mapaOrigenPorSucursalAnita(): array
+    {
+        if (self::$cacheOrigenPorSucursal !== null) {
+            return self::$cacheOrigenPorSucursal;
+        }
+
+        $ids = self::mapaIdsPorOrigen();
+        $idAOrigen = [];
+        foreach ([self::ORIGEN_FABRICA, self::ORIGEN_LOCALES, self::ORIGEN_TIENDAS] as $origen) {
+            foreach ($ids[$origen] as $id) {
+                $idAOrigen[(int) $id] = $origen;
+            }
+        }
+
+        $out = [];
+        if (Schema::hasTable('puntoventa')) {
+            $filas = DB::table('puntoventa')->select(['id', 'codigo', 'nombre'])->get();
+            foreach ($filas as $fila) {
+                $suc = (int) ltrim(trim((string) ($fila->codigo ?? '')), '0');
+                if ($suc < 0) {
+                    continue;
+                }
+                $id = (int) $fila->id;
+                $nombre = (string) ($fila->nombre ?? '');
+                $codigo = (string) ($fila->codigo ?? '');
+                $origen = self::ORIGEN_FABRICA;
+                if (isset($idAOrigen[$id]) && $idAOrigen[$id] !== self::ORIGEN_FABRICA) {
+                    $origen = $idAOrigen[$id];
+                } elseif (self::esNombreTiendaOnline($nombre, $codigo)) {
+                    $origen = self::ORIGEN_TIENDAS;
+                } elseif (self::esNombreLocalFisico($nombre, $codigo)) {
+                    $origen = self::ORIGEN_LOCALES;
+                }
+                $prev = $out[$suc] ?? null;
+                if ($prev === self::ORIGEN_LOCALES || $prev === self::ORIGEN_TIENDAS) {
+                    continue;
+                }
+                $out[$suc] = $origen;
+            }
+        }
+
+        foreach (self::nombresSucursalAnita() as $suc => $nombreAnita) {
+            $prev = $out[$suc] ?? null;
+            if ($prev === self::ORIGEN_LOCALES || $prev === self::ORIGEN_TIENDAS) {
+                continue;
+            }
+            if (self::esNombreTiendaOnline($nombreAnita, (string) $suc)) {
+                $out[$suc] = self::ORIGEN_TIENDAS;
+                continue;
+            }
+            if (self::esNombreLocalFisico($nombreAnita, (string) $suc)) {
+                $out[$suc] = self::ORIGEN_LOCALES;
+            }
+        }
+
+        self::$cacheOrigenPorSucursal = $out;
+
+        return $out;
+    }
+
+    /**
+     * Nombres de sucursal en Anita (pueden no coincidir con el PV actual del ERP).
+     *
+     * @return array<int, string>
+     */
+    private static function nombresSucursalAnita(): array
+    {
+        try {
+            $raw = (new \App\ApiAnita)->apiCall([
+                'acc' => 'list',
+                'sistema' => 'ventas',
+                'tabla' => 'sucursal',
+                'campos' => 'suc_numero,suc_empresa',
+                'whereArmado' => ' WHERE 1=1 ',
+                'orderBy' => 'suc_numero',
+                'curl_timeout' => 60,
+            ]);
+        } catch (\Throwable) {
+            return [];
+        }
+        if (\App\ApiAnita::extraerMensajeError(is_string($raw) ? $raw : null) !== null) {
+            return [];
+        }
+
+        $out = [];
+        foreach (\App\ApiAnita::decodificarListaFilas(is_string($raw) ? $raw : '') as $fila) {
+            $a = (array) $fila;
+            $suc = (int) ($a['suc_numero'] ?? 0);
+            $nombre = trim((string) ($a['suc_empresa'] ?? ''));
+            if ($suc > 0 && $nombre !== '') {
+                $out[$suc] = $nombre;
+            }
+        }
+
+        return $out;
+    }
+
+    public static function esNombreLocalFisico(string $nombre, string $codigo = ''): bool
+    {
+        $texto = mb_strtolower(trim($nombre.' '.$codigo));
+        if ($texto === '') {
+            return false;
+        }
+
+        return (bool) preg_match(
+            '/lugano|caballito|pinamar|palermo|ferli\s*local|local\s*fis|manual|fiscal/',
+            $texto
+        );
     }
 
     /**

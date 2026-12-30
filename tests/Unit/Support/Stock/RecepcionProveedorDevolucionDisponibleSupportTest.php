@@ -88,4 +88,17 @@ class RecepcionProveedorDevolucionDisponibleSupportTest extends TestCase
         $this->assertSame(25.0, (float) $items[1]['cantidad_recepcionada_origen']);
         $this->assertSame(RecepcionProveedorAccionLineaOc::RECIBIR, $items[1]['accion_linea_oc']);
     }
+
+    public function test_rechaza_devolucion_si_recepcion_tiene_factura_cargada(): void
+    {
+        RecepcionProveedorDevolucionDisponibleSupport::assertListaSinFacturasCargadas([], 170668);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('COM #170668');
+        $this->expectExceptionMessage('FGA A 0004-81959 (#36934, CONTABILIZADO)');
+
+        RecepcionProveedorDevolucionDisponibleSupport::assertListaSinFacturasCargadas([
+            ['id' => 36934, 'etiqueta' => 'FGA A 0004-81959 (#36934, CONTABILIZADO)', 'estado' => 'CONTABILIZADO'],
+        ], 170668);
+    }
 }

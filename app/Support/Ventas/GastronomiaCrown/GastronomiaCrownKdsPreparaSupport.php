@@ -111,6 +111,10 @@ final class GastronomiaCrownKdsPreparaSupport
             $nombre .= '.jpg';
         }
 
+        if (! is_file(public_path('storage/imagenes/fotos_articulos/'.$nombre))) {
+            return null;
+        }
+
         return asset('storage/imagenes/fotos_articulos/'.$nombre);
     }
 }

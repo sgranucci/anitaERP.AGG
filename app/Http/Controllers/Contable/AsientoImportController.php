@@ -167,7 +167,17 @@ class AsientoImportController extends Controller
                 $request->input('modo_importe'),
                 $request->input('col_monto'),
                 $request->input('col_dh'),
-                $request->input('csv_separador')
+                $request->input('csv_separador'),
+                $request->boolean('es_liquidacion_iva'),
+            );
+            $asientoImportadoId = (int) \Illuminate\Support\Facades\DB::table('asiento')
+                ->where('empresa_id', (int) $request->input('empresa_id'))
+                ->where('numeroasiento', $resumen['numeroasiento'])
+                ->orderByDesc('id')
+                ->value('id');
+            \App\Support\Contable\LibroIvaDigital\LibroIvaLiquidacionSupport::marcar(
+                $asientoImportadoId,
+                $request->boolean('es_liquidacion_iva'),
             );
         } catch (\InvalidArgumentException $e) {
             $lineas = array_values(array_filter(

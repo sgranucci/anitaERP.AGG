@@ -11,8 +11,10 @@ use App\Services\Stock\MovimientoStockAsientoService;
 use App\Services\Stock\MovimientoStockPdfService;
 use App\Services\Stock\MovimientoStockRevertirService;
 use App\Services\Stock\MovimientoStockService;
+use App\Services\Stock\SurmarEtiquetaImpresionService;
 use App\Services\Stock\Surmar\MovimientoStockSurmarEtiquetaService;
 use App\Services\Stock\TransferenciaMercaderiaPdfService;
+use App\Support\Configuracion\SeteoSalidaProgramaSupport;
 use App\Support\Stock\Surmar\MovimientoSurmarPermisoSupport;
 use App\Support\Stock\Surmar\SurmarUnidadmedidaSeparaSupport;
 use App\Support\Stock\SurmarSupport;
@@ -310,7 +312,8 @@ class MovimientoStockController extends Controller
                 $redirect = redirect($urlIndex)
                     ->with('mensaje', ($resultado['mensaje'] ?? 'Transferencia registrada.').($surmarFlash['mensaje_extra'] ?? ''));
                 if (! empty($surmarFlash['hijas_ids'])) {
-                    $redirect->with('surmar_imprimir_etiquetas', $surmarFlash['hijas_ids']);
+                    $redirect->with('surmar_imprimir_etiquetas', $surmarFlash['hijas_ids'])
+                        ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
                 }
 
                 return $redirect;
@@ -324,24 +327,43 @@ class MovimientoStockController extends Controller
                     ['tipotransaccion_stock_id' => $tipoStockId]
                 ));
 
-                $redirect = redirect($urlIndex)->with('mensaje', $mensaje);
                 $hijas = $data['surmar_hijas_ids'] ?? [];
-                if (is_array($hijas) && $hijas !== [] && $request->boolean('imprimir_etiquetas_surmar', true)) {
-                    $redirect->with('surmar_imprimir_etiquetas', array_values(array_map('intval', $hijas)));
+                $hijasPrint = (is_array($hijas) && $hijas !== [] && $request->boolean('imprimir_etiquetas_surmar', true))
+                    ? array_values(array_map('intval', $hijas))
+                    : [];
+                if ($this->quiereJsonGuardado($request)) {
+                    return $this->jsonGuardadoOk($request, $data, $mensaje, $hijasPrint, true);
+                }
+
+                $redirect = redirect($urlIndex)->with('mensaje', $mensaje);
+                if ($hijasPrint !== []) {
+                    $redirect->with('surmar_imprimir_etiquetas', $hijasPrint)
+                        ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
                 }
 
                 return $redirect;
 			}
 
             if ($data) {
+                if ($this->quiereJsonGuardado($request)) {
+                    return $this->jsonGuardadoError((string) $data);
+                }
+
                 return redirect()->back()->withInput()->with('mensaje', $data);
             }
 		} catch (\Illuminate\Validation\ValidationException $e) {
             $msg = collect($e->errors())->flatten()->first() ?: $e->getMessage();
+            if ($this->quiereJsonGuardado($request)) {
+                return $this->jsonGuardadoError($msg);
+            }
 
             return redirect()->back()->withInput()->with('mensaje-error', $msg);
         } catch (\Exception $e)
 		{
+            if ($this->quiereJsonGuardado($request)) {
+                return $this->jsonGuardadoError($e->getMessage());
+            }
+
 			return redirect()->back()->withInput()->with('mensaje-error', $e->getMessage());
 		}
 
@@ -456,7 +478,12 @@ class MovimientoStockController extends Controller
 
         $movimientostock = $this->movimientoStockService->leeMovimientoStock($id);
         if (! MovimientoStockEdicionVentanaSupport::puedeModificar($movimientostock)) {
-            return redirect()->back()->withInput()->with('mensaje', MovimientoStockEdicionVentanaSupport::mensajeBloqueo());
+            $msgBloqueo = MovimientoStockEdicionVentanaSupport::mensajeBloqueo();
+            if ($this->quiereJsonGuardado($request)) {
+                return $this->jsonGuardadoError($msgBloqueo);
+            }
+
+            return redirect()->back()->withInput()->with('mensaje', $msgBloqueo);
         }
 
 		$resultado = null;
@@ -467,7 +494,18 @@ class MovimientoStockController extends Controller
                 $request->all(),
                 ['tipotransaccion_stock_id' => $tipoStockId]
             ));
-		} catch (\Exception $e) {
+		} catch (\Illuminate\Validation\ValidationException $e) {
+            $msg = collect($e->errors())->flatten()->first() ?: $e->getMessage();
+            if ($this->quiereJsonGuardado($request)) {
+                return $this->jsonGuardadoError($msg);
+            }
+
+            return redirect()->back()->withInput()->with('mensaje', $msg);
+        } catch (\Exception $e) {
+            if ($this->quiereJsonGuardado($request)) {
+                return $this->jsonGuardadoError($e->getMessage());
+            }
+
 			return redirect()->back()->withInput()->with('mensaje', $e->getMessage());
 		}
 
@@ -475,8 +513,32 @@ class MovimientoStockController extends Controller
         if (is_array($resultado) && ! empty($resultado['destino_actualizado'])) {
             $mensaje .= ' El depósito destino de la transferencia quedó actualizado.';
         }
+        if (is_array($resultado) && ! empty($resultado['mensaje'])) {
+            $mensaje = (string) $resultado['mensaje'];
+        }
 
-        return redirect($urlIndex)->with('mensaje', $mensaje);
+        $hijasNuevas = is_array($resultado) ? ($resultado['surmar_hijas_nuevas_ids'] ?? []) : [];
+        $hijasPrint = (is_array($hijasNuevas) && $hijasNuevas !== [] && $request->boolean('imprimir_etiquetas_surmar'))
+            ? array_values(array_map('intval', $hijasNuevas))
+            : [];
+        if ($this->quiereJsonGuardado($request)) {
+            return $this->jsonGuardadoOk(
+                $request,
+                is_array($resultado) ? $resultado : ['id' => (int) $id],
+                $mensaje,
+                $hijasPrint,
+                false
+            );
+        }
+
+        $redirect = redirect($urlIndex)->with('mensaje', $mensaje);
+        // Solo imprime hijas nuevas: las conservadas ya salieron al dar Listo.
+        if ($hijasPrint !== []) {
+            $redirect->with('surmar_imprimir_etiquetas', $hijasPrint)
+                ->with('surmar_imprimir_copias', $this->copiasEtiquetaSurmar($request->input('copias_etiquetas_surmar')));
+        }
+
+        return $redirect;
     }
 
     public function eliminar(Request $request, $id)
@@ -709,6 +771,23 @@ class MovimientoStockController extends Controller
         ]);
     }
 
+    public function guardarPreferenciaImprimirEtiquetasSurmar(Request $request): JsonResponse
+    {
+        if (! MovimientoSurmarPermisoSupport::puedeCrear(false) && ! MovimientoSurmarPermisoSupport::puedeEditar(false)) {
+            return response()->json(['ok' => false, 'mensaje' => 'No tiene permisos.'], 403);
+        }
+        if (! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            return response()->json(['ok' => false, 'mensaje' => 'Disponible solo en Surmar.'], 403);
+        }
+
+        MovimientoStockPreferenciasUsuario::persistirImprimirEtiquetasSurmar($request->boolean('imprimir'));
+
+        return response()->json([
+            'ok' => true,
+            'imprimir' => MovimientoStockPreferenciasUsuario::resolverImprimirEtiquetasSurmar(),
+        ]);
+    }
+
     public function resolverEtiquetaSurmar(Request $request, MovimientoStockSurmarEtiquetaService $surmarEtiquetas): JsonResponse
     {
         if (! MovimientoSurmarPermisoSupport::puedeCrear(false) && ! MovimientoSurmarPermisoSupport::puedeEditar(false)) {
@@ -722,7 +801,7 @@ class MovimientoStockController extends Controller
         }
 
         try {
-            $etiqueta = $surmarEtiquetas->resolverEscaneo($codigo, $empresaId, true);
+            $etiqueta = $surmarEtiquetas->resolverEscaneo($codigo, $empresaId);
         } catch (\Illuminate\Validation\ValidationException $e) {
             $msg = collect($e->errors())->flatten()->first() ?: 'Etiqueta inválida.';
             \Illuminate\Support\Facades\Log::warning('surmar.etiqueta.resolver_fallo', [
@@ -737,6 +816,49 @@ class MovimientoStockController extends Controller
         }
 
         return response()->json(['ok' => true, 'etiqueta' => $etiqueta]);
+    }
+
+    public function anularEtiquetaApSurmar(Request $request, MovimientoStockSurmarEtiquetaService $surmarEtiquetas): JsonResponse
+    {
+        if (! MovimientoSurmarPermisoSupport::puedeEditar(false) && ! MovimientoSurmarPermisoSupport::puedeActualizar(false)) {
+            return response()->json(['ok' => false, 'mensaje' => 'No tiene permisos.'], 403);
+        }
+        if (! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            return response()->json(['ok' => false, 'mensaje' => 'Disponible solo en Surmar.'], 403);
+        }
+
+        $movimientoId = (int) $request->input('movimiento_id', 0);
+        $etiquetaId = (int) $request->input('etiqueta_id', 0);
+        if ($movimientoId <= 0 || $etiquetaId <= 0) {
+            return response()->json(['ok' => false, 'mensaje' => 'Movimiento o etiqueta inválidos.'], 422);
+        }
+
+        try {
+            $movimiento = $this->movimientoStockService->leeMovimientoStock($movimientoId);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json(['ok' => false, 'mensaje' => 'Movimiento no encontrado.'], 404);
+        }
+        if (! MovimientoStockEdicionVentanaSupport::puedeModificar($movimiento)) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => MovimientoStockEdicionVentanaSupport::mensajeBloqueo(),
+            ], 422);
+        }
+
+        try {
+            $payload = $surmarEtiquetas->anularHijaApEmitida($movimientoId, $etiquetaId);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $msg = collect($e->errors())->flatten()->first() ?: 'No se pudo anular la etiqueta.';
+
+            return response()->json(['ok' => false, 'mensaje' => $msg, 'errors' => $e->errors()], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'mensaje' => 'Etiqueta #'.$etiquetaId.' anulada.',
+            'hijas' => $payload['hijas'],
+            'emision' => $payload['emision'],
+        ]);
     }
 
     public function imprimirEtiquetaSurmar(int $etiquetaId, MovimientoStockSurmarEtiquetaService $surmarEtiquetas)
@@ -757,28 +879,55 @@ class MovimientoStockController extends Controller
         ]);
     }
 
-    public function zplEtiquetasSurmarBatch(Request $request, MovimientoStockSurmarEtiquetaService $surmarEtiquetas): JsonResponse
-    {
-        if (! MovimientoSurmarPermisoSupport::puedeCrear(false) && ! MovimientoSurmarPermisoSupport::puedeEditar(false)) {
-            return response()->json(['ok' => false, 'message' => 'No tiene permisos.'], 403);
+    /**
+     * Imprime etiquetas en la impresora que el usuario eligió para Movimientos Surmar.
+     */
+    public function imprimirEtiquetasSurmarSalida(
+        Request $request,
+        MovimientoStockSurmarEtiquetaService $surmarEtiquetas,
+        SurmarEtiquetaImpresionService $impresion,
+    ): JsonResponse {
+        if (! MovimientoSurmarPermisoSupport::puedeCrear(false)
+            && ! MovimientoSurmarPermisoSupport::puedeEditar(false)
+            && ! MovimientoSurmarPermisoSupport::puedeImprimirEtiqueta(false)) {
+            return response()->json(['ok' => false, 'mensaje' => 'No tiene permisos para imprimir etiquetas.'], 403);
+        }
+        if (! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            return response()->json(['ok' => false, 'mensaje' => 'Impresión disponible solo en Surmar.'], 403);
         }
 
-        $ids = $request->input('ids', []);
-        if (! is_array($ids)) {
-            $ids = [];
-        }
-        $ids = array_values(array_filter(array_map('intval', $ids)));
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', (array) $request->input('ids', [])),
+            fn (int $id) => $id > 0
+        )));
         if ($ids === []) {
-            return response()->json(['ok' => false, 'message' => 'Sin etiquetas.'], 422);
+            return response()->json(['ok' => false, 'mensaje' => 'No hay etiquetas para imprimir.'], 422);
         }
 
         try {
-            $items = $surmarEtiquetas->zplsParaIds($ids);
-        } catch (\Throwable $e) {
-            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            $zpls = array_column($surmarEtiquetas->zplsParaIds($ids), 'zpl');
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json(['ok' => false, 'mensaje' => 'Alguna de las etiquetas no existe.'], 422);
         }
 
-        return response()->json(['ok' => true, 'etiquetas' => $items]);
+        // Copias seguidas de cada etiqueta, no el juego completo repetido.
+        $copias = $this->copiasEtiquetaSurmar($request->input('copias'));
+        $zpls = array_merge(...array_map(fn (string $zpl) => array_fill(0, $copias, $zpl), $zpls));
+
+        $usuarioId = (int) ($request->session()->get('usuario_id') ?: auth()->id());
+        $resultado = $impresion->enviarZplAImpresora(
+            $zpls,
+            $usuarioId,
+            SeteoSalidaProgramaSupport::STOCK_ETIQUETA_SURMAR_MOVIMIENTO
+        );
+
+        return response()->json($resultado, $resultado['ok'] ? 200 : 422);
+    }
+
+    /** Copias por etiqueta: 1 a 10, igual que Recepción Surmar. */
+    private function copiasEtiquetaSurmar(mixed $copias): int
+    {
+        return max(1, min(10, (int) $copias));
     }
 
     private function assertSurmarTraEtiquetasAntesDeGrabar(Request $request, int $tipoStockId): void
@@ -1279,6 +1428,52 @@ class MovimientoStockController extends Controller
         }
 
         MovimientoStockListadoFiltros::persistir($filtrosQuery, $modoSurmar);
+    }
+
+    private function quiereJsonGuardado(Request $request): bool
+    {
+        return $request->ajax() || $request->wantsJson();
+    }
+
+    private function jsonGuardadoError(string $mensaje, int $status = 422): JsonResponse
+    {
+        return response()->json(['ok' => false, 'mensaje' => $mensaje], $status);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<int>  $hijasPrint
+     */
+    private function jsonGuardadoOk(Request $request, array $data, string $mensaje, array $hijasPrint, bool $creado): JsonResponse
+    {
+        $id = (int) ($data['id'] ?? 0);
+        $hijas = array_values(array_map('intval', $data['surmar_hijas_ids'] ?? []));
+        $hijasNuevas = array_values(array_map('intval', $data['surmar_hijas_nuevas_ids'] ?? $hijas));
+        $payloadHijas = [];
+        if ($id > 0) {
+            $payloadHijas = app(MovimientoStockSurmarEtiquetaService::class)->hijasEmitidasPayload($id);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'id' => $id,
+            'creado' => $creado,
+            'mensaje' => $mensaje,
+            'edit_url' => $id > 0 ? $this->urlEditarMovimientoStock($id, $request) : null,
+            'hijas_ids' => $hijas,
+            'hijas_nuevas_ids' => $hijasNuevas,
+            'hijas_imprimir_ids' => $hijasPrint,
+            'hijas' => $payloadHijas,
+        ]);
+    }
+
+    private function urlEditarMovimientoStock(int $id, Request $request): string
+    {
+        if ($this->esModoSurmar($request)) {
+            return route('editar_movimiento_surmar', ['id' => $id]);
+        }
+
+        return route('editar_movimientostock', ['id' => $id]);
     }
 
     private function urlIndexMovimientoStock(?Request $request = null): string

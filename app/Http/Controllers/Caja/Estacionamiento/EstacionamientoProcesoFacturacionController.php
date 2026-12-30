@@ -227,7 +227,7 @@ class EstacionamientoProcesoFacturacionController extends Controller
         );
 
         if (! $item) {
-            return response()->json(['error' => 'Ítem no encontrado o inactivo'], 404);
+            return response()->json(['item' => null, 'error' => 'Ítem no encontrado o inactivo']);
         }
 
         return response()->json(['item' => $item]);
@@ -466,7 +466,16 @@ class EstacionamientoProcesoFacturacionController extends Controller
         $linea = CuentaEstacionamientoLinea::query()
             ->where('cuenta_estacionamiento_id', $cuentaId)
             ->where('id', $lineaId)
-            ->firstOrFail();
+            ->first();
+
+        if ($linea === null) {
+            return response()->json([
+                'ok' => true,
+                'cuenta' => $this->cuentaService->enriquecerCuentaParaApi(
+                    $this->cuentaService->cuentaConLineas($cuentaId)
+                ),
+            ]);
+        }
 
         try {
             $this->cuentaService->eliminarLinea($linea);

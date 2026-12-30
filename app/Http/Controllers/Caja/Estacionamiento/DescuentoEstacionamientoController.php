@@ -72,7 +72,7 @@ class DescuentoEstacionamientoController extends Controller
 
         $descuento = $this->repository->findPorCodigo($codigo);
         if (! $descuento) {
-            return response()->json(['error' => 'Descuento no encontrado'], 404);
+            return response()->json(['id' => 0, 'error' => 'Descuento no encontrado']);
         }
 
         $cli = $descuento->cliente;

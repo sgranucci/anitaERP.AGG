@@ -33,7 +33,7 @@ final class PedidoFacturacionLoteService
             if ($etiqueta === '') {
                 $etiqueta = trim((string) (($pedido->transportes->codigo ?? '').' '.($pedido->transportes->nombre ?? '')));
             }
-            if (! PedidoListadoSupport::puedeFacturarDesdeIndex($pedido)) {
+            if (! PedidoListadoSupport::puedeFacturarEnLote($pedido)) {
                 continue;
             }
             $cantidades = $this->cantidadesFacturables($pedido);
@@ -80,7 +80,7 @@ final class PedidoFacturacionLoteService
         $ventaIds = [];
 
         foreach ($this->pedidoQuery->pedidosIndexPorReparto($filtros, $transporteId) as $pedido) {
-            if (! PedidoListadoSupport::puedeFacturarDesdeIndex($pedido)) {
+            if (! PedidoListadoSupport::puedeFacturarEnLote($pedido)) {
                 continue;
             }
 

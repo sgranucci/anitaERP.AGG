@@ -168,6 +168,10 @@ class ImpuestoService extends FacturacionService
 
 		// Calcula netos por tasa
 		$netos = [];
+		$netosPiva = [];
+		$netosIibb = [];
+		$hayItemSinPiva = false;
+		$hayItemSinIibb = false;
 		$subtotales = [];
 		$porcentajeDescuentoImportePie = 0;
 		$totalImpuestoInterno = 0.; // Acumula impuesto interno por renglón.
@@ -187,6 +191,9 @@ class ImpuestoService extends FacturacionService
 			// No gravado (restitución de un valor, p. ej. nominal de cheque rechazado)
 			// no integra la base bruta de percepción.
 			if (($item['tratamiento_fiscal'] ?? '') === 'nogravado') {
+				continue;
+			}
+			if (! $this->itemIncluyePercepcionIibb($item)) {
 				continue;
 			}
 			$totalBrutoAuxiliar += ($item['cantidad'] * $item['precio']);
@@ -375,6 +382,7 @@ class ImpuestoService extends FacturacionService
 
 					$totalNeto = VentaImporteDosDecimalesSupport::redondear($neto['totalConDescuento']);
 					if ($sircipCircuito
+						&& $this->itemIncluyePercepcionIibb($item)
 						&& SircipConceptoSupport::articuloExcluido(isset($item['articulo_id']) ? (int) $item['articulo_id'] : null)) {
 						if ((float) $valorTasaImpuesto != 0.) {
 							$netoSinSircip += (float) $totalNeto;
@@ -403,6 +411,18 @@ class ImpuestoService extends FacturacionService
 					// Acumula netos por tasa de impuesto
 					self::agregaItemTotales($conceptoNeto, $valorTasaImpuesto,
 						$totalNeto, $impuesto_id, $impuesto_codigo, $impuesto_codigoarca, $netos);
+					if ($this->itemIncluyePercepcionIva($item)) {
+						self::agregaItemTotales($conceptoNeto, $valorTasaImpuesto,
+							$totalNeto, $impuesto_id, $impuesto_codigo, $impuesto_codigoarca, $netosPiva);
+					} else {
+						$hayItemSinPiva = true;
+					}
+					if ($this->itemIncluyePercepcionIibb($item)) {
+						self::agregaItemTotales($conceptoNeto, $valorTasaImpuesto,
+							$totalNeto, $impuesto_id, $impuesto_codigo, $impuesto_codigoarca, $netosIibb);
+					} else {
+						$hayItemSinIibb = true;
+					}
 
 					// Acumula bruto con IVA incluido por tasa, para cerrar el IVA sin arrastrar redondeos.
 					// "Incluye IVA" sigue la misma convención que el resto del servicio: cualquier valor
@@ -555,7 +575,10 @@ class ImpuestoService extends FacturacionService
 		// Percepción IVA RG 5329: 3 % gravado 21 %; 1,5 % gravado 10,5 %.
         if ($aplicaPercepcionIva && !$flGrabaComprobanteDividido)
 		{
-			$liqPiva = RegimenPercepcionSupport::liquidarPivaSobreNetos($netos, (float) $tasaPercepcionIva);
+			$liqPiva = RegimenPercepcionSupport::liquidarPivaSobreNetos(
+				$hayItemSinPiva ? $netosPiva : $netos,
+				(float) $tasaPercepcionIva
+			);
 			if (RegimenPercepcionSupport::superaMinimoBase((float) $liqPiva['base'], $minimoBasePiva)
 				&& RegimenPercepcionSupport::superaMinimoImporte((float) $liqPiva['importe'], $minimoImportePiva)) {
 				foreach ($liqPiva['por_tasa'] as $renglonPiva) {
@@ -574,11 +597,12 @@ class ImpuestoService extends FacturacionService
 		}
 
 		// Agrega impuestos provinciales
+		$netosBaseIibb = $hayItemSinIibb ? $netosIibb : $netos;
 		$importeNetoIibb = 0.;
-		for ($i = 0; $i < count($netos); $i++)
+		for ($i = 0; $i < count($netosBaseIibb); $i++)
 		{
-			if($netos[$i]['tasa'] != 0.) // Solo trae los importes gravados
-				$importeNetoIibb += $netos[$i]['importe'];
+			if($netosBaseIibb[$i]['tasa'] != 0.) // Solo trae los importes gravados
+				$importeNetoIibb += $netosBaseIibb[$i]['importe'];
 		}
 		$this->sircipRegistros = [];
 		$dataClienteIibb = $dataCliente;
@@ -586,7 +610,7 @@ class ImpuestoService extends FacturacionService
 		// SIRCIP: base opcional con el neto exento (parámetro del módulo; por defecto solo gravado).
 		if ($sircipCircuito && ParametroSistemaSupport::boolean(ParametroSistemaSupport::CLAVE_SIRCIP_BASE_INCLUYE_EXENTO, false)) {
 			$netoExentoSircip = 0.;
-			foreach ($netos as $netoFila) {
+			foreach ($netosBaseIibb as $netoFila) {
 				if ((float) $netoFila['tasa'] == 0. && ($netoFila['concepto'] ?? '') === 'Exento') {
 					$netoExentoSircip += (float) $netoFila['importe'];
 				}
@@ -1087,6 +1111,38 @@ class ImpuestoService extends FacturacionService
 	}
 
 	/**
+	 * Si el renglón no trae la marca, entra en percepción de IVA.
+	 *
+	 * @param  array<string, mixed>  $item
+	 */
+	private function itemIncluyePercepcionIva(array $item): bool
+	{
+		if (! array_key_exists('incluye_percepcion_iva', $item)) {
+			return true;
+		}
+
+		$valor = $item['incluye_percepcion_iva'];
+
+		return ! ($valor === false || $valor === 0 || $valor === '0' || $valor === 'N' || $valor === 'n');
+	}
+
+	/**
+	 * Si el renglón no trae la marca, entra en percepción de IIBB.
+	 *
+	 * @param  array<string, mixed>  $item
+	 */
+	private function itemIncluyePercepcionIibb(array $item): bool
+	{
+		if (! array_key_exists('incluye_percepcion_iibb', $item)) {
+			return true;
+		}
+
+		$valor = $item['incluye_percepcion_iibb'];
+
+		return ! ($valor === false || $valor === 0 || $valor === '0' || $valor === 'N' || $valor === 'n');
+	}
+
+	/**
 	 * Impuesto del renglón. Si el maestro no tiene uno (o el id no existe), IVA 21 %.
 	 *
 	 * @param  array<string, mixed>  $item
@@ -1202,6 +1258,9 @@ class ImpuestoService extends FacturacionService
 		$neto = 0.0;
 		foreach ($dataItem as $item) {
 			if (($item['tratamiento_fiscal'] ?? '') === 'nogravado') {
+				continue;
+			}
+			if (! $this->itemIncluyePercepcionIva($item)) {
 				continue;
 			}
 			$item = $this->normalizaItemCalculoImpuesto($item);

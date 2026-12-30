@@ -163,7 +163,7 @@ final class FlashCajaCalculoDiarioService
                     return $base + [
                         'estado' => self::ESTADO_CREADO,
                         'flash_id' => $flash->id,
-                        'mensaje' => 'Flash creado desde Wigos/ERP. '.$syncAnita['mensaje'],
+                        'mensaje' => trim('Flash creado desde Wigos/ERP. '.$syncAnita['mensaje']),
                         'anita_sync' => $syncAnita['resultado'],
                     ];
                 }

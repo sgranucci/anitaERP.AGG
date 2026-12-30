@@ -9,16 +9,17 @@ use App\Models\Caja\Tipotransaccion_Caja;
 /**
  * Signo al persistir montos de cuenta de caja en IE.
  *
- * Contrato I/E (no TRA/canje): el formulario trabaja con importe absoluto;
- * al grabar se firma según el tipo (I = +1, E = −1). Si el usuario carga un
- * monto negativo (la UI lo trata como Haber), se toma abs() para no aplicar
- * el signo dos veces e invertir Debe/Haber en el asiento.
+ * Contrato I/E (no TRA/canje): el egreso se carga en absoluto y al grabar
+ * se firma negativo. El ingreso se carga y se graba con el signo de la línea:
+ * positivo entra a la cuenta, negativo sale. Un ING con pata negativa
+ * (rendición de fondo fijo) no se puede pasar a absoluto: el formulario
+ * tiene que mostrar el menos y Actualizar tiene que conservarlo.
  *
  * TRA/canje/IMC: el usuario (o el preparador Multicheque) ya carga +/−; no se altera el signo.
  *
- * Anulación: el monto ya es el opuesto del grabado. No pasar por aBaseDatos:
- * ese método vuelve a firmar según el tipo (egreso siempre negativo, ingreso
- * siempre positivo) y deja la anulación del mismo lado que el original.
+ * Anulación: el monto ya es el opuesto del grabado. No pasar por aBaseDatos
+ * en el egreso: ese método vuelve a firmar negativo y deja la anulación
+ * del mismo lado que el original.
  */
 final class IngresoEgresoCajaMontoSignoSupport
 {
@@ -43,7 +44,7 @@ final class IngresoEgresoCajaMontoSignoSupport
      */
     public static function montoAnulacion(float $montoPersistido): float
     {
-        return round($montoPersistido * -1, 2);
+        return IngresoEgresoAsientoPesosSupport::redondearCaja($montoPersistido * -1);
     }
 
     /**
@@ -51,14 +52,16 @@ final class IngresoEgresoCajaMontoSignoSupport
      */
     public static function aBaseDatos(float $montoFormulario, ?Tipotransaccion_Caja $tipo): float
     {
-        if (IngresoEgresoTransferenciaSupport::esTransferencia($tipo)
-            || IngresoEgresoCanjeChequeSupport::esCanje($tipo)
-            || IngresoEgresoOperacionVariaSupport::esOpv($tipo)
-            || IngresoEgresoMultichequeSupport::esMulticheque($tipo)) {
-            return round($montoFormulario, 2);
+        if (self::conservaSignoFormulario($tipo)) {
+            return IngresoEgresoAsientoPesosSupport::redondearCaja($montoFormulario);
         }
 
-        return round(abs($montoFormulario) * self::signoPersistencia($tipo), 2);
+        // Ingreso: el menos de la línea es salida de esa cuenta y se conserva.
+        if (self::signoPersistencia($tipo) > 0) {
+            return IngresoEgresoAsientoPesosSupport::redondearCaja($montoFormulario);
+        }
+
+        return IngresoEgresoAsientoPesosSupport::redondearCaja(abs($montoFormulario) * self::signoPersistencia($tipo));
     }
 
     /**
@@ -71,17 +74,23 @@ final class IngresoEgresoCajaMontoSignoSupport
 
     /**
      * Valor a mostrar en el formulario a partir del monto en DB.
-     * I/E: siempre absoluto. TRA/canje/IMC: conserva el signo.
+     * Egreso: absoluto (el tipo ya indica la salida).
+     * Ingreso y TRA/canje/IMC: el signo grabado, para que una salida no se vea como entrada.
      */
     public static function aFormulario(float $montoDb, ?Tipotransaccion_Caja $tipo): float
     {
-        if (IngresoEgresoTransferenciaSupport::esTransferencia($tipo)
-            || IngresoEgresoCanjeChequeSupport::esCanje($tipo)
-            || IngresoEgresoOperacionVariaSupport::esOpv($tipo)
-            || IngresoEgresoMultichequeSupport::esMulticheque($tipo)) {
-            return round($montoDb, 2);
+        if (self::conservaSignoFormulario($tipo) || self::signoPersistencia($tipo) > 0) {
+            return IngresoEgresoAsientoPesosSupport::redondearCaja($montoDb);
         }
 
-        return round(abs($montoDb), 2);
+        return IngresoEgresoAsientoPesosSupport::redondearCaja(abs($montoDb));
+    }
+
+    private static function conservaSignoFormulario(?Tipotransaccion_Caja $tipo): bool
+    {
+        return IngresoEgresoTransferenciaSupport::esTransferencia($tipo)
+            || IngresoEgresoCanjeChequeSupport::esCanje($tipo)
+            || IngresoEgresoOperacionVariaSupport::esOpv($tipo)
+            || IngresoEgresoMultichequeSupport::esMulticheque($tipo);
     }
 }

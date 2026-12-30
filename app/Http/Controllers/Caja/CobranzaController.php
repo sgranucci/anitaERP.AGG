@@ -26,6 +26,7 @@ use App\Support\Caja\CobranzaListadoVisual;
 use App\Support\Caja\CobranzaOrigenFerliSupport;
 use App\Support\Caja\CobranzaPromedioPagoSupport;
 use App\Support\Caja\CobranzaRepartoPreferenciasUsuario;
+use App\Support\Caja\CobranzaTiposObligatoriosSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Models\Ventas\Transporte;
 use App\Support\Listado\ListadoFiltrosMemoriaSupport;
@@ -256,6 +257,7 @@ class CobranzaController extends Controller
         $camposOrdenables = CobranzaListadoFiltros::camposOrdenables();
 
         return view('caja.cobranza.index', [
+            'avisoTiposObligatorios' => CobranzaTiposObligatoriosSupport::mensaje(),
             'cobranza' => $cobranza,
             'totalesPorReparto' => $totalesPorReparto,
             'totalesRango' => $totalesRango,
@@ -860,6 +862,11 @@ class CobranzaController extends Controller
     {
         can('crear-cobranza');
 
+        if (CobranzaTiposObligatoriosSupport::faltantes() !== []) {
+            // El listado muestra el aviso con el tipo que falta.
+            return redirect()->route('cobranza');
+        }
+
         $tipotransaccion_caja_query = $this->tipotransaccion_cajaRepository->all();
         $moneda_query = $this->monedaRepository->all();
         $empresa_query = $this->empresaRepository->allFiltrado();
@@ -964,6 +971,10 @@ class CobranzaController extends Controller
         }
 
         can('editar-cobranza');
+
+        if (CobranzaTiposObligatoriosSupport::faltantes() !== []) {
+            return redirect()->route('cobranza');
+        }
 
         $data = $this->cobranzaRepository->find($id);
         $data->load('cobranza_descuentos');

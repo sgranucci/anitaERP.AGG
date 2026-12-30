@@ -30,6 +30,9 @@ Conceptos de Ordenes de Venta
                         <tr>
                             <th class="width20">ID</th>
                             <th>Nombre</th>
+                            <th>Tipo de IVA</th>
+                            <th>Perc. IVA</th>
+                            <th>Perc. IIBB</th>
                             <th>Observacion</th>
                             <th>Cuentas Contables</th>
                             <th class="width80" data-orderable="false"></th>
@@ -40,6 +43,9 @@ Conceptos de Ordenes de Venta
                         <tr>
                             <td>{{$data->id}}</td>
                             <td>{{$data->nombre}}</td>
+                            <td>{{ \App\Support\Ordenventa\ConceptoOrdenventaIvaSupport::etiqueta($data) }}</td>
+                            <td>{{ \App\Support\Ordenventa\ConceptoOrdenventaIvaSupport::incluyePercepcionIva($data) ? 'Sí' : 'No' }}</td>
+                            <td>{{ \App\Support\Ordenventa\ConceptoOrdenventaIvaSupport::incluyePercepcionIibb($data) ? 'Sí' : 'No' }}</td>
                             <td>{{$data->observacion}}</td>
                             <td>                                
                                 <ul>

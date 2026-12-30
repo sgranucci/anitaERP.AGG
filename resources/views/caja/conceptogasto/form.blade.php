@@ -4,6 +4,7 @@
     <input type="text" name="nombre" id="nombre" class="form-control" value="{{old('nombre', $data->nombre ?? '')}}" required/>
     </div>
 </div>
+@include('includes.contable.libro_iva_config_gasto', ['lidGasto' => \App\Support\Contable\LibroIvaDigital\LibroIvaConfigGastoSupport::deConcepto($data->id ?? null)])
 <input type="hidden" id="id" name="id" value="{{ $data->id ?? '' }}" />
 <div class="card">
     <div class="card-header">

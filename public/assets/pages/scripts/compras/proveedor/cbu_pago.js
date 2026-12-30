@@ -139,14 +139,15 @@
                 cargarCbusProveedor(id, false);
             });
 
-        // Tras elegir del modal de proveedores (varios módulos disparan change)
+        // consulta.js dispara change.cpProveedorCargado, no el change nativo.
+        // Hay que blanquear siempre: si queda el CBU del proveedor anterior, el grabado corta.
         $(document)
             .off('change.cpProveedorCargado.cbuPago')
             .on('change.cpProveedorCargado.cbuPago', '#proveedor_id', function () {
                 var id = parseInt($(this).val() || '0', 10);
-                if (id > 0 && !$('#cbu_pago').val()) {
-                    cargarCbusProveedor(id, false);
-                }
+                limpiarCbu();
+                delete cacheCbus[id];
+                cargarCbusProveedor(id, false);
             });
 
         $(document)

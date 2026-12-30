@@ -16,6 +16,46 @@ use Illuminate\Support\Facades\Log;
 final class RequisicionSalaNpuTransferenciaSupport
 {
     /**
+     * Corta si el NPU ya existe y pertenece a otro artículo, o está de baja.
+     * No da de alta NPUs faltantes: eso queda para la transferencia.
+     *
+     * @param  list<array{articulo_id: int, cantidad?: float, numeroparte?: string}>  $lineas
+     */
+    public static function validarPertenencia(array $lineas): void
+    {
+        foreach ($lineas as $linea) {
+            $articuloId = (int) ($linea['articulo_id'] ?? 0);
+            $npuRaw = trim((string) ($linea['numeroparte'] ?? ''));
+            if ($articuloId <= 0 || $npuRaw === '' || ! ctype_digit($npuRaw)) {
+                continue;
+            }
+
+            $npu = (int) $npuRaw;
+            if ($npu <= 0) {
+                continue;
+            }
+
+            $articulo = Articulo::query()->find($articuloId);
+            if (! RecepcionProveedorParteUnicaSupport::articuloManejaParteUnica($articulo)) {
+                continue;
+            }
+
+            $parte = ArticuloParteUnicaDisponibilidadSupport::findPorNumeroparte($npu);
+            if ($parte === null) {
+                continue;
+            }
+            if (ArticuloParteUnicaEstados::esBaja($parte->estado)) {
+                throw new \RuntimeException(
+                    "El NPU {$npu} está dado de baja y no puede usarse en la requisición."
+                );
+            }
+            if ((int) $parte->articulo_id !== $articuloId) {
+                throw new \RuntimeException("El NPU {$npu} pertenece a otro artículo.");
+            }
+        }
+    }
+
+    /**
      * @param  list<array{articulo_id: int, cantidad?: float, numeroparte?: string}>  $lineas
      */
     public static function asegurarRegistrados(array $lineas, bool $sincronizarAnita = true): void

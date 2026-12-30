@@ -415,6 +415,9 @@ class MacroArchivoPagoService
                         'sucursal' => (int) ($axp->axp_sucursal ?? 0),
                         'nro' => (int) ($axp->axp_nro ?? 0),
                         'monto_ap' => (float) ($axp->axp_monto_ap ?? 0),
+                        'moneda' => MacroArchivoPagoRetencionTextoSupport::monedaDesdeCodigoAnita(
+                            (int) ($axp->axp_cod_mon_co ?? 0)
+                        ),
                     ];
                 }
             }
@@ -1309,7 +1312,7 @@ class MacroArchivoPagoService
     }
 
     /**
-     * @param  list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float}>  $comps
+     * @param  list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float,moneda?:string}>  $comps
      * @return list<array<string,mixed>>
      *
      * @deprecated usar MacroArchivoPagoRetencionTextoSupport::desdeComprobantes
@@ -1320,11 +1323,16 @@ class MacroArchivoPagoService
     }
 
     /**
-     * @return list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float}>
+     * @return list<array{tipo_apli:string,letra:string,sucursal:int,nro:int,monto_ap:float,moneda:string}>
      */
     private function comprobantesDesdePagoproveedor(Pagoproveedor $op): array
     {
-        $op->loadMissing(['pagoproveedor_comprobantes.proveedor_cuentacorrientes.comprobante_proveedores']);
+        $op->loadMissing([
+            'pagoproveedor_comprobantes.monedas',
+            'pagoproveedor_comprobantes.proveedor_cuentacorrientes.monedas',
+            'pagoproveedor_comprobantes.proveedor_cuentacorrientes.comprobante_proveedores.tipotransaccion_compras',
+            'pagoproveedor_comprobantes.proveedor_cuentacorrientes.comprobante_proveedores.monedas',
+        ]);
         $comps = [];
         foreach ($op->pagoproveedor_comprobantes as $pc) {
             $cc = $pc->proveedor_cuentacorrientes;
@@ -1332,12 +1340,19 @@ class MacroArchivoPagoService
             if ($cp === null) {
                 continue;
             }
+            $tipo = strtoupper(substr(trim((string) ($cp->tipotransaccion_compras?->abreviatura ?? 'FAC')), 0, 3));
+            $monedaId = (int) ($pc->moneda_id ?: $cp->moneda_id ?: $cc->moneda_id ?: 0);
+            $abrev = (string) ($pc->monedas?->abreviatura
+                ?? $cp->monedas?->abreviatura
+                ?? $cc->monedas?->abreviatura
+                ?? '');
             $comps[] = [
-                'tipo_apli' => strtoupper(substr(trim((string) ($cp->tipocomprobante ?? 'FAC')), 0, 3)),
+                'tipo_apli' => $tipo !== '' ? $tipo : 'FAC',
                 'letra' => (string) ($cp->letra ?? ' '),
                 'sucursal' => (int) ($cp->sucursal ?? 0),
-                'nro' => (int) ($cp->numero ?? 0),
+                'nro' => (int) ($cp->numerocomprobante ?? 0),
                 'monto_ap' => (float) ($pc->montoaplicado ?? 0),
+                'moneda' => MacroArchivoPagoRetencionTextoSupport::monedaDesdeErp($monedaId ?: null, $abrev),
             ];
         }
 

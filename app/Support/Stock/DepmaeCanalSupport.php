@@ -16,9 +16,21 @@ final class DepmaeCanalSupport
 
     public const FABRICA = 'FABRICA';
 
+    private static ?bool $columnaDisponible = null;
+
+    /** @var list<int>|null */
+    private static ?array $idsLocales = null;
+
+    /** @var array<int, bool> */
+    private static array $esLocal = [];
+
     public static function columnaDisponible(): bool
     {
-        return Schema::hasTable('depmae') && Schema::hasColumn('depmae', 'canal');
+        if (self::$columnaDisponible === null) {
+            self::$columnaDisponible = Schema::hasTable('depmae') && Schema::hasColumn('depmae', 'canal');
+        }
+
+        return self::$columnaDisponible;
     }
 
     /**
@@ -52,15 +64,18 @@ final class DepmaeCanalSupport
         if (! self::columnaDisponible()) {
             return [];
         }
+        if (self::$idsLocales === null) {
+            self::$idsLocales = Depmae::query()
+                ->where('canal', self::LOCAL)
+                ->orderBy('id')
+                ->pluck('id')
+                ->map(static fn ($id) => (int) $id)
+                ->filter(static fn (int $id) => $id > 0)
+                ->values()
+                ->all();
+        }
 
-        return Depmae::query()
-            ->where('canal', self::LOCAL)
-            ->orderBy('id')
-            ->pluck('id')
-            ->map(static fn ($id) => (int) $id)
-            ->filter(static fn (int $id) => $id > 0)
-            ->values()
-            ->all();
+        return self::$idsLocales;
     }
 
     public static function esLocal(int $depositoId): bool
@@ -68,11 +83,14 @@ final class DepmaeCanalSupport
         if ($depositoId <= 0 || ! self::columnaDisponible()) {
             return false;
         }
+        if (! array_key_exists($depositoId, self::$esLocal)) {
+            self::$esLocal[$depositoId] = Depmae::query()
+                ->whereKey($depositoId)
+                ->where('canal', self::LOCAL)
+                ->exists();
+        }
 
-        return Depmae::query()
-            ->whereKey($depositoId)
-            ->where('canal', self::LOCAL)
-            ->exists();
+        return self::$esLocal[$depositoId];
     }
 
     /**
@@ -91,5 +109,7 @@ final class DepmaeCanalSupport
 
         $deposito->canal = self::LOCAL;
         $deposito->save();
+        self::$esLocal[$depositoId] = true;
+        self::$idsLocales = null;
     }
 }

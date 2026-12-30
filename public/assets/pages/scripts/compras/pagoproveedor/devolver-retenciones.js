@@ -37,7 +37,7 @@
         $('#op-devret-wrap-chp').addClass('d-none');
         $('#op-devret-wrap-cuenta').removeClass('d-none');
         $('#op_devret_obs').val('');
-        $('#op_devret_numerocheque').val('');
+        $('#op_devret_numerocheque').val('').attr('data-auto', '1');
         $('#op-devret-total').text('0,00');
     }
 
@@ -67,7 +67,9 @@
         $sel.empty();
         $sel.append($('<option>').val('').text(placeholder || 'Seleccione…'));
         (items || []).forEach(function (it) {
-            $sel.append($('<option>').val(it.id).text(it.nombre).attr('data-cuentacaja-id', it.cuentacaja_id || ''));
+            $sel.append($('<option>').val(it.id).text(it.nombre)
+                .attr('data-cuentacaja-id', it.cuentacaja_id || '')
+                .attr('data-proximo', it.proximo_numero || ''));
         });
     }
 
@@ -180,7 +182,11 @@
         };
         if (medio === 'chp') {
             data.chequera_id = $('#op_devret_chequera').val() || '';
-            data.numerocheque = $('#op_devret_numerocheque').val() || '';
+            // Si el número es el sugerido (automático), no se envía: el backend lo toma
+            // del talonario al confirmar, con bloqueo, para no repetir un número ya usado.
+            data.numerocheque = $('#op_devret_numerocheque').attr('data-auto') === '1'
+                ? ''
+                : ($('#op_devret_numerocheque').val() || '');
             data.fechapago = $('#op_devret_fechapago').val() || '';
             var cajacheq = $('#op_devret_chequera option:selected').attr('data-cuentacaja-id');
             if ((!data.cuentacaja_id || data.cuentacaja_id === '') && cajacheq) {
@@ -312,6 +318,12 @@
         if (cid) {
             $('#op_devret_cuentacaja').val(cid);
         }
+        // Próximo número del talonario elegido (automático hasta que el usuario lo edite).
+        var prox = $('#op_devret_chequera option:selected').attr('data-proximo') || '';
+        $('#op_devret_numerocheque').val(prox).attr('data-auto', '1');
+    });
+    $(document).on('input', '#op_devret_numerocheque', function () {
+        $(this).attr('data-auto', '0');
     });
     $('#op_devret_confirmar').on('click', confirmar);
     $('#modalOpDevolverRetenciones').on('hidden.bs.modal', resetModal);

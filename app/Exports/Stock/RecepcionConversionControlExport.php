@@ -205,7 +205,7 @@ class RecepcionConversionControlExport implements FromView, WithColumnFormatting
                             if ($valor === null || $valor === '') {
                                 continue;
                             }
-                            $sheet->getCell($colTexto.$r)->setValueExplicit((string) $valor, DataType::TYPE_TEXT);
+                            $sheet->getCell($colTexto.$r)->setValueExplicit((string) $valor, DataType::TYPE_STRING);
                         }
                     }
 

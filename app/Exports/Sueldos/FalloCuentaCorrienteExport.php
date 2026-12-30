@@ -4,6 +4,7 @@ namespace App\Exports\Sueldos;
 
 use App\Support\Configuracion\EmpresaLogoArchivo;
 use Illuminate\Contracts\View\View;
+use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -13,6 +14,8 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 class FalloCuentaCorrienteExport implements FromView, WithColumnWidths, WithEvents
 {
+    use Exportable;
+
     /**
      * @param  list<array<string, mixed>>  $filas
      * @param  array<string, mixed>  $resultado

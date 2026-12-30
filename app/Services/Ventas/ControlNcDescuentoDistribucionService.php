@@ -6,6 +6,7 @@ use App\Mail\Ventas\ControlNcDescuentoMail;
 use App\Models\Configuracion\ModuloAvisoTipo;
 use App\Services\Configuracion\ModuloAvisoService;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Mail\MailSmtpErrorSupport;
 use App\Support\Reportes\DompdfListadoSupport;
 use App\Support\Ventas\ControlNcDescuentoMailSupport;
 use Illuminate\Support\Facades\Log;
@@ -105,11 +106,10 @@ class ControlNcDescuentoDistribucionService
             $base['mail_destino'] = implode(', ', $destinos)
                 .($cc !== [] ? ' (cc: '.implode(', ', $cc).')' : '');
         } catch (\Throwable $e) {
-            Log::error('ventas:distribuir-control-nc-descuento-mail falló', [
+            Log::error('ventas:distribuir-control-nc-descuento-mail falló', array_merge([
                 'fecha' => $informe['fecha'] ?? null,
-                'error' => $e->getMessage(),
-            ]);
-            $base['mail_error'] = $e->getMessage();
+            ], MailSmtpErrorSupport::contexto($e)));
+            $base['mail_error'] = MailSmtpErrorSupport::detalle($e);
         }
 
         return $base;

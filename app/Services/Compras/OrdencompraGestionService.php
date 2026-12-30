@@ -41,11 +41,13 @@ use App\Support\Compras\OrdencompraEstados;
 use App\Support\Compras\OrdencompraLegajoDevueltoSupport;
 use App\Support\Compras\OrdencompraLegajoGastronomiaSupport;
 use App\Support\Compras\OrdencompraLegajoNcImputacionSupport;
+use App\Support\Compras\OrdencompraNovedadSupport;
 use App\Support\Compras\OrdencompraTotalesResumen;
 use App\Support\Compras\OrdencompraTratamientoMovimientosSupport;
 use App\Support\Compras\OrdencompraSolicitanteSupport;
 use App\Support\Compras\OrdencompraUiConfigSupport;
 use App\Support\Compras\ProveedorOperativoComprasSupport;
+use App\Support\Database\DbContencionSupport;
 use App\Support\Compras\RequisicionLineasOcSupport;
 use App\Support\Compras\SuscripcionSupport;
 use App\Support\Compras\ValidacionPresupuestoPartidaCapexLineas;
@@ -55,6 +57,7 @@ use App\Support\Stock\SurmarSupport;
 use Auth;
 use Carbon\Carbon;
 use DB;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -662,7 +665,15 @@ class OrdencompraGestionService
         DB::beginTransaction();
         try {
             $this->ordencompraRepository->update($cab, $id);
-            $this->ordencompraArticuloRepository->syncFromRequest(array_merge($payload, ['fecha' => $cab['fecha']]), $id);
+            OrdencompraNovedadSupport::registrarCambiosCabecera(
+                $existente,
+                $cab,
+                Auth::id() ? (int) Auth::id() : null,
+            );
+            $this->ordencompraArticuloRepository->syncFromRequest(array_merge($payload, [
+                'fecha' => $cab['fecha'],
+                'registrar_novedades' => true,
+            ]), $id);
             $this->sincronizarImportacionCarpeta($id, $payload);
             $this->marcarPresupuestoElegidoSiAplica($payload, (int) ($cab['requisicion_id'] ?? 0));
             $this->sincronizarComprobantesCuotas($id, $payload, Auth::user()->id);
@@ -697,6 +708,15 @@ class OrdencompraGestionService
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
+
+            if ($e instanceof QueryException
+                && DbContencionSupport::esViolacionClaveForanea($e, 'ordencompra_articulo')
+            ) {
+                return [
+                    'mensaje' => 'error',
+                    'errores' => 'No se puede quitar un renglón de la orden de compra que ya está vinculado a una recepción. Recargue la orden, deje esas líneas y vuelva a grabar.',
+                ];
+            }
 
             return ['mensaje' => 'error', 'errores' => $e->getMessage()];
         }
@@ -1576,6 +1596,11 @@ class OrdencompraGestionService
         }
 
         $this->ordencompraRepository->update(['pct_anticipo' => $pctNuevo], (int) $existente->id);
+        OrdencompraNovedadSupport::registrarCambiosCabecera(
+            $existente,
+            ['pct_anticipo' => $pctNuevo],
+            Auth::id() ? (int) Auth::id() : null,
+        );
 
         return ['mensaje' => 'ok', 'id' => (int) $existente->id];
     }

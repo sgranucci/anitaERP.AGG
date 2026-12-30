@@ -156,6 +156,12 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                 @else
                     <input type="hidden" name="estado" value="{{ $estadoActual }}">
                 @endif
+                @php
+                    $diferenciasHidden = RecepcionProveedorListadoFiltros::normalizarDiferencias((array) ($filtros['diferencias'] ?? []));
+                @endphp
+                @if ($diferenciasHidden !== [])
+                    <input type="hidden" name="diferencia" value="{{ implode(',', $diferenciasHidden) }}">
+                @endif
                 @if ($vistaActiva ?? null)
                     <input type="hidden" name="vista_id" value="{{ $vistaActiva->id }}">
                 @elseif (! empty($filtros['vista_estandar']))
@@ -170,9 +176,7 @@ window.abrirRecalcularTraTito = @json(session('abrir_recalcular_tra_tito'));
                             <option value="">Vista estándar</option>
                             @foreach (($vistasListado ?? []) as $vista)
                                 <option value="{{ $vista->id }}" @if (($vistaActiva ?? null) && (int) $vistaActiva->id === (int) $vista->id) selected @endif>
-                                    {{ $vista->nombre }}
-                                    @if ($vista->es_default) ★ @endif
-                                    @if ($vista->compartida) (compartida) @endif
+                                    @include('includes.listado.vista_option_label', ['vista' => $vista])
                                 </option>
                             @endforeach
                         </select>

@@ -6,8 +6,8 @@ namespace App\Support\Contable\LibroIvaDigital;
  * Ajustes ARCA para COMPRAS_CBTE / COMPRAS_ALICUOTAS.
  *
  * Tipos A/M informan alícuotas (0003 si la operación es toda exenta / no gravada).
- * Tipos B (006-008) y C (011-016) van con cantidad 0: el Portal rechaza
- * «No se deben informar alícuotas para tipos de comprobante B o C».
+ * Tipos B (006-008 / FCE 206-208) y C (011-016 / FCE 211-216) van con cantidad 0:
+ * el Portal rechaza «No se deben informar alícuotas para tipos de comprobante B o C».
  * El punto de venta 0 no es válido salvo tipos 033/099/331/332.
  */
 final class LibroIvaDigitalComprasAlicuotaSupport
@@ -15,8 +15,11 @@ final class LibroIvaDigitalComprasAlicuotaSupport
     /** @var list<string> */
     public const TIPOS_PV_CERO = ['033', '066', '099', '331', '332'];
 
-    /** Factura / ND / NC B. */
-    public const TIPOS_B = ['006', '007', '008'];
+    /** Factura / ND / NC B, incluida FCE MiPyME. */
+    public const TIPOS_B = ['006', '007', '008', '206', '207', '208'];
+
+    /** Factura / ND / NC C, incluida FCE MiPyME. */
+    public const TIPOS_C = ['011', '012', '013', '014', '015', '016', '211', '212', '213', '214', '215', '216'];
 
     /**
      * Compras: B y C sin archivo de alícuotas.
@@ -26,6 +29,8 @@ final class LibroIvaDigitalComprasAlicuotaSupport
     public const TIPOS_SIN_ALICUOTA = [
         '006', '007', '008',
         '011', '012', '013', '014', '015', '016',
+        '206', '207', '208',
+        '211', '212', '213', '214', '215', '216',
     ];
 
     /**

@@ -343,11 +343,15 @@ final class ArcaWsfeEmisionResiliencia
             }
         }
 
+        // El aviso propio "…solicitar el CAE del comprobante 10005" trae el número de factura:
+        // no es un código de ARCA y no puede impedir el salto a CAEA.
+        $sinNumeroPropio = preg_replace('/cae del comprobante\s+\d+/u', 'cae del comprobante', $m) ?? $m;
+
         // Códigos de error explícitos de ARCA: 600/700 (WSAA) son sistema; 10xxx (WSFE) son datos.
-        if (preg_match('/(?<![0-9])1[0-9]{4}(?![0-9])/', $m)) {
+        if (preg_match('/(?<![0-9])1[0-9]{4}(?![0-9])/', $sinNumeroPropio)) {
             return self::CLASE_DATOS;
         }
-        if (preg_match('/(?<![0-9])(?:6\d{2}|7\d{2})(?![0-9])/', $m)) {
+        if (preg_match('/(?<![0-9])(?:6\d{2}|7\d{2})(?![0-9])/', $sinNumeroPropio)) {
             // 600 ValidacionDeToken, 601 Cuit no autorizado, etc. ARCA dio respuesta clara → datos.
             return self::CLASE_DATOS;
         }
@@ -374,6 +378,8 @@ final class ArcaWsfeEmisionResiliencia
         return self::clasificarError($mensaje) === self::CLASE_TRANSPORTE;
     }
 
+    public const MENSAJE_OPERADOR_TRANSPORTE = 'ARCA no responde el servicio de factura electrónica. No se emitió la factura. Puede reintentar en unos minutos.';
+
     /**
      * Texto para el operador cuando ARCA no respondió. null si el error es de datos o de sistema.
      */
@@ -383,7 +389,12 @@ final class ArcaWsfeEmisionResiliencia
             return null;
         }
 
-        return 'ARCA no responde el servicio de factura electrónica. No se emitió la factura. Puede reintentar en unos minutos.';
+        return self::MENSAJE_OPERADOR_TRANSPORTE;
+    }
+
+    public static function esMensajeOperadorTransporte(?string $mensaje): bool
+    {
+        return trim((string) $mensaje) === self::MENSAJE_OPERADOR_TRANSPORTE;
     }
 
     public static function esErrorDatos(?string $mensaje): bool
@@ -488,6 +499,46 @@ final class ArcaWsfeEmisionResiliencia
         $desdeConfig = (int) config($configKey.'.soap_timeout_pos', 0);
 
         return $desdeConfig > 0 ? max(5, $desdeConfig) : null;
+    }
+
+    /**
+     * Subconjunto de opciones_emision que decide el timeout SOAP del CAE.
+     *
+     * @param  array<string, mixed>|null  $opcionesEmision
+     * @return array<string, mixed>
+     */
+    public static function opcionesTimeoutSoap(?array $opcionesEmision): array
+    {
+        if (! is_array($opcionesEmision)) {
+            return [];
+        }
+
+        return array_intersect_key($opcionesEmision, array_flip([
+            'emision_pos_arca',
+            'aplicar_timeout_pos_arca',
+            'soap_timeout_arca_pos',
+        ]));
+    }
+
+    /**
+     * Opciones para verificar en ARCA un comprobante cuyo CAE no volvió: espera más corta
+     * que la del CAE. Sin timeout POS activo, o sin valor configurado, no cambia nada.
+     *
+     * @param  array<string, mixed>  $opcionesTimeout
+     * @return array<string, mixed>
+     */
+    public static function opcionesTimeoutVerificacion(array $opcionesTimeout, ?string $webservice = null): array
+    {
+        $timeoutCae = self::soapTimeoutPosParaOpciones($opcionesTimeout, $webservice);
+        $timeoutVerificacion = (int) config(self::configKey($webservice).'.soap_timeout_pos_verificacion', 0);
+
+        if ($timeoutCae === null || $timeoutVerificacion <= 0) {
+            return $opcionesTimeout;
+        }
+
+        $opcionesTimeout['soap_timeout_arca_pos'] = min($timeoutCae, max(5, $timeoutVerificacion));
+
+        return $opcionesTimeout;
     }
 
     /**
@@ -612,6 +663,11 @@ final class ArcaWsfeEmisionResiliencia
 
     private static function mensajeDatos(string $detalle, bool $intentoCaea): string
     {
+        $traducido = ArcaReceptorDocumentoSupport::traducirRechazoArca($detalle);
+        if ($traducido !== null) {
+            return $traducido;
+        }
+
         $prefijo = $intentoCaea
             ? 'ARCA rechazó el comprobante CAEA por datos inválidos. '
             : 'ARCA rechazó el comprobante por datos inválidos. ';

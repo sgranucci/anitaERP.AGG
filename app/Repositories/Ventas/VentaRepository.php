@@ -14,8 +14,10 @@ use App\Support\Listado\ListadoOrdenamientoSupport;
 use App\Support\Stock\ArticuloSumaKilosSupport;
 use App\Support\Ventas\FacturaListadoColumnas;
 use App\Support\Ventas\FacturaListadoFiltros;
+use App\Support\Ventas\AnitaNumeradorReservaSupport;
 use App\Support\Ventas\FacturacionAnitaGrabacionSupport;
 use App\Support\Ventas\PedidoFacturacionProfiler;
+use App\Support\Ventas\RemitoNumeradorErpSupport;
 use App\Support\Ventas\TipotransaccionCodigoAfipSupport;
 use App\Support\Ventas\VentaEmisionCajaPiezaSupport;
 use App\Support\Ventas\VentaImpuestoResolucionSupport;
@@ -535,6 +537,15 @@ class VentaRepository implements VentaRepositoryInterface
         // Con Anita apagada NO numerar desde MAX(ERP): genera huecos vs Informix
         // (incidente 19/nov/2026: 905925/905926 con numerador Anita en 9070xx).
         // Sin bridge no se emite factura/remito hasta reencender BIERZO_FACTURACION_GRABA_ANITA.
+        // Con la serie en sistema_numerador (numera_en_erp) el ERP es el único numerador:
+        // no hay compemis que alinear ni espera del bridge.
+        PedidoFacturacionProfiler::etapa('remito_numerador_erp_inicio');
+        $numeroErp = RemitoNumeradorErpSupport::reservarSiHabilitado((string) $tipo, (string) $letra, (string) $sucursal);
+        PedidoFacturacionProfiler::etapa('remito_numerador_erp_fin');
+        if ($numeroErp !== null) {
+            return $numeroErp;
+        }
+
         if (EntornoEmpresaSupport::esElBierzo() && ! FacturacionAnitaGrabacionSupport::habilitada()) {
             FacturacionAnitaGrabacionSupport::logSiApagada();
             Log::error('ventas.remito.numerador_bloqueado_anita_apagada', [
@@ -710,73 +721,50 @@ class VentaRepository implements VentaRepositoryInterface
             (int) preg_replace('/\D+/', '', (string) $sucursal),
         ]));
 
+        AnitaNumeradorReservaSupport::iniciar();
         try {
             return Cache::lock($clave, 30)->block(15, fn () => $this->numeraAnitaSinCandado($tipo, $letra, $sucursal, $path_sistema));
         } catch (LockTimeoutException) {
             return 'Error al leer numerador: otro proceso está numerando (reintentar)';
+        } finally {
+            AnitaNumeradorReservaSupport::terminar();
         }
     }
 
     private function numeraAnitaSinCandado($tipo, $letra, $sucursal, $path_sistema = null)
     {
-        // Lee numerador desde anita
-		$apiAnita = new ApiAnita();
-        $data = array( 
-            'acc' => 'list', 
-			'tabla' => 'compemis', 
-            'campos' => '
-                compe_numero
-			' , 
-            'whereArmado' => " WHERE compe_tipo='".$tipo."' and compe_letra='".$letra."' 
-                                    and ".$this->sqlSucursalAnita('compe_sucursal', (string) $sucursal) 
-        );
-        if (isset($path_sistema))
+        $tipoSql = str_replace("'", "''", (string) $tipo);
+        $letraSql = str_replace("'", "''", (string) $letra);
+        $apiAnita = new ApiAnita();
+        $data = [
+            'acc' => 'customSql',
+            'campos' => 'compe_numero,num_ult_numero',
+            'customSql' => 'SELECT c.compe_numero, n.num_ult_numero FROM compemis c, numerador n'
+                ." WHERE c.compe_tipo='".$tipoSql."' AND c.compe_letra='".$letraSql."'"
+                .' AND '.$this->sqlSucursalAnita('c.compe_sucursal', (string) $sucursal)
+                .' AND n.num_clave = c.compe_numero',
+        ];
+        if (isset($path_sistema)) {
             $data['path_sistema'] = $path_sistema;
-        $rawCompe = $apiAnita->apiCallEscritura($data);
-        $errCompe = ApiAnita::extraerMensajeError($rawCompe);
-        if ($errCompe !== null) {
-            return 'Error al leer compemis: '.$errCompe;
+        }
+        $raw = $apiAnita->apiCallEscritura($data);
+        $err = ApiAnita::extraerMensajeError($raw);
+        if ($err !== null) {
+            return 'Error al leer numerador: '.$err;
         }
 
-        $filaCompe = ApiAnita::primeraFilaLista((string) $rawCompe);
-        if ($filaCompe === null || ! isset($filaCompe->compe_numero)) {
-            // Vacío bajo carga del bridge: reintentable. Sin fila real de compemis también.
-            $trimCompe = trim((string) $rawCompe);
-            if ($trimCompe === '' || $trimCompe === '[]') {
+        $fila = ApiAnita::primeraFilaLista((string) $raw);
+        if ($fila === null || ! isset($fila->compe_numero) || ! isset($fila->num_ult_numero)) {
+            $trim = trim((string) $raw);
+            if ($trim === '' || $trim === '[]') {
                 return 'Error al leer compemis: respuesta vacia del bridge';
             }
 
             return 0;
         }
 
-        $claveNumero = $filaCompe->compe_numero;
-
-        $apiAnita = new ApiAnita();
-        $data = array(
-            'acc' => 'list',
-            'tabla' => 'numerador',
-            'campos' => '
-                num_ult_numero
-            ',
-            'whereArmado' => " WHERE num_clave='".$claveNumero."' ",
-        );
-        if (isset($path_sistema)) {
-            $data['path_sistema'] = $path_sistema;
-        }
-
-        $rawNumerador = $apiAnita->apiCallEscritura($data);
-        $errNumerador = ApiAnita::extraerMensajeError($rawNumerador);
-        if ($errNumerador !== null) {
-            return 'Error al leer numerador: '.$errNumerador;
-        }
-
-        $filaNumerador = ApiAnita::primeraFilaLista((string) $rawNumerador);
-        if ($filaNumerador === null || ! isset($filaNumerador->num_ult_numero)) {
-            // Antes decía "actualizar": era lectura vacía (carrera bridge / cmd_sql).
-            return 'Error al leer numerador: respuesta vacia del bridge';
-        }
-
-        $numero = (int) $filaNumerador->num_ult_numero + 1;
+        $claveNumero = $fila->compe_numero;
+        $numero = (int) $fila->num_ult_numero + 1;
 
         $apiAnita = new ApiAnita();
         $data = array(

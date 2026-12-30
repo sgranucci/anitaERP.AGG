@@ -19,7 +19,7 @@
         $('#factura_ot_cliente_id').val(data.id);
         $('#factura_ot_codigocliente').val(data.codigo || '');
         $('#factura_ot_nombrecliente').val(data.nombre || '');
-        $('#nombrecliente').val(data.nombre || '');
+        $('#facturarOrdenTrabajoModal #nombrecliente').val(data.nombre || '');
     }
 
     function aplicaDescuentoSiCambia(data) {

@@ -46,7 +46,7 @@
                     @include('direccion.tablero.partials.ranking_linea', [
                         'canvas' => 'td-chart-linea-prod',
                         'filas' => $pares['lineas_produccion'],
-                        'vacio' => 'No hay pares que hayan salido de producción en este período.',
+                        'vacio' => 'No hay pares con empaque cerrado en este período.',
                     ])
                 </div>
             </div>

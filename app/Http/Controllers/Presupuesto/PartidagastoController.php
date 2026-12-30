@@ -408,10 +408,11 @@ class PartidagastoController extends Controller
 
         $diag = $this->partidagastoRepository->diagnosticarCodigoLinea($codigo, $empresa_id, $centrocostodestino_id);
         if (! $diag['ok']) {
+            // Lookup de código inexistente: 200 + ok false. El 404 ensuciaba el digest.
             return response()->json([
                 'ok' => false,
                 'mensaje' => $diag['mensaje'] ?? 'Partida no encontrada.',
-            ], 404);
+            ]);
         }
         $row = $diag['row'];
 

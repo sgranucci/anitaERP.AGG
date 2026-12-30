@@ -27,6 +27,30 @@ class VentaGastronomiaEmisionWaitrySupportTest extends TestCase
         $this->assertSame(300, VentaGastronomiaEmisionWaitrySupport::resolverOrderId($emision));
     }
 
+    public function test_mapa_prioriza_la_factura_sobre_la_nota_de_credito(): void
+    {
+        $emision = static function (int $ventaId, int $orderId, ?int $origenId = null): VentaGastronomiaEmision {
+            $e = new VentaGastronomiaEmision;
+            $e->venta_id = $ventaId;
+            $e->waitry_order_id = $orderId;
+            $e->venta_factura_origen_id = $origenId;
+
+            return $e;
+        };
+
+        $map = VentaGastronomiaEmisionWaitrySupport::mapaPorOrderIdPriorizandoFactura([
+            $emision(50, 3, 45),
+            $emision(40, 2),
+            $emision(30, 1, 20),
+            $emision(25, 2),
+            $emision(20, 1),
+        ]);
+
+        $this->assertSame(20, $map[1]->venta_id, 'Factura + NC: vale la factura');
+        $this->assertSame(40, $map[2]->venta_id, 'Dos facturas: vale la más nueva');
+        $this->assertSame(50, $map[3]->venta_id, 'Solo NC: queda la NC');
+    }
+
     public function test_venta_id_con_waitry_order_id_cero_retorna_null(): void
     {
         $this->assertNull(VentaGastronomiaEmisionWaitrySupport::ventaIdConWaitryOrderId(0, 1));

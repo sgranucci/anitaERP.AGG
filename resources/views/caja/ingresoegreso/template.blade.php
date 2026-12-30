@@ -16,7 +16,8 @@
             <input type="text" style="WIDTH: 250px; HEIGHT: 38px" class="nombre form-control" name="nombres[]" value="" readonly >
         </td>
         <td>
-            <select name="moneda_ids[]" data-placeholder="Moneda" class="moneda form-control" readonly data-fouc>
+            <input type="hidden" class="moneda_id_cuenta" name="moneda_ids[]" value="">
+            <select data-placeholder="Moneda" class="moneda form-control" disabled data-fouc>
                 <option value="">-- Seleccionar --</option>
                 @foreach($moneda_query as $key => $value)
                     <option value="{{ $value->id }}">{{ $value->abreviatura }}</option>    
@@ -24,7 +25,7 @@
             </select>
         </td>
         <td>
-            <input type="text" inputmode="decimal" name="montos[]" class="form-control text-right monto" value="" autocomplete="off">
+            <input type="text" inputmode="decimal" name="montos[]" class="form-control text-right monto" data-decimales="6" value="" autocomplete="off">
         </td>
         <td>
             <input type="text" inputmode="decimal" name="cotizaciones[]" class="form-control text-right cotizacion" value="0" autocomplete="off">

@@ -9,7 +9,9 @@ class AyudaManuales
     /**
      * Catálogo de manuales por módulo (índice / bajadas).
      *
-     * @return array<int, array{modulo: string, bajada: string, url: string, icono: string, disponible: bool}>
+     * `permisos`: el manual pide alguno de esos permisos al abrirlo; el buscador no muestra su texto a quien no tiene ninguno.
+     *
+     * @return array<int, array{modulo: string, bajada: string, url: string, icono: string, disponible: bool, permisos?: list<string>}>
      */
     public static function catalogo(): array
     {
@@ -93,7 +95,7 @@ class AyudaManuales
             ],
             [
                 'modulo' => 'Caja — Ingresos y egresos (Multicheque y tarjeta)',
-                'bajada' => 'Tesorería completa: general/OPP, TRA, canje de cheques, liquidación tarjeta (DTC), Multicheque, OPV, IVA, anular/revertir y flags Visible/Oculta.',
+                'bajada' => 'Tesorería completa: general/OPP, TRA, canje de cheques paso a paso con ejemplos, liquidación tarjeta (DTC), Multicheque, OPV, IVA, anular/revertir y flags Visible/Oculta.',
                 'url' => route('manual_ingresoegreso'),
                 'icono' => 'fa-exchange-alt',
                 'disponible' => true,
@@ -137,6 +139,7 @@ class AyudaManuales
                 'modulo' => 'Cuentas a pagar / Propuesta de pagos',
                 'bajada' => 'Proyección de pagos, armar y autorizar lote (árbol PP), ejecutar OP, lote bancario, clearing, cockpit y cash forecast.',
                 'url' => route('manual_propuesta_pago'),
+                'permisos' => ['listar-propuesta-pago', 'listar-pagoproveedor', 'listar-ingresos-egresos-caja'],
                 'icono' => 'fa-university',
                 'disponible' => true,
             ],
@@ -151,6 +154,12 @@ class AyudaManuales
                 'modulo' => 'Contable — Conciliación bancaria',
                 'bajada' => 'Mayor vs extracto (IB o archivo), carátula, workspace multi-match, cierre/aprobación, aging, tablero y reglas editables.',
                 'url' => route('manual_conciliacion_bancaria'),
+                'permisos' => [
+                    'listar-conciliacion-bancaria',
+                    'listar-conciliacion-bancaria-tablero',
+                    'listar-conciliacion-bancaria-aging',
+                    'editar-configuracion-conciliacion-bancaria',
+                ],
                 'icono' => 'fa-university',
                 'disponible' => true,
             ],
@@ -268,6 +277,7 @@ class AyudaManuales
                 'modulo' => 'Facturación Local — Cambios y devoluciones de e-commerce',
                 'bajada' => 'Legajo de cambio de tienda: confirmar, factura solo del par que se lleva, recepción, nota de crédito solo de lo devuelto y diferencia a compensar.',
                 'url' => route('manual_cambio_devolucion_marketplace'),
+                'permisos' => ['listar-cambio-devolucion-marketplace-facturacion-local'],
                 'icono' => 'fa-exchange-alt',
                 'disponible' => true,
             ];

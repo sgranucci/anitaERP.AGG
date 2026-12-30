@@ -78,8 +78,10 @@ class WaitryCierreJornadaController extends Controller
                 ? CierreJornadaProcesoConfigSupport::paraEmpresaConDetalle($empresaId)
                 : [],
             'porcentaje_proceso_config' => $pidioEmpresa
-                ? CierreJornadaProcesoConfigSupport::resolverPorcentajeParaEmpresa($empresaId)
-                : (float) config('gastronomia.cierre_jornada_porcentaje', 25),
+                ? CierreJornadaProcesoConfigSupport::resolverPorcentajeParaEmpresa($empresaId, $fechaJornada)
+                : (CierreJornadaProcesoConfigSupport::fechaJornadaEnSuspensionProrrateo($fechaJornada)
+                    ? 0.0
+                    : (float) config('gastronomia.cierre_jornada_porcentaje', 25)),
             'url_movimientos_proceso_base' => str_replace(
                 '__GRUPO__',
                 '',

@@ -127,7 +127,8 @@
 	#itemspedido-table td.factura-col-precio {
 		width: 7.2rem;
 	}
-	#itemspedido-table .precio.precio-nc-editable {
+	#itemspedido-table .precio.precio-nc-editable,
+	#itemspedido-table .precio.precio-factura-editable {
 		background-color: #fffde7;
 		border-color: #f1c40f;
 		cursor: text;
@@ -519,10 +520,10 @@
 			</div>
 		</div>
 		<div class="form-group row tm-transporte-campo">
-			<label for="codigotransporte" class="col-lg-3 control-label text-right pr-2">{{ \App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransporte() }}</label>
+			<label for="codigotransporte" class="col-lg-3 control-label text-right pr-2 {{ \App\Support\Ventas\RepartoObligatorioMostradorSupport::aplica() ? 'requerido' : '' }}">{{ \App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransporte() }}</label>
 			<div class="col-lg-8">
 				<div class="d-flex flex-nowrap align-items-center w-100" style="gap: 4px;">
-					<input type="hidden" class="transporte_id" id="transporte_id" name="transporte_id" value="{{ $transporteIdFactura }}">
+					<input type="hidden" class="transporte_id" id="transporte_id" name="transporte_id" value="{{ $transporteIdFactura }}" data-obligatorio="{{ \App\Support\Ventas\RepartoObligatorioMostradorSupport::aplica() ? '1' : '0' }}">
 					<button type="button" title="Consulta {{ mb_strtolower(\App\Support\Ventas\VentasListadoEtiquetasSupport::etiquetaTransportePlural()) }} (F1)" class="btn-accion-tabla consultatransporte tooltipsC flex-shrink-0 factura-carga-bloqueable">
 						<i class="fa fa-search text-primary"></i>
 					</button>
@@ -917,6 +918,8 @@
 									'talleIdLinea' => $valorOldIndice('talle_ids', $idxItem, $item->talle_id ?? ''),
 									'moduloIdLinea' => $valorOldIndice('modulo_ids', $idxItem, $item->modulo_id ?? ''),
 									'loteStockLinea' => $valorOldIndice('lotes_stock', $idxItem, ''),
+									'depositoLinea' => $valorOldIndice('depositos_linea', $idxItem, $item->deposito_id ?? ''),
+									'curvaStockLinea' => $valorOldIndice('curvas_stock', $idxItem, ''),
 								])
 								@if ($layoutItemsPedido)
 									<input type="hidden" name="cantidades[]" class="form-control cantidad" value="{{ number_format((float) $kiloItem, 2, '.', '') }}" />
@@ -1028,17 +1031,20 @@
 										$valorOldIndice('precios', $idxItem, optional($item)->precio ?? 0)
 									);
 									$precioLineaEditableNc = ! empty($puedeModificarPrecioNc);
-									$precioLineaReadonly = ! $esLineaConcepto && ! $precioLineaEditableNc;
+									$precioLineaEditableFac = ! empty($puedeModificarPrecioFactura);
+									$precioLineaReadonly = ! $esLineaConcepto && ! $precioLineaEditableNc && ! $precioLineaEditableFac;
 								@endphp
                 				<input
 									type="text"
 									style="text-align: right;"
 									name="precios[]"
-									class="form-control precio{{ $precioLineaEditableNc ? ' precio-nc-editable' : '' }}"
+									class="form-control precio{{ $precioLineaEditableNc ? ' precio-nc-editable' : '' }}{{ $precioLineaEditableFac ? ' precio-factura-editable' : '' }}"
 									value="{{ $precioLineaMostrar }}"
 									data-precio-origen="{{ $precioLineaMostrar }}"
 									@if ($precioLineaEditableNc)
 										title="Precio editable en la nota de crédito"
+									@elseif ($precioLineaEditableFac)
+										title="Precio editable en la factura"
 									@endif
 									@if ($precioLineaReadonly)
 										readonly
@@ -1051,6 +1057,7 @@
 								</button>
 								@include('ventas.factura.partials.boton_ot_pedido')
 								@include('ventas.factura.partials.boton_picking_pedido')
+								@include('ventas.factura.partials.boton_stock_lote')
 								@include('ventas.factura.partials.boton_nc_sin_factura')
 								@if (empty($flGeneraNotaDeDebito))
 								<button type="button" title="Elimina esta l&iacute;nea" class="btn-accion-tabla eliminar tooltipsC">
@@ -1091,7 +1098,7 @@
 			<small class="form-text text-muted d-inline-block ml-2">
 				Mercader&iacute;a: lupa o F1 en el c&oacute;digo. Comentario de la l&iacute;nea: &iacute;cono de p&aacute;rrafo (como en OC). Sin art&iacute;culo: en cada rengl&oacute;n con precio eleg&iacute; la al&iacute;cuota (Exento, 10,5% o 21%). El &iacute;cono de documento, o F1 en el detalle, carga un concepto.
 				@if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli() && empty($flGeneraNotaDeCredito) && empty($flGeneraNotaDeDebito) && empty($modoNc))
-					OT de un pedido: &iacute;cono #. Picking pendiente: &iacute;cono de lista.
+					OT de un pedido: &iacute;cono #. Picking pendiente: &iacute;cono de lista. Lote y curva: &iacute;cono de cubos.
 				@endif
 				@if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli() && ! empty($modoNc))
 					NC sin factura: &iacute;cono de cubos para combinaci&oacute;n y talles (sube stock).
@@ -1308,6 +1315,7 @@ window.ncPercepcionesOrigen = @json($ncPercepcionesOrigen);
 @include('ventas.factura.partials.modal_picking_pedido')
 @include('ventas.factura.partials.modal_copiar_items')
 @include('ventas.factura.partials.modal_nc_sin_factura')
+@include('ventas.factura.partials.modal_stock_lote')
 @if (\App\Support\Configuracion\EntornoEmpresaSupport::esFerli())
 @include('includes.stock.modalconsultacombinacion')
 @endif

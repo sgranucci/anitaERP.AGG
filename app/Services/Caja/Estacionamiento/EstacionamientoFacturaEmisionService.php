@@ -14,10 +14,11 @@ use App\Support\Caja\Estacionamiento\EstacionamientoFacturaPayloadSupport;
 use App\Support\Caja\Estacionamiento\EstacionamientoIdentificadorPc;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
 use App\Support\Ventas\CaeaEmisionNumeracionSupport;
+use App\Support\Ventas\EmisionContencionSupport;
+use App\Support\Ventas\EmisionPostCommitSupport;
 use App\Support\Ventas\GastronomiaPuntoventaEmisionLock;
 use App\Support\Ventas\VentaNumerocomprobanteUnicidadSupport;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RuntimeException;
@@ -227,15 +228,17 @@ final class EstacionamientoFacturaEmisionService
             }
         }
 
+        // Con valor: la factura ya se grabó con CAE y ningún error posterior puede volver a emitirla.
+        $facturaConfirmada = null;
+
         try {
             try {
                 $reintentosNumeracion = 0;
                 do {
                     try {
-                        $resultado = DB::transaction(function () use (
+                        $resultado = EmisionContencionSupport::transaccion(function (array $payload) use (
                             $cuenta,
                             $cfg,
-                            $payload,
                             $mediosPago,
                             $monedaId,
                             $puntoventaId,
@@ -248,7 +251,7 @@ final class EstacionamientoFacturaEmisionService
                                 $monedaId,
                                 $puntoventaId,
                             );
-                        });
+                        }, $payload, 'estacionamiento', (int) $cuenta->id);
                         break;
                     } catch (QueryException $e) {
                         if (
@@ -281,6 +284,7 @@ final class EstacionamientoFacturaEmisionService
                         ]);
                     }
                 } while (true);
+                $facturaConfirmada = $resultado;
 
                 $resultado = $this->facturacionService->completarAnitaPendienteTrasEmision($resultado);
 
@@ -291,7 +295,12 @@ final class EstacionamientoFacturaEmisionService
 
                 return $resultado;
             } catch (Throwable $e) {
-                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($e->getMessage());
+                if ($facturaConfirmada !== null) {
+                    return EmisionPostCommitSupport::respuesta($facturaConfirmada, $e, 'estacionamiento', (int) $cuenta->id);
+                }
+
+                $textoFalla = \App\Support\Ventas\PosFallaArcaSupport::textoParaClasificar($e->getMessage());
+                $claseError = ArcaWsfeEmisionResiliencia::clasificarError($textoFalla);
                 Log::error('estacionamiento.emitir_factura.fallo', [
                     'cuenta_id' => $cuenta->id,
                     'pv_intentado' => $puntoventaId,
@@ -299,7 +308,7 @@ final class EstacionamientoFacturaEmisionService
                     'msg' => $e->getMessage(),
                 ]);
 
-                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), false, null, (int) $cfg->puntoventa_caea_id > 0)) {
+                if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($textoFalla, false, null, (int) $cfg->puntoventa_caea_id > 0)) {
                     return $this->emitirFacturaDesdeCuenta(
                         $cuenta,
                         $monedaId,
@@ -337,6 +346,11 @@ final class EstacionamientoFacturaEmisionService
             ->whereKey($cuenta->id)
             ->lockForUpdate()
             ->firstOrFail();
+
+        // Se revisa con la fila bloqueada: el modelo recibido puede ser anterior a otra emisión.
+        if ($cuenta->estado !== CuentaEstacionamiento::ESTADO_ABIERTA) {
+            throw new InvalidArgumentException('La cuenta no está abierta.');
+        }
 
         try {
             $resultado = $this->facturacionService->emitirComprobante($payload, $cuenta);

@@ -34,6 +34,11 @@ final class ArticuloListadoColumnas
         'proveedor_art' => ['label' => 'Proveedor', 'default' => false, 'export' => true, 'type' => 'texto', 'source' => 'art_prov.proveedor_nombre', 'attr' => 'proveedor_art', 'group' => 'compras', 'enlace' => 'proveedor', 'enlace_ids' => 'proveedor_ids'],
         'precio_proveedor' => ['label' => 'Precio proveedor', 'default' => false, 'export' => true, 'type' => 'texto', 'source' => 'art_prov.precio_min', 'attr' => 'precio_proveedor', 'group' => 'compras'],
         'nofactura' => ['label' => 'Fact.', 'default' => true, 'type' => 'texto', 'source' => 'articulo.nofactura', 'attr' => 'nofactura', 'group' => 'clasificacion'],
+        'skualternativo' => ['label' => 'SKU Alt./Insumo', 'default' => false, 'type' => 'texto', 'source' => 'articulo.skualternativo', 'attr' => 'skualternativo', 'group' => 'identificacion'],
+        'unidadesxenvase' => ['label' => 'Unidades x envase', 'default' => false, 'type' => 'decimal', 'source' => 'articulo.unidadesxenvase', 'attr' => 'unidadesxenvase', 'group' => 'stock'],
+        'peso' => ['label' => 'Peso', 'default' => false, 'type' => 'decimal', 'source' => 'articulo.peso', 'attr' => 'peso', 'group' => 'stock'],
+        'coeficienteconversion' => ['label' => 'Coeficiente de conversión', 'default' => false, 'type' => 'decimal', 'source' => 'articulo.coeficienteconversion', 'attr' => 'coeficienteconversion', 'group' => 'stock'],
+        'formula' => ['label' => 'Fórmula', 'default' => false, 'type' => 'entero', 'source' => 'articulo.formula', 'attr' => 'formula', 'group' => 'clasificacion'],
         'estado' => ['label' => 'Estado', 'default' => true, 'type' => 'texto', 'source' => 'articulo.estado', 'attr' => 'estado', 'group' => 'clasificacion'],
         'fecha_alta' => ['label' => 'Fecha de alta', 'default' => false, 'type' => 'fecha', 'source' => 'articulo.created_at', 'attr' => 'created_at', 'group' => 'fechas'],
         'fecha_modificacion' => ['label' => 'Fecha de modificación', 'default' => false, 'type' => 'fecha', 'source' => 'articulo.updated_at', 'attr' => 'updated_at', 'group' => 'fechas'],
@@ -106,6 +111,8 @@ final class ArticuloListadoColumnas
             'fecha_modificacion' => ListadoQbeSupport::formatearFecha(self::primero($data, 'fecha_modificacion', 'updated_at')),
             'saldo' => self::formatearSaldo($data),
             'precio_proveedor' => self::formatearPrecios((string) ($data->precio_proveedor ?? '')),
+            'unidadesxenvase', 'peso', 'coeficienteconversion' => self::formatearDecimalArticulo($data->{$key} ?? null),
+            'formula' => self::formatearFormula($data->formula ?? null),
             'cuentaventa', 'cuentacompra', 'cuentagasto' => trim((string) ($data->{$key} ?? '')),
             default => (string) ($data->{$key} ?? ''),
         };
@@ -179,6 +186,26 @@ final class ArticuloListadoColumnas
         }
 
         return number_format((float) $data->saldo, 2, ',', '.');
+    }
+
+    private static function formatearDecimalArticulo(mixed $valor): string
+    {
+        if ($valor === null || $valor === '') {
+            return '';
+        }
+
+        return number_format((float) $valor, 6, ',', '.');
+    }
+
+    private static function formatearFormula(mixed $valor): string
+    {
+        if ($valor === null || $valor === '') {
+            return '';
+        }
+
+        $id = (int) $valor;
+
+        return $id > 0 ? (string) $id : '';
     }
 
     private static function formatearPrecios(string $lista): string

@@ -24,9 +24,9 @@ class RemitoInternoListadoExport implements FromView, ShouldAutoSize, WithColumn
 {
     use Exportable;
 
-    private const COL_ULTIMA = 'I';
+    private const COL_ULTIMA = 'J';
 
-    private const COL_TOTAL = 'I';
+    private const COL_TOTAL = 'J';
 
     private RemitoInternoService $service;
 
@@ -131,13 +131,14 @@ class RemitoInternoListadoExport implements FromView, ShouldAutoSize, WithColumn
         return [
             'A' => 8,
             'B' => 10,
-            'C' => 12,
+            'C' => 18,
             'D' => 12,
             'E' => 22,
             'F' => 22,
             'G' => 22,
             'H' => 48,
-            'I' => 12,
+            'I' => 22,
+            'J' => 12,
         ];
     }
 

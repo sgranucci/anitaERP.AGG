@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  * Por OC: suma de asientos con comprobante (cualquier modo) + asientos de
  * recepción en `pago.anticipo_proveedor`. Neto negativo = la recepción
  * acreditó de más (desvío). Neto positivo = pendiente de recepción (normal).
- * Incluye ASIGNA_RECEPCION que también pasó por anticipos (legado Anita).
+ * Incluye ASIGNA_RECEPCION que también pasó por anticipos (legado Anita) y las facturas
+ * importadas sin OC que la recepción toma de aplicped ({@see AnticipoFacturaSinOcAnitaSupport}).
  *
  * Si FA y COM se pueden expresar en la misma ME (nativa o implícita pesos÷cot)
  * el desvío/pendiente se decide por el neto en ME. Diferencia solo en pesos por
@@ -35,7 +36,8 @@ final class ProveedorFacturaAnticipadaRecepcionSupport
      *   desvios_total: int,
      *   pendientes_total: int,
      *   diff_cotizacion_total: int,
-     *   requiere_alerta: bool
+     *   requiere_alerta: bool,
+     *   error_anita?: ?string
      * }
      */
     public function auditar(float $tolerancia, ?int $empresaId = null): array
@@ -63,12 +65,15 @@ final class ProveedorFacturaAnticipadaRecepcionSupport
             ];
         }
 
+        $sinOc = $this->facturasSinOc($anticipoPorEmpresa);
         $facturado = $this->montosAnticipoPorOrden(
-            $this->queryComprobanteAnticipo($cuentaIds, $empresaId),
+            $this->queryComprobanteAnticipo($cuentaIds, $empresaId, $sinOc['oc_por_factura']),
             $monedaLocalId
         );
         $recepciones = $this->montosAnticipoPorOrden(
-            $this->queryRecepcionAnticipo($cuentaIds, $empresaId),
+            $this->queryRecepcionAnticipo($cuentaIds, $empresaId)
+                ->get()
+                ->concat($this->reclasificacionesManuales($anticipoPorEmpresa, $monedaLocalId)),
             $monedaLocalId
         );
         $claves = array_unique(array_merge(array_keys($facturado), array_keys($recepciones)));
@@ -211,6 +216,7 @@ final class ProveedorFacturaAnticipadaRecepcionSupport
             'pendientes_total' => count($pendientes),
             'diff_cotizacion_total' => count($diffCotizacion),
             'requiere_alerta' => $desvios !== [],
+            'error_anita' => $sinOc['error'],
         ];
     }
 
@@ -235,16 +241,93 @@ final class ProveedorFacturaAnticipadaRecepcionSupport
     }
 
     /**
+     * Reclasificaciones manuales entre anticipo y provisión: corrigen lo aplicado por la COM
+     * (OC 223429, asiento 240973), así que suman del lado de la recepción.
+     *
+     * @param  array<int, int>  $anticipoPorEmpresa
+     * @return list<object>
+     */
+    private function reclasificacionesManuales(array $anticipoPorEmpresa, int $monedaLocalId): array
+    {
+        $filas = [];
+        foreach ($anticipoPorEmpresa as $empId => $cuentaId) {
+            $porOc = app(AnticipoSinAplicarComSupport::class)->reclasificacionesManuales((int) $empId, (int) $cuentaId);
+            if ($porOc === []) {
+                continue;
+            }
+            $validas = DB::table('ordencompra')->whereIn('id', array_keys($porOc))
+                ->whereRaw(SqlDialectSupport::lower('tratamiento').' in (?, ?, ?)', ['anticipada', '2', 's'])
+                ->where(function ($q) {
+                    $q->whereNull('es_contrato')->orWhere('es_contrato', 0);
+                })
+                ->pluck('id');
+            foreach ($validas as $ocId) {
+                foreach ($porOc[(int) $ocId] as $mov) {
+                    $esMe = $mov['moneda'] > $monedaLocalId;
+                    $filas[] = (object) [
+                        'empresa_id' => (int) $empId,
+                        'cuentacontable_id' => (int) $cuentaId,
+                        'ordencompra_id' => (int) $ocId,
+                        'moneda_id' => $mov['moneda'],
+                        'saldo_moneda' => $mov['monto'],
+                        'saldo_local' => $esMe ? $mov['monto'] * ($mov['cot'] ?: 1) : $mov['monto'],
+                        'saldo_me_implicita' => ! $esMe && $mov['cot'] > 1.0001 ? $mov['monto'] / $mov['cot'] : 0.0,
+                    ];
+                }
+            }
+        }
+
+        return $filas;
+    }
+
+    /**
+     * @param  array<int, int>  $anticipoPorEmpresa
+     * @return array{oc_por_factura: array<int, int>, error: ?string}
+     */
+    private function facturasSinOc(array $anticipoPorEmpresa): array
+    {
+        $mapa = [];
+        $error = null;
+        foreach ($anticipoPorEmpresa as $empId => $cuentaId) {
+            $r = AnticipoFacturaSinOcAnitaSupport::porOrden(
+                AnticipoFacturaSinOcAnitaSupport::candidatas((int) $empId, [(int) $cuentaId])
+            );
+            $error ??= $r['error'];
+            foreach ($r['por_oc'] as $numeroOc => $facturas) {
+                $oc = DB::table('ordencompra')->where('empresa_id', $empId)
+                    ->where('numeroordencompra', $numeroOc)->first(['id', 'proveedor_id']);
+                foreach ($facturas as $factura) {
+                    if ($oc !== null && (int) $oc->proveedor_id === (int) $factura['proveedor_id']) {
+                        $mapa[(int) $factura['id']] = (int) $oc->id;
+                    }
+                }
+            }
+        }
+
+        return ['oc_por_factura' => $mapa, 'error' => $error];
+    }
+
+    /**
      * @param  list<int>  $cuentaIds
+     * @param  array<int, int>  $ocPorFactura  comprobante_proveedor_id => ordencompra_id
      * @return \Illuminate\Database\Query\Builder
      */
-    private function queryComprobanteAnticipo(array $cuentaIds, ?int $empresaId)
+    private function queryComprobanteAnticipo(array $cuentaIds, ?int $empresaId, array $ocPorFactura = [])
     {
+        $joinOc = 'cp.ordencompra_id';
+        if ($ocPorFactura !== []) {
+            $casos = '';
+            foreach ($ocPorFactura as $facturaId => $ocId) {
+                $casos .= sprintf(' WHEN %d THEN %d', (int) $facturaId, (int) $ocId);
+            }
+            $joinOc = DB::raw('CASE cp.id'.$casos.' ELSE cp.ordencompra_id END');
+        }
+
         $monedaLocalId = ProveedorCuentacorrienteAplicacionLiquidacionSupport::monedaLocalId();
         $query = DB::table('asiento_movimiento as m')
             ->join('asiento as a', 'a.id', '=', 'm.asiento_id')
             ->join('comprobante_proveedor as cp', 'cp.id', '=', 'a.comprobante_proveedor_id')
-            ->join('ordencompra as oc', 'oc.id', '=', 'cp.ordencompra_id')
+            ->join('ordencompra as oc', 'oc.id', '=', $joinOc)
             ->whereIn('m.cuentacontable_id', $cuentaIds)
             ->where(function ($q) {
                 $q->whereNull('a.estado_aprobacion')
@@ -313,13 +396,13 @@ final class ProveedorFacturaAnticipadaRecepcionSupport
     }
 
     /**
-     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  \Illuminate\Database\Query\Builder|\Illuminate\Support\Collection  $query
      * @return array<string, array{local: float, monedas: array<int, float>, me_implicita: float}>
      */
     private function montosAnticipoPorOrden($query, int $monedaLocalId): array
     {
         $out = [];
-        foreach ($query->get() as $fila) {
+        foreach ($query instanceof \Illuminate\Support\Collection ? $query : $query->get() as $fila) {
             $key = ((int) $fila->empresa_id).'|'.((int) $fila->cuentacontable_id).'|'.((int) $fila->ordencompra_id);
             if (! isset($out[$key])) {
                 $out[$key] = ['local' => 0.0, 'monedas' => [], 'me_implicita' => 0.0];

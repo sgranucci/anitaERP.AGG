@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\Stock\TipoarticuloMueveStockSupport;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ValidacionTipoarticulo extends FormRequest
@@ -29,6 +30,7 @@ class ValidacionTipoarticulo extends FormRequest
             'usa_control_contable_cigarrillos' => 'sometimes|boolean',
             'letra_comprobante_compra' => 'nullable|string|size:1|regex:/^[A-Za-z]$/',
             'comprobante_compra_iva_indirecto' => 'sometimes|boolean',
+            'mueve_stock' => TipoarticuloMueveStockSupport::disponible() ? 'sometimes|boolean' : 'exclude',
         ];
     }
 
@@ -39,6 +41,7 @@ class ValidacionTipoarticulo extends FormRequest
         $this->merge([
             'usa_control_contable_cigarrillos' => $this->boolean('usa_control_contable_cigarrillos'),
             'comprobante_compra_iva_indirecto' => $this->boolean('comprobante_compra_iva_indirecto'),
+            'mueve_stock' => $this->boolean('mueve_stock'),
             'letra_comprobante_compra' => $letra === '' ? null : $letra,
         ]);
     }

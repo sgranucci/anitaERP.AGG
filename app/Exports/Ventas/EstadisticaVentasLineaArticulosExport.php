@@ -15,6 +15,7 @@ use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -26,7 +27,10 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
 {
     use Exportable;
 
-    private const COL_ULTIMA = 'F';
+    private string $colUltima = 'F';
+
+    /** @var list<string> */
+    private array $columnasNumericas = ['E', 'F'];
 
     /** @var array<string, mixed> */
     private array $filtros = [];
@@ -77,6 +81,7 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
     public function view(): View
     {
         $this->resultado = $this->reporteService->generar($this->filtros);
+        $this->prepararColumnasExcel();
         $nombresEmpresa = $this->resultado['nombres_empresa'] ?? [];
         if ($nombresEmpresa === [] && $this->empresaNombre !== '') {
             $nombresEmpresa = [$this->empresaNombre];
@@ -126,26 +131,34 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
 
     public function columnFormats(): array
     {
-        return [
+        $this->prepararColumnasExcel();
+        $formatos = [
             'A' => NumberFormat::FORMAT_TEXT,
             'B' => NumberFormat::FORMAT_TEXT,
             'C' => NumberFormat::FORMAT_TEXT,
             'D' => NumberFormat::FORMAT_TEXT,
-            'E' => '#,##0.00',
-            'F' => '#,##0.00',
         ];
+        foreach ($this->columnasNumericas as $col) {
+            $formatos[$col] = '#,##0.00';
+        }
+
+        return $formatos;
     }
 
     public function columnWidths(): array
     {
-        return [
+        $this->prepararColumnasExcel();
+        $anchos = [
             'A' => 12,
             'B' => 28,
             'C' => 16,
             'D' => 36,
-            'E' => 12,
-            'F' => 16,
         ];
+        foreach ($this->columnasNumericas as $idx => $col) {
+            $anchos[$col] = ($idx % 2 === 0) ? 12 : 16;
+        }
+
+        return $anchos;
     }
 
     public function styles(Worksheet $sheet)
@@ -171,7 +184,8 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $colUltima = self::COL_ULTIMA;
+                $this->prepararColumnasExcel();
+                $colUltima = $this->colUltima;
 
                 if ($this->hayFilaLogos && count($this->rutasLogosExcel) > 0) {
                     $sheet->getRowDimension(1)->setRowHeight(54);
@@ -219,7 +233,7 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
                 $filaUltima = $this->filaPrimeraDatosExcel + max(0, $numFilas - 1);
                 if ($numFilas > 0) {
                     for ($r = $this->filaPrimeraDatosExcel; $r <= $filaUltima; $r++) {
-                        foreach (['E', 'F'] as $col) {
+                        foreach ($this->columnasNumericas as $col) {
                             $raw = $sheet->getCell($col.$r)->getValue();
                             if ($raw === null || $raw === '') {
                                 continue;
@@ -230,7 +244,8 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
                             $sheet->getCell($col.$r)->setValueExplicit((float) $raw, DataType::TYPE_NUMERIC);
                         }
                     }
-                    $sheet->getStyle('E'.$this->filaPrimeraDatosExcel.':'.$colUltima.$filaUltima)->applyFromArray([
+                    $primeraNum = $this->columnasNumericas[0] ?? 'E';
+                    $sheet->getStyle($primeraNum.$this->filaPrimeraDatosExcel.':'.$colUltima.$filaUltima)->applyFromArray([
                         'alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT],
                         'numberFormat' => ['formatCode' => '#,##0.00'],
                     ]);
@@ -254,5 +269,20 @@ class EstadisticaVentasLineaArticulosExport implements FromView, ShouldAutoSize,
     public function title(): string
     {
         return 'Estadística ventas';
+    }
+
+    private function prepararColumnasExcel(): void
+    {
+        $origenes = $this->resultado['origenes_columnas']
+            ?? \App\Support\Ventas\EstadisticaVentasLineaArticulosListadoFiltros::origenesDe($this->filtros);
+        $comparado = (($this->resultado['modo'] ?? '') === 'comparado') || count($origenes) > 1;
+        $cantNumericas = $comparado ? ((count($origenes) * 2) + 2) : 2;
+        $this->columnasNumericas = [];
+        for ($i = 0; $i < $cantNumericas; $i++) {
+            $this->columnasNumericas[] = Coordinate::stringFromColumnIndex(5 + $i);
+        }
+        $this->colUltima = $this->columnasNumericas !== []
+            ? $this->columnasNumericas[count($this->columnasNumericas) - 1]
+            : 'F';
     }
 }

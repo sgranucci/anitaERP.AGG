@@ -755,7 +755,11 @@ class GastronomiaProcesoFacturacionController extends Controller
         $linea = CuentaGastronomiaLinea::query()
             ->where('cuenta_gastronomia_id', $cuentaId)
             ->where('id', $lineaId)
-            ->firstOrFail();
+            ->first();
+
+        if ($linea === null) {
+            return response()->json(['ok' => true, 'cuenta' => $this->cuentaService->cuentaConLineas($cuentaId)]);
+        }
 
         try {
             $this->cuentaService->eliminarLinea($linea);
@@ -840,7 +844,7 @@ class GastronomiaProcesoFacturacionController extends Controller
         $a = $this->cuentaService->buscarArticuloCatalogoPorSku($cfg, $sku);
 
         if (! $a) {
-            return response()->json(['error' => 'Artículo no encontrado en catálogo gastronomía'], 404);
+            return response()->json(['articulo' => null, 'error' => 'Artículo no encontrado en catálogo gastronomía']);
         }
 
         $noFacturable = ArticuloSeleccionOperativaSupport::mensajeNoFacturable($a);

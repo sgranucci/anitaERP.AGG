@@ -135,12 +135,45 @@ final class CierreJornadaProcesoConfigSupport
     }
 
     /**
-     * Porcentaje de redistribución QR/efectivo para el proceso (manual y automático).
-     * Prioridad: BD por empresa → mapa env por empresa → default global env.
+     * Indica si la fecha_jornada (Y-m-d) cae dentro de la ventana de suspensión temporal del prorrateo (0 %).
      */
-    public static function resolverPorcentajeParaEmpresa(int $empresaId): float
+    public static function fechaJornadaEnSuspensionProrrateo(?string $fechaJornada): bool
+    {
+        $fecha = trim((string) ($fechaJornada ?? ''));
+        if ($fecha === '' || preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) !== 1) {
+            return false;
+        }
+
+        $desde = trim((string) (config('gastronomia.cierre_jornada_porcentaje_cero_desde') ?? ''));
+        $hasta = trim((string) (config('gastronomia.cierre_jornada_porcentaje_cero_hasta') ?? ''));
+
+        $tieneDesde = preg_match('/^\d{4}-\d{2}-\d{2}$/', $desde) === 1;
+        $tieneHasta = preg_match('/^\d{4}-\d{2}-\d{2}$/', $hasta) === 1;
+
+        if (! $tieneDesde && ! $tieneHasta) {
+            return false;
+        }
+        if ($tieneDesde && $fecha < $desde) {
+            return false;
+        }
+        if ($tieneHasta && $fecha > $hasta) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Porcentaje de redistribución QR/efectivo para el proceso (manual y automático).
+     * Prioridad: suspensión por fecha_jornada → BD por empresa → mapa env por empresa → default global env.
+     */
+    public static function resolverPorcentajeParaEmpresa(int $empresaId, ?string $fechaJornada = null): float
     {
         if ($empresaId <= 0) {
+            return 0.;
+        }
+
+        if (self::fechaJornadaEnSuspensionProrrateo($fechaJornada)) {
             return 0.;
         }
 
@@ -161,10 +194,13 @@ final class CierreJornadaProcesoConfigSupport
     /**
      * Objetivo de empresa limitado al tope recodificable de la jornada (3er asiento / fondo fijo).
      */
-    public static function resolverPorcentajeParaJornada(int $empresaId, float $maximoRecodificacion): float
-    {
+    public static function resolverPorcentajeParaJornada(
+        int $empresaId,
+        float $maximoRecodificacion,
+        ?string $fechaJornada = null,
+    ): float {
         return CierreJornadaProcesoRedistribucionSupport::porcentajeAplicar(
-            self::resolverPorcentajeParaEmpresa($empresaId),
+            self::resolverPorcentajeParaEmpresa($empresaId, $fechaJornada),
             $maximoRecodificacion,
         );
     }

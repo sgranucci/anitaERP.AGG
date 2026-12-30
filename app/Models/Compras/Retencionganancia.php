@@ -21,7 +21,7 @@ class Retencionganancia extends Model implements Auditable
 	
 	public function retencionganancia_escalas()
 	{
-    	return $this->hasMany(Retencionganancia_Escala::class);
+    	return $this->hasMany(Retencionganancia_Escala::class)->orderBy('desdemonto')->orderBy('id');
 	}
 
 }

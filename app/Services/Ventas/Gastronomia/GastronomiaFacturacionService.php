@@ -235,7 +235,7 @@ final class GastronomiaFacturacionService
                 : 'Redondeo por línea en ImpuestoService::calculaNetoItem '
                     .'(0,005 → 0,01 por ítem con descuento de pie 100%).';
 
-            Log::warning('gastronomia.factura.cortesia_total_normalizado', [
+            Log::info('gastronomia.factura.cortesia_total_normalizado', [
                 'venta_id' => $ventaId,
                 'total_calculado' => $totalActual,
                 'total_normalizado' => $minimo,

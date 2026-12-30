@@ -89,6 +89,12 @@
             ])
 
             <div class="card-body">
+                @if (! empty($fuenteSoloErp))
+                    <div class="alert alert-info py-1 mb-2">
+                        Desde {{ \Carbon\Carbon::parse($fuenteErpDesde ?? '2027-01-01')->format('d/m/Y') }}
+                        el flash lee resultados solo del ERP (jornada, resultado online y casino online).
+                    </div>
+                @endif
                 @include('caja.flash_crown.partials.avisos_desfase_anita', [
                     'avisosDesfaseAnita' => $avisosDesfaseAnita ?? [],
                 ])

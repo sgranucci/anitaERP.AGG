@@ -298,6 +298,10 @@ def ip_es_lan(ip: str) -> bool:
     return False
 
 
+def es_emision(clave: str) -> bool:
+    return clave.rstrip("/").endswith("/emitir")
+
+
 def digest_access(
     paths: Iterable[Path],
     target: date,
@@ -309,6 +313,7 @@ def digest_access(
     by_minute: Counter[str] = Counter()
     by_500: Counter[str] = Counter()
     by_404_lan: Counter[str] = Counter()
+    by_419: Counter[str] = Counter()
     by_404_ext: Counter[str] = Counter()
     total = 0
     unreadable: list[str] = []
@@ -342,6 +347,8 @@ def digest_access(
                         by_ip[ip] += 1
                         if status == "500":
                             by_500[f"{method} {pth}"] += 1
+                        if status == "419":
+                            by_419[f"{method} {pth}"] += 1
                         if status == "404":
                             clave_404 = f"{method} {pth}"
                             if ip_es_lan(ip):
@@ -365,6 +372,11 @@ def digest_access(
         peak_minute, peak_count = by_minute.most_common(1)[0]
         # RPS approx = count/60
     top_500 = by_500.most_common(min(15, top_n))
+    # Emisiones primero: un 419 ahí es un comprobante que no salió en ese intento.
+    top_419 = sorted(
+        by_419.items(), key=lambda kv: (not es_emision(kv[0]), -kv[1], kv[0])
+    )[: min(15, top_n)]
+    n_419_emision = sum(n for key, n in by_419.items() if es_emision(key))
     n_404_lan = sum(by_404_lan.values())
     n_404_ext = sum(by_404_ext.values())
     top_404_lan = by_404_lan.most_common(min(15, top_n))
@@ -382,6 +394,14 @@ def digest_access(
         lines.append("")
         lines.append(f"HTTP 500 — top {len(top_500)} (método + path sin query):")
         for key, n in top_500:
+            lines.append(f"  {n:7d}  {key}")
+    if top_419:
+        lines.append("")
+        lines.append(
+            f"HTTP 419 (token vencido): {sum(by_419.values())}, "
+            f"en emisiones {n_419_emision}"
+        )
+        for key, n in top_419:
             lines.append(f"  {n:7d}  {key}")
     if n_404_lan or n_404_ext:
         lines.append("")
@@ -415,6 +435,9 @@ def digest_access(
         "total": total,
         "status_500": by_status.get("500", 0),
         "status_404": by_status.get("404", 0),
+        "status_419": by_status.get("419", 0),
+        "status_419_emision": n_419_emision,
+        "top_419": top_419,
         "status_404_lan": n_404_lan,
         "status_404_ext": n_404_ext,
         "peak_minute": peak_minute,
@@ -466,6 +489,17 @@ def is_mysqldump_sql(sql: str) -> bool:
     return bool(RE_MYSQLDUMP_SQL.match(sql))
 
 
+# La app lee audits por morph class exacto. LIKE '%Modelo%' es diagnóstico de
+# consola (tinker / php -r / mysql) y escanea la tabla entera.
+# Laravel cita las columnas: `auditable_type` like '?'
+RE_AUDITS_TYPE_LIKE = re.compile(r"`?auditable_type`?\s+like\s+", re.IGNORECASE)
+
+
+def is_console_sql(sql: str) -> bool:
+    compact = sql.lower()
+    return "audits" in compact and bool(RE_AUDITS_TYPE_LIKE.search(sql))
+
+
 def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     try:
         files = rotated_variants(path)
@@ -496,13 +530,18 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
     dump_stats: dict[str, dict] = defaultdict(
         lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
     )
+    console_stats: dict[str, dict] = defaultdict(
+        lambda: {"count": 0, "time_sum": 0.0, "time_max": 0.0, "rows_max": 0, "sample": ""}
+    )
     total_app = 0
     total_dump = 0
+    total_console = 0
     dump_time_sum = 0.0
+    console_time_sum = 0.0
     files_read: list[str] = []
 
     def consume(fh: TextIO) -> None:
-        nonlocal total_app, total_dump, dump_time_sum
+        nonlocal total_app, total_dump, total_console, dump_time_sum, console_time_sum
         current_dt: Optional[datetime] = None
         current_qtime = 0.0
         current_rows = 0
@@ -511,7 +550,7 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         sql_buf: list[str] = []
 
         def flush() -> None:
-            nonlocal total_app, total_dump, dump_time_sum
+            nonlocal total_app, total_dump, total_console, dump_time_sum, console_time_sum
             if not sql_buf or current_dt is None:
                 return
             if current_dt.date() != target:
@@ -529,6 +568,10 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
                 total_dump += 1
                 dump_time_sum += current_qtime
                 st = dump_stats[fp]
+            elif is_console_sql(sql):
+                total_console += 1
+                console_time_sum += current_qtime
+                st = console_stats[fp]
             else:
                 total_app += 1
                 st = stats[fp]
@@ -599,13 +642,21 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
         key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
         reverse=True,
     )
-    total = total_app + total_dump
+    console_ranked = sorted(
+        console_stats.items(),
+        key=lambda kv: (kv[1]["time_sum"], kv[1]["count"]),
+        reverse=True,
+    )
+    total = total_app + total_dump + total_console
 
     lines = [
         f"Fecha: {target.isoformat()}",
         f"Slow log: {path}",
         "Archivos: " + (", ".join(files_read) if files_read else str(path)),
-        f"Consultas > long_query_time en el día: {total_app} app / {total_dump} mysqldump (total {total})",
+        (
+            f"Consultas > long_query_time en el día: {total_app} app / "
+            f"{total_dump} mysqldump / {total_console} consola (total {total})"
+        ),
         f"Fingerprints distintos (app): {len(stats)}",
         "",
         f"Top {top_n} app por tiempo total (count × avg):",
@@ -652,12 +703,85 @@ def digest_slow(path: Path, target: date, top_n: int) -> tuple[str, dict]:
             lines.append(f"    {fp}")
             lines.append("")
 
+    if total_console > 0:
+        lines.extend(
+            [
+                "",
+                (
+                    "Consola (audits con auditable_type LIKE; tinker / php -r / mysql): "
+                    f"{total_console} consultas, {console_time_sum:.2f}s totales — no cuentan en el total app"
+                ),
+                "",
+            ]
+        )
+        for i, (fp, st) in enumerate(console_ranked[:top_n], 1):
+            avg = st["time_sum"] / st["count"] if st["count"] else 0
+            lines.append(
+                f"#{i}  count={st['count']}  sum={st['time_sum']:.2f}s  "
+                f"avg={avg:.2f}s  max={st['time_max']:.2f}s  "
+                f"rows_exam_max={st['rows_max']}"
+            )
+            lines.append(f"    {fp}")
+            lines.append("")
+
     return "\n".join(lines) + "\n", {
         "count": total_app,
         "dump_count": total_dump,
         "dump_sum": round(dump_time_sum, 2),
+        "console_count": total_console,
+        "console_sum": round(console_time_sum, 2),
         "top": top_meta,
     }
+
+
+def _es_traza_tinker(texto: str) -> bool:
+    """Tinker / php -r / artisan de diagnóstico: la marca va en el stack."""
+    if (
+        "Command line code" in texto
+        or "eval()'d code" in texto
+        or "Standard input code" in texto
+    ):
+        return True
+    # php artisan test (typo) u otro comando inexistente: no es tráfico HTTP.
+    if "CommandNotFoundException" in texto and "/artisan" in texto:
+        return True
+    # php -r que agota memoria: FatalError deja el stack en {main}.
+    if (
+        "Allowed memory size" in texto
+        and "FatalError" in texto
+        and "#0 {main}" in texto
+        and "Illuminate\\Foundation\\Http" not in texto
+        and "public/index.php" not in texto
+    ):
+        return True
+    return False
+
+
+def _eventos_laravel(log_path: Path) -> Iterator[tuple[str, str, str]]:
+    """Agrupa cada evento warning+ con su stack (hasta el próximo encabezado)."""
+    re_line = re.compile(
+        r"^\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s+\w+\.(\w+):\s*(.{0,160})"
+    )
+    fecha = ""
+    level = ""
+    cuerpo: list[str] = []
+
+    def flush() -> Iterator[tuple[str, str, str]]:
+        if fecha:
+            yield fecha, level, "".join(cuerpo)
+
+    with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            m = re_line.match(line)
+            if m:
+                yield from flush()
+                fecha = m.group(1)
+                level = m.group(2).lower()
+                cuerpo = [line]
+                continue
+            if cuerpo:
+                cuerpo.append(line)
+        yield from flush()
 
 
 def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
@@ -668,29 +792,25 @@ def digest_laravel(target: date, top_n: int) -> tuple[str, dict]:
     levels = Counter()
     messages: Counter[str] = Counter()
     total = 0
-    # capturar mensaje corto tras nivel
-    re_line = re.compile(
-        r"^\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s+\w+\.(\w+):\s*(.{0,160})"
+    re_msg = re.compile(
+        r"^\[\d{4}-\d{2}-\d{2}[^\]]*\]\s+\w+\.\w+:\s*(.{0,160})"
     )
 
     try:
-        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                m = re_line.match(line)
-                if not m:
-                    continue
-                if m.group(1) != target.isoformat():
-                    continue
-                level = m.group(2).lower()
-                if level not in ("error", "critical", "alert", "emergency", "warning"):
-                    continue
-                total += 1
-                levels[level] += 1
-                msg = m.group(3).strip()
-                # fingerprint liviano
-                msg_fp = RE_SQL_NUM.sub("N", msg)
-                msg_fp = re.sub(r"[0-9a-f]{8,}", "H", msg_fp, flags=re.I)
-                messages[f"{level}: {msg_fp}"] += 1
+        for fecha, level, cuerpo in _eventos_laravel(log_path):
+            if fecha != target.isoformat():
+                continue
+            if level not in ("error", "critical", "alert", "emergency", "warning"):
+                continue
+            if _es_traza_tinker(cuerpo):
+                continue
+            m = re_msg.match(cuerpo)
+            msg = m.group(1).strip() if m else cuerpo.splitlines()[0][:160]
+            total += 1
+            levels[level] += 1
+            msg_fp = RE_SQL_NUM.sub("N", msg)
+            msg_fp = re.sub(r"[0-9a-f]{8,}", "H", msg_fp, flags=re.I)
+            messages[f"{level}: {msg_fp}"] += 1
     except PermissionError:
         return f"Sin permiso para leer {log_path}\n", {"count": 0, "top": []}
 
@@ -794,17 +914,26 @@ def main() -> int:
     ]
     for key, n in traffic_meta.get("top_500", [])[:8]:
         resumen.append(f"    {n:4d}  {key}")
+    if traffic_meta.get("status_419", 0):
+        resumen.append(
+            f"  HTTP 419 (token vencido): {traffic_meta['status_419']}, "
+            f"en emisiones {traffic_meta.get('status_419_emision', 0)}"
+        )
+        for key, n in traffic_meta.get("top_419", [])[:5]:
+            resumen.append(f"    {n:4d}  {key}")
     top_404_lan = traffic_meta.get("top_404_lan") or []
     if top_404_lan:
         resumen.append("  HTTP 404 LAN:")
         for key, n in top_404_lan[:8]:
             resumen.append(f"    {n:4d}  {key}")
     dump_count = slow_meta.get("dump_count", 0)
-    dump_suffix = (
-        f" (+ {dump_count} mysqldump, {slow_meta.get('dump_sum', 0)}s)"
-        if dump_count
-        else ""
-    )
+    console_count = slow_meta.get("console_count", 0)
+    extra = []
+    if dump_count:
+        extra.append(f"{dump_count} mysqldump, {slow_meta.get('dump_sum', 0)}s")
+    if console_count:
+        extra.append(f"{console_count} consola, {slow_meta.get('console_sum', 0)}s")
+    dump_suffix = f" (+ {'; '.join(extra)})" if extra else ""
     resumen.extend(
         [
             "",

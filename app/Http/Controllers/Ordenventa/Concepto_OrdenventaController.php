@@ -10,6 +10,8 @@ use App\Repositories\Configuracion\EmpresaRepositoryInterface;
 use App\Repositories\Ordenventa\Concepto_OrdenventaRepositoryInterface;
 use App\Repositories\Ordenventa\Concepto_Cuentacontable_OrdenventaRepositoryInterface;
 use App\Repositories\Contable\CuentacontableRepositoryInterface;
+use App\Repositories\Configuracion\ImpuestoRepositoryInterface;
+use App\Support\Ordenventa\ConceptoOrdenventaIvaSupport;
 use Illuminate\Support\Facades\Auth;
 use DB;
 
@@ -19,16 +21,19 @@ class Concepto_OrdenventaController extends Controller
     private $concepto_ordenventaRepository;
     private $concepto_ordenventa_cuentacontableRepository;
     private $cuentacontableRepository;
+    private $impuestoRepository;
 
     public function __construct(Concepto_OrdenventaRepositoryInterface $concepto_ordenventaRepository,
                                 Concepto_Cuentacontable_OrdenventaRepositoryInterface $concepto_ordenventa_cuentacontableRepository,
                                 EmpresaRepositoryInterface $empresarepository,
-                                CuentacontableRepositoryInterface $cuentacontablerepository)
+                                CuentacontableRepositoryInterface $cuentacontablerepository,
+                                ImpuestoRepositoryInterface $impuestorepository)
     {
         $this->concepto_ordenventaRepository = $concepto_ordenventaRepository;
         $this->concepto_ordenventa_cuentacontableRepository = $concepto_ordenventa_cuentacontableRepository;
         $this->empresaRepository = $empresarepository;
         $this->cuentacontableRepository = $cuentacontablerepository;
+        $this->impuestoRepository = $impuestorepository;
     }
 
     /**
@@ -55,8 +60,9 @@ class Concepto_OrdenventaController extends Controller
         can('crear-concepto-de-orden-de-venta');
 
         $empresa_query = $this->empresaRepository->allFiltrado();
+        $impuesto_query = $this->impuestoRepository->all();
 
-        return view('ordenventa.concepto_ordenventa.crear', compact('empresa_query'));
+        return view('ordenventa.concepto_ordenventa.crear', compact('empresa_query', 'impuesto_query'));
     }
 
     /**
@@ -71,7 +77,7 @@ class Concepto_OrdenventaController extends Controller
         {
             DB::beginTransaction();
 
-            $concepto_ordenventa = $this->concepto_ordenventaRepository->create($request->all());
+            $concepto_ordenventa = $this->concepto_ordenventaRepository->create($this->datosConcepto($request));
 
             $empresa_ids = $request->input('empresa_ids', []);
             $cuentacontable_ids = $request->input('cuentacontable_ids', []);
@@ -110,10 +116,11 @@ class Concepto_OrdenventaController extends Controller
     {
         can('editar-concepto-de-orden-de-venta');
         $empresa_query = $this->empresaRepository->allFiltrado();
+        $impuesto_query = $this->impuestoRepository->all();
 
         $data = $this->concepto_ordenventaRepository->findOrFail($id);
 
-        return view('ordenventa.concepto_ordenventa.editar', compact('data', 'empresa_query'));
+        return view('ordenventa.concepto_ordenventa.editar', compact('data', 'empresa_query', 'impuesto_query'));
     }
 
     /**
@@ -131,7 +138,7 @@ class Concepto_OrdenventaController extends Controller
         {
             DB::beginTransaction();
 
-            $concepto_ordenventa = $this->concepto_ordenventaRepository->update($request->all(), $id);
+            $concepto_ordenventa = $this->concepto_ordenventaRepository->update($this->datosConcepto($request), $id);
 
             $this->concepto_ordenventa_cuentacontableRepository->deletePorConceptoOrdenventa($id);
 
@@ -182,5 +189,23 @@ class Concepto_OrdenventaController extends Controller
             abort(404);
         }
         return redirect('ordenventa/concepto_ordenventa')->with('mensaje', 'Provincia eliminada con exito');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datosConcepto(ValidacionConcepto_Ordenventa $request): array
+    {
+        $iva = ConceptoOrdenventaIvaSupport::desdeOpcionFormulario((string) $request->input('tipo_iva', ''));
+
+        return [
+            'nombre' => $request->input('nombre'),
+            'observacion' => $request->input('observacion'),
+            'impuesto_id' => $iva['impuesto_id'],
+            'tratamiento_fiscal' => $iva['tratamiento_fiscal'],
+            'incluye_percepcion_iva' => $request->boolean('incluye_percepcion_iva'),
+            'incluye_percepcion_iibb' => $request->boolean('incluye_percepcion_iibb'),
+            'creousuario_id' => $request->input('creousuario_id', auth()->id()),
+        ];
     }
 }

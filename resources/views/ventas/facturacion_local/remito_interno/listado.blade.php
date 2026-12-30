@@ -19,6 +19,7 @@
 @php
     use App\Support\Configuracion\EmpresaLogoArchivo;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoEstadosSupport;
+    use App\Support\Ventas\FacturacionLocal\RemitoInternoListadoPresentacionSupport;
     use App\Support\Ventas\FacturacionLocal\RemitoInternoTiposSupport;
     foreach ($datas as $row) {
         $row->nombreempresa = $row->empresa->nombre ?? ($row->nombreempresa ?? '');
@@ -47,6 +48,7 @@
             <th>Destinatario</th>
             <th>Depósito</th>
             <th>Artículos</th>
+            <th>Forma de pago</th>
             <th class="text-right">Total</th>
         </tr>
     </thead>
@@ -55,12 +57,13 @@
             <tr>
                 <td>{{ RemitoInternoTiposSupport::normalizar((string) $data->tipo) }}</td>
                 <td>{{ $data->numero }}</td>
-                <td>{{ optional($data->fecha)->format('d/m/Y') }}</td>
+                <td>{{ RemitoInternoListadoPresentacionSupport::fechaConHora($data) }}</td>
                 <td>{{ RemitoInternoEstadosSupport::etiqueta($data->estado) }}</td>
                 <td>{{ trim(($data->localVenta->codigo ?? '').' '.($data->localVenta->nombre ?? '')) }}</td>
                 <td>{{ $data->destinatario }}</td>
                 <td>{{ trim(($data->deposito->codigo ?? '').' '.($data->deposito->nombre ?? '')) }}</td>
                 <td>@include('ventas.facturacion_local.remito_interno.partials.export_items_detalle', ['data' => $data, 'separator' => '<br>'])</td>
+                <td>{{ RemitoInternoListadoPresentacionSupport::textoFormaPago($data) }}</td>
                 <td class="text-right">{{ number_format((float) ($data->total ?? 0), 2, ',', '.') }}</td>
             </tr>
         @endforeach

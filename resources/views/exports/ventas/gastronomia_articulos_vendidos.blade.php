@@ -1,7 +1,8 @@
 @php
     $esExcel = ! empty($esExcel);
     $filas = $filas ?? collect();
-    $subtitulo = 'Generado '.date('d/m/Y H:i').' — '.(is_countable($filas) ? count($filas) : 0).' registro(s)';
+    $subtitulo = 'Generado '.date('d/m/Y H:i').' — '.(is_countable($filas) ? count($filas) : 0).' registro(s)'
+        .\App\Support\Ventas\GastronomiaCriterioNuevoSupport::sufijoSubtitulo($filtros ?? []);
     $formatoNumero = $formatoNumero ?? \App\Support\Export\ExcelFormatoNumero::preferenciaGlobal();
     $autoExcelNum = \App\Support\Export\ExcelFormatoNumero::esAuto($formatoNumero);
     $fmtNum = function ($v, $dec = 2) use ($esExcel, $formatoNumero, $autoExcelNum) {

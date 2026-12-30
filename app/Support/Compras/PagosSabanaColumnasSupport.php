@@ -44,6 +44,7 @@ final class PagosSabanaColumnasSupport
         return [
             ['clave' => 'efectivo', 'etiqueta' => 'Efectivo', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],
             ['clave' => 'transferencia', 'etiqueta' => 'Transferencia', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],
+            ['clave' => 'tarjeta', 'etiqueta' => 'Tarjeta', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],
             ['clave' => 'ch_propios', 'etiqueta' => 'Ch.Propios', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],
             ['clave' => 'ch_terceros', 'etiqueta' => 'Ch.Terceros', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],
             ['clave' => 'doc_propios', 'etiqueta' => 'Doc.Propios', 'tipo' => self::TIPO_IMPORTE, 'fijo' => false],

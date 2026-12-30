@@ -13,6 +13,9 @@
     $subtituloReporte = $subtitulo ?? '';
     $filas = $resultado['filas'] ?? [];
     $totalFilas = count(array_filter($filas, static fn ($f) => ($f['tipo_fila'] ?? '') === 'detalle'));
+    $modoComparado = ($resultado['modo'] ?? 'simple') === 'comparado';
+    $origenesColumnas = $resultado['origenes_columnas'] ?? [];
+    $colspanPdf = $modoComparado ? (4 + (count($origenesColumnas) * 2) + 2) : 6;
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -54,18 +57,33 @@
             @include('includes.reportes.pdf_thead_cabecera', [
                 'titulo' => $tituloReporte,
                 'subtitulo' => $subtituloReporte,
-                'colspan' => 6,
+                'colspan' => $colspanPdf,
                 'logosCabecera' => $logosCabecera,
                 'totalFilas' => $totalFilas,
             ])
-            <tr class="columnas">
-                <th>Cód. línea</th>
-                <th>Línea</th>
-                <th>Artículo</th>
-                <th>Descripción</th>
-                <th class="text-right">Cantidad</th>
-                <th class="text-right">Neto gravado</th>
-            </tr>
+            @if ($modoComparado)
+                <tr class="columnas">
+                    <th>Cód. línea</th>
+                    <th>Línea</th>
+                    <th>Artículo</th>
+                    <th>Descripción</th>
+                    @foreach ($origenesColumnas as $origenCol)
+                        <th class="text-right">Cant. {{ \App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport::etiquetaOrigen($origenCol) }}</th>
+                        <th class="text-right">Neto {{ \App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport::etiquetaOrigen($origenCol) }}</th>
+                    @endforeach
+                    <th class="text-right">Cant. total</th>
+                    <th class="text-right">Neto total</th>
+                </tr>
+            @else
+                <tr class="columnas">
+                    <th>Cód. línea</th>
+                    <th>Línea</th>
+                    <th>Artículo</th>
+                    <th>Descripción</th>
+                    <th class="text-right">Cantidad</th>
+                    <th class="text-right">Neto gravado</th>
+                </tr>
+            @endif
         </thead>
         <tbody>
             @include('ventas.estadistica_ventas_linea_articulos.partials.tabla_filas', [
@@ -73,6 +91,8 @@
                 'puede_ver_articulo' => false,
                 'puede_ver_linea' => false,
                 'para_pdf' => true,
+                'modo' => $modoComparado ? 'comparado' : 'simple',
+                'origenes_columnas' => $origenesColumnas,
             ])
         </tbody>
     </table>

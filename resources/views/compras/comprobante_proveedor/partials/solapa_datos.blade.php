@@ -265,12 +265,17 @@
                         @endforeach
                     </select>
                     <span class="text-muted">#</span>
-                    <input type="number" name="sucursal" id="sucursal" class="form-control text-right"
+                    <input type="text" name="sucursal" id="sucursal" class="form-control text-right"
+                        inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"
                         value="{{ old('sucursal', $data->sucursal ?? '') }}" required style="width:5.5rem; flex:0 0 5.5rem;">
                     <span class="text-muted">#</span>
-                    <input type="number" name="numerocomprobante" id="numerocomprobante" class="form-control text-right"
+                    <input type="text" name="numerocomprobante" id="numerocomprobante" class="form-control text-right"
+                        inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="off"
                         value="{{ old('numerocomprobante', $data->numerocomprobante ?? '') }}" required style="flex:1; min-width:7rem;">
                 </div>
+                <small id="cp-numeracion-auto-hint" class="form-text text-info d-none">
+                    Numeración automática correlativa al guardar (si se deja vacío, el sistema asigna el siguiente número).
+                </small>
             </div>
         </div>
         <div class="form-group row">
@@ -613,7 +618,22 @@
             <label for="leyenda" class="{{ $cpColLabel }}">Leyenda</label>
             <div class="{{ $cpColInput }}">
                 <textarea name="leyenda" id="leyenda" class="form-control form-control-sm" rows="2"
-                    title="Enter abre Conceptos IVA. Mayús+Enter agrega una línea.">{{ old('leyenda', $data->leyenda ?? '') }}</textarea>
+                    title="Enter abre Conceptos IVA. Mayús+Enter agrega una línea."
+                    @if (! empty($bloqueado_edicion)) readonly @endif>{{ old('leyenda', $data->leyenda ?? '') }}</textarea>
+                @php
+                    $mostrarSugerenciaLeyendaOc = empty($bloqueado_edicion)
+                        && (int) ($data->ordencompra_id ?? 0) > 0
+                        && trim((string) old('leyenda', $data->leyenda ?? '')) === '';
+                @endphp
+                @if ($mostrarSugerenciaLeyendaOc)
+                <div id="cp-leyenda-sugerencia" class="mt-1 d-none">
+                    <small id="cp-leyenda-sugerencia-texto" class="form-text text-muted mt-0 d-block"></small>
+                    <div id="cp-leyenda-sugerencia-acciones" class="mt-1 d-none">
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="cp-leyenda-sugerencia-incluir">Incluir</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="cp-leyenda-sugerencia-dejar">Dejar vacía</button>
+                    </div>
+                </div>
+                @endif
             </div>
         </div>
         @php

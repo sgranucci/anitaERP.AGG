@@ -114,7 +114,7 @@ return [
                 ],
             ],
             'items' => [
-                'Si ARCA no responde por un corte, el punto 00010 y el punto 00009 reintentan solos en el punto CAEA 00005. El aviso dice «Comprobante emitido con CAEA por contingencia ARCA.». La espera de ARCA en este circuito es de 18 segundos.',
+                'Si ARCA no responde por un corte, el punto 00010 y el punto 00009 reintentan solos en el punto CAEA 00005. El aviso dice «Comprobante emitido con CAEA por contingencia ARCA.». La espera de ARCA en este circuito es de 10 segundos.',
                 'El punto 00008 es de prueba: no tiene numerador en Anita. El último número CAEA forzado es 43; el próximo sale 44.',
                 'La impresión no es automática por el solo hecho de guardar. Si hay un programa de impresión marcado para dispararse al facturar, se abre la sesión (PDF y/o impresora, según ese programa).',
                 'Si la grabación Anita está apagada y el circuito pide numerar remito: «No se puede numerar el remito: la grabación Anita está apagada (BIERZO_FACTURACION_GRABA_ANITA=false).…».',

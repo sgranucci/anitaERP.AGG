@@ -30,6 +30,7 @@ use App\Support\Contable\AsientoReversoSupport;
 use App\Support\Contable\PeriodoContableCierreSupport;
 use App\Support\Contable\Sicore\SicoreEmpresaAnitaSupport;
 use App\Support\Database\EloquentAuditDeleteSupport;
+use App\Support\Database\TransaccionServidorSupport;
 use Auth;
 use DB;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -80,7 +81,7 @@ class PagoproveedorAnularRevertirService
             PeriodoContableCierreSupport::ALCANCE_CAJA
         );
 
-        return DB::transaction(function () use ($pago) {
+        return TransaccionServidorSupport::ejecutarConReintento(fn () => DB::transaction(function () use ($pago) {
             // Revalidar sobre la fila tomada: los chequeos previos corren sin lock.
             $actual = Pagoproveedor::query()->whereKey((int) $pago->id)->lockForUpdate()->first();
             if ($actual === null) {
@@ -167,7 +168,7 @@ class PagoproveedorAnularRevertirService
                 'mensaje' => 'ok',
                 'pagoproveedor_id' => (int) $pago->id,
             ];
-        });
+        }));
     }
 
     /**
@@ -266,7 +267,7 @@ class PagoproveedorAnularRevertirService
         // Todo lo local en una transacción; Anita recién después del commit. Un rollback de
         // MySQL no revierte lo ya escrito en Anita: así quedaba la reversión espejada allá
         // con la OP todavía viva acá.
-        $local = DB::transaction(function () use ($pago, $fechaOp, $leyenda, $nroOrig) {
+        $local = TransaccionServidorSupport::ejecutarConReintento(fn () => DB::transaction(function () use ($pago, $fechaOp, $leyenda, $nroOrig) {
             // Revalidar sobre la fila tomada: los chequeos previos corren sin lock y dos
             // reversiones simultáneas pasaban ambas.
             $actual = Pagoproveedor::query()->whereKey((int) $pago->id)->lockForUpdate()->first();
@@ -395,7 +396,7 @@ class PagoproveedorAnularRevertirService
                 'retenciones_origen' => $retencionesOrigen,
                 'cheques_devueltos' => $chequesDevueltos,
             ];
-        });
+        }));
 
         $reverso = $local['reverso'];
         $salida = [

@@ -165,13 +165,13 @@ class InterbankingService
      * @param  callable(array{ok: true, access_token: string, client_id: string, customer_id: string}): string  $construirUrl
      * @return array{ok: bool, http_code: int, data: array|null, error: string|null}
      */
-    private function ejecutarGetAutenticado(int $empresaId, callable $construirUrl, string $operacion): array
+    private function ejecutarGetAutenticado(int $empresaId, callable $construirUrl, string $operacion, ?string $movementType = null): array
     {
-        return $this->ejecutarRequestAutenticado($empresaId, 'GET', $construirUrl, null, $operacion);
+        return $this->ejecutarRequestAutenticado($empresaId, 'GET', $construirUrl, null, $operacion, self::TOKEN_USO_CONSULTA, $movementType);
     }
 
     /**
-     * Request autenticado (GET/POST) con renovación de token y un reintento ante HTTP 401.
+     * Request autenticado (GET/POST): renueva token ante 401 y reintenta 429/5xx o cuerpo vacío.
      *
      * @param  callable(array{ok: true, access_token: string, client_id: string, customer_id: string}): string  $construirUrl
      * @param  array<string, mixed>|null  $bodyJson  body JSON para POST; null en GET
@@ -183,7 +183,8 @@ class InterbankingService
         callable $construirUrl,
         ?array $bodyJson,
         string $operacion,
-        string $usoToken = self::TOKEN_USO_CONSULTA
+        string $usoToken = self::TOKEN_USO_CONSULTA,
+        ?string $movementType = null
     ): array {
         $method = strtoupper($method);
         if (! in_array($method, ['GET', 'POST'], true)) {
@@ -195,6 +196,7 @@ class InterbankingService
             ];
         }
 
+        $ultimoHttp = 0;
         try {
             $ctx = $this->contextoApiInterbanking($empresaId, $usoToken);
             if (! $ctx['ok']) {
@@ -206,10 +208,13 @@ class InterbankingService
                 ];
             }
 
-            for ($intento = 1; $intento <= 2; $intento++) {
-                if ($intento > 1) {
+            $maxIntentos = 3;
+            $tokenRenovado = false;
+            for ($intento = 1; $intento <= $maxIntentos; $intento++) {
+                if ($intento > 1 && $ultimoHttp === 401 && ! $tokenRenovado) {
                     $this->pideTokenInterbanking($empresaId, $usoToken);
                     $ctx = $this->contextoApiInterbanking($empresaId, $usoToken);
+                    $tokenRenovado = true;
                     if (! $ctx['ok']) {
                         return [
                             'ok' => false,
@@ -228,6 +233,7 @@ class InterbankingService
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
                 curl_setopt($ch, CURLOPT_TIMEOUT, 60);
+                $this->aplicarOpcionesCurlHttp($ch);
                 $this->aplicarProxyCurl($ch);
                 if ($method === 'POST') {
                     curl_setopt($ch, CURLOPT_POST, true);
@@ -241,13 +247,21 @@ class InterbankingService
                 $curlErr = curl_error($ch);
                 $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 curl_close($ch);
+                $ultimoHttp = $httpCode;
+                $reintentableHttp = in_array($httpCode, [0, 302, 429, 500, 502, 503, 504], true);
 
                 if ($errno !== 0) {
                     Log::warning("Interbanking {$operacion} cURL", [
                         'empresa_id' => $empresaId,
                         'errno' => $errno,
                         'error' => $curlErr,
+                        'intento' => $intento,
                     ]);
+                    if ($intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -259,7 +273,7 @@ class InterbankingService
 
                 $data = json_decode($response, true);
 
-                if ($httpCode === 401 && $intento === 1) {
+                if ($httpCode === 401 && ! $tokenRenovado) {
                     Log::info("Interbanking {$operacion}: HTTP 401, renovando token OAuth", [
                         'empresa_id' => $empresaId,
                         'client_id' => $ctx['client_id'],
@@ -278,6 +292,16 @@ class InterbankingService
                         ];
                     }
 
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        Log::info("Interbanking {$operacion}: HTTP {$httpCode} vacío, reintento", [
+                            'empresa_id' => $empresaId,
+                            'intento' => $intento,
+                        ]);
+                        usleep(400000);
+
+                        continue;
+                    }
+
                     return [
                         'ok' => false,
                         'http_code' => $httpCode,
@@ -292,6 +316,11 @@ class InterbankingService
                         'http' => $httpCode,
                         'fragmento' => is_string($response) ? substr($response, 0, 500) : null,
                     ]);
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -302,12 +331,22 @@ class InterbankingService
                 }
 
                 if ($httpCode < 200 || $httpCode >= 300) {
-                    Log::warning("Interbanking {$operacion}: error HTTP", [
+                    $logHttp = [
                         'empresa_id' => $empresaId,
                         'http' => $httpCode,
                         'client_id' => $ctx['client_id'],
                         'cuerpo' => $data,
-                    ]);
+                        'intento' => $intento,
+                    ];
+                    if ($movementType !== null && $movementType !== '') {
+                        $logHttp['movement_type'] = $movementType;
+                    }
+                    Log::warning("Interbanking {$operacion}: error HTTP", $logHttp);
+                    if ($reintentableHttp && $intento < $maxIntentos) {
+                        usleep(400000);
+
+                        continue;
+                    }
 
                     return [
                         'ok' => false,
@@ -338,11 +377,22 @@ class InterbankingService
             ];
         }
 
+        if ($ultimoHttp === 401) {
+            return [
+                'ok' => false,
+                'http_code' => 401,
+                'data' => null,
+                'error' => 'No autorizado en Interbanking (HTTP 401) tras renovar token.',
+            ];
+        }
+
         return [
             'ok' => false,
-            'http_code' => 401,
+            'http_code' => $ultimoHttp,
             'data' => null,
-            'error' => 'No autorizado en Interbanking (HTTP 401) tras renovar token.',
+            'error' => $ultimoHttp > 0
+                ? 'Interbanking respondió HTTP '.$ultimoHttp.' sin detalle en el cuerpo.'
+                : 'Error al consultar Interbanking.',
         ];
     }
 
@@ -369,6 +419,21 @@ class InterbankingService
      *
      * @param  \CurlHandle|resource  $ch
      */
+    /**
+     * Cloudflare a veces responde 302 HTML al pedir token. Seguir el redirect
+     * conservando POST y mandar User-Agent de aplicación.
+     *
+     * @param  \CurlHandle|resource  $ch
+     */
+    private function aplicarOpcionesCurlHttp($ch): void
+    {
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+        curl_setopt($ch, CURLOPT_POSTREDIR, 7); // CURL_REDIR_POST_ALL
+        curl_setopt($ch, CURLOPT_USERAGENT, 'AnitaERP-Interbanking/1.0');
+        curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    }
+
     private function aplicarProxyCurl($ch): void
     {
         $host = trim((string) config('interbanking.proxy_host', ''));
@@ -533,9 +598,13 @@ class InterbankingService
         $pathTipo = rawurlencode($movementType);
         $baseUrl = 'https://api-gw.interbanking.com.ar/api/prod/v2/accounts/'.$pathAccount.'/movements/'.$pathTipo;
 
+        // OpenAPI: date-since / date-until aplican a anteriores y zughus.
+        // dia y diferidos responden 400 «El parámetro date-since no es esperado».
+        $aceptaFechas = in_array($movementType, ['anteriores', 'zughus'], true);
+
         $resultado = $this->ejecutarGetAutenticado(
             $empresaId,
-            function (array $ctx) use ($baseUrl, $bankNumber, $paramsQuery): string {
+            function (array $ctx) use ($baseUrl, $bankNumber, $paramsQuery, $aceptaFechas): string {
                 $query = [
                     'bank-number' => $bankNumber,
                     'customer-id' => $ctx['customer_id'],
@@ -543,10 +612,10 @@ class InterbankingService
                     'currency' => $paramsQuery['currency'] ?? 'ARS',
                 ];
 
-                if (! empty($paramsQuery['date_since'])) {
+                if ($aceptaFechas && ! empty($paramsQuery['date_since'])) {
                     $query['date-since'] = $paramsQuery['date_since'];
                 }
-                if (! empty($paramsQuery['date_until'])) {
+                if ($aceptaFechas && ! empty($paramsQuery['date_until'])) {
                     $query['date-until'] = $paramsQuery['date_until'];
                 }
                 if (isset($paramsQuery['limit'])) {
@@ -558,7 +627,8 @@ class InterbankingService
 
                 return $baseUrl.'?'.http_build_query($query);
             },
-            'movimientos'
+            'movimientos',
+            $movementType
         );
 
         if (! $resultado['ok']) {
@@ -1037,17 +1107,20 @@ class InterbankingService
         $obtainedAt = Storage::lastModified($path);
         $bufferSeconds = 120;
         if (time() >= $obtainedAt + $expiresIn - $bufferSeconds) {
-            $this->pideTokenInterbanking($empresaId, $uso);
+            $renovado = $this->pideTokenInterbanking($empresaId, $uso);
+            if (! $renovado && time() >= $obtainedAt + $expiresIn) {
+                Storage::delete($path);
+            }
         }
     }
 
-    public function pideTokenInterbanking(int $empresaId, string $uso = self::TOKEN_USO_CONSULTA): void
+    public function pideTokenInterbanking(int $empresaId, string $uso = self::TOKEN_USO_CONSULTA): bool
     {
         $credenciales = $this->credencialesPorEmpresa($empresaId);
         if ($credenciales === null) {
             Log::warning('Interbanking: sin credenciales OAuth para empresa', ['empresa_id' => $empresaId]);
 
-            return;
+            return false;
         }
 
         $url = 'https://auth.interbanking.com.ar/cas/oidc/accessToken';
@@ -1061,7 +1134,7 @@ class InterbankingService
             if ($operador === null) {
                 Log::warning('Interbanking: sin Operador API para confección', ['empresa_id' => $empresaId]);
 
-                return;
+                return false;
             }
             $scope = trim((string) config('interbanking.confeccion_scope', 'confeccion-transferencias'));
             if ($scope === '') {
@@ -1091,6 +1164,7 @@ class InterbankingService
             curl_setopt($curl, CURLOPT_HTTPHEADER, $header);
             curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, 0);
             curl_setopt($curl, CURLOPT_TIMEOUT, 45);
+            $this->aplicarOpcionesCurlHttp($curl);
             $this->aplicarProxyCurl($curl);
 
             $response = curl_exec($curl);
@@ -1100,6 +1174,11 @@ class InterbankingService
             curl_close($curl);
 
             if ($errno) {
+                if ($intento < $intentos) {
+                    usleep(400000 * $intento * 4);
+
+                    continue;
+                }
                 Log::warning('Interbanking: error cURL al pedir token', [
                     'empresa_id' => $empresaId,
                     'uso' => $uso,
@@ -1107,23 +1186,24 @@ class InterbankingService
                     'errno' => $errno,
                     'error' => $errorCurl,
                 ]);
-                if ($intento < $intentos) {
-                    usleep(400000);
 
-                    continue;
-                }
-
-                return;
+                return false;
             }
 
             $result = json_decode(is_string($response) ? $response : '', true);
             if (isset($result['access_token'])) {
                 Storage::put($this->tokenStoragePath($empresaId, $uso), json_encode($result));
 
-                return;
+                return true;
             }
 
-            $reintentable = in_array($http, [0, 429, 500, 502, 503, 504], true);
+            $reintentable = in_array($http, [0, 302, 429, 500, 502, 503, 504], true);
+            if ($reintentable && $intento < $intentos) {
+                usleep(400000 * $intento * 4);
+
+                continue;
+            }
+
             Log::warning('Interbanking: error al obtener token', [
                 'empresa_id' => $empresaId,
                 'uso' => $uso,
@@ -1131,13 +1211,10 @@ class InterbankingService
                 'http' => $http,
                 'fragmento' => is_string($response) ? substr($response, 0, 500) : null,
             ]);
-            if ($reintentable && $intento < $intentos) {
-                usleep(400000);
 
-                continue;
-            }
-
-            return;
+            return false;
         }
+
+        return false;
     }
 }

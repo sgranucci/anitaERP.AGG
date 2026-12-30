@@ -160,6 +160,10 @@ class OrdencompraController extends Controller
             && ! $request->has('sala_id')
             && ! $request->has('sala_todas')
             && ! $request->has('presupuesto')
+            && ! $request->has('cambio_precio')
+            && ! $request->has('cambio_cantidad')
+            && ! $request->has('cambio_items')
+            && ! $request->has('cambio_condiciones')
             && ! $request->has('estado')
         ) {
             $vistaActiva = ListadoVistaSupport::defaultDelUsuario(OrdencompraListadoColumnas::RECURSO, $usuarioId)
@@ -866,7 +870,17 @@ class OrdencompraController extends Controller
 
     public function leerRecepciones($ordencompra_id)
     {
-        can('editar-ordencompra');
+        if (! can('listar-ordencompra', false)
+            && ! can('editar-ordencompra', false)
+            && ! can('listar-legajo-compra', false)
+            && ! can('listar-seguimiento-legajo-compra', false)
+        ) {
+            can('listar-ordencompra');
+        }
+
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance((int) $ordencompra_id)) {
+            abort(403, 'Sin permiso para consultar órdenes de compra de otros sectores.');
+        }
 
         return response()->json(
             $this->ordencompraRecepcionesListadoService->listar((int) $ordencompra_id)

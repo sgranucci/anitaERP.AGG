@@ -7,6 +7,7 @@ use App\Models\Ventas\ConfiguracionPuntoventaGastronomia;
 use App\Models\Ventas\CuentaGastronomia;
 use App\Models\Ventas\Puntoventa;
 use App\Support\Stock\ArticuloSeleccionOperativaSupport;
+use App\Support\Ventas\Gastronomia\CanjeFidelidadCuentaExclusivaSupport;
 use App\Support\Ventas\GastronomiaFormulaOpcionalSeleccion;
 use App\Support\Ventas\ArcaWsfeEmisionResiliencia;
 use App\Support\Ventas\GastronomiaDepositoConfigSupport;
@@ -463,6 +464,11 @@ final class GastronomiaPreflightEmisionService
             if ($codigoDesc !== $codigoEsperado) {
                 $errores[] = 'El descuento debe ser el configurado para canje de fidelidad (código '.$codigoEsperado.').';
             }
+        }
+
+        $errorExtra = CanjeFidelidadCuentaExclusivaSupport::errorAntesDeEmitir($cuenta);
+        if ($errorExtra !== null) {
+            $errores[] = $errorExtra;
         }
 
         if (empty($preview['sin_cobranza'])) {

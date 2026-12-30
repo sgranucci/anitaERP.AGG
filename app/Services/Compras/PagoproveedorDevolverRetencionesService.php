@@ -238,6 +238,17 @@ final class PagoproveedorDevolverRetencionesService
                 $payload,
             );
 
+            $cheque = null;
+            if ($medio === 'chp') {
+                $cheque = Cheque::query()
+                    ->where('caja_movimiento_id', (int) $caja->id)
+                    ->orderBy('id')
+                    ->first();
+                if ($cheque === null) {
+                    throw new RuntimeException('No se pudo grabar el cheque de la devolución.');
+                }
+            }
+
             $this->crearAsientoDevolucion(
                 $hija,
                 $seleccion,
@@ -245,6 +256,7 @@ final class PagoproveedorDevolverRetencionesService
                 $leyenda,
                 $total,
                 (int) $cuentaCaja->cuentacontable_id,
+                $cheque,
             );
 
             return [
@@ -362,6 +374,9 @@ final class PagoproveedorDevolverRetencionesService
             $origen->loadMissing(['proveedores']);
             $nombreProv = (string) ($origen->proveedores?->nombre ?? 'Proveedor');
             $dataCheque = [
+                'empresa_id' => (int) $hija->empresa_id,
+                'fecha' => $fechaOp,
+                'caja_id' => $hija->caja_id,
                 'numerocheque_emitidos' => [
                     trim((string) ($payload['numerocheque'] ?? '')) !== ''
                         ? (string) $payload['numerocheque']
@@ -416,6 +431,7 @@ final class PagoproveedorDevolverRetencionesService
         string $leyenda,
         float $total,
         int $cuentaBancoId,
+        ?Cheque $cheque = null,
     ): void {
         $tipoasiento = $this->tipoasientoRepository->findPorAbreviatura('TES');
         if (! $tipoasiento) {
@@ -436,6 +452,7 @@ final class PagoproveedorDevolverRetencionesService
         $cotizaciones = [];
         $centros = [];
         $observaciones = [];
+        $chequeIds = [];
 
         foreach ($seleccion as $item) {
             $cuentaRetId = $this->cuentaContableRetencion($item['retencion'], $empresaId);
@@ -451,6 +468,7 @@ final class PagoproveedorDevolverRetencionesService
             $cotizaciones[] = $cotizacion;
             $centros[] = 0;
             $observaciones[] = $leyenda;
+            $chequeIds[] = null;
         }
 
         $cuentacontableIds[] = $cuentaBancoId;
@@ -459,7 +477,11 @@ final class PagoproveedorDevolverRetencionesService
         $monedaIds[] = $monedaId;
         $cotizaciones[] = $cotizacion;
         $centros[] = 0;
-        $observaciones[] = $leyenda;
+        // Pago con cheque: la línea de banco lleva « Ch: N» y el cheque, igual que una OP normal.
+        $observaciones[] = $cheque !== null
+            ? PagoproveedorDevolucionRetencionSupport::leyendaConCheque($leyenda, (string) $cheque->numerocheque)
+            : $leyenda;
+        $chequeIds[] = $cheque !== null ? (int) $cheque->id : null;
 
         AsientoBalanceSupport::assertBalanceadoDesdePayload([
             'debes' => $debes,
@@ -481,6 +503,7 @@ final class PagoproveedorDevolverRetencionesService
             'cotizaciones' => $cotizaciones,
             'centrocosto_ids' => $centros,
             'observaciones' => $observaciones,
+            'cheque_ids' => $chequeIds,
             'tipo' => 'OPP',
             'letra' => (string) config('caja.ingresoegreso_anita_tesmov_letra', ' '),
             'sucursal' => (int) $hija->sucursal,

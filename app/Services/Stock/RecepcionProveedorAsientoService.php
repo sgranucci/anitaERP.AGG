@@ -5,6 +5,8 @@ namespace App\Services\Stock;
 use App\ApiAnita;
 use App\Models\Compras\Ordencompra;
 use App\Models\Configuracion\Moneda;
+use App\Support\Compras\AnticipoFacturaSinOcAnitaSupport;
+use App\Support\Compras\AnticipoProrrateoComSupport;
 use App\Support\Compras\ComprobanteProveedorAnticipoPctSupport;
 use App\Support\Compras\ComprobanteProveedorEstados;
 use App\Support\Compras\ComprobanteProveedorFlujoOcComFacSupport;
@@ -809,6 +811,7 @@ class RecepcionProveedorAsientoService
                 (int) $recepcion->id,
                 (int) ($claveAnita['nro'] ?? 0),
                 (int) ($claveAnita['sucursal'] ?? 0),
+                $esDevolucion,
             );
         } else {
             $lineasHaber[] = [
@@ -1124,7 +1127,8 @@ class RecepcionProveedorAsientoService
     /**
      * HABER por cierre de anticipo. El saldo sale del asiento ERP de la OC
      * y, si el comprobante no está en el ERP, de ctamov y subdiario de Anita.
-     * Aplica hasta el total del DEBE; el remanente lo completa el caller con provisión.
+     * Con % de anticipo intermedio, la COM toma solo su parte ({@see AnticipoProrrateoComSupport});
+     * si no, hasta el total del DEBE. El remanente lo completa el caller con provisión.
      *
      * @return list<array{cuentacontable_id:int, importe:float, observacion?:string}>
      */
@@ -1137,6 +1141,7 @@ class RecepcionProveedorAsientoService
         int $recepcionId,
         int $comNroActual = 0,
         int $comSucursalActual = 0,
+        bool $esDevolucion = false,
     ): array {
         $cuentasAnticipo = array_filter([
             CuentaAutomaticaResolver::resolverId($empresaId, CuentaAutomaticaClaves::RECEPCION_FACTURA_ANTICIPADA) ?? 0,
@@ -1166,7 +1171,14 @@ class RecepcionProveedorAsientoService
             $comSucursalActual,
         );
         $lineasHaber = [];
-        $restante = $totalDebe;
+        $pctProrrateo = AnticipoProrrateoComSupport::pct($oc);
+        $restante = $pctProrrateo === null
+            ? $totalDebe
+            : AnticipoProrrateoComSupport::tope(
+                $totalDebe,
+                $pctProrrateo,
+                ! $esDevolucion && AnticipoProrrateoComSupport::completaOc($oc, $recepcionId),
+            );
 
         foreach ($codigosCuenta as $ctaId => $codigo) {
             $saldo = (float) ($saldos[$codigo] ?? 0);
@@ -1189,8 +1201,9 @@ class RecepcionProveedorAsientoService
 
     /**
      * Saldo de anticipo en la moneda de la recepción.
-     * Primero el asiento del ERP (factura y COM ya confirmadas de la OC).
-     * Si ese comprobante no está en el ERP, ctamov y subdiario de Anita:
+     * Primero el asiento del ERP (factura y COM ya confirmadas de la OC), más las facturas
+     * importadas sin OC que aplicped asigna a esta ({@see AnticipoFacturaSinOcAnitaSupport}).
+     * Si una COM previa no está en el ERP, ctamov y subdiario de Anita:
      * el detalle del subdiario manda y el ctamov cubre lo que no está ahí.
      *
      * @param  array<int, string>  $codigosCuenta  cuentacontable_id => codigo
@@ -1316,6 +1329,14 @@ class RecepcionProveedorAsientoService
                 (int) $fila->numerocomprobante,
             )] = true;
             $asientosFactura[] = (int) $fila->asiento_id;
+        }
+        foreach (AnticipoFacturaSinOcAnitaSupport::deOrden(
+            (int) $oc->empresa_id,
+            (int) $oc->proveedor_id,
+            (int) $oc->numeroordencompra,
+            array_map('intval', array_keys($codigosCuenta)),
+        ) as $factura) {
+            $asientosFactura[] = (int) $factura['asiento_id'];
         }
         $this->acumularMovimientosAsientoErp(
             $saldos,
@@ -1554,6 +1575,7 @@ class RecepcionProveedorAsientoService
 
     /**
      * Comprobantes distintos en aplicped vinculados a la OC (aplp_ref_* = PEP).
+     * excluirCom false trae solo COM; true trae todo menos COM.
      *
      * @return list<object>
      */

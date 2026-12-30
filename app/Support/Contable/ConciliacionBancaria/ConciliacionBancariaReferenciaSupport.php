@@ -31,6 +31,12 @@ final class ConciliacionBancariaReferenciaSupport
             return self::normalizarNumero($m[1]);
         }
 
+        // IEV Anita: «REEMPLAZO DE ECHEQ NRO 7580341» (a veces sin el último dígito).
+        $reemplazo = ConciliacionBancariaReemplazoEcheqSupport::numeroChequeDelMovimiento($contable);
+        if ($reemplazo !== null) {
+            return $reemplazo;
+        }
+
         return null;
     }
 
@@ -325,6 +331,11 @@ final class ConciliacionBancariaReferenciaSupport
      */
     public static function extraerChequeContableParaBanco(array $contable): ?string
     {
+        // La pata debe del IEV anula el cheque viejo: el banco no lo debita.
+        if (ConciliacionBancariaReemplazoEcheqSupport::esPataAnulacion($contable)) {
+            return self::extraerChequeParaAnulacion($contable);
+        }
+
         $vigente = self::normalizarNumero((string) ($contable['cheque_vigente'] ?? ''));
         if ($vigente !== '' && $vigente !== '0') {
             return $vigente;

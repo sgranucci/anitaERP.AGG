@@ -109,6 +109,7 @@ final class DiferenciasCostoReporteFiltros
             Auditor::PRECIO_VS_HISTORIA => Auditor::PRECIO_VS_HISTORIA,
             Auditor::UM_SIN_CONVERSION => Auditor::UM_SIN_CONVERSION,
             Auditor::PROVEEDOR_SIN_COEF => Auditor::PROVEEDOR_SIN_COEF,
+            Auditor::CAMBIO_ENVASE => Auditor::CAMBIO_ENVASE,
             Auditor::MAESTRO_MODIFICADO => Auditor::MAESTRO_MODIFICADO,
             Auditor::TRA_COSTO_DESTINO => Auditor::TRA_COSTO_DESTINO,
             'Receta costo ≥ precio' => 'Receta costo ≥ precio',

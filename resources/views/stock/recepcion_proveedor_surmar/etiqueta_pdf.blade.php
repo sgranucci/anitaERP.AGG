@@ -68,7 +68,7 @@
         @endif
     </div>
     <div class="separa">{{ $p['linea_separa'] ?? '—' }}</div>
-    <div>Fecha : {{ $p['fecha'] ?? '—' }}</div>
+    <div>Fecha: {{ $p['fecha'] ?? '—' }}</div>
     <div>F.Vto.: {{ $p['fecha_vto'] ?? '—' }}</div>
     <div>Lote Nro.: {{ $p['lote'] ?? '—' }}</div>
     @if ($bcB64 !== '')

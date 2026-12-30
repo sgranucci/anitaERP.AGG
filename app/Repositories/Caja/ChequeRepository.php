@@ -2,6 +2,7 @@
 
 namespace App\Repositories\Caja;
 
+use App\Models\Caja\Caja_Movimiento;
 use App\Models\Caja\Caja_Movimiento_Cuentacaja;
 use App\Models\Caja\Cheque;
 use App\Models\Caja\ChequeReemplazoTransferencia;
@@ -706,9 +707,33 @@ class ChequeRepository implements ChequeRepositoryInterface
     {
         $idsPersistidos = [];
 
-        $fechaOperacion = (string) ($data['fecha'] ?? date('Y-m-d'));
+        $fechaOperacion = trim((string) ($data['fecha'] ?? ''));
         $empresaId = (int) ($data['empresa_id'] ?? 0);
-        $cajaId = isset($data['caja_id']) ? (int) $data['caja_id'] : null;
+        $cajaId = array_key_exists('caja_id', $data) && $data['caja_id'] !== null && $data['caja_id'] !== ''
+            ? (int) $data['caja_id']
+            : null;
+
+        if ($empresaId <= 0 || $fechaOperacion === '' || ! array_key_exists('caja_id', $data)) {
+            $movimiento = Caja_Movimiento::query()->find($cajaMovimientoId, ['id', 'empresa_id', 'caja_id', 'fecha']);
+            if ($movimiento !== null) {
+                if ($empresaId <= 0) {
+                    $empresaId = (int) ($movimiento->empresa_id ?? 0);
+                }
+                if ($fechaOperacion === '') {
+                    $fechaOperacion = substr((string) ($movimiento->fecha ?? ''), 0, 10);
+                }
+                if (! array_key_exists('caja_id', $data) && $movimiento->caja_id !== null && $movimiento->caja_id !== '') {
+                    $cajaId = (int) $movimiento->caja_id;
+                }
+            }
+        }
+
+        if ($fechaOperacion === '') {
+            $fechaOperacion = date('Y-m-d');
+        }
+        if ($empresaId <= 0) {
+            throw new Exception('No se pudo resolver la empresa del cheque.');
+        }
 
         $idsPersistidos = array_merge(
             $idsPersistidos,

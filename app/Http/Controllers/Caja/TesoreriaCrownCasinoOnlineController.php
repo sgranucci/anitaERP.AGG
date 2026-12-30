@@ -89,7 +89,8 @@ class TesoreriaCrownCasinoOnlineController extends Controller
                 'fecha_desde' => $datos['fecha'],
                 'fecha_hasta' => $datos['fecha'],
             ])
-            ->with('mensaje', 'Carga online diaria guardada.');
+            ->with('mensaje', 'Carga online diaria guardada. El Flash Crown de ese día toma Del Río, Betsur y Apuestas al consultar.')
+            ->with('mensaje_sin_auto_dismiss', true);
     }
 
     public function eliminar($id)

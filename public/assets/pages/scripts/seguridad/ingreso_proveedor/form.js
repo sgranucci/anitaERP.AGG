@@ -103,6 +103,12 @@
             .done(function (r) {
                 if (r && r.ok) {
                     aplicarContrato(r);
+                    return;
+                }
+                $('#ordencompra_id').val('');
+                $('#descripcion_contrato').val('');
+                if (avisar) {
+                    window.alert((r && r.mensaje) || 'No hay una orden de compra pendiente, aprobada o cumplida con ese número.');
                 }
             })
             .fail(function () {

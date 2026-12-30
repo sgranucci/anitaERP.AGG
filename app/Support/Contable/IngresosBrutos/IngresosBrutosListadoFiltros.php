@@ -100,6 +100,13 @@ final class IngresosBrutosListadoFiltros
             $desde = (string) $request->input('fecha_desde', $desde);
             $hasta = (string) $request->input('fecha_hasta', $hasta);
         }
+        if (self::esActaSalta($tipo)) {
+            $liquidacion = 0;
+            [$desde, $hasta] = self::rangoActaSalta(
+                (string) $request->input('fecha_desde', ''),
+                (string) $request->input('fecha_hasta', ''),
+            );
+        }
 
         $incluirAnitaDefault = self::incluirAnitaDefault();
         $retencionPorFacturaDefault = self::retencionPorFacturaDefault();
@@ -166,6 +173,26 @@ final class IngresosBrutosListadoFiltros
             sprintf('%04d-%02d-%02d', $anio, $mes, $desdeDia),
             sprintf('%04d-%02d-%02d', $anio, $mes, $hastaDia),
         ];
+    }
+
+    /**
+     * Pago a cuenta Salta: se presenta por el día en que sale la mercadería.
+     * Sin fechas toma hoy; sin hasta (o anterior al desde) es un solo día.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function rangoActaSalta(string $desde, string $hasta): array
+    {
+        $desde = self::esFechaIso($desde) ? $desde : date('Y-m-d');
+        $hasta = self::esFechaIso($hasta) && $hasta >= $desde ? $hasta : $desde;
+
+        return [$desde, $hasta];
+    }
+
+    private static function esFechaIso(string $fecha): bool
+    {
+        return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $fecha, $m) === 1
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
     }
 
     /**
@@ -254,7 +281,7 @@ final class IngresosBrutosListadoFiltros
     /**
      * Fija la provincia del fisco según el tipo:
      * CABA 901, Río Negro 916, Salta 917, resto Buenos Aires 902.
-     * AGIP, Rentas RN y Salta son DDJJ mensuales.
+     * AGIP, Rentas RN y Salta SIRCAR son DDJJ mensuales; el pago a cuenta de Salta va por día.
      *
      * @param  array<string, mixed>  $filtros
      * @return array<string, mixed>
@@ -277,7 +304,15 @@ final class IngresosBrutosListadoFiltros
             $filtros['provincia_id'] = $provincia['id'];
         }
 
-        if (self::esPresentacionAgip($tipo) || self::esPresentacionRioNegro($tipo) || self::esPresentacionSalta($tipo)) {
+        if (self::esActaSalta($tipo)) {
+            // Si el tipo salió de la preferencia del usuario, las fechas son las de otra liquidación.
+            $porFechas = (int) ($filtros['liquidacion'] ?? 0) === 0;
+            [$filtros['fecha_desde'], $filtros['fecha_hasta']] = self::rangoActaSalta(
+                $porFechas ? (string) ($filtros['fecha_desde'] ?? '') : '',
+                $porFechas ? (string) ($filtros['fecha_hasta'] ?? '') : '',
+            );
+            $filtros['liquidacion'] = 0;
+        } elseif (self::esPresentacionAgip($tipo) || self::esPresentacionRioNegro($tipo) || self::esPresentacionSaltaSircar($tipo)) {
             $filtros['liquidacion'] = 3;
             $periodo = (string) ($filtros['periodo'] ?? self::periodoDefault());
             [$desde, $hasta] = self::rangoDesdeLiquidacion($periodo, 3);
@@ -344,7 +379,7 @@ final class IngresosBrutosListadoFiltros
         $liq = (int) ($filtros['liquidacion'] ?? 0);
         $etiqueta = self::LIQUIDACIONES[$liq] ?? '';
         $fmt = static fn (string $iso) => date('d/m/Y', strtotime($iso));
-        $rango = $fmt($desde).' — '.$fmt($hasta);
+        $rango = $desde === $hasta ? $fmt($desde) : $fmt($desde).' — '.$fmt($hasta);
 
         return $etiqueta !== '' ? $etiqueta.' ('.$rango.')' : $rango;
     }

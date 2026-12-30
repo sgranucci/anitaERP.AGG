@@ -5,11 +5,18 @@ namespace App\Console\Commands;
 use App\Models\Configuracion\Empresa;
 use App\Services\Caja\InterbankingService;
 use App\Services\Caja\InterbankingTransferenciaPersistenciaService;
+use App\Support\Interbanking\InterbankingCalendarioSync;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class InterbankingPersistirTransferencias extends Command
 {
+    private const CACHE_FALLAS_ACCESO = 'interbanking:transferencias:fallas_acceso_seguidas';
+
+    /** Fallas de acceso seguidas que se toleran como aviso; la siguiente marca error. */
+    private const FALLAS_ACCESO_TOLERADAS = 2;
+
     protected $signature = 'interbanking:persistir-transferencias
                             {--dias=14 : Días calendario hacia atrás incluyendo hoy (máx. 60 por consulta API)}';
 
@@ -47,10 +54,24 @@ class InterbankingPersistirTransferencias extends Command
                 return self::SUCCESS;
             }
 
+            // Interbanking rechaza el acceso de forma aislada y la corrida siguiente anda. Si persiste
+            // (credenciales vencidas) o no hay otra corrida en el día, se marca error.
+            if (self::erroresSonSoloDeAcceso($resultado['errores']) && InterbankingCalendarioSync::debeSincronizarHorario()) {
+                $fallas = (int) Cache::get(self::CACHE_FALLAS_ACCESO, 0) + 1;
+                Cache::put(self::CACHE_FALLAS_ACCESO, $fallas, now()->addHours(3));
+                if ($fallas <= self::FALLAS_ACCESO_TOLERADAS) {
+                    $this->warn('Interbanking no dio acceso ('.$fallas.' seguida/s); se reintenta en la próxima corrida.');
+
+                    return self::SUCCESS;
+                }
+            }
+
             $this->error('No se pudo sincronizar ninguna empresa.');
 
             return self::FAILURE;
         }
+
+        Cache::forget(self::CACHE_FALLAS_ACCESO);
 
         $this->info(
             'Transferencias: '.$resultado['filas_guardadas'].' fila(s) procesada(s) en '
@@ -58,6 +79,25 @@ class InterbankingPersistirTransferencias extends Command
         );
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<int|string, string>  $errores
+     */
+    private static function erroresSonSoloDeAcceso(array $errores): bool
+    {
+        if ($errores === []) {
+            return false;
+        }
+
+        foreach ($errores as $mensaje) {
+            $m = mb_strtolower((string) $mensaje);
+            if (! str_contains($m, 'invalid client id or secret') && ! str_contains($m, 'no hay token de interbanking')) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

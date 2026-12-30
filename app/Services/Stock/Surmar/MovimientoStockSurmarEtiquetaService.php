@@ -49,9 +49,18 @@ class MovimientoStockSurmarEtiquetaService
     /**
      * @return array<string, mixed>
      */
-    public function resolverEscaneo(string $raw, ?int $empresaId = null, bool $soloDisponible = true): array
+    public function resolverEscaneo(string $raw, ?int $empresaId = null): array
     {
-        return SurmarEtiquetaLookupSupport::resolver($raw, $empresaId, $soloDisponible)['payload'];
+        // AP, DES y TRA pueden releer la misma etiqueta. Solo se rechaza ANULADA.
+        $resuelto = SurmarEtiquetaLookupSupport::resolver($raw, $empresaId, false);
+        $eti = $resuelto['etiqueta'];
+        if (! $this->etiquetaUsableEnMovimiento($eti)) {
+            throw ValidationException::withMessages([
+                'etiqueta' => 'Etiqueta #'.$eti->id.' no se puede usar ('.$eti->estado.').',
+            ]);
+        }
+
+        return $resuelto['payload'];
     }
 
     public function zplParaEtiqueta(int $etiquetaId): string
@@ -111,7 +120,7 @@ class MovimientoStockSurmarEtiquetaService
      * @param  list<int>  $movimientoIds
      * @return array{reactivadas:int, hijas_anuladas:int, consumos_borrados:int}
      */
-    public function revertirEtiquetasPorMovimientos(array $movimientoIds): array
+    public function revertirEtiquetasPorMovimientos(array $movimientoIds, bool $anularHijas = true): array
     {
         $stats = ['reactivadas' => 0, 'hijas_anuladas' => 0, 'consumos_borrados' => 0];
         // AGG / no-Bierzo: no tocar tablas Surmar (id 3 = Rebisco; stock_etiqueta puede no existir).
@@ -183,33 +192,61 @@ class MovimientoStockSurmarEtiquetaService
         }
 
         if ($etiquetaConsumidaIds !== []) {
-            $quedan = DB::table('stock_etiqueta_consumo')
-                ->whereIn('etiqueta_id', $etiquetaConsumidaIds)
-                ->pluck('etiqueta_id')
-                ->map(fn ($v) => (int) $v)
-                ->unique()
-                ->all();
-            $reactivar = array_values(array_diff($etiquetaConsumidaIds, $quedan));
-            if ($reactivar !== []) {
-                $n = Stock_Etiqueta::query()
-                    ->where('empresa_id', SurmarSupport::EMPRESA_ID)
-                    ->whereIn('id', $reactivar)
-                    ->where('estado', SurmarSupport::ESTADO_CONSUMIDA)
-                    ->update(['estado' => SurmarSupport::ESTADO_DISPONIBLE, 'updated_at' => now()]);
-                $stats['reactivadas'] = (int) $n;
-            }
+            $stats['reactivadas'] = $this->sincronizarEstadoTrasConsumos($etiquetaConsumidaIds);
         }
 
-        foreach ($hijas as $hija) {
-            if ($hija->estado === SurmarSupport::ESTADO_ANULADA) {
-                continue;
+        if ($anularHijas) {
+            foreach ($hijas as $hija) {
+                if ($hija->estado === SurmarSupport::ESTADO_ANULADA) {
+                    continue;
+                }
+                $hija->estado = SurmarSupport::ESTADO_ANULADA;
+                $hija->save();
+                $stats['hijas_anuladas']++;
             }
-            $hija->estado = SurmarSupport::ESTADO_ANULADA;
-            $hija->save();
-            $stats['hijas_anuladas']++;
         }
 
         return $stats;
+    }
+
+    /**
+     * Hijas AP vigentes agrupadas por renglón, para conservar IDs al actualizar.
+     *
+     * @return array{lineas:list<array{id:int, articulo_id:int}>, hijas_por_am:array<int, list<Stock_Etiqueta>>}
+     */
+    public function snapshotHijasAp(int $movimientoId): array
+    {
+        $out = ['lineas' => [], 'hijas_por_am' => []];
+        if ($movimientoId <= 0 || ! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            return $out;
+        }
+
+        $lineas = $this->lineasProductoSurmar($movimientoId);
+        foreach ($lineas as $linea) {
+            $out['lineas'][] = [
+                'id' => (int) $linea->id,
+                'articulo_id' => (int) $linea->articulo_id,
+            ];
+        }
+
+        $hijas = Stock_Etiqueta::query()
+            ->where('empresa_id', SurmarSupport::EMPRESA_ID)
+            ->where('origen_id', $movimientoId)
+            ->where('origen_tipo', SurmarSupport::ORIGEN_AP)
+            ->where('estado', '!=', SurmarSupport::ESTADO_ANULADA)
+            ->orderBy('anita_nro_apertura')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($hijas as $eti) {
+            $amId = (int) ($eti->origen_linea_id ?: $eti->articulo_movimiento_id);
+            if ($amId <= 0) {
+                continue;
+            }
+            $out['hijas_por_am'][$amId][] = $eti;
+        }
+
+        return $out;
     }
 
     /**
@@ -221,8 +258,9 @@ class MovimientoStockSurmarEtiquetaService
         Tipotransaccion_Stock $tipo,
         array $data,
         string $funcion,
+        array $snapshotHijasAp = [],
     ): array {
-        $stats = ['consumos' => 0, 'etiquetas_hijas' => 0, 'salidas_des' => 0, 'hijas_ids' => []];
+        $stats = ['consumos' => 0, 'etiquetas_hijas' => 0, 'salidas_des' => 0, 'hijas_ids' => [], 'hijas_nuevas_ids' => []];
         if (! in_array($funcion, ['create', 'update'], true)) {
             return $stats;
         }
@@ -281,16 +319,30 @@ class MovimientoStockSurmarEtiquetaService
 
         $origenTipo = $abrev === 'DES' ? SurmarSupport::ORIGEN_DES : SurmarSupport::ORIGEN_AP;
         if ($abrev === 'AP') {
-            $this->crearEtiquetasHijasDesdeEmisionAp(
-                $lineasProducto,
-                $empresaId,
-                (int) $movimiento->id,
-                $depositoForm,
-                $loteCab,
-                $fechaEmisionEtiqueta,
-                $data,
-                $stats,
-            );
+            if ($funcion === 'update') {
+                $this->sincronizarHijasApEnUpdate(
+                    $lineasProducto,
+                    $empresaId,
+                    (int) $movimiento->id,
+                    $depositoForm,
+                    $loteCab,
+                    $fechaEmisionEtiqueta,
+                    $data,
+                    $snapshotHijasAp,
+                    $stats,
+                );
+            } else {
+                $this->crearEtiquetasHijasDesdeEmisionAp(
+                    $lineasProducto,
+                    $empresaId,
+                    (int) $movimiento->id,
+                    $depositoForm,
+                    $loteCab,
+                    $fechaEmisionEtiqueta,
+                    $data,
+                    $stats,
+                );
+            }
         } else {
             $this->crearEtiquetasHijas(
                 $lineasProducto,
@@ -417,9 +469,15 @@ class MovimientoStockSurmarEtiquetaService
                     'etiquetas_consumo_id' => 'Etiqueta #'.$etiquetaId.' no encontrada.',
                 ]);
             }
-            if ($eti->estado !== SurmarSupport::ESTADO_DISPONIBLE) {
+            if ($eti->estado === SurmarSupport::ESTADO_ANULADA) {
                 throw ValidationException::withMessages([
-                    'etiquetas_consumo_id' => 'Etiqueta #'.$etiquetaId.' ya no está DISPONIBLE.',
+                    'etiquetas_consumo_id' => 'Etiqueta #'.$etiquetaId.' está ANULADA.',
+                ]);
+            }
+            // AP, DES y TRA dejan la etiqueta usable: el mismo bulto se puede leer varias veces.
+            if (! $this->etiquetaUsableEnMovimiento($eti)) {
+                throw ValidationException::withMessages([
+                    'etiquetas_consumo_id' => 'Etiqueta #'.$etiquetaId.' no se puede usar ('.$eti->estado.').',
                 ]);
             }
 
@@ -449,7 +507,9 @@ class MovimientoStockSurmarEtiquetaService
                 'updated_at' => $now,
             ]);
 
-            $eti->update(['estado' => SurmarSupport::ESTADO_CONSUMIDA]);
+            if ($eti->estado !== SurmarSupport::ESTADO_DISPONIBLE) {
+                $eti->update(['estado' => SurmarSupport::ESTADO_DISPONIBLE]);
+            }
             $stats['consumos']++;
 
             if ($movDes && $tipoDes) {
@@ -516,6 +576,7 @@ class MovimientoStockSurmarEtiquetaService
             ]);
             $stats['etiquetas_hijas']++;
             $stats['hijas_ids'][] = (int) $hija->id;
+            $stats['hijas_nuevas_ids'][] = (int) $hija->id;
         }
     }
 
@@ -524,7 +585,7 @@ class MovimientoStockSurmarEtiquetaService
      *
      * @param  \Illuminate\Support\Collection<int, Articulo_Movimiento>  $lineasProducto
      * @param  array<string, mixed>  $data
-     * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>}  $stats
+     * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>, hijas_nuevas_ids?:list<int>}  $stats
      */
     private function crearEtiquetasHijasDesdeEmisionAp(
         $lineasProducto,
@@ -537,7 +598,8 @@ class MovimientoStockSurmarEtiquetaService
         array &$stats,
     ): void {
         $emisiones = $this->emisionPorLineaProductoDesdeRequest($data);
-        $this->assertEmisionApCompleta($emisiones, $lineasProducto->count());
+        $parcial = ! empty($data['surmar_emision_ap_parcial']);
+        $this->assertEmisionApCompleta($emisiones, $lineasProducto->count(), $parcial);
 
         $now = now();
         $usuarioId = (int) (Auth::id() ?: 0);
@@ -549,6 +611,10 @@ class MovimientoStockSurmarEtiquetaService
 
         foreach ($lineasProducto->values() as $idx => $linea) {
             $emi = $emisiones[$idx] ?? null;
+            $unidadesPrevias = is_array($emi) ? array_values((array) ($emi['unidades'] ?? [])) : [];
+            if ($parcial && $unidadesPrevias === []) {
+                continue;
+            }
             if (! is_array($emi)) {
                 throw ValidationException::withMessages([
                     'etiquetas_emision_linea' => 'Surmar AP: falta emisión de etiquetas en el renglón '.($idx + 1).'.',
@@ -642,7 +708,224 @@ class MovimientoStockSurmarEtiquetaService
                 ]);
                 $stats['etiquetas_hijas']++;
                 $stats['hijas_ids'][] = (int) $hija->id;
+                $stats['hijas_nuevas_ids'][] = (int) $hija->id;
             }
+        }
+    }
+
+    /**
+     * En edición AP conserva IDs de hijas si la emisión no cambió, y crea solo las nuevas.
+     *
+     * @param  \Illuminate\Support\Collection<int, Articulo_Movimiento>  $lineasProducto
+     * @param  array<string, mixed>  $data
+     * @param  array{lineas?:list<array{id:int, articulo_id:int}>, hijas_por_am?:array<int, list<Stock_Etiqueta>>}  $snapshot
+     * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>, hijas_nuevas_ids?:list<int>}  $stats
+     */
+    private function sincronizarHijasApEnUpdate(
+        $lineasProducto,
+        int $empresaId,
+        int $movimientoId,
+        int $depositoForm,
+        string $loteCab,
+        string $fecha,
+        array $data,
+        array $snapshot,
+        array &$stats,
+    ): void {
+        $emisiones = $this->emisionPorLineaProductoDesdeRequest($data);
+        $parcial = ! empty($data['surmar_emision_ap_parcial']);
+        $this->assertEmisionApCompleta($emisiones, $lineasProducto->count(), $parcial);
+
+        $lineasSnap = array_values((array) ($snapshot['lineas'] ?? []));
+        $hijasPorAm = (array) ($snapshot['hijas_por_am'] ?? []);
+        $conservadas = [];
+
+        foreach ($lineasProducto->values() as $idx => $linea) {
+            $emi = $emisiones[$idx] ?? null;
+            $unidades = is_array($emi) ? array_values((array) ($emi['unidades'] ?? [])) : [];
+            $snapLinea = $lineasSnap[$idx] ?? null;
+            $oldAmId = is_array($snapLinea) ? (int) ($snapLinea['id'] ?? 0) : 0;
+            $oldHijas = $oldAmId > 0 ? array_values((array) ($hijasPorAm[$oldAmId] ?? [])) : [];
+            $mismoArticulo = is_array($snapLinea) && (int) ($snapLinea['articulo_id'] ?? 0) === (int) $linea->articulo_id;
+
+            if ($unidades === [] && $parcial && $mismoArticulo && $oldHijas !== []) {
+                $this->relinkHijasAp($oldHijas, $linea, $depositoForm, $loteCab, $stats, false);
+                foreach ($oldHijas as $hija) {
+                    $conservadas[(int) $hija->id] = true;
+                }
+
+                continue;
+            }
+
+            if ($mismoArticulo && $this->hijasApCoincidenConEmision($oldHijas, is_array($emi) ? $emi : [])) {
+                $this->relinkHijasAp($oldHijas, $linea, $depositoForm, $loteCab, $stats, false);
+                foreach ($oldHijas as $hija) {
+                    $conservadas[(int) $hija->id] = true;
+                }
+
+                continue;
+            }
+
+            $this->anularHijasAp($oldHijas, $stats);
+
+            if ($unidades === []) {
+                if ($parcial) {
+                    continue;
+                }
+                throw ValidationException::withMessages([
+                    'etiquetas_emision_linea' => 'Surmar AP: falta emisión de etiquetas en el renglón '.($idx + 1).'.',
+                ]);
+            }
+
+            $this->crearEtiquetasHijasDesdeEmisionAp(
+                collect([$linea]),
+                $empresaId,
+                $movimientoId,
+                $depositoForm,
+                $loteCab,
+                $fecha,
+                [
+                    'etiquetas_emision_linea' => [0 => $emi],
+                    'articulos_id' => [(int) $linea->articulo_id],
+                    'cantidades' => [(float) $linea->cantidad],
+                ],
+                $stats,
+            );
+        }
+
+        foreach ($hijasPorAm as $lista) {
+            foreach ((array) $lista as $hija) {
+                if (! $hija instanceof Stock_Etiqueta) {
+                    continue;
+                }
+                if (! isset($conservadas[(int) $hija->id])) {
+                    $this->anularHijasAp([$hija], $stats);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  list<Stock_Etiqueta>  $hijas
+     * @param  array{consumos:int, etiquetas_hijas:int, salidas_des:int, hijas_ids:list<int>, hijas_nuevas_ids?:list<int>}  $stats
+     */
+    private function relinkHijasAp(array $hijas, Articulo_Movimiento $linea, int $depositoForm, string $loteCab, array &$stats, bool $nueva): void
+    {
+        $now = now();
+        $depositoHija = (int) ($linea->deposito_id ?: $depositoForm);
+        foreach ($hijas as $hija) {
+            if (! $hija instanceof Stock_Etiqueta) {
+                continue;
+            }
+            $hija->origen_linea_id = (int) $linea->id;
+            $hija->articulo_movimiento_id = (int) $linea->id;
+            $hija->deposito_id = $depositoHija > 0 ? $depositoHija : null;
+            $hija->lote_proveedor = mb_substr($loteCab, 0, 30);
+            $hija->save();
+
+            DB::table('stock_etiqueta_movimiento')->insert([
+                'etiqueta_id' => $hija->id,
+                'articulo_movimiento_id' => $linea->id,
+                'rol' => 'ENTRADA',
+                'deposito_origen_id' => null,
+                'deposito_destino_id' => $depositoHija > 0 ? $depositoHija : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $stats['etiquetas_hijas']++;
+            $stats['hijas_ids'][] = (int) $hija->id;
+            if ($nueva) {
+                $stats['hijas_nuevas_ids'][] = (int) $hija->id;
+            }
+        }
+    }
+
+    /**
+     * @param  list<Stock_Etiqueta>|array<int, mixed>  $hijas
+     * @param  array<string, mixed>  $emi
+     */
+    private function hijasApCoincidenConEmision(array $hijas, array $emi): bool
+    {
+        $unidades = array_values((array) ($emi['unidades'] ?? []));
+        if ($hijas === [] || $unidades === [] || count($hijas) !== count($unidades)) {
+            return false;
+        }
+        $separa = (int) ($emi['separa_unidadmedida_id'] ?? 0);
+        $cantUnid = max(1, min(50, (int) ($emi['cant_unid_separa'] ?? 1)));
+        if (count($unidades) !== $cantUnid) {
+            return false;
+        }
+
+        foreach ($hijas as $i => $hija) {
+            if (! $hija instanceof Stock_Etiqueta) {
+                return false;
+            }
+            $u = $unidades[$i] ?? null;
+            if (! is_array($u)) {
+                return false;
+            }
+            $nro = max(1, (int) ($u['nro_apertura'] ?? ($i + 1)));
+            if ((int) ($hija->anita_nro_apertura ?: ($i + 1)) !== $nro) {
+                return false;
+            }
+            if ($separa > 0 && (int) $hija->separa_unidadmedida_id !== $separa) {
+                return false;
+            }
+            if ((int) $hija->cant_unid_separa !== $cantUnid) {
+                return false;
+            }
+            $pesoTara = max(0, (float) $hija->peso_bruto - (float) $hija->peso_neto);
+            if (! $this->mismoDecimal((float) $hija->cant_pieza, (float) ($u['cant_pieza'] ?? 1))
+                || ! $this->mismoDecimal((float) $hija->peso_bruto, (float) ($u['peso_bruto'] ?? 0))
+                || ! $this->mismoDecimal((float) $hija->peso_neto, (float) ($u['peso_neto'] ?? 0))
+                || ! $this->mismoDecimal($pesoTara, (float) ($u['peso_tara'] ?? 0))) {
+                return false;
+            }
+            $vtoHija = optional($hija->fecha_vto)->format('Y-m-d') ?: '';
+            $vtoEmi = isset($u['fecha_vto']) ? substr((string) $u['fecha_vto'], 0, 10) : '';
+            if ($vtoEmi !== '' && $vtoHija !== $vtoEmi) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function mismoDecimal(float $a, float $b): bool
+    {
+        return abs($a - $b) < 0.00015;
+    }
+
+    /**
+     * @param  list<Stock_Etiqueta>|array<int, mixed>  $hijas
+     * @param  array{hijas_anuladas?:int}  $stats
+     */
+    private function anularHijasAp(array $hijas, array &$stats): void
+    {
+        $ids = [];
+        foreach ($hijas as $hija) {
+            if ($hija instanceof Stock_Etiqueta && $hija->estado !== SurmarSupport::ESTADO_ANULADA) {
+                $ids[] = (int) $hija->id;
+            }
+        }
+        if ($ids === []) {
+            return;
+        }
+
+        $fresh = Stock_Etiqueta::query()->whereIn('id', $ids)->lockForUpdate()->get();
+        $usadas = DB::table('stock_etiqueta_consumo')
+            ->whereIn('etiqueta_id', $ids)
+            ->pluck('etiqueta_id');
+        if ($usadas->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'etiquetas' => 'No se puede modificar: etiqueta(s) hija ya usada(s) en otro movimiento: #'
+                    .$usadas->unique()->implode(', #').'.',
+            ]);
+        }
+
+        foreach ($fresh as $hija) {
+            $hija->estado = SurmarSupport::ESTADO_ANULADA;
+            $hija->save();
         }
     }
 
@@ -695,7 +978,7 @@ class MovimientoStockSurmarEtiquetaService
     /**
      * @param  array<int, array<string, mixed>>  $emisiones
      */
-    private function assertEmisionApCompleta(array $emisiones, int $cantLineas): void
+    private function assertEmisionApCompleta(array $emisiones, int $cantLineas, bool $parcial = false): void
     {
         if ($cantLineas <= 0) {
             throw ValidationException::withMessages([
@@ -703,12 +986,29 @@ class MovimientoStockSurmarEtiquetaService
             ]);
         }
         $faltan = [];
+        $alguna = false;
         for ($i = 0; $i < $cantLineas; $i++) {
             $emi = $emisiones[$i] ?? null;
             $unidades = is_array($emi) ? array_values((array) ($emi['unidades'] ?? [])) : [];
             if ($unidades === []) {
-                $faltan[] = (string) ($i + 1);
+                if (! $parcial) {
+                    $faltan[] = (string) ($i + 1);
+                }
+
+                continue;
             }
+            $alguna = true;
+            $cantUnid = max(1, min(50, (int) ($emi['cant_unid_separa'] ?? 1)));
+            if (count($unidades) !== $cantUnid) {
+                throw ValidationException::withMessages([
+                    'etiquetas_emision_linea' => 'Surmar AP renglón '.($i + 1).': cantidad que separa ('.$cantUnid.') no coincide con unidades cargadas ('.count($unidades).').',
+                ]);
+            }
+        }
+        if ($parcial && ! $alguna) {
+            throw ValidationException::withMessages([
+                'etiquetas_emision_linea' => 'Surmar AP: emití al menos un renglón antes de grabar.',
+            ]);
         }
         if ($faltan !== []) {
             throw ValidationException::withMessages([
@@ -760,7 +1060,6 @@ class MovimientoStockSurmarEtiquetaService
     {
         $rawLinea = $data['etiquetas_consumo_linea'] ?? null;
         $porLinea = [];
-        $vistos = [];
 
         if (is_array($rawLinea) && $rawLinea !== []) {
             foreach ($rawLinea as $idx => $idsRaw) {
@@ -774,12 +1073,6 @@ class MovimientoStockSurmarEtiquetaService
                     if ($id <= 0) {
                         continue;
                     }
-                    if (isset($vistos[$id])) {
-                        throw ValidationException::withMessages([
-                            'etiquetas_consumo_linea' => 'Etiqueta #'.$id.' repetida en más de un renglón.',
-                        ]);
-                    }
-                    $vistos[$id] = true;
                     $ids[$id] = $id;
                 }
                 $porLinea[$idx] = array_values($ids);
@@ -934,9 +1227,132 @@ class MovimientoStockSurmarEtiquetaService
             ->where('estado', '!=', SurmarSupport::ESTADO_ANULADA)
             ->orderBy('id')
             ->get()
-            ->map(fn (Stock_Etiqueta $eti) => SurmarEtiquetaLookupSupport::payload($eti))
+            ->map(function (Stock_Etiqueta $eti) {
+                $payload = SurmarEtiquetaLookupSupport::payload($eti);
+                $payload['origen_linea_id'] = (int) ($eti->origen_linea_id ?: $eti->articulo_movimiento_id);
+                $payload['separa_unidadmedida_id'] = (int) ($eti->separa_unidadmedida_id ?? 0);
+                $payload['cant_unid_separa'] = (int) ($eti->cant_unid_separa ?? 0);
+                $payload['peso_tara'] = max(0, (float) $eti->peso_bruto - (float) $eti->peso_neto);
+
+                return $payload;
+            })
             ->values()
             ->all();
+    }
+
+    /**
+     * Anula una etiqueta AP emitida de más. El renglón conserva al menos una hija vigente.
+     *
+     * @return array{hijas: list<array<string, mixed>>, emision: array<int, array<string, mixed>>}
+     */
+    public function anularHijaApEmitida(int $movimientoId, int $etiquetaId): array
+    {
+        if ($movimientoId <= 0 || $etiquetaId <= 0 || ! SurmarSupport::esEmpresaSurmar(SurmarSupport::EMPRESA_ID)) {
+            throw ValidationException::withMessages([
+                'etiqueta' => 'Movimiento o etiqueta inválidos.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($movimientoId, $etiquetaId) {
+            $mov = MovimientoStock::query()->with('tipotransaccion_stock')->find($movimientoId);
+            if (! $mov) {
+                throw ValidationException::withMessages([
+                    'etiqueta' => 'Movimiento no encontrado.',
+                ]);
+            }
+            $abrev = strtoupper(trim((string) ($mov->tipotransaccion_stock->abreviatura ?? '')));
+            if ($abrev !== 'AP') {
+                throw ValidationException::withMessages([
+                    'etiqueta' => 'Solo se pueden anular etiquetas emitidas de un AP.',
+                ]);
+            }
+
+            $hija = Stock_Etiqueta::query()
+                ->where('empresa_id', SurmarSupport::EMPRESA_ID)
+                ->whereKey($etiquetaId)
+                ->lockForUpdate()
+                ->first();
+            if (! $hija
+                || (int) $hija->origen_id !== $movimientoId
+                || (string) $hija->origen_tipo !== SurmarSupport::ORIGEN_AP) {
+                throw ValidationException::withMessages([
+                    'etiqueta' => 'La etiqueta #'.$etiquetaId.' no es una emisión de este AP.',
+                ]);
+            }
+            if ($hija->estado === SurmarSupport::ESTADO_ANULADA) {
+                throw ValidationException::withMessages([
+                    'etiqueta' => 'La etiqueta #'.$etiquetaId.' ya está anulada.',
+                ]);
+            }
+            $this->assertHijaApAnulable($hija);
+
+            $lineaId = (int) ($hija->origen_linea_id ?: $hija->articulo_movimiento_id);
+            $hermanas = Stock_Etiqueta::query()
+                ->where('empresa_id', SurmarSupport::EMPRESA_ID)
+                ->where('origen_id', $movimientoId)
+                ->where('origen_tipo', SurmarSupport::ORIGEN_AP)
+                ->where('estado', '!=', SurmarSupport::ESTADO_ANULADA)
+                ->where(function ($q) use ($lineaId, $hija) {
+                    if ($lineaId > 0) {
+                        $q->where('origen_linea_id', $lineaId)
+                            ->orWhere('articulo_movimiento_id', $lineaId);
+                    } else {
+                        $q->where('articulo_id', (int) $hija->articulo_id);
+                    }
+                })
+                ->lockForUpdate()
+                ->orderBy('anita_nro_apertura')
+                ->orderBy('id')
+                ->get();
+
+            if ($hermanas->count() <= 1) {
+                throw ValidationException::withMessages([
+                    'etiqueta' => 'Tiene que quedar al menos una etiqueta emitida en el renglón. Si la emisión está mal, volvé a emitir con F7 y actualizá.',
+                ]);
+            }
+
+            $hija->estado = SurmarSupport::ESTADO_ANULADA;
+            $hija->save();
+
+            $quedan = $hermanas
+                ->filter(fn (Stock_Etiqueta $e) => (int) $e->id !== $etiquetaId)
+                ->values();
+            $n = $quedan->count();
+            foreach ($quedan as $i => $eti) {
+                $eti->anita_nro_apertura = $i + 1;
+                $eti->cant_unid_separa = $n;
+                $eti->save();
+            }
+
+            return [
+                'hijas' => $this->hijasEmitidasPayload($movimientoId),
+                'emision' => $this->emisionApDesdeHijas($movimientoId),
+            ];
+        });
+    }
+
+    private function assertHijaApAnulable(Stock_Etiqueta $hija): void
+    {
+        if ($hija->estado === SurmarSupport::ESTADO_CONSUMIDA) {
+            throw ValidationException::withMessages([
+                'etiqueta' => 'No se puede anular: la etiqueta #'.$hija->id.' ya está consumida.',
+            ]);
+        }
+        if (DB::table('stock_etiqueta_consumo')->where('etiqueta_id', $hija->id)->exists()) {
+            throw ValidationException::withMessages([
+                'etiqueta' => 'No se puede anular: la etiqueta #'.$hija->id.' ya se usó en otro movimiento.',
+            ]);
+        }
+        $enCert = DB::table('certificado_senasa_surmar_etiqueta as ce')
+            ->join('certificado_senasa_surmar as c', 'c.id', '=', 'ce.certificado_senasa_surmar_id')
+            ->where('ce.etiqueta_id', $hija->id)
+            ->where('c.estado', '!=', CertificadoSenasaSurmar::ESTADO_ANULADO)
+            ->exists();
+        if ($enCert) {
+            throw ValidationException::withMessages([
+                'etiqueta' => 'No se puede anular: la etiqueta #'.$hija->id.' está en un certificado SENASA activo.',
+            ]);
+        }
     }
 
     /**
@@ -1087,6 +1503,35 @@ class MovimientoStockSurmarEtiquetaService
                 'etiquetas_consumo_linea' => 'Surmar '.$abrev.': cada ítem debe tener al menos una etiqueta. Faltan renglón(es): '.implode(', ', $faltan).'.',
             ]);
         }
+    }
+
+    /**
+     * El uso en AP, DES o TRA no cierra la etiqueta: puede volver a leerse.
+     * Al revertir un movimiento, una CONSUMIDA vieja vuelve a DISPONIBLE.
+     *
+     * @param  list<int>  $etiquetaIds
+     */
+    private function sincronizarEstadoTrasConsumos(array $etiquetaIds): int
+    {
+        $reactivadas = 0;
+        foreach ($etiquetaIds as $etiquetaId) {
+            $etiquetaId = (int) $etiquetaId;
+            if ($etiquetaId <= 0) {
+                continue;
+            }
+            $reactivadas += (int) Stock_Etiqueta::query()
+                ->where('empresa_id', SurmarSupport::EMPRESA_ID)
+                ->whereKey($etiquetaId)
+                ->where('estado', SurmarSupport::ESTADO_CONSUMIDA)
+                ->update(['estado' => SurmarSupport::ESTADO_DISPONIBLE, 'updated_at' => now()]);
+        }
+
+        return $reactivadas;
+    }
+
+    private function etiquetaUsableEnMovimiento(Stock_Etiqueta $eti): bool
+    {
+        return $eti->estado !== SurmarSupport::ESTADO_ANULADA;
     }
 
     public static function esLineaSalidaDesEtiqueta(?string $concepto): bool

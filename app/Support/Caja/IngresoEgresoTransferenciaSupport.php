@@ -82,17 +82,9 @@ final class IngresoEgresoTransferenciaSupport
             }
 
             $lineasValidas++;
-            $coef = 1.0;
-            if (function_exists('calculaCoeficienteMoneda')) {
-                $monedaRef = (int) ($monedaIds[0] ?? 0);
-                $monedaLin = (int) ($monedaIds[$i] ?? $monedaRef);
-                $cotiz = (float) ($cotizaciones[$i] ?? 1);
-                if ($monedaRef > 0 && $monedaLin > 0) {
-                    $coef = (float) calculaCoeficienteMoneda($monedaRef, $monedaLin, $cotiz);
-                }
-            }
-
-            $importe = round($monto * $coef, 2);
+            $monedaLin = (int) ($monedaIds[$i] ?? 1);
+            $cotiz = (float) ($cotizaciones[$i] ?? 1);
+            $importe = IngresoEgresoAsientoPesosSupport::aPesos($monto, $monedaLin > 0 ? $monedaLin : 1, $cotiz);
             if ($importe > 0) {
                 $totalEntrada += $importe;
                 $hayEntrada = true;
@@ -119,6 +111,8 @@ final class IngresoEgresoTransferenciaSupport
         $debes = array_values((array) ($data['debeasientos'] ?? []));
         $haberes = array_values((array) ($data['haberasientos'] ?? []));
         $cuentasContables = array_values((array) ($data['cuentacontable_ids'] ?? []));
+        $monedasAsiento = array_values((array) ($data['monedaasiento_ids'] ?? []));
+        $cotizAsiento = array_values((array) ($data['cotizacionasientos'] ?? []));
 
         $totalDebe = 0.0;
         $totalHaber = 0.0;
@@ -138,8 +132,10 @@ final class IngresoEgresoTransferenciaSupport
                 );
             }
             $lineasAsiento++;
-            $totalDebe += abs($debe);
-            $totalHaber += abs($haber);
+            $monedaLin = (int) ($monedasAsiento[$i] ?? 1);
+            $cotizLin = (float) ($cotizAsiento[$i] ?? 1);
+            $totalDebe += IngresoEgresoAsientoPesosSupport::aPesos(abs($debe), $monedaLin > 0 ? $monedaLin : 1, $cotizLin);
+            $totalHaber += IngresoEgresoAsientoPesosSupport::aPesos(abs($haber), $monedaLin > 0 ? $monedaLin : 1, $cotizLin);
         }
 
         if ($lineasAsiento < 2) {

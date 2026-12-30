@@ -216,6 +216,10 @@
 				var sku = ($target.val() || '').toString().trim();
 				if (!sku) {
 					// Enter con SKU vacío = anular renglón (todas las empresas).
+					if (($row.attr('data-oc-linea-con-recepcion') || '0') === '1') {
+						alert('No se puede quitar esta línea: ya está vinculada a una recepción.');
+						return;
+					}
 					var $siguiente = $row.nextAll(SELECTOR_FILA).first();
 					var $previo = $row.prevAll(SELECTOR_FILA).first();
 					var $btnEliminar = $row.find('.eliminar_ordencompra_articulo').first();

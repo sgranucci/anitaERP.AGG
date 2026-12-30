@@ -312,7 +312,7 @@ return [
         'refrescar_cache_anita' => filter_var(env('GASTRONOMIA_CONCILIACION_REFRESCAR_CACHE_ANITA', true), FILTER_VALIDATE_BOOLEAN),
         /** Reintentos bridge cuando usar_cache_anita=false o fallback live. */
         'anita_reintentos_bridge' => max(1, (int) env('GASTRONOMIA_CONCILIACION_ANITA_REINTENTOS_BRIDGE', 3)),
-        /** Control flash (Informix caja: flash_ayb + flash_estac) vs rendgastro neto por unidad de negocio (AyB / estacionamiento). */
+        /** Control flash (flash_caja o Informix caja según flash_caja_anita.escritura_habilitada: flash_ayb + flash_estac) vs rendgastro neto por unidad de negocio (AyB / estacionamiento). */
         'control_flash_habilitado' => filter_var(env('GASTRONOMIA_CONCILIACION_CONTROL_FLASH_HABILITADO', true), FILTER_VALIDATE_BOOLEAN),
         /**
          * Días hacia atrás respecto de la jornada del reporte para el cuadro FLASH.
@@ -349,7 +349,7 @@ return [
 
     /**
      * Timeout SOAP (segundos) solo para la lectura previa de último número ARCA en el POS.
-     * La emisión sigue usando ARCA_WSFE_SOAP_TIMEOUT_POS (p. ej. 18).
+     * La emisión sigue usando ARCA_WSFE_SOAP_TIMEOUT_POS (p. ej. 10).
      */
     'preview_arca_soap_timeout' => max(5, (int) env('GASTRONOMIA_PREVIEW_ARCA_SOAP_TIMEOUT', 10)),
 
@@ -668,6 +668,13 @@ return [
 
         return $map;
     })(),
+
+    /**
+     * Suspensión temporal del prorrateo (porcentaje objetivo = 0 %) por rango inclusivo de fecha_jornada (Y-m-d).
+     * Vacío = sin suspensión. Aplica a proceso manual y automático, pisando BD/mapa/default solo en esas jornadas.
+     */
+    'cierre_jornada_porcentaje_cero_desde' => env('GASTRONOMIA_CIERRE_JORNADA_PORCENTAJE_CERO_DESDE'),
+    'cierre_jornada_porcentaje_cero_hasta' => env('GASTRONOMIA_CIERRE_JORNADA_PORCENTAJE_CERO_HASTA'),
 
     /**
      * Auto-sanado del Informe Z desde el proceso (idempotente).

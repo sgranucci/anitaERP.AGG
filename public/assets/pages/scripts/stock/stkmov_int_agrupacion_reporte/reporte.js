@@ -48,15 +48,62 @@
         }
     }
 
+    function textoConsulta(linea) {
+        if (linea === 'bierzo') {
+            return 'Lee Anita Bierzo.';
+        }
+        if (linea === 'villafranca') {
+            return 'Lee Anita Villafranca.';
+        }
+
+        return 'Lee Anita Villafranca y Bierzo.';
+    }
+
     var form = document.getElementById('form-stkmov-int-agrupacion');
     if (form) {
         form.addEventListener('submit', function () {
             if (!form.checkValidity()) {
                 return;
             }
-            mostrar('Consultando movimientos…', 'Lee Anita Villafranca y Bierzo. Puede demorar. No cierre la página.');
+            var linea = (document.getElementById('linea') || {}).value || 'todos';
+            mostrar('Consultando movimientos…', textoConsulta(linea) + ' Puede demorar. No cierre la página.');
         });
     }
+
+    document.querySelectorAll('a.js-chip-linea').forEach(function (a) {
+        a.addEventListener('click', function (e) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                return;
+            }
+            e.preventDefault();
+            var linea = a.getAttribute('data-linea') || 'todos';
+            var hidden = document.getElementById('linea');
+            if (hidden) {
+                hidden.value = linea;
+            }
+            var params = new URLSearchParams();
+            var desde = document.getElementById('fecha_desde');
+            var hasta = document.getElementById('fecha_hasta');
+            var dto = document.getElementById('dto_cobro');
+            if (desde && desde.value) {
+                params.set('fecha_desde', desde.value);
+            }
+            if (hasta && hasta.value) {
+                params.set('fecha_hasta', hasta.value);
+            }
+            if (dto && dto.value) {
+                params.set('dto_cobro', dto.value);
+            }
+            params.set('linea', linea);
+            if (a.getAttribute('data-consultado') === '1') {
+                params.set('consultar', '1');
+                mostrar('Consultando movimientos…', textoConsulta(linea) + ' Puede demorar. No cierre la página.');
+            }
+            var destino = new URL(a.href, window.location.origin);
+            destino.search = params.toString();
+            window.location.href = destino.toString();
+        });
+    });
 
     document.querySelectorAll('a.js-export-tabla, a[href*="listar-reporte-stkmov-int-agrupacion"]').forEach(function (a) {
         a.addEventListener('click', function (e) {

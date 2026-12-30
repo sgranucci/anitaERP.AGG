@@ -591,11 +591,12 @@ final class GastronomiaCrownFacturaEmisionService
         bool $usaCaea,
         bool $forzarPvCaea,
     ): array {
-        $claseError = ArcaWsfeEmisionResiliencia::clasificarError($e->getMessage());
+        $textoFalla = \App\Support\Ventas\PosFallaArcaSupport::textoParaClasificar($e->getMessage());
+        $claseError = ArcaWsfeEmisionResiliencia::clasificarError($textoFalla);
 
         if ($claseError === ArcaWsfeEmisionResiliencia::CLASE_TRANSPORTE) {
             ArcaWsfeEmisionResiliencia::notificarFallaTransporteEmision(
-                $e->getMessage(),
+                $textoFalla,
                 null,
                 ['probe' => 'gastronomia_crown.emitir_factura'],
             );
@@ -609,7 +610,7 @@ final class GastronomiaCrownFacturaEmisionService
             'msg' => $e->getMessage(),
         ]);
 
-        if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($e->getMessage(), $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
+        if (! $forzarPvCaea && ArcaWsfeEmisionResiliencia::debeReintentarTransaccionConCaea($textoFalla, $usaCaea, null, (int) $cfg->puntoventa_caea_id > 0)) {
             Log::warning('gastronomia_crown.emitir_factura.reintento_caea', [
                 'cuenta_id' => $cuenta->id,
                 'pv_cae_fallado' => $puntoventaId,

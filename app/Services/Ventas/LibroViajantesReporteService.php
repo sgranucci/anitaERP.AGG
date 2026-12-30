@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Ventas;
 
 use App\Models\Caja\Cobranza;
+use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Cliente_Cuentacorriente_Aplicacion;
 use App\Models\Ventas\Vendedor;
 use App\Models\Ventas\Venta;
+use App\Models\Ventas\Venta_Emision;
 use App\Support\Configuracion\CotizacionVigenteSupport;
 use App\Support\Ventas\AnitaImport\ClienteCuentacorrienteAnitaImportClaveSupport;
 use App\Support\Ventas\IvaVentas\IvaVentasDesgloseSupport;
@@ -69,6 +71,8 @@ class LibroViajantesReporteService
                 $detalles[] = $fila;
             }
         }
+
+        $this->enriquecerClientes($detalles, $errores);
 
         $filas = $this->aplanarConCortes($detalles, $vendedores);
         $totales = $this->totalesDesdeDetalles($detalles);
@@ -222,6 +226,13 @@ class LibroViajantesReporteService
             $montos = IvaVentasDesgloseSupport::columnasDesdeVenta($venta, $coef);
             $gravado = (float) ($montos['neto_gravado'] ?? 0) + (float) ($montos['exento'] ?? 0) + (float) ($montos['no_gravado'] ?? 0);
             $total = (float) ($montos['total'] ?? 0);
+            $signoListado = $this->signoTipoAnita($abrev);
+            $signoDesglose = IvaVentasDesgloseSupport::signoVenta($venta);
+            if ($signoDesglose != 0.0 && abs($signoListado - $signoDesglose) > 0.1) {
+                $factor = $signoListado / $signoDesglose;
+                $gravado *= $factor;
+                $total *= $factor;
+            }
 
             $seccion = LibroViajantesListadoFiltros::esTipoDescuento($abrev)
                 ? LibroViajantesListadoFiltros::SECCION_DESCUENTOS
@@ -265,6 +276,7 @@ class LibroViajantesReporteService
                 'venta_id' => (int) $venta->id,
                 'clave' => $clave,
                 'fuente' => 'erp',
+                'orden_ymd' => $fechaYmd,
                 'nombreempresa' => (string) ($venta->puntoventas?->empresas?->nombre ?? ''),
             ]);
         }
@@ -297,6 +309,7 @@ class LibroViajantesReporteService
                 'ventasaplicados.clientes:id,codigo,nombre,numerodocumento',
                 'ventasaplicados.puntoventas:id,codigo,empresa_id',
                 'ventasaplicados.venta_impuestos',
+                'ventasaplicados.venta_emisiones.impuestos:id,valor,codigo',
             ])
             ->where('empresa_id', $empresaId)
             ->whereNotNull('cobranza_id')
@@ -344,22 +357,24 @@ class LibroViajantesReporteService
                 continue;
             }
 
-            $montoAp = round((float) ($app->total ?? 0) * $coef, 2);
+            $montoApAbs = abs(round((float) ($app->total ?? 0) * $coef, 2));
             $montosVenta = IvaVentasDesgloseSupport::columnasDesdeVenta($venta, 1.0);
             $gravadoVentaAbs = abs((float) ($montosVenta['neto_gravado'] ?? 0)
                 + (float) ($montosVenta['exento'] ?? 0)
                 + (float) ($montosVenta['no_gravado'] ?? 0));
             $totalVentaAbs = abs((float) ($montosVenta['total'] ?? 0));
+            $abrevFac = strtoupper(trim((string) ($venta->tipotransacciones?->abreviatura ?? '')));
+            $signo = $this->signoTipoAnita($abrevFac);
             $gravado = $totalVentaAbs > 0.0001
-                ? round($montoAp * $gravadoVentaAbs / $totalVentaAbs, 2)
+                ? round($signo * $montoApAbs * $gravadoVentaAbs / $totalVentaAbs, 2)
                 : 0.0;
+            $montoAp = round($signo * $montoApAbs, 2);
 
             $porc = (float) ($vendedor->comisioncobranza ?? 0);
             $comision = round($gravado * $porc / 100.0, 2);
 
             $nroRec = (int) ($cobranza->numerotransaccion ?? $cobranza->id);
             $claveCob = ClienteCuentacorrienteAnitaImportClaveSupport::claveDocumento($tipCob, ' ', 0, $nroRec);
-            $abrevFac = strtoupper(trim((string) ($venta->tipotransacciones?->abreviatura ?? '')));
             $claveFac = ClienteCuentacorrienteAnitaImportClaveSupport::claveDesdeCodigoVenta((string) $venta->codigo)
                 ?? ClienteCuentacorrienteAnitaImportClaveSupport::claveDocumento(
                     $abrevFac,
@@ -375,12 +390,18 @@ class LibroViajantesReporteService
                 $cuit = trim((string) ($cliente?->numerodocumento ?? ''));
             }
 
+            $fechaComp = $this->fechaYmd($venta->fecha);
+            $letraFac = IvaVentasDesgloseSupport::letra($venta);
+            $sucFac = (int) preg_replace('/\D/', '', (string) ($venta->puntoventas?->codigo ?? '0'));
+            $nroFac = (int) $venta->numerocomprobante;
+
             $out[] = $this->filaDetalle([
                 'seccion' => LibroViajantesListadoFiltros::SECCION_COBRANZAS,
-                'tip' => $tipCob,
-                'numero' => (string) $nroRec,
-                'fecha' => $fechaYmd !== '' ? date('d/m/Y', strtotime($fechaYmd)) : '',
-                'fecha_ymd' => $fechaYmd,
+                'tip' => $abrevFac !== '' ? $abrevFac : $tipCob,
+                'numero' => $this->formatearNumeroDesdeCodigo((string) $venta->codigo, $nroFac),
+                'fecha' => $fechaComp !== '' ? date('d/m/Y', strtotime($fechaComp)) : '',
+                'fecha_ymd' => $fechaComp,
+                'orden_ymd' => $fechaYmd,
                 'cliente_id' => (int) ($cliente?->id ?? 0),
                 'cliente_codigo' => (string) ($cliente?->codigo ?? ''),
                 'cliente_nombre' => (string) ($cliente?->nombre ?? ''),
@@ -397,6 +418,37 @@ class LibroViajantesReporteService
                 'clave' => $clave,
                 'fuente' => 'erp',
             ]);
+
+            $totalVentaDoc = abs((float) ($venta->total ?? 0));
+            $coefPago = $totalVentaDoc > 0.0001
+                ? abs((float) ($app->total ?? 0)) / $totalVentaDoc
+                : 0.0;
+            $bonif = $this->bonificacionDesdeEmisionesErp($venta, $signo);
+            $filaNcb = $this->filaBonificacionCobranza(
+                $bonif,
+                $coefPago,
+                $coef,
+                $porc,
+                [
+                    'fecha_ymd' => $fechaComp,
+                    'orden_ymd' => $fechaYmd,
+                    'cliente_id' => (int) ($cliente?->id ?? 0),
+                    'cliente_codigo' => (string) ($cliente?->codigo ?? ''),
+                    'cliente_nombre' => (string) ($cliente?->nombre ?? ''),
+                    'cuit' => $cuit,
+                    'numero' => $this->formatearNumeroAnita($letraFac, $sucFac, $nroFac),
+                    'vendedor_id' => (int) $vendedor->id,
+                    'vendedor_codigo' => trim((string) ($vendedor->codigo ?? '')),
+                    'vendedor_nombre' => trim((string) ($vendedor->nombre ?? '')),
+                    'venta_id' => (int) $venta->id,
+                    'cobranza_id' => (int) $cobranza->id,
+                    'clave' => $clave.'|NCB',
+                    'fuente' => 'erp',
+                ],
+            );
+            if ($filaNcb !== null) {
+                $out[] = $filaNcb;
+            }
         }
 
         return $out;
@@ -493,6 +545,7 @@ class LibroViajantesReporteService
                 'vendedor_nombre' => trim((string) ($vendedor->nombre ?? '')),
                 'clave' => $clave,
                 'fuente' => 'anita',
+                'orden_ymd' => $fechaYmd,
             ]);
         }
 
@@ -548,6 +601,7 @@ class LibroViajantesReporteService
             }
         }
         $ventasIdx = $this->anitaReader->indexarVentasPorClave($lookups, $errores);
+        $stkmovIdx = $this->anitaReader->indexarStkmovPorClave($lookups, $errores);
 
         $out = [];
         foreach ($apps as $fila) {
@@ -595,20 +649,22 @@ class LibroViajantesReporteService
             if ($codMonAnita <= 0) {
                 $codMonAnita = 1;
             }
-            $fechaYmd = ClienteCuentacorrienteAnitaImportClaveSupport::fechaIsoDesdeAnita((int) ($fila['axp_fecha'] ?? 0));
+            $fechaCobYmd = ClienteCuentacorrienteAnitaImportClaveSupport::fechaIsoDesdeAnita((int) ($fila['axp_fecha'] ?? 0));
+            $fechaCompYmd = ClienteCuentacorrienteAnitaImportClaveSupport::fechaIsoDesdeAnita((int) ($ventaFila['ven_fecha'] ?? 0));
             $coef = $this->coeficienteMoneda(
                 $monedaId,
                 $codMonAnita,
                 (float) ($ventaFila['ven_cotizacion'] ?? 0),
-                $fechaYmd,
+                $fechaCobYmd,
                 $monedaOrigen,
             );
             if ($coef === null) {
                 continue;
             }
 
-            $montoApRaw = (float) ($fila['axp_monto_ap'] ?? 0);
-            $montoAp = round($montoApRaw * $coef, 2);
+            $signo = $this->signoTipoAnita($tipoFac);
+            $montoApRaw = abs((float) ($fila['axp_monto_ap'] ?? 0));
+            $montoAp = round($signo * $montoApRaw * $coef, 2);
             $gravadoVenta = (float) ($ventaFila['ven_gravado'] ?? 0)
                 + (float) ($ventaFila['ven_gravado_ot'] ?? 0)
                 + (float) ($ventaFila['ven_exento'] ?? 0);
@@ -617,23 +673,25 @@ class LibroViajantesReporteService
                 $gravadoVenta -= (float) ($ventaFila['ven_logistica'] ?? 0);
             }
             $montoVenta = (float) ($ventaFila['ven_monto'] ?? 0);
-            // C: axp_monto_ap * gravado / monto * coef
+            // C: axp_monto_ap * gravado / monto * coef, con signo del comprobante aplicado.
             $gravado = abs($montoVenta) > 0.0001
-                ? round($montoApRaw * $gravadoVenta / $montoVenta * $coef, 2)
+                ? round($signo * $montoApRaw * abs($gravadoVenta) / abs($montoVenta) * $coef, 2)
                 : 0.0;
 
             $porc = (float) ($vendedor->comisioncobranza ?? 0);
             $comision = round($gravado * $porc / 100.0, 2);
+            $clienteCodigo = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita(
+                (string) ($fila['axp_pro'] ?? $ventaFila['ven_cliente'] ?? ''),
+            );
 
             $out[] = $this->filaDetalle([
                 'seccion' => LibroViajantesListadoFiltros::SECCION_COBRANZAS,
-                'tip' => $tipoCob,
-                'numero' => (string) $nroRec,
-                'fecha' => $fechaYmd !== '' ? date('d/m/Y', strtotime($fechaYmd)) : '',
-                'fecha_ymd' => $fechaYmd,
-                'cliente_codigo' => ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita(
-                    (string) ($fila['axp_pro'] ?? $ventaFila['ven_cliente'] ?? ''),
-                ),
+                'tip' => $tipoFac,
+                'numero' => $this->formatearNumeroAnita($letraFac, $sucFac, $nroFac),
+                'fecha' => $fechaCompYmd !== '' ? date('d/m/Y', strtotime($fechaCompYmd)) : '',
+                'fecha_ymd' => $fechaCompYmd,
+                'orden_ymd' => $fechaCobYmd,
+                'cliente_codigo' => $clienteCodigo,
                 'cliente_nombre' => trim((string) ($ventaFila['ven_nombre_cliente'] ?? '')),
                 'cuit' => trim((string) ($ventaFila['ven_cuit_cli'] ?? '')),
                 'gravado' => $gravado,
@@ -646,6 +704,31 @@ class LibroViajantesReporteService
                 'clave' => $clave,
                 'fuente' => 'anita',
             ]);
+
+            $coefPago = abs($montoVenta) > 0.0001 ? $montoApRaw / abs($montoVenta) : 0.0;
+            $bonif = $this->bonificacionDesdeStkmov($stkmovIdx[$claveFac] ?? [], $signo);
+            $filaNcb = $this->filaBonificacionCobranza(
+                $bonif,
+                $coefPago,
+                $coef,
+                $porc,
+                [
+                    'fecha_ymd' => $fechaCompYmd,
+                    'orden_ymd' => $fechaCobYmd,
+                    'cliente_codigo' => $clienteCodigo,
+                    'cliente_nombre' => trim((string) ($ventaFila['ven_nombre_cliente'] ?? '')),
+                    'cuit' => trim((string) ($ventaFila['ven_cuit_cli'] ?? '')),
+                    'numero' => $this->formatearNumeroAnita($letraFac, $sucFac, $nroFac),
+                    'vendedor_id' => (int) $vendedor->id,
+                    'vendedor_codigo' => trim((string) ($vendedor->codigo ?? '')),
+                    'vendedor_nombre' => trim((string) ($vendedor->nombre ?? '')),
+                    'clave' => $clave.'|NCB',
+                    'fuente' => 'anita',
+                ],
+            );
+            if ($filaNcb !== null) {
+                $out[] = $filaNcb;
+            }
         }
 
         return $out;
@@ -696,7 +779,9 @@ class LibroViajantesReporteService
                     static fn (array $r) => ($r['seccion'] ?? '') === $seccion,
                 ));
                 usort($deSeccion, static function (array $a, array $b): int {
-                    $cmp = strcmp((string) ($a['fecha_ymd'] ?? ''), (string) ($b['fecha_ymd'] ?? ''));
+                    $oa = (string) (($a['orden_ymd'] ?? '') !== '' ? $a['orden_ymd'] : ($a['fecha_ymd'] ?? ''));
+                    $ob = (string) (($b['orden_ymd'] ?? '') !== '' ? $b['orden_ymd'] : ($b['fecha_ymd'] ?? ''));
+                    $cmp = strcmp($oa, $ob);
                     if ($cmp !== 0) {
                         return $cmp;
                     }
@@ -721,6 +806,7 @@ class LibroViajantesReporteService
                     self::acumular($totVend, $row);
                     self::acumular($totalGral, $row);
                 }
+                self::cerrarComision($totSec);
 
                 $filas[] = $this->filaCorte(array_merge($totSec, [
                     'tipo_fila' => 'subtotal_seccion',
@@ -730,6 +816,7 @@ class LibroViajantesReporteService
                 ]));
             }
 
+            self::cerrarComision($totVend);
             $filas[] = $this->filaCorte(array_merge($totVend, [
                 'tipo_fila' => 'subtotal_vendedor',
                 'cliente_nombre' => 'Totales de: ('.$codVend.') '.$nombre,
@@ -739,6 +826,7 @@ class LibroViajantesReporteService
         }
 
         if ($detalles !== []) {
+            self::cerrarComision($totalGral);
             $filas[] = $this->filaCorte(array_merge($totalGral, [
                 'tipo_fila' => 'total_final',
                 'cliente_nombre' => 'Total general',
@@ -758,6 +846,7 @@ class LibroViajantesReporteService
         foreach ($detalles as $d) {
             self::acumular($t, $d);
         }
+        self::cerrarComision($t);
         $t['cantidad_detalle'] = count($detalles);
         $t['cantidad_vendedores'] = count(array_unique(array_map(
             static fn (array $d) => (string) ($d['vendedor_codigo'] ?? ''),
@@ -787,10 +876,21 @@ class LibroViajantesReporteService
      */
     private static function acumular(array &$acc, array $fila): void
     {
-        foreach (['gravado', 'total', 'comision'] as $k) {
+        foreach (['gravado', 'total'] as $k) {
             $acc[$k] = round((float) ($acc[$k] ?? 0) + (float) ($fila[$k] ?? 0), 2);
         }
+        // l-viajante acumula gravado_ya_redondeado * % / 100 y recién redondea el total.
+        $acc['comision'] = (float) ($acc['comision'] ?? 0)
+            + ((float) ($fila['gravado'] ?? 0) * (float) ($fila['porcentaje'] ?? 0) / 100.0);
         $acc['cantidad_detalle'] = (int) ($acc['cantidad_detalle'] ?? 0) + 1;
+    }
+
+    /**
+     * @param  array<string, float|int>  $acc
+     */
+    private static function cerrarComision(array &$acc): void
+    {
+        $acc['comision'] = round((float) ($acc['comision'] ?? 0), 2);
     }
 
     /**
@@ -821,6 +921,7 @@ class LibroViajantesReporteService
             'cobranza_id' => 0,
             'clave' => '',
             'fuente' => '',
+            'orden_ymd' => '',
             'nombreempresa' => '',
         ], $extra);
     }
@@ -877,7 +978,198 @@ class LibroViajantesReporteService
 
     private function signoTipoAnita(string $tipo): float
     {
-        return in_array($tipo, ['NCR', 'NCA', 'NCB', 'NCC', 'NDA', 'NDR'], true) ? -1.0 : 1.0;
+        $tipo = strtoupper(trim($tipo));
+        if ($tipo === '' || $tipo === 'COA') {
+            return 1.0;
+        }
+        // checksigno: notas de crédito restan. NDA/NDR van a descuentos y también restan.
+        if (str_starts_with($tipo, 'NC') || in_array($tipo, ['NDA', 'NDR'], true)) {
+            return -1.0;
+        }
+
+        return 1.0;
+    }
+
+    /**
+     * l-viajante lee climae; si falta, completa con el maestro ERP.
+     *
+     * @param  list<array<string, mixed>>  $detalles
+     * @param  list<string>  $errores
+     */
+    private function enriquecerClientes(array &$detalles, array &$errores): void
+    {
+        $codigosAnita = [];
+        $codigosErp = [];
+        foreach ($detalles as $fila) {
+            $cod = trim((string) ($fila['cliente_codigo'] ?? ''));
+            if ($cod === '') {
+                continue;
+            }
+            $pad = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita($cod);
+            $codigosAnita[$pad] = $pad;
+            $erp = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoErp($cod);
+            $codigosErp[$erp] = $erp;
+            $codigosErp[$cod] = $cod;
+            $codigosErp[$pad] = $pad;
+        }
+        if ($codigosAnita === []) {
+            return;
+        }
+
+        $erpPorCodigo = [];
+        $clientes = Cliente::query()
+            ->whereIn('codigo', array_values($codigosErp))
+            ->get(['id', 'codigo', 'nombre', 'numerodocumento']);
+        foreach ($clientes as $cli) {
+            $cod = trim((string) $cli->codigo);
+            $erpPorCodigo[$cod] = $cli;
+            $erpPorCodigo[ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita($cod)] = $cli;
+            $erpPorCodigo[ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoErp($cod)] = $cli;
+        }
+
+        $climae = $this->anitaReader->indexarClimae(array_values($codigosAnita), $errores);
+
+        foreach ($detalles as $i => $fila) {
+            $cod = trim((string) ($fila['cliente_codigo'] ?? ''));
+            if ($cod === '') {
+                continue;
+            }
+            $pad = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoAnita($cod);
+            $erpCod = ClienteCuentacorrienteAnitaImportClaveSupport::clienteCodigoErp($cod);
+            $cliErp = $erpPorCodigo[$cod] ?? $erpPorCodigo[$pad] ?? $erpPorCodigo[$erpCod] ?? null;
+            $cliAnita = $climae[$pad] ?? null;
+
+            if ($cliAnita !== null) {
+                $nombre = trim((string) ($cliAnita['clim_nombre'] ?? ''));
+                $cuit = trim((string) ($cliAnita['clim_cuit'] ?? ''));
+                if ($nombre !== '') {
+                    $detalles[$i]['cliente_nombre'] = $nombre;
+                }
+                if ($cuit !== '') {
+                    $detalles[$i]['cuit'] = $cuit;
+                }
+            }
+            if ($cliErp !== null) {
+                if ((int) ($detalles[$i]['cliente_id'] ?? 0) <= 0) {
+                    $detalles[$i]['cliente_id'] = (int) $cliErp->id;
+                }
+                if (trim((string) ($detalles[$i]['cliente_nombre'] ?? '')) === '') {
+                    $detalles[$i]['cliente_nombre'] = trim((string) ($cliErp->nombre ?? ''));
+                }
+                if (trim((string) ($detalles[$i]['cuit'] ?? '')) === '') {
+                    $detalles[$i]['cuit'] = trim((string) ($cliErp->numerodocumento ?? ''));
+                }
+            }
+            if (($fila['fuente'] ?? '') === 'anita') {
+                $detalles[$i]['cliente_codigo'] = $pad;
+            }
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return array{neto: float, total: float}
+     */
+    private function bonificacionDesdeStkmov(array $lineas, float $signoComp): array
+    {
+        $precio = 0.0;
+        $neto = 0.0;
+        $total = 0.0;
+        foreach ($lineas as $linea) {
+            $p = (float) ($linea['stkv_precio'] ?? 0);
+            $cant = (float) ($linea['stkv_cantidad'] ?? 0);
+            if ($p != 0.0) {
+                $precio = $p
+                    * (1.0 - (float) ($linea['stkv_descuento'] ?? 0) / 100.0)
+                    * (1.0 - (float) ($linea['stkv_dto_gral'] ?? 0) / 100.0);
+            }
+            if ($p == 0.0) {
+                $tasa = $this->tasaImpuestoAnita((string) ($linea['stkv_cod_impuesto'] ?? ''));
+                $neto += $signoComp * $precio * $cant;
+                $total += $signoComp * $precio * $cant * (1.0 + $tasa / 100.0);
+            }
+        }
+
+        return ['neto' => $neto, 'total' => $total];
+    }
+
+    /**
+     * @return array{neto: float, total: float}
+     */
+    private function bonificacionDesdeEmisionesErp(Venta $venta, float $signoComp): array
+    {
+        $precio = 0.0;
+        $neto = 0.0;
+        $total = 0.0;
+        $dtoGral = (float) ($venta->descuento ?? 0);
+        $lineas = ($venta->venta_emisiones ?? collect())->sortBy('id')->values();
+        foreach ($lineas as $em) {
+            if (! $em instanceof Venta_Emision) {
+                continue;
+            }
+            $p = (float) ($em->precio ?? 0);
+            $cant = (float) ($em->cantidad ?? 0);
+            if ($p != 0.0) {
+                $precio = $p
+                    * (1.0 - (float) ($em->descuento ?? 0) / 100.0)
+                    * (1.0 - $dtoGral / 100.0);
+            }
+            if ($p == 0.0) {
+                $tasa = (float) ($em->impuestos?->valor ?? 21);
+                $neto += $signoComp * $precio * $cant;
+                $total += $signoComp * $precio * $cant * (1.0 + $tasa / 100.0);
+            }
+        }
+
+        return ['neto' => $neto, 'total' => $total];
+    }
+
+    /**
+     * @param  array{neto: float, total: float}  $bonif
+     * @param  array<string, mixed>  $base
+     * @return array<string, mixed>|null
+     */
+    private function filaBonificacionCobranza(
+        array $bonif,
+        float $coefPago,
+        float $coefMoneda,
+        float $porcCob,
+        array $base,
+    ): ?array {
+        $neto = (float) ($bonif['neto'] ?? 0) * $coefPago;
+        $totalBonif = (float) ($bonif['total'] ?? 0) * $coefPago;
+        if (abs($totalBonif) < 0.0001) {
+            return null;
+        }
+
+        $esNcb = $totalBonif > 0.0;
+        $coefSigno = $esNcb ? -1.0 : 1.0;
+        $gravado = round($neto * $coefMoneda * $coefSigno, 2);
+        $total = round($totalBonif * $coefMoneda * $coefSigno, 2);
+        $fechaYmd = (string) ($base['fecha_ymd'] ?? '');
+
+        return $this->filaDetalle(array_merge($base, [
+            'seccion' => LibroViajantesListadoFiltros::SECCION_COBRANZAS,
+            'tip' => $esNcb ? 'NCB' : 'NDB',
+            'fecha' => $fechaYmd !== '' ? date('d/m/Y', strtotime($fechaYmd)) : '',
+            'gravado' => $gravado,
+            'total' => $total,
+            'porcentaje' => $porcCob,
+            'comision' => round($gravado * $porcCob / 100.0, 2),
+        ]));
+    }
+
+    private function tasaImpuestoAnita(string $codigo): float
+    {
+        $codigo = trim($codigo);
+        if ($codigo === '1') {
+            return 0.0;
+        }
+        if ($codigo === '2') {
+            return 10.5;
+        }
+
+        return 21.0;
     }
 
     private function formatearNumeroDesdeCodigo(string $codigo, int $fallback): string

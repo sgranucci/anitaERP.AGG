@@ -6,6 +6,7 @@ use App\Models\Caja\Flash\FlashCrown;
 use App\Models\Caja\TesoreriaCrownJornada;
 use App\Models\Configuracion\Sala;
 use App\Support\Caja\Flash\FlashCrownCalculoSupport;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
 use App\Support\Caja\Flash\FlashCrownResultadoAnitaSalasSupport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -30,6 +31,9 @@ final class FlashCrownService
     public function asegurarListadoDesdeAnita(array $salaIds, string $fechaYmd): array
     {
         $fecha = Carbon::parse($fechaYmd)->toDateString();
+        if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+            return [];
+        }
         $avisos = [];
 
         foreach ($salaIds as $salaId) {
@@ -144,6 +148,9 @@ final class FlashCrownService
             $fecha = $flash->fecha instanceof Carbon
                 ? $flash->fecha->toDateString()
                 : Carbon::parse((string) $flash->fecha)->toDateString();
+            if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+                continue;
+            }
 
             $resumen['candidatos']++;
             $antesAtt = (int) $flash->att;
@@ -229,7 +236,8 @@ final class FlashCrownService
     /**
      * Listado / consulta: si el flash ya tiene el día, no lo pisa la jornada
      * (abierta o cerrada: mismo criterio). Solo Recalcular / forzar regenera desde tesorería.
-     * Sin flash y sin jornada → intenta Anita (resultado + resulol).
+     * Sin flash y sin jornada → intenta Anita (resultado + resulol) solo antes
+     * del corte ERP. Desde el corte lee jornada y resultado online del ERP.
      * Online (Del Río/Betsur/Apuestas) no se persiste: se lee vivo al consolidar/vista.
      */
     public function obtenerParaConsulta(int $salaId, string $fechaYmd, bool $forzarRecalcTesoreria = false): FlashCrown
@@ -241,7 +249,12 @@ final class FlashCrownService
             ->whereDate('fecha', $fecha)
             ->first();
 
-        // Día ya cargado: conservar; solo completar slots si Anita no trajo resulol.
+        if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+            return $this->obtenerParaConsultaSoloErp($salaId, $fecha, $existente, $forzarRecalcTesoreria);
+        }
+
+        // Día ya cargado: conservar mesas/revenue. Win slots sigue la carga ERP
+        // de resultado online si el día no está validado ni facturado.
         // Excepción: slot_r solo (GST) con att/soft vacíos → sigue necesitando Anita.
         if ($existente && ! $forzarRecalcTesoreria && $existente->tieneDiaCargado()
             && ! $existente->necesitaFallbackAnita()) {
@@ -290,6 +303,22 @@ final class FlashCrownService
     }
 
     /**
+     * Consulta desde el corte ERP: jornada + resultado online. Sin Anita.
+     */
+    private function obtenerParaConsultaSoloErp(
+        int $salaId,
+        string $fecha,
+        ?FlashCrown $existente,
+        bool $forzarRecalcTesoreria,
+    ): FlashCrown {
+        if ($existente && $existente->estaValidado() && ! $forzarRecalcTesoreria) {
+            return $existente;
+        }
+
+        return $this->sincronizar($salaId, $fecha, [], persistir: true, forzar: $forzarRecalcTesoreria);
+    }
+
+    /**
      * Calcula desde tesorería y opcionalmente persiste (respeta overrides y no pisa validado salvo forzar).
      *
      * @param  array<string, mixed>  $overrides
@@ -312,19 +341,32 @@ final class FlashCrownService
             return $existente;
         }
 
-        // Día ya cargado: no recalcular por jornada (abierta o cerrada) salvo --forzar /
-        // Recalcular. Sí completa/refresca slots desde resultado_online si corresponde.
-        if ($existente && $existente->tieneDiaCargado() && ! $forzar) {
-            return $this->completarSlotsVaciosPersistiendo($existente, $fecha);
-        }
-
         $tieneJornada = TesoreriaCrownJornada::query()
             ->where('sala_id', $salaId)
             ->whereDate('fecha', $fecha)
             ->exists();
+        $completarDesdeJornadaErp = $existente
+            && ! $forzar
+            && FlashCrownFuenteErpSupport::soloErp($fecha)
+            && $tieneJornada
+            && $existente->juegoMesasVacio();
+
+        // Día ya cargado: no recalcular por jornada (abierta o cerrada) salvo --forzar /
+        // Recalcular. Win slots se refresca desde la carga ERP de resultado online.
+        // Desde el corte ERP, un día solo con slots se completa cuando aparece la jornada.
+        if ($existente && $existente->tieneDiaCargado() && ! $forzar && ! $completarDesdeJornadaErp) {
+            return $this->completarSlotsVaciosPersistiendo($existente, $fecha);
+        }
 
         // Sin jornada: no recalcular desde tesorería vacía (borra mesas ya cargadas).
         if ($existente && ! $tieneJornada && ! $forzar) {
+            if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+                return $this->completarSlotsVaciosPersistiendo(
+                    $existente->loadMissing(['sala', 'empresa']),
+                    $fecha,
+                );
+            }
+
             return $existente->loadMissing(['sala', 'empresa']);
         }
 
@@ -482,58 +524,131 @@ final class FlashCrownService
     /**
      * Tras corregir resultado_online (GST): empuja slots al flash del día
      * si no está validado ni facturado. No toca mesas/ayb/hotel Anita.
+     *
+     * @return array{
+     *   flash: ?FlashCrown,
+     *   estado: 'actualizado'|'creado'|'sin_cambio'|'bloqueado',
+     *   motivo: string
+     * }
      */
-    public function aplicarResultadoOnlineEnFlashSiCorresponde(int $salaId, string $fechaYmd): ?FlashCrown
+    public function aplicarResultadoOnlineEnFlashSiCorresponde(int $salaId, string $fechaYmd): array
     {
         $fecha = Carbon::parse($fechaYmd)->toDateString();
         $flash = FlashCrown::query()
             ->where('sala_id', $salaId)
             ->whereDate('fecha', $fecha)
             ->first();
-        if ($flash === null || $flash->estaValidado()) {
-            return $flash;
+
+        if ($flash === null) {
+            $flash = $this->obtenerParaConsulta($salaId, $fecha);
+
+            return [
+                'flash' => $flash,
+                'estado' => 'creado',
+                'motivo' => 'Flash Crown del día armado con esta carga.',
+            ];
         }
-        foreach (['proc_slot', 'venta_slot_id', 'asiento_slot_id'] as $campo) {
-            $valor = $flash->{$campo} ?? null;
-            if ($campo === 'proc_slot' && trim((string) $valor) === '*') {
-                return $flash;
-            }
-            if (in_array($campo, ['venta_slot_id', 'asiento_slot_id'], true) && (int) $valor > 0) {
-                return $flash;
+
+        if ($flash->estaValidado()) {
+            return [
+                'flash' => $flash,
+                'estado' => 'bloqueado',
+                'motivo' => 'Flash Crown no se actualizó: el día está validado.',
+            ];
+        }
+        if (FlashCrownCalculoSupport::slotsFlashBloqueados($flash->toArray())) {
+            return [
+                'flash' => $flash,
+                'estado' => 'bloqueado',
+                'motivo' => 'Flash Crown no se actualizó: los slots de ese día ya están facturados.',
+            ];
+        }
+
+        $antes = $this->snapshotSlotsFlash($flash);
+        $flash = $this->completarSlotsVaciosPersistiendo($flash, $fecha);
+        $despues = $this->snapshotSlotsFlash($flash);
+        if ($this->slotsFlashCambiaron($antes, $despues)) {
+            return [
+                'flash' => $flash,
+                'estado' => 'actualizado',
+                'motivo' => 'Flash Crown del día actualizado con esta carga.',
+            ];
+        }
+
+        return [
+            'flash' => $flash,
+            'estado' => 'sin_cambio',
+            'motivo' => 'Flash Crown del día ya tenía estos valores.',
+        ];
+    }
+
+    /**
+     * @return array{coin_in: float, coin_out: float, pago_manual: float, slot_r: float, cant_slots: int, soft_count: float, slot_d: float}
+     */
+    private function snapshotSlotsFlash(FlashCrown $flash): array
+    {
+        return [
+            'coin_in' => round((float) $flash->coin_in, 2),
+            'coin_out' => round((float) $flash->coin_out, 2),
+            'pago_manual' => round((float) $flash->pago_manual, 2),
+            'slot_r' => round((float) $flash->slot_r, 2),
+            'cant_slots' => (int) $flash->cant_slots,
+            'soft_count' => round((float) $flash->soft_count, 2),
+            'slot_d' => round((float) $flash->slot_d, 2),
+        ];
+    }
+
+    /**
+     * @param  array{coin_in: float, coin_out: float, pago_manual: float, slot_r: float, cant_slots: int, soft_count: float, slot_d: float}  $antes
+     * @param  array{coin_in: float, coin_out: float, pago_manual: float, slot_r: float, cant_slots: int, soft_count: float, slot_d: float}  $despues
+     */
+    private function slotsFlashCambiaron(array $antes, array $despues): bool
+    {
+        if ($antes['cant_slots'] !== $despues['cant_slots']) {
+            return true;
+        }
+        foreach (['coin_in', 'coin_out', 'pago_manual', 'slot_r', 'soft_count', 'slot_d'] as $campo) {
+            if (abs($antes[$campo] - $despues[$campo]) >= 0.02) {
+                return true;
             }
         }
 
-        return $this->completarSlotsVaciosPersistiendo($flash, $fecha);
+        return false;
     }
 
     private function completarSlotsVaciosPersistiendo(FlashCrown $flash, string $fechaYmd): FlashCrown
     {
-        $antesIn = (float) $flash->coin_in;
-        $antesOut = (float) $flash->coin_out;
-        $antesPm = (float) $flash->pago_manual;
-        $antesSlot = (float) $flash->slot_r;
+        if (FlashCrownCalculoSupport::slotsFlashBloqueados($flash->toArray())) {
+            return $flash->loadMissing(['sala', 'empresa']);
+        }
+
+        $antes = $this->snapshotSlotsFlash($flash);
         $base = FlashCrownCalculoSupport::completarSlotsVaciosDesdeResultadoOnline(
             $flash->toArray(),
             (int) $flash->sala_id,
             $fechaYmd,
         );
-        $nuevoIn = (float) ($base['coin_in'] ?? 0);
-        $nuevoOut = (float) ($base['coin_out'] ?? 0);
-        $nuevoPm = (float) ($base['pago_manual'] ?? 0);
-        $nuevoSlot = (float) ($base['slot_r'] ?? 0);
-        if (abs($nuevoIn - $antesIn) < 0.02
-            && abs($nuevoOut - $antesOut) < 0.02
-            && abs($nuevoPm - $antesPm) < 0.02
-            && abs($nuevoSlot - $antesSlot) < 0.02) {
+        $despues = [
+            'coin_in' => round((float) ($base['coin_in'] ?? 0), 2),
+            'coin_out' => round((float) ($base['coin_out'] ?? 0), 2),
+            'pago_manual' => round((float) ($base['pago_manual'] ?? 0), 2),
+            'slot_r' => round((float) ($base['slot_r'] ?? 0), 2),
+            'cant_slots' => (int) ($base['cant_slots'] ?? $flash->cant_slots),
+            'soft_count' => round((float) ($base['soft_count'] ?? $flash->soft_count), 2),
+            'slot_d' => round((float) ($base['slot_d'] ?? $flash->slot_d), 2),
+        ];
+        if (! $this->slotsFlashCambiaron($antes, $despues)) {
             return $flash->loadMissing(['sala', 'empresa']);
         }
 
         $flash->fill([
-            'coin_in' => $nuevoIn,
-            'coin_out' => $nuevoOut,
-            'pago_manual' => $nuevoPm,
-            'slot_r' => $nuevoSlot,
-            'cant_slots' => (int) ($base['cant_slots'] ?? $flash->cant_slots),
+            'coin_in' => $despues['coin_in'],
+            'coin_out' => $despues['coin_out'],
+            'pago_manual' => $despues['pago_manual'],
+            'slot_r' => $despues['slot_r'],
+            'cant_slots' => $despues['cant_slots'],
+            'soft_count' => $despues['soft_count'],
+            'slot_d' => $despues['slot_d'],
             'detalle_json' => $base['detalle_json'] ?? $flash->detalle_json,
         ]);
         $flash->save();
@@ -543,6 +658,13 @@ final class FlashCrownService
 
     private function asegurarDesdeAnita(int $salaId, string $fechaYmd): ?FlashCrown
     {
+        if (FlashCrownFuenteErpSupport::soloErp($fechaYmd)) {
+            return FlashCrown::query()
+                ->with(['sala', 'empresa'])
+                ->where('sala_id', $salaId)
+                ->whereDate('fecha', $fechaYmd)
+                ->first();
+        }
         $codigo = (string) (Sala::query()->whereKey($salaId)->value('codigo') ?? '');
         if ($codigo === '' || FlashCrownResultadoAnitaSalasSupport::porCodigo($codigo) === null) {
             return null;

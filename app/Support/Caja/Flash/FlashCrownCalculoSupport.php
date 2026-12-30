@@ -9,6 +9,7 @@ use App\Models\Caja\TesoreriaCrownResultadoOnline;
 use App\Models\Configuracion\Sala;
 use App\Support\Caja\TesoreriaCrownAnexo1Calculo;
 use App\Support\Caja\TesoreriaCrownAnexo2Calculo;
+use App\Support\Caja\TesoreriaCrownBetsurApuestasSupport;
 use Carbon\Carbon;
 use Throwable;
 
@@ -53,7 +54,7 @@ final class FlashCrownCalculoSupport
             return $cero;
         }
 
-        return [
+        return TesoreriaCrownBetsurApuestasSupport::netearOnlineSiBetsurIncluyeApuestas([
             'ol_att' => (int) ($global->attendance ?? 0),
             'ol_drop' => round((float) ($global->drop ?? 0), 2),
             'ol_coin_in' => round((float) ($global->apostado ?? 0), 2),
@@ -67,7 +68,7 @@ final class FlashCrownCalculoSupport
             'ad_coin_in' => round((float) ($global->ad_apostado ?? 0), 2),
             'ad_cage_bal' => round((float) ($global->ad_pagado ?? 0), 2),
             'ad_win' => round((float) ($global->ad_resultado ?? 0), 2),
-        ];
+        ], $fecha);
     }
 
     /**
@@ -118,11 +119,11 @@ final class FlashCrownCalculoSupport
     }
 
     /**
-     * Slots desde tesorería resultado_online (GST) sobre flash Anita / hueco.
-     * - Sin resulol de Anita: completa o refresca coin_in/out/pago_manual/slot_r
-     *   (correcciones posteriores cuando GST falló y se cargó a mano).
-     * - Con resulol Anita y slots ya cargados: no pisa (Anita manda).
-     * No toca soft_count / mesas / ayb / hotel.
+     * Slots desde tesorería resultado_online (carga diaria de la sala).
+     * Si hay carga ERP, el flash sigue coin in/out, pago manual, Win slots,
+     * cantidad de slots y soft count aunque Anita haya traído resulol.
+     * No pisa un día validado ni slots ya facturados.
+     * No toca mesas / ayb / hotel.
      *
      * @param  array<string, mixed>  $base
      * @return array<string, mixed>
@@ -145,17 +146,18 @@ final class FlashCrownCalculoSupport
         if (abs($slotR) < 0.0001) {
             $slotR = round($coinIn - $coinOut - $pagoManual, 2);
         }
-        if (abs($coinIn) < 0.02 && abs($slotR) < 0.02) {
-            return $base;
-        }
+        $cantOnline = (int) ($online->cantidad_slots ?? 0);
+        $tieneSoft = $online->subtotal_slot !== null && $online->subtotal_slot !== '';
+        $softOnline = $tieneSoft ? round((float) $online->subtotal_slot, 2) : null;
 
         $base['coin_in'] = $coinIn;
         $base['coin_out'] = $coinOut;
         $base['pago_manual'] = $pagoManual;
         $base['slot_r'] = $slotR;
-        $cantOnline = (int) ($online->cantidad_slots ?? 0);
-        if ($cantOnline > 0) {
-            $base['cant_slots'] = $cantOnline;
+        $base['cant_slots'] = $cantOnline;
+        if ($softOnline !== null) {
+            $base['soft_count'] = $softOnline;
+            $base['slot_d'] = $softOnline;
         }
 
         $detalle = is_array($base['detalle'] ?? null) ? $base['detalle'] : [];
@@ -167,6 +169,10 @@ final class FlashCrownCalculoSupport
             $fuentes[] = 'resultado_online';
         }
         $detalle['fuentes'] = $fuentes;
+        if (isset($detalle['anita']) && is_array($detalle['anita'])) {
+            $detalle['anita']['slot_r_facturable'] = $slotR;
+            $detalle['anita']['slot_fuente'] = 'resultado_online';
+        }
         $base['detalle'] = $detalle;
         $base['detalle_json'] = $detalle;
 
@@ -175,19 +181,32 @@ final class FlashCrownCalculoSupport
 
     /**
      * ¿Se puede completar/refrescar coin_in/slot_r desde resultado_online?
-     * True si Anita no trajo resulol, o si el flash aún no tiene slots.
+     * Sí mientras el día no esté validado ni con slots facturados.
+     * La carga ERP manda sobre un resulol Anita ya copiado al flash.
      *
      * @param  array<string, mixed>  $base
      */
     public static function puedeRefrescarSlotsDesdeResultadoOnline(array $base): bool
     {
-        $tieneSlots = abs((float) ($base['coin_in'] ?? 0)) >= 0.02
-            || abs((float) ($base['slot_r'] ?? 0)) >= 0.02;
-        if (! $tieneSlots) {
+        return ! self::slotsFlashBloqueados($base);
+    }
+
+    /**
+     * Flash validado o slots ya facturados: no refrescar Win slots.
+     *
+     * @param  array<string, mixed>  $base
+     */
+    public static function slotsFlashBloqueados(array $base): bool
+    {
+        if (! empty($base['validado']) || ! empty($base['_validado'])) {
+            return true;
+        }
+        if (trim((string) ($base['proc_slot'] ?? '')) === '*') {
             return true;
         }
 
-        return ! self::slotFuenteEsResulolAnita($base);
+        return (int) ($base['venta_slot_id'] ?? 0) > 0
+            || (int) ($base['asiento_slot_id'] ?? 0) > 0;
     }
 
     /**

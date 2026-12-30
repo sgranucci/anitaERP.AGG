@@ -53,7 +53,7 @@ final class ComprobanteImpresionDespachoSupport
             return ['ok' => false, 'mensaje' => 'Sin salida configurada para esta copia', 'medio' => 'IMPRESORA'];
         }
 
-        $comandoPlantilla = trim((string) $salida->comando);
+        $comandoPlantilla = NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $salida->comando));
         $esArchivo = ComprobanteImpresionNasPathSupport::esSalidaArchivo($comandoPlantilla);
         $medio = $esArchivo ? 'ARCHIVO' : 'IMPRESORA';
 

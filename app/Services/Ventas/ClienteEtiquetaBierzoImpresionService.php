@@ -66,7 +66,7 @@ final class ClienteEtiquetaBierzoImpresionService
             );
         }
 
-        $comando = trim((string) $seteoSalida->salidas->comando);
+        $comando = \App\Support\Ventas\NcjetdirectSalidaSupport::normalizarPlantilla(trim((string) $seteoSalida->salidas->comando));
         if ($comando === '' || ! str_contains($comando, '%s')) {
             return $this->fail(
                 'El comando de la impresora configurada debe incluir %s (ruta del archivo de etiqueta).'

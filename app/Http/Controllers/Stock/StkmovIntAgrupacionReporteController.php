@@ -67,6 +67,7 @@ class StkmovIntAgrupacionReporteController extends Controller
             'aviso' => $aviso,
             'error' => $error,
             'subtitulo' => StkmovIntAgrupacionReporteFiltros::subtitulo($filtros),
+            'opciones_linea' => StkmovIntAgrupacionReporteFiltros::opcionesLinea(),
             'puede_ver_articulo' => can('editar-articulos', false) || can('listar-articulos', false),
         ]);
     }
@@ -134,19 +135,19 @@ class StkmovIntAgrupacionReporteController extends Controller
     }
 
     /**
-     * @param  array{fecha_desde: string, fecha_hasta: string}  $filtros
+     * @param  array{fecha_desde: string, fecha_hasta: string, linea?: string}  $filtros
      * @return array{filas: list<array<string, mixed>>, totales: array<string, mixed>, aviso: string}
      */
     private function resultado(array $filtros): array
     {
-        $firma = md5(json_encode($filtros).'|int|anita-completo');
-        $cache = session('stkmov_int_agrupacion_reporte_v2');
+        $firma = md5(json_encode($filtros).'|int|anita-completo|linea');
+        $cache = session('stkmov_int_agrupacion_reporte_v3');
         if (is_array($cache) && ($cache['firma'] ?? '') === $firma && is_array($cache['resultado'] ?? null)) {
             return $cache['resultado'];
         }
 
         $resultado = StkmovIntAgrupacionReporteSupport::consultar($filtros);
-        session(['stkmov_int_agrupacion_reporte_v2' => [
+        session(['stkmov_int_agrupacion_reporte_v3' => [
             'firma' => $firma,
             'resultado' => $resultado,
         ]]);

@@ -9,6 +9,14 @@
         <li class="nav-item">
             <button type="button" id="oc-boton-articulos" class="nav-link oc-tab-solapa" role="tab">
                 <i class="fa fa-cubes"></i> Artículos
+                @php
+                    $ocCambiosPrecioTab = (isset($data) && $data)
+                        ? \App\Support\Compras\OrdencompraPrecioCambioSupport::cantidadLineasModificadas($data)
+                        : 0;
+                @endphp
+                @if ($ocCambiosPrecioTab > 0)
+                    <span class="badge badge-warning" title="Ítems con precio modificado">{{ $ocCambiosPrecioTab }}</span>
+                @endif
             </button>
         </li>
         <li class="nav-item">
@@ -40,6 +48,9 @@
             <li class="nav-item">
                 <button type="button" id="oc-boton-historia-precios" class="nav-link oc-tab-solapa" role="tab">
                     <i class="fa fa-history"></i> Historia precios
+                    @if (!empty($ocCambiosPrecioTab))
+                        <span class="badge badge-warning" title="Hay cambios de precio">{{ $ocCambiosPrecioTab }}</span>
+                    @endif
                 </button>
             </li>
             <li class="nav-item">

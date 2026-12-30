@@ -377,6 +377,10 @@ final class ViandaProcesoService
             return null;
         }
 
+        if (! is_file(public_path('storage/imagenes/fotos_articulos/'.$foto))) {
+            return null;
+        }
+
         return asset('storage/imagenes/fotos_articulos/'.$foto);
     }
 

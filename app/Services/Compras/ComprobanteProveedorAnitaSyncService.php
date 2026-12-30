@@ -289,6 +289,51 @@ class ComprobanteProveedorAnitaSyncService
         $this->syncAplicped($ctx);
     }
 
+    /**
+     * Regraba solo concmov (desglose de conceptos). No toca compra, promov, aplicped ni aplicaciones.
+     *
+     * @param  list<array{concepto: int, importe: float}>  $lineasAnteriores  código Anita e importe a reemplazar
+     */
+    public function resyncConceptos(Comprobante_Proveedor $comprobante, array $lineasAnteriores): void
+    {
+        if (! ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada() || ! $comprobante->anita_nro_interno) {
+            return;
+        }
+
+        $comprobante->loadMissing([
+            'comprobante_proveedor_conceptos.concepto_ivacompras',
+            'proveedores',
+            'tipotransaccion_compras',
+        ]);
+        $ctx = new ComprobanteProveedorAnitaContext($comprobante, (int) $comprobante->anita_nro_interno);
+        $this->borrarLineasConcmov($ctx, $lineasAnteriores, true);
+        $this->syncConceptos($ctx);
+    }
+
+    /**
+     * Solo lectura: corta si concmov no tiene los mismos renglones que el ERP.
+     * Se llama antes de reemplazarlos, para no mezclar un desglose nuevo con uno distinto.
+     *
+     * @param  list<array{concepto: int, importe: float}>  $lineasErp
+     */
+    public function assertConceptosCoinciden(Comprobante_Proveedor $comprobante, array $lineasErp): void
+    {
+        if (! ComprobanteProveedorAnitaBridgeGate::escrituraHabilitada() || ! $comprobante->anita_nro_interno) {
+            return;
+        }
+
+        $nroInterno = (int) $comprobante->anita_nro_interno;
+        $part = ComprobanteProveedorConcmovPertenenciaSupport::particionar(
+            $lineasErp,
+            $this->leerLineasConcmov($nroInterno, true)
+        );
+        if (! $part['ok'] || $part['erp_sin_concmov'] !== []) {
+            throw new RuntimeException(
+                'Los conceptos del interno '.$nroInterno.' en Anita no coinciden con los del ERP. No se modificó nada.'
+            );
+        }
+    }
+
     private function insertCompra(ComprobanteProveedorAnitaContext $ctx): void
     {
         $api = new ApiAnita;
@@ -339,24 +384,18 @@ class ComprobanteProveedorAnitaSyncService
             ];
         }
 
-        $api = new ApiAnita;
-        $raw = $api->apiCall([
-            'acc' => 'list',
-            'sistema' => self::SISTEMA_COMPRAS,
-            'tabla' => 'concmov',
-            'campos' => 'concv_nro_interno, concv_concepto, concv_importe',
-            'whereArmado' => ' WHERE concv_nro_interno = '.(int) $ctx->nroInterno,
-        ]);
-        $filas = ApiAnita::decodificarListaFilas($raw);
-        $lineasConcmov = [];
-        foreach ($filas as $fila) {
-            $a = (array) $fila;
-            $lineasConcmov[] = [
-                'concepto' => (int) ($a['concv_concepto'] ?? 0),
-                'importe' => (float) ($a['concv_importe'] ?? 0),
-            ];
-        }
+        $this->borrarLineasConcmov($ctx, $lineasErp);
+    }
 
+    /**
+     * @param  list<array{concepto: int, importe: float}>  $lineasErp
+     */
+    private function borrarLineasConcmov(
+        ComprobanteProveedorAnitaContext $ctx,
+        array $lineasErp,
+        bool $exigirLectura = false,
+    ): void {
+        $lineasConcmov = $this->leerLineasConcmov((int) $ctx->nroInterno, $exigirLectura);
         $part = ComprobanteProveedorConcmovPertenenciaSupport::particionar($lineasErp, $lineasConcmov);
         if (! $part['ok']) {
             throw new RuntimeException(
@@ -385,6 +424,34 @@ class ComprobanteProveedorAnitaSyncService
                 )
             );
         }
+    }
+
+    /**
+     * @return list<array{concepto: int, importe: float}>
+     */
+    private function leerLineasConcmov(int $nroInterno, bool $exigirLectura): array
+    {
+        $api = new ApiAnita;
+        $lectura = ApiAnita::parsearRespuestaLista($api->apiCall([
+            'acc' => 'list',
+            'sistema' => self::SISTEMA_COMPRAS,
+            'tabla' => 'concmov',
+            'campos' => 'concv_nro_interno, concv_concepto, concv_importe',
+            'whereArmado' => ' WHERE concv_nro_interno = '.$nroInterno,
+        ]));
+        // Una lectura fallida no es «sin renglones»: insertar encima duplicaría los conceptos.
+        if ($exigirLectura && $lectura['error_lectura'] !== null) {
+            throw new RuntimeException('No se pudieron leer los conceptos en Anita: '.$lectura['error_lectura']);
+        }
+
+        return array_map(static function (object $fila): array {
+            $a = (array) $fila;
+
+            return [
+                'concepto' => (int) ($a['concv_concepto'] ?? 0),
+                'importe' => (float) ($a['concv_importe'] ?? 0),
+            ];
+        }, $lectura['filas']);
     }
 
     private function syncPromov(ComprobanteProveedorAnitaContext $ctx): void

@@ -304,6 +304,7 @@ class ModuloAvisoController extends Controller
             'programable' => $programable,
             'logs_recientes' => $logsRecientes,
             'usa_parametro_dias' => $tipo->modulo === 'caja' && $tipo->codigo === 'cheques_aging',
+            'usa_dias_sin_repetir' => $this->usaDiasSinRepetir($tipo),
             'destinatarios_dinamicos' => $this->textoDestinatariosDinamicos($tipo),
             'claves_dependencia' => array_values(array_filter(
                 $clavesDep,
@@ -401,6 +402,9 @@ class ModuloAvisoController extends Controller
                         'confirmar_cambio_programacion' => 'Marcá «Confirmo el cambio de programación» para guardar horario/días/pausa del batch.',
                     ]);
                 }
+            }
+            if ($this->usaDiasSinRepetir($tipo) && $request->filled('parametro_dias')) {
+                $datos['parametro_dias'] = max(0, min(365, (int) $request->input('parametro_dias')));
             }
             if ($tipo->modulo === 'caja' && $tipo->codigo === 'cheques_aging') {
                 $diasProx = max(0, (int) $request->input('parametro_dias', 0));
@@ -557,6 +561,12 @@ class ModuloAvisoController extends Controller
         );
     }
 
+    /** Avisos que no vuelven a mandar la misma diferencia hasta pasados estos días. */
+    private function usaDiasSinRepetir(ModuloAvisoTipo $tipo): bool
+    {
+        return $tipo->modulo === 'stock' && $tipo->codigo === 'recepcion_proveedor_envase_factura';
+    }
+
     /**
      * @return list<string>
      */
@@ -585,11 +595,25 @@ class ModuloAvisoController extends Controller
             ]);
         }
 
+        if ($modulo === 'stock' && $codigo === 'recepcion_proveedor_envase_factura') {
+            return array_merge($comunes, [
+                '{com_anita}', '{numero_recepcion}', '{numero_oc}', '{proveedor}', '{factura}', '{fecha}',
+                '{usuario_recepcion}', '{diferencias}', '{cantidad_diferencias}',
+            ]);
+        }
+
         if ($modulo === 'stock' && str_starts_with($codigo, 'recepcion_proveedor_')) {
             return array_merge($comunes, [
                 '{numero_recepcion}', '{numero_oc}', '{proveedor}', '{fecha}', '{estado}', '{com_anita}',
                 '{comentario_precio}', '{resumen_diferencias}', '{resumen_rechazos}',
                 '{usuario_recepcion}', '{detalle_lineas}',
+            ]);
+        }
+
+        if ($modulo === 'stock' && $codigo === 'articulo_cambio_envase') {
+            return array_merge($comunes, [
+                '{sku}', '{descripcion}', '{usuario}', '{fecha}', '{cambios}', '{insumo}',
+                '{costo}', '{atencion}', '{recetas}', '{cantidad_recetas}',
             ]);
         }
 
@@ -668,6 +692,12 @@ class ModuloAvisoController extends Controller
         if ($modulo === 'compras' && $codigo === 'comprobante_proveedor_borrador_pendiente') {
             return array_merge($comunes, [
                 '{fecha}', '{cantidad}', '{facturas}',
+            ]);
+        }
+
+        if ($modulo === 'compras' && $codigo === 'precarga_cambio_tipo_comprobante') {
+            return array_merge($comunes, [
+                '{fecha}', '{cantidad}', '{total}', '{porcentaje}',
             ]);
         }
 

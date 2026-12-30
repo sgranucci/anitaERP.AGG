@@ -7,6 +7,7 @@ use App\Models\Ventas\ConfiguracionPuntoventaGastronomia;
 use App\Models\Ventas\CuentaGastronomia;
 use App\Models\Ventas\JornadaGastronomia;
 use App\Models\Ventas\TurnoGastronomia;
+use App\Models\Seguridad\Usuario;
 use App\Models\Ventas\TurnoOperativoGastronomia;
 use App\Models\Ventas\CierreParcialTurnoGastronomia;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -422,20 +423,56 @@ final class GastronomiaTurnoOperativoService
             return $query->whereRaw('1 = 0');
         }
 
-        return $query
-            ->where(function ($q) use ($cfgId, $pc) {
-                if ($cfgId > 0) {
-                    $q->where('configuracion_puntoventa_gastronomia_id', $cfgId);
-                }
-                if ($pc !== '') {
-                    if ($cfgId > 0) {
-                        $q->orWhere('identificador_pc', $pc);
-                    } else {
-                        $q->where('identificador_pc', $pc);
-                    }
-                }
-            })
-            ->orderBy('id');
+        // El OR (PV o IP) no usa el índice y recorría ~320k cuentas.
+        $ids = self::idsCuentasDeTerminal(
+            'cuenta_gastronomia',
+            'configuracion_puntoventa_gastronomia_id',
+            $empresaId,
+            $cfgId,
+            $pc,
+            $estados,
+        );
+
+        if ($ids === []) {
+            return $query->whereRaw('1 = 0')->orderBy('id');
+        }
+
+        return $query->whereIn('id', $ids)->orderBy('id');
+    }
+
+    /**
+     * @param  list<string>  $estados
+     * @return list<int>
+     */
+    private static function idsCuentasDeTerminal(
+        string $tabla,
+        string $columnaCfg,
+        int $empresaId,
+        int $cfgId,
+        string $pc,
+        array $estados,
+    ): array {
+        $base = static function () use ($tabla, $empresaId, $estados) {
+            return DB::table($tabla)
+                ->where('empresa_id', $empresaId)
+                ->whereIn('estado', $estados);
+        };
+
+        $ids = [];
+        if ($cfgId > 0) {
+            $ids = $base()->where($columnaCfg, $cfgId)->pluck('id')->all();
+        }
+        if ($pc !== '') {
+            $porPc = $base()->where('identificador_pc', $pc);
+            if ($cfgId > 0) {
+                $porPc->where(function ($q) use ($columnaCfg, $cfgId) {
+                    $q->whereNull($columnaCfg)->orWhere($columnaCfg, '!=', $cfgId);
+                });
+            }
+            $ids = array_merge($ids, $porPc->pluck('id')->all());
+        }
+
+        return array_values(array_unique(array_map('intval', $ids)));
     }
 
     public function exigirTurnoHabilitadoSiConfigurado(string $identificadorPc, int $empresaId): void
@@ -503,6 +540,10 @@ final class GastronomiaTurnoOperativoService
 
         if ($usuarioHabilitadoId <= 0) {
             throw new InvalidArgumentException('Debe indicar el usuario al que se habilita el turno.');
+        }
+
+        if (! Usuario::query()->whereKey($usuarioHabilitadoId)->exists()) {
+            throw new InvalidArgumentException('El usuario habilitado no existe.');
         }
 
         if (Auth::id() === null) {

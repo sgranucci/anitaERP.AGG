@@ -19,6 +19,13 @@ use Auth;
 class Cobranza extends Model implements Auditable
 {
     use \OwenIt\Auditing\Auditable;
+    use \App\Traits\ValidaFechaGrabacion;
+
+    /** @return array<string, string> */
+    public function fechasGrabacionValidar(): array
+    {
+        return ['fecha' => 'fecha de la cobranza'];
+    }
     protected $fillable = ['empresa_id', 'tipotransaccion_caja_id', 'numerotransaccion', 'fecha', 
                             'caja_id', 'cliente_id', 'transporte_id', 'venta_id', 'detalle', 'estado', 'monto', 'cotizacion', 'moneda_id',
                             'usuario_id', 'cobranza_origen_id', 'interbanking_movimiento_id'];

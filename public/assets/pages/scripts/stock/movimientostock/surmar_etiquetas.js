@@ -88,16 +88,6 @@
         return etiquetasDe(uidActivo);
     }
 
-    function idsUsadosGlobal() {
-        var ids = {};
-        Object.keys(porLinea).forEach(function (uid) {
-            (porLinea[uid] || []).forEach(function (e) {
-                ids[e.etiqueta_id] = true;
-            });
-        });
-        return ids;
-    }
-
     function actualizarBadges() {
         filasItems().each(function () {
             var $tr = $(this);
@@ -234,6 +224,95 @@
         return abreviaturaTipo() === 'AP';
     }
 
+    function fechaHoyYmd() {
+        var d = new Date();
+        var mm = String(d.getMonth() + 1).padStart(2, '0');
+        var dd = String(d.getDate()).padStart(2, '0');
+        return d.getFullYear() + '-' + mm + '-' + dd;
+    }
+
+    function addDaysYmd(ymd, days) {
+        if (!ymd || !(Number(days) > 0)) {
+            return '';
+        }
+        var parts = String(ymd).split('-');
+        if (parts.length !== 3) {
+            return '';
+        }
+        var d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+        if (isNaN(d.getTime())) {
+            return '';
+        }
+        d.setUTCDate(d.getUTCDate() + Number(days));
+        var mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        var dd = String(d.getUTCDate()).padStart(2, '0');
+        return d.getUTCFullYear() + '-' + mm + '-' + dd;
+    }
+
+    function calcularFechaVtoDesdeArticulo(vencimientoEnDias) {
+        return addDaysYmd(fechaHoyYmd(), vencimientoEnDias);
+    }
+
+    function setAyudaFechaVtoAp(dias) {
+        var $ayuda = $('#ms_ap_etiq_vto_ayuda');
+        if (!$ayuda.length) {
+            return;
+        }
+        if (Number(dias) > 0) {
+            $ayuda.text('Calculada con ' + Number(dias) + ' días de vencimiento del artículo. Se puede cambiar.');
+        } else {
+            $ayuda.text('El artículo no tiene días de vencimiento. Cargá la fecha a mano.');
+        }
+    }
+
+    function aplicarFechaVtoAp(dias) {
+        var vto = calcularFechaVtoDesdeArticulo(dias);
+        if (vto) {
+            $('#ms_ap_etiq_vto').val(vto);
+        }
+        setAyudaFechaVtoAp(dias);
+    }
+
+    function $trFechaVtoAp() {
+        if (!apModalUid) {
+            return $();
+        }
+        return filasItems().filter('[data-ms-uid="' + apModalUid + '"]').first();
+    }
+
+    function precargarFechaVtoApModal($tr, emi) {
+        var ultima = emi && Array.isArray(emi.unidades) && emi.unidades.length
+            ? String(emi.unidades[emi.unidades.length - 1].fecha_vto || '')
+            : '';
+        if (ultima) {
+            $('#ms_ap_etiq_vto').val(ultima);
+            setAyudaFechaVtoAp(parseInt($tr.attr('data-vencimientoendia'), 10) || 0);
+            return;
+        }
+        var diasAttr = parseInt($tr.attr('data-vencimientoendia'), 10) || 0;
+        if (diasAttr > 0) {
+            aplicarFechaVtoAp(diasAttr);
+            return;
+        }
+        var artId = parseInt($tr.find('.articulo_id').val(), 10) || 0;
+        if (artId <= 0) {
+            aplicarFechaVtoAp(0);
+            return;
+        }
+        var base = window.carpetaBase || '';
+        $.getJSON(base + '/stock/leerunarticulo/' + artId)
+            .done(function (data) {
+                var dias = parseInt(data && data.vencimientoendia, 10) || 0;
+                $tr.attr('data-vencimientoendia', String(dias));
+                if (!$('#ms_ap_etiq_vto').val()) {
+                    aplicarFechaVtoAp(dias);
+                }
+            })
+            .fail(function () {
+                aplicarFechaVtoAp(0);
+            });
+    }
+
     function toggleLayout(show) {
         var $wb = $workbench();
         var $colItems = $('#ms-surmar-col-items');
@@ -263,8 +342,8 @@
         toggleLayout(show);
         renderHijas();
         if (!show) {
-            porLinea = {};
-            emisionPorLinea = {};
+            // No borrar piqueo ni emisión: un change de empresa/tipo al abrir
+            // la edición dejaba el AP sin las etiquetas ya leídas.
             syncHiddens();
             setMsg('');
             setScanEnabled(false);
@@ -273,9 +352,43 @@
             return;
         }
         ensureAllUids();
+        rehidratarSiMemoriaVacia();
         seleccionarPrimeraSiHaceFalta();
         syncHiddens();
         actualizarEmisionUi();
+    }
+
+    function memoriaPiqueoVacia() {
+        var vacia = true;
+        Object.keys(porLinea).forEach(function (uid) {
+            if ((porLinea[uid] || []).length) {
+                vacia = false;
+            }
+        });
+        return vacia;
+    }
+
+    function memoriaEmisionVacia() {
+        var vacia = true;
+        Object.keys(emisionPorLinea).forEach(function (uid) {
+            var emi = emisionPorLinea[uid];
+            if (emi && Array.isArray(emi.unidades) && emi.unidades.length) {
+                vacia = false;
+            }
+        });
+        return vacia;
+    }
+
+    function rehidratarSiMemoriaVacia() {
+        if (memoriaPiqueoVacia()) {
+            hidratarInicial();
+        }
+        if (esAp() && memoriaEmisionVacia()) {
+            hidratarEmisionOld();
+            if (memoriaEmisionVacia()) {
+                aplicarEmisionDesdeHijas(hijasEmitidas);
+            }
+        }
     }
 
     function emisionDe(uid) {
@@ -363,7 +476,7 @@
         }
         unidades.forEach(function (u, i) {
             $tb.append(
-                '<tr data-idx="' + i + '">' +
+                '<tr data-idx="' + i + '" class="ms-ap-etiq-unidad-fila" title="Clic para corregir esta unidad">' +
                 '<td>' + (u.nro_apertura || (i + 1)) + '</td>' +
                 '<td class="text-right">' + (parseFloat(u.cant_pieza) || 0).toFixed(2) + '</td>' +
                 '<td class="text-right">' + (parseFloat(u.peso_bruto) || 0).toFixed(2) + '</td>' +
@@ -373,6 +486,104 @@
                 '<i class="fa fa-times-circle text-danger"></i></button></td></tr>'
             );
         });
+    }
+
+    function cargarUnidadApEnModal(idx) {
+        if (!apModalUid) {
+            return;
+        }
+        var emi = ensureEmision(apModalUid);
+        var u = emi.unidades[idx];
+        if (!u) {
+            return;
+        }
+        $('#ms_ap_etiq_nro').val(idx + 1);
+        $('#ms_ap_etiq_piezas').val(parseFloat(u.cant_pieza) || 1);
+        $('#ms_ap_etiq_bruto').val((parseFloat(u.peso_bruto) || 0).toFixed(2));
+        $('#ms_ap_etiq_tara').val((parseFloat(u.peso_tara) || 0).toFixed(2));
+        $('#ms_ap_etiq_neto').val((parseFloat(u.peso_neto) || 0).toFixed(2));
+        if (u.fecha_vto) {
+            $('#ms_ap_etiq_vto').val(String(u.fecha_vto).substr(0, 10));
+        }
+    }
+
+    function prepararSiguienteUnidadApModal() {
+        if (!apModalUid) {
+            return;
+        }
+        var emi = ensureEmision(apModalUid);
+        var cantUnid = Math.max(1, Math.min(50, parseInt($('#ms_ap_etiq_cant_unid').val(), 10) || 1));
+        if (emi.unidades.length >= cantUnid && emi.unidades.length > 0) {
+            cargarUnidadApEnModal(emi.unidades.length - 1);
+            return;
+        }
+        $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
+    }
+
+    function leerUnidadDesdeModal() {
+        var separa = parseInt($('#ms_ap_etiq_separa').val(), 10) || 0;
+        if (separa <= 0) {
+            setApModalMsg('Elegí en que separa', false);
+            $('#ms_ap_etiq_separa').trigger('focus');
+            return null;
+        }
+        recalcularNetoApModal();
+        var neto = parseFloat($('#ms_ap_etiq_neto').val()) || 0;
+        var bruto = parseFloat($('#ms_ap_etiq_bruto').val()) || 0;
+        var tara = parseFloat($('#ms_ap_etiq_tara').val()) || 0;
+        var piezas = parseFloat($('#ms_ap_etiq_piezas').val()) || 0;
+        if (neto <= 0 && bruto > 0) {
+            neto = bruto - tara;
+        }
+        if (neto <= 0) {
+            setApModalMsg('Peso neto inválido', false);
+            $('#ms_ap_etiq_neto').trigger('focus');
+            return null;
+        }
+        if (bruto <= 0) {
+            bruto = neto + tara;
+        }
+        if (piezas <= 0) {
+            piezas = 1;
+        }
+        var fechaVto = String($('#ms_ap_etiq_vto').val() || '');
+        if (!fechaVto) {
+            fechaVto = calcularFechaVtoDesdeArticulo(parseInt($trFechaVtoAp().attr('data-vencimientoendia'), 10) || 0);
+            if (fechaVto) {
+                $('#ms_ap_etiq_vto').val(fechaVto);
+            }
+        }
+        return {
+            separa: separa,
+            cant_pieza: piezas,
+            peso_bruto: bruto,
+            peso_tara: tara,
+            peso_neto: neto,
+            fecha_vto: fechaVto
+        };
+    }
+
+    function unidadModalDifiereDe(u) {
+        if (!u || !unidadModalTienePesos()) {
+            return false;
+        }
+        var leida = leerUnidadDesdeModal();
+        if (!leida) {
+            return true;
+        }
+        return Math.abs((parseFloat(u.cant_pieza) || 0) - leida.cant_pieza) > 0.00015
+            || Math.abs((parseFloat(u.peso_bruto) || 0) - leida.peso_bruto) > 0.00015
+            || Math.abs((parseFloat(u.peso_tara) || 0) - leida.peso_tara) > 0.00015
+            || Math.abs((parseFloat(u.peso_neto) || 0) - leida.peso_neto) > 0.00015
+            || String(u.fecha_vto || '').substr(0, 10) !== String(leida.fecha_vto || '').substr(0, 10);
+    }
+
+    function indiceUnidadModalEnEdicion(emi) {
+        var nro = parseInt($('#ms_ap_etiq_nro').val(), 10) || 0;
+        if (nro >= 1 && nro <= emi.unidades.length) {
+            return nro - 1;
+        }
+        return emi.unidades.length ? emi.unidades.length - 1 : -1;
     }
 
     function recalcularNetoApModal() {
@@ -386,16 +597,42 @@
     function setApModalMsg(text, ok) {
         var $m = $('#ms_ap_etiq_msg');
         $m.text(text || '');
-        $m.removeClass('text-danger text-success');
+        $m.removeClass('alert-danger alert-success').toggleClass('d-none', !text);
         if (text) {
-            $m.addClass(ok ? 'text-success' : 'text-danger');
+            $m.addClass(ok ? 'alert-success' : 'alert-danger');
+            if ($m[0] && $m[0].scrollIntoView) {
+                $m[0].scrollIntoView({ block: 'nearest' });
+            }
         }
+    }
+
+    /** Bootstrap ignora show mientras el modal se está cerrando: esperar a que termine. */
+    function reabrirModalEmisionConError(msg) {
+        var $modal = $('#modalEmisionEtiquetaApSurmar');
+        var abrir = function () {
+            $modal.one('shown.bs.modal', function () { setApModalMsg(msg, false); });
+            $modal.modal('show');
+        };
+        if ($modal.is(':visible')) {
+            $modal.one('hidden.bs.modal', abrir);
+            return;
+        }
+        abrir();
     }
 
     function abrirModalEmisionAp() {
         if (!esAp() || !uidActivo) {
             setMsg('Seleccioná un renglón AP para emitir', false);
             return;
+        }
+        // Sin piqueo el movimiento no se puede grabar: avisar antes de cargar los pesos.
+        if (!etiquetasActivas().length) {
+            avisarFaltaPiqueo(filasItems().filter('[data-ms-uid="' + uidActivo + '"]').first(), []);
+            return;
+        }
+        // Las copias elegidas se conservan solo al volver sobre el mismo renglón sin grabar.
+        if (apModalUid !== uidActivo || !emisionSinGrabar) {
+            $('#ms_ap_etiq_copias').val(1);
         }
         apModalUid = uidActivo;
         var emi = ensureEmision(apModalUid);
@@ -408,83 +645,348 @@
             (desc ? ' <span class="text-muted">' + $('<div>').text(desc).html() + '</span>' : ''));
         $('#ms_ap_etiq_separa').val(String(emi.separa_unidadmedida_id || $('#ms-ap-separa-default').val() || ''));
         $('#ms_ap_etiq_cant_unid').val(parseInt(emi.cant_unid_separa, 10) || 1);
-        var nextNro = (emi.unidades.length || 0) + 1;
-        $('#ms_ap_etiq_nro').val(nextNro);
         $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + (parseInt(emi.cant_unid_separa, 10) || 1)).show();
-        var cantLinea = parseFloat(String($tr.find('.cantidad-stock, .cantidad, input[name="cantidades[]"]').first().val() || '0').replace(',', '.')) || 0;
-        if (!(parseFloat($('#ms_ap_etiq_neto').val()) > 0) && cantLinea > 0 && emi.unidades.length === 0) {
-            $('#ms_ap_etiq_neto').val(cantLinea.toFixed(2));
-            $('#ms_ap_etiq_bruto').val(cantLinea.toFixed(2));
-        }
-        if (!(parseFloat($('#ms_ap_etiq_piezas').val()) > 0)) {
-            $('#ms_ap_etiq_piezas').val('1');
+        $('#ms_ap_etiq_vto').val('');
+        precargarFechaVtoApModal($tr, emi);
+        if (emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1)) {
+            cargarUnidadApEnModal(emi.unidades.length - 1);
+            setApModalMsg('Unidades ya cargadas. Cambiá tara o pesos y F8 reemplaza la etiqueta e imprime la nueva.', true);
+        } else {
+            $('#ms_ap_etiq_nro').val((emi.unidades.length || 0) + 1);
+            // Siempre desde este renglón: el modal es uno solo y conserva lo tipeado en el anterior.
+            var brutoLinea = emi.unidades.length ? 0 : numeroCampoLinea($tr, '.cantidad-stock');
+            $('#ms_ap_etiq_bruto').val(brutoLinea > 0 ? brutoLinea.toFixed(2) : '');
+            $('#ms_ap_etiq_neto').val('');
+            recalcularNetoApModal();
+            $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($tr, emi));
+            setApModalMsg('');
         }
         renderApModalUnidades();
-        setApModalMsg('');
-        $('#modalEmisionEtiquetaApSurmar').modal('show');
-        setTimeout(function () { $('#ms_ap_etiq_separa').trigger('focus'); }, 200);
+        var completas = emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1);
+        // Al terminar la animación Bootstrap enfoca el modal y le saca el foco al campo:
+        // enfocar recién en shown, no con un tiempo fijo.
+        $('#modalEmisionEtiquetaApSurmar')
+            .off('shown.bs.modal.msFocoInicial')
+            .one('shown.bs.modal.msFocoInicial', function () {
+                $(completas ? '#ms_ap_etiq_tara' : '#ms_ap_etiq_separa').trigger('focus');
+            })
+            .modal('show');
+    }
+
+    function numeroCampoLinea($tr, selector) {
+        return parseFloat(String($tr.find(selector).first().val() || '0').replace(',', '.')) || 0;
+    }
+
+    /** Piezas del renglón que todavía no están en una unidad confirmada (1 si no hay dato). */
+    function piezasPendientesLinea($tr, emi) {
+        var cargadas = emi.unidades.reduce(function (suma, u) {
+            return suma + (parseFloat(u.cant_pieza) || 0);
+        }, 0);
+        var pendientes = Math.round((numeroCampoLinea($tr, '.cant-unidad') - cargadas) * 100) / 100;
+        return pendientes > 0 ? pendientes : 1;
+    }
+
+    function leerCopias(selector) {
+        var $campo = $(selector);
+        var copias = Math.max(1, Math.min(10, parseInt($campo.val(), 10) || 1));
+        $campo.val(copias);
+        return copias;
     }
 
     function confirmarUnidadApModal() {
         if (!apModalUid) {
-            return;
+            return false;
         }
         var emi = ensureEmision(apModalUid);
         var cantUnid = Math.max(1, Math.min(50, parseInt($('#ms_ap_etiq_cant_unid').val(), 10) || 1));
-        var separa = parseInt($('#ms_ap_etiq_separa').val(), 10) || 0;
-        if (separa <= 0) {
-            setApModalMsg('Elegí en que separa', false);
-            $('#ms_ap_etiq_separa').trigger('focus');
-            return;
+        var leida = leerUnidadDesdeModal();
+        if (!leida) {
+            return false;
         }
-        recalcularNetoApModal();
-        var neto = parseFloat($('#ms_ap_etiq_neto').val()) || 0;
-        var bruto = parseFloat($('#ms_ap_etiq_bruto').val()) || 0;
-        var tara = parseFloat($('#ms_ap_etiq_tara').val()) || 0;
-        var piezas = parseFloat($('#ms_ap_etiq_piezas').val()) || 0;
-        if (neto <= 0 && bruto > 0) {
-            neto = bruto - tara;
-        }
-        if (neto <= 0) {
-            setApModalMsg('Peso neto inválido', false);
-            $('#ms_ap_etiq_neto').trigger('focus');
-            return;
-        }
-        if (bruto <= 0) {
-            bruto = neto + tara;
-        }
-        if (piezas <= 0) {
-            piezas = 1;
-        }
-        if (emi.unidades.length >= cantUnid) {
+        var reemplaza = emi.unidades.length >= cantUnid;
+        var idx = reemplaza ? indiceUnidadModalEnEdicion(emi) : -1;
+        if (reemplaza && idx < 0) {
             setApModalMsg('Ya cargó las ' + cantUnid + ' unidades. Pulse Listo o suba la cantidad que separa.', false);
-            return;
+            return false;
         }
-        var nro = emi.unidades.length + 1;
-        emi.separa_unidadmedida_id = separa;
+        var nro = reemplaza ? (idx + 1) : (emi.unidades.length + 1);
+        emi.separa_unidadmedida_id = leida.separa;
         emi.cant_unid_separa = cantUnid;
-        emi.unidades.push({
+        var unidad = {
             nro_apertura: nro,
-            cant_pieza: piezas,
-            peso_bruto: bruto,
-            peso_tara: tara,
-            peso_neto: neto,
-            fecha_vto: String($('#ms_ap_etiq_vto').val() || '')
-        });
-        $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
+            cant_pieza: leida.cant_pieza,
+            peso_bruto: leida.peso_bruto,
+            peso_tara: leida.peso_tara,
+            peso_neto: leida.peso_neto,
+            fecha_vto: leida.fecha_vto
+        };
+        if (reemplaza) {
+            emi.unidades[idx] = unidad;
+        } else {
+            emi.unidades.push(unidad);
+        }
         $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + cantUnid).show();
         renderApModalUnidades();
         syncEmisionHiddens();
         actualizarEmisionUi();
-        setApModalMsg('Unidad ' + nro + ' confirmada', true);
+        emisionSinGrabar = true;
         if (emi.unidades.length >= cantUnid) {
-            setApModalMsg('Completó las ' + cantUnid + ' unidades. Pulse Listo.', true);
-            return;
+            setApModalMsg(
+                reemplaza
+                    ? ('Unidad ' + nro + ' actualizada. Enter o F8 graba e imprime la etiqueta nueva.')
+                    : ('Completó las ' + cantUnid + ' unidades. Enter o F8 = Listo.'),
+                true
+            );
+            cargarUnidadApEnModal(emi.unidades.length - 1);
+            $('#ms_ap_etiq_listo').trigger('focus');
+            return true;
         }
-        $('#ms_ap_etiq_piezas').val('1');
+        $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
+        setApModalMsg('Unidad ' + nro + ' confirmada', true);
+        $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($trFechaVtoAp(), emi));
         $('#ms_ap_etiq_bruto').val('');
         $('#ms_ap_etiq_neto').val('');
         $('#ms_ap_etiq_bruto').trigger('focus');
+        return true;
+    }
+
+    function modalEmisionAbierto() {
+        return $('#modalEmisionEtiquetaApSurmar').hasClass('show');
+    }
+
+    function unidadModalTienePesos() {
+        recalcularNetoApModal();
+        var neto = parseFloat($('#ms_ap_etiq_neto').val()) || 0;
+        var bruto = parseFloat($('#ms_ap_etiq_bruto').val()) || 0;
+        return neto > 0 || bruto > 0;
+    }
+
+    /** Enter final / F8: confirma la unidad en curso y, si ya están todas, da Listo. */
+    function enterFinalModalEmision() {
+        if (!modalEmisionAbierto() || !apModalUid) {
+            return;
+        }
+        var emi = ensureEmision(apModalUid);
+        var cantUnid = Math.max(1, Math.min(50, parseInt($('#ms_ap_etiq_cant_unid').val(), 10) || 1));
+        emi.cant_unid_separa = cantUnid;
+        if (emi.unidades.length < cantUnid && unidadModalTienePesos()) {
+            if (!confirmarUnidadApModal()) {
+                return;
+            }
+            emi = ensureEmision(apModalUid);
+        } else if (emi.unidades.length >= cantUnid && unidadModalTienePesos()) {
+            var idx = indiceUnidadModalEnEdicion(emi);
+            if (idx >= 0 && unidadModalDifiereDe(emi.unidades[idx])) {
+                if (!confirmarUnidadApModal()) {
+                    return;
+                }
+                emi = ensureEmision(apModalUid);
+            }
+        }
+        if (emi.unidades.length === cantUnid) {
+            listoEmisionApModal();
+            return;
+        }
+        if (emi.unidades.length > cantUnid) {
+            setApModalMsg('Hay ' + emi.unidades.length + ' unidades cargadas y separa ' + cantUnid + '. Quitá las que sobran o subí la cantidad.', false);
+            return;
+        }
+        if (emi.unidades.length < cantUnid && !unidadModalTienePesos()) {
+            setApModalMsg(
+                emi.unidades.length
+                    ? 'Faltan ' + (cantUnid - emi.unidades.length) + ' unidad(es). Cargá el peso y Enter para confirmar.'
+                    : 'Cargá el peso y Enter para confirmar la unidad. Con todas cargadas, Enter da Listo.',
+                false
+            );
+        }
+    }
+
+    function imprimirDesdeAtajo() {
+        if (modalEmisionAbierto()) {
+            enterFinalModalEmision();
+            return;
+        }
+        // Con pesos cargados y sin grabar, reimprimir sacaría la etiqueta anterior.
+        if (emisionSinGrabar && esAp()) {
+            abrirModalEmisionAp();
+            return;
+        }
+        if (hijasEmitidas.length) {
+            reimprimirIds(idsTodasEmitidas());
+            return;
+        }
+        setMsg('Listo graba el movimiento e imprime. Si ya están grabadas, F8 reimprime todas.', false);
+    }
+
+    var grabandoListoAp = false;
+    var emisionSinGrabar = false;
+
+    /** Lleva al renglón sin etiqueta leída. Los pesos ya confirmados quedan en memoria. */
+    function avisarFaltaPiqueo($tr, faltan) {
+        var nro = $tr.find('.item').val() || '?';
+        var msg = 'Falta leer la etiqueta de origen del renglón ' + (faltan.length ? faltan.join(', ') : nro) + '. '
+            + 'Leela en «Etiquetas» y volvé a emitir con F7.'
+            + (emisionSinGrabar ? ' Los pesos que confirmaste se conservan, pero todavía no se grabó ni se imprimió.' : '');
+        var mostrar = function () {
+            seleccionar($tr);
+            setMsg(msg, false);
+            window.setTimeout(function () {
+                window.alert(msg);
+                // El navegador suelta el foco del botón recién ocultado; enfocar después de eso.
+                window.setTimeout(function () { $('#ms_etiqueta_scan').trigger('focus'); }, 60);
+            }, 0);
+        };
+        if (modalEmisionAbierto()) {
+            $('#modalEmisionEtiquetaApSurmar').one('hidden.bs.modal', mostrar).modal('hide');
+            return;
+        }
+        mostrar();
+    }
+
+    function overlayListo(iniciar, titulo) {
+        if (!window.PedidoProcesoOverlay) {
+            return;
+        }
+        if (iniciar && typeof PedidoProcesoOverlay.iniciar === 'function') {
+            PedidoProcesoOverlay.iniciar(
+                ['Grabando movimiento…', 'Emitiendo etiquetas…', 'Enviando a la impresora…'],
+                titulo || 'Grabando e imprimiendo…'
+            );
+            return;
+        }
+        if (!iniciar && typeof PedidoProcesoOverlay.detener === 'function') {
+            PedidoProcesoOverlay.detener();
+        }
+    }
+
+    function validarPiqueoTodasLasLineas() {
+        ensureAllUids();
+        syncHiddens();
+        var faltan = [];
+        var $primera = null;
+        filasItems().each(function (idx) {
+            var $tr = $(this);
+            var artId = parseInt($tr.find('.articulo_id').val(), 10) || 0;
+            var cantRaw = $tr.find('.cantidad-stock, .cantidad, input[name="cantidades[]"]').first().val() || '0';
+            var cant = parseFloat(String(cantRaw).replace(',', '.')) || 0;
+            if (artId <= 0 && Math.abs(cant) < 1e-9) {
+                return;
+            }
+            var uid = ensureUid($tr);
+            if (!etiquetasDe(uid).length) {
+                faltan.push(String($tr.find('.item').val() || (idx + 1)));
+                $primera = $primera || $tr;
+            }
+        });
+        if (faltan.length) {
+            avisarFaltaPiqueo($primera, faltan);
+            return false;
+        }
+        return true;
+    }
+
+    function idsParaImprimirTrasListo(resp) {
+        var nuevas = (resp && resp.hijas_nuevas_ids) || [];
+        nuevas = nuevas.map(function (id) { return parseInt(id, 10); }).filter(function (id) { return id > 0; });
+        if (nuevas.length) {
+            return nuevas;
+        }
+        var todas = (resp && resp.hijas_ids) || [];
+        return todas.map(function (id) { return parseInt(id, 10); }).filter(function (id) { return id > 0; });
+    }
+
+    function aplicarHijasTrasGuardado(resp) {
+        hijasEmitidas = ((resp && resp.hijas) || []).map(normalizarPayload).filter(Boolean);
+        var $json = $('#ms-etiquetas-surmar-hijas');
+        if ($json.length) {
+            $json.text(JSON.stringify(hijasEmitidas));
+        }
+        renderHijas();
+    }
+
+    function grabarEImprimirDesdeListo() {
+        if (grabandoListoAp) {
+            return;
+        }
+        if (!validarPiqueoTodasLasLineas()) {
+            return;
+        }
+        var $form = $('#formgeneral');
+        if (!$form.length) {
+            setApModalMsg('No está el formulario del movimiento.', false);
+            return;
+        }
+        var copias = leerCopias('#ms_ap_etiq_copias');
+        grabandoListoAp = true;
+        $('#ms_ap_etiq_listo').prop('disabled', true);
+        $('#modalEmisionEtiquetaApSurmar').modal('hide');
+        overlayListo(true, 'Grabando e imprimiendo…');
+
+        var $parcial = $('<input type="hidden" name="surmar_emision_ap_parcial" value="1">');
+        $form.append($parcial);
+
+        $.ajax({
+            url: $form.attr('action'),
+            method: 'POST',
+            data: $form.serialize(),
+            dataType: 'json',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+        }).done(function (resp) {
+            $parcial.remove();
+            if (!resp || !resp.ok) {
+                overlayListo(false);
+                grabandoListoAp = false;
+                $('#ms_ap_etiq_listo').prop('disabled', false);
+                reabrirModalEmisionConError((resp && resp.mensaje) || 'No se pudo grabar el movimiento.');
+                return;
+            }
+            emisionSinGrabar = false;
+            aplicarHijasTrasGuardado(resp);
+            var idsPrint = idsParaImprimirTrasListo(resp);
+            var terminar = function (okPrint, msgPrint) {
+                overlayListo(false);
+                grabandoListoAp = false;
+                $('#ms_ap_etiq_listo').prop('disabled', false);
+                var texto = (resp.mensaje || 'Movimiento grabado.') + (msgPrint ? ' ' + msgPrint : '');
+                setMsg(texto, !!okPrint);
+                if (resp.creado && resp.edit_url) {
+                    window.location = resp.edit_url;
+                    return;
+                }
+                if (!okPrint) {
+                    window.setTimeout(function () {
+                        window.alert((msgPrint || 'No se pudo imprimir.') + ' El movimiento ya está grabado: reimprimí desde esta pantalla.');
+                    }, 0);
+                }
+            };
+            if (!idsPrint.length) {
+                terminar(true, 'Sin etiquetas nuevas para imprimir.');
+                return;
+            }
+            if (typeof window.msSurmarImprimirEtiquetas !== 'function') {
+                terminar(false, 'Impresión no disponible. Recargue la pantalla.');
+                return;
+            }
+            window.msSurmarImprimirEtiquetas(idsPrint, terminar, copias);
+        }).fail(function (xhr) {
+            $parcial.remove();
+            overlayListo(false);
+            grabandoListoAp = false;
+            $('#ms_ap_etiq_listo').prop('disabled', false);
+            var msg = (xhr.responseJSON && xhr.responseJSON.mensaje)
+                || (xhr.responseJSON && xhr.responseJSON.message)
+                || '';
+            if (!msg && xhr.responseJSON && xhr.responseJSON.errors) {
+                var first = Object.keys(xhr.responseJSON.errors).map(function (k) {
+                    return xhr.responseJSON.errors[k];
+                })[0];
+                msg = Array.isArray(first) ? first[0] : first;
+            }
+            if (!msg && !xhr.status) {
+                msg = 'Se cortó la conexión y no hay confirmación de que se haya grabado. Antes de repetir, revisá en el listado si el movimiento quedó.';
+            }
+            reabrirModalEmisionConError(msg || 'No se pudo grabar el movimiento.');
+        });
     }
 
     function listoEmisionApModal() {
@@ -507,8 +1009,7 @@
         }
         syncEmisionHiddens();
         actualizarEmisionUi();
-        $('#modalEmisionEtiquetaApSurmar').modal('hide');
-        setMsg('Emisión AP del renglón lista (' + emi.unidades.length + ')', true);
+        grabarEImprimirDesdeListo();
     }
 
     function hidratarEmisionOld() {
@@ -560,9 +1061,13 @@
             return;
         }
         if (!uidActivo) {
+            seleccionarPrimeraSiHaceFalta();
+        }
+        if (!uidActivo) {
             setMsg('Seleccioná un renglón de ítem primero', false);
             return;
         }
+        setScanEnabled(true);
         var raw = String($('#ms_etiqueta_scan').val() || '').trim();
         if (!raw) {
             setMsg('Ingrese un código de etiqueta', false);
@@ -582,7 +1087,8 @@
             data: {
                 _token: $('#csrf_token').val() || $('meta[name="csrf-token"]').attr('content'),
                 codigo: raw,
-                empresa_id: $('#empresa_id').val() || $panel().data('empresa-surmar')
+                empresa_id: $('#empresa_id').val() || $panel().data('empresa-surmar'),
+                abreviatura: abreviaturaTipo()
             },
             success: function (resp) {
                 if (!resp || !resp.ok || !resp.etiqueta) {
@@ -590,8 +1096,9 @@
                     return;
                 }
                 var e = resp.etiqueta;
-                if (idsUsadosGlobal()[e.etiqueta_id]) {
-                    setMsg('Etiqueta #' + e.etiqueta_id + ' ya está en otro renglón', false);
+                var yaEnEste = etiquetasActivas().some(function (x) { return x.etiqueta_id === e.etiqueta_id; });
+                if (yaEnEste) {
+                    setMsg('Etiqueta #' + e.etiqueta_id + ' ya está en este renglón', false);
                     return;
                 }
                 etiquetasActivas().push(e);
@@ -771,83 +1278,57 @@
 
     var hijasEmitidas = [];
 
-    function descargarZpl(zpl) {
-        var blob = new Blob([zpl], { type: 'text/plain' });
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'etiqueta_surmar.zpl';
-        a.click();
-    }
-
-    function enviarZpl(zpl) {
-        if (!zpl) {
-            return;
-        }
-        if (window.BrowserPrint) {
-            try {
-                var hecho = false;
-                var fallback = function () {
-                    if (hecho) {
-                        return;
-                    }
-                    hecho = true;
-                    descargarZpl(zpl);
-                };
-                // Si Zebra Browser Print no responde, no dejar la UI colgada.
-                var to = window.setTimeout(fallback, 4000);
-                BrowserPrint.getDefaultDevice('printer', function (device) {
-                    window.clearTimeout(to);
-                    if (hecho) {
-                        return;
-                    }
-                    hecho = true;
-                    if (device) {
-                        device.send(zpl);
-                    } else {
-                        descargarZpl(zpl);
-                    }
-                }, function () {
-                    window.clearTimeout(to);
-                    fallback();
-                });
-                return;
-            } catch (e) {}
-        }
-        descargarZpl(zpl);
-    }
-
     function reimprimirIds(ids) {
         ids = (ids || []).map(function (id) { return parseInt(id, 10); }).filter(function (id) { return id > 0; });
         if (!ids.length) {
             setMsg('No hay etiquetas para reimprimir', false);
             return;
         }
-        var url = $('#ms-zpl-etiquetas-surmar-url').val();
-        if (!url) {
-            setMsg('URL de impresión no configurada', false);
+        if (typeof window.msSurmarImprimirEtiquetas !== 'function') {
+            setMsg('Impresión no disponible. Recargue la pantalla.', false);
             return;
         }
-        setMsg('Armando etiquetas…', true);
-        $.ajax({
-            url: url,
-            method: 'POST',
-            data: {
-                _token: $('#csrf_token').val() || $('meta[name="csrf-token"]').attr('content'),
-                ids: ids
-            },
-            success: function (resp) {
-                if (!resp || !resp.ok || !resp.etiquetas || !resp.etiquetas.length) {
-                    setMsg((resp && resp.message) || 'Sin etiquetas para imprimir', false);
-                    return;
-                }
-                resp.etiquetas.forEach(function (e) { enviarZpl(e.zpl); });
-                setMsg('Reimpresión enviada (' + resp.etiquetas.length + ')', true);
-            },
-            error: function (xhr) {
-                var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'No se pudo reimprimir';
-                setMsg(msg, false);
+        setMsg('Enviando a la impresora…', true);
+        $('#ms_etiqueta_reimprimir_msg').text('Enviando a la impresora…').removeClass('text-danger text-success').addClass('text-muted');
+        window.msSurmarImprimirEtiquetas(ids, function (ok, mensaje) {
+            setMsg(mensaje, ok);
+            $('#ms_etiqueta_reimprimir_msg').text(mensaje || '').removeClass('text-muted text-danger text-success')
+                .addClass(ok ? 'text-success' : 'text-danger');
+            if (!ok) {
+                alert(mensaje || 'No se pudo enviar a la impresora.');
+            }
+        }, leerCopias('#ms_etiqueta_copias'));
+    }
+
+    function idsTodasEmitidas() {
+        return hijasEmitidas.map(function (x) { return x.etiqueta_id; });
+    }
+
+    function idsEmitidasMarcadas() {
+        var ids = [];
+        $('#ms-tbody-etiquetas-emitidas .ms-etiq-emitida-sel:checked').each(function () {
+            var id = parseInt($(this).val(), 10) || 0;
+            if (id > 0) {
+                ids.push(id);
             }
         });
+        return ids;
+    }
+
+    function actualizarSeleccionEmitidas() {
+        var $checks = $('#ms-tbody-etiquetas-emitidas .ms-etiq-emitida-sel');
+        var n = $checks.length;
+        var marcadas = $checks.filter(':checked').length;
+        var $todas = $('#ms_etiq_emitidas_sel_todas');
+        $todas.prop('checked', n > 0 && marcadas === n);
+        $todas.prop('indeterminate', marcadas > 0 && marcadas < n);
+        var $count = $('#ms_etiq_emitidas_sel_count');
+        if (!n) {
+            $count.text('');
+            return;
+        }
+        $count.text(marcadas + ' de ' + n + ' marcada' + (n === 1 ? '' : 's'));
+        $('#ms_etiqueta_reimprimir_emitidas').prop('disabled', marcadas === 0);
     }
 
     function renderHijas() {
@@ -860,20 +1341,40 @@
             $wrap.hide();
             return;
         }
+        var previas = {};
+        var habiaTabla = $tb.find('.ms-etiq-emitida-sel').length > 0;
+        if (habiaTabla) {
+            $tb.find('.ms-etiq-emitida-sel').each(function () {
+                previas[String($(this).val())] = $(this).prop('checked');
+            });
+        }
         $wrap.show();
         $tb.empty();
         hijasEmitidas.forEach(function (e) {
+            var id = e.etiqueta_id;
+            var marcada = habiaTabla ? previas[String(id)] !== false : true;
             $tb.append(
                 '<tr>' +
-                '<td>' + e.etiqueta_id + '</td>' +
+                '<td class="text-center">' +
+                '<input type="checkbox" class="ms-etiq-emitida-sel" value="' + id + '"' +
+                (marcada ? ' checked' : '') +
+                ' aria-label="Marcar etiqueta ' + id + '">' +
+                '</td>' +
+                '<td>' + id + '</td>' +
                 '<td>' + $('<div>').text(e.sku || '').html() + '</td>' +
                 '<td class="text-right">' + (parseFloat(e.peso_neto) || 0).toFixed(2) + '</td>' +
                 '<td>' + $('<div>').text(e.lote_proveedor || '—').html() + '</td>' +
-                '<td class="text-center">' +
-                '<button type="button" class="btn-accion-tabla ms-etiq-reimprimir" title="Reimprimir" data-id="' + e.etiqueta_id + '">' +
-                '<i class="fa fa-print"></i></button></td></tr>'
+                '<td class="text-center text-nowrap">' +
+                '<button type="button" class="btn-accion-tabla ms-etiq-reimprimir" title="Reimprimir" data-id="' + id + '">' +
+                '<i class="fa fa-print"></i></button>' +
+                (puedeAnularHijaAp(e)
+                    ? '<button type="button" class="btn-accion-tabla ms-etiq-anular-emitida" title="Anular etiqueta emitida de más" data-id="' + id + '">' +
+                      '<i class="fa fa-times-circle text-danger"></i></button>'
+                    : '') +
+                '</td></tr>'
             );
         });
+        actualizarSeleccionEmitidas();
     }
 
     function hidratarHijas() {
@@ -892,6 +1393,135 @@
             hijasEmitidas = [];
         }
         renderHijas();
+    }
+
+    function movimientoIdEdicion() {
+        return parseInt($panel().data('movimiento-id'), 10) || parseInt($('#movimientostockid').val(), 10) || 0;
+    }
+
+    function puedeAnularHijaAp(e) {
+        if (!esAp() || movimientoIdEdicion() <= 0) {
+            return false;
+        }
+        var origen = String((e && e.origen_tipo) || 'AP').toUpperCase();
+        if (origen && origen !== 'AP') {
+            return false;
+        }
+        var lineaId = parseInt(e && e.origen_linea_id, 10) || 0;
+        var n = 0;
+        hijasEmitidas.forEach(function (h) {
+            if (String(h.origen_tipo || 'AP').toUpperCase() !== 'AP') {
+                return;
+            }
+            if (lineaId > 0 && (parseInt(h.origen_linea_id, 10) || 0) !== lineaId) {
+                return;
+            }
+            n += 1;
+        });
+        return n > 1;
+    }
+
+    function aplicarEmisionDesdeHijas(hijas) {
+        if (!esAp()) {
+            return;
+        }
+        ensureAllUids();
+        var porLineaId = {};
+        (hijas || []).forEach(function (e) {
+            var lid = parseInt(e.origen_linea_id, 10) || 0;
+            if (lid <= 0) {
+                return;
+            }
+            if (!porLineaId[lid]) {
+                porLineaId[lid] = [];
+            }
+            porLineaId[lid].push(e);
+        });
+        filasItems().each(function () {
+            var $tr = $(this);
+            var lid = parseInt($tr.find('.ids').val(), 10) || 0;
+            if (lid <= 0 || !porLineaId[lid] || !porLineaId[lid].length) {
+                return;
+            }
+            var lista = porLineaId[lid].slice().sort(function (a, b) {
+                return (parseInt(a.anita_nro_apertura, 10) || 0) - (parseInt(b.anita_nro_apertura, 10) || 0);
+            });
+            var uid = ensureUid($tr);
+            var primera = lista[0];
+            emisionPorLinea[uid] = {
+                separa_unidadmedida_id: parseInt(primera.separa_unidadmedida_id, 10) || (parseInt($('#ms-ap-separa-default').val(), 10) || 2),
+                cant_unid_separa: lista.length,
+                unidades: lista.map(function (u, i) {
+                    var bruto = parseFloat(u.peso_bruto) || 0;
+                    var neto = parseFloat(u.peso_neto) || 0;
+                    return {
+                        nro_apertura: parseInt(u.anita_nro_apertura, 10) || (i + 1),
+                        cant_pieza: parseFloat(u.cant_pieza) || 1,
+                        peso_bruto: bruto,
+                        peso_tara: parseFloat(u.peso_tara) || Math.max(0, bruto - neto),
+                        peso_neto: neto,
+                        fecha_vto: String(u.fecha_vto || '')
+                    };
+                })
+            };
+        });
+        var $jsonEmi = $('#ms-etiquetas-surmar-emision-old');
+        if ($jsonEmi.length) {
+            var data = {};
+            filasItems().each(function (idx) {
+                var uid = ensureUid($(this));
+                if (emisionPorLinea[uid]) {
+                    data[idx] = emisionPorLinea[uid];
+                }
+            });
+            $jsonEmi.text(JSON.stringify(data));
+        }
+    }
+
+    function anularHijaEmitida(etiquetaId) {
+        etiquetaId = parseInt(etiquetaId, 10) || 0;
+        var movimientoId = movimientoIdEdicion();
+        var url = $('#ms-anular-etiqueta-ap-surmar-url').val();
+        if (etiquetaId <= 0 || movimientoId <= 0 || !url) {
+            setMsg('No se puede anular esta etiqueta desde acá.', false);
+            return;
+        }
+        if (!window.confirm('¿Anular la etiqueta emitida #' + etiquetaId + '? Queda anulada y no se vuelve a usar.')) {
+            return;
+        }
+        setMsg('Anulando etiqueta #' + etiquetaId + '…', true);
+        $.ajax({
+            url: url,
+            method: 'POST',
+            dataType: 'json',
+            headers: { Accept: 'application/json' },
+            data: {
+                _token: $('#csrf_token').val() || $('meta[name="csrf-token"]').attr('content'),
+                movimiento_id: movimientoId,
+                etiqueta_id: etiquetaId
+            }
+        }).done(function (resp) {
+            if (!resp || !resp.ok) {
+                setMsg((resp && resp.mensaje) || 'No se pudo anular la etiqueta.', false);
+                return;
+            }
+            hijasEmitidas = ((resp && resp.hijas) || []).map(normalizarPayload).filter(Boolean);
+            var $jsonH = $('#ms-etiquetas-surmar-hijas');
+            if ($jsonH.length) {
+                $jsonH.text(JSON.stringify(hijasEmitidas));
+            }
+            aplicarEmisionDesdeHijas(hijasEmitidas);
+            renderHijas();
+            syncHiddens();
+            actualizarEmisionUi();
+            setMsg(resp.mensaje || ('Etiqueta #' + etiquetaId + ' anulada.'), true);
+            $('#ms_etiqueta_reimprimir_msg').text(resp.mensaje || '').removeClass('text-muted text-danger').addClass('text-success');
+        }).fail(function (xhr) {
+            var msg = (xhr.responseJSON && (xhr.responseJSON.mensaje || xhr.responseJSON.message))
+                || 'No se pudo anular la etiqueta.';
+            setMsg(msg, false);
+            $('#ms_etiqueta_reimprimir_msg').text(msg).removeClass('text-muted text-success').addClass('text-danger');
+        });
     }
 
     function limpiarUidEliminado(uid) {
@@ -913,6 +1543,11 @@
         if (!$panel().length) {
             return;
         }
+
+        // La columna de etiquetas es position:sticky (crea su propio contexto de apilado):
+        // con el modal adentro, el backdrop queda por encima y la pantalla se bloquea.
+        // Sus inputs no tienen name; lo que se graba va en los hiddens del formulario.
+        $('#modalEmisionEtiquetaApSurmar').appendTo('body');
 
         hidratarInicial();
         hidratarEmisionOld();
@@ -948,6 +1583,7 @@
                 var $last = filasItems().last();
                 if ($last.length) {
                     seleccionar($last, { enfocarScan: false });
+                    setScanEnabled(true);
                 }
                 syncHiddens();
             }, 0);
@@ -975,6 +1611,35 @@
                 agregar();
             }
         });
+        $('#imprimir_etiquetas_surmar').on('change', function () {
+            var url = $('#ms-preferencia-imprimir-etiquetas-surmar-url').val();
+            var $msg = $('#ms_imprimir_etiquetas_pref_msg');
+            var imprimir = $(this).prop('checked');
+            if (!url) {
+                return;
+            }
+            $msg.text('').removeClass('text-danger text-success');
+            $.ajax({
+                url: url,
+                method: 'POST',
+                dataType: 'json',
+                headers: { Accept: 'application/json' },
+                data: {
+                    _token: $('#csrf_token').val() || $('meta[name="csrf-token"]').attr('content'),
+                    imprimir: imprimir ? 1 : 0
+                }
+            }).done(function (resp) {
+                if (!resp || !resp.ok) {
+                    $msg.text((resp && resp.mensaje) || 'No se pudo guardar la preferencia.').addClass('text-danger');
+                    return;
+                }
+                if (!imprimir) {
+                    $msg.text('Queda destildado la próxima vez que entres.').addClass('text-success');
+                }
+            }).fail(function () {
+                $msg.text('No se pudo guardar la preferencia. Probá de nuevo.').addClass('text-danger');
+            });
+        });
         $(document).on('click', '.ms-etiq-reimprimir', function (e) {
             e.preventDefault();
             e.stopPropagation();
@@ -982,7 +1647,31 @@
         });
         $('#ms_etiqueta_reimprimir_emitidas').on('click', function (e) {
             e.preventDefault();
-            reimprimirIds(hijasEmitidas.map(function (x) { return x.etiqueta_id; }));
+            var ids = idsEmitidasMarcadas();
+            if (!ids.length) {
+                setMsg('Marcá al menos una etiqueta emitida para reimprimir.', false);
+                $('#ms_etiqueta_reimprimir_msg').text('Marcá al menos una etiqueta emitida para reimprimir.')
+                    .removeClass('text-muted text-success').addClass('text-danger');
+                return;
+            }
+            reimprimirIds(ids);
+        });
+        $('#ms_etiqueta_reimprimir_todas').on('click', function (e) {
+            e.preventDefault();
+            reimprimirIds(idsTodasEmitidas());
+        });
+        $('#ms_etiq_emitidas_sel_todas').on('change', function () {
+            var on = $(this).prop('checked');
+            $('#ms-tbody-etiquetas-emitidas .ms-etiq-emitida-sel').prop('checked', on);
+            actualizarSeleccionEmitidas();
+        });
+        $(document).on('change', '.ms-etiq-emitida-sel', function () {
+            actualizarSeleccionEmitidas();
+        });
+        $(document).on('click', '.ms-etiq-anular-emitida', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            anularHijaEmitida($(this).data('id'));
         });
         $(document).on('click', '.ms-etiq-quitar', function () {
             if (!uidActivo) {
@@ -1016,7 +1705,7 @@
         });
         $('#ms_ap_etiq_listo').on('click', function (e) {
             e.preventDefault();
-            listoEmisionApModal();
+            enterFinalModalEmision();
         });
         $('#ms_ap_etiq_bruto, #ms_ap_etiq_tara').on('input change', recalcularNetoApModal);
         $(document).on('click', '.ms-ap-etiq-quitar-unidad', function (e) {
@@ -1031,11 +1720,21 @@
             }
             emi.unidades.splice(idx, 1);
             emi.unidades.forEach(function (u, i) { u.nro_apertura = i + 1; });
-            $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
             $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + (parseInt(emi.cant_unid_separa, 10) || 1)).show();
             renderApModalUnidades();
             syncEmisionHiddens();
             actualizarEmisionUi();
+            emisionSinGrabar = true;
+            prepararSiguienteUnidadApModal();
+        });
+        $(document).on('click', '.ms-ap-etiq-unidad-fila', function (e) {
+            if ($(e.target).closest('.ms-ap-etiq-quitar-unidad').length) {
+                return;
+            }
+            var idx = parseInt($(this).data('idx'), 10);
+            cargarUnidadApEnModal(idx);
+            setApModalMsg('Unidad ' + (idx + 1) + ' cargada. Cambiá los datos y Enter o F8.', true);
+            $('#ms_ap_etiq_tara').trigger('focus');
         });
         $('#ms_ap_etiq_cant_unid').on('change', function () {
             if (!apModalUid) {
@@ -1044,21 +1743,73 @@
             var emi = ensureEmision(apModalUid);
             emi.cant_unid_separa = Math.max(1, Math.min(50, parseInt($(this).val(), 10) || 1));
             $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + emi.cant_unid_separa).show();
+            if (emi.unidades.length < emi.cant_unid_separa) {
+                $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
+                $('#ms_ap_etiq_bruto').val('');
+                $('#ms_ap_etiq_neto').val('');
+                setApModalMsg('Faltan ' + (emi.cant_unid_separa - emi.unidades.length) + ' unidad(es). Cargá el peso y Enter.', false);
+            } else if (emi.unidades.length) {
+                cargarUnidadApEnModal(emi.unidades.length - 1);
+            }
         });
-        $(document).on('keydown', '.ms-ap-etiq-nav', function (e) {
-            if (e.key !== 'Enter') {
+        // Enter = campo siguiente, igual que el modal de Recepción Surmar.
+        // En captura: depmae/consulta.js frena Enter en todos los input y un handler delegado no llega a correr.
+        var modalEmision = document.getElementById('modalEmisionEtiquetaApSurmar');
+        if (modalEmision) {
+            modalEmision.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter' && e.keyCode !== 13) {
+                    return;
+                }
+                if (!$(e.target).hasClass('ms-ap-etiq-nav')) {
+                    return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                var $fields = $(modalEmision).find('.ms-ap-etiq-nav:visible:not([readonly]):not([disabled])');
+                var $next = $fields.eq($fields.index(e.target) + 1);
+                if (!$next.length) {
+                    enterFinalModalEmision();
+                    return;
+                }
+                $next.trigger('focus');
+                if ($next.is('input')) {
+                    try { $next[0].select(); } catch (err) { /* ignore */ }
+                }
+            }, true);
+        }
+
+        // F7 abre emisión AP. F8 = Listo del modal, o reimprime todas las ya grabadas.
+        document.addEventListener('keydown', function (e) {
+            var esF7 = e.key === 'F7' || e.keyCode === 118;
+            var esF8 = e.key === 'F8' || e.keyCode === 119;
+            if (!esF7 && !esF8) {
+                return;
+            }
+            if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) {
+                return;
+            }
+            if (!debeMostrar()) {
+                return;
+            }
+            if (!modalEmisionAbierto() && ($('body').hasClass('modal-open') || $('.modal.show').length)) {
                 return;
             }
             e.preventDefault();
-            e.stopPropagation();
-            var $fields = $('.ms-ap-etiq-nav:visible:not([readonly])');
-            var i = $fields.index(this);
-            if (i >= 0 && i < $fields.length - 1) {
-                $fields.eq(i + 1).trigger('focus');
-            } else {
-                confirmarUnidadApModal();
+            if (e.repeat) {
+                return;
             }
-        });
+            if (esF7) {
+                if (modalEmisionAbierto()) {
+                    return;
+                }
+                var $btn = $('#ms_ap_abrir_emision');
+                if ($btn.is(':visible') && !$btn.prop('disabled')) {
+                    $btn.trigger('click');
+                }
+                return;
+            }
+            imprimirDesdeAtajo();
+        }, true);
 
         // Escape libera overlay/modales huérfanos si la pantalla quedó bloqueada.
         $(document).on('keydown.msSurmarLiberar', function (e) {

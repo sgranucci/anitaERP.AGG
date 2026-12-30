@@ -28,7 +28,7 @@ return [
      * Alta o actualización de un producto (syncMenuPOSWebhook).
      * Jerarquía: menus > categories > items. Menus/categories vacíos → Sin Menú (preparar).
      * No preparar: menú y categoría NO-PREPARAR con category_ids / entities.
-     * Catálogo: solo place Avellaneda; Waitry replica a las otras salas. placeId va en la query.
+     * Catálogo: se envía a cada place (Avellaneda, Kandiko, Rebisco). placeId va en la query.
      */
     'sync_menu_pos_url' => env(
         'WAITRY_SYNC_MENU_POS_URL',

@@ -34,7 +34,16 @@ final class NcjetdirectSalidaSupport
 
     public static function esNcjetdirect(string $comando): bool
     {
-        return stripos($comando, 'ncjetdirect') !== false;
+        return stripos(self::normalizarPlantilla($comando), 'ncjetdirect') !== false;
+    }
+
+    /**
+     * Caja 4 y Caja 5 Biyemas quedaron grabadas como ncjetdirec (falta la t).
+     * El binario real es /usr/bin/ncjetdirect.
+     */
+    public static function normalizarPlantilla(string $comando): string
+    {
+        return (string) preg_replace('/ncjetdirec(?!t)/i', 'ncjetdirect', $comando);
     }
 
     /**
@@ -45,6 +54,8 @@ final class NcjetdirectSalidaSupport
         string $rutaArchivo,
         ?int $timeoutSegundos = null,
     ): array {
+        $comandoPlantilla = self::normalizarPlantilla($comandoPlantilla);
+
         if (! str_contains($comandoPlantilla, '%s')) {
             throw new InvalidArgumentException('El comando de salida debe incluir el marcador %s.');
         }
@@ -56,6 +67,11 @@ final class NcjetdirectSalidaSupport
 
         $process = Process::fromShellCommandline($comando);
         $process->setTimeout($timeoutSegundos ?? (int) config('gastronomia.ticket_comando_timeout_segundos', 30));
+        // ncjetdirect ejecuta `clear`; PHP-FPM no trae TERM y el script ensucia stderr.
+        $term = getenv('TERM');
+        if (! is_string($term) || trim($term) === '') {
+            $process->setEnv(['TERM' => 'dumb']);
+        }
         $process->run();
 
         $exitCode = (int) ($process->getExitCode() ?? 1);

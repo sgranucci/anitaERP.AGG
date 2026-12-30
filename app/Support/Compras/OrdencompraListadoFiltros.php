@@ -141,6 +141,10 @@ class OrdencompraListadoFiltros
         [$empresaId, $empresaScope] = self::resolverEmpresaExterna($request, $empresaDefault);
         [$salaId, $salaScope] = self::resolverSalaExterna($request, $salaDefault);
         $presupuesto = self::normalizarPresupuestoExterno($request->input('presupuesto'));
+        $cambioPrecio = self::normalizarCambioPrecioExterno($request->input('cambio_precio'));
+        $cambioCantidad = self::normalizarCambioPrecioExterno($request->input('cambio_cantidad'));
+        $cambioItems = self::normalizarCambioPrecioExterno($request->input('cambio_items'));
+        $cambioCondiciones = self::normalizarCambioPrecioExterno($request->input('cambio_condiciones'));
 
         if (FiltrosListadoRequest::solicitudLimpiaFiltros($request)) {
             return array_merge(self::filtrosVacios(), [
@@ -149,6 +153,10 @@ class OrdencompraListadoFiltros
                 'sala_id' => $salaId,
                 'sala_scope' => $salaScope,
                 'presupuesto' => $presupuesto,
+                'cambio_precio' => $cambioPrecio,
+                'cambio_cantidad' => $cambioCantidad,
+                'cambio_items' => $cambioItems,
+                'cambio_condiciones' => $cambioCondiciones,
                 'estado' => self::normalizarEstadoExterno($request->input('estado')),
                 '_limpiar' => true,
             ]);
@@ -207,6 +215,10 @@ class OrdencompraListadoFiltros
             'sala_id' => $salaId,
             'sala_scope' => $salaScope,
             'presupuesto' => $presupuesto,
+            'cambio_precio' => $cambioPrecio,
+            'cambio_cantidad' => $cambioCantidad,
+            'cambio_items' => $cambioItems,
+            'cambio_condiciones' => $cambioCondiciones,
             'estado' => self::normalizarEstadoExterno($request->input('estado')),
             'qbe' => $qbe,
             'sort' => $sort,
@@ -287,6 +299,13 @@ class OrdencompraListadoFiltros
         $valor = strtolower(trim((string) $valor));
 
         return in_array($valor, ['con', 'sin'], true) ? $valor : '';
+    }
+
+    public static function normalizarCambioPrecioExterno($valor): string
+    {
+        $valor = strtolower(trim((string) $valor));
+
+        return in_array($valor, ['1', 'si', 'con'], true) ? '1' : '';
     }
 
     public static function normalizarEstadoExterno($estado): string
@@ -373,6 +392,10 @@ class OrdencompraListadoFiltros
             'sala_id' => null,
             'sala_scope' => 'todas',
             'presupuesto' => '',
+            'cambio_precio' => '',
+            'cambio_cantidad' => '',
+            'cambio_items' => '',
+            'cambio_condiciones' => '',
             'estado' => '',
             'qbe' => ListadoQbeSupport::vacio(),
             'sort' => [],
@@ -472,6 +495,16 @@ class OrdencompraListadoFiltros
             $params['presupuesto'] = $presupuesto;
         }
 
+        $cambioPrecio = self::normalizarCambioPrecioExterno($filtros['cambio_precio'] ?? '');
+        if ($cambioPrecio !== '') {
+            $params['cambio_precio'] = $cambioPrecio;
+        }
+        foreach (['cambio_cantidad', 'cambio_items', 'cambio_condiciones'] as $claveNovedad) {
+            if (self::normalizarCambioPrecioExterno($filtros[$claveNovedad] ?? '') === '1') {
+                $params[$claveNovedad] = '1';
+            }
+        }
+
         $estado = self::normalizarEstadoExterno($filtros['estado'] ?? '');
         if ($estado !== '') {
             $params['estado'] = $estado;
@@ -511,6 +544,19 @@ class OrdencompraListadoFiltros
                     ->whereNotNull('ordencompra_articulo.partidagasto_id')
                     ->where('ordencompra_articulo.partidagasto_id', '>', 0);
             });
+        }
+
+        if (self::normalizarCambioPrecioExterno($filtros['cambio_precio'] ?? '') === '1') {
+            OrdencompraPrecioCambioSupport::aplicarFiltroOcConCambio($query);
+        }
+        if (self::normalizarCambioPrecioExterno($filtros['cambio_cantidad'] ?? '') === '1') {
+            OrdencompraNovedadSupport::aplicarFiltroGrupo($query, OrdencompraNovedadSupport::GRUPO_CANTIDAD);
+        }
+        if (self::normalizarCambioPrecioExterno($filtros['cambio_items'] ?? '') === '1') {
+            OrdencompraNovedadSupport::aplicarFiltroGrupo($query, OrdencompraNovedadSupport::GRUPO_ITEMS);
+        }
+        if (self::normalizarCambioPrecioExterno($filtros['cambio_condiciones'] ?? '') === '1') {
+            OrdencompraNovedadSupport::aplicarFiltroGrupo($query, OrdencompraNovedadSupport::GRUPO_CONDICIONES);
         }
 
         $estado = self::normalizarEstadoExterno($filtros['estado'] ?? '');
@@ -900,6 +946,10 @@ class OrdencompraListadoFiltros
             'sala_id' => $base['sala_id'] ?? null,
             'sala_scope' => $base['sala_scope'] ?? 'todas',
             'presupuesto' => $base['presupuesto'] ?? '',
+            'cambio_precio' => $base['cambio_precio'] ?? '',
+            'cambio_cantidad' => $base['cambio_cantidad'] ?? '',
+            'cambio_items' => $base['cambio_items'] ?? '',
+            'cambio_condiciones' => $base['cambio_condiciones'] ?? '',
             'estado' => $base['estado'] ?? '',
         ];
         $campos = self::camposOrdenables();

@@ -473,9 +473,13 @@
                     <th class="col-color ms-col-color-talle" style="display:none;">Color</th>
                     <th class="col-talle ms-col-color-talle" style="display:none;">Talle</th>
                     <th class="col-umd text-center" title="Unidad de medida del art&iacute;culo de la l&iacute;nea">UM</th>
-                    <th class="col-qty text-right">Cantidad</th>
+                    <th class="col-qty text-right">{{ ! empty($modo_surmar) ? 'Peso bruto' : 'Cantidad' }}</th>
                     <th class="col-umd text-center" title="Unidad de medida alternativa del art&iacute;culo (p. ej. envase)">UM alt.</th>
+                    @if (! empty($modo_surmar))
+                    <th class="col-qty-alt text-right" title="Cantidad de piezas del rengl&oacute;n. Pasa sola a la emisi&oacute;n de etiquetas.">Cant. piezas</th>
+                    @else
                     <th class="col-qty-alt text-right" title="Cantidad en unidad alternativa">Cant. alt.</th>
+                    @endif
                     <th class="col-insumo-dest ms-col-conversion-formula" title="Art&iacute;culo de stock destino (entrada en dep. F&oacute;rmulas) o art&iacute;culo de compra equivalente (salida)">SKU dest.</th>
                     <th class="col-qty-dest text-right ms-col-conversion-formula" title="Cantidad convertida a la unidad destino">Cant. dest.</th>
                     <th class="col-umd-dest text-center ms-col-conversion-formula" title="Unidad de medida del art&iacute;culo destino">UM dest.</th>
@@ -486,7 +490,7 @@
     		</thead>
     		<tbody id="tbody-tabla">
 		 		@foreach ($lineasFormulario as $pedidoitem)
-            			<tr class="item-pedido" data-ms-uid="msl-{{ $loop->index }}-{{ (int) ($pedidoitem->id ?? 0) }}">
+            			<tr class="item-pedido" data-ms-uid="msl-{{ $loop->index }}-{{ (int) ($pedidoitem->id ?? 0) }}" data-vencimientoendia="{{ (int) (optional($pedidoitem->articulos)->vencimientoendia ?? 0) }}">
                 			<td class="align-middle">
                                 @php
                                     $itemEstadoAnulado = (string) ($pedidoitem->estado ?? '') === 'A';
@@ -558,7 +562,7 @@
                                 $uxenv = (float) ($art->unidadesxenvase ?? 0);
                                 $cantStock = abs((float) $pedidoitem->cantidad);
                                 $cantAlt = (float) ($pedidoitem->pieza ?? 0);
-                                if ($cantAlt == 0 && $uxenv > 0 && $cantStock > 0) {
+                                if (empty($modo_surmar) && $cantAlt == 0 && $uxenv > 0 && $cantStock > 0) {
                                     $cantAlt = $cantStock * $uxenv;
                                 }
                                 $colorIdLinea = (int) old('colores_id.'.$loop->index, $pedidoitem->color_id ?? 0);
@@ -698,7 +702,7 @@
     #tabla-items-movimientostock .col-comb { min-width: 8rem; }
     #tabla-items-movimientostock .col-mod { min-width: 7rem; }
     #tabla-items-movimientostock .col-umd { width: 3.25rem; }
-    #tabla-items-movimientostock .col-qty { width: 5rem; }
+    #tabla-items-movimientostock .col-qty { width: {{ ! empty($modo_surmar) ? '6.5rem' : '5rem' }}; }
     #tabla-items-movimientostock .col-qty-alt { width: 5rem; }
     #tabla-items-movimientostock:not(.ms-tabla-conversion-formula) th.ms-col-conversion-formula,
     #tabla-items-movimientostock:not(.ms-tabla-conversion-formula) td.ms-col-conversion-formula {

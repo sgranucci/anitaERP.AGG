@@ -34,6 +34,10 @@
     if ($estadoFiltro !== '' && $estadoFiltro !== RecepcionProveedorEstados::FILTRO_TODOS) {
         $partesSub[] = 'Estado: '.RecepcionProveedorEstados::etiqueta($estadoFiltro);
     }
+    $etiquetaDiffExcel = \App\Support\Stock\RecepcionProveedorListadoFiltros::etiquetaDiferencias((array) ($filtros['diferencias'] ?? []));
+    if ($etiquetaDiffExcel !== '') {
+        $partesSub[] = 'Diferencia: '.$etiquetaDiffExcel;
+    }
     $subtitulo = implode(' — ', $partesSub);
 @endphp
 <table>

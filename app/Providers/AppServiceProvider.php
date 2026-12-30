@@ -177,6 +177,9 @@ class AppServiceProvider extends ServiceProvider
         Pedido_Combinacion_Estado::observe(Pedido_Combinacion_EstadoObserver::class);
         Articulo_Movimiento::observe(Articulo_MovimientoObserver::class);
         Articulo_Movimiento_Talle::observe(Articulo_Movimiento_TalleObserver::class);
+        \App\Models\Stock\Articulo::observe(\App\Observers\Stock\ArticuloCambioEnvaseObserver::class);
+        \App\Models\Stock\Articulo_Proveedor::observe(\App\Observers\Stock\ArticuloCambioEnvaseObserver::class);
+        \App\Models\Compras\Precarga_Comprobante_Proveedor_Recepcion::observe(\App\Observers\Compras\PrecargaRecepcionEnvaseFacturaObserver::class);
         MovimientoStock::observe(MovimientoStockObserver::class);
         Transferencia_Mercaderia::observe(Transferencia_MercaderiaObserver::class);
         Venta::observe(VentaObserver::class);
@@ -219,7 +222,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        //
+        // Junta los cambios de un mismo pedido: tiene que ser la misma instancia en todos los guardados.
+        $this->app->singleton(\App\Services\Stock\ArticuloCambioEnvaseAvisoService::class);
+
         $this->app->bind(
             'App\Repositories\Admin\UsuarioRepositoryInterface',
             'App\Repositories\Admin\UsuarioRepository',
@@ -1573,6 +1578,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         $this->app->bind(
+            'App\Repositories\Contable\CentrocostoGrupoRepositoryInterface',
+            'App\Repositories\Contable\CentrocostoGrupoRepository',
+        );
+
+        $this->app->bind(
             'App\Repositories\Contable\BienUsoRepositoryInterface',
             'App\Repositories\Contable\BienUsoRepository',
         );
@@ -2415,6 +2425,7 @@ class AppServiceProvider extends ServiceProvider
             \App\Services\Ai\ConsultarContextoOperativoSkill::class,
             \App\Services\Ai\SugerirPedidoConsumoSectorSkill::class,
             \App\Services\Contable\Ai\ResumirCompraOrdencompraSkill::class,
+            \App\Services\Compras\Ai\RedactarLeyendaFacturaOcSkill::class,
         ], 'ai.skills');
 
         $this->app->singleton(\App\Services\Ai\Skills\AiSkillRegistry::class, function ($app) {

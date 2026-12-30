@@ -60,6 +60,18 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
             return ['destino' => 'otros', 'tasa' => 0.0];
         }
 
+        // Código 5 / 510: impuesto interno aunque Anita lo haya dejado en N.
+        if (ComprobanteProveedorConceptoIvaTipos::esImpuestoInterno($tipo, $codigo)) {
+            return ['destino' => 'imp_interno', 'tasa' => 0.0];
+        }
+
+        // IVA de importación: columna 9 (Ferli) o 80 (AGG), o el código 104.
+        if (self::esIvaImportacion($codigo, $nombre, self::numeroColumna($concepto))) {
+            $tasaImp = $tasa > 0 ? $tasa : 21.0;
+
+            return ['destino' => 'iva_importacion', 'tasa' => $tasaImp];
+        }
+
         if ($tipo === '' || $tipo === 'N') {
             $resuelto = self::resolverTipoNoInformado($concepto, $nombre);
             $tipo = $resuelto['tipo'];
@@ -97,6 +109,17 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
             ),
             'tasa' => $tasa,
         ];
+    }
+
+    public static function esIvaImportacion(string $codigo, string $nombre, string $columna = ''): bool
+    {
+        $cod = ltrim(preg_replace('/\D+/', '', $codigo) ?? '', '0');
+        if ($cod === '104' || $columna === '9' || $columna === '80') {
+            return true;
+        }
+        $n = strtoupper($nombre);
+
+        return str_contains($n, 'IMPORT') && str_contains($n, 'IVA');
     }
 
     /** Impuesto al débito/crédito bancario: no es IVA computable. */
@@ -148,8 +171,8 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
             '5' => 'N',
             '6' => 'P',
             '7', '8' => 'I',
-            // Columna 9: IVA importación (despacho 066 / crédito fiscal).
-            '9' => 'IM',
+            // Columna 9 (Ferli) y 80 (AGG): IVA importación (despacho 066 / crédito fiscal).
+            '9', '80' => 'IM',
             default => 'N',
         };
 
@@ -187,7 +210,7 @@ final class LibroIvaDigitalComprasConceptoClasificacionSupport
     private static function tasaDesdeColumnaONombre(Concepto_Ivacompra $concepto, string $nombre): float
     {
         $columna = self::numeroColumna($concepto);
-        if ($columna === '7' || $columna === '9') {
+        if ($columna === '7' || $columna === '9' || $columna === '80') {
             return 21.0;
         }
 

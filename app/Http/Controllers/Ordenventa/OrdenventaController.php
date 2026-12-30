@@ -314,11 +314,17 @@ class OrdenventaController extends Controller
             return response()->json(['error' => 'No tiene permisos para esta consulta.'], 403);
         }
 
+        $lineas = $request->input('lineas', []);
+        if (! is_array($lineas)) {
+            $lineas = [];
+        }
+
         $resultado = $facturacionService->calculaImpuestosBrutoOrdenventa(
             (int) $request->input('cliente_id', 0),
             (int) $request->input('empresa_id', 0),
             (string) $request->input('fecha', date('Y-m-d')),
-            (float) str_replace(',', '.', (string) $request->input('bruto', 0))
+            (float) str_replace(',', '.', (string) $request->input('bruto', 0)),
+            $lineas
         );
 
         return response()->json($resultado);
@@ -384,10 +390,18 @@ class OrdenventaController extends Controller
             $estado_enum = Ordenventa_Estado::$enumEstado;
             $tratamiento_enum = Ordenventa::$enumTratamiento;
             $visualizar = true;
+            $concepto_ordenventa_query = $this->concepto_ordenventaRepository->all();
+            $tipotransaccion_query = $this->tipotransaccionRepository->all(['V','C'], ['A']);
+            $puntoventa_query = $this->puntoventaRepository->all('A');
+            $puntoventa_facturacion = config('ordenventa.PUNTOSDEVENTA_FACTURACION');
+            $incoterm_query = $this->incotermRepository->all();
+            $actividad_arca_query = $this->actividad_arcaRepository->all();
 
             return view('ordenventa.ordenventa.editar', compact('data', 'empresa_query', 'centrocosto_query',
                                                                 'pais_query', 'provincia_query', 'localidad_query', 'formapago_query',
-                                                                'moneda_query','estado_enum', 'tratamiento_enum', 'visualizar')); 
+                                                                'moneda_query','estado_enum', 'tratamiento_enum', 'visualizar',
+                                                                'concepto_ordenventa_query', 'tipotransaccion_query', 'puntoventa_query',
+                                                                'puntoventa_facturacion', 'incoterm_query', 'actividad_arca_query')); 
         }
         else
             return redirect()->route('inicio')->with('mensaje', 'No tienes permisos para visualizar la orden de venta')->send();

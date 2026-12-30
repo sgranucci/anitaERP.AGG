@@ -262,9 +262,13 @@ final class IngresosBrutosNeteoService
     /**
      * Una anulación de OP ya está compensada en el listado cuando:
      *  - hay un reverso negativo del mismo OP (Anita ya lo descontó), o
-     *  - el certificado ya no está en el listado y el pago es de esta quincena (ya quedó fuera del TXT).
+     *  - el certificado ya no está en el listado y la OP original es de esta quincena
+     *    (ya quedó fuera del TXT; el mayor de la quincena netea OPP + AOP).
      *
      * Si el certificado sigue positivo en el listado, la anulación hay que netearla.
+     * Si la OP original es de una quincena anterior, no está compensada: queda
+     * pendiente de neteo. La fecha no se toma del AOP: comparte el número y se
+     * fecha en la quincena de la reversión (OPP 125982 / AOP 15-12-2026).
      *
      * @param  list<array<string, mixed>>  $registros
      */
@@ -290,10 +294,8 @@ final class IngresosBrutosNeteoService
             return false;
         }
 
-        $fecha = Pagoproveedor::query()
-            ->where('empresa_id', $empresaId)
-            ->where('numerotransaccion', $opNro)
-            ->value('fecha');
+        $pago = $this->pagoOriginalPorNumero($empresaId, $opNro);
+        $fecha = $pago?->fecha;
         if ($fecha === null) {
             return false;
         }
@@ -301,6 +303,23 @@ final class IngresosBrutosNeteoService
         $f = Carbon::parse($fecha)->format('Y-m-d');
 
         return $f >= $desde && $f <= $hasta;
+    }
+
+    /**
+     * OP original (OPP/OPA), no el AOP compensatorio que reusa el mismo número.
+     */
+    private function pagoOriginalPorNumero(int $empresaId, int $opNro): ?Pagoproveedor
+    {
+        return Pagoproveedor::query()
+            ->where('empresa_id', $empresaId)
+            ->where('numerotransaccion', $opNro)
+            ->where(function ($q) {
+                $q->whereNull('tipocomprobante')
+                    ->orWhere('tipocomprobante', '!=', 'AOP');
+            })
+            ->whereNull('pagoproveedor_origen_id')
+            ->orderBy('id')
+            ->first();
     }
 
     /**
@@ -536,11 +555,8 @@ final class IngresosBrutosNeteoService
         }
 
         if ($txt['op'] > 0) {
-            $pago = Pagoproveedor::query()
-                ->where('empresa_id', $empresaId)
-                ->where('numerotransaccion', $txt['op'])
-                ->with('proveedores')
-                ->first();
+            $pago = $this->pagoOriginalPorNumero($empresaId, $txt['op']);
+            $pago?->loadMissing('proveedores');
             $p = $pago?->proveedores;
             if ($p instanceof Proveedor && ! $this->esBanco($p, $palabrasBanco)) {
                 return ['proveedor' => $p, 'via' => 'op'];
@@ -572,7 +588,13 @@ final class IngresosBrutosNeteoService
         $nro = Pagoproveedor_Retencion::query()
             ->where('tiporetencion', Pagoproveedor_Retencion::TIPO_IIBB)
             ->whereHas('pagoproveedores', static function ($q) use ($empresaId, $opNro) {
-                $q->where('empresa_id', $empresaId)->where('numerotransaccion', $opNro);
+                $q->where('empresa_id', $empresaId)
+                    ->where('numerotransaccion', $opNro)
+                    ->where(function ($tipo) {
+                        $tipo->whereNull('tipocomprobante')
+                            ->orWhere('tipocomprobante', '!=', 'AOP');
+                    })
+                    ->whereNull('pagoproveedor_origen_id');
             })
             ->value('nro_certificado');
 

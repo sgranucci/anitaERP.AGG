@@ -33,7 +33,7 @@
                 <div class="alert alert-info py-2 small mb-3">
                     <strong>C&oacute;mo leer la conciliaci&oacute;n</strong>
                     <ul class="mb-0 pl-3">
-                        <li><strong>Fact. neta</strong> (cobrado + invitaciones) se compara con <code>flash_estac</code> → diferencia &ldquo;fact. − flash&rdquo;.</li>
+                        <li><strong>Fact. neta</strong> (cobrado + invitaciones) se compara con {{ \App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp() ? 'el estacionamiento del flash' : 'flash_estac' }} → diferencia &ldquo;fact. − flash&rdquo;.</li>
                         <li><strong>Venta total</strong> (fact. neta + notas de cr&eacute;dito) se compara con &Sigma; debe de asientos → diferencia &ldquo;venta total − asientos&rdquo;.</li>
                         <li>Si hay NC, el asiento suele ser mayor que el cobrado/flash: eso no es error; mir&aacute; la columna <em>Venta total</em>.</li>
                     </ul>

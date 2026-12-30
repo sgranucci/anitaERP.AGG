@@ -29,6 +29,10 @@
     if (($filtros['empresa_scope'] ?? '') === 'todas') {
         $subtitulo = trim('Todas las empresas asignadas'.($subtitulo !== '' ? ' · '.$subtitulo : ''));
     }
+    $etiquetaDiffPdf = RecepcionProveedorListadoFiltros::etiquetaDiferencias((array) ($filtros['diferencias'] ?? []));
+    if ($etiquetaDiffPdf !== '') {
+        $subtitulo = trim('Diferencia: '.$etiquetaDiffPdf.($subtitulo !== '' ? ' · '.$subtitulo : ''));
+    }
     $totalFilas = is_countable($datas ?? null) ? count($datas) : 0;
     $columnasPdf = $columnasVisibles ?? null;
 @endphp

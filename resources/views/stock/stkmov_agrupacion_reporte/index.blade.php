@@ -35,9 +35,9 @@
                 <input type="hidden" name="consultar" value="1">
                 <div class="card-body pb-2">
                     <p class="text-muted small mb-3">
-                        Totales por agrupación, en kilos. Toma la facturación del ERP y completa con Anita
+                        Totales por agrupación de venta (00G0 a 00G9), en kilos. Toma la facturación Bierzo del ERP y completa con Anita
                         los comprobantes que acá todavía no están. La factura y la nota de débito suman.
-                        La nota de crédito resta.
+                        La nota de crédito resta. No entran Villafranca, el PV de prueba ni los SKU genéricos.
                     </p>
                     @if (! empty($error))
                         <div class="alert alert-warning">{{ $error }}</div>

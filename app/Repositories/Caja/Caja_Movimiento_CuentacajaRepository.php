@@ -4,6 +4,7 @@ namespace App\Repositories\Caja;
 
 use App\Models\Caja\Caja_Movimiento_Cuentacaja;
 use App\Repositories\Caja\Tipotransaccion_CajaRepositoryInterface;
+use App\Support\Caja\IngresoEgresoAsientoPesosSupport;
 use App\Support\Caja\IngresoEgresoCajaMontoSignoSupport;
 use App\Support\Numerico\NumeroDecimalLocalSupport;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -170,7 +171,7 @@ class Caja_Movimiento_CuentacajaRepository implements Caja_Movimiento_Cuentacaja
 			return 0.0;
 		}
 		if ($montosFirmados) {
-			return round($monto, 2);
+			return IngresoEgresoAsientoPesosSupport::redondearCaja($monto);
 		}
 
 		return IngresoEgresoCajaMontoSignoSupport::aBaseDatos($monto, $tipotransaccionCaja);

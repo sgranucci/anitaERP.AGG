@@ -67,7 +67,7 @@
                     Solo consulta y conciliaci&oacute;n. La contabilizaci&oacute;n de gastronom&iacute;a se realiza en el proceso
                     <strong>post-cierre Waitry</strong> (Caja). Aqu&iacute; puede revisar cierres de turno, su PDF y la rendici&oacute;n
                     de caja asociada, y confrontarlos con
-                    <code>flash_ayb</code> y el mayor contable (asientos Waitry + Anita).
+                    {{ \App\Support\Ventas\Gastronomia\GastronomiaControlFlashSupport::leeDesdeErp() ? 'el flash' : 'flash_ayb' }} y el mayor contable (asientos Waitry + Anita).
                 </div>
                 <table class="table table-striped table-bordered table-hover mb-0" id="tabla-paginada">
                     <thead style="background:#85C1E9;color:#17202A;">

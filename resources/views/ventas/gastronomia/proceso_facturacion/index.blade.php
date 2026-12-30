@@ -749,10 +749,10 @@
     $gastroModoWaitry = $gastroWaitryHabilitado && $gastroModoPreferido === 'waitry';
 @endphp
 <script src="{{ asset('assets/pages/scripts/caja/cuentacaja/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/cliente/consulta.js') }}"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/cliente/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cliente/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/stock/articulo/consulta.js') }}"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/mozo_gastronomia/consulta.js') }}"></script>
-<script src="{{ asset('assets/pages/scripts/ventas/descuento_gastronomia/consulta.js') }}"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/descuento_gastronomia/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/descuento_gastronomia/consulta.js')) ?: time() }}"></script>
 <script src="{{ asset('assets/pages/scripts/ventas/gastronomia/proceso_facturacion.js') }}?v={{ (@filemtime(public_path('assets/pages/scripts/ventas/gastronomia/proceso_facturacion.js')) ?: time()) }}-np5"></script>
 @if ($requiere_habilitacion_turno ?? true)
 <script src="{{ asset('assets/pages/scripts/ventas/gastronomia/totales_turno_render.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/gastronomia/totales_turno_render.js')) }}"></script>

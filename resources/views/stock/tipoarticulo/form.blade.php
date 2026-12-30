@@ -53,3 +53,21 @@
         </div>
     </div>
 </div>
+@if (\App\Support\Stock\TipoarticuloMueveStockSupport::disponible())
+<div class="form-group row">
+    <label class="col-lg-3 col-form-label text-right">Mueve stock</label>
+    <div class="col-lg-8">
+        <div class="custom-control custom-checkbox mt-2">
+            <input type="checkbox"
+                   class="custom-control-input"
+                   id="mueve_stock"
+                   name="mueve_stock"
+                   value="1"
+                   @checked($errors->any() ? old('mueve_stock') : ($data->mueve_stock ?? true))>
+            <label class="custom-control-label" for="mueve_stock">
+                Sin tilde (servicios, alquileres): la recepción no ingresa al depósito y no sale en el inventario por saldo
+            </label>
+        </div>
+    </div>
+</div>
+@endif

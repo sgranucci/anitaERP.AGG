@@ -123,8 +123,11 @@
     function blobTipo(mov, lado) {
         if (lado === 'c') {
             var b = texto(mov.tipo_comp + ' ' + mov.descripcion + ' ' + mov.nro_asiento_fmt + ' ' + mov.nro);
-            // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como AOP.
-            if (mov.es_anulacion_caja || mov.es_anulacion_pago
+            // El mayor graba "ANULA OPP/TRA" o "ANULA EGR|ING … Trf". En pantalla se busca como
+            // ACP si anula un cheque y como AOP si anula una transferencia u otro pago sin cheque.
+            if (esAnulacionCheque(mov)) {
+                b += ' acp';
+            } else if (mov.es_anulacion_caja || mov.es_anulacion_pago
                 || /\banula\s+(opp|tra)\b/.test(b)
                 || (/\banula\s+(egr|ing)\b/.test(b) && /trf|transf|transfer/.test(b))) {
                 b += ' aop';
@@ -259,8 +262,9 @@
 
     var chequesAopCache = null;
 
-    function esBusquedaAop(q) {
-        return q === 'aop';
+    /** "acp" = anulaciones de cheques; "aop" = anulaciones de transferencias y pagos sin cheque. */
+    function esBusquedaAnulacion(q) {
+        return q === 'aop' || q === 'acp';
     }
 
     var RE_ANULA = /\banula\s+(opp|tra|egr|ing)\b/i;
@@ -269,6 +273,12 @@
         if (mov && (mov.es_anulacion_caja || mov.es_anulacion_pago)) return true;
         var d = String(mov.descripcion || '');
         return RE_ANULA.test(d);
+    }
+
+    function esAnulacionCheque(mov) {
+        if (!esAnulacion(mov) || refTransferenciaAnulada(mov)) return false;
+        var ch = refCheque(mov, 'c');
+        return !!ch && !/^0+$/.test(ch);
     }
 
     /** "ANULA TRA 4079 …" / "ANULA EGR|ING N Trf …" → 'traN'. Vacío si no es anulación de transferencia. */
@@ -341,7 +351,7 @@
         return '';
     }
 
-    /** Referencias (cheque o TRA) que tienen una anulación en el tablero. Al buscar "aop" se muestra también el original. */
+    /** Referencias (cheque o TRA) que tienen una anulación en el tablero. Al buscar "acp" o "aop" se muestra también el original. */
     function chequesConAnulacion() {
         if (chequesAopCache) return chequesAopCache;
         var set = {};
@@ -349,7 +359,7 @@
             if (!esAnulacion(m)) return;
             var ref = refAnulacion(m);
             if (!ref) return;
-            set[ref] = true;
+            set[ref] = esAnulacionCheque(m) ? 'acp' : 'aop';
         });
         chequesAopCache = set;
         return set;
@@ -359,6 +369,12 @@
         if (esAnulacion(mov)) return false;
         var ref = refAnulacion(mov);
         return !!(ref && chequesConAnulacion()[ref]);
+    }
+
+    /** Original de una anulación del tipo buscado: "acp" trae cheques, "aop" transferencias. */
+    function esOriginalBuscado(mov, q) {
+        return esBusquedaAnulacion(q) && esOriginalDeAnulacion(mov)
+            && chequesConAnulacion()[refAnulacion(mov)] === q;
     }
 
     /** Anulación pendiente cuyo movimiento original (mismo cheque o TRA) ya está en un cruce. */
@@ -371,17 +387,53 @@
         });
     }
 
+    var cacheLegajosCanje = null;
+
+    function legajoCanje(mov) {
+        return String((mov && mov.canje_legajo) || '');
+    }
+
+    /** Legajos llamados por texto, importe o por el movimiento tildado. */
+    function legajosCanjeLlamados() {
+        var q = texto(document.getElementById('filtro-texto').value);
+        var imp = importeFiltro();
+        var foco = focoHash ? (focoLado + ':' + focoHash) : '';
+        var clave = q + '|' + (imp === null ? '' : String(imp)) + '|' + foco;
+        if (cacheLegajosCanje && cacheLegajosCanje.clave === clave) return cacheLegajosCanje.set;
+        var set = {};
+        function mirar(lista, lado) {
+            (lista || []).forEach(function (m) {
+                var leg = legajoCanje(m);
+                if (!leg) return;
+                if (focoHash && m.hash === focoHash && lado === focoLado) set[leg] = true;
+                if (q && (blobTipo(m, lado).indexOf(q) !== -1 || leg.indexOf(q) !== -1)) set[leg] = true;
+                if (imp !== null && difImporte(m, imp) <= 0.02) set[leg] = true;
+            });
+        }
+        mirar(estado.contables, 'c');
+        mirar(estado.banco, 'b');
+        cacheLegajosCanje = { clave: clave, set: set };
+        return set;
+    }
+
+    function enLegajoCanjeLlamado(mov) {
+        var leg = legajoCanje(mov);
+        return !!(leg && legajosCanjeLlamados()[leg]);
+    }
+
     function pasa(mov, lado, ignorarConciliados) {
         var q = texto(document.getElementById('filtro-texto').value);
         var blob = blobTipo(mov, lado);
-        var parejaAop = lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(mov);
-        if (q && blob.indexOf(q) === -1 && !parejaAop) return false;
+        var parejaAop = lado === 'c' && esOriginalBuscado(mov, q);
+        var delLegajo = enLegajoCanjeLlamado(mov);
+        if (q && blob.indexOf(q) === -1 && !parejaAop && !delLegajo) return false;
         var fFiltro = fechaFiltro();
-        // Si el texto encuentra el movimiento (número de cheque, ANULA, AOP) o es el cheque
+        // Si el texto encuentra el movimiento (número de cheque, ANULA, ACP, AOP) o es el cheque
         // original de esa anulación, se muestra aunque caiga en otro día.
         // Un importe escrito busca en todo el mes (como Interbanking): la fecha elegida no lo esconde.
+        // OP canjeada / canje: el legajo entero (pago, canje y banco) también ignora la fecha.
         var importeManda = importeFiltro() !== null;
-        var textoManda = (q !== '' && lado === 'c' && blob.indexOf(q) !== -1) || parejaAop || importeManda;
+        var textoManda = (q !== '' && lado === 'c' && blob.indexOf(q) !== -1) || parejaAop || importeManda || delLegajo;
         if (fFiltro && !textoManda) {
             var fMov = fechaMov(mov, lado);
             // Con "Incluir anteriores": ambos lados muestran el día elegido y los pendientes de días previos
@@ -392,12 +444,13 @@
                 return false;
             }
         }
-        if (!pasaTipo(mov, lado)) return false;
-        // Buscando "aop" o "anula" se trae el conjunto completo (anulación + original), conciliado o no:
+        if (!delLegajo && !pasaTipo(mov, lado)) return false;
+        // Buscando "acp", "aop" o "anula" se trae el conjunto completo (anulación + original), conciliado o no:
         // la marca "ya conciliado" avisa cuál está en un cruce.
-        var buscaAnulacion = lado === 'c' && (esBusquedaAop(q) || /\banula\b/.test(q))
+        // El legajo de un canje también se muestra completo, aunque una pata ya esté conciliada.
+        var buscaAnulacion = lado === 'c' && (esBusquedaAnulacion(q) || /\banula\b/.test(q))
             && (esAnulacion(mov) || esOriginalDeAnulacion(mov));
-        if (!ignorarConciliados && !parejaAop && !buscaAnulacion && document.getElementById('solo-pendientes').checked) {
+        if (!ignorarConciliados && !parejaAop && !buscaAnulacion && !delLegajo && document.getElementById('solo-pendientes').checked) {
             var usados = lado === 'c' ? mapHashesC : mapHashesB;
             if (usados[mov.hash]) return false;
         }
@@ -437,7 +490,7 @@
             }
         });
         var salida = pinned.concat(rest);
-        if (lado === 'c' && esBusquedaAop(texto(document.getElementById('filtro-texto').value))) {
+        if (lado === 'c' && esBusquedaAnulacion(texto(document.getElementById('filtro-texto').value))) {
             salida = salida.slice().sort(function (a, b) {
                 var ra = refAnulacion(a) || '\uffff';
                 var rb = refAnulacion(b) || '\uffff';
@@ -693,12 +746,19 @@
         var marca = '';
         if (lado === 'c' && esAnulacion(mov)) {
             var badgeAnula = 'AOP';
-            if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
+            if (esAnulacionCheque(mov)) badgeAnula = 'ACP';
+            else if (refTransferenciaAnulada(mov)) badgeAnula = 'ANULA TRA';
             else if (refEgresoIngresoAnulado(mov)) badgeAnula = 'ANULA EGR';
             marca += ' <span class="badge badge-danger">' + badgeAnula + '</span>';
         }
+        if (lado === 'c' && mov.es_devolucion_retencion && !esAnulacion(mov)) {
+            marca += ' <span class="badge badge-info" title="OP de devolución de retenciones: pago propio, se cruza con el débito del banco">DEV RET</span>';
+        }
         if (lado === 'c' && esCanjeContable(mov) && !esAnulacion(mov)) {
             marca += ' <span class="badge badge-info" title="Canje: cruzá las dos patas Debe/Haber sin banco">CANJE</span>';
+        }
+        if (mov.canje_legajo && enLegajoCanjeLlamado(mov)) {
+            marca += ' <span class="badge badge-primary" title="Mismo legajo: OP, canje y banco">legajo ' + escapar(mov.canje_legajo) + '</span>';
         }
         if (lado === 'c' && mov.cheque_ref && mov.cheque_vigente
             && digitosRef(mov.cheque_ref) !== digitosRef(mov.cheque_vigente)
@@ -812,7 +872,28 @@
             return;
         }
         ladoLbl.textContent = lado === 'c' ? 'anitaERP' : 'Banco';
-        panel.innerHTML = htmlDetalleKv(filasDetalleMov(mov, lado));
+        panel.innerHTML = htmlDetalleKv(filasDetalleMov(mov, lado)) + htmlLegajoCanje(mov);
+    }
+
+    function htmlLegajoCanje(mov) {
+        var leg = legajoCanje(mov);
+        if (!leg) return '';
+        var filas = [];
+        (estado.contables || []).forEach(function (m) {
+            if (legajoCanje(m) !== leg) return;
+            var estadoTxt = mapHashesC[m.hash] ? 'conciliado' : 'pendiente';
+            filas.push('<li>' + escapar((m.fecha_fmt || '') + ' ' + (m.tipo_comp || '') + ' ' + (m.nro || '') + ' ' + dinero(m.importe))
+                + ' <span class="text-muted">' + estadoTxt + '</span></li>');
+        });
+        (estado.banco || []).forEach(function (m) {
+            if (legajoCanje(m) !== leg) return;
+            var estadoTxt = mapHashesB[m.hash] ? 'conciliado' : 'pendiente';
+            filas.push('<li>Banco ' + escapar(String(m.process_date || '').substring(0, 10) + ' ' + (m.code_description_ib || '') + ' ' + dinero(m.importe))
+                + ' <span class="text-muted">' + estadoTxt + '</span></li>');
+        });
+        if (!filas.length) return '';
+        return '<div class="mt-2"><div class="small font-weight-bold text-muted mb-1">Legajo del canje ' + escapar(leg) + '</div>'
+            + '<ul class="small mb-0 pl-3">' + filas.join('') + '</ul></div>';
     }
 
     function filaPorHash(lado, hash) {
@@ -1090,7 +1171,7 @@
             Object.keys(mapa).forEach(function (h) {
                 if (!mapa[h]) return;
                 var m = buscar(fuente, h);
-                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || (lado === 'c' && esBusquedaAop(q) && esOriginalDeAnulacion(m)))) return;
+                if (m && (blobTipo(m, lado).indexOf(q) !== -1 || enLegajoCanjeLlamado(m) || (lado === 'c' && esOriginalBuscado(m, q)))) return;
                 delete mapa[h];
                 parejas.forEach(function (p) {
                     if ((lado === 'c' ? p.c : p.b) !== h) return;
@@ -1106,6 +1187,7 @@
 
     function pintar() {
         chequesAopCache = null;
+        cacheLegajosCanje = null;
         soltarSeleccionFueraDeTexto();
         var imp = importeFiltro();
         var cont = listaVisible('c');
@@ -1269,6 +1351,9 @@
             resaltarParAnulacionVinculo(hash);
             resaltarParCanje(hash);
         }
+        if (!activoAntes && mapa[hash]) {
+            sugerirLegajoCanje(lado, hash);
+        }
         // Solo al tildar (no al destildar): sugiere y tilda el mejor del otro lado. Enter confirma.
         if (!multi && !activoAntes
             && ((countSel(selC) === 1 && countSel(selB) === 0) || (countSel(selB) === 1 && countSel(selC) === 0))) {
@@ -1293,6 +1378,19 @@
             if (refAnulacion(m) !== ref) return;
             m._sugerido = true;
             selC[m.hash] = true;
+        });
+    }
+
+    /** Al tildar una OP canjeada o un canje, deja a la vista el resto del legajo. */
+    function sugerirLegajoCanje(lado, hash) {
+        var base = buscar(lado === 'c' ? estado.contables : estado.banco, hash);
+        var leg = legajoCanje(base);
+        if (!leg) return;
+        (estado.contables || []).forEach(function (m) {
+            if (legajoCanje(m) === leg && !mapHashesC[m.hash]) m._sugerido = true;
+        });
+        (estado.banco || []).forEach(function (m) {
+            if (legajoCanje(m) === leg && !mapHashesB[m.hash]) m._sugerido = true;
         });
     }
 

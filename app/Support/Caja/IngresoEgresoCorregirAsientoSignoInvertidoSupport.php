@@ -142,11 +142,21 @@ final class IngresoEgresoCorregirAsientoSignoInvertidoSupport
                 continue;
             }
 
+            // Anulación: el signo ya es el opuesto del original.
+            if ((int) ($mov->caja_movimiento_origen_id ?? 0) > 0) {
+                continue;
+            }
+
             $signoEsperado = IngresoEgresoCajaMontoSignoSupport::signoPersistencia($tipo);
+            $abrev = strtoupper(trim((string) ($tipo->abreviatura ?? '')));
             $cambios = [];
             foreach ($mov->caja_movimiento_cuentacajas as $linea) {
                 $monto = (float) $linea->monto;
                 if (abs($monto) < 0.01) {
+                    continue;
+                }
+                // ING: el negativo es salida de esa cuenta (rendición de fondo). No pasarlo a positivo.
+                if ($abrev === 'ING' && $monto < 0) {
                     continue;
                 }
                 $nuevo = round(abs($monto) * $signoEsperado, 2);

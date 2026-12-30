@@ -16,6 +16,7 @@ use App\Repositories\Configuracion\ArbolaprobacionRepositoryInterface;
 use App\Repositories\Sala\RequisicionSalaEstadoRepositoryInterface;
 use App\Repositories\Sala\RequisicionSalaRepositoryInterface;
 use App\Support\Sala\RequisicionSalaLineasLaboratorioSupport;
+use App\Support\Sala\RequisicionSalaNpuTransferenciaSupport;
 use App\Support\Sala\RequisicionSalaTransferenciaLaboratorioDeferred;
 use App\Support\Sala\RequisicionSalaTransferenciaLaboratorioPreflightSupport;
 use App\Support\Sala\RequisicionSalaTotalesCabecera;
@@ -211,6 +212,7 @@ class RequisicionSalaArbolIntegracionService
         if ($estadoNombre === null || $estadoNombre === '' || ! RequisicionSalaEstado::esNombreEstadoValido($estadoNombre)) {
             return;
         }
+        $this->validarNpuSiAprobacionFinal($id, $estadoNombre);
         $this->requisicionSalaEstadoRepository->creaEstado($id, Carbon::now()->toDateTimeString(), $estadoNombre, $usuarioId, $observacion);
         $this->requisicionSalaRepository->update(['estado' => $estadoNombre], $id);
         $this->ejecutarTransferenciaLaboratorioSiAprobada($id, $estadoNombre, (int) $usuarioId);
@@ -219,6 +221,7 @@ class RequisicionSalaArbolIntegracionService
     public function finalizaTrasArbolCompleto(int $id, $usuarioId): void
     {
         $aprobada = RequisicionSalaEstado::$enumEstado[array_search('A', array_column(RequisicionSalaEstado::$enumEstado, 'valor'))]['nombre'];
+        $this->validarNpuSiAprobacionFinal($id, $aprobada);
         $this->requisicionSalaEstadoRepository->creaEstado(
             $id,
             Carbon::now()->toDateTimeString(),
@@ -228,6 +231,23 @@ class RequisicionSalaArbolIntegracionService
         );
         $this->requisicionSalaRepository->update(['estado' => $aprobada], $id);
         $this->ejecutarTransferenciaLaboratorioSiAprobada($id, $aprobada, (int) $usuarioId);
+    }
+
+    private function validarNpuSiAprobacionFinal(int $id, string $estadoNombre): void
+    {
+        $nombreAprobada = RequisicionSalaEstado::$enumEstado[array_search('A', array_column(RequisicionSalaEstado::$enumEstado, 'valor'))]['nombre'];
+        if ($estadoNombre !== $nombreAprobada) {
+            return;
+        }
+
+        $req = RequisicionSala::query()->with('requisicion_sala_articulos')->find($id);
+        if ($req === null) {
+            return;
+        }
+
+        RequisicionSalaNpuTransferenciaSupport::validarPertenencia(
+            RequisicionSalaLineasLaboratorioSupport::payloadLineasTransferencia($req)
+        );
     }
 
     private function ejecutarTransferenciaLaboratorioSiAprobada(int $id, string $estadoNombre, int $usuarioId): void

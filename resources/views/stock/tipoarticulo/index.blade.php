@@ -33,6 +33,7 @@
                             <th>Abreviatura</th>
                             <th>Letra compra</th>
                             <th>Control cigarrillos</th>
+                            <th>Mueve stock</th>
                             <th class="width80" data-orderable="false"></th>
                         </tr>
                     </thead>
@@ -49,6 +50,7 @@
                                 @endif
                             </td>
                             <td>{{ ! empty($data->usa_control_contable_cigarrillos) ? 'Sí' : 'No' }}</td>
+                            <td>{{ ($data->mueve_stock ?? true) ? 'Sí' : 'No' }}</td>
                             <td>
                        			@if (can('editar-tipo-articulo', false))
                                 	<a href="{{route('editar_tipoarticulo', ['id' => $data->id])}}" class="btn-accion-tabla tooltipsC" title="Editar este registro">

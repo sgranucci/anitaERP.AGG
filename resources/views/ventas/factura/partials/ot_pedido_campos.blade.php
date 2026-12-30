@@ -8,4 +8,6 @@
 <input type="hidden" name="talle_ids[]" class="talle_id" value="{{ $talleIdLinea ?? '' }}">
 <input type="hidden" name="modulo_ids[]" class="modulo_id" value="{{ $moduloIdLinea ?? '' }}">
 <input type="hidden" name="lotes_stock[]" class="lote_stock" value="{{ $loteStockLinea ?? '' }}">
+<input type="hidden" name="depositos_linea[]" class="deposito_linea" value="{{ $depositoLinea ?? '' }}">
+<input type="hidden" name="curvas_stock[]" class="curva_stock" value="{{ $curvaStockLinea ?? '' }}">
 @endif

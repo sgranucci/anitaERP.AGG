@@ -25,6 +25,8 @@
     window.NOTA_CREDITO_CLIENTE = @json(\App\Support\Ventas\NotaCreditoClienteAprobacionSupport::payloadFrontend());
     window.facturaPuedeModificarPrecioNc = @json(! empty($puedeModificarPrecioNc));
     window.facturaPermisoModificarPrecioNc = @json(! empty($permisoModificarPrecioNc));
+    window.facturaPuedeModificarPrecioFactura = @json(! empty($puedeModificarPrecioFactura));
+    window.facturaPermisoModificarPrecioFactura = @json(! empty($permisoModificarPrecioFactura));
     window.FACTURA_URLS = {
         preferencias: @json(route('factura_preferencias'))
     };
@@ -42,6 +44,7 @@
 @include('ventas.factura.partials.picking_pedido_scripts')
 @include('ventas.factura.partials.copiar_items_scripts')
 @include('ventas.factura.partials.nc_sin_factura_scripts')
+@include('ventas.factura.partials.stock_lote_scripts')
 <script src="{{asset("assets/pages/scripts/ventas/factura/consulta_referencia.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/consulta_referencia.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/factura/nc_devolucion.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/factura/nc_devolucion.js')) ?: time() }}" type="text/javascript"></script>
 @if (\App\Support\Ventas\Ferli\NotaCreditoMotivoFabricaSupport::habilitado())
@@ -55,10 +58,10 @@
 <script src="{{asset("assets/pages/scripts/contable/cuentacontable/consulta.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/contable/cuentacontable/consulta.js')) ?: time() }}" type="text/javascript"></script>
 @include('includes.contable.asiento_montos_formato_js')
 <script src="{{asset("assets/pages/scripts/contable/asiento/asiento_externo.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/contable/asiento/asiento_externo.js')) ?: time() }}" type="text/javascript"></script>
-<script src="{{asset("assets/pages/scripts/stock/depmae/consulta.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/stock/depmae/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/stock/depmae/consulta.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/cliente/consulta.js")}}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/cliente/consulta.js')) ?: time() }}" type="text/javascript"></script>
 <script src="{{asset("assets/pages/scripts/ventas/vendedor/consulta.js")}}" type="text/javascript"></script>
-<script src="{{asset("assets/pages/scripts/ventas/transporte/consulta.js")}}" type="text/javascript"></script>
+<script src="{{ asset('assets/pages/scripts/ventas/transporte/consulta.js') }}?v={{ @filemtime(public_path('assets/pages/scripts/ventas/transporte/consulta.js')) ?: time() }}" type="text/javascript"></script>
 
 <script>
     $(function () {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Caja;
 
+use App\Models\Caja\Cheque;
 use App\Models\Caja\Tipotransaccion_Caja;
 
 /**
@@ -211,6 +212,87 @@ final class IngresoEgresoCanjeChequeSupport
         $texto = self::PREFIJO_OBS_LINEA_CAJA_TRF.trim($numerocheque);
 
         return mb_substr($texto, 0, 255);
+    }
+
+    /**
+     * Leyenda de cada pata contable del canje.
+     * El número anulado va como "ch. propio/terceros N°" para que la conciliación arme el legajo.
+     */
+    public static function observacionAsientoPata(
+        string $origenAnulado,
+        string $nroAnulado,
+        bool $esAnulacion,
+        string $origenReemplazo,
+        string $nroReemplazo = '',
+    ): string {
+        $clase = strtoupper(trim($origenAnulado)) === 'R' ? 'terceros' : 'propio';
+        $nro = self::soloNumeroCheque($nroAnulado);
+        $base = 'ch. '.$clase.($nro !== '' ? ' N° '.$nro : '');
+
+        if ($esAnulacion) {
+            return self::recortarObservacion('Canje: anula '.$base);
+        }
+
+        if (strtoupper(trim($origenReemplazo)) === 'T') {
+            return self::recortarObservacion('Canje: transferencia reemplazo de '.$base);
+        }
+
+        $nroNuevo = self::soloNumeroCheque($nroReemplazo);
+        if ($nroNuevo !== '' && $nroNuevo !== $nro) {
+            return self::recortarObservacion('Canje: '.$base.' reemplazado por Ch N° '.$nroNuevo);
+        }
+
+        return self::recortarObservacion('Canje: reemplazo de '.$base);
+    }
+
+    /**
+     * Completa número y origen del cheque anulado cuando el preview solo trae el id.
+     *
+     * @return array{nro_anulado: string, origen_anulado: string, nro_reemplazo: string, origen_reemplazo: string}
+     */
+    public static function datosPataAsiento(object $par): array
+    {
+        $nroAnulado = self::soloNumeroCheque((string) ($par->numerocheque_anulado ?? ''));
+        $origenAnulado = strtoupper(trim((string) ($par->origen_anulado ?? '')));
+        $id = (int) ($par->cheque_anulado_id ?? 0);
+        if (($nroAnulado === '' || ! in_array($origenAnulado, ['E', 'R'], true)) && $id > 0) {
+            $cheque = Cheque::query()->find($id);
+            if ($cheque !== null) {
+                if ($nroAnulado === '') {
+                    $nroAnulado = self::soloNumeroCheque((string) ($cheque->numerocheque ?? ''));
+                }
+                if (! in_array($origenAnulado, ['E', 'R'], true)) {
+                    $origenAnulado = strtoupper(trim((string) ($cheque->origen ?? '')));
+                }
+            }
+        }
+        if (! in_array($origenAnulado, ['E', 'R'], true)) {
+            $origenAnulado = 'E';
+        }
+
+        return [
+            'nro_anulado' => $nroAnulado,
+            'origen_anulado' => $origenAnulado,
+            'nro_reemplazo' => self::soloNumeroCheque((string) ($par->numerocheque_reemplazo ?? '')),
+            'origen_reemplazo' => strtoupper(trim((string) ($par->origen_reemplazo ?? ''))),
+        ];
+    }
+
+    private static function soloNumeroCheque(string $valor): string
+    {
+        $digitos = preg_replace('/\D+/', '', $valor) ?? '';
+
+        return ltrim($digitos, '0');
+    }
+
+    private static function recortarObservacion(string $texto): string
+    {
+        $texto = trim($texto);
+        if (mb_strlen($texto) > 255) {
+            return mb_substr($texto, 0, 252).'…';
+        }
+
+        return $texto;
     }
 
     public static function esObservacionLineaCajaTransferencia(mixed $observacion): bool

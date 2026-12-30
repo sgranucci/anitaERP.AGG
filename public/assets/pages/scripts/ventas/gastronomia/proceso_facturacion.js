@@ -334,6 +334,27 @@
     /** No bajar el próximo local si ARCA aún no refleja la factura recién emitida. */
     let previewNumeroPiso = 0;
     let previewEtiquetaBase = '';
+    /** Serie (letra + punto de venta) del número guardado: el piso no se arrastra entre CAE y CAEA. */
+    let previewSerie = '';
+    /** El número guardado salió de una factura emitida en otro punto de venta. */
+    let previewDeOtraSerie = false;
+
+    function serieDeComprobante(etiqueta, puntoventaCodigo, letra) {
+        const m = String(etiqueta || '').match(/\b([A-Z])[\s-]+(\d+)-\d+\s*$/);
+        const pv = parseInt(String(puntoventaCodigo || (m ? m[2] : '')).replace(/\D+/g, ''), 10) || 0;
+        if (pv <= 0) {
+            return '';
+        }
+        return String(letra || (m ? m[1] : '')).trim().toUpperCase() + '-' + pv;
+    }
+
+    function descartarPreviewLocal() {
+        previewNumeroEmitir = 0;
+        previewNumeroPiso = 0;
+        previewEtiquetaBase = '';
+        previewSerie = '';
+        previewDeOtraSerie = false;
+    }
 
     function extraerNumeroDeComprobante(texto) {
         const s = String(texto || '');
@@ -366,6 +387,7 @@
         }
         if (etiquetaOpcional) {
             previewEtiquetaBase = String(etiquetaOpcional);
+            previewSerie = serieDeComprobante(etiquetaOpcional) || previewSerie;
         }
         pintarProximoComprobante(
             'ok',
@@ -382,6 +404,12 @@
             return;
         }
         forzarCaeaAlEmitir = false;
+        const serieEmitida = serieDeComprobante(data.factura);
+        if (previewSerie && serieEmitida && serieEmitida !== previewSerie) {
+            // Se emitió en otra serie (p. ej. reintento CAEA): ese número no sirve para la próxima.
+            descartarPreviewLocal();
+            previewDeOtraSerie = true;
+        }
         fijarPreviewLocal(n + 1, data.factura);
     }
 
@@ -407,7 +435,7 @@
 
     async function refrescarProximoComprobanteArca() {
         const seq = ++proximoComprobanteSeq;
-        const teniaNumero = previewNumeroEmitir > 0;
+        let teniaNumero = previewNumeroEmitir > 0;
         if (!teniaNumero) {
             pintarProximoComprobante('loading', '…', 'Consultando último número en ARCA…');
         }
@@ -428,13 +456,23 @@
                 return;
             }
             const proximoArca = parseInt(String(data.proximo || '0'), 10) || 0;
+            const serie = serieDeComprobante(data.etiqueta, data.puntoventa_codigo, data.letra);
+            if (previewSerie && serie && serie !== previewSerie) {
+                descartarPreviewLocal();
+                teniaNumero = false;
+            }
             const usable = !!data.usable_al_emitir && proximoArca > 0 && proximoArca >= previewNumeroPiso;
             if (data.etiqueta && !data.salto_caea) {
                 previewEtiquetaBase = data.etiqueta;
             }
+            if (serie && !previewSerie) {
+                previewSerie = serie;
+            }
             if (usable) {
                 forzarCaeaAlEmitir = !!data.forzar_caea_al_emitir;
+                previewDeOtraSerie = false;
                 fijarPreviewLocal(proximoArca, data.etiqueta);
+                previewSerie = serie || previewSerie;
             } else if (data.salto_caea) {
                 forzarCaeaAlEmitir = true;
                 pintarProximoComprobante(
@@ -4403,8 +4441,13 @@
         });
     }
 
+    // El 100 % del canje alcanza a toda la cuenta: con artículos cargados se abre otra.
+    function cuentaAptaParaCanjeFidelidad(cuenta) {
+        return cuentaLibreAptaParaCanjePremio(cuenta) && !(cuenta.lineas || []).length;
+    }
+
     function puedeAplicarCanjeFidelidadEnCuentaActual() {
-        return cuentaId > 0 && cuentaLibreAptaParaCanjePremio(cuentaActivaConLineas);
+        return cuentaId > 0 && cuentaAptaParaCanjeFidelidad(cuentaActivaConLineas);
     }
 
     function mostrarErrorModalCanjeFidelidad(msg) {
@@ -4744,9 +4787,9 @@
             }
             return false;
         }
-        if (!cuentaLibreAptaParaCanjePremio(cuentaActivaConLineas)) {
+        if (!cuentaAptaParaCanjeFidelidad(cuentaActivaConLineas)) {
             if (!opts.silencioso) {
-                mostrarErrorModalCanjeFidelidad('El canje fidelidad solo aplica a cuentas libres abiertas.');
+                mostrarErrorModalCanjeFidelidad('El canje fidelidad solo aplica a cuentas libres abiertas y sin artículos.');
             }
             return false;
         }
@@ -4955,7 +4998,7 @@
             return;
         }
         const c = cuenta || cuentaActivaConLineas;
-        if (!cuentaLibreAptaParaCanjePremio(c)) {
+        if (!cuentaAptaParaCanjeFidelidad(c)) {
             canjeFidelidadEsperaApertura = false;
             resetModalCanjeFidelidad(true);
             toast('No se pudo aplicar el canje fidelidad en la cuenta libre.', 'warning');
@@ -7246,7 +7289,7 @@
                     medios_pago: mediosPago,
                     facturacion_con_descuento: facturacionConDescuento,
                     forzar_caea: !!forzarCaeaAlEmitir,
-                    numerocomprobante_sugerido: previewNumeroEmitir > 0 ? previewNumeroEmitir : undefined,
+                    numerocomprobante_sugerido: previewNumeroEmitir > 0 && !previewDeOtraSerie ? previewNumeroEmitir : undefined,
                 }),
             });
             registrarControlTiemposEmision(data, tInicioEmisionMs);

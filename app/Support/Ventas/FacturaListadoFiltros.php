@@ -2,9 +2,11 @@
 
 namespace App\Support\Ventas;
 
+use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Listado\CoincidenciaFlexibleTexto;
 use App\Support\Listado\FiltrosListadoRequest;
 use App\Support\Listado\ListadoOrdenamientoSupport;
+use App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -36,6 +38,16 @@ class FacturaListadoFiltros
 
     /** Empresa por defecto del filtro externo del index. */
     public const EMPRESA_ID_DEFAULT = 1;
+
+    /** Filtro externo Local / Fábrica / Tienda (solo Ferli). */
+    public const CANAL_TODOS = VentaOrigenPuntoventaSupport::ORIGEN_TODOS;
+
+    /** @var array<string, string> */
+    public const CANALES = [
+        VentaOrigenPuntoventaSupport::ORIGEN_LOCALES => 'Local',
+        VentaOrigenPuntoventaSupport::ORIGEN_FABRICA => 'Fábrica',
+        VentaOrigenPuntoventaSupport::ORIGEN_TIENDAS => 'Tienda',
+    ];
 
     /** @var array<string, array{type: string, label: string}> */
     public const CAMPOS = [
@@ -140,6 +152,7 @@ class FacturaListadoFiltros
             'solo_numero' => false,
             'empresa_id' => $empresaId ?? 0,
             'empresa_scope' => $empresaScope,
+            'canal' => self::normalizarCanal($request->input('filtro_canal')),
             'fecha_desde' => $fechaDesde,
             'fecha_hasta' => $fechaHasta,
             'solo_sin_remito' => $request->boolean('solo_sin_remito'),
@@ -168,6 +181,28 @@ class FacturaListadoFiltros
         }
 
         return [null, 'todas'];
+    }
+
+    public static function filtroCanalActivo(): bool
+    {
+        return EntornoEmpresaSupport::esFerli();
+    }
+
+    public static function normalizarCanal(mixed $canal): string
+    {
+        $canal = is_string($canal) ? strtolower(trim($canal)) : '';
+
+        return self::filtroCanalActivo() && isset(self::CANALES[$canal]) ? $canal : self::CANAL_TODOS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    public static function formatearCanalTexto(array $filtros): string
+    {
+        $etiqueta = self::CANALES[self::normalizarCanal($filtros['canal'] ?? null)] ?? '';
+
+        return $etiqueta === '' ? '' : 'Canal: '.$etiqueta;
     }
 
     /**
@@ -222,6 +257,10 @@ class FacturaListadoFiltros
         }
 
         if (($filtros['operador'] ?? 'contiene') !== 'contiene') {
+            return true;
+        }
+
+        if (self::normalizarCanal($filtros['canal'] ?? null) !== self::CANAL_TODOS) {
             return true;
         }
 
@@ -364,6 +403,7 @@ class FacturaListadoFiltros
             'solo_numero' => false,
             'empresa_id' => self::EMPRESA_ID_DEFAULT,
             'empresa_scope' => 'una',
+            'canal' => self::CANAL_TODOS,
             'fecha_desde' => $rango['fecha_desde'],
             'fecha_hasta' => $rango['fecha_hasta'],
             'solo_sin_remito' => false,
@@ -397,6 +437,10 @@ class FacturaListadoFiltros
             $params['filtro_valor'] = $filtros['valor'];
         }
         $params = array_merge($params, self::paraQueryStringEmpresa($filtros));
+        $canal = self::normalizarCanal($filtros['canal'] ?? null);
+        if ($canal !== self::CANAL_TODOS) {
+            $params['filtro_canal'] = $canal;
+        }
         if (! empty($filtros['fecha_desde'])) {
             $params['fecha_desde'] = $filtros['fecha_desde'];
         }
@@ -554,6 +598,10 @@ class FacturaListadoFiltros
         }
 
         self::aplicarEmpresa($query, (int) ($filtros['empresa_id'] ?? 0));
+        VentaOrigenPuntoventaSupport::aplicarFiltroListado(
+            $query,
+            self::normalizarCanal($filtros['canal'] ?? null)
+        );
         self::aplicarRangoFechas($query, (string) ($filtros['fecha_desde'] ?? ''), (string) ($filtros['fecha_hasta'] ?? ''));
 
         if (! empty($filtros['solo_sin_remito'])) {

@@ -218,10 +218,14 @@
                             <input type="text" style="WIDTH: 250px; HEIGHT: 38px" class="nombre form-control" name="nombres[]" value="{{$cuenta->cuentacajas->nombre ?? ''}}" readonly>
                         </td>
                         <td>
-                            <select name="moneda_ids[]" data-placeholder="Moneda" class="moneda form-control required" required readonly data-fouc>
+                            @php
+                                $monedaLineaIe = (int) old('moneda_ids.'.$loop->index, $cuenta->moneda_id ?? '');
+                            @endphp
+                            <input type="hidden" class="moneda_id_cuenta" name="moneda_ids[]" value="{{ $monedaLineaIe > 0 ? $monedaLineaIe : '' }}">
+                            <select data-placeholder="Moneda" class="moneda form-control" disabled data-fouc>
                                 <option value="">-- Seleccionar --</option>
                                 @foreach($moneda_query as $key => $value)
-                                    @if( (int) $value->id == (int) old('moneda_ids.'.$loop->parent->index, $cuenta->moneda_id ?? ''))
+                                    @if( (int) $value->id === $monedaLineaIe)
                                         <option value="{{ $value->id }}" selected="select">{{ $value->abreviatura }}</option>
                                     @else
                                         <option value="{{ $value->id }}">{{ $value->abreviatura }}</option>
@@ -237,10 +241,10 @@
                                         (float) $cuenta->monto,
                                         $tipoIe
                                     );
-                                    $montoLinea = number_format((float) $montoRaw, 2, ',', '.');
+                                    $montoLinea = \App\Support\Caja\IngresoEgresoAsientoPesosSupport::formatearCaja((float) $montoRaw);
                                 }
                             @endphp
-                            <input type="text" inputmode="decimal" name="montos[]" class="form-control text-right monto" value="{{ old('montos.'.$loop->index, $montoLinea) }}" autocomplete="off">
+                            <input type="text" inputmode="decimal" name="montos[]" class="form-control text-right monto" data-decimales="6" value="{{ old('montos.'.$loop->index, $montoLinea) }}" autocomplete="off">
                         </td>
                         <td>
                             <input type="text" inputmode="decimal" name="cotizaciones[]" class="form-control text-right cotizacion" value="{{old('cotizaciones[]', $cuenta->cotizacion ?? '0')}}" autocomplete="off">

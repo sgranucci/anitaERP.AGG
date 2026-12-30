@@ -86,6 +86,10 @@
             </button>
         </div>
     </div>
+    @include('ventas.gastronomia.partials.tilde_criterio_nuevo', [
+        'filtros' => $f,
+        'ayuda' => 'Deja en 0 el costo de los componentes de promo, que ya está en el artículo padre.',
+    ])
 </div>
 
 <div class="collapse border-bottom{{ ! empty($tiene_filtros_texto) ? ' show' : '' }}" id="panel-filtros-analitico-gastro" data-listado-filtros-panel>

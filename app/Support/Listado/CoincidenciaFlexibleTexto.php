@@ -35,7 +35,8 @@ class CoincidenciaFlexibleTexto
             return;
         }
 
-        $expr = SqlDialectSupport::lower($column);
+        // MySQL/MariaDB con collation _ci: LIKE ya ignora mayúsculas. LOWER() fuerza scan.
+        $expr = SqlDialectSupport::esPostgres() ? SqlDialectSupport::lower($column) : $column;
         $callback = function ($w) use ($expr, $pares) {
             foreach ($pares as $i => [$pref, $suf]) {
                 $method = $i === 0 ? 'where' : 'orWhere';

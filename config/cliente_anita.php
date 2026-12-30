@@ -45,7 +45,8 @@ return [
 
     /*
      * Fallback clim_zonamult si el bridge no devuelve zonamult (jurisdicción AFIP → zonm_codigo).
-     * Preferencia: lectura live de ventas.zonamult (zonm_jurisdiccion o zonm_codjur); este mapa solo si Anita no responde.
+     * Preferencia: lectura live de ventas.zonamult (zonm_jurisdiccion o zonm_codjur).
+     * AGG: la tabla solo tiene zonm_codigo; el probe no pide columnas de jurisdicción y usa este mapa.
      */
     'zonamult_por_jurisdiccion' => [
         901 => 1,  // CABA

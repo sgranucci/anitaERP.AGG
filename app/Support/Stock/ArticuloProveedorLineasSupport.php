@@ -30,19 +30,48 @@ class ArticuloProveedorLineasSupport
             ->get()
             ->map(fn (Articulo_Proveedor $linea) => ArticuloProveedorPrecioListaSupport::enriquecerLinea($linea));
 
+        self::quitarCodigosHeredadosRepetidos($guardados);
+
         $clavesGuardadas = $guardados
             ->map(static fn (Articulo_Proveedor $linea): string => (int) ($linea->proveedor_id ?? 0).'|'.trim((string) ($linea->codigo_articulo_proveedor ?? '')))
             ->filter(static fn (string $clave): bool => ! str_ends_with($clave, '|'))
             ->all();
 
-        $precarga = self::precargaDesdeListaPrecio((int) $producto->id, $producto)
-            ->filter(static function (Articulo_Proveedor $linea) use ($clavesGuardadas): bool {
-                $clave = (int) ($linea->proveedor_id ?? 0).'|'.trim((string) ($linea->codigo_articulo_proveedor ?? ''));
+        $proveedoresGuardados = $guardados->pluck('proveedor_id', 'proveedor_id')->all();
 
-                return $clave === '|' || ! in_array($clave, $clavesGuardadas, true);
+        $precarga = self::precargaDesdeListaPrecio((int) $producto->id, $producto)
+            ->filter(static function (Articulo_Proveedor $linea) use ($clavesGuardadas, $proveedoresGuardados): bool {
+                $proveedorId = (int) ($linea->proveedor_id ?? 0);
+                $codigo = trim((string) ($linea->codigo_articulo_proveedor ?? ''));
+
+                // Lista sin código: si el proveedor ya está cargado, precargarlo agregaría un renglón en cada guardado.
+                return $codigo === ''
+                    ? ! isset($proveedoresGuardados[$proveedorId])
+                    : ! in_array($proveedorId.'|'.$codigo, $clavesGuardadas, true);
             });
 
         return $guardados->concat($precarga)->values();
+    }
+
+    /**
+     * Un renglón sin código muestra el de la lista de precios. Si otro renglón del mismo proveedor ya lo
+     * tiene, la grilla quedaría con el código repetido y no dejaría guardar.
+     *
+     * @param  \Illuminate\Support\Collection<int, Articulo_Proveedor>  $guardados
+     */
+    private static function quitarCodigosHeredadosRepetidos(Collection $guardados): void
+    {
+        $clave = static fn (Articulo_Proveedor $l): string => (int) $l->proveedor_id.'|'.trim((string) $l->codigo_articulo_proveedor);
+        $heredado = static fn (Articulo_Proveedor $l): bool => (bool) $l->getAttribute('codigo_articulo_proveedor_heredado_lista');
+
+        $vistas = $guardados->reject($heredado)->map($clave)->flip()->all();
+        foreach ($guardados->filter($heredado) as $linea) {
+            if (isset($vistas[$clave($linea)])) {
+                $linea->setAttribute('codigo_articulo_proveedor', null);
+            } else {
+                $vistas[$clave($linea)] = true;
+            }
+        }
     }
 
     /**

@@ -12,6 +12,11 @@ class Centrocosto extends Model implements Auditable
     use CentrocostoTrait;
 
     use \OwenIt\Auditing\Auditable;
-    protected $fillable = ['nombre', 'codigo', 'abreviatura', 'tipoiva', 'grupo_codigo', 'grupo_nombre'];
+    protected $fillable = ['nombre', 'codigo', 'abreviatura', 'tipoiva', 'grupo_codigo', 'centrocosto_grupo_id'];
     protected $table = 'centrocosto';
+
+    public function grupo()
+    {
+        return $this->belongsTo(Centrocosto_Grupo::class, 'centrocosto_grupo_id');
+    }
 }

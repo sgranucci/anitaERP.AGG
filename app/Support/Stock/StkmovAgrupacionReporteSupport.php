@@ -5,6 +5,9 @@ namespace App\Support\Stock;
 use App\ApiAnita;
 use App\Models\Stock\StkmovAgrupacionComprobante;
 use App\Models\Ventas\Tipotransaccion;
+use App\Support\Ventas\PedidoFacturaAnitaArchivosSupport;
+use App\Support\Ventas\VillafrancaFacturacionSupport;
+use App\Support\Ventas\VillafrancaPruebaVsRealSupport;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -15,7 +18,9 @@ use Illuminate\Support\Facades\DB;
  * menos kilos de entrada. El signo sale de la configuración del comprobante; si no está
  * cargado, la salida de stock suma y la entrada resta. El porcentaje de importe y el
  * de kilos se miden contra el total del período. El cociente es el cociente de esos
- * dos porcentajes.
+ * dos porcentajes. Solo entran los grupos de venta 00G0–00G9, igual que l-stkmov:
+ * GEN3 y el resto de SKU genéricos quedan afuera. Del ERP no entran Villafranca
+ * (PV de división y reparto 101) ni el PV de prueba: este listado es Bierzo.
  */
 final class StkmovAgrupacionReporteSupport
 {
@@ -148,6 +153,7 @@ final class StkmovAgrupacionReporteSupport
     private static function leerErp(string $desde, string $hasta, array $signos): array
     {
         $codigos = array_keys($signos);
+        $pvFuera = self::puntoventaIdsFueraDeBierzo();
         $rows = DB::table('articulo_movimiento as am')
             ->join('venta as v', 'v.id', '=', 'am.venta_id')
             ->join('tipotransaccion as tt', 'tt.id', '=', 'v.tipotransaccion_id')
@@ -158,6 +164,7 @@ final class StkmovAgrupacionReporteSupport
                 'UPPER(tt.abreviatura) IN ('.implode(',', array_fill(0, count($codigos), '?')).')',
                 $codigos
             )
+            ->when($pvFuera !== [], static fn ($q) => $q->whereNotIn('v.puntoventa_id', $pvFuera))
             ->select([
                 'tt.abreviatura',
                 'v.codigo as venta_codigo',
@@ -269,6 +276,9 @@ final class StkmovAgrupacionReporteSupport
             if ($sku === '') {
                 continue;
             }
+            if (self::sucursalFueraDeBierzo((int) ($f['stkv_sucursal'] ?? 0))) {
+                continue;
+            }
             $clave = $tipo.'|'
                 .strtoupper(trim((string) ($f['stkv_letra'] ?? ''))).'|'
                 .(int) ($f['stkv_sucursal'] ?? 0).'|'
@@ -311,8 +321,8 @@ final class StkmovAgrupacionReporteSupport
             }
             $art = $articulos[$sku] ?? null;
             $codigo = self::codigoVisible((string) ($art['categoria'] ?? ''));
-            if ($codigo === '') {
-                $codigo = '—';
+            if (! self::esGrupoVenta($codigo)) {
+                continue;
             }
             $nombre = (string) ($art['categoria_nombre'] ?? '');
             if (! isset($grupos[$codigo])) {
@@ -551,5 +561,61 @@ final class StkmovAgrupacionReporteSupport
         }
 
         return $codigo;
+    }
+
+    /** Grupos de venta del listado de Marcela (l-stkmov / stkagr 00G0–00G9). */
+    public static function esGrupoVenta(string $codigo): bool
+    {
+        return preg_match('/^00G\d$/', self::codigoVisible($codigo)) === 1;
+    }
+
+    /**
+     * PV ERP que no son facturación Bierzo: Villafranca, reparto 101 y prueba.
+     *
+     * @return list<int>
+     */
+    public static function puntoventaIdsFueraDeBierzo(): array
+    {
+        $ids = [];
+        $division = (int) config('facturacion.PUNTOVENTA_DIVISION_ID', 0);
+        if ($division > 0) {
+            $ids[$division] = $division;
+        }
+        $reparto101 = VillafrancaFacturacionSupport::idPuntoVentaReparto101();
+        if ($reparto101 > 0) {
+            $ids[$reparto101] = $reparto101;
+        }
+        $prueba = (int) DB::table('puntoventa')
+            ->where('codigo', VillafrancaPruebaVsRealSupport::PV_PRUEBA_CODIGO)
+            ->value('id');
+        if ($prueba > 0) {
+            $ids[$prueba] = $prueba;
+        }
+
+        return array_values($ids);
+    }
+
+    public static function sucursalFueraDeBierzo(int $sucursal): bool
+    {
+        if ($sucursal <= 0) {
+            return false;
+        }
+        $norm = PedidoFacturaAnitaArchivosSupport::normalizarSucursal((string) $sucursal);
+        $divisionId = (int) config('facturacion.PUNTOVENTA_DIVISION_ID', 0);
+        $codigoDivision = $divisionId > 0
+            ? (string) DB::table('puntoventa')->where('id', $divisionId)->value('codigo')
+            : '';
+        $fuera = [
+            $codigoDivision,
+            VillafrancaFacturacionSupport::codigoPuntoVentaReparto101(),
+            VillafrancaPruebaVsRealSupport::PV_PRUEBA_CODIGO,
+        ];
+        foreach ($fuera as $codigo) {
+            if (PedidoFacturaAnitaArchivosSupport::normalizarSucursal((string) $codigo) === $norm) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
