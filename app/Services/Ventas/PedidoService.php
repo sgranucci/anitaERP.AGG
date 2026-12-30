@@ -877,10 +877,13 @@ class PedidoService
 						// en El Bierzo el listado se reordena por SKU y un save posicional
 						// pisaba descuentoventa_id / artículos entre renglones.
 						$idsExistentes = [];
+						$estadosGuardados = [];
 						foreach ($pedido_articulo as $filaExistente) {
-							$idsExistentes[] = (int) (is_array($filaExistente)
+							$idExistente = (int) (is_array($filaExistente)
 								? ($filaExistente['id'] ?? 0)
 								: ($filaExistente->id ?? 0));
+							$idsExistentes[] = $idExistente;
+							$estadosGuardados[$idExistente] = data_get($filaExistente, 'estado');
 						}
 						$idsExistentes = array_values(array_filter($idsExistentes, static fn (int $x) => $x > 0));
 						$setExistentes = array_fill_keys($idsExistentes, true);
@@ -917,6 +920,9 @@ class PedidoService
 
 							$lineaId = (int) ($ids[$i] ?? 0);
 							if ($lineaId > 0 && isset($setExistentes[$lineaId])) {
+								// El estado de un renglón existente lo cambian anular/recuperar y la emisión.
+								// estados[] puede venir viejo y desharía la anulación.
+								$payload['estado'] = PedidoEstadoErpSupport::normalizarEstadoItem($estadosGuardados[$lineaId] ?? null);
 								$this->pedido_articuloRepository->updatePorId($payload, $lineaId);
 								$idsConservar[] = $lineaId;
 							} else {

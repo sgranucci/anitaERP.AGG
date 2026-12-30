@@ -98,6 +98,19 @@
                             </select>
                         </div>
                     </div>
+
+                    <div class="form-group row">
+                        <label class="col-lg-3 control-label text-right pr-2" for="tolerancia_redondeo">Redondeo m&aacute;ximo ($)</label>
+                        <div class="col-lg-5">
+                            <input type="number" class="form-control" name="tolerancia_redondeo" id="tolerancia_redondeo"
+                                step="0.01" min="0" required style="max-width: 10rem;"
+                                value="{{ old('tolerancia_redondeo', number_format($toleranciaRedondeo, 2, '.', '')) }}"
+                                @disabled(! $toleranciaEditable)>
+                            <small class="form-text text-muted">
+                                Hasta esta diferencia, el medio de cobro se ajusta al total de la factura.
+                            </small>
+                        </div>
+                    </div>
                 </div>
                 <div class="card-footer">
                     <button type="submit" class="btn btn-success">

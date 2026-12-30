@@ -1189,12 +1189,13 @@ class PedidoController extends Controller
 		if ($grabadoPrevioFacturar) {
 			$lineas = Pedido_Articulo::query()
 				->where('pedido_id', (int) $id)
-				->get(['id', 'numeroitem', 'articulo_id'])
+				->get(['id', 'numeroitem', 'articulo_id', 'estado'])
 				->map(static function ($linea) {
 					return [
 						'id' => (int) $linea->id,
 						'numeroitem' => (int) $linea->numeroitem,
 						'articulo_id' => (int) $linea->articulo_id,
+						'estado' => PedidoEstadoErpSupport::normalizarEstadoItem($linea->estado),
 					];
 				})
 				->values();

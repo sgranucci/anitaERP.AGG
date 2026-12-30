@@ -6,7 +6,7 @@
     var pendienteEmitir = false;
     var conservarPayloadAlCerrar = false;
     var emisionConfirmada = false;
-    var TOL = 0.02;
+    var TOL = 0.02; // Lo reemplaza la tolerancia configurada de la empresa.
 
     function carpeta() {
         return (typeof carpetaBase !== 'undefined' && carpetaBase) ? carpetaBase : '';
@@ -71,6 +71,13 @@
         })
             .done(function (data) {
                 cfg = data || {};
+                var tol = parseFloat(cfg.tolerancia_redondeo);
+                if (!isNaN(tol) && tol >= 0) {
+                    TOL = tol;
+                    $('#fm-ayuda-redondeo').text(tol > 0
+                        ? 'Se admite un redondeo de hasta ' + fmt(tol) + ', que se ajusta en el medio de cobro.'
+                        : 'Confirmar solo si cobrado = total.');
+                }
                 window.FACTURACION_MOSTRADOR = window.FACTURACION_MOSTRADOR || {};
                 window.FACTURACION_MOSTRADOR.empresaId = cfg.empresa_id || empresaId();
                 window.FACTURACION_MOSTRADOR.usocuentacajaId = cfg.usocuentacaja_id || 0;
@@ -145,14 +152,29 @@
         return Math.round((totalObjetivo - sumaCuentas() - sumaCheques()) * 100) / 100;
     }
 
+    // El redondeo se absorbe en un medio de caja; los cheques conservan su importe.
+    function cierraCobranza() {
+        var rest = restante();
+        var cuentas = sumaCuentas();
+        if (rest === 0) {
+            return true;
+        }
+        if (!(cuentas > 0)) {
+            return Math.abs(rest) <= Math.min(TOL, 0.02);
+        }
+        return Math.abs(rest) <= TOL && Math.round((cuentas + rest) * 100) > 0;
+    }
+
     function actualizarResumen() {
         var cobrado = sumaCuentas() + sumaCheques();
         var rest = restante();
-        var cls = Math.abs(rest) <= TOL ? 'fm-ok' : 'fm-faltante';
+        var cierra = cierraCobranza();
+        var cls = cierra ? 'fm-ok' : 'fm-faltante';
+        var detalle = cierra && rest !== 0 ? 'Redondeo ' + fmt(rest) : 'Restante ' + fmt(rest);
         $('#fm-totales-cobranza').html(
-            '<span class="' + cls + '">Cobrado ' + fmt(cobrado) + ' · Restante ' + fmt(rest) + '</span>'
+            '<span class="' + cls + '">Cobrado ' + fmt(cobrado) + ' · ' + detalle + '</span>'
         );
-        $('#fm-cobrar-medios').prop('disabled', Math.abs(rest) > TOL);
+        $('#fm-cobrar-medios').prop('disabled', !cierra);
     }
 
     function renderMediosRapidos() {
@@ -199,7 +221,7 @@
         var hoy = new Date().toISOString().slice(0, 10);
         $tr.find('.fechapago').val(hoy);
         var rest = restante();
-        if (rest > TOL) {
+        if (rest > 0) {
             $tr.find('.montocheque').val(rest.toFixed(2));
         }
         $('#fm-tbody-cheque-table').append($tr);
@@ -310,8 +332,8 @@
             alert('Indique al menos un medio de cobro o un cheque.');
             return;
         }
-        if (Math.abs(restante()) > TOL) {
-            alert('El total cobrado debe coincidir con el total de la factura.');
+        if (!cierraCobranza()) {
+            alert('El total cobrado debe coincidir con el total de la factura (redondeo máximo ' + fmt(TOL) + ').');
             return;
         }
 
@@ -407,7 +429,7 @@
             var moneda = $(this).data('moneda') || 1;
             var esEfectivo = String($(this).data('efectivo')) === '1';
             var rest = restante();
-            var monto = esEfectivo && rest > TOL ? rest : (rest > TOL ? rest : 0);
+            var monto = rest > 0 ? rest : 0;
             agregaRenglonCuenta({
                 id: id,
                 codigo: codigo,
@@ -463,7 +485,7 @@
             ptrCuentaFm.find('.nombre').val(nombre);
             ptrCuentaFm.find('.moneda_id').val(moneda);
             var rest = restante();
-            if (rest > TOL && !(parseFloat(ptrCuentaFm.find('.monto').val()) > 0)) {
+            if (rest > 0 && !(parseFloat(ptrCuentaFm.find('.monto').val()) > 0)) {
                 ptrCuentaFm.find('.monto').val(rest.toFixed(2));
             }
             actualizarResumen();

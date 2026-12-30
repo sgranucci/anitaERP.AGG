@@ -66,7 +66,7 @@
 
                 <div class="small text-muted mt-2">
                     Atajo: click en <strong>Efectivo</strong> carga el total restante.
-                    Confirmar solo si cobrado = total.
+                    <span id="fm-ayuda-redondeo">Confirmar solo si cobrado = total.</span>
                 </div>
             </div>
             <div class="modal-footer py-2">

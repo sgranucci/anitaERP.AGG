@@ -3770,7 +3770,7 @@
         if (!isFinite(precio) || precio < 0) {
             precio = 0;
         }
-        return {
+        var extra = {
             tipo_linea: 'EXTRA',
             articulo_id: parseInt(lin.articulo_id, 10) || 0,
             sku: lin.sku || '',
@@ -3810,6 +3810,19 @@
             maneja_stock_color_talle: false,
             _remito_carne_extra: true
         };
+        // Artículo de la OC sin saldo: conserva precio, coeficiente y depósito de su propia línea.
+        if (lin.datos_oc) {
+            $.each(lin.datos_oc, function (campo, valor) {
+                if (valor !== null && valor !== undefined && valor !== '') {
+                    extra[campo] = valor;
+                }
+            });
+            if (!lin.datos_oc.es_deposito_formula) {
+                extra.articulo_stock_id = null;
+                extra.articulo_stock_sku = null;
+            }
+        }
+        return extra;
     }
 
     function aplicarCantidadLoteRemitoEnItem(item, lin) {
@@ -3839,11 +3852,45 @@
 
     window.recepcionRemitoCarnePendiente = { sin_articulo: 0, extras: 0, skus_sin_articulo: [] };
 
+    function lineaOcEnGrilla(ocLineaId, articuloId) {
+        var encontrada = 0;
+        (itemsActuales || []).forEach(function (candidato) {
+            if (encontrada || !lineaEsDeOc(candidato)) {
+                return;
+            }
+            var id = parseInt(candidato.ordencompra_articulo_id, 10) || 0;
+            if (id > 0 && (ocLineaId ? id === ocLineaId : parseInt(candidato.articulo_id, 10) === articuloId)) {
+                encontrada = id;
+            }
+        });
+        return encontrada;
+    }
+
+    // La grilla puede estar desactualizada respecto del saldo que vio el servidor.
+    function ajustarLineaRemitoAGrilla(lin) {
+        var articuloId = parseInt(lin.articulo_id, 10) || 0;
+        var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
+        if (!articuloId || (ocLineaId <= 0 && !lin.sin_saldo_oc)) {
+            return;
+        }
+        if (ocLineaId > 0 && lineaOcEnGrilla(ocLineaId, articuloId)) {
+            return;
+        }
+        var otra = lineaOcEnGrilla(0, articuloId);
+        if (otra) {
+            lin.ordencompra_articulo_id = otra;
+            lin.tipo_linea = 'OC';
+            lin.fuera_oc = false;
+            lin.sin_saldo_oc = false;
+        }
+    }
+
     window.recepcionProveedorAplicarRemitoCarne = function (lineas) {
         resetItemsAntesRemitoCarne();
 
         var aplicadas = 0;
         var extras = 0;
+        var extrasSinSaldo = 0;
         var sinArticulo = 0;
         var sinPermisoExtra = 0;
         var lotes = 0;
@@ -3851,6 +3898,7 @@
         var indicesUsados = {};
         var plantillaExtra = plantillaParaExtraRemito();
         (lineas || []).forEach(function (lin) {
+            ajustarLineaRemitoAGrilla(lin);
             var articuloId = parseInt(lin.articulo_id, 10) || 0;
             var ocLineaId = parseInt(lin.ordencompra_articulo_id, 10) || 0;
             var skuLin = $.trim(lin.sku || '');
@@ -3875,6 +3923,9 @@
                 item = crearItemExtraDesdeRemito(lin, plantillaExtra);
                 itemsActuales.push(item);
                 extras++;
+                if (lin.sin_saldo_oc) {
+                    extrasSinSaldo++;
+                }
             } else {
                 var itemIdx = -1;
                 var plantillaIdx = -1;
@@ -3941,6 +3992,7 @@
         return {
             aplicadas: aplicadas,
             extras: extras,
+            extras_sin_saldo: extrasSinSaldo,
             sin_articulo: sinArticulo,
             sin_permiso_extra: sinPermisoExtra,
             skus_sin_articulo: skusSinArticulo,

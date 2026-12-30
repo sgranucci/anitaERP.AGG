@@ -484,6 +484,7 @@
                     la grilla pasa a mostrar solo el remito (podés ver el resto de la OC con el botón de Ítems).
                     Marcar entregado informa a ARCA la aceptación total.
                 </small>
+                <div id="rp-remito-carne-aceptado" class="alert alert-info small py-2 mt-2 mb-0 d-none" role="status"></div>
                 <div id="rp-remito-carne-aviso" class="small mt-2"></div>
                 <div id="rp-remito-carne-detalle" class="mt-2"></div>
                 <input type="hidden" id="rp-remito-carne-cod" value="">

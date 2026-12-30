@@ -2,6 +2,10 @@
 
 namespace App\Services\Ventas;
 
+use App\ApiAnita;
+use App\Models\Caja\Cobranza;
+use App\Models\Caja\Cobranza_Comprobante;
+use App\Models\Caja\Cuentacaja;
 use App\Models\Ventas\Cliente;
 use App\Models\Ventas\Venta;
 use App\Repositories\Ventas\Cliente_CuentacorrienteRepositoryInterface;
@@ -106,6 +110,9 @@ final class FacturacionMostradorCobranzaService
                 'venta_id' => (int) $venta->id,
                 'factura' => $resultado['factura'] ?? null,
                 'mensaje' => $e->getMessage(),
+                // Permite reponer la cobranza con los medios que cargó el operador.
+                'medios_pago' => $medios,
+                'cheques' => array_filter($cheques),
                 'exception' => $e,
             ]);
             $resultado['aviso_cobranza'] = 'Factura '.$resultado['factura'].' generada, pero falló la cobranza: '.$e->getMessage();
@@ -113,6 +120,117 @@ final class FacturacionMostradorCobranzaService
         }
 
         return $resultado;
+    }
+
+    /**
+     * Valida que a una factura de mostrador ya emitida le falte la cobranza.
+     *
+     * @return array{venta: Venta, empresa_id: int, cuentacaja: Cuentacaja, total: float, tipo_caja_id: int}
+     */
+    public function analizarCobranzaFaltante(int $ventaId, int $cuentacajaId): array
+    {
+        $venta = Venta::query()->with(['clientes', 'puntoventas'])->find($ventaId);
+        if (! $venta) {
+            throw new InvalidArgumentException("No existe la venta {$ventaId}.");
+        }
+        $fallar = static fn (string $motivo) => throw new InvalidArgumentException("{$venta->codigo}: {$motivo}");
+
+        $empresaId = (int) ($venta->puntoventas->empresa_id ?? 0);
+        $total = round((float) $venta->total, 2);
+
+        if ($total <= 0 || (int) $venta->moneda_id !== self::MONEDA_PESOS_ID) {
+            $fallar('solo se reponen facturas en pesos con total positivo.');
+        }
+        if (! empty($venta->pedido_id)) {
+            $fallar('no es una factura de mostrador.');
+        }
+        if (! FacturacionMostradorCobranzaConfigSupport::debeAbrirModalCobranza($empresaId, (int) $venta->condicionventa_id)
+            || ! FacturacionMostradorCobranzaConfigSupport::contadoGeneraCcClimov($empresaId)) {
+            $fallar('la condición de venta o la empresa no usan cobranza de mostrador con cuenta corriente.');
+        }
+        if (Cobranza::query()->where('venta_id', $ventaId)->exists()) {
+            $fallar('ya tiene cobranza.');
+        }
+        if (Venta::query()->where('venta_origen_id', $ventaId)->exists()) {
+            $fallar('tiene un comprobante asociado (nota de crédito o débito).');
+        }
+
+        $cc = $this->clienteCuentacorrienteRepository->findPorVenta($ventaId);
+        if ($cc->count() !== 1 || ! empty($cc->first()->cobranza_id) || round((float) $cc->first()->total, 2) !== $total) {
+            $fallar('la cuenta corriente no tiene una única deuda igual al total.');
+        }
+        if (Cobranza_Comprobante::query()->where('cliente_cuentacorriente_id', $cc->first()->id)->exists()) {
+            $fallar('la deuda ya tiene una cobranza aplicada.');
+        }
+
+        $cuentacaja = FacturacionMostradorCobranzaConfigSupport::cuentasCajaDelUso($empresaId)->firstWhere('id', $cuentacajaId);
+        if (! $cuentacaja || (int) ($cuentacaja->moneda_id ?? self::MONEDA_PESOS_ID) !== self::MONEDA_PESOS_ID) {
+            $fallar("la cuenta de caja {$cuentacajaId} no es una cuenta en pesos habilitada para mostrador.");
+        }
+
+        $this->assertDeudaAnitaPendiente((string) $venta->codigo, $total, $fallar);
+
+        return [
+            'venta' => $venta,
+            'empresa_id' => $empresaId,
+            'cuentacaja' => $cuentacaja,
+            'total' => $total,
+            'tipo_caja_id' => (int) FacturacionMostradorCobranzaConfigSupport::paraEmpresa($empresaId)->tipotransaccion_caja_id,
+        ];
+    }
+
+    /** Graba la cobranza que falló al emitir, por el mismo camino que el mostrador. */
+    public function reponerCobranzaFaltante(int $ventaId, int $cuentacajaId): Cobranza
+    {
+        $plan = $this->analizarCobranzaFaltante($ventaId, $cuentacajaId);
+
+        $this->registrarCobranza(
+            $plan['venta'],
+            $plan['empresa_id'],
+            [[
+                'cuentacaja_id' => $cuentacajaId,
+                'moneda_id' => self::MONEDA_PESOS_ID,
+                'monto' => $plan['total'],
+                'cotizacion' => 1.,
+                'observacion' => 'Mostrador',
+            ]],
+            $this->extraerCheques([]),
+            true,
+        );
+
+        return Cobranza::query()->where('venta_id', $ventaId)->firstOrFail();
+    }
+
+    private function assertDeudaAnitaPendiente(string $codigo, float $total, callable $fallar): void
+    {
+        if (! preg_match('/^([A-Z0-9]{3}) ([A-Z])-(\d{5})-(\d{8})$/', $codigo, $m)) {
+            $fallar('código de comprobante inesperado.');
+        }
+
+        $raw = (string) (new ApiAnita)->apiCall([
+            'acc' => 'list',
+            'sistema' => 'ventas',
+            'tabla' => 'climov',
+            'campos' => 'cliv_monto,cliv_t_cobrado,cliv_estado',
+            'whereArmado' => " WHERE cliv_tipo = '{$m[1]}' AND cliv_letra = '{$m[2]}'"
+                ." AND cliv_sucursal = '{$m[3]}' AND cliv_nro = '{$m[4]}' ",
+        ]);
+        $error = ApiAnita::extraerMensajeError($raw === '' ? null : $raw);
+        if ($error !== null) {
+            $fallar('no se pudo leer la deuda en Anita. '.$error);
+        }
+
+        $filas = ApiAnita::decodificarListaFilas($raw);
+        if (count($filas) !== 1) {
+            $fallar('se esperaba una deuda en Anita y hay '.count($filas).'.');
+        }
+        $fila = (array) $filas[0];
+        if (abs((float) ($fila['cliv_t_cobrado'] ?? 0)) > 0.005 || trim((string) ($fila['cliv_estado'] ?? '')) === 'C') {
+            $fallar('ya figura cobrada en Anita.');
+        }
+        if (CobranzaMontosAjusteSupport::superaTolerancia((float) ($fila['cliv_monto'] ?? 0), $total)) {
+            $fallar('el importe de la deuda en Anita no coincide.');
+        }
     }
 
     /**
@@ -169,18 +287,29 @@ final class FacturacionMostradorCobranzaService
             (float) ($venta->cotizacion ?: 1.)
         );
 
-        if (abs($totalArs - $totalFacturaArs) > self::TOLERANCIA_ARS) {
+        // El redondeo se absorbe en los medios de caja. Los cheques conservan su importe:
+        // si se paga solo con cheques queda la tolerancia mínima de centavos.
+        $tolerancia = FacturacionMostradorCobranzaConfigSupport::toleranciaRedondeo($empresaId);
+        if ($lineas === []) {
+            $tolerancia = min($tolerancia, self::TOLERANCIA_ARS);
+        }
+        $totalMediosEsperado = round($totalFacturaArs - $this->totalChequesEnPesos($cheques), 2);
+
+        if (CobranzaMontosAjusteSupport::superaTolerancia($totalArs, $totalFacturaArs, $tolerancia)
+            || ($lineas !== [] && $totalMediosEsperado <= 0)) {
             throw new InvalidArgumentException(
                 'El total de cobranza ($ '.number_format($totalArs, 2, ',', '.')
-                .') no coincide con el total de la factura ($ '.number_format($totalFacturaArs, 2, ',', '.').').'
+                .') no coincide con el total de la factura ($ '.number_format($totalFacturaArs, 2, ',', '.')
+                .'). Redondeo máximo: $ '.number_format($tolerancia, 2, ',', '.').'.'
             );
         }
 
         if ($lineas !== []) {
             $lineas = CobranzaMontosAjusteSupport::ajustarMediosPagoAlTotal(
                 $lineas,
-                $totalFacturaArs - $this->totalChequesEnPesos($cheques),
+                $totalMediosEsperado,
                 fn (int $monedaId, float $monto, float $cotizacion): float => $this->montoEnPesos($monedaId, $monto, $cotizacion),
+                $tolerancia,
             );
         }
 

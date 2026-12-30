@@ -75,25 +75,50 @@
             }
             return Array.prototype.filter.call(td.querySelectorAll('input.pp-num'), campoGrilla);
         }
+        // Celda compartida: el número está en la primera fila del grupo; las de abajo están vacías.
+        function inicioUnido(celda) {
+            if (!celda || !celda.matches('td.pp-unido-medio, td.pp-unido-fin')) {
+                return celda;
+            }
+            var indice = Array.prototype.indexOf.call(celda.parentElement.children, celda);
+            var fila = celda.parentElement.previousElementSibling;
+            while (fila) {
+                var arriba = fila.children[indice];
+                if (arriba && arriba.classList.contains('pp-unido-inicio')) {
+                    return arriba;
+                }
+                fila = fila.previousElementSibling;
+            }
+            return celda;
+        }
+        // Celda desde la que se entró al número compartido, para salir por esa misma fila.
+        var celdaDeEntrada = null;
+        form.addEventListener('focusout', function () {
+            celdaDeEntrada = null;
+        });
+        function irDesdeCelda(campo, celda) {
+            irA(campo);
+            celdaDeEntrada = celda;
+        }
         function vecinoHorizontal(campo, haciaDerecha) {
             var td = campo.closest('td');
-            var tr = campo.closest('tr');
-            if (!td || !tr) {
+            if (!td) {
                 return null;
             }
             var mismos = camposDeCelda(td);
             var pos = mismos.indexOf(campo);
             if (haciaDerecha && pos > -1 && pos < mismos.length - 1) {
-                return mismos[pos + 1];
+                return { campo: mismos[pos + 1], celda: td };
             }
             if (!haciaDerecha && pos > 0) {
-                return mismos[pos - 1];
+                return { campo: mismos[pos - 1], celda: td };
             }
+            td = celdaDeEntrada || td;
             var celda = haciaDerecha ? td.nextElementSibling : td.previousElementSibling;
             while (celda) {
-                var lista = camposDeCelda(celda);
+                var lista = camposDeCelda(inicioUnido(celda));
                 if (lista.length) {
-                    return haciaDerecha ? lista[0] : lista[lista.length - 1];
+                    return { campo: haciaDerecha ? lista[0] : lista[lista.length - 1], celda: celda };
                 }
                 celda = haciaDerecha ? celda.nextElementSibling : celda.previousElementSibling;
             }
@@ -136,16 +161,14 @@
                 return;
             }
             evento.preventDefault();
-            var destino = null;
-            if (tecla === 'ArrowLeft') {
-                destino = vecinoHorizontal(actual, false);
-            } else if (tecla === 'ArrowRight') {
-                destino = vecinoHorizontal(actual, true);
-            } else if (tecla === 'ArrowUp') {
-                destino = vecinoVertical(actual, false);
-            } else {
-                destino = vecinoVertical(actual, true);
+            if (tecla === 'ArrowLeft' || tecla === 'ArrowRight') {
+                var vecino = vecinoHorizontal(actual, tecla === 'ArrowRight');
+                if (vecino) {
+                    irDesdeCelda(vecino.campo, vecino.celda);
+                }
+                return;
             }
+            var destino = vecinoVertical(actual, tecla === 'ArrowDown');
             if (destino) {
                 irA(destino);
             }
@@ -197,20 +220,9 @@
             if (!celda || !form.contains(celda)) {
                 return;
             }
-            var fila = celda.parentElement;
-            var indice = Array.prototype.indexOf.call(fila.children, celda);
-            var anterior = fila.previousElementSibling;
-            while (anterior) {
-                var arriba = anterior.children[indice];
-                if (arriba && arriba.classList.contains('pp-unido-inicio')) {
-                    var campo = arriba.querySelector('input.pp-num');
-                    if (campo && !campo.readOnly) {
-                        campo.focus();
-                        campo.select();
-                    }
-                    break;
-                }
-                anterior = anterior.previousElementSibling;
+            var campo = camposDeCelda(inicioUnido(celda))[0];
+            if (campo) {
+                irDesdeCelda(campo, celda);
             }
         });
         form.addEventListener('dblclick', function (evento) {

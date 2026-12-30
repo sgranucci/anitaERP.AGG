@@ -1897,14 +1897,14 @@
 
 	  	// Anula el item 
         $.get(carpetaBase+'/ventas/anularitempedido/'+itemAnulacionId+'/'+codigoAnulacionOt+'/'+motivoAnulacionId+'/'+nuevoClienteId, function(data){
-            if (data && data.retorno === 'error') {
-                alert(data.error || 'No se pudo anular el item.');
+            if (!data || (data.retorno !== 'anulado' && data.retorno !== 'recuperado')) {
+                alert((data && data.error) || 'No se pudo anular el item.');
                 return;
             }
-            var ret = $.map(data, function(value, index){
-                return [value];
-            });
+            var ret = [data.retorno];
             $.each(ret, function(index,value){
+				// Facturar, remitir y pesar leen este campo: tiene que reflejar lo grabado.
+				$(itemAnulacionOt).parents('tr').find('.estados').val(value == 'anulado' ? 'A' : 'P');
 				if (value == 'anulado')
 				{
 					$(itemAnulacion).css("background-color","red");
@@ -2192,17 +2192,24 @@
 	function aplicarLineasGuardadasPedido(lineas)
 	{
 		var usadas = {};
+		var estadosGuardados = {};
 		(lineas || []).forEach(function (linea) {
 			if (!linea || !linea.id) {
 				return;
 			}
 			usadas[String(linea.id)] = false;
+			if (linea.estado) {
+				estadosGuardados[String(linea.id)] = linea.estado;
+			}
 		});
 		$('#tbody-tabla tr.item-pedido').each(function () {
 			var $tr = $(this);
 			var actual = parseInt($tr.find('.ids').val(), 10) || 0;
 			if (actual > 0) {
 				usadas[String(actual)] = true;
+				if (estadosGuardados[String(actual)]) {
+					$tr.find('.estados').val(estadosGuardados[String(actual)]);
+				}
 			}
 		});
 		$('#tbody-tabla tr.item-pedido').each(function () {

@@ -24,6 +24,8 @@ class FacturacionMostradorConfiguracionController extends Controller
         $config = FacturacionMostradorCobranzaConfigSupport::paraEmpresa($empresa_id);
         $usos = FacturacionMostradorCobranzaConfigSupport::usosCuentacaja();
         $tiposCaja = FacturacionMostradorCobranzaConfigSupport::tiposTransaccionCaja();
+        $toleranciaRedondeo = FacturacionMostradorCobranzaConfigSupport::toleranciaRedondeo($empresa_id);
+        $toleranciaEditable = FacturacionMostradorCobranzaConfigSupport::toleranciaRedondeoEditable();
 
         return view('ventas.facturacion_mostrador_configuracion.editar', compact(
             'empresa_query',
@@ -31,6 +33,8 @@ class FacturacionMostradorConfiguracionController extends Controller
             'config',
             'usos',
             'tiposCaja',
+            'toleranciaRedondeo',
+            'toleranciaEditable',
         ));
     }
 
@@ -42,19 +46,22 @@ class FacturacionMostradorConfiguracionController extends Controller
             'empresa_id' => 'required|integer|exists:empresa,id',
             'usocuentacaja_id' => 'nullable|integer|exists:usocuentacaja,id',
             'tipotransaccion_caja_id' => 'nullable|integer|exists:tipotransaccion_caja,id',
+            'tolerancia_redondeo' => 'sometimes|required|numeric|min:0|max:99999999.99',
         ]);
 
         $empresaId = (int) $request->input('empresa_id');
 
-        Facturacion_Mostrador_Config::query()->updateOrCreate(
-            ['empresa_id' => $empresaId],
-            [
-                'cobranza_contado_habilitada' => $request->boolean('cobranza_contado_habilitada'),
-                'contado_genera_cc_climov' => $request->boolean('contado_genera_cc_climov'),
-                'usocuentacaja_id' => $request->input('usocuentacaja_id') ?: null,
-                'tipotransaccion_caja_id' => $request->input('tipotransaccion_caja_id') ?: null,
-            ]
-        );
+        $datos = [
+            'cobranza_contado_habilitada' => $request->boolean('cobranza_contado_habilitada'),
+            'contado_genera_cc_climov' => $request->boolean('contado_genera_cc_climov'),
+            'usocuentacaja_id' => $request->input('usocuentacaja_id') ?: null,
+            'tipotransaccion_caja_id' => $request->input('tipotransaccion_caja_id') ?: null,
+        ];
+        if ($request->has('tolerancia_redondeo') && FacturacionMostradorCobranzaConfigSupport::toleranciaRedondeoEditable()) {
+            $datos['tolerancia_redondeo'] = round((float) $request->input('tolerancia_redondeo'), 2);
+        }
+
+        Facturacion_Mostrador_Config::query()->updateOrCreate(['empresa_id' => $empresaId], $datos);
 
         return redirect()
             ->route('facturacion_mostrador_configuracion', ['empresa_id' => $empresaId])

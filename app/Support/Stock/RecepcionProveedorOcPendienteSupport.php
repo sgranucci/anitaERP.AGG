@@ -96,6 +96,20 @@ final class RecepcionProveedorOcPendienteSupport
         return max(0.0, $cantidadPedida - $cantidadRecibida);
     }
 
+    /**
+     * Criterio con el que una línea OC entra a la grilla de una recepción nueva o en borrador:
+     * no está cerrada y conserva saldo estricto.
+     */
+    public static function lineaDisponibleParaRecepcion(object $lineaOc, float $cantidadRecibida): bool
+    {
+        if ((string) ($lineaOc->estado_linea_oc ?? OrdencompraLineaEstados::ACTIVA)
+            === OrdencompraLineaEstados::CERRADA) {
+            return false;
+        }
+
+        return self::saldoPendienteLineaEstricto((float) ($lineaOc->cantidad ?? 0), $cantidadRecibida) > 0.000001;
+    }
+
     public static function lineaTieneSaldoPendiente(
         object $lineaOc,
         float $cantidadRecibida,
