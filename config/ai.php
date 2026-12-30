@@ -159,6 +159,15 @@ return [
             'driver' => null,
         ],
 
+        // Factura de proveedor: leyenda sugerida leyendo ítems de la OC (HITL)
+        'redactar_leyenda_factura_oc' => [
+            'habilitada' => filter_var(env('AI_SKILL_REDACTAR_LEYENDA_FACTURA_OC', true), FILTER_VALIDATE_BOOLEAN),
+            'permiso' => null,
+            'auto_aplicar_score' => 0,
+            'driver' => null,
+            'timeout' => (int) env('AI_SKILL_REDACTAR_LEYENDA_FACTURA_OC_TIMEOUT', 25),
+        ],
+
         // Excel plano del mayor: frase de qué se compró a partir de ítems de la OC
         'resumir_compra_ordencompra' => [
             'habilitada' => filter_var(env('AI_SKILL_RESUMIR_COMPRA_ORDENCOMPRA', true), FILTER_VALIDATE_BOOLEAN),

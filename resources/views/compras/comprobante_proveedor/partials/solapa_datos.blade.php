@@ -618,7 +618,22 @@
             <label for="leyenda" class="{{ $cpColLabel }}">Leyenda</label>
             <div class="{{ $cpColInput }}">
                 <textarea name="leyenda" id="leyenda" class="form-control form-control-sm" rows="2"
-                    title="Enter abre Conceptos IVA. Mayús+Enter agrega una línea.">{{ old('leyenda', $data->leyenda ?? '') }}</textarea>
+                    title="Enter abre Conceptos IVA. Mayús+Enter agrega una línea."
+                    @if (! empty($bloqueado_edicion)) readonly @endif>{{ old('leyenda', $data->leyenda ?? '') }}</textarea>
+                @php
+                    $mostrarSugerenciaLeyendaOc = empty($bloqueado_edicion)
+                        && (int) ($data->ordencompra_id ?? 0) > 0
+                        && trim((string) old('leyenda', $data->leyenda ?? '')) === '';
+                @endphp
+                @if ($mostrarSugerenciaLeyendaOc)
+                <div id="cp-leyenda-sugerencia" class="mt-1 d-none">
+                    <small id="cp-leyenda-sugerencia-texto" class="form-text text-muted mt-0 d-block"></small>
+                    <div id="cp-leyenda-sugerencia-acciones" class="mt-1 d-none">
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="cp-leyenda-sugerencia-incluir">Incluir</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="cp-leyenda-sugerencia-dejar">Dejar vacía</button>
+                    </div>
+                </div>
+                @endif
             </div>
         </div>
         @php

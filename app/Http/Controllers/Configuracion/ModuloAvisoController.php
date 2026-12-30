@@ -695,6 +695,12 @@ class ModuloAvisoController extends Controller
             ]);
         }
 
+        if ($modulo === 'compras' && $codigo === 'precarga_cambio_tipo_comprobante') {
+            return array_merge($comunes, [
+                '{fecha}', '{cantidad}', '{total}', '{porcentaje}',
+            ]);
+        }
+
         if ($modulo === 'sueldos' && $codigo === 'libreta_sanitaria_pendiente') {
             return array_merge($comunes, [
                 '{fecha}', '{cantidad}', '{empleados}',

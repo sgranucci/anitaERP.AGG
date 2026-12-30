@@ -2425,6 +2425,7 @@ class AppServiceProvider extends ServiceProvider
             \App\Services\Ai\ConsultarContextoOperativoSkill::class,
             \App\Services\Ai\SugerirPedidoConsumoSectorSkill::class,
             \App\Services\Contable\Ai\ResumirCompraOrdencompraSkill::class,
+            \App\Services\Compras\Ai\RedactarLeyendaFacturaOcSkill::class,
         ], 'ai.skills');
 
         $this->app->singleton(\App\Services\Ai\Skills\AiSkillRegistry::class, function ($app) {

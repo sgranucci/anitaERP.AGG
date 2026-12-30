@@ -20,6 +20,7 @@ use App\Services\Compras\ComprobanteProveedorComplianceValidacionService;
 use App\Services\Compras\ComprobanteProveedorPersistenciaService;
 use App\Services\Compras\PrecargaComprobanteMarcarCargadaAnitaService;
 use App\Services\Compras\ComprobanteProveedorPrefillService;
+use App\Services\Compras\ComprobanteProveedorLeyendaOcIaService;
 use App\Services\Compras\ComprobanteProveedorRecepcionesSupport;
 use App\Services\Compras\ComprobanteProveedorComLegajoResolucionService;
 use App\Services\Compras\ComprobanteProveedorContabilizarService;
@@ -1040,6 +1041,42 @@ class Comprobante_ProveedorController extends Controller
             'oc_importada' => $ocImportada,
             'com' => $stats,
             'mensaje' => $mensaje,
+        ]);
+    }
+
+    public function apiSugerirLeyendaOc(Request $request, ComprobanteProveedorLeyendaOcIaService $leyendaOcIa): JsonResponse
+    {
+        if (! can('crear-comprobante-proveedor', false)
+            && ! can('editar-comprobante-proveedor', false)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $ordencompraId = (int) $request->query('ordencompra_id', 0);
+        if ($ordencompraId <= 0) {
+            return response()->json(['ok' => false, 'leyenda' => '', 'message' => 'Falta la orden de compra.'], 422);
+        }
+
+        if (! OrdencompraSectorVisibilidadSupport::ocEstaEnAlcance($ordencompraId)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $ordencompra = Ordencompra::query()->find($ordencompraId);
+        if (! $ordencompra) {
+            return response()->json(['ok' => false, 'leyenda' => '', 'message' => 'Orden de compra no encontrada.'], 404);
+        }
+
+        $empresasAsignadas = collect(session('usuario_empresas'))->pluck('id')->map(fn ($id) => (int) $id)->filter()->all();
+        if ($empresasAsignadas !== [] && ! in_array((int) $ordencompra->empresa_id, $empresasAsignadas, true)) {
+            return response()->json(['message' => 'Sin permisos'], 403);
+        }
+
+        $resultado = $leyendaOcIa->sugerir($ordencompra);
+
+        return response()->json([
+            'ok' => (bool) ($resultado['ok'] ?? false),
+            'leyenda' => (string) ($resultado['leyenda'] ?? ''),
+            'fuente' => (string) ($resultado['fuente'] ?? ''),
+            'error' => $resultado['error'] ?? null,
         ]);
     }
 

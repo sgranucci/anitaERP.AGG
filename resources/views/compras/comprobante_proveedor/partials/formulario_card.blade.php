@@ -272,6 +272,7 @@
                 data-verificar-duplicado-url="{{ route('comprobante_proveedor_verificar_duplicado_cabecera') }}"
                 data-constatar-wscdc-url="{{ route('comprobante_proveedor_constatar_wscdc') }}"
                 data-sync-oc-com-url="{{ route('comprobante_proveedor_sincronizar_oc_com') }}"
+                data-sugerir-leyenda-oc-url="{{ route('comprobante_proveedor_sugerir_leyenda_oc') }}"
                 data-precarga-cargada-url="{{ route('precarga_comprobante_proveedor', ['estado' => \App\Support\Compras\PrecargaComprobanteEstados::CARGADA_ANITA]) }}">
                 @csrf
                 @if ($esEdicion)
