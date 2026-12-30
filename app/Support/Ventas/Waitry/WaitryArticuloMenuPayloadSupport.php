@@ -5,7 +5,8 @@ namespace App\Support\Ventas\Waitry;
 /**
  * Alta y suspensión de un artículo de catálogo en Waitry.
  * Jerarquía: menu > categoría > item (menus.category_ids y categories.entities).
- * Preparar: menus y categories vacíos → Sin Menú.
+ * Preparar, primer envío: menus y categories vacíos → Sin Menú.
+ * Preparar, SKU ya en la carta pública: no se llama a syncMenu, para no sacarlo de su categoría.
  * No preparar: menú y categoría NO-PREPARAR con el ítem en entities.
  * La suspensión usa syncItemsPOSWebhook: suspend_until es timestamp Unix.
  */

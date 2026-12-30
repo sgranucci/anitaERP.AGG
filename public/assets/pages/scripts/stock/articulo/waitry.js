@@ -88,21 +88,36 @@
         if (!box) {
             return;
         }
-        box.classList.remove('d-none', 'alert-success', 'alert-danger', 'alert-warning');
+        box.classList.remove('d-none', 'alert-success', 'alert-danger', 'alert-warning', 'alert-info');
         box.classList.add(ok ? 'alert-success' : 'alert-danger');
         box.textContent = texto || '';
     }
 
     var enviando = false;
 
+    function setEnviando(activo) {
+        enviando = activo;
+        ['btn-articulo-waitry-alta', 'btn-articulo-waitry-baja', 'btn-articulo-waitry-marcas'].forEach(function (id) {
+            var btn = document.getElementById(id);
+            if (btn && root.getAttribute('data-puede-enviar') === '1') {
+                btn.disabled = activo;
+            }
+        });
+    }
+
     function post(url, confirmar) {
-        if (!url || enviando) {
+        if (!url) {
+            aviso('No hay artículo guardado para enviar a Waitry.', false);
+            return;
+        }
+        if (enviando) {
             return;
         }
         if (confirmar && !window.confirm('Suspende el producto en Waitry hasta 2040 en Avellaneda, Kandiko y Rebisco. No borra el artículo.')) {
             return;
         }
-        enviando = true;
+        setEnviando(true);
+        aviso('Enviando a Waitry. Puede tardar unos segundos…', true);
         fetch(url, {
             method: 'POST',
             headers: {
@@ -112,7 +127,13 @@
             },
             body: cuerpo()
         }).then(function (response) {
-            return response.json().then(function (data) {
+            return response.text().then(function (texto) {
+                var data = {};
+                try {
+                    data = texto ? JSON.parse(texto) : {};
+                } catch (e) {
+                    data = { ok: false, mensaje: 'El servidor no devolvió una respuesta válida.' };
+                }
                 return { okHttp: response.ok, data: data };
             });
         }).then(function (resultado) {
@@ -124,7 +145,7 @@
         }).catch(function () {
             aviso('No se pudo comunicar con el servidor.', false);
         }).finally(function () {
-            enviando = false;
+            setEnviando(false);
         });
     }
 

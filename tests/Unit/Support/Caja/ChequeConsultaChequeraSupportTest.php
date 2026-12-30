@@ -25,6 +25,16 @@ class ChequeConsultaChequeraSupportTest extends TestCase
         $this->assertSame(10, ChequeConsultaChequeraSupport::disponibles(null, 1, 10));
     }
 
+    public function test_anulado_no_consume_numero_de_chequera(): void
+    {
+        $this->assertFalse(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera('A'));
+        $this->assertFalse(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera(' a '));
+        $this->assertTrue(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera(' '));
+        $this->assertTrue(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera('*'));
+        $this->assertTrue(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera('R'));
+        $this->assertTrue(ChequeConsultaChequeraSupport::estadoConsumeNumeroChequera(null));
+    }
+
     public function test_ultimo_dentro_de_rango_ignora_numeros_de_otra_chequera(): void
     {
         $numeros = [79179784, 79179791, 41561956];

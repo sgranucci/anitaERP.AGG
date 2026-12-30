@@ -11,7 +11,8 @@ use App\Support\Database\SqlDialectSupport;
  * Etiquetas, consulta y numeración ERP de chequeras (talonario).
  *
  * El próximo número con chequera asociada usa el rango ERP (`desdenumerocheque` /
- * `hastanumerocheque` + MAX emitidos), igual que OP por propuesta.
+ * `hastanumerocheque` + MAX de cheques no anulados), igual que OP por propuesta.
+ * Un cheque anulado o revertido (estado A) no consume el número.
  */
 final class ChequeConsultaChequeraSupport
 {
@@ -93,6 +94,15 @@ final class ChequeConsultaChequeraSupport
     }
 
     /**
+     * El anulado o revertido deja el número libre para el numerador.
+     * Rechazado y debitado siguen ocupando el correlativo.
+     */
+    public static function estadoConsumeNumeroChequera(mixed $estado): bool
+    {
+        return strtoupper(trim((string) $estado)) !== 'A';
+    }
+
+    /**
      * Mayor número ya emitido que cae dentro del rango (aunque el cheque
      * haya quedado asociado a otra chequera de la misma cuenta).
      *
@@ -162,8 +172,9 @@ final class ChequeConsultaChequeraSupport
      * Próximo número del talonario ERP (mismo criterio que OP por propuesta).
      *
      * Cuenta los números ya emitidos en la cuenta de tesorería que caen dentro
-     * del rango. Un número cargado en otra chequera igual consume este talonario.
-     * Un número fuera de rango no agota la chequera ni habilita seguir por Anita.
+     * del rango, sin los anulados. Un número cargado en otra chequera igual
+     * consume este talonario. Un número fuera de rango no agota la chequera
+     * ni habilita seguir por Anita.
      *
      * @throws \InvalidArgumentException|\RuntimeException
      */
@@ -214,9 +225,13 @@ final class ChequeConsultaChequeraSupport
             ->where('origen', 'E')
             ->where('cuentacaja_id', $cuentacajaId)
             ->whereRaw($cast.' > 0')
-            ->selectRaw($cast.' as nro')
-            ->pluck('nro')
-            ->map(static fn ($n) => (int) $n)
+            ->get(['numerocheque', 'estado'])
+            ->filter(static fn ($cheque) => self::estadoConsumeNumeroChequera($cheque->estado ?? null))
+            ->map(static function ($cheque) {
+                return (int) preg_replace('/\D/', '', (string) ($cheque->numerocheque ?? ''));
+            })
+            ->filter(static fn (int $n) => $n > 0)
+            ->values()
             ->all();
     }
 

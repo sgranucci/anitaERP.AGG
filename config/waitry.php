@@ -26,13 +26,23 @@ return [
 
     /**
      * Alta o actualización de un producto (syncMenuPOSWebhook).
-     * Jerarquía: menus > categories > items. Menus/categories vacíos → Sin Menú (preparar).
+     * Jerarquía: menus > categories > items. Menus/categories vacíos → Sin Menú (preparar, primer envío).
+     * Si el SKU ya está en la carta pública, el reenvío no llama a syncMenu y conserva la categoría.
      * No preparar: menú y categoría NO-PREPARAR con category_ids / entities.
      * Catálogo: se envía a cada place (Avellaneda, Kandiko, Rebisco). placeId va en la query.
      */
     'sync_menu_pos_url' => env(
         'WAITRY_SYNC_MENU_POS_URL',
         'https://api.waitry.net/1/interface/interface/syncMenuPOSWebhook'
+    ),
+
+    /**
+     * Carta del place. POST con place_id, deep=true, lang.
+     * Sirve para saber si un SKU ya está en un menú público antes de reenviar el alta.
+     */
+    'get_menu_url' => env(
+        'WAITRY_GET_MENU_URL',
+        'https://api.waitry.net/1/place/place/getMenu'
     ),
 
     /**

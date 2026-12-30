@@ -29,6 +29,7 @@ final class ArticuloWaitryEstadoSupportTest extends TestCase
         $this->assertTrue($r['puede_alta']);
         $this->assertTrue($r['puede_baja']);
         $this->assertStringContainsString('actualiza', $r['estado']);
+        $this->assertStringContainsString('conserva la categoría', $r['estado']);
     }
 
     public function test_baja_fallida_deja_reintentar_la_baja_y_el_alta(): void

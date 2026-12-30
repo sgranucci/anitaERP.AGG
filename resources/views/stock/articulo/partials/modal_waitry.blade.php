@@ -21,10 +21,11 @@
             </div>
             <div class="modal-body">
                 <p class="mb-2">
-                    <strong>Preparar</strong> deja el producto en <strong>Sin Menú</strong>.
+                    <strong>Preparar</strong>, en el primer envío, deja el producto en <strong>Sin Menú</strong>.
+                    Si el SKU ya está en la carta de Waitry, el reenvío no lo mueve de categoría.
                     <strong>No preparar</strong> lo manda al menú y categoría <strong>NO-PREPARAR</strong> (menu → categoría → ítem), que Waitry excluye del filtro de cocina.
                     El alta se envía a <strong>Avellaneda, Kandiko y Rebisco</strong>. La réplica automática desde Avellaneda no alcanzaba para cocina.
-                    Un envío con el mismo SKU actualiza el producto. La foto y la categoría pública se cargan después en Waitry.
+                    La foto y la categoría pública se cargan después en Waitry.
                 </p>
                 <p class="text-muted small mb-3" id="articulo-waitry-sku-guardado">
                     Se envía el SKU guardado{{ $waitryPanel['sku'] !== '' ? ': '.$waitryPanel['sku'] : '' }}.

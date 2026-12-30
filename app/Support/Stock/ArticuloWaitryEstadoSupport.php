@@ -51,7 +51,7 @@ final class ArticuloWaitryEstadoSupport
     private static function texto(?string $vigente, ?string $ultimoError): string
     {
         if ($vigente === self::ALTA && $ultimoError === null) {
-            return 'En Waitry. Un nuevo envío actualiza el producto.';
+            return 'En Waitry. Un nuevo envío actualiza el producto y conserva la categoría.';
         }
 
         if ($vigente === self::ALTA) {

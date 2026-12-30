@@ -9,6 +9,7 @@ use App\Support\Stock\ArticuloWaitryEstadoSupport;
 use App\Support\Stock\ArticuloWaitrySupport;
 use App\Support\Ventas\GastronomiaSkuCatalogoSupport;
 use App\Support\Ventas\Waitry\WaitryArticuloMenuPayloadSupport;
+use App\Support\Ventas\Waitry\WaitryMenuSkuConsultaSupport;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
@@ -28,6 +29,9 @@ final class ArticuloWaitrySyncService
         2 => 'Kandiko',
         3 => 'Rebisco',
     ];
+
+    /** @var array<int, array<string, true>|null> */
+    private array $skusMenuPorPlace = [];
 
     public function __construct(
         private readonly WaitryHttpClient $httpClient,
@@ -167,6 +171,8 @@ final class ArticuloWaitrySyncService
         $nombre = trim((string) $articulo->descripcion);
         $huboFallo = false;
         $huboEnvio = false;
+        $huboConservacion = false;
+        $huboAltaNueva = false;
 
         $preparar = ArticuloWaitrySupport::marcasDe($articulo)['preparar'];
 
@@ -189,12 +195,20 @@ final class ArticuloWaitrySyncService
             if (! $resultado['ok']) {
                 $huboFallo = true;
             }
+            if (! empty($resultado['conservo_categoria'])) {
+                $huboConservacion = true;
+            }
+            if (! empty($resultado['alta_nueva'])) {
+                $huboAltaNueva = true;
+            }
         }
 
         $mensaje = match (true) {
             $huboFallo => 'Alguna sala Waitry no pudo completarse. Se puede reintentar.',
             ! $huboEnvio && $operacion === ArticuloWaitryEnvio::ALTA => 'No hay place Waitry configurado.',
             ! $huboEnvio => 'No hay un alta registrada para suspender.',
+            $operacion === ArticuloWaitryEnvio::ALTA && $huboConservacion && ! $huboAltaNueva => 'El producto ya está en la carta de Waitry. Se conservó la categoría.',
+            $operacion === ArticuloWaitryEnvio::ALTA && $huboConservacion => 'Producto enviado a Waitry. En las salas donde ya estaba se conservó la categoría.',
             $operacion === ArticuloWaitryEnvio::ALTA => 'Producto enviado a las salas Waitry.',
             default => 'Suspensión enviada a las salas Waitry hasta 2040.',
         };
@@ -208,7 +222,7 @@ final class ArticuloWaitrySyncService
 
     /**
      * @param  array{empresa_id:int,place_id:int,nombre:string}  $sala
-     * @return array{ok:bool}
+     * @return array{ok:bool,conservo_categoria?:bool,alta_nueva?:bool}
      */
     private function enviarSala(
         Articulo $articulo,
@@ -219,20 +233,46 @@ final class ArticuloWaitrySyncService
         bool $preparar,
         bool $levantarSuspension,
     ): array {
-        $payload = $operacion === ArticuloWaitryEnvio::ALTA
-            ? WaitryArticuloMenuPayloadSupport::alta($sku, $nombre, $preparar)
-            : WaitryArticuloMenuPayloadSupport::baja($sku);
+        $conservarCategoria = false;
+        if ($operacion === ArticuloWaitryEnvio::ALTA && $preparar) {
+            $enCarta = $this->estadoSkuEnCarta($sku, (int) $sala['place_id']);
+            if ($enCarta === null) {
+                $this->registrarEnvio(
+                    $articulo,
+                    $sala,
+                    $operacion,
+                    false,
+                    null,
+                    'No se pudo leer la carta Waitry. No se reenvió para no pisar la categoría.',
+                    ['omitido' => 'get_menu_fallo'],
+                    null
+                );
 
-        $base = $operacion === ArticuloWaitryEnvio::ALTA
-            ? (string) config('waitry.sync_menu_pos_url')
-            : (string) config('waitry.sync_items_pos_url');
+                return ['ok' => false];
+            }
+            $conservarCategoria = $enCarta;
+        }
 
-        $url = $base.'?'.http_build_query(['placeId' => $sala['place_id']]);
-        $http = $this->httpClient->postJson($url, $payload, 'articulo_'.$operacion);
+        if ($conservarCategoria) {
+            $interpretado = ['ok' => true, 'mensaje' => ''];
+            $http = ['http_code' => null, 'data' => ['omitido' => 'sku_ya_en_carta']];
+            $payload = ['omitido' => 'sku_ya_en_carta', 'sku' => $sku];
+        } else {
+            $payload = $operacion === ArticuloWaitryEnvio::ALTA
+                ? WaitryArticuloMenuPayloadSupport::alta($sku, $nombre, $preparar)
+                : WaitryArticuloMenuPayloadSupport::baja($sku);
 
-        $interpretado = ($http['ok'] ?? false) && is_array($http['data'])
-            ? WaitryArticuloMenuPayloadSupport::interpretar($http['data'])
-            : ['ok' => false, 'mensaje' => (string) ($http['error'] ?? 'Waitry no respondió.')];
+            $base = $operacion === ArticuloWaitryEnvio::ALTA
+                ? (string) config('waitry.sync_menu_pos_url')
+                : (string) config('waitry.sync_items_pos_url');
+
+            $url = $base.'?'.http_build_query(['placeId' => $sala['place_id']]);
+            $http = $this->httpClient->postJson($url, $payload, 'articulo_'.$operacion);
+
+            $interpretado = ($http['ok'] ?? false) && is_array($http['data'])
+                ? WaitryArticuloMenuPayloadSupport::interpretar($http['data'])
+                : ['ok' => false, 'mensaje' => (string) ($http['error'] ?? 'Waitry no respondió.')];
+        }
 
         if ($interpretado['ok'] && $operacion === ArticuloWaitryEnvio::ALTA && $levantarSuspension) {
             $reactivacion = WaitryArticuloMenuPayloadSupport::reactivar($sku);
@@ -256,32 +296,64 @@ final class ArticuloWaitrySyncService
         }
 
         $mensaje = $interpretado['ok']
-            ? ($operacion === ArticuloWaitryEnvio::ALTA ? 'Alta aceptada.' : 'Suspensión aceptada.')
+            ? ($conservarCategoria
+                ? 'Ya estaba en la carta. Se conservó la categoría.'
+                : ($operacion === ArticuloWaitryEnvio::ALTA ? 'Alta aceptada.' : 'Suspensión aceptada.'))
             : mb_substr((string) $interpretado['mensaje'], 0, 500);
 
-        ArticuloWaitryEnvio::query()->create([
-            'articulo_id' => (int) $articulo->id,
-            'empresa_id' => $sala['empresa_id'],
-            'place_id' => $sala['place_id'],
-            'operacion' => $operacion,
-            'ok' => (bool) $interpretado['ok'],
-            'http_code' => (int) ($http['http_code'] ?? 0) ?: null,
-            'mensaje' => $mensaje,
-            'pedido_json' => $this->jsonCorto($payload),
-            'respuesta_json' => $this->jsonCorto($http['data'] ?? $http['error'] ?? null),
-            'usuario_id' => Auth::id(),
-        ]);
+        $this->registrarEnvio(
+            $articulo,
+            $sala,
+            $operacion,
+            (bool) $interpretado['ok'],
+            (int) ($http['http_code'] ?? 0) ?: null,
+            $mensaje,
+            $payload,
+            $http['data'] ?? $http['error'] ?? null
+        );
 
         Log::info('waitry.articulo.'.$operacion, [
             'articulo_id' => (int) $articulo->id,
             'sku' => $sku,
             'empresa_id' => $sala['empresa_id'],
             'place_id' => $sala['place_id'],
+            'conservar_categoria' => $conservarCategoria,
             'ok' => (bool) $interpretado['ok'],
             'http_code' => $http['http_code'] ?? 0,
         ]);
 
-        return ['ok' => (bool) $interpretado['ok']];
+        return [
+            'ok' => (bool) $interpretado['ok'],
+            'conservo_categoria' => $conservarCategoria && (bool) $interpretado['ok'],
+            'alta_nueva' => $operacion === ArticuloWaitryEnvio::ALTA && ! $conservarCategoria && (bool) $interpretado['ok'],
+        ];
+    }
+
+    /**
+     * @param  array{empresa_id:int,place_id:int,nombre:string}  $sala
+     */
+    private function registrarEnvio(
+        Articulo $articulo,
+        array $sala,
+        string $operacion,
+        bool $ok,
+        ?int $httpCode,
+        string $mensaje,
+        mixed $pedido,
+        mixed $respuesta,
+    ): void {
+        ArticuloWaitryEnvio::query()->create([
+            'articulo_id' => (int) $articulo->id,
+            'empresa_id' => $sala['empresa_id'],
+            'place_id' => $sala['place_id'],
+            'operacion' => $operacion,
+            'ok' => $ok,
+            'http_code' => $httpCode,
+            'mensaje' => mb_substr($mensaje, 0, 500),
+            'pedido_json' => $this->jsonCorto($pedido),
+            'respuesta_json' => $this->jsonCorto($respuesta),
+            'usuario_id' => Auth::id(),
+        ]);
     }
 
     /**
@@ -349,6 +421,54 @@ final class ArticuloWaitrySyncService
         }
 
         return $salas;
+    }
+
+    /**
+     * true = está en la carta pública; false = no está; null = no se pudo leer.
+     */
+    private function estadoSkuEnCarta(string $sku, int $placeId): ?bool
+    {
+        $skus = $this->skusDelMenu($placeId);
+        if ($skus === null) {
+            return null;
+        }
+
+        return isset($skus[$sku]);
+    }
+
+    /**
+     * @return array<string, true>|null
+     */
+    private function skusDelMenu(int $placeId): ?array
+    {
+        if (array_key_exists($placeId, $this->skusMenuPorPlace)) {
+            return $this->skusMenuPorPlace[$placeId];
+        }
+
+        $http = $this->httpClient->postJson(
+            (string) config('waitry.get_menu_url'),
+            [
+                'place_id' => $placeId,
+                'deep' => true,
+                'lang' => 'es',
+            ],
+            'articulo_get_menu'
+        );
+
+        if (! ($http['ok'] ?? false) || ! is_array($http['data'] ?? null) || (($http['data']['ok'] ?? true) === false)) {
+            Log::warning('waitry.articulo.get_menu_fallo', [
+                'place_id' => $placeId,
+                'http_code' => $http['http_code'] ?? 0,
+                'error' => $http['error'] ?? ($http['data']['message'] ?? ''),
+            ]);
+            $this->skusMenuPorPlace[$placeId] = null;
+
+            return null;
+        }
+
+        $this->skusMenuPorPlace[$placeId] = WaitryMenuSkuConsultaSupport::skusDeRespuesta($http['data']);
+
+        return $this->skusMenuPorPlace[$placeId];
     }
 
     private function jsonCorto(mixed $valor): ?string
