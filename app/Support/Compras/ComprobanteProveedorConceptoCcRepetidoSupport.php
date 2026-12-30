@@ -6,6 +6,7 @@ use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Concepto_Ivacompra;
 use App\Models\Contable\Centrocosto;
 use App\Models\Contable\Cuentacontable;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -13,35 +14,63 @@ use RuntimeException;
  * Se compara concepto + cuenta + centro (en el reparto de gasto, cuenta + centro) y solo
  * en cuentas que manejan centro de costo.
  *
- * Importes iguales: el reparto quedó colapsado en un solo centro y no se graba.
- * Importes distintos: pueden ser cargos distintos del mismo centro; se avisa y se graba.
+ * No se graba si:
+ * 1. Los importes repetidos son iguales (o difieren en hasta $1).
+ * 2. Esos importes coinciden con una factura anterior del proveedor ya abierta en varios centros.
+ * 3. Hay N renglones en un solo centro, la cuenta de esta factura tiene un solo centro,
+ *    y el proveedor ya usó N centros en esa cuenta.
+ *
+ * Importes distintos, un solo centro, y el proveedor nunca repartió esa cuenta: se avisa y se graba.
+ * Si la factura ya usa varios centros en la cuenta, la repetición dentro de un centro se toma
+ * como detalle de esa sala y no se corta por historial.
+ * La consulta de historial solo corre cuando hay renglones repetidos con importes distintos.
  */
 final class ComprobanteProveedorConceptoCcRepetidoSupport
 {
     /** El último renglón del prorrateo absorbe centavos; 1 peso cubre ese redondeo. */
     public const TOLERANCIA_IMPORTE = 1.00;
 
+    /** Comprobantes anteriores del proveedor que se miran cuando hay repetición. */
+    private const HISTORIAL_MAXIMO = 24;
+
+    /** @var array<string, array<int, list<array{centros: int, importes: list<float>}>>> */
+    private static array $historialCache = [];
+
     /**
      * @param  list<array<string, mixed>>  $lineas
      * @param  (callable(int): bool)|null  $manejaCentro  Por defecto, el atributo de la cuenta
      */
-    public static function assertLineasConcepto(array $lineas, ?callable $manejaCentro = null): void
-    {
+    public static function assertLineasConcepto(
+        array $lineas,
+        ?callable $manejaCentro = null,
+        ?Comprobante_Proveedor $comprobante = null,
+    ): void {
         self::assertSinColapso(self::repetidosConcepto($lineas, $manejaCentro));
+        if ($comprobante !== null) {
+            self::assertHistorialSiCorresponde($comprobante, $lineas, null, $manejaCentro);
+        }
     }
 
     /**
      * @param  list<array<string, mixed>>  $lineas
      * @param  (callable(int): bool)|null  $manejaCentro
      */
-    public static function assertLineasDebeGasto(array $lineas, ?callable $manejaCentro = null): void
-    {
+    public static function assertLineasDebeGasto(
+        array $lineas,
+        ?callable $manejaCentro = null,
+        ?Comprobante_Proveedor $comprobante = null,
+    ): void {
         self::assertSinColapso(self::repetidosDebeGasto($lineas, $manejaCentro));
+        if ($comprobante !== null) {
+            self::assertHistorialSiCorresponde($comprobante, null, $lineas, $manejaCentro);
+        }
     }
 
     public static function assertComprobante(Comprobante_Proveedor $comprobante): void
     {
         self::assertSinColapso(self::repetidosComprobante($comprobante));
+        [$conceptos, $gastos] = self::lineasDesdeComprobante($comprobante);
+        self::assertHistorialSiCorresponde($comprobante, $conceptos, $gastos, null);
     }
 
     /**
@@ -126,9 +155,84 @@ final class ComprobanteProveedorConceptoCcRepetidoSupport
     }
 
     /**
+     * @param  list<float>  $a
+     * @param  list<float>  $b
+     */
+    public static function mismosImportes(array $a, array $b): bool
+    {
+        if (count($a) < 2 || count($a) !== count($b)) {
+            return false;
+        }
+
+        $izq = array_map(static fn ($v): float => abs((float) $v), $a);
+        $der = array_map(static fn ($v): float => abs((float) $v), $b);
+        sort($izq, SORT_NUMERIC);
+        sort($der, SORT_NUMERIC);
+
+        foreach ($izq as $i => $importe) {
+            if (abs($importe - $der[$i]) > self::TOLERANCIA_IMPORTE) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Historial ya cargado: no consulta la base. Null = no hay corte por estas reglas.
+     *
+     * @param  list<float>  $importes
+     * @param  list<array{centros: int, importes: list<float>}>  $historialCuenta
+     */
+    public static function motivoBloqueoHistorial(
+        array $importes,
+        int $centrosEnCuenta,
+        array $historialCuenta,
+    ): ?string {
+        if (count($importes) < 2 || $centrosEnCuenta >= 2) {
+            return null;
+        }
+
+        $repartidos = [];
+        foreach ($historialCuenta as $previo) {
+            $centros = (int) ($previo['centros'] ?? 0);
+            $previos = $previo['importes'] ?? [];
+            if ($centros < 2 || ! is_array($previos)) {
+                continue;
+            }
+            $repartidos[] = $centros;
+            if (self::mismosImportes($importes, $previos)) {
+                return 'importes';
+            }
+        }
+        if ($repartidos === []) {
+            return null;
+        }
+
+        $n = count($importes);
+        foreach ($repartidos as $centros) {
+            if ($centros === $n) {
+                return 'centros';
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return list<array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}>
      */
     private static function repetidosComprobante(Comprobante_Proveedor $comprobante): array
+    {
+        [$conceptos, $gastos] = self::lineasDesdeComprobante($comprobante);
+
+        return array_merge(self::repetidosConcepto($conceptos), self::repetidosDebeGasto($gastos));
+    }
+
+    /**
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private static function lineasDesdeComprobante(Comprobante_Proveedor $comprobante): array
     {
         $comprobante->loadMissing([
             'comprobante_proveedor_conceptos',
@@ -154,7 +258,205 @@ final class ComprobanteProveedorConceptoCcRepetidoSupport
             ];
         }
 
-        return array_merge(self::repetidosConcepto($conceptos), self::repetidosDebeGasto($gastos));
+        return [$conceptos, $gastos];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $conceptos
+     * @param  list<array<string, mixed>>|null  $gastos
+     * @param  (callable(int): bool)|null  $manejaCentro
+     */
+    private static function assertHistorialSiCorresponde(
+        Comprobante_Proveedor $comprobante,
+        ?array $conceptos,
+        ?array $gastos,
+        ?callable $manejaCentro,
+    ): void {
+        $empresaId = (int) ($comprobante->empresa_id ?? 0);
+        $proveedorId = (int) ($comprobante->proveedor_id ?? 0);
+        if ($empresaId <= 0 || $proveedorId <= 0) {
+            return;
+        }
+
+        $conceptosPropios = $conceptos ?? [];
+        $gastosPropios = $gastos ?? [];
+        $repetidos = array_merge(
+            self::repetidosConcepto($conceptosPropios, $manejaCentro),
+            self::repetidosDebeGasto($gastosPropios, $manejaCentro),
+        );
+        $aMirar = [];
+        foreach ($repetidos as $grupo) {
+            if (! self::esRepartoColapsado($grupo['importes']) && $grupo['cuenta_id'] > 0) {
+                $aMirar[] = $grupo;
+            }
+        }
+        if ($aMirar === []) {
+            return;
+        }
+
+        [$conceptosGuardados, $gastosGuardados] = self::lineasDesdeComprobanteSiHayId($comprobante);
+        $conceptos = $conceptos ?? $conceptosGuardados;
+        $gastos = $gastos ?? $gastosGuardados;
+        $centrosPorCuenta = self::centrosPorCuenta($conceptos, $gastos);
+        $cuentas = [];
+        foreach ($aMirar as $grupo) {
+            if (($centrosPorCuenta[$grupo['cuenta_id']] ?? 0) >= 2) {
+                continue;
+            }
+            $cuentas[$grupo['cuenta_id']] = $grupo['cuenta_id'];
+        }
+        if ($cuentas === []) {
+            return;
+        }
+
+        $historial = self::historialPorCuentas(
+            $empresaId,
+            $proveedorId,
+            array_values($cuentas),
+            (int) ($comprobante->id ?? 0),
+        );
+
+        foreach ($aMirar as $grupo) {
+            $cuentaId = $grupo['cuenta_id'];
+            if (($centrosPorCuenta[$cuentaId] ?? 0) >= 2) {
+                continue;
+            }
+            $motivo = self::motivoBloqueoHistorial(
+                $grupo['importes'],
+                $centrosPorCuenta[$cuentaId] ?? 1,
+                $historial[$cuentaId] ?? [],
+            );
+            if ($motivo !== null) {
+                throw new RuntimeException(self::mensajeBloqueoHistorial($grupo, $motivo));
+            }
+        }
+    }
+
+    /**
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private static function lineasDesdeComprobanteSiHayId(Comprobante_Proveedor $comprobante): array
+    {
+        if ((int) ($comprobante->id ?? 0) <= 0) {
+            return [[], []];
+        }
+
+        return self::lineasDesdeComprobante($comprobante);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $conceptos
+     * @param  list<array<string, mixed>>  $gastos
+     * @return array<int, int>  cuenta_id → cantidad de centros distintos
+     */
+    private static function centrosPorCuenta(array $conceptos, array $gastos): array
+    {
+        $porCuenta = [];
+        foreach ($gastos as $linea) {
+            $cuentaId = (int) ($linea['cuentacontable_id'] ?? 0);
+            $centroId = (int) ($linea['centrocosto_id'] ?? 0);
+            if ($cuentaId > 0 && $centroId > 0) {
+                $porCuenta[$cuentaId][$centroId] = $centroId;
+            }
+        }
+        foreach ($conceptos as $linea) {
+            $cuentaId = (int) ($linea['cuentacontabledebe_id'] ?? 0);
+            $centroId = (int) ($linea['centrocosto_id'] ?? 0);
+            if ($cuentaId > 0 && $centroId > 0) {
+                $porCuenta[$cuentaId][$centroId] = $centroId;
+            }
+        }
+
+        $out = [];
+        foreach ($porCuenta as $cuentaId => $centros) {
+            $out[$cuentaId] = count($centros);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<int>  $cuentaIds
+     * @return array<int, list<array{centros: int, importes: list<float>}>>
+     */
+    private static function historialPorCuentas(
+        int $empresaId,
+        int $proveedorId,
+        array $cuentaIds,
+        int $excluirId,
+    ): array {
+        sort($cuentaIds);
+        $clave = $empresaId.'|'.$proveedorId.'|'.$excluirId.'|'.implode(',', $cuentaIds);
+        if (array_key_exists($clave, self::$historialCache)) {
+            return self::$historialCache[$clave];
+        }
+
+        $ids = DB::table('comprobante_proveedor')
+            ->where('empresa_id', $empresaId)
+            ->where('proveedor_id', $proveedorId)
+            ->where('id', '<>', $excluirId)
+            ->where('estado', '<>', ComprobanteProveedorEstados::ANULADO)
+            ->orderByDesc('fechacomprobante')
+            ->orderByDesc('id')
+            ->limit(self::HISTORIAL_MAXIMO)
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+        if ($ids === []) {
+            return self::$historialCache[$clave] = [];
+        }
+
+        $gastosPorCp = [];
+        $gastos = DB::table('comprobante_proveedor_debe_gasto')
+            ->whereIn('comprobante_proveedor_id', $ids)
+            ->whereIn('cuentacontable_id', $cuentaIds)
+            ->whereNotNull('centrocosto_id')
+            ->get(['comprobante_proveedor_id', 'cuentacontable_id', 'centrocosto_id', 'importe']);
+        foreach ($gastos as $fila) {
+            $importe = abs((float) $fila->importe);
+            $centroId = (int) $fila->centrocosto_id;
+            if ($importe < 0.0001 || $centroId <= 0) {
+                continue;
+            }
+            $cpId = (int) $fila->comprobante_proveedor_id;
+            $cuentaId = (int) $fila->cuentacontable_id;
+            $gastosPorCp[$cpId][$cuentaId]['centros'][$centroId] = $centroId;
+            $gastosPorCp[$cpId][$cuentaId]['importes'][] = $importe;
+        }
+
+        $conceptosPorCp = [];
+        $conceptos = DB::table('comprobante_proveedor_concepto')
+            ->whereIn('comprobante_proveedor_id', $ids)
+            ->whereIn('cuentacontabledebe_id', $cuentaIds)
+            ->whereNotNull('centrocosto_id')
+            ->get(['comprobante_proveedor_id', 'cuentacontabledebe_id', 'centrocosto_id', 'monto']);
+        foreach ($conceptos as $fila) {
+            $importe = abs((float) $fila->monto);
+            $centroId = (int) $fila->centrocosto_id;
+            if ($importe < 0.0001 || $centroId <= 0) {
+                continue;
+            }
+            $cpId = (int) $fila->comprobante_proveedor_id;
+            $cuentaId = (int) $fila->cuentacontabledebe_id;
+            $conceptosPorCp[$cpId][$cuentaId]['centros'][$centroId] = $centroId;
+            $conceptosPorCp[$cpId][$cuentaId]['importes'][] = $importe;
+        }
+
+        $historial = array_fill_keys($cuentaIds, []);
+        foreach ($ids as $cpId) {
+            foreach ($cuentaIds as $cuentaId) {
+                $fuente = $gastosPorCp[$cpId][$cuentaId] ?? $conceptosPorCp[$cpId][$cuentaId] ?? null;
+                if ($fuente === null) {
+                    continue;
+                }
+                $historial[$cuentaId][] = [
+                    'centros' => count($fuente['centros']),
+                    'importes' => $fuente['importes'],
+                ];
+            }
+        }
+
+        return self::$historialCache[$clave] = $historial;
     }
 
     /**
@@ -205,6 +507,20 @@ final class ComprobanteProveedorConceptoCcRepetidoSupport
     {
         return 'No se puede grabar: '.self::etiquetaGrupo($grupo).' e importes iguales ('
             .number_format((float) min($grupo['importes']), 2, ',', '.').'). '
+            .'Si es un prorrateo, cada renglón tiene que ir a un centro distinto '
+            .'(solapa Asiento → Prorratear cuenta por CC). '
+            .'Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';
+    }
+
+    /** @param  array{concepto_id: int, cuenta_id: int, centro_id: int, importes: list<float>}  $grupo */
+    private static function mensajeBloqueoHistorial(array $grupo, string $motivo): string
+    {
+        $detalle = $motivo === 'importes'
+            ? 'coinciden con una factura anterior de este proveedor ya repartida en varios centros'
+            : 'el proveedor ya usó '.count($grupo['importes']).' centros en esa cuenta';
+
+        return 'No se puede grabar: '.self::etiquetaGrupo($grupo).' e importes distintos. '
+            .$detalle.'. '
             .'Si es un prorrateo, cada renglón tiene que ir a un centro distinto '
             .'(solapa Asiento → Prorratear cuenta por CC). '
             .'Si todo corresponde al mismo centro, unifique el importe en un solo renglón.';

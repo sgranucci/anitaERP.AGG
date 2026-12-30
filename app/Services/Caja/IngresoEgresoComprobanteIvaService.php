@@ -26,6 +26,7 @@ use App\Support\Caja\IngresoEgresoGastoBancoSupport;
 use App\Support\Caja\IngresoEgresoLiquidacionTarjetaSupport;
 use App\Support\Caja\IngresoEgresoOperacionVariaSupport;
 use App\Support\Compras\ComprobanteProveedorArchivoTipos;
+use App\Support\Compras\ComprobanteProveedorConceptoCcRepetidoSupport;
 use App\Support\Compras\ComprobanteProveedorFechaContableSupport;
 use App\Support\Compras\ComprobanteProveedorMonedaMotor;
 use App\Support\Contable\PeriodoContableCierreSupport;
@@ -484,6 +485,9 @@ class IngresoEgresoComprobanteIvaService
         $comprobante = $this->comprobanteRepository->create($cabecera);
         $this->sincronizarConceptos($comprobante, $payload);
         $this->sincronizarDebitosGasto($comprobante, $payload);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertComprobante(
+            $comprobante->fresh(['comprobante_proveedor_conceptos', 'comprobante_proveedor_debe_gastos']) ?? $comprobante
+        );
         $this->registrarEstado($comprobante, 'Alta desde ingresos y egresos');
 
         return $comprobante;
@@ -510,6 +514,9 @@ class IngresoEgresoComprobanteIvaService
         }
         $this->sincronizarConceptos($fresco, $payload);
         $this->sincronizarDebitosGasto($fresco, $payload);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertComprobante(
+            $fresco->fresh(['comprobante_proveedor_conceptos', 'comprobante_proveedor_debe_gastos']) ?? $fresco
+        );
     }
 
     /**

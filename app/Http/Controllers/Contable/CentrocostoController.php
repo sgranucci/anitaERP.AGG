@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Contable;
 use App\Support\Configuracion\AnitaSyncIndexSupport;
 use App\Support\Contable\CentrocostoGrupoSupport;
 use App\Support\Contable\MovCcostoListadoFiltros;
+use App\Support\Database\DbContencionSupport;
 use App\Support\Database\SqlDialectSupport;
+use App\Support\Http\EliminacionRegistroSupport;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Models\Contable\Centrocosto;
@@ -122,10 +125,25 @@ class CentrocostoController extends Controller
         can('borrar-centro-costo');
 
         if ($request->ajax()) {
-        	if ($this->repository->delete($id)) {
-                return response()->json(['mensaje' => 'ok']);
-            } else {
+            try {
+                if ($this->repository->delete($id)) {
+                    return response()->json(['mensaje' => 'ok']);
+                }
+
                 return response()->json(['mensaje' => 'ng']);
+            } catch (QueryException $e) {
+                if (DbContencionSupport::esViolacionClaveForanea($e)) {
+                    return EliminacionRegistroSupport::respuestaJsonError(
+                        'No se puede eliminar el centro de costo porque está en uso en otros datos del sistema.'
+                    );
+                }
+                report($e);
+
+                return EliminacionRegistroSupport::respuestaJsonError('No se pudo eliminar el centro de costo.');
+            } catch (\RuntimeException $e) {
+                return EliminacionRegistroSupport::respuestaJsonError(
+                    EliminacionRegistroSupport::mensajeDesdeExcepcion($e, 'el centro de costo')
+                );
             }
         } else {
             abort(404);

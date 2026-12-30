@@ -4,6 +4,7 @@ namespace App\Support\Caja;
 
 use App\ApiAnita;
 use App\Models\Caja\TesoreriaCrownCasinoOnline;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
 use Carbon\Carbon;
 use Throwable;
 
@@ -31,16 +32,35 @@ final class TesoreriaCrownBetsurApuestasSupport
 
         $cursor = Carbon::parse($desde)->startOfDay();
         $fin = Carbon::parse($hasta)->startOfDay();
+        $hayFechaAnita = false;
         while ($cursor->lte($fin)) {
             $ymd = $cursor->toDateString();
             if (! array_key_exists($ymd, self::$winAnitaPorFecha)) {
                 self::$winAnitaPorFecha[$ymd] = null;
             }
+            if (FlashCrownFuenteErpSupport::leeAnita($ymd)) {
+                $hayFechaAnita = true;
+            }
             $cursor->addDay();
         }
+        if (! $hayFechaAnita) {
+            return;
+        }
+
+        $corte = FlashCrownFuenteErpSupport::fechaDesde();
+        $hastaAnita = $hasta >= $corte
+            ? Carbon::parse($corte)->subDay()->toDateString()
+            : $hasta;
+        if ($hastaAnita < $desde) {
+            return;
+        }
+        $hastaAnitaInt = (int) str_replace('-', '', $hastaAnita);
 
         try {
-            foreach (self::consultarAnitaRango($desdeInt, $hastaInt) as $fecha => $win) {
+            foreach (self::consultarAnitaRango($desdeInt, $hastaAnitaInt) as $fecha => $win) {
+                if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+                    continue;
+                }
                 self::$winAnitaPorFecha[$fecha] = $win;
             }
         } catch (Throwable) {
@@ -51,6 +71,11 @@ final class TesoreriaCrownBetsurApuestasSupport
     public static function winAnitaBetsur(string $fechaYmd): ?float
     {
         $fecha = Carbon::parse($fechaYmd)->toDateString();
+        if (FlashCrownFuenteErpSupport::soloErp($fecha)) {
+            self::$winAnitaPorFecha[$fecha] = null;
+
+            return null;
+        }
         if (array_key_exists($fecha, self::$winAnitaPorFecha)) {
             return self::$winAnitaPorFecha[$fecha];
         }

@@ -53,6 +53,54 @@ class ComprobanteProveedorConceptoCcRepetidoSupportTest extends TestCase
         $this->assertTrue(true);
     }
 
+    public function test_mismos_importes_tolera_un_peso_y_el_orden(): void
+    {
+        $this->assertTrue(ComprobanteProveedorConceptoCcRepetidoSupport::mismosImportes(
+            [847000.00, 637000.00, 2027000.40],
+            [2027000.00, 847000.50, 637000.00]
+        ));
+        $this->assertFalse(ComprobanteProveedorConceptoCcRepetidoSupport::mismosImportes(
+            [100.00, 250.00],
+            [100.00, 400.00]
+        ));
+    }
+
+    public function test_historial_corta_si_coinciden_importes_de_un_reparto_previo(): void
+    {
+        $this->assertSame('importes', ComprobanteProveedorConceptoCcRepetidoSupport::motivoBloqueoHistorial(
+            [847000.00, 637000.00, 457000.00],
+            1,
+            [['centros' => 3, 'importes' => [457000.00, 847000.00, 637000.00]]]
+        ));
+    }
+
+    public function test_historial_corta_si_el_proveedor_ya_uso_n_centros(): void
+    {
+        $this->assertSame('centros', ComprobanteProveedorConceptoCcRepetidoSupport::motivoBloqueoHistorial(
+            [100.00, 250.00, 400.00],
+            1,
+            [['centros' => 3, 'importes' => [10.00, 20.00, 30.00]]]
+        ));
+    }
+
+    public function test_historial_no_corta_si_la_factura_ya_tiene_varios_centros(): void
+    {
+        $this->assertNull(ComprobanteProveedorConceptoCcRepetidoSupport::motivoBloqueoHistorial(
+            [361.20, 24090.00],
+            2,
+            [['centros' => 2, 'importes' => [361.20, 24090.00]]]
+        ));
+    }
+
+    public function test_historial_no_corta_si_el_proveedor_nunca_repartio(): void
+    {
+        $this->assertNull(ComprobanteProveedorConceptoCcRepetidoSupport::motivoBloqueoHistorial(
+            [100.00, 250.00, 400.00],
+            1,
+            [['centros' => 1, 'importes' => [100.00, 250.00, 400.00]]]
+        ));
+    }
+
     public function test_rechaza_debe_gasto_repetido_en_el_mismo_cc(): void
     {
         $this->expectException(RuntimeException::class);

@@ -384,11 +384,11 @@ class CobranzaService
 	}
 
 	/**
-	 * Sin comprobantes aplicados la cobranza es COA. Si se aplican facturas, vuelve a COB.
+	 * Sin comprobantes aplicados la cobranza es COA. Si se aplican facturas, es COB.
 	 *
 	 * @param  array<string, mixed>  $data
 	 */
-	private function aplicarTipoCobranzaSegunComprobantes(array &$data): void
+	private function aplicarTipoCobranzaSegunComprobantes(array &$data, $existente = null): void
 	{
 		if (! empty($data['venta_id'])) {
 			return;
@@ -409,10 +409,35 @@ class CobranzaService
 		}
 
 		$actual = (int) ($data['tipotransaccion_caja_id'] ?? 0);
-		if ($cobId > 0 && $coaId > 0 && $actual === $coaId) {
+		if ($cobId <= 0) {
+			return;
+		}
+		if ($coaId > 0 && $actual === $coaId) {
 			$data['tipotransaccion_caja_id'] = $cobId;
 			$this->renombrarDetalleCobranza($data, 'COA', 'Cobranza');
+
+			return;
 		}
+
+		if ($actual === $cobId) {
+			return;
+		}
+		// El formulario de edición no reenvía venta_id: se mira el grabado.
+		if ((int) ($existente->venta_id ?? 0) > 0) {
+			return;
+		}
+		// Una cobranza histórica conserva su tipo: pasarla a COB con el mismo número
+		// puede chocar con la serie COB. Para eso está caja:corregir-cobranzas-tipo-cob.
+		if ($actual > 0 && $actual === (int) ($existente->tipotransaccion_caja_id ?? 0)) {
+			return;
+		}
+		if (CobranzaTiposObligatoriosSupport::respetaConComprobantes(
+			IngresoEgresoAnitaNumeracionSupport::abreviaturaTipo($actual)
+		)) {
+			return;
+		}
+
+		$data['tipotransaccion_caja_id'] = $cobId;
 	}
 
 	/**
@@ -573,7 +598,7 @@ class CobranzaService
 			$data['estados'][] = $data['estado'];
 			$data['observacionestados'][] = "Actualización de Cobranza";
 			$data['usuario_ids'][] = Auth::user()->id;
-			$this->aplicarTipoCobranzaSegunComprobantes($data);
+			$this->aplicarTipoCobranzaSegunComprobantes($data, $existente);
 
 			if ($origen) {
 				Self::actualiza($data, $id, $request);

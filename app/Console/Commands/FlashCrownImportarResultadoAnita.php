@@ -20,7 +20,7 @@ class FlashCrownImportarResultadoAnita extends Command
                             {--incluir-cip : Incluye Cipolletti (por defecto se omite)}
                             {--ejecutar : Graba. Sin este flag solo muestra el plan}';
 
-    protected $description = 'Carga flash_crown para facturar: mesas/ruleta de resultado + slot_r de resulol (online). Dry-run por defecto.';
+    protected $description = 'Carga flash_crown para facturar: mesas/ruleta de resultado + slot_r de resulol (online). Dry-run por defecto. No aplica desde el corte ERP.';
 
     public function handle(FlashCrownResultadoAnitaImportService $import): int
     {

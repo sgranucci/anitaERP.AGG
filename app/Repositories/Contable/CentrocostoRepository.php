@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\ApiAnita;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Contable\CentrocostoGrupoSupport;
+use App\Support\Contable\CentrocostoIntegridadSupport;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CentrocostoRepository implements CentrocostoRepositoryInterface
 {
@@ -37,6 +40,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
 
     public function create(array $data)
     {
+        $this->assertCodigoUnico($data['codigo'] ?? '');
         $centrocosto = $this->model->create($this->payloadCentrocosto($data));
         $this->aplicarGrupoDesdeRequest($centrocosto, $data);
 		self::guardarAnita($this->datosAnita($centrocosto->fresh()));
@@ -45,6 +49,7 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
     public function update(array $data, $id)
     {
         $centrocosto = $this->model->findOrFail($id);
+        $this->assertCodigoUnico($data['codigo'] ?? '', (int) $centrocosto->id);
         $centrocosto->update($this->payloadCentrocosto($data));
         $this->aplicarGrupoDesdeRequest($centrocosto, $data);
 		self::actualizarAnita($this->datosAnita($centrocosto->fresh()), $data['codigo'] ?? $centrocosto->codigo);
@@ -54,14 +59,39 @@ class CentrocostoRepository implements CentrocostoRepositoryInterface
 
     public function delete($id)
     {
-    	$centrocosto = $this->model->find($id);
-		//
-		// Elimina anita
-		self::eliminarAnita($centrocosto->codigo);
+        $centrocosto = $this->model->find($id);
+        if (! $centrocosto) {
+            return false;
+        }
 
-        $centrocosto = $this->model->destroy($id);
+        $bloqueo = CentrocostoIntegridadSupport::mensajeBloqueoBaja((int) $centrocosto->id);
+        if ($bloqueo !== null) {
+            throw new \RuntimeException($bloqueo);
+        }
 
-		return $centrocosto;
+        $codigo = trim((string) $centrocosto->codigo);
+        // Anita identifica por código: si otro centro del ERP lo comparte, esa fila sigue en uso.
+        $borrarEnAnita = $codigo !== ''
+            && CentrocostoIntegridadSupport::duplicado($codigo, (int) $centrocosto->id) === null;
+
+        // Primero el ERP: si una FK rechaza la baja, Anita queda intacto.
+        // Si falla Anita, se revierte la baja en el ERP.
+        return DB::transaction(function () use ($centrocosto, $codigo, $borrarEnAnita) {
+            $borrado = (bool) $centrocosto->delete();
+            if ($borrado && $borrarEnAnita) {
+                $this->eliminarAnita($codigo);
+            }
+
+            return $borrado;
+        });
+    }
+
+    private function assertCodigoUnico(mixed $codigo, ?int $id = null): void
+    {
+        $mensaje = CentrocostoIntegridadSupport::mensajeCodigoDuplicado($codigo, $id);
+        if ($mensaje !== null) {
+            throw ValidationException::withMessages(['codigo' => $mensaje]);
+        }
     }
 
     public function find($id)

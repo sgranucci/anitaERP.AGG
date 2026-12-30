@@ -1976,6 +1976,7 @@
 
     function serializarModal() {
         var conceptos = [];
+        var indicePorConcepto = {};
         $('#ie-cp-tbody-conceptos .ie-cp-fila-concepto').each(function () {
             var $row = $(this);
             var conceptoId = parseInt($row.find('.concepto_ivacompra_id').val() || '0', 10);
@@ -1983,9 +1984,15 @@
             if (conceptoId <= 0 || monto === 0) {
                 return;
             }
-            var $filaAsiento = $('#ie-cp-preview-asiento tr.ie-cp-neto-manual[data-concepto-id="' + conceptoId + '"]');
+            var indice = indicePorConcepto[conceptoId] || 0;
+            indicePorConcepto[conceptoId] = indice + 1;
+            var $filasAsiento = $('#ie-cp-preview-asiento tr.ie-cp-neto-manual[data-concepto-id="' + conceptoId + '"]');
+            var $filaAsiento = indice < $filasAsiento.length ? $filasAsiento.eq(indice) : $filasAsiento.first();
             var ccConcepto = parseInt($filaAsiento.find('.ie-cp-centrocosto').val() || '0', 10) || 0;
-            var cuentaId = cuentaIdConceptoEnPreview(conceptoId);
+            var cuentaId = parseInt($filaAsiento.find('.cuentacontable_id').val() || '0', 10) || 0;
+            if (cuentaId <= 0) {
+                cuentaId = cuentaIdConceptoEnPreview(conceptoId);
+            }
             conceptos.push({
                 concepto_ivacompra_id: conceptoId,
                 monto: monto,

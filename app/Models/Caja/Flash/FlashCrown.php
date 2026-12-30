@@ -5,6 +5,8 @@ namespace App\Models\Caja\Flash;
 use App\Models\Configuracion\Empresa;
 use App\Models\Configuracion\Sala;
 use App\Models\Seguridad\Usuario;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use OwenIt\Auditing\Contracts\Auditable;
@@ -227,6 +229,20 @@ class FlashCrown extends Model implements Auditable
     }
 
     /**
+     * Mesas / clientes / revenue de sala en cero. Un slot_r cargado no cuenta:
+     * desde el corte ERP hay que poder completar el día cuando aparece la jornada.
+     */
+    public function juegoMesasVacio(): bool
+    {
+        return (int) $this->att === 0
+            && abs((float) $this->cashdrop) < 0.02
+            && abs((float) $this->win_mesas) < 0.02
+            && abs((float) $this->soft_count) < 0.02
+            && abs((float) $this->ayb) < 0.02
+            && abs((float) $this->hotel) < 0.02;
+    }
+
+    /**
      * Candidato a fallback Informix al listar/consultar.
      * - Sin fuente resultado_anita (hueco local o solo online).
      * - O réplica Anita vacía de juego/revenue (pull incompleto, ej. CAT en cero).
@@ -234,6 +250,12 @@ class FlashCrown extends Model implements Auditable
     public function necesitaFallbackAnita(): bool
     {
         if ($this->estaValidado()) {
+            return false;
+        }
+        $fechaYmd = $this->fecha instanceof Carbon
+            ? $this->fecha->toDateString()
+            : Carbon::parse((string) $this->fecha)->toDateString();
+        if (FlashCrownFuenteErpSupport::soloErp($fechaYmd)) {
             return false;
         }
         if (! $this->esReplicaAnita()) {

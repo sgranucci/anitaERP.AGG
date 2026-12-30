@@ -299,6 +299,11 @@ return [
         'hora' => env('FLASH_CROWN_CALCULO_DIARIO_HORA', '14:30'),
     ],
     /*
+     * Desde esta fecha (inclusive) el Flash Crown lee resultados solo del ERP.
+     * Antes de esa fecha sigue el fallback Anita (resultado / resulol) en huecos.
+     */
+    'flash_crown_fuente_erp_desde' => env('FLASH_CROWN_FUENTE_ERP_DESDE', '2027-01-01'),
+    /*
      * Recupera huecos (días no validados con necesitaFallbackAnita), incl. CIP.
      * Corre después del cálculo diario. Comando: flash-crown:sanear-fallback-anita
      */

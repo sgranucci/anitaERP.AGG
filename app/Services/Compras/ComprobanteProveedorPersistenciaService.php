@@ -1172,7 +1172,7 @@ class ComprobanteProveedorPersistenciaService
             $this->alinearConceptosAlTipo($request);
             $lineas = $this->lineasConceptosConservandoTotal($request, $totalGuardado);
         }
-        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas, null, $comprobante);
 
         $snapshotConceptos = [];
         foreach ($comprobante->comprobante_proveedor_conceptos as $fila) {
@@ -1597,7 +1597,6 @@ class ComprobanteProveedorPersistenciaService
         );
         // Importes del formulario: no recalcular el gravado desde el IVA.
         $lineas = ComprobanteProveedorConceptosIvaCoherenciaSupport::normalizarYValidar($lineas, [], true);
-        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas);
         $fechaYmd = null;
         if ($comprobante->fechacomprobante instanceof \DateTimeInterface) {
             $fechaYmd = $comprobante->fechacomprobante->format('Y-m-d');
@@ -1609,6 +1608,7 @@ class ComprobanteProveedorPersistenciaService
                 ? Ordencompra::query()->find((int) $comprobante->ordencompra_id)
                 : null);
         $lineas = OrdencompraContratoRutaFacturaSupport::rellenarCuentaManualEnLineas($oc, $lineas, $fechaYmd);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasConcepto($lineas, null, $comprobante);
 
         foreach ($lineas as $i => $linea) {
             $conceptoId = (int) ($linea['concepto_ivacompra_id'] ?? 0);
@@ -1699,7 +1699,7 @@ class ComprobanteProveedorPersistenciaService
             return;
         }
         ComprobanteProveedorDebeGastoSupport::assertSumaCuadraConNeto($lineas, $neto);
-        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasDebeGasto($lineas);
+        ComprobanteProveedorConceptoCcRepetidoSupport::assertLineasDebeGasto($lineas, null, $comprobante);
         ComprobanteProveedorNetoCuentaIvaSupport::assertCuentasDebeGasto(
             array_map(static fn (array $l): int => (int) ($l['cuentacontable_id'] ?? 0), $lineas)
         );

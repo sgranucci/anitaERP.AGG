@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
  * Avisa (no bloquea) cuando una cuenta que el proveedor siempre trae repartida entre
  * varios centros de costo quedó con los renglones en un mismo centro.
  *
- * Complementa a ComprobanteProveedorConceptoCcRepetidoSupport, que solo corta importes
- * iguales. Con importes distintos avisa la repetición; esto dice además entre qué centros
- * se reparte habitualmente (FIS C-3-3853).
+ * Complementa a ComprobanteProveedorConceptoCcRepetidoSupport: ese corta importes iguales
+ * y, con historial, algunos repartos de importes distintos. Acá se avisa el resto y se
+ * dice entre qué centros se reparte habitualmente (FIS C-3-3853).
  *
  * Una factura de un solo renglón no se avisa: suele ser un cargo real de un centro.
  */

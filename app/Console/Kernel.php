@@ -648,6 +648,14 @@ class Kernel extends ConsoleKernel
             ->appendOutputTo(storage_path('logs/ingresoegreso-imputacion-schedule.log'))
             ->when(fn () => (bool) config('caja.ingresoegreso_imputacion_diaria.habilitada', true));
 
+        // Prorrateo CC colapsado: revalida casos abiertos (pendientes_dias) y avisa por mail.
+        $schedule->command('contable:control-prorrateo-cc')
+            ->dailyAt((string) config('contable.prorrateo_cc_control.hora', '09:10'))
+            ->runInBackground()
+            ->withoutOverlapping(120)
+            ->appendOutputTo(storage_path('logs/contable-prorrateo-cc-schedule.log'))
+            ->when(fn () => (bool) config('contable.prorrateo_cc_control.habilitada', true));
+
         // Anita l-ciecaja -m: cierre de tesorería del día por mail
         $schedule->command('caja:enviar-cierre-caja-diario')
             ->dailyAt((string) config('caja.cierre_caja_mail.hora', '18:30'))

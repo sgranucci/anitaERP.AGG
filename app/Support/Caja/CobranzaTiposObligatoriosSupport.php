@@ -18,6 +18,50 @@ final class CobranzaTiposObligatoriosSupport
     ];
 
     /**
+     * Tipos propios de cobranza que se respetan al aplicar facturas.
+     * COC viaja a Anita como recibo distinto; DEV (Ferli) es devolución e invierte el asiento.
+     */
+    private const RESPETADOS_CON_COMPROBANTES = ['COC', 'DEV'];
+
+    public static function normalizar(mixed $abreviatura): string
+    {
+        return strtoupper(trim((string) $abreviatura));
+    }
+
+    /** Una cobranza manual con facturas aplicadas es COB, salvo los tipos propios de cobranza. */
+    public static function respetaConComprobantes(mixed $abreviatura): bool
+    {
+        $abreviatura = self::normalizar($abreviatura);
+
+        return $abreviatura === CobranzaListadoSupport::ABREV_COBRANZA
+            || in_array($abreviatura, self::RESPETADOS_CON_COMPROBANTES, true);
+    }
+
+    /**
+     * Opciones del formulario de cobranza. Las que vienen de un punto de venta conservan
+     * todos los tipos; en edición se mantiene visible el tipo ya grabado.
+     *
+     * @template T of \Illuminate\Support\Collection
+     *
+     * @param  T  $tipos
+     * @return T
+     */
+    public static function paraFormulario($tipos, mixed $ventaId = null, mixed $tipoGrabadoId = null)
+    {
+        if ((int) $ventaId > 0) {
+            return $tipos;
+        }
+
+        return $tipos->filter(static function ($tipo) use ($tipoGrabadoId): bool {
+            $abreviatura = self::normalizar($tipo->abreviatura ?? '');
+
+            return $abreviatura === CobranzaListadoSupport::ABREV_ANTICIPO
+                || self::respetaConComprobantes($abreviatura)
+                || ((int) $tipoGrabadoId > 0 && (int) $tipo->id === (int) $tipoGrabadoId);
+        })->values();
+    }
+
+    /**
      * @return list<string> Abreviaturas que faltan
      */
     public static function faltantes(): array

@@ -14,6 +14,7 @@ use App\Models\Ventas\Tipotransaccion;
 use App\Models\Ventas\Venta;
 use App\Services\Caja\Flash\FlashCrownResultadoAnitaImportService;
 use App\Support\Caja\Flash\FlashCrownCalculoSupport;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
 use App\Repositories\Contable\Asiento_MovimientoRepositoryInterface;
 use App\Repositories\Contable\AsientoRepositoryInterface;
 use App\Support\Configuracion\EntornoEmpresaSupport;
@@ -497,7 +498,7 @@ class FacturacionJuegoService
             'asiento_id' => $asientoId,
             'asiento_numero' => (string) ($asiento->numeroasiento ?? ''),
             'flashes_a_liberar' => $flashesLiberar->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
-            'reimportar_anita' => ! $globalOnline,
+            'reimportar_anita' => ! $globalOnline && FlashCrownFuenteErpSupport::leeAnita($fecha),
         ];
     }
 
@@ -556,7 +557,8 @@ class FacturacionJuegoService
         });
 
         $import = null;
-        if ($reimportarAnita && $plan['reimportar_anita']) {
+        if ($reimportarAnita && $plan['reimportar_anita']
+            && FlashCrownFuenteErpSupport::leeAnita((string) $plan['fecha'])) {
             $codigo = (string) $plan['sala_codigo'];
             if ($codigo !== '') {
                 $planImport = $this->anitaImport->plan(

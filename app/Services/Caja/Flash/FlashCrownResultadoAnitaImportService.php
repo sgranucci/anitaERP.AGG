@@ -6,8 +6,10 @@ namespace App\Services\Caja\Flash;
 
 use App\ApiAnita;
 use App\Models\Caja\Flash\FlashCrown;
+use App\Models\Caja\TesoreriaCrownResultadoOnline;
 use App\Models\Configuracion\Sala;
 use App\Support\Caja\Flash\FlashCrownAnitaDesfaseSupport;
+use App\Support\Caja\Flash\FlashCrownFuenteErpSupport;
 use App\Support\Caja\Flash\FlashCrownResultadoAnitaSalasSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
 use Carbon\Carbon;
@@ -18,7 +20,8 @@ use Throwable;
 /**
  * Prepara flash_crown para facturación juego (metodología 1/10 CIP):
  * - Mesas / ruleta EL: ventas.resultado Anita
- * - Slots (slot_r): ventas.resulol (resultado online), no soft_count de resultado
+ * - Slots (slot_r): carga ERP tesoreria_crown_resultado_online si existe; si no, ventas.resulol.
+ *   Nunca soft_count de resultado.
  *
  * No pisa filas validadas ni días ya facturados (proc_* = * / venta_*).
  */
@@ -63,6 +66,19 @@ final class FlashCrownResultadoAnitaImportService
         if ($hasta->lt($desde)) {
             throw new RuntimeException('--hasta debe ser >= --desde.');
         }
+
+        $corte = Carbon::parse(FlashCrownFuenteErpSupport::fechaDesde())->startOfDay();
+        if ($desde->gte($corte)) {
+            throw new RuntimeException(
+                'Desde '.$corte->format('d/m/Y').' el flash lee resultados solo del ERP; no se importa Anita.'
+            );
+        }
+        $avisoCorte = null;
+        if ($hasta->gte($corte)) {
+            $hasta = $corte->copy()->subDay();
+            $avisoCorte = 'Rango recortado al '.$hasta->format('d/m/Y')
+                .' (desde '.$corte->format('d/m/Y').' el flash lee solo el ERP).';
+        }
         if ($desde->diffInDays($hasta) > 62) {
             throw new RuntimeException('El rango máximo es 62 días.');
         }
@@ -75,7 +91,7 @@ final class FlashCrownResultadoAnitaImportService
             'crear' => 0,
             'actualizar' => 0,
             'omitir' => 0,
-            'errores' => [],
+            'errores' => $avisoCorte !== null ? [$avisoCorte] : [],
         ];
 
         $desdeInt = (int) $desde->format('Ymd');
@@ -175,16 +191,25 @@ final class FlashCrownResultadoAnitaImportService
                 ->get()
                 ->keyBy(fn (FlashCrown $f) => Carbon::parse((string) $f->fecha)->format('Y-m-d'));
 
+            $cargaErpPorFecha = TesoreriaCrownResultadoOnline::query()
+                ->where('sala_id', $sala->id)
+                ->whereBetween('fecha', [$desde->toDateString(), $hasta->toDateString()])
+                ->get()
+                ->keyBy(fn (TesoreriaCrownResultadoOnline $f) => $f->fecha->format('Y-m-d'));
+
             foreach ($filasAnita as $anita) {
                 $fecha = $this->fechaYmd($this->entero($anita, 'resul_fecha'));
-                if ($fecha === null) {
+                if ($fecha === null || FlashCrownFuenteErpSupport::soloErp($fecha)) {
                     continue;
                 }
                 $payload = $this->mapearPayload(
                     $anita,
                     (int) $sala->id,
                     (int) ($sala->empresa_id ?? 1),
-                    $onlinePorFecha[$fecha] ?? null,
+                    $this->slotsCargaErpOAnita(
+                        $cargaErpPorFecha->get($fecha),
+                        $onlinePorFecha[$fecha] ?? null,
+                    ),
                 );
                 $erp = $existentes->get($fecha);
                 $decision = $this->decidir($erp, $payload);
@@ -239,6 +264,12 @@ final class FlashCrownResultadoAnitaImportService
         ?array $codigosSala = null,
         bool $incluirCip = false,
     ): array {
+        $desde = Carbon::parse($desdeYmd)->toDateString();
+        $hasta = Carbon::parse($hastaYmd)->toDateString();
+        if (FlashCrownFuenteErpSupport::soloErp($desde) && FlashCrownFuenteErpSupport::soloErp($hasta)) {
+            return [];
+        }
+
         $plan = $this->plan($desdeYmd, $hastaYmd, $codigosSala, $incluirCip);
 
         return FlashCrownAnitaDesfaseSupport::estructurasDesdePlan($plan);
@@ -257,6 +288,11 @@ final class FlashCrownResultadoAnitaImportService
         foreach ($plan['salas'] as $bloque) {
             foreach ($bloque['filas'] as $fila) {
                 if ($fila['accion'] === 'omitir') {
+                    $omitidos++;
+                    continue;
+                }
+                $fechaFila = (string) ($fila['fecha'] ?? '');
+                if ($fechaFila !== '' && FlashCrownFuenteErpSupport::soloErp($fechaFila)) {
                     $omitidos++;
                     continue;
                 }
@@ -461,6 +497,43 @@ final class FlashCrownResultadoAnitaImportService
     }
 
     /**
+     * Carga ERP de resultado online si tiene slots; si no, resulol Anita.
+     *
+     * @param  array{coin_in: float, coin_out: float, pago_manual: float, cant_slots: int, slot_resultado: float}|null  $anita
+     * @return array{coin_in: float, coin_out: float, pago_manual: float, cant_slots: int, slot_resultado: float, _fuente: string}|null
+     */
+    private function slotsCargaErpOAnita(?TesoreriaCrownResultadoOnline $erp, ?array $anita): ?array
+    {
+        if ($erp !== null) {
+            $coinIn = round((float) ($erp->coin_in ?? 0), 2);
+            $coinOut = round((float) ($erp->coin_out ?? 0), 2);
+            $pagoManual = round((float) ($erp->pago_manual ?? 0), 2);
+            $slotR = round((float) ($erp->slot_resultado ?? 0), 2);
+            if (abs($slotR) < 0.0001) {
+                $slotR = round($coinIn - $coinOut - $pagoManual, 2);
+            }
+            if (abs($coinIn) >= 0.02 || abs($slotR) >= 0.02) {
+                return [
+                    'coin_in' => $coinIn,
+                    'coin_out' => $coinOut,
+                    'pago_manual' => $pagoManual,
+                    'cant_slots' => (int) ($erp->cantidad_slots ?? 0),
+                    'slot_resultado' => $slotR,
+                    '_fuente' => 'resultado_online',
+                ];
+            }
+        }
+
+        if ($anita === null) {
+            return null;
+        }
+
+        $anita['_fuente'] = 'resulol';
+
+        return $anita;
+    }
+
+    /**
      * @return array<string, array{coin_in: float, coin_out: float, pago_manual: float, cant_slots: int, slot_resultado: float}>
      */
     private function leerResulol(string $ifxServer, int $sucursal, int $desdeInt, int $hastaInt): array
@@ -527,7 +600,7 @@ final class FlashCrownResultadoAnitaImportService
     }
 
     /**
-     * @param  array{coin_in: float, coin_out: float, pago_manual: float, cant_slots: int, slot_resultado: float}|null  $online
+     * @param  array{coin_in: float, coin_out: float, pago_manual: float, cant_slots: int, slot_resultado: float, _fuente?: string}|null  $online
      * @return array<string, mixed>
      */
     private function mapearPayload(object $anita, int $salaId, int $empresaId, ?array $online): array
@@ -536,8 +609,12 @@ final class FlashCrownResultadoAnitaImportService
         $soft = $this->num($anita, 'resul_soft_count');
         $slotRAnita = $this->num($anita, 'resul_slot_r');
 
-        // Metodología 1/10: facturar slots con win online (resulol), no soft_count.
+        // Metodología 1/10: facturar slots con win online, no soft_count.
+        // Si hay carga ERP del día, esa es la cifra que tesorería revisa.
         $tieneOnline = $online !== null;
+        $fuenteSlots = $tieneOnline
+            ? (string) ($online['_fuente'] ?? 'resulol')
+            : 'resultado.slot_r';
         $slotR = $tieneOnline
             ? round((float) $online['slot_resultado'], 2)
             : $slotRAnita;
@@ -561,7 +638,7 @@ final class FlashCrownResultadoAnitaImportService
 
         $fuentes = ['resultado_anita'];
         if ($tieneOnline) {
-            $fuentes[] = 'resulol';
+            $fuentes[] = $fuenteSlots === 'resultado_online' ? 'resultado_online' : 'resulol';
         }
 
         return [
@@ -614,7 +691,7 @@ final class FlashCrownResultadoAnitaImportService
                     'slot_r_resultado' => $slotRAnita,
                     'soft_count' => $soft,
                     'slot_r_facturable' => $slotR,
-                    'slot_fuente' => $tieneOnline ? 'resulol' : 'resultado.slot_r',
+                    'slot_fuente' => $fuenteSlots,
                     'sucursal' => $this->entero($anita, 'resul_sucursal'),
                 ],
             ],

@@ -58,10 +58,22 @@ window.NC_CLIENTE_AUTORIZA = @json($ncClienteAutoriza);
                         'tipotransaccion_caja_id',
                         $data->tipotransaccion_caja_id ?? ($tipotransaccion_caja_id ?? session('tipotransaccioncobranza_caja_id'))
                     );
+                    $ventaIdTipoCob = (int) (($venta_id ?? 0) ?: ($data->venta_id ?? 0));
+                    $tiposFormCob = \App\Support\Caja\CobranzaTiposObligatoriosSupport::paraFormulario(
+                        $tipotransaccion_caja_query,
+                        $ventaIdTipoCob,
+                        $data->tipotransaccion_caja_id ?? null
+                    );
+                    if ($ventaIdTipoCob <= 0 && ! $tiposFormCob->contains(fn ($t) => (int) $t->id === (int) $tipoTransaccionSel)) {
+                        $tipoTransaccionSel = $tiposFormCob->first(
+                            fn ($t) => \App\Support\Caja\CobranzaTiposObligatoriosSupport::normalizar($t->abreviatura ?? '')
+                                === \App\Support\Caja\CobranzaListadoSupport::ABREV_COBRANZA
+                        )?->id;
+                    }
                 @endphp
-                <select name="tipotransaccion_caja_id" id="tipotransaccion_caja_id" data-placeholder="Tipo de transacci&oacute;n" class="form-control required" data-fouc required>
+                <select name="tipotransaccion_caja_id" id="tipotransaccion_caja_id" data-placeholder="Tipo de transacci&oacute;n" class="form-control required" data-fouc required data-forzar-cob="{{ $ventaIdTipoCob > 0 ? '0' : '1' }}">
                     <option value="">-- Seleccionar --</option>
-                    @foreach($tipotransaccion_caja_query as $value)
+                    @foreach($tiposFormCob as $value)
                         <option value="{{ $value->id }}" data-abreviatura="{{ strtoupper(trim((string) ($value->abreviatura ?? ''))) }}" @selected((int) $tipoTransaccionSel === (int) $value->id)>
                             {{ $value->nombre }}
                         </option>

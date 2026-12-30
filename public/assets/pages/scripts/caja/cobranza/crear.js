@@ -1182,6 +1182,13 @@ var saldoFinalCobranza = 0;
 
 		$('#tipotransaccion_caja_id').on('change', function (event) {
 			event.preventDefault();
+			if (!window.sincronizandoTipoCobranza && String($(this).attr('data-forzar-cob')) === '1') {
+				var elegido = String($(this).val() || '');
+				sincronizarTipoAnticipoCobranza();
+				if (String($(this).val() || '') !== elegido) {
+					return;
+				}
+			}
 			guardarUltimaTipoTransaccionCobranza($(this).val());
 			buscaTipoTransaccionCaja();
 		});
@@ -2153,6 +2160,10 @@ var saldoFinalCobranza = 0;
 		if (!hay && $coa.length) {
 			destino = String($coa.val());
 		} else if (hay && actual === 'COA' && $cob.length) {
+			destino = String($cob.val());
+		} else if (hay && $cob.length && String($sel.attr('data-forzar-cob')) === '1'
+				&& String($sel.val() || '').trim() === '') {
+			// El servidor solo ofrece tipos válidos con facturas; sin elección va COB.
 			destino = String($cob.val());
 		}
 		if (destino === null || String($sel.val()) === destino) {
