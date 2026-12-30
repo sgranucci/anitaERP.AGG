@@ -51,6 +51,7 @@ use App\Models\Ventas\Venta;
 use App\Support\Ventas\ClienteCuentacorrienteGrillaSupport;
 use App\Support\Ventas\PuntoventaRemitoSupport;
 use App\Support\Ventas\ArcaFacturaQrSupport;
+use App\Support\Ventas\ArcaPuntoventaWebserviceSupport;
 use App\Support\Ventas\VentaFacturasPorArticuloClienteSupport;
 use App\Support\Ventas\QrCodePngSupport;
 use App\Models\Configuracion\Impuesto;
@@ -4624,7 +4625,9 @@ class FacturacionService
 							'comprobantesasociados' => $comprobantesAsociados,
 							'fechaasignaciondesde' => $fechaAsignacionDesdeYmd,
 							'fechaasignacionhasta' => $fechaAsignacionHastaYmd,
-							'pais' => $cliente->paises?->codigo ?? '',
+							'pais' => $cliente->paises?->codigo_afip
+								?? $cliente->paises?->codigo
+								?? '',
 							'nombrecliente' => $arcaNombre,
 							'domicilio' => $arcaDomicilio,
 							'formapago' => $cliente->condicionventas->nombre ?? 'CONTADO',
@@ -5211,7 +5214,9 @@ class FacturacionService
 							'comprobantesasociados' => $comprobantesAsociados,
 							'fechaasignaciondesde' => $fechaAsignacionDesdeYmd,
 							'fechaasignacionhasta' => $fechaAsignacionHastaYmd,
-							'pais' => $cliente->paises?->codigo ?? '',
+							'pais' => $cliente->paises?->codigo_afip
+								?? $cliente->paises?->codigo
+								?? '',
 							'nombrecliente' => $cliente->nombre,
 							'domicilio' => $cliente->domicilio,
 							'formapago' => $cliente->condicionventas?->nombre ?? '',
@@ -9680,10 +9685,17 @@ class FacturacionService
 	private function tipoAnitaSegunCodigoAfip(object $tipotransaccion, $codigoTipoTransaccion): string
 	{
 		$codigo = (int) preg_replace('/\D+/', '', (string) $codigoTipoTransaccion);
+		$abrev = strtoupper(trim((string) ($tipotransaccion->abreviatura ?? 'FAC')));
 
-		return $codigo >= 200
-			? substr((string) ($tipotransaccion->abreviatura ?? 'F'), 0, 1).'CE'
-			: (string) ($tipotransaccion->abreviatura ?? 'FAC');
+		if ($codigo >= 200) {
+			return substr($abrev !== '' ? $abrev : 'F', 0, 1).'CE';
+		}
+
+		if ($codigo === 21 && $abrev === 'NCD') {
+			return 'NCX';
+		}
+
+		return $abrev !== '' ? $abrev : 'FAC';
 	}
 
 	private function ultimoNumeroBaseModoCaea(
@@ -12500,6 +12512,18 @@ class FacturacionService
         $puntoventaremitodefault_id = $prefsFacturacion['puntoventaremito_id'];
 		if ((isset($flGeneraNotaDeCredito) || $flGeneraNotaDeDebito) && (int) ($data->puntoventa_id ?? 0) > 0) {
 			$puntoventadefault_id = (int) $data->puntoventa_id;
+		}
+		if (isset($flGeneraNotaDeCredito) && ! $flGeneraNotaDeDebito) {
+			$esOrigenExportacion = (int) ($data->codigo_afip ?? 0) === 19
+				|| ArcaPuntoventaWebserviceSupport::esWsfex((string) ($data->puntoventas?->webservice ?? ''));
+			if ($esOrigenExportacion && $tipotransaccion_query) {
+				$tipoNcx = $tipotransaccion_query->first(static function ($tt) {
+					return strtoupper(trim((string) ($tt->abreviatura ?? ''))) === 'NCX';
+				});
+				if ($tipoNcx !== null) {
+					$tipotransacciondefault_id = (int) $tipoNcx->id;
+				}
+			}
 		}
 		if ($flGeneraNotaDeDebito && $tipoNd !== null) {
 			$tipotransacciondefault_id = (int) $tipoNd->id;

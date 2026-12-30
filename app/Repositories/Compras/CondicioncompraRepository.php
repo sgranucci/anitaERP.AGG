@@ -106,6 +106,11 @@ class CondicioncompraRepository implements CondicioncompraRepositoryInterface
                         'orderBy' => 'codigo');
         $dataAnita = json_decode($apiAnita->apiCall($data));
 
+        // El bridge devuelve un objeto {"Error": …} si Informix rechaza la consulta.
+        if (! is_array($dataAnita)) {
+            return;
+        }
+
         $datosLocal = Condicioncompra::all();
         $datosLocalArray = [];
         foreach ($datosLocal as $value) {

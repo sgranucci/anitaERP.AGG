@@ -124,7 +124,7 @@ class ArcaWsfexFacturaElectronicaService
         $client = $this->soapClient($soapTimeoutSeconds);
 
         $idReq = $this->fexGetLastId($empresaId, $soapTimeoutSeconds) + 1;
-        $cmp = $this->buildCmpRequest($cbteTipo, (int) $puntoventa->codigo, $datos, $idReq);
+        $cmp = $this->buildCmpRequest($cbteTipo, (int) $puntoventa->codigo, $datos, $idReq, $cuit);
 
         try {
             $raw = $client->FEXAuthorize([
@@ -316,7 +316,7 @@ class ArcaWsfexFacturaElectronicaService
      * @param  array<string, mixed>  $datos
      * @return array<string, mixed>
      */
-    private function buildCmpRequest(int $cbteTipo, int $ptoVta, array $datos, int $idReq): array
+    private function buildCmpRequest(int $cbteTipo, int $ptoVta, array $datos, int $idReq, int $cuitEmisor = 0): array
     {
         $tipoExpo = (int) ($datos['tipo_expo'] ?? 1);
         if ($tipoExpo < 1) {
@@ -401,7 +401,7 @@ class ArcaWsfexFacturaElectronicaService
             $cmp['Permisos'] = ['Permiso' => $permisos];
         }
 
-        $asoc = $this->buildCmpsAsoc($datos);
+        $asoc = $this->buildCmpsAsoc($datos, $cuitEmisor);
         if ($asoc !== null) {
             $cmp['Cmps_asoc'] = ['Cmp_asoc' => $asoc];
         }
@@ -514,10 +514,14 @@ class ArcaWsfexFacturaElectronicaService
     }
 
     /**
+     * WSDL Cmp_asoc exige Cbte_cuit (minOccurs=1). Si falta, SoapClient aborta
+     * con "object has no 'Cbte_cuit' property" antes de llamar a ARCA.
+     * En NC/ND de exportación el asociado es de la misma empresa: CUIT emisor.
+     *
      * @param  array<string, mixed>  $datos
-     * @return list<array{Cbte_tipo: int, Cbte_punto_vta: int, Cbte_nro: int, Cbte_cuit?: float}>|null
+     * @return list<array{Cbte_tipo: int, Cbte_punto_vta: int, Cbte_nro: int, Cbte_cuit: int}>|null
      */
-    private function buildCmpsAsoc(array $datos): ?array
+    private function buildCmpsAsoc(array $datos, int $cuitEmisor = 0): ?array
     {
         $raw = $datos['comprobantesasociados'] ?? $datos['cmps_asoc'] ?? null;
         if (! is_array($raw) || $raw === []) {
@@ -528,16 +532,21 @@ class ArcaWsfexFacturaElectronicaService
             if (! is_array($a)) {
                 continue;
             }
-            $row = [
+            $cuitAsoc = preg_replace('/\D+/', '', (string) (
+                $a['cuit'] ?? $a['cbte_cuit'] ?? $a['Cbte_cuit'] ?? ''
+            )) ?? '';
+            if (strlen($cuitAsoc) !== 11) {
+                $cuitAsoc = $cuitEmisor > 0 ? (string) $cuitEmisor : '';
+            }
+            if (strlen($cuitAsoc) !== 11) {
+                throw new Exception('WSFEX — falta CUIT del emisor en el comprobante asociado (Cbte_cuit).');
+            }
+            $out[] = [
                 'Cbte_tipo' => (int) ($a['tipo'] ?? $a['cbte_tipo'] ?? $a['Cbte_tipo'] ?? 0),
                 'Cbte_punto_vta' => (int) ($a['ptovta'] ?? $a['cbte_punto_vta'] ?? $a['Cbte_punto_vta'] ?? 0),
                 'Cbte_nro' => (int) ($a['nro'] ?? $a['cbte_nro'] ?? $a['Cbte_nro'] ?? 0),
+                'Cbte_cuit' => (int) $cuitAsoc,
             ];
-            $cuitAsoc = preg_replace('/\D+/', '', (string) ($a['cuit'] ?? $a['cbte_cuit'] ?? '')) ?? '';
-            if ($cuitAsoc !== '') {
-                $row['Cbte_cuit'] = (float) $cuitAsoc;
-            }
-            $out[] = $row;
         }
 
         return $out === [] ? null : $out;

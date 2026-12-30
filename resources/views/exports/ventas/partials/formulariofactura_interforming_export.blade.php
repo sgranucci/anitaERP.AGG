@@ -20,6 +20,18 @@
         $lugarIncoterm = trim((string) substr($lugarIncoterm, strrpos($lugarIncoterm, ',') + 1));
     }
     $lugarIncoterm = mb_strtoupper($lugarIncoterm);
+    $codigoAfipExp = (int) ($codigoTipoTransaccion ?? $venta->codigo_afip ?? 19);
+    if (! in_array($codigoAfipExp, [19, 20, 21], true)) {
+        $codigoAfipExp = (int) ($venta->codigo_afip ?? 19);
+    }
+    if (! in_array($codigoAfipExp, [19, 20, 21], true)) {
+        $codigoAfipExp = 19;
+    }
+    $tituloExp = match ($codigoAfipExp) {
+        20 => 'NOTA DE DEBITO DE EXPORTACION',
+        21 => 'NOTA DE CREDITO DE EXPORTACION',
+        default => 'FACTURA DE EXPORTACION',
+    };
 @endphp
 <style>
     .fae-if { font-family: DejaVu Sans, sans-serif; font-size: 9px; color: #111; }
@@ -85,12 +97,12 @@
                         <td class="letra-caja">E</td>
                     </tr>
                     <tr>
-                        <td class="codigo-caja">Codigo 19</td>
+                        <td class="codigo-caja">Codigo {{ $codigoAfipExp }}</td>
                     </tr>
                 </table>
             </td>
             <td style="width:46%;">
-                <div class="titulo">FACTURA DE EXPORTACION</div>
+                <div class="titulo">{{ $tituloExp }}</div>
                 <div class="nro">Nro: {{ $nroAnita }}</div>
                 <div style="text-align:right;">
                     <div class="fecha-caja" style="display:inline-block;text-align:center;">

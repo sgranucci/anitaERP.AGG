@@ -11,12 +11,21 @@ use App\Models\Stock\Tipoarticulo;
  */
 final class InterformingArticuloAnitaMapperSupport
 {
-    /** @var array<string, string> Letra Anita → nombre tipoarticulo ERP */
+    /**
+     * Letra Anita → nombre tipoarticulo ERP, según lo que muestra a-stkmae.c.
+     *
+     * La lista help_5 de a-stkmae.c (Reventa, Insumo, Prod.en proceso, Prod.terminado,
+     * Bien economico) tiene otro orden que cambia_variables_lectura/grabacion, que sigue
+     * los #define de stkmae.def (I, P, T, R, B). Manda lo que ve el usuario en pantalla.
+     * Si se corrige a-stkmae.c, este mapa tiene que volver a los #define.
+     *
+     * @var array<string, string>
+     */
     private const TIPO_ARTICULO_POR_LETRA = [
-        'I' => 'Insumo',
-        'P' => 'Producto en proceso',
-        'T' => 'Producto Terminado',
-        'R' => 'Reventa',
+        'I' => 'Reventa',
+        'P' => 'Insumo',
+        'T' => 'Producto en proceso',
+        'R' => 'Producto Terminado',
         'B' => 'Bien económico',
     ];
 
