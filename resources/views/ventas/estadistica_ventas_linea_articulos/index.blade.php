@@ -33,6 +33,8 @@
                         Totales de ventas (facturas menos notas de crédito) agrupados por línea y artículo.
                         Separá fábrica, locales físicos y tiendas online/marketplaces. El importe es
                         <strong>neto gravado</strong> (sin IVA; exentos en 0).
+                        Desde el 01/10/2026 los datos salen de anitaERP. Antes de esa fecha se leen las facturas
+                        y los pares en Anita, clasificando el canal por punto de venta.
                     </p>
 
                     <div class="form-group row">
@@ -132,6 +134,9 @@
                             @endif
                             <strong>Período:</strong> {{ $periodo_texto ?? '' }}
                             · <strong>Origen:</strong> {{ $resultado['origen_texto'] ?? '' }}
+                            @if (! empty($resultado['fuente_texto']))
+                                · {{ $resultado['fuente_texto'] }}
+                            @endif
                             @if (! empty($resultado))
                                 · <strong>Artículos:</strong> {{ (int) ($resultado['totales']['cantidad_detalle'] ?? 0) }}
                             @endif
@@ -210,7 +215,7 @@
     'tituloId' => 'estadistica-ventas-linea-titulo',
     'subtituloId' => 'estadistica-ventas-linea-subtitulo',
     'titulo' => 'Consultando…',
-    'subtitulo' => 'Puede demorar según el período. No cierre la página.',
+    'subtitulo' => 'Puede demorar según el período, sobre todo si incluye fechas anteriores al 01/10/2026. No cierre la página.',
 ])
 @include('includes.stock.modalconsultalinea')
 @include('includes.stock.modalconsultamventa')
