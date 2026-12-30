@@ -50,11 +50,40 @@ class MaterialController extends Controller
      */
     public function guardar(ValidacionMaterial $request)
     {
-        $material = Material::create($request->all());
+        can('crear-materiales');
 
-		// Graba anita
-		$Material = new Material();
-        $Material->guardarAnita($request);
+        $materialAnita = new Material();
+        try {
+            $existente = $materialAnita->leerAnitaPorCodigo((string) $request->codigo);
+        } catch (\Throwable $e) {
+            return redirect()->back()->withInput()->with('errores', [$e->getMessage()]);
+        }
+
+        if ($existente !== null && ! Material::descripcionAnitaVacia($existente)) {
+            $nombreAnita = trim((string) ($existente->marm_desc ?? ''));
+
+            return redirect()->back()->withInput()->with('errores', [
+                'El código '.$request->codigo.' ya existe en Anita'
+                    .($nombreAnita !== '' ? ' ('.$nombreAnita.')' : '')
+                    .'.',
+            ]);
+        }
+
+        $material = Material::create($request->only(['nombre', 'codigo', 'formula']));
+
+        try {
+            if ($existente !== null) {
+                $materialAnita->actualizarAnita($request);
+            } else {
+                $materialAnita->guardarAnita($request);
+            }
+        } catch (\Throwable $e) {
+            $material->delete();
+
+            return redirect()->back()->withInput()->with('errores', [
+                'No se pudo grabar el material en Anita. No quedó creado. '.$e->getMessage(),
+            ]);
+        }
 
         return redirect('stock/material')->with('mensaje', 'Material creado con exito');
     }
@@ -83,11 +112,23 @@ class MaterialController extends Controller
     public function actualizar(ValidacionMaterial $request, $id)
     {
         can('actualizar-materiales');
-        Material::findOrFail($id)->update($request->all());
+        $material = Material::findOrFail($id);
 
-		// Actualiza anita
-		$Material = new Material();
-        $Material->actualizarAnita($request);
+        $materialAnita = new Material();
+        try {
+            $existente = $materialAnita->leerAnitaPorCodigo((string) $request->codigo);
+            if ($existente !== null) {
+                $materialAnita->actualizarAnita($request);
+            } else {
+                $materialAnita->guardarAnita($request);
+            }
+        } catch (\Throwable $e) {
+            return redirect()->back()->withInput()->with('errores', [
+                'No se pudo grabar el material en Anita. El ERP no se modificó. '.$e->getMessage(),
+            ]);
+        }
+
+        $material->update($request->only(['nombre', 'codigo', 'formula']));
 
         return redirect('stock/material')->with('mensaje', 'Material actualizado con exito');
     }

@@ -4,6 +4,8 @@ namespace App\Services\Ventas;
 
 use App\Queries\Ventas\EstadisticaVentasLineaArticulosQuery;
 use App\Support\Ventas\EstadisticaVentasLineaArticulosListadoFiltros;
+use App\Support\Ventas\Ferli\EstadisticaVentasLineaArticulosAnitaBridgeReader;
+use App\Support\Ventas\Ferli\EstadisticaVentasLineaArticulosCorteSupport;
 use App\Support\Ventas\Ferli\VentaOrigenPuntoventaSupport;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -11,6 +13,7 @@ final class EstadisticaVentasLineaArticulosReporteService
 {
     public function __construct(
         private readonly EstadisticaVentasLineaArticulosQuery $query,
+        private readonly EstadisticaVentasLineaArticulosAnitaBridgeReader $anitaReader,
     ) {}
 
     /**
@@ -30,14 +33,44 @@ final class EstadisticaVentasLineaArticulosReporteService
      */
     public function generar(array $filtros): array
     {
+        $cacheKey = $this->claveCache($filtros);
+        if ($this->sesionLista()) {
+            $cached = session($cacheKey);
+            if (is_array($cached) && isset($cached['filas'], $cached['totales'])) {
+                return $cached;
+            }
+        }
+
         $origenes = EstadisticaVentasLineaArticulosListadoFiltros::origenesDe($filtros);
         $comparado = count($origenes) > 1;
 
+        [$desde, $hasta] = EstadisticaVentasLineaArticulosListadoFiltros::normalizarRangoFechas(
+            (string) ($filtros['fecha_desde'] ?? ''),
+            (string) ($filtros['fecha_hasta'] ?? ''),
+        );
+        $rangos = EstadisticaVentasLineaArticulosCorteSupport::partirRango($desde, $hasta);
+
+        $anitaPorOrigen = [];
+        if ($rangos['anita_desde'] !== '') {
+            $anitaPorOrigen = $this->anitaReader->filasAgregadasPorOrigen(
+                $filtros,
+                $rangos['anita_desde'],
+                $rangos['anita_hasta'],
+            );
+        }
         $datosPorOrigen = [];
         $totalesPorOrigen = [];
         foreach ($origenes as $origen) {
-            $pvIds = VentaOrigenPuntoventaSupport::puntoventaIds($origen);
-            $datos = $this->query->filasAgregadas($filtros, $pvIds);
+            $datosErp = [];
+            if ($rangos['erp_desde'] !== '') {
+                $filtrosErp = $filtros;
+                $filtrosErp['fecha_desde'] = $rangos['erp_desde'];
+                $filtrosErp['fecha_hasta'] = $rangos['erp_hasta'];
+                $pvIds = VentaOrigenPuntoventaSupport::puntoventaIds($origen);
+                $datosErp = $this->query->filasAgregadas($filtrosErp, $pvIds);
+            }
+            $datosAnita = $anitaPorOrigen[$origen] ?? [];
+            $datos = $this->fusionarFilas($datosErp, $datosAnita);
             $datosPorOrigen[$origen] = $datos;
             $totalesPorOrigen[$origen] = self::totalesVacios();
             foreach ($datos as $row) {
@@ -52,8 +85,13 @@ final class EstadisticaVentasLineaArticulosReporteService
         }
 
         $empresa = (string) (config('app.empresa') ?: '');
+        $subtitulo = EstadisticaVentasLineaArticulosListadoFiltros::subtituloFiltros($filtros);
+        $fuente = EstadisticaVentasLineaArticulosCorteSupport::textoFuente($desde, $hasta);
+        if ($fuente !== '') {
+            $subtitulo = $subtitulo !== '' ? $subtitulo.' · '.$fuente : $fuente;
+        }
 
-        return [
+        $resultado = [
             'filas' => $filas,
             'totales' => [
                 'cantidad' => round((float) $totalGeneral['cantidad'], 4),
@@ -65,10 +103,93 @@ final class EstadisticaVentasLineaArticulosReporteService
             'origenes_columnas' => $origenes,
             'periodo_texto' => EstadisticaVentasLineaArticulosListadoFiltros::formatearPeriodoTexto($filtros),
             'origen_texto' => EstadisticaVentasLineaArticulosListadoFiltros::etiquetaOrigenes($origenes),
-            'subtitulo' => EstadisticaVentasLineaArticulosListadoFiltros::subtituloFiltros($filtros),
+            'subtitulo' => $subtitulo,
+            'fuente_texto' => $fuente,
             'nombreempresa' => $empresa,
             'nombres_empresa' => $empresa !== '' ? [$empresa] : [],
         ];
+
+        if ($this->sesionLista()) {
+            session([$cacheKey => $resultado]);
+        }
+
+        return $resultado;
+    }
+
+    private function sesionLista(): bool
+    {
+        try {
+            return app()->bound('session.store') && session()->isStarted();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $filtros
+     */
+    private function claveCache(array $filtros): string
+    {
+        return 'estadistica_ventas_linea_articulos.'.md5(json_encode([
+            'fecha_desde' => $filtros['fecha_desde'] ?? '',
+            'fecha_hasta' => $filtros['fecha_hasta'] ?? '',
+            'origenes' => EstadisticaVentasLineaArticulosListadoFiltros::origenesDe($filtros),
+            'mventa_id' => (int) ($filtros['mventa_id'] ?? 0),
+            'linea_desde_id' => (int) ($filtros['linea_desde_id'] ?? 0),
+            'linea_hasta_id' => (int) ($filtros['linea_hasta_id'] ?? 0),
+            'corte' => EstadisticaVentasLineaArticulosCorteSupport::fechaInicioErp(),
+        ], JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * @param  list<object>  $a
+     * @param  list<object>  $b
+     * @return list<object>
+     */
+    private function fusionarFilas(array $a, array $b): array
+    {
+        $mapa = [];
+        foreach ([$a, $b] as $lista) {
+            foreach ($lista as $row) {
+                $clave = (int) $row->linea_id.'|'.(int) $row->articulo_id.'|'.(string) $row->sku;
+                if (! isset($mapa[$clave])) {
+                    $mapa[$clave] = (object) [
+                        'linea_id' => (int) $row->linea_id,
+                        'codigolinea' => (string) $row->codigolinea,
+                        'nombrelinea' => (string) $row->nombrelinea,
+                        'articulo_id' => (int) $row->articulo_id,
+                        'sku' => (string) $row->sku,
+                        'descripcion' => (string) $row->descripcion,
+                        'cantidad' => 0.0,
+                        'neto_gravado' => 0.0,
+                    ];
+                }
+                $mapa[$clave]->cantidad += (float) $row->cantidad;
+                $mapa[$clave]->neto_gravado += (float) $row->neto_gravado;
+            }
+        }
+
+        $out = [];
+        foreach ($mapa as $row) {
+            $row->cantidad = round((float) $row->cantidad, 4);
+            $row->neto_gravado = round((float) $row->neto_gravado, 2);
+            if (abs($row->cantidad) > 0.0001 || abs($row->neto_gravado) > 0.0001) {
+                $out[] = $row;
+            }
+        }
+
+        usort($out, static function (object $a, object $b): int {
+            $codA = $a->codigolinea !== '' ? $a->codigolinea : 'zzzz';
+            $codB = $b->codigolinea !== '' ? $b->codigolinea : 'zzzz';
+            $cmp = $codA <=> $codB;
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+
+            return $a->sku <=> $b->sku;
+        });
+
+        return $out;
     }
 
     /**
