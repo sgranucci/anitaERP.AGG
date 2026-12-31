@@ -57,7 +57,8 @@ return new class extends Migration
             [2, 'Exento', 'B', 'C', 'N', 'S', '4'],
             // coniva=S: Factura B a CF calcula Gravado/IVA (no forzar Exento).
             [3, 'Consumidor Final', 'B', 'B', 'S', 'N', '5'],
-            [4, 'Monotributo', 'A', 'C', 'N', 'S', '6'],
+            // coniva=S: Factura A a monotributista discrimina IVA (Ley 27.618).
+            [4, 'Monotributo', 'A', 'C', 'S', 'S', '6'],
             [5, 'Exento Exportación', 'E', 'E', 'N', 'N', '9'],
             [6, 'Sujeto No Categorizado', 'B', 'B', 'S', 'N', '7'],
             [7, 'Baja de impuestos', 'B', 'B', 'N', 'N', ''],

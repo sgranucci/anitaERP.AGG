@@ -149,6 +149,9 @@
 
     <input type="hidden" id="numeroasiento" name="numeroasiento" value="{{ $data->numeroasiento ?? '' }}" />
     <input type="hidden" id="id" name="id" value="{{ $data->id ?? '' }}" />
+    @if (! empty($data->id ?? null))
+        <input type="hidden" name="asiento_version" id="asiento_version" value="{{ \App\Support\Contable\AsientoVersionGrabacionSupport::actual((int) $data->id) }}" />
+    @endif
     @include('includes.proceso_overlay_aviso', [
         'overlayId' => 'asiento-guardando-overlay',
         'tituloId' => 'asiento-guardando-titulo',

@@ -68,7 +68,9 @@ use App\Support\Configuracion\EntornoEmpresaSupport;
 use App\Support\Ventas\TransferenciaCrown\CrownFacturaAsientoFechaSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCentrocostoObligatorioSupport;
+use App\Support\Contable\AsientoConfirmacionImputacionFacturaSupport;
 use App\Support\Contable\AsientoMontoOriginalSubsistemaSupport;
+use App\Support\Contable\AsientoVersionGrabacionSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Contable\CuentacontableInhabilitadaSupport;
 use App\Support\Contable\NotaCreditoIvaCuentaSupport;
@@ -12875,6 +12877,10 @@ class FacturacionService
 		$payload = FacturaAsientoCuentasEdicionSupport::payloadDesdeFormularioExterno($asiento, $request);
 
 		try {
+			AsientoVersionGrabacionSupport::assertVigente(
+				(int) $asiento->id,
+				$request[AsientoVersionGrabacionSupport::CAMPO] ?? ''
+			);
 			FacturaAsientoCuentasEdicionSupport::assertBalance($payload);
 			AsientoCentrocostoObligatorioSupport::assertDesdePayload($payload);
 			CuentaCentrocostoHabilitadoSupport::assertPayload($payload, 'No se puede guardar el asiento.');
@@ -12891,10 +12897,27 @@ class FacturacionService
 			return ['errores' => $e->getMessage()];
 		}
 
+		if (empty($request[AsientoConfirmacionImputacionFacturaSupport::CAMPO])) {
+			$cambioImputacion = AsientoConfirmacionImputacionFacturaSupport::evaluar($asiento, $payload);
+			if ($cambioImputacion !== null) {
+				return [
+					'requiere_confirmacion_imputacion' => true,
+					'motivos' => $cambioImputacion['motivos'],
+					'antes' => $cambioImputacion['antes'],
+					'despues' => $cambioImputacion['despues'],
+				];
+			}
+		}
+
 		$payload['omitir_anita'] = true;
 
 		DB::beginTransaction();
 		try {
+			\App\Models\Contable\Asiento::query()->whereKey($asiento->id)->lockForUpdate()->first();
+			AsientoVersionGrabacionSupport::assertVigente(
+				(int) $asiento->id,
+				$request[AsientoVersionGrabacionSupport::CAMPO] ?? ''
+			);
 			$ok = $this->asientoRepository->update($payload, $asiento->id);
 			if ($ok === 'Error') {
 				throw new Exception('Error en grabación Anita del asiento.');

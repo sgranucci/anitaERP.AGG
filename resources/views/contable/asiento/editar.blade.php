@@ -265,4 +265,5 @@
 </div>
 
 @include('contable.asiento.partials.modal_periodo_cerrado')
+@include('contable.asiento.partials.modal_confirmacion_imputacion')
 @endsection

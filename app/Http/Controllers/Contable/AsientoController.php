@@ -22,12 +22,14 @@ use App\Services\Contable\AsientoAprobacionService;
 use App\Support\Configuracion\AnitaSyncIndexSupport;
 use App\Support\Contable\AsientoBalanceSupport;
 use App\Support\Contable\AsientoCentrocostoObligatorioSupport;
+use App\Support\Contable\AsientoConfirmacionImputacionFacturaSupport;
 use App\Support\Contable\AsientoCuentaUsuarioSupport;
 use App\Support\Contable\CuentaCentrocostoHabilitadoSupport;
 use App\Support\Contable\CuentacontableInhabilitadaSupport;
 use App\Support\Contable\AsientoListadoFiltros;
 use App\Support\Contable\AsientoMontoOriginalSubsistemaSupport;
 use App\Support\Contable\AsientoOrigenProcesoSupport;
+use App\Support\Contable\AsientoVersionGrabacionSupport;
 use App\Support\Contable\AsientoReferenciaAnitaSupport;
 use App\Support\Caja\AsientoIntegridadIeSupport;
 use App\Support\Caja\IngresoEgresoAnitaTesmovSupport;
@@ -426,6 +428,7 @@ class AsientoController extends Controller
 
         $dataRequest = $request->all();
         try {
+            AsientoVersionGrabacionSupport::assertVigente((int) $id, $dataRequest[AsientoVersionGrabacionSupport::CAMPO] ?? '');
             AsientoBalanceSupport::assertValidoParaCrudAsiento($dataRequest);
             AsientoCentrocostoObligatorioSupport::assertDesdePayload($dataRequest);
             CuentaCentrocostoHabilitadoSupport::assertPayload($dataRequest, 'No se puede guardar el asiento.');
@@ -442,10 +445,25 @@ class AsientoController extends Controller
         } catch (\InvalidArgumentException $e) {
             return ['errores' => $e->getMessage()];
         }
+
+        if (! $request->boolean(AsientoConfirmacionImputacionFacturaSupport::CAMPO)) {
+            $cambioImputacion = AsientoConfirmacionImputacionFacturaSupport::evaluar($existente, $dataRequest);
+            if ($cambioImputacion !== null) {
+                return [
+                    'requiere_confirmacion_imputacion' => true,
+                    'motivos' => $cambioImputacion['motivos'],
+                    'antes' => $cambioImputacion['antes'],
+                    'despues' => $cambioImputacion['despues'],
+                ];
+            }
+        }
         
         DB::beginTransaction();
         try
         {
+            Asiento::query()->whereKey($id)->lockForUpdate()->first();
+            AsientoVersionGrabacionSupport::assertVigente((int) $id, $dataRequest[AsientoVersionGrabacionSupport::CAMPO] ?? '');
+
             // El mayor muestra el detalle de la línea: si cambió la cabecera, las líneas que la
             // seguían (vacías o iguales a la observación anterior) deben seguir el cambio.
             if (array_key_exists('observacion', $dataRequest) && is_array($dataRequest['cuentacontable_ids'] ?? null)) {

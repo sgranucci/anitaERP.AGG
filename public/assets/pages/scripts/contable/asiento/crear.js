@@ -1240,7 +1240,7 @@
 
 	window.asientoMensajeCentroCostoFaltante = validarCentrosCostoObligatorios;
 
-	function enviarFormularioAsiento(confirmarPendiente) {
+	function enviarFormularioAsiento(confirmarPendiente, confirmarImputacion) {
 		var resolucionCuentas = asegurarCuentasContablesResueltasAntesDeEnviar();
 		if (!resolucionCuentas.ok) {
 			alert(resolucionCuentas.mensaje);
@@ -1302,6 +1302,9 @@
 		if (confirmarPendiente) {
 			parametros.append('confirmar_pendiente_aprobacion', '1');
 		}
+		if (confirmarImputacion) {
+			parametros.append('confirmar_cambio_imputacion', '1');
+		}
 
 		if (id != '')
 			url = carpetaBase+"/contable/actualizarasiento/"+id;
@@ -1330,6 +1333,10 @@
 			processData: false,
 			dataType: 'json',
 			success: function (data) {
+				if (data.requiere_confirmacion_imputacion) {
+					mostrarModalConfirmacionImputacion(data);
+					return;
+				}
 				if (data.requiere_aprobacion) {
 					mostrarModalAprobacionCuentas(data.cuentas_detalle || []);
 					return;
@@ -1418,6 +1425,39 @@
 	$('#acepta-aprobacion-cuentas').on('click', function () {
 		$('#aprobacionCuentasModal').modal('hide');
 		enviarFormularioAsiento(true);
+	});
+
+	function filasConfirmacionImputacion(lineas) {
+		var html = '';
+		(lineas || []).forEach(function (linea) {
+			var cuenta = (linea.cuenta || '') + (linea.nombre ? ' — ' + linea.nombre : '');
+			html += '<tr>'
+				+ '<td>' + $('<div>').text(cuenta).html() + '</td>'
+				+ '<td>' + $('<div>').text(linea.centrocosto || '').html() + '</td>'
+				+ '<td class="text-right">' + $('<div>').text(linea.debe || '').html() + '</td>'
+				+ '<td class="text-right">' + $('<div>').text(linea.haber || '').html() + '</td>'
+				+ '</tr>';
+		});
+		if (!html) {
+			html = '<tr><td colspan="4" class="text-muted">Sin renglones</td></tr>';
+		}
+		return html;
+	}
+
+	function mostrarModalConfirmacionImputacion(data) {
+		var $motivos = $('#confirmacion-imputacion-motivos');
+		$motivos.empty();
+		(data.motivos || []).forEach(function (motivo) {
+			$motivos.append($('<li>').text(motivo));
+		});
+		$('#confirmacion-imputacion-antes').html(filasConfirmacionImputacion(data.antes));
+		$('#confirmacion-imputacion-despues').html(filasConfirmacionImputacion(data.despues));
+		$('#confirmacionImputacionModal').modal('show');
+	}
+
+	$('#acepta-confirmacion-imputacion').on('click', function () {
+		$('#confirmacionImputacionModal').modal('hide');
+		enviarFormularioAsiento(false, true);
 	});
 	
 	function mostrarOverlayGuardandoAsiento() {

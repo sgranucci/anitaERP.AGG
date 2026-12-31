@@ -222,6 +222,10 @@
             @if (! empty($asientoCuentasPuedeGuardar))
             <form id="form-asiento-factura" action="{{ route('actualizar_asiento_factura', ['id' => $data->id]) }}" method="POST" class="d-none">
                 @csrf @method('put')
+                @if (! empty($data->asientos->id))
+                    <input type="hidden" name="asiento_version" value="{{ \App\Support\Contable\AsientoVersionGrabacionSupport::actual((int) $data->asientos->id) }}">
+                @endif
+                <input type="hidden" name="confirmar_cambio_imputacion" id="confirmar_cambio_imputacion" value="">
             </form>
             <script>
                 (function () {
@@ -230,7 +234,77 @@
                     if (!formAsiento || !formGeneral) {
                         return;
                     }
-                    formAsiento.addEventListener('submit', function () {
+                    var cuentasOriginales = [];
+                    formGeneral.querySelectorAll('[name="cuentacontable_ids[]"]').forEach(function (el) {
+                        if (String(el.value || '').trim() !== '') {
+                            cuentasOriginales.push(String(el.value));
+                        }
+                    });
+                    cuentasOriginales.sort();
+
+                    function lineasActualesAsiento() {
+                        var lineas = [];
+                        formGeneral.querySelectorAll('#tbody-cuenta-asiento-table tr.item-cuenta-asiento').forEach(function (tr) {
+                            var cuentaId = String((tr.querySelector('[name="cuentacontable_ids[]"]') || {}).value || '').trim();
+                            if (!cuentaId) {
+                                return;
+                            }
+                            var debe = String((tr.querySelector('[name="debeasientos[]"]') || {}).value || '').trim();
+                            var haber = String((tr.querySelector('[name="haberasientos[]"]') || {}).value || '').trim();
+                            if (!debe && !haber) {
+                                return;
+                            }
+                            lineas.push({
+                                cuenta_id: cuentaId,
+                                cuenta: String((tr.querySelector('[name="codigoasientos[]"]') || {}).value || ''),
+                                nombre: String((tr.querySelector('[name="nombrecuentacontables[]"]') || {}).value || ''),
+                                centrocosto: String((tr.querySelector('[name="centrocostoasiento_ids[]"]') || {}).value || ''),
+                                debe: debe,
+                                haber: haber
+                            });
+                        });
+                        return lineas;
+                    }
+
+                    function pideConfirmacionAsiento() {
+                        var actuales = lineasActualesAsiento();
+                        var ids = actuales.map(function (l) { return l.cuenta_id; }).sort();
+                        return actuales.length < cuentasOriginales.length || ids.join(',') !== cuentasOriginales.join(',');
+                    }
+
+                    formAsiento.addEventListener('submit', function (ev) {
+                        if (formAsiento.getAttribute('data-imputacion-confirmada') !== '1' && pideConfirmacionAsiento()) {
+                            ev.preventDefault();
+                            var originales = window.asientoFacturaLineasOriginales || [];
+                            var despues = lineasActualesAsiento();
+                            var idsAntes = originales.map(function (l) { return l.cuenta_id; }).sort().join(',');
+                            var idsDespues = despues.map(function (l) { return l.cuenta_id; }).sort().join(',');
+                            var motivos = [];
+                            if (despues.length < originales.length) {
+                                motivos.push('Se quitaron renglones (antes ' + originales.length + ', ahora ' + despues.length + ').');
+                            }
+                            if (idsAntes !== idsDespues) {
+                                motivos.push('Cambió la cuenta de uno o más renglones.');
+                            }
+                            var $motivos = $('#confirmacion-imputacion-motivos');
+                            $motivos.empty();
+                            motivos.forEach(function (motivo) { $motivos.append($('<li>').text(motivo)); });
+                            function filas(lineas) {
+                                var html = '';
+                                (lineas || []).forEach(function (linea) {
+                                    var cuenta = (linea.cuenta || '') + (linea.nombre ? ' — ' + linea.nombre : '');
+                                    html += '<tr><td>' + $('<div>').text(cuenta).html() + '</td><td>'
+                                        + $('<div>').text(linea.centrocosto || '').html() + '</td><td class="text-right">'
+                                        + $('<div>').text(linea.debe || '').html() + '</td><td class="text-right">'
+                                        + $('<div>').text(linea.haber || '').html() + '</td></tr>';
+                                });
+                                return html || '<tr><td colspan="4" class="text-muted">Sin renglones</td></tr>';
+                            }
+                            $('#confirmacion-imputacion-antes').html(filas(originales));
+                            $('#confirmacion-imputacion-despues').html(filas(despues));
+                            $('#confirmacionImputacionModal').modal('show');
+                            return;
+                        }
                         formAsiento.querySelectorAll('[data-asiento-clone="1"]').forEach(function (n) {
                             n.parentNode.removeChild(n);
                         });
@@ -254,6 +328,38 @@
                                 formAsiento.appendChild(clone);
                             });
                         });
+                    });
+                })();
+            </script>
+            @include('contable.asiento.partials.modal_confirmacion_imputacion')
+            <script>
+                (function () {
+                    var originales = [];
+                    document.querySelectorAll('#tbody-cuenta-asiento-table tr.item-cuenta-asiento').forEach(function (tr) {
+                        var cuentaId = String((tr.querySelector('[name="cuentacontable_ids[]"]') || {}).value || '').trim();
+                        if (!cuentaId) {
+                            return;
+                        }
+                        originales.push({
+                            cuenta_id: cuentaId,
+                            cuenta: String((tr.querySelector('[name="codigoasientos[]"]') || {}).value || ''),
+                            nombre: String((tr.querySelector('[name="nombrecuentacontables[]"]') || {}).value || ''),
+                            centrocosto: String((tr.querySelector('.centrocostoasiento_id_previo') || {}).value || ''),
+                            debe: String((tr.querySelector('[name="debeasientos[]"]') || {}).value || ''),
+                            haber: String((tr.querySelector('[name="haberasientos[]"]') || {}).value || '')
+                        });
+                    });
+                    window.asientoFacturaLineasOriginales = originales;
+                    $('#acepta-confirmacion-imputacion').on('click', function () {
+                        var formAsiento = document.getElementById('form-asiento-factura');
+                        $('#confirmar_cambio_imputacion').val('1');
+                        formAsiento.setAttribute('data-imputacion-confirmada', '1');
+                        $('#confirmacionImputacionModal').modal('hide');
+                        if (typeof formAsiento.requestSubmit === 'function') {
+                            formAsiento.requestSubmit();
+                        } else {
+                            $(formAsiento).trigger('submit');
+                        }
                     });
                 })();
             </script>

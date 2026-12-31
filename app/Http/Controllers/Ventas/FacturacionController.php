@@ -492,6 +492,11 @@ class FacturacionController extends Controller
         can('editar-factura');
 
         $resultado = $this->facturacionService->actualizarAsientoCuentasFactura((int) $id, $request->all());
+        if (! empty($resultado['requiere_confirmacion_imputacion'])) {
+            return redirect()
+                ->route('editar_factura', ['id' => (int) $id])
+                ->with('errores', ['El asiento de la factura cambió de cuentas o renglones. Confirme el antes y el después antes de grabar.']);
+        }
         if (! empty($resultado['errores'])) {
             return redirect()
                 ->route('editar_factura', ['id' => (int) $id])
