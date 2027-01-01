@@ -43,7 +43,7 @@ final class IngresoEgresoAnitaTesmovSupport
 
     private const AXP_SUCURSAL_HABER = 1;
 
-    /** @var array<string, string> imputacion 8 dígitos => tctes_clave */
+    /** @var array<string, string> imputacion Anita (código de cuenta) => tctes_clave */
     private static array $cacheTipoApPorCuenta = [];
 
     /** @var array<string, array{imputacion: string, desc: string, numero: int}|null> tctes_clave => fila */
@@ -1367,34 +1367,44 @@ final class IngresoEgresoAnitaTesmovSupport
      */
     public static function tipoAplicacionPorCuentaCaja(string $codigoCuenta): string
     {
-        $imputacion = self::imputacionTctesDesdeCodigo($codigoCuenta);
+        $imputacion = self::imputacionDesdeCodigoCuenta($codigoCuenta);
         if (isset(self::$cacheTipoApPorCuenta[$imputacion])) {
             return self::$cacheTipoApPorCuenta[$imputacion];
         }
 
         $fallback = 'ATE';
         try {
-            $raw = (new ApiAnita)->apiCallEscritura([
-                'acc' => 'list',
-                'sistema' => self::sistema(),
-                'tabla' => 'tctes',
-                'campos' => 'tctes_clave,tctes_imputacion,tctes_numero,tctes_desc',
-                'whereArmado' => ' WHERE tctes_imputacion = '.self::escSql($imputacion),
-            ], 'caja IE tctes por imputacion '.$imputacion);
+            $filas = [];
+            $imputacionHallada = $imputacion;
+            foreach (self::candidatasImputacionTctes($codigoCuenta) as $candidata) {
+                $raw = (new ApiAnita)->apiCallEscritura([
+                    'acc' => 'list',
+                    'sistema' => self::sistema(),
+                    'tabla' => 'tctes',
+                    'campos' => 'tctes_clave,tctes_imputacion,tctes_numero,tctes_desc',
+                    'whereArmado' => ' WHERE tctes_imputacion = '.self::escSql($candidata),
+                ], 'caja IE tctes por imputacion '.$candidata);
 
-            $err = ApiAnita::extraerMensajeError($raw);
-            if ($err !== null) {
-                Log::warning('caja.ie.anita.tctes_error', [
-                    'imputacion' => $imputacion,
-                    'error' => $err,
-                ]);
-                self::$cacheTipoApPorCuenta[$imputacion] = $fallback;
+                $err = ApiAnita::extraerMensajeError($raw);
+                if ($err !== null) {
+                    Log::warning('caja.ie.anita.tctes_error', [
+                        'imputacion' => $candidata,
+                        'error' => $err,
+                    ]);
+                    self::$cacheTipoApPorCuenta[$imputacion] = $fallback;
 
-                return $fallback;
+                    return $fallback;
+                }
+
+                $leidas = json_decode((string) $raw);
+                if (is_array($leidas) && $leidas !== []) {
+                    $filas = $leidas;
+                    $imputacionHallada = $candidata;
+                    break;
+                }
             }
 
-            $filas = json_decode((string) $raw);
-            if (! is_array($filas) || $filas === []) {
+            if ($filas === []) {
                 Log::warning('caja.ie.anita.tctes_sin_filas', ['imputacion' => $imputacion]);
                 self::$cacheTipoApPorCuenta[$imputacion] = $fallback;
 
@@ -1419,6 +1429,9 @@ final class IngresoEgresoAnitaTesmovSupport
             }
 
             self::$cacheTipoApPorCuenta[$imputacion] = $clave;
+            if ($imputacionHallada !== $imputacion) {
+                self::$cacheTipoApPorCuenta[$imputacionHallada] = $clave;
+            }
 
             return $clave;
         } catch (\Throwable $e) {
@@ -1432,30 +1445,46 @@ final class IngresoEgresoAnitaTesmovSupport
         }
     }
 
-    private static function imputacionTctesDesdeCodigo(string $codigoCuenta): string
+    /**
+     * Clave Anita de la cuenta de caja (tctes_imputacion, tesmov.tesv_cuenta, auxpag.axp_banco).
+     *
+     * Cuentas con barra, guion o letras conservan el código (Ferli `00104/82`, `000625-9`,
+     * `EFE-LOC1`; Crown `071080/1`). Cuentas numéricas van a 8 dígitos (`2000` → `00002000`).
+     */
+    public static function imputacionDesdeCodigoCuenta(string $codigoCuenta): string
     {
         $codigo = trim($codigoCuenta);
-        // Crown: bancos conservan el código tal cual (071080/1). Cuentas numéricas cortas
-        // (tesoro 302, fondo fijo 301) van en tctes_imputacion con 8 dígitos (00000302).
-        if (EntornoEmpresaSupport::esCrown()) {
-            if ($codigo === '' || preg_match('/\D/', $codigo) === 1) {
-                return $codigo;
-            }
-            $digits = ltrim($codigo, '0');
-            if ($digits === '') {
-                $digits = '0';
-            }
-
-            return str_pad($digits, 8, '0', STR_PAD_LEFT);
+        if ($codigo === '') {
+            return '';
         }
-
-        $digits = preg_replace('/\D+/', '', $codigo) ?? '';
-        $digits = ltrim($digits, '0');
+        if (preg_match('/\D/', $codigo) === 1) {
+            return $codigo;
+        }
+        $digits = ltrim($codigo, '0');
         if ($digits === '') {
             $digits = '0';
         }
 
         return str_pad($digits, 8, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function candidatasImputacionTctes(string $codigoCuenta): array
+    {
+        $codigo = trim($codigoCuenta);
+        $imputacion = self::imputacionDesdeCodigoCuenta($codigo);
+
+        return array_values(array_unique(array_filter(
+            [$imputacion, $codigo],
+            static fn (string $valor): bool => $valor !== ''
+        )));
+    }
+
+    private static function imputacionTctesDesdeCodigo(string $codigoCuenta): string
+    {
+        return self::imputacionDesdeCodigoCuenta($codigoCuenta);
     }
 
     /** @param  array<string, mixed>  $ctx */
@@ -1898,7 +1927,7 @@ final class IngresoEgresoAnitaTesmovSupport
                 tesv_conciliado,
                 tesv_contrapartida'.$extra['campos'],
             'valores' => "
-                '".str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT)."',
+                '".self::imputacionDesdeCodigoCuenta($codigoCuenta)."',
                 '".$ctx['fecha']."',
                 '".$ctx['fecha']."',
                 '".self::esc($tipo)."',
@@ -1919,7 +1948,7 @@ final class IngresoEgresoAnitaTesmovSupport
             self::forzarTesmovSinConciliacion(
                 ' WHERE tesv_tipo = '.self::escSql($tipo)
                     .' AND tesv_nro = '.$nro
-                    .' AND tesv_cuenta = '.self::escSql(str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT))
+                    .' AND tesv_cuenta = '.self::escSql(self::imputacionDesdeCodigoCuenta($codigoCuenta))
                     .' AND tesv_fecha_mov = '.self::escSql((string) $ctx['fecha'])
                     .CobranzaAnitaCheBanEsquemaSupport::andFiltroEmpresaTesmov((int) $ctx['empresa']),
                 'tesmov '.$tipo.' limpia conc '.$nro
@@ -2040,7 +2069,7 @@ final class IngresoEgresoAnitaTesmovSupport
                 '".$importe."',
                 '".$monedaId."',
                 '".$fechaChe."',
-                '".str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT)."',
+                '".self::imputacionDesdeCodigoCuenta($codigoCuenta)."',
                 ' ',
                 '".$sucursalesAxp['axp_sucursal']."',
                 ' ',
@@ -2072,7 +2101,7 @@ final class IngresoEgresoAnitaTesmovSupport
                 tesv_conciliado,
                 tesv_contrapartida'.$extraTes['campos'],
             'valores' => "
-                '".str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT)."',
+                '".self::imputacionDesdeCodigoCuenta($codigoCuenta)."',
                 '".$fechaEmi."',
                 '".$fechaChe."',
                 'CHP',
@@ -2101,7 +2130,7 @@ final class IngresoEgresoAnitaTesmovSupport
             return;
         }
 
-        $cuentaPad = str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT);
+        $cuentaPad = self::imputacionDesdeCodigoCuenta($codigoCuenta);
 
         $filtroEmpresa = CobranzaAnitaCheBanEsquemaSupport::andFiltroEmpresaTesmov((int) $ctx['empresa']);
         $whereCheque = ' AND tesv_nro = '.$nroCheque
@@ -2140,7 +2169,7 @@ final class IngresoEgresoAnitaTesmovSupport
             return;
         }
 
-        $cuentaPad = str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT);
+        $cuentaPad = self::imputacionDesdeCodigoCuenta($codigoCuenta);
         $fechaAnula = preg_replace('/\D/', '', $fechaYmd) ?: date('Ymd');
         $raw = (new ApiAnita)->apiCallEscritura([
             'tabla' => 'cpromae',
@@ -2233,7 +2262,7 @@ final class IngresoEgresoAnitaTesmovSupport
             return;
         }
 
-        $cuentaPad = str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT);
+        $cuentaPad = self::imputacionDesdeCodigoCuenta($codigoCuenta);
         $raw = (new ApiAnita)->apiCallEscritura([
             'tabla' => 'cpromae',
             'acc' => 'update',
@@ -2269,7 +2298,7 @@ final class IngresoEgresoAnitaTesmovSupport
             return;
         }
 
-        $cuentaPad = str_pad($codigoCuenta, 8, '0', STR_PAD_LEFT);
+        $cuentaPad = self::imputacionDesdeCodigoCuenta($codigoCuenta);
         $fechaAnula = (string) ($ctx['fecha'] ?? date('Ymd'));
         self::marcarFechaAnulaCpromae($cheque, $fechaAnula);
         $importeAuxpag = round(abs((float) $cheque->monto) * (float) ($ctx['factor'] ?? -1), 2);

@@ -11,6 +11,7 @@ use App\Models\Ventas\LocalVenta;
 use App\Models\Ventas\Venta;
 use App\Support\Database\EloquentAuditDeleteSupport;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceCatalogoSupport;
+use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceCombinacionSupport;
 use App\Support\Ventas\FacturacionLocal\MotivoDevolucionSupport;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceEstadosSupport;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceLiquidacionSupport;
@@ -408,6 +409,7 @@ final class CambioDevolucionMarketplaceService
     public function actualizarReemplazos(CambioDevolucionMarketplace $cambio, array $lineas): CambioDevolucionMarketplace
     {
         $this->assertPuedeCorregirReemplazo($cambio);
+        $lineas = $this->resolverVariantesReemplazo($lineas);
         if ((int) ($cambio->venta_reemplazo_id ?? 0) > 0) {
             return $this->sumarReemplazos($cambio, $lineas);
         }
@@ -435,6 +437,7 @@ final class CambioDevolucionMarketplaceService
                 if ($articuloId <= 0) {
                     continue;
                 }
+                $linea = CambioDevolucionMarketplaceCombinacionSupport::aplicarAArray($linea);
                 CambioDevolucionMarketplaceLinea::query()->create([
                     'cambio_id' => (int) $cambio->id,
                     'tipo' => CambioDevolucionMarketplaceCatalogoSupport::TIPO_REEMPLAZO,
@@ -481,6 +484,30 @@ final class CambioDevolucionMarketplaceService
         if ($error !== null) {
             throw new InvalidArgumentException($error);
         }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @return list<array<string, mixed>>
+     */
+    private function resolverVariantesReemplazo(array $lineas): array
+    {
+        $nro = 0;
+        $out = [];
+        foreach ($lineas as $linea) {
+            $nro++;
+            if (! is_array($linea)) {
+                continue;
+            }
+            if ((string) ($linea['tipo'] ?? '') === CambioDevolucionMarketplaceCatalogoSupport::TIPO_REEMPLAZO
+                && (int) ($linea['articulo_id'] ?? 0) > 0
+            ) {
+                $linea = CambioDevolucionMarketplaceCombinacionSupport::aplicarAArray($linea, $nro);
+            }
+            $out[] = $linea;
+        }
+
+        return $out;
     }
 
     private function assertReemplazosSinDuplicadoMismaVariante(array $lineas): void
@@ -693,11 +720,16 @@ final class CambioDevolucionMarketplaceService
             CambioDevolucionMarketplaceLinea::query()->where('cambio_id', $cambio->id)
         );
 
+        $nro = 0;
         foreach ($lineas as $linea) {
+            $nro++;
             $tipo = (string) ($linea['tipo'] ?? '');
             $articuloId = (int) ($linea['articulo_id'] ?? 0);
             if (! isset(CambioDevolucionMarketplaceCatalogoSupport::TIPOS_LINEA[$tipo]) || $articuloId <= 0) {
                 continue;
+            }
+            if ($tipo === CambioDevolucionMarketplaceCatalogoSupport::TIPO_REEMPLAZO) {
+                $linea = CambioDevolucionMarketplaceCombinacionSupport::aplicarAArray($linea, $nro);
             }
             CambioDevolucionMarketplaceLinea::query()->create([
                 'cambio_id' => (int) $cambio->id,
@@ -812,6 +844,7 @@ final class CambioDevolucionMarketplaceService
      */
     private function sumarReemplazos(CambioDevolucionMarketplace $cambio, array $lineas): CambioDevolucionMarketplace
     {
+        $lineas = $this->resolverVariantesReemplazo($lineas);
         $cambio->loadMissing('lineas');
         $this->assertSinExcesoReemplazo(
             $cambio->lineas->all(),

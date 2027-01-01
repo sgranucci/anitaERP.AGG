@@ -248,7 +248,7 @@
             Si ya facturaste un reemplazo y sumaste otro par a devolver, usá Agregar reemplazo, Guardar reemplazo y Facturar el reemplazo agregado. La factura anterior queda.
             Si la factura del reemplazo se cargó mal, la nota de crédito de ese comprobante lo anula: <strong>corregí el precio en la misma línea</strong>, guardá y facturá de nuevo. No agregues otra línea del mismo par (quedarían dos y se facturan juntas).
             Cambio: cargar el reemplazo con lupa o F1. Solo reembolso: dejar solo líneas «A devolver» (sin reemplazo) y usar «Continuar sin reemplazo».
-            El calzado pide talle y, según el artículo, color o combinación. Si no maneja variante, esos campos quedan en «No aplica».
+            El calzado pide talle y, según el artículo, color o combinación. Si el artículo tiene una sola combinación activa en local, se completa sola. Si no maneja variante, esos campos quedan en «No aplica».
             Buscar factura: también atajos tipo A26-146 o 23-45335.
         </p>
         @php

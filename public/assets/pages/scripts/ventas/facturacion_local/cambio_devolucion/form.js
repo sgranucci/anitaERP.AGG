@@ -152,6 +152,64 @@
         traerPrecioFila(row);
     }
 
+    function completarCombinacionUnica(row) {
+        if (!row || row.dataset.modo !== 'combinacion') {
+            return;
+        }
+        var idEl = row.querySelector('.combinacion_id');
+        if (idEl && String(idEl.value || '').trim() !== '') {
+            return;
+        }
+        var lista = combinacionesDeFila(row);
+        if (lista.length !== 1) {
+            return;
+        }
+        var unica = lista[0] || {};
+        poner(row, '.combinacion_id', unica.id || '');
+        poner(row, '.codigocombinacion', unica.codigo || '');
+        poner(row, '.descripcioncombinacion', unica.nombre || '');
+        traerPrecioFila(row);
+    }
+
+    function validarVariantesAntesDeGuardar() {
+        var rows = document.querySelectorAll('#cdm-lineas-tbody .cdm-linea-row');
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            var artEl = row.querySelector('.articulo_id');
+            var artId = artEl ? String(artEl.value || '').trim() : '';
+            if (artId === '') {
+                continue;
+            }
+            var tipo = row.querySelector('.cdm-tipo');
+            if (tipo && tipo.value !== 'reemplazo') {
+                continue;
+            }
+            if (row.dataset.variantesCargadas !== '1') {
+                return 'Esperá a que carguen talle y combinación de la línea ' + (i + 1) + ' y volvé a guardar.';
+            }
+            if (row.dataset.modo === 'combinacion') {
+                resolverCombinacionFila(row, false);
+                var combEl = row.querySelector('.combinacion_id');
+                if (!combEl || String(combEl.value || '').trim() === '') {
+                    return 'Línea ' + (i + 1) + ': elegí la combinación del artículo.';
+                }
+            }
+            if (row.dataset.modo === 'combinacion' || row.dataset.modo === 'color_talle') {
+                var talleEl = row.querySelector('.talle_id');
+                if (!talleEl || String(talleEl.value || '').trim() === '') {
+                    return 'Línea ' + (i + 1) + ': el talle (numeración) es obligatorio.';
+                }
+            }
+            if (row.dataset.modo === 'color_talle') {
+                var colorEl = row.querySelector('.color_id');
+                if (!colorEl || String(colorEl.value || '').trim() === '') {
+                    return 'Línea ' + (i + 1) + ': indique color.';
+                }
+            }
+        }
+        return '';
+    }
+
     function traerPrecioFila(row) {
         if (!row || !window.cdmPrecioUrl || !window.cdmEditable) {
             return;
@@ -208,6 +266,7 @@
             row.dataset.combinaciones = JSON.stringify((json && json.combinaciones) || []);
             row.dataset.variantesCargadas = '1';
             aplicarModo(row, modo);
+            completarCombinacionUnica(row);
             var pend = row.dataset.combinacionPendiente || '';
             row.dataset.combinacionPendiente = '';
             if (pend) {
@@ -892,6 +951,24 @@
                 e.stopImmediatePropagation();
                 alert('Hay cambios en la grilla sin guardar. Guardá el legajo (Actualizar o Guardar reemplazo) antes de facturar: la factura sale con el precio guardado de cada línea.');
             }, true);
+        });
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        var principal = document.getElementById('form-cambio-devolucion');
+        if (!principal) {
+            return;
+        }
+        principal.addEventListener('submit', function (e) {
+            var error = validarVariantesAntesDeGuardar();
+            if (!error) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            window.setTimeout(function () {
+                alert(error);
+            }, 0);
         });
     });
 })();

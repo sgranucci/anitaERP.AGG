@@ -180,13 +180,7 @@ final class ChequePropioAnitaNumeracionSupport
 
     public static function imputacionDesdeCodigo(string $codigoCuenta): string
     {
-        $digits = preg_replace('/\D+/', '', trim($codigoCuenta)) ?? '';
-        $digits = ltrim($digits, '0');
-        if ($digits === '') {
-            $digits = '0';
-        }
-
-        return str_pad($digits, 8, '0', STR_PAD_LEFT);
+        return IngresoEgresoAnitaTesmovSupport::imputacionDesdeCodigoCuenta($codigoCuenta);
     }
 
     public static function esTctesCheque(string $tctesNumero): bool

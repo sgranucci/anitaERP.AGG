@@ -11,6 +11,10 @@ class ChequePropioAnitaNumeracionSupportTest extends TestCase
     {
         $this->assertSame('00000127', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('127'));
         $this->assertSame('00000127', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('00000127'));
+        $this->assertSame('00104/82', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('00104/82'));
+        $this->assertSame('000625-9', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('000625-9'));
+        $this->assertSame('EFE-LOC1', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('EFE-LOC1'));
+        $this->assertSame('00002000', ChequePropioAnitaNumeracionSupport::imputacionDesdeCodigo('2000'));
     }
 
     public function test_tctes_000_no_es_cheque(): void

@@ -6,6 +6,7 @@ use App\Models\Ventas\CambioDevolucionMarketplace;
 use App\Models\Ventas\CambioDevolucionMarketplaceLinea;
 use App\Models\Ventas\LocalVenta;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceCatalogoSupport;
+use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplaceCombinacionSupport;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplacePrecioSupport;
 use App\Support\Ventas\FacturacionLocal\CambioDevolucionMarketplacePuenteSupport;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalPrecioArticuloSupport;
@@ -188,6 +189,15 @@ final class CambioDevolucionMarketplaceEmisionService
             $lineasReemplazo = $pendientes;
         }
 
+        $nroVariante = 0;
+        foreach ($lineasReemplazo as $lineaVariante) {
+            $nroVariante++;
+            $variantePrevia = CambioDevolucionMarketplaceCombinacionSupport::aplicarAModelo($lineaVariante, false);
+            if (! $variantePrevia['ok']) {
+                return $falla('Línea '.$nroVariante.': '.(string) ($variantePrevia['error'] ?? 'Seleccione una combinación activa.'));
+            }
+        }
+
         $dup = $this->duplicadoPendienteMismoArticulo($lineasReemplazo);
         if ($dup !== null) {
             return $falla($dup);
@@ -212,7 +222,13 @@ final class CambioDevolucionMarketplaceEmisionService
         $lineas = [];
         $total = 0.0;
         $avisos = [];
+        $nro = 0;
         foreach ($lineasReemplazo as $linea) {
+            $nro++;
+            $variante = CambioDevolucionMarketplaceCombinacionSupport::aplicarAModelo($linea, $exigirSeleccion);
+            if (! $variante['ok']) {
+                return $falla('Línea '.$nro.': '.(string) ($variante['error'] ?? 'Elegí la combinación del artículo.'));
+            }
             $cant = (float) $linea->cantidad;
             $anterior = (float) $linea->precio_unitario;
             $par = $this->parDeDevolucion($devolverPendientes, $linea, $devolverUsados);
@@ -241,9 +257,9 @@ final class CambioDevolucionMarketplaceEmisionService
                 'precio' => $precio,
                 'descuento' => 0,
                 'descripcion' => $descripcion,
-                'combinacion_id' => (int) ($linea->combinacion_id ?? 0),
-                'talle_id' => (int) ($linea->talle_id ?? 0),
-                'color_id' => (int) ($linea->color_id ?? 0),
+                'combinacion_id' => (int) ($variante['combinacion_id'] ?? 0),
+                'talle_id' => (int) ($variante['talle_id'] ?? $linea->talle_id ?? 0),
+                'color_id' => (int) ($variante['color_id'] ?? $linea->color_id ?? 0),
             ];
         }
 
