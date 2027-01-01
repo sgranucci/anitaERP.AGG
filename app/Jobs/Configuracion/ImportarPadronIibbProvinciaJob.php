@@ -9,6 +9,7 @@ use App\Services\Configuracion\PadronIibbTucumanCoeficienteCargaService;
 use App\Support\Configuracion\PadronIibbBandejaSupport;
 use App\Support\Configuracion\PadronIibbCargaNotificacionSupport;
 use App\Support\Configuracion\PadronIibbCargaRegistroSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use App\Support\Configuracion\PadronIibb\PadronIibbParserFactory;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -52,6 +53,16 @@ class ImportarPadronIibbProvinciaJob implements ShouldQueue
         PadronIibbTasaCargaService $tasaService,
         PadronIibbTucumanCoeficienteCargaService $coeficienteService,
     ): void {
+        $clave = PadronIibbJobEjecucionSupport::clave(self::class, $this->cargaId, $this->archivo);
+        if (! PadronIibbJobEjecucionSupport::tomar($clave, $this->timeout + 300)) {
+            Log::warning('ImportarPadronIibbProvinciaJob:duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+            ]);
+
+            return;
+        }
+
         Log::info('ImportarPadronIibbProvinciaJob:inicio', [
             'archivo' => $this->archivo,
             'provincia_id' => $this->provinciaId,
@@ -77,11 +88,22 @@ class ImportarPadronIibbProvinciaJob implements ShouldQueue
         } finally {
             $this->limpiarArchivoSiCorresponde();
             PadronIibbBandejaSupport::archivar($this->archivo, $ok);
+            PadronIibbJobEjecucionSupport::soltar($clave);
         }
     }
 
     public function failed(?Throwable $e): void
     {
+        if (PadronIibbJobEjecucionSupport::debeIgnorarFallo($e, $this->cargaId)) {
+            Log::warning('ImportarPadronIibbProvinciaJob:failed_duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+                'error' => $e?->getMessage(),
+            ]);
+
+            return;
+        }
+
         $error = $e?->getMessage() ?? 'Error desconocido';
 
         Log::error('ImportarPadronIibbProvinciaJob:failed', [

@@ -99,7 +99,7 @@
                 </tbody>
             </table>
             <small class="form-text text-muted">
-                Solo ARBA se baja sola (último día del mes, padrón del mes siguiente). El resto se baja
+                Solo ARBA se baja sola (anteúltimo día del mes, padrón del mes siguiente; el último día reintenta si falta). El resto se baja
                 con clave fiscal y se pega en la bandeja
                 <code>{{ config('padrones_iibb.bandeja.directorio', '/var/www/padrones') }}</code>
                 (una subcarpeta por provincia). Esta pantalla sigue sirviendo para cargar a mano.

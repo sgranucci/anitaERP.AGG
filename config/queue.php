@@ -68,7 +68,9 @@ return [
             'driver' => 'redis',
             'connection' => 'default',
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('QUEUE_RETRY_AFTER', 2000),
+            // Debe ser > timeout del job más largo (padrones IIBB ~7200s; CAEA ~1800s).
+            // Si es menor, Laravel reencola el mismo job y dispara MaxAttemptsExceeded.
+            'retry_after' => (int) env('QUEUE_RETRY_AFTER', 7500),
             'block_for' => null,
             'after_commit' => false,
         ],

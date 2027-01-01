@@ -7,6 +7,7 @@ namespace App\Services\Configuracion;
 use App\Support\Configuracion\PadronIibb\PadronIibbArchivoSupport;
 use App\Support\Configuracion\PadronIibb\PadronIibbLinea;
 use App\Support\Configuracion\PadronIibb\PadronIibbParser;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use PDO;
@@ -257,6 +258,8 @@ class PadronIibbTasaCargaService
         if ($stats['lotes'] % self::AVISAR_CADA_LOTES !== 0) {
             return;
         }
+
+        PadronIibbJobEjecucionSupport::latir();
 
         Log::info('padron_iibb:carga:progreso', [
             'etiqueta' => $stats['etiqueta'],

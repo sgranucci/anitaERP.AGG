@@ -8,6 +8,7 @@ use App\Services\Configuracion\PadronIibbSantaFeCargaService;
 use App\Support\Configuracion\PadronIibbBandejaSupport;
 use App\Support\Configuracion\PadronIibbCargaNotificacionSupport;
 use App\Support\Configuracion\PadronIibbCargaRegistroSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,6 +43,16 @@ class ImportarPadronIibbSantaFeJob implements ShouldQueue
 
     public function handle(PadronIibbSantaFeCargaService $service): void
     {
+        $clave = PadronIibbJobEjecucionSupport::clave(self::class, $this->cargaId, $this->archivo);
+        if (! PadronIibbJobEjecucionSupport::tomar($clave, $this->timeout + 300)) {
+            Log::warning('ImportarPadronIibbSantaFeJob:duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+            ]);
+
+            return;
+        }
+
         Log::info('ImportarPadronIibbSantaFeJob:inicio', [
             'archivo' => $this->archivo,
             'provincia_id' => $this->provinciaId,
@@ -83,11 +94,22 @@ class ImportarPadronIibbSantaFeJob implements ShouldQueue
             $this->limpiarArchivoSiCorresponde();
             PadronIibbBandejaSupport::archivar($this->archivo, $ok);
             PadronIibbBandejaSupport::limpiarExtraidosJuntoA($this->archivo);
+            PadronIibbJobEjecucionSupport::soltar($clave);
         }
     }
 
     public function failed(?Throwable $e): void
     {
+        if (PadronIibbJobEjecucionSupport::debeIgnorarFallo($e, $this->cargaId)) {
+            Log::warning('ImportarPadronIibbSantaFeJob:failed_duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+                'error' => $e?->getMessage(),
+            ]);
+
+            return;
+        }
+
         Log::error('ImportarPadronIibbSantaFeJob:failed', [
             'archivo' => $this->archivo,
             'error' => $e?->getMessage(),

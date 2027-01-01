@@ -7,6 +7,7 @@ namespace App\Jobs\Configuracion;
 use App\Services\Configuracion\PadronIibbArbaCargaService;
 use App\Support\Configuracion\PadronIibbCargaNotificacionSupport;
 use App\Support\Configuracion\PadronIibbCargaRegistroSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -39,6 +40,16 @@ class ImportarPadronIibbArbaJob implements ShouldQueue
 
     public function handle(PadronIibbArbaCargaService $service): void
     {
+        $clave = PadronIibbJobEjecucionSupport::clave(self::class, $this->cargaId, $this->archivo);
+        if (! PadronIibbJobEjecucionSupport::tomar($clave, $this->timeout + 300)) {
+            Log::warning('ImportarPadronIibbArbaJob:duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+            ]);
+
+            return;
+        }
+
         Log::info('ImportarPadronIibbArbaJob:inicio', ['archivo' => $this->archivo]);
 
         try {
@@ -72,11 +83,24 @@ class ImportarPadronIibbArbaJob implements ShouldQueue
             );
         } finally {
             $this->limpiarArchivoSiCorresponde();
+            PadronIibbJobEjecucionSupport::soltar($clave);
         }
     }
 
     public function failed(?Throwable $e): void
     {
+        $clave = PadronIibbJobEjecucionSupport::clave(self::class, $this->cargaId, $this->archivo);
+        if (PadronIibbJobEjecucionSupport::debeIgnorarFallo($e, $this->cargaId)) {
+            Log::warning('ImportarPadronIibbArbaJob:failed_duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+                'clave' => $clave,
+                'error' => $e?->getMessage(),
+            ]);
+
+            return;
+        }
+
         Log::error('ImportarPadronIibbArbaJob:failed', [
             'archivo' => $this->archivo,
             'error' => $e?->getMessage(),

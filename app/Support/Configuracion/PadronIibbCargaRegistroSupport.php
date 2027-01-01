@@ -55,7 +55,29 @@ final class PadronIibbCargaRegistroSupport
      */
     public static function progreso(?int $cargaId, array $stats): void
     {
+        PadronIibbJobEjecucionSupport::latir();
         self::actualizar($cargaId, self::columnasDesdeStats($stats));
+    }
+
+    public static function yaTerminoOk(?int $cargaId): bool
+    {
+        if ($cargaId === null || $cargaId <= 0) {
+            return false;
+        }
+
+        try {
+            return DB::table('padron_iibb_carga')
+                ->where('id', $cargaId)
+                ->where('estado', Padron_Iibb_Carga::ESTADO_OK)
+                ->exists();
+        } catch (Throwable $e) {
+            Log::warning('padron_iibb:carga_registro:estado_error', [
+                'carga_id' => $cargaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 
     /**
@@ -75,10 +97,25 @@ final class PadronIibbCargaRegistroSupport
 
     public static function fallar(?int $cargaId, string $error): void
     {
-        self::actualizar($cargaId, [
-            'estado' => Padron_Iibb_Carga::ESTADO_ERROR,
-            'mensaje' => mb_substr($error, 0, 2000),
-        ]);
+        if ($cargaId === null) {
+            return;
+        }
+
+        try {
+            DB::table('padron_iibb_carga')
+                ->where('id', $cargaId)
+                ->where('estado', '!=', Padron_Iibb_Carga::ESTADO_OK)
+                ->update([
+                    'estado' => Padron_Iibb_Carga::ESTADO_ERROR,
+                    'mensaje' => mb_substr($error, 0, 2000),
+                    'updated_at' => now(),
+                ]);
+        } catch (Throwable $e) {
+            Log::warning('padron_iibb:carga_registro:actualizar_error', [
+                'carga_id' => $cargaId,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

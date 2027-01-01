@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Configuracion;
 
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use DateTime;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -241,6 +242,7 @@ class PadronIibbArbaCargaService
                     }
                     $pdo->beginTransaction();
                     $batch = 0;
+                    PadronIibbJobEjecucionSupport::latir();
                     if ($stats['leidas'] % ($batchSize * 25) === 0) {
                         Log::info('padron_iibb_arba:carga:progreso', [
                             'tipo' => $tipo,

@@ -8,6 +8,7 @@ use App\Services\Configuracion\PadronSircipCargaService;
 use App\Support\Configuracion\PadronIibbBandejaSupport;
 use App\Support\Configuracion\PadronIibbCargaNotificacionSupport;
 use App\Support\Configuracion\PadronIibbCargaRegistroSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,6 +44,16 @@ class ImportarPadronSircipJob implements ShouldQueue
 
     public function handle(PadronSircipCargaService $service): void
     {
+        $clave = PadronIibbJobEjecucionSupport::clave(self::class, $this->cargaId, $this->archivo);
+        if (! PadronIibbJobEjecucionSupport::tomar($clave, $this->timeout + 300)) {
+            Log::warning('ImportarPadronSircipJob:duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+            ]);
+
+            return;
+        }
+
         Log::info('ImportarPadronSircipJob:inicio', ['archivo' => $this->archivo]);
 
         $ok = false;
@@ -74,11 +85,22 @@ class ImportarPadronSircipJob implements ShouldQueue
         } finally {
             PadronIibbBandejaSupport::archivar($this->archivo, $ok);
             PadronIibbBandejaSupport::limpiarExtraidosJuntoA($this->archivo);
+            PadronIibbJobEjecucionSupport::soltar($clave);
         }
     }
 
     public function failed(?Throwable $e): void
     {
+        if (PadronIibbJobEjecucionSupport::debeIgnorarFallo($e, $this->cargaId)) {
+            Log::warning('ImportarPadronSircipJob:failed_duplicado_ignorado', [
+                'archivo' => $this->archivo,
+                'carga_id' => $this->cargaId,
+                'error' => $e?->getMessage(),
+            ]);
+
+            return;
+        }
+
         Log::error('ImportarPadronSircipJob:failed', [
             'archivo' => $this->archivo,
             'error' => $e?->getMessage(),

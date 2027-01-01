@@ -9,6 +9,8 @@ use App\Support\Compras\PagoproveedorAnitaBridgeGate;
 use App\Support\Configuracion\EmpresaJurisdiccionIibbSupport;
 use App\Support\Configuracion\ParametroSistemaSupport;
 use App\Support\Configuracion\EntornoEmpresaSupport;
+use App\Support\Configuracion\PadronIibbArbaSyncDiaSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use App\Support\Configuracion\PercepcionIibbJurisdiccionEntregaSupport;
 use App\Support\Interbanking\InterbankingCalendarioSync;
 use App\Support\Ventas\FacturacionLocal\FacturacionLocalShoppingCaballitoSupport;
@@ -153,12 +155,14 @@ class Kernel extends ConsoleKernel
         ])
             ->everyMinute()
             ->runInBackground()
-            // Expiración corta a propósito: si el proceso muere sin liberar el
-            // candado, el drenado se recupera en minutos y no en horas. Que dos
-            // workers se solapen no es problema: la cola bloquea cada job.
-            ->withoutOverlapping(10)
+            // El candado cubre el timeout del job: un drenado largo no puede
+            // arrancar otro encima. Si el worker de supervisor ya está
+            // importando, este drenado se saltea: un segundo pop con tries=1
+            // marca MaxAttemptsExceeded aunque la carga original siga.
+            ->withoutOverlapping(130)
             ->appendOutputTo(storage_path('logs/queue-padrones-schedule.log'))
-            ->when(fn () => (bool) config('padrones_iibb.habilitado', true));
+            ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && ! PadronIibbJobEjecucionSupport::hayImportacionViva());
 
         $schedule->command('padron-iibb-tasa:purge')
             ->monthlyOn(10, '03:00')
@@ -183,18 +187,20 @@ class Kernel extends ConsoleKernel
             ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
                 && (bool) config('padrones_iibb.archivos_purga.habilitada', true));
 
-        // Descarga DFE ARBA + encola import: último día del mes, padrón del mes siguiente.
+        // Descarga DFE ARBA + encola import: anteúltimo día del mes, padrón del mes siguiente.
+        // El último día reintenta si ese período todavía no está cargado.
         // Se prende con el mismo tilde de Buenos Aires que el resto de los padrones.
         $horaArbaSync = (string) config('padrones_iibb.arba.sync_hora', '22:00');
         $periodoArbaSync = (string) config('padrones_iibb.arba.sync_periodo', 'siguiente');
         $schedule->command('padron-iibb-arba:sincronizar', [
             '--periodo' => $periodoArbaSync,
         ])
-            ->lastDayOfMonth($horaArbaSync)
+            ->dailyAt($horaArbaSync)
             ->runInBackground()
             ->withoutOverlapping(7200)
             ->appendOutputTo(storage_path('logs/padron-iibb-arba-sincronizar-schedule.log'))
             ->when(fn () => (bool) config('padrones_iibb.habilitado', true)
+                && PadronIibbArbaSyncDiaSupport::correspondeHoy()
                 && in_array(
                     PercepcionIibbJurisdiccionEntregaSupport::JURISDICCION_BUENOS_AIRES,
                     EmpresaJurisdiccionIibbSupport::jurisdiccionesAgente(),

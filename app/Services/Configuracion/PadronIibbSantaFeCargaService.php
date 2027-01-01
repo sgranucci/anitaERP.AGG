@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Configuracion;
 
 use App\Support\Configuracion\PadronIibb\PadronIibbArchivoSupport;
+use App\Support\Configuracion\PadronIibbJobEjecucionSupport;
 use DateTime;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -310,6 +311,7 @@ class PadronIibbSantaFeCargaService
                 usleep($pauseMs * 1000);
             }
             if ($total % ($chunk * 10) === 0) {
+                PadronIibbJobEjecucionSupport::latir();
                 Log::info('padron_iibb_santafe:carga:borrando', ['acumulado' => $total]);
             }
         }
@@ -519,6 +521,7 @@ class PadronIibbSantaFeCargaService
      */
     private function logProgreso(array $stats, float $t0): void
     {
+        PadronIibbJobEjecucionSupport::latir();
         $elapsed = max(0.001, microtime(true) - $t0);
         Log::info('padron_iibb_santafe:carga:progreso', [
             'leidas' => $stats['leidas'],
