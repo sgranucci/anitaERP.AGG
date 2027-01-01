@@ -14,9 +14,97 @@ Factura anticipada vs recepción: `compras:auditar-factura-anticipada-recepcion`
 
 ## Base vigente (aceptada)
 
-Corte **30/12/2026** · compensación Easy Game (NDB) + CONT de reclasificación · **aceptada como base verdadera** para Biyemas, Kandiko y Rebisco.  
+Corte **31/12/2026** · IVA de las NDB Easy Game en 211010001 + CONT de anticipos Rebisco · **aceptada como base verdadera** para Biyemas, Kandiko y Rebisco.  
 Ficha deuda vs ficha cuadrada en las tres (0 diferencias).  
-A partir del 31/12 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.
+A partir del 01/01/2027 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.
+
+| Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
+|---|---:|---:|---:|
+| Biyemas | 112.106.105,36 | 437.566.029,40 | **549.672.134,76** |
+| Kandiko | −169.251.097,91 | 6.804.138,63 | **−162.446.959,28** |
+| Rebisco | −311.845.578,35 | 44.839.487,57 | **−267.006.090,78** |
+
+### Biyemas — cuentas al 31/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 132.378.602,28 | 117.898.476,68 | −14.480.125,60 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 4.034.536.184,66 | 3.696.011.429,96 | −338.524.754,70 |
+| 216010003 DS. FINANC. REBISCO SA. | 583.254,23 | 513.877,69 | −69.376,54 |
+| 216030002 DS. COMER. INTERCO KAN CTE | 494.396,08 | 465.674.758,28 | 465.180.362,20 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −87.309.613,96 | 350.256.415,44 | 437.566.029,40 |
+
+### Kandiko — cuentas al 31/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 17.471.043,35 | 16.331.722,92 | −1.139.320,43 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.321.482.060,62 | 1.153.370.282,84 | −168.111.777,78 |
+| 221010004 PROVEEDORES MON EXTR. NO CTES | 0,00 | 0,30 | 0,30 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −2.060.550,00 | 4.743.588,63 | 6.804.138,63 |
+
+### Rebisco — cuentas al 31/12/2026
+
+| Cuenta | Deuda | Mayor | Delta |
+|---|---:|---:|---:|
+| 211010001 PROVEEDORES MONEDA NACIONAL | 117.949.325,39 | 94.277.414,56 | −23.671.910,83 |
+| 211010011 PROVEEDORES MONEDA EXTRANJERA | 1.514.957.559,70 | 1.226.783.892,18 | −288.173.667,52 |
+| 114040001 ANTICIPOS A PROVEEDORES (OPA) | −81.754.650,23 | −36.915.162,66 | 44.839.487,57 |
+
+Snapshot 31/12 07:50. Ficha 0 en las tres. Sin I/E.
+
+---
+
+## Base aceptada 31/12/2026 — Biyemas y Rebisco (IVA Easy Game + CONT anticipos)
+
+Corte **31/12/2026** · **aceptada como base verdadera**.  
+Mail 07:50: Biyemas y Rebisco **ALERTA**. Kandiko **OK**. Ficha cuadrada (0). Sin I/E.  
+El operador pidió aceptar los deltas. No se revierten asientos ni se ajusta la ficha.
+
+| Empresa | Conjunto 30/12 | Conjunto 31/12 | Variación |
+|---|---:|---:|---:|
+| Biyemas | 552.022.736,74 | 549.672.134,76 | **−2.350.601,98** |
+| Kandiko | −162.446.959,28 | −162.446.959,28 | 0,00 |
+| Rebisco | −270.677.984,04 | −267.006.090,78 | **+3.671.893,26** |
+
+### Origen
+
+**Biyemas y Rebisco — IVA de las NDB Easy Game pasado a 211010001, 2.350.601,98 en cada una.**  
+El 30/12 entre 16:55 y 16:58 `agodino` reescribió otra vez los cuatro asientos desde `/ventas/factura/{id}/asiento`. En el corte del 30/12, 211010001 tenía el neto. Quedó el total con IVA. CC de proveedores sin cambio. El asiento quedó: Debe 211010001 por el total, Haber 114010002 IVA crédito fiscal, Haber 521150002 alquileres por el neto. El auditor de clientes no se movió.
+
+| Empresa | Venta | Asiento | Nro | 211010001 al 30/12 | 211010001 ahora | IVA |
+|---|---|---|---:|---:|---:|---:|
+| Biyemas | NDB A-19-6 | 184475 | 373740 | 6.121.279,60 | 7.406.748,32 | 1.285.468,72 |
+| Biyemas | NDB A-19-7 | 184477 | 373741 | 5.072.063,15 | 6.137.196,41 | 1.065.133,26 |
+| Rebisco | NDB A-2-6 | 184534 | 241007 | 6.121.279,60 | 7.406.748,32 | 1.285.468,72 |
+| Rebisco | NDB A-2-7 | 184535 | 241008 | 5.072.063,15 | 6.137.196,41 | 1.065.133,26 |
+
+**Rebisco — anticipos +6.022.495,24.** CONT de `dsampleben` el 30/12. Deuda OPA sin cambio. 211010004 queda fuera de este control.
+
+| Asiento | Nro | Hora | OC | 114040001 | Qué hace |
+|---|---|---|---|---:|---|
+| 184659 | 241046 | 10:31 | 217717 | Haber 6.075.202,08 | COM 170592 Villaverde: pasa a anticipos el Haber que la recepción había dejado en 211010004 |
+| 184965 | 241150 | 16:57 | 223429 | Haber 504.094,16 | Casa Dany: pasa a anticipos el saldo de COM 167411 que seguía en provisión |
+| 184966 | 241151 | 17:04 | 223429 | Debe 556.801,00 | Casa Dany: saca de anticipos el crédito de COM 167401 |
+
+Neto Casa Dany **−52.706,84**. Neto anticipos 6.075.202,08 − 52.706,84 = **6.022.495,24**.  
+−2.350.601,98 + 6.022.495,24 = **+3.671.893,26**.
+
+### Lectura
+
+- **No es descuadre de ficha.** Deuda y ficha en cero en las tres empresas.
+- El salto de Biyemas es el IVA de las NDB Easy Game en proveedores.
+- En Rebisco se suma la reclasificación de anticipos de Villaverde y Casa Dany.
+- Se **aceptan** los conjuntos del **31/12/2026** como base. Snapshot ya grabado a las 07:50. A partir del **01/01/2027** el auditor compara contra estos números.
+
+**Base vigente:** Biyemas **549.672.134,76** · Kandiko **−162.446.959,28** · Rebisco **−267.006.090,78** (31/12/2026).
+
+---
+
+## Base histórica 30/12/2026
+
+Corte **30/12/2026** · compensación Easy Game (NDB) + CONT de reclasificación · sustituida el 31/12/2026.  
+Ficha deuda vs ficha cuadrada en las tres (0 diferencias).
 
 | Empresa | Delta proveedores | Delta anticipos (OPA) | **Delta conjunto** |
 |---|---:|---:|---:|
@@ -96,9 +184,9 @@ Kandiko ya había movido **−360.315,05** el 29/12 (CONT 235481); esa cifra ya 
 - **No es descuadre de ficha.** Deuda y ficha en cero en las tres empresas.
 - El salto de Biyemas y Rebisco es la compensación Easy Game aceptada por el operador.
 - Kandiko y el anticipo de Rebisco son CONT sobre el mayor, sin CC.
-- Se **aceptan** los conjuntos del **30/12/2026** como base. Snapshot ya grabado a las 07:50. A partir del **31/12** el auditor compara contra estos números.
+- Se **aceptaron** los conjuntos del **30/12/2026** como base. Snapshot ya grabado a las 07:50. A partir del **31/12** el auditor comparó contra estos números. Sustituida el 31/12/2026.
 
-**Base vigente:** Biyemas **552.022.736,74** · Kandiko **−162.446.959,28** · Rebisco **−270.677.984,04** (30/12/2026).
+**Base al 30/12:** Biyemas **552.022.736,74** · Kandiko **−162.446.959,28** · Rebisco **−270.677.984,04**. Sustituida el 31/12/2026.
 
 ---
 

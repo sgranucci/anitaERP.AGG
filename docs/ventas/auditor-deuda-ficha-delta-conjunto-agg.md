@@ -15,7 +15,8 @@ En Biyemas esa cuenta es id **148** (deuda y mayor juntos). En Kandiko y Rebisco
 
 Corte **30/12/2026** · compensación Easy Game (NDB) · **aceptada como base verdadera** para Biyemas, Kandiko y Rebisco.  
 Ficha deuda vs ficha cuadrada en las tres (0 diferencias).  
-A partir del 31/12 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.
+A partir del 31/12 el auditor compara contra esta base. Si el conjunto no se mueve más de ±1,00, el mail queda en verde.  
+El 31/12 el conjunto no se movió en las tres empresas. La reescritura de las NDB Easy Game de ese día (IVA a 211010001) no tocó cuentas de clientes. La base del 30/12 sigue vigente.
 
 Misma compensación aceptada el mismo día en proveedores: `docs/compras/auditor-deuda-ficha-delta-conjunto-agg.md`.
 

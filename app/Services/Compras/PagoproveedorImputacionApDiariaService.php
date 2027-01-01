@@ -492,9 +492,13 @@ final class PagoproveedorImputacionApDiariaService
     {
         $cuentaPorPago = [];
         foreach ($pagos as $pago) {
+            // El maestro apunta al plan de una empresa; el asiento graba el id
+            // homologado de la empresa de la OP. Sin empresa_id el trío da 0
+            // en cuentas fuera de 211010001/011 (p. ej. interco 216010003).
             $cuentaId = ProveedorCuentaContableMonedaSupport::cuentaProveedorId(
                 $pago->proveedores,
-                (int) ($pago->moneda_id ?: 1)
+                (int) ($pago->moneda_id ?: 1),
+                (int) $pago->empresa_id
             );
             if ($cuentaId > 0) {
                 $cuentaPorPago[(int) $pago->id] = $cuentaId;

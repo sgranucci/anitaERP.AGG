@@ -2,6 +2,8 @@
 
 namespace Tests\Unit\Support\Compras;
 
+use App\Support\Compras\ComprobanteProveedorImputacionApCuentasSupport;
+use App\Support\Compras\ComprobanteProveedorImputacionApSupport;
 use App\Support\Compras\PagoproveedorImputacionApSupport;
 use Tests\TestCase;
 
@@ -302,5 +304,50 @@ class PagoproveedorImputacionApSupportTest extends TestCase
         $this->assertContains('Sin promov Anita', $eval['alertas']);
         $this->assertNotContains('Sin asiento', $eval['alertas']);
         $this->assertNotContains('Sin ctamov Anita', $eval['alertas']);
+    }
+
+    public function test_cuenta_interco_homologada_entra_al_trio_del_asiento(): void
+    {
+        $catalogo = [
+            'mn' => [320 => true],
+            'me' => [],
+            'anticipo' => [],
+            'codigo_mn' => [211010001 => true],
+            'codigo_me' => [],
+            'codigo_anticipo' => [],
+        ];
+        $movimientos = [
+            ['cuentacontable_id' => 1390, 'monto' => 25480017.79, 'moneda_id' => 1, 'cotizacion' => 1, 'fecha' => '2026-12-30'],
+        ];
+
+        ComprobanteProveedorImputacionApCuentasSupport::registrarCuentaProveedor(
+            $catalogo,
+            447,
+            216010003,
+            false
+        );
+        $sinHomologar = ComprobanteProveedorImputacionApSupport::imputacionTrio(
+            $movimientos,
+            $catalogo,
+            'OPP interco maestro'
+        );
+        $this->assertSame(0.0, $sinHomologar['trio']);
+        $this->assertSame(
+            ComprobanteProveedorImputacionApSupport::CUBETA_MN,
+            ComprobanteProveedorImputacionApSupport::clasificarCodigo(216010003, $catalogo)
+        );
+
+        ComprobanteProveedorImputacionApCuentasSupport::registrarCuentaProveedor(
+            $catalogo,
+            1390,
+            216010003,
+            false
+        );
+        $homologada = ComprobanteProveedorImputacionApSupport::imputacionTrio(
+            $movimientos,
+            $catalogo,
+            'OPP interco Kandiko'
+        );
+        $this->assertSame(-25480017.79, $homologada['trio']);
     }
 }
