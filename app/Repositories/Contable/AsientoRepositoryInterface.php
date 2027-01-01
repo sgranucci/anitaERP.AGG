@@ -30,8 +30,9 @@ interface AsientoRepositoryInterface extends RepositoryInterface
 
     /**
      * Elimina líneas ctamov en Anita de un comprobante (tipo/letra/sucursal/nro).
-     * En facturas de proveedor se suma la fecha de IVA: el número lo pone el proveedor
-     * y puede repetirse. En COM el número es nuestro y la fecha no entra en la clave.
+     * En COM el número es nuestro y la fecha no entra en la clave.
+     * La factura de proveedor no usa este borrado: su número se repite entre proveedores
+     * y se limpia por el número de asiento.
      */
     public function eliminarCtamovAnitaPorComprobante(
         int $empresaId,

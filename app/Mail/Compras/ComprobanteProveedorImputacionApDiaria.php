@@ -24,8 +24,16 @@ class ComprobanteProveedorImputacionApDiaria extends Mailable
         $alerta = ! empty($this->informe['requiere_alerta']);
         $desvios = (int) (($this->informe['totales']['con_desvio'] ?? 0));
         $borradores = (int) (($this->informe['totales']['en_borrador'] ?? 0));
+        $sinVinculo = (int) (($this->informe['totales']['ie_sin_vinculo_revisar'] ?? 0));
         if ($alerta) {
-            $estado = 'ALERTA ('.$desvios.' desvíos)';
+            $partes = [];
+            if ($desvios > 0) {
+                $partes[] = $desvios.' desvíos';
+            }
+            if ($sinVinculo > 0) {
+                $partes[] = $sinVinculo.' DEBE I/E sin vínculo';
+            }
+            $estado = 'ALERTA ('.($partes !== [] ? implode(', ', $partes) : 'revisar').')';
         } elseif ($borradores > 0) {
             $estado = 'OK · '.$borradores.' en borrador';
         } else {

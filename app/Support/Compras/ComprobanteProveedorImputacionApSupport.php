@@ -439,6 +439,11 @@ final class ComprobanteProveedorImputacionApSupport
      * ya vinculadas) manda al pasar a pesos: una cotización distinta en la
      * línea suelta no inventa un desvío de montos.
      *
+     * Si `$facturaArs` viene informado y el DEBE ya ligado (FK / concepto)
+     * cierra con la factura, el suelto no se suma: es otro gasto del mismo
+     * I/E. El motivo de esa línea sin vínculo lo arma
+     * `diagnosticarDebeSinVinculoIngresoEgreso`.
+     *
      * @param  list<array{monto: float, codigo?: string, comprobante_proveedor_id?: int, moneda_id?: int, cotizacion?: mixed, fecha?: string|null}>  $lineasDebe
      * @param  list<array{monto: float, codigo?: string}>  $conceptos
      */
@@ -447,6 +452,7 @@ final class ComprobanteProveedorImputacionApSupport
         array $lineasDebe,
         array $conceptos,
         float $tolerancia = self::TOLERANCIA,
+        ?float $facturaArs = null,
     ): float {
         $usadas = [];
 
@@ -501,6 +507,12 @@ final class ComprobanteProveedorImputacionApSupport
 
         // Cotización de la operación: la de las líneas ya enganchadas (FK / concepto).
         $cotizacionOperacion = self::cotizacionesOperacionIngresoEgreso($lineasDebe, array_keys($usadas));
+        $sumaLigada = self::sumarLineasIngresoEgresoUsadas($lineasDebe, array_keys($usadas), $cotizacionOperacion);
+
+        // Factura ya cubierta por lo ligado: el DEBE suelto es otro renglón del I/E.
+        if ($facturaArs !== null && ! self::desvia($sumaLigada, $facturaArs, $tolerancia)) {
+            return $sumaLigada;
+        }
 
         // 3) DEBE suelto del mismo I/E (sin concepto / sin FK): si no hay otro
         //    comprobante en el asiento, cuenta para este. No toma HABER (monto ≤ 0).
@@ -519,12 +531,376 @@ final class ComprobanteProveedorImputacionApSupport
             }
         }
 
+        return self::sumarLineasIngresoEgresoUsadas($lineasDebe, array_keys($usadas), $cotizacionOperacion);
+    }
+
+    /**
+     * @param  list<array{monto?: float, moneda_id?: int, cotizacion?: mixed, fecha?: string|null}>  $lineasDebe
+     * @param  list<int>  $indices
+     * @param  array<int, float>  $cotizacionOperacion
+     */
+    private static function sumarLineasIngresoEgresoUsadas(
+        array $lineasDebe,
+        array $indices,
+        array $cotizacionOperacion,
+    ): float {
         $suma = 0.0;
-        foreach (array_keys($usadas) as $i) {
+        foreach ($indices as $i) {
+            if (! isset($lineasDebe[$i])) {
+                continue;
+            }
             $suma += self::lineaIngresoEgresoEnPesosConOperacion($lineasDebe[$i], $cotizacionOperacion);
         }
 
         return round($suma, 2);
+    }
+
+    /**
+     * DEBE del asiento I/E sin `comprobante_proveedor_id`, con el motivo por el
+     * que el vínculo automático no lo ató a una factura del mismo movimiento.
+     *
+     * Mismo criterio que el control al guardar (IngresoEgresoAsientoFacturasSupport):
+     * si todas las facturas cierran con lo ya ligado, un renglón suelto está permitido
+     * y solo se informa. `revisar` = true cuando a alguna factura le falta o sobra importe.
+     *
+     * @param  list<array{monto?: float, codigo?: string, nombre_cuenta?: string, observacion?: string, comprobante_proveedor_id?: int, asiento_movimiento_id?: int}>  $lineasDebe
+     * @param  list<array{monto?: float, codigo?: string, comprobante_proveedor_id?: int, comprobante_etiqueta?: string, concepto_nombre?: string}>  $conceptos
+     * @return list<array{
+     *     asiento_movimiento_id: int,
+     *     codigo: string,
+     *     nombre_cuenta: string,
+     *     monto: float,
+     *     monto_ars: float,
+     *     moneda_id: int,
+     *     observacion: string,
+     *     motivo_codigo: string,
+     *     motivo: string,
+     *     revisar: bool
+     * }>
+     *
+     * @param  array<int, float>  $facturasArs  comprobante_proveedor.id → total en pesos
+     */
+    public static function diagnosticarDebeSinVinculoIngresoEgreso(
+        array $lineasDebe,
+        array $conceptos,
+        float $tolerancia = self::TOLERANCIA,
+        array $facturasArs = [],
+    ): array {
+        $tolerancia = max(0.0, round($tolerancia, 2));
+        $pendientes = [];
+        foreach ($conceptos as $i => $concepto) {
+            $pendientes[$i] = $concepto;
+        }
+
+        $observacionPorComprobante = [];
+        foreach ($lineasDebe as $linea) {
+            $dueno = (int) ($linea['comprobante_proveedor_id'] ?? 0);
+            if ($dueno <= 0) {
+                continue;
+            }
+            self::consumirConceptoDiagnostico($pendientes, $dueno, $linea, $tolerancia);
+            $obs = trim((string) ($linea['observacion'] ?? ''));
+            if ($obs !== '') {
+                $observacionPorComprobante[$dueno][$obs] = true;
+            }
+        }
+
+        $etiquetas = [];
+        foreach ($conceptos as $concepto) {
+            $id = (int) ($concepto['comprobante_proveedor_id'] ?? 0);
+            $etiqueta = trim((string) ($concepto['comprobante_etiqueta'] ?? ''));
+            if ($id > 0 && $etiqueta !== '') {
+                $etiquetas[$id] = $etiqueta;
+            }
+        }
+        $listaFacturas = $etiquetas === [] ? 'las facturas del I/E' : implode(', ', array_values($etiquetas));
+
+        if ($facturasArs === []) {
+            foreach ($conceptos as $concepto) {
+                $id = (int) ($concepto['comprobante_proveedor_id'] ?? 0);
+                $facturasArs[$id] = ($facturasArs[$id] ?? 0.0) + (float) ($concepto['monto'] ?? 0);
+            }
+        }
+
+        // Todo en pesos con la cotización de la operación, igual que el cuadre.
+        $ligadas = [];
+        $sueltas = [];
+        foreach ($lineasDebe as $i => $linea) {
+            if ((int) ($linea['comprobante_proveedor_id'] ?? 0) > 0) {
+                $ligadas[] = $i;
+            } elseif (round((float) ($linea['monto'] ?? 0), 2) > 0) {
+                $sueltas[] = $i;
+            }
+        }
+        $cotizacionOperacion = self::cotizacionesOperacionIngresoEgreso($lineasDebe, $ligadas);
+        $faltantes = [];
+        $controlCierra = true;
+        foreach ($facturasArs as $id => $totalArs) {
+            $propias = array_values(array_filter(
+                $ligadas,
+                static fn (int $i): bool => (int) $lineasDebe[$i]['comprobante_proveedor_id'] === (int) $id
+            ));
+            $ligadoArs = self::sumarLineasIngresoEgresoUsadas($lineasDebe, $propias, $cotizacionOperacion);
+            if (self::desvia((float) $totalArs, $ligadoArs, $tolerancia)) {
+                $faltantes[(int) $id] = round((float) $totalArs - $ligadoArs, 2);
+                // Mismo cálculo que el cuadre: no alertar acá lo que el control da por bueno
+                // (p. ej. liquidación de tarjeta, que se graba sin factura por renglón).
+                $imputado = self::importeDebeIngresoEgreso(
+                    (int) $id,
+                    $lineasDebe,
+                    array_values(array_filter(
+                        $conceptos,
+                        static fn (array $c): bool => (int) ($c['comprobante_proveedor_id'] ?? 0) === (int) $id
+                    )),
+                    $tolerancia,
+                    (float) $totalArs,
+                );
+                $controlCierra = $controlCierra && ! self::desvia((float) $totalArs, $imputado, $tolerancia);
+            }
+        }
+        $sueltasArs = self::sumarLineasIngresoEgresoUsadas($lineasDebe, $sueltas, $cotizacionOperacion);
+        $completa = [];
+        foreach ($faltantes as $id => $falta) {
+            if (! self::desvia($falta, $sueltasArs, $tolerancia)) {
+                $completa[] = $id;
+            }
+        }
+
+        $out = [];
+        foreach ($sueltas as $i) {
+            $linea = $lineasDebe[$i];
+            $monto = round((float) ($linea['monto'] ?? 0), 2);
+            if ($facturasArs !== [] && $faltantes === []) {
+                $diag = [
+                    'motivo_codigo' => 'facturas_cubiertas',
+                    'motivo' => 'El renglón no tiene factura asignada y a ninguna factura del I/E le falta importe: es un gasto aparte, sin comprobante cargado.'
+                        .self::pistaObservacionFactura(trim((string) ($linea['observacion'] ?? '')), $observacionPorComprobante, $etiquetas),
+                ];
+            } else {
+                $diag = self::motivoDebeSinVinculo($linea, $pendientes, $listaFacturas, $observacionPorComprobante, $etiquetas, $tolerancia);
+                if ($controlCierra && ! str_starts_with($diag['motivo_codigo'], 'empate_')) {
+                    $diag = [
+                        'motivo_codigo' => 'asiento_cierra_sin_asignar',
+                        'motivo' => 'El renglón no tiene factura asignada, pero el asiento cierra con el total de las facturas del I/E.',
+                    ];
+                } elseif (count($completa) === 1 && ! str_starts_with($diag['motivo_codigo'], 'empate_')) {
+                    $diag = [
+                        'motivo_codigo' => 'suma_completa_factura',
+                        'motivo' => 'El renglón no tiene factura asignada. Los renglones sueltos suman $ '
+                            .self::fmtImporteDiagnostico($sueltasArs).', justo lo que le falta a '
+                            .($etiquetas[$completa[0]] ?? '#'.$completa[0])
+                            .': hay que asignarla en la columna Factura del asiento.',
+                    ];
+                }
+            }
+            $out[] = [
+                'asiento_movimiento_id' => (int) ($linea['asiento_movimiento_id'] ?? 0),
+                'codigo' => trim((string) ($linea['codigo'] ?? '')),
+                'nombre_cuenta' => trim((string) ($linea['nombre_cuenta'] ?? '')),
+                'monto' => $monto,
+                'monto_ars' => self::sumarLineasIngresoEgresoUsadas($lineasDebe, [$i], $cotizacionOperacion),
+                'moneda_id' => (int) ($linea['moneda_id'] ?? 1),
+                'observacion' => trim((string) ($linea['observacion'] ?? '')),
+                'motivo_codigo' => $diag['motivo_codigo'],
+                'motivo' => $diag['motivo'],
+                'revisar' => ! in_array($diag['motivo_codigo'], ['facturas_cubiertas', 'asiento_cierra_sin_asignar'], true),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $pendientes
+     * @param  array<string, mixed>  $linea
+     */
+    private static function consumirConceptoDiagnostico(
+        array &$pendientes,
+        int $comprobanteId,
+        array $linea,
+        float $tolerancia,
+    ): void {
+        $codigo = trim((string) ($linea['codigo'] ?? ''));
+        $monto = round((float) ($linea['monto'] ?? 0), 2);
+        $mejor = null;
+        $mejorDiff = null;
+        foreach ($pendientes as $i => $concepto) {
+            if ((int) ($concepto['comprobante_proveedor_id'] ?? 0) !== $comprobanteId) {
+                continue;
+            }
+            if ($codigo !== '' && trim((string) ($concepto['codigo'] ?? '')) !== $codigo) {
+                continue;
+            }
+            $diff = abs(round((float) ($concepto['monto'] ?? 0), 2) - $monto);
+            if ($diff > $tolerancia + 0.00001) {
+                continue;
+            }
+            if ($mejorDiff === null || $diff < $mejorDiff) {
+                $mejor = $i;
+                $mejorDiff = $diff;
+            }
+        }
+        if ($mejor !== null) {
+            unset($pendientes[$mejor]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $linea
+     * @param  array<int, array<string, mixed>>  $pendientes
+     * @param  array<int, array<string, true>>  $observacionPorComprobante
+     * @param  array<int, string>  $etiquetas
+     * @return array{motivo_codigo: string, motivo: string}
+     */
+    private static function motivoDebeSinVinculo(
+        array $linea,
+        array $pendientes,
+        string $listaFacturas,
+        array $observacionPorComprobante,
+        array $etiquetas,
+        float $tolerancia,
+    ): array {
+        $codigo = trim((string) ($linea['codigo'] ?? ''));
+        $monto = round((float) ($linea['monto'] ?? 0), 2);
+        $obs = trim((string) ($linea['observacion'] ?? ''));
+
+        $matchCuentaImporte = [];
+        $matchCuenta = [];
+        $matchImporte = [];
+        $matchImporteSinCuenta = [];
+        foreach ($pendientes as $concepto) {
+            $cCodigo = trim((string) ($concepto['codigo'] ?? ''));
+            $cMonto = round((float) ($concepto['monto'] ?? 0), 2);
+            $diff = abs($cMonto - $monto);
+            $mismaCuenta = $codigo !== '' && $cCodigo !== '' && $codigo === $cCodigo;
+            $mismoImporte = $diff <= $tolerancia + 0.00001;
+            if ($mismaCuenta && $mismoImporte) {
+                $matchCuentaImporte[] = $concepto;
+            } elseif ($mismaCuenta) {
+                $matchCuenta[] = $concepto;
+            } elseif ($mismoImporte && $cCodigo === '') {
+                $matchImporteSinCuenta[] = $concepto;
+            } elseif ($mismoImporte) {
+                $matchImporte[] = $concepto;
+            }
+        }
+
+        $pistaObs = self::pistaObservacionFactura($obs, $observacionPorComprobante, $etiquetas);
+
+        if (count($matchCuentaImporte) === 1) {
+            $c = $matchCuentaImporte[0];
+
+            return [
+                'motivo_codigo' => 'empate_no_grabado',
+                'motivo' => 'El renglón no tiene factura asignada. Cuenta e importe coinciden con '
+                    .self::etiquetaConceptoDiagnostico($c)
+                    .', pero la FK no se grabó.'.$pistaObs,
+            ];
+        }
+        if (count($matchCuentaImporte) > 1) {
+            $labs = [];
+            foreach ($matchCuentaImporte as $c) {
+                $labs[] = self::etiquetaConceptoDiagnostico($c);
+            }
+
+            return [
+                'motivo_codigo' => 'empate_ambiguo',
+                'motivo' => 'El renglón no tiene factura asignada y cuenta+importe coinciden con más de un concepto ('
+                    .implode('; ', $labs).'). El vínculo automático no elige.'.$pistaObs,
+            ];
+        }
+        if ($matchCuenta !== []) {
+            $c = $matchCuenta[0];
+
+            return [
+                'motivo_codigo' => 'cuenta_sin_importe',
+                'motivo' => 'El renglón no tiene factura asignada. La cuenta '.$codigo
+                    .' está en '.self::etiquetaConceptoDiagnostico($c)
+                    .' pero el importe de la línea ('.self::fmtImporteDiagnostico($monto)
+                    .') no coincide.'.$pistaObs,
+            ];
+        }
+        if ($matchImporteSinCuenta !== []) {
+            $c = $matchImporteSinCuenta[0];
+
+            return [
+                'motivo_codigo' => 'concepto_sin_cuenta',
+                'motivo' => 'El renglón no tiene factura asignada. El importe coincide con '
+                    .self::etiquetaConceptoDiagnostico($c)
+                    .', pero ese concepto no tiene cuenta debe; el respaldo cuenta+importe no pudo atarlo.'.$pistaObs,
+            ];
+        }
+        if ($matchImporte !== []) {
+            $c = $matchImporte[0];
+
+            return [
+                'motivo_codigo' => 'importe_sin_cuenta',
+                'motivo' => 'El renglón no tiene factura asignada. El importe '
+                    .self::fmtImporteDiagnostico($monto).' coincide con '
+                    .self::etiquetaConceptoDiagnostico($c)
+                    .' pero la línea está en cuenta '.($codigo !== '' ? $codigo : 'sin código').'.'.$pistaObs,
+            ];
+        }
+
+        return [
+            'motivo_codigo' => 'sin_empate',
+            'motivo' => 'El renglón no tiene factura asignada y no hay empate cuenta+importe con los conceptos de '
+                .$listaFacturas.'.'.$pistaObs,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $concepto
+     */
+    private static function etiquetaConceptoDiagnostico(array $concepto): string
+    {
+        $factura = trim((string) ($concepto['comprobante_etiqueta'] ?? ''));
+        if ($factura === '') {
+            $id = (int) ($concepto['comprobante_proveedor_id'] ?? 0);
+            $factura = $id > 0 ? '#'.$id : 'la factura';
+        }
+        $nombre = trim((string) ($concepto['concepto_nombre'] ?? ''));
+        $codigo = trim((string) ($concepto['codigo'] ?? ''));
+        $monto = self::fmtImporteDiagnostico((float) ($concepto['monto'] ?? 0));
+        $partes = [$factura];
+        if ($nombre !== '') {
+            $partes[] = $nombre;
+        }
+        if ($codigo !== '') {
+            $partes[] = 'cuenta '.$codigo;
+        }
+        $partes[] = '$ '.$monto;
+
+        return implode(' · ', $partes);
+    }
+
+    /**
+     * @param  array<int, array<string, true>>  $observacionPorComprobante
+     * @param  array<int, string>  $etiquetas
+     */
+    private static function pistaObservacionFactura(
+        string $observacion,
+        array $observacionPorComprobante,
+        array $etiquetas,
+    ): string {
+        if ($observacion === '') {
+            return '';
+        }
+        foreach ($observacionPorComprobante as $compId => $obsSet) {
+            if (! isset($obsSet[$observacion])) {
+                continue;
+            }
+            $etiqueta = $etiquetas[$compId] ?? ('#'.$compId);
+
+            return ' La observación replica la de '.$etiqueta.'.';
+        }
+
+        return '';
+    }
+
+    private static function fmtImporteDiagnostico(float $monto): string
+    {
+        return number_format(round($monto, 2), 2, ',', '.');
     }
 
     /**

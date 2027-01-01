@@ -3,6 +3,8 @@
 namespace App\Services\Compras;
 
 use App\Mail\Compras\ComprobanteProveedorImputacionApDiaria;
+use App\Models\Caja\Caja_Movimiento;
+use App\Models\Compras\Comprobante_Proveedor;
 use App\Models\Compras\Comprobante_Proveedor_Concepto;
 use App\Models\Compras\Proveedor_Cuentacorriente;
 use App\Models\Configuracion\Empresa;
@@ -69,6 +71,7 @@ final class ComprobanteProveedorImputacionApDiariaService
 
         $generado = $this->reporte->generar($filtros);
         $filas = $this->enriquecerConCcYCtamov($generado['filas'] ?? [], $tolerancia);
+        $sinVinculoIe = $this->lineasSinVinculoIngresoEgreso($filas, $tolerancia);
 
         $partes = ComprobanteProveedorImputacionApSupport::particionarControlDiario($filas);
         $desvios = $partes['desvios'];
@@ -87,6 +90,8 @@ final class ComprobanteProveedorImputacionApDiariaService
             'ie' => 0,
             'ie_ok' => 0,
             'ie_desvio' => 0,
+            'ie_sin_vinculo' => count($sinVinculoIe),
+            'ie_sin_vinculo_revisar' => count(array_filter($sinVinculoIe, static fn (array $f): bool => ! empty($f['revisar']))),
             'cc_ars' => 0.0,
             'asiento_ars' => 0.0,
             'ctamov_ars' => 0.0,
@@ -149,8 +154,11 @@ final class ComprobanteProveedorImputacionApDiariaService
             'pendientes_sync' => $pendientesSync,
             'pendientes_sync_mail' => array_slice($pendientesSync, 0, $maxFilasMail),
             'pendientes_sync_omitidos' => max(0, count($pendientesSync) - $maxFilasMail),
+            'sin_vinculo_ie' => $sinVinculoIe,
+            'sin_vinculo_ie_mail' => array_slice($sinVinculoIe, 0, $maxFilasMail),
+            'sin_vinculo_ie_omitidos' => max(0, count($sinVinculoIe) - $maxFilasMail),
             'errores' => $errores,
-            'requiere_alerta' => $errores !== [] || $totales['con_desvio'] > 0,
+            'requiere_alerta' => $errores !== [] || $totales['con_desvio'] > 0 || $totales['ie_sin_vinculo_revisar'] > 0,
             'mail_enviado' => false,
             'mail_destino' => null,
             'mail_error' => null,
@@ -161,6 +169,7 @@ final class ComprobanteProveedorImputacionApDiariaService
                 'No usa el saldo neto de CC: ignora aplicaciones/OPP posteriores; exige existencia e importe de la factura en CC.',
                 'Solo facturas de origen ERP (excluye importación desde Anita).',
                 'Los comprobantes de ingresos y egresos no tienen cuenta corriente: se comparan con el debe del asiento del movimiento. Su ctamov lo controla el mail de I/E.',
+                'Si el debe ya ligado a la factura cierra con su total, un DEBE suelto del mismo I/E no se suma a esa factura. Esas líneas se listan aparte con el motivo; solo alertan si a alguna factura del I/E le falta o sobra importe.',
                 'Los comprobantes en BORRADOR se listan aparte: todavía no se contabilizaron, no son un desvío de cuadre.',
                 'Los comprobantes con sync Anita PENDIENTE (solo falta ctamov) se listan aparte: esperan el barrido al bridge, no son un desvío.',
                 'Tipos con Asiento contable = No (p. ej. NCI/NDI) se omiten: no llevan asiento ni ctamov.',
@@ -263,6 +272,8 @@ final class ComprobanteProveedorImputacionApDiariaService
                         $compId,
                         $lineasIe,
                         $ingresoEgreso['conceptos'][$compId] ?? [],
+                        $tolerancia,
+                        $facturaIe,
                     )
                     : 0.0;
                 $evalIe = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso(
@@ -359,7 +370,7 @@ final class ComprobanteProveedorImputacionApDiariaService
      *
      * @param  list<array<string, mixed>>  $filas
      * @return array{
-     *     lineas: array<int, list<array{monto: float, codigo: string, comprobante_proveedor_id: int, moneda_id: int, cotizacion: mixed, fecha: mixed}>>,
+     *     lineas: array<int, list<array{monto: float, codigo: string, nombre_cuenta: string, observacion: string, comprobante_proveedor_id: int, asiento_movimiento_id: int, moneda_id: int, cotizacion: mixed, fecha: mixed}>>,
      *     conceptos: array<int, list<array{monto: float, codigo: string}>>,
      *     asiento: array<int, array{id: int, numero: string}>
      * }
@@ -395,7 +406,7 @@ final class ComprobanteProveedorImputacionApDiariaService
         if ($cajaIds !== []) {
             $asientos = Asiento::query()
                 ->whereIn('caja_movimiento_id', array_values($cajaIds))
-                ->with(['asiento_movimientos.cuentacontables:id,codigo'])
+                ->with(['asiento_movimientos.cuentacontables:id,codigo,nombre'])
                 ->orderBy('id')
                 ->get();
 
@@ -414,7 +425,10 @@ final class ComprobanteProveedorImputacionApDiariaService
                     $lineas[$cajaId][] = [
                         'monto' => $monto,
                         'codigo' => trim((string) ($mov->cuentacontables?->codigo ?? '')),
+                        'nombre_cuenta' => trim((string) ($mov->cuentacontables?->nombre ?? '')),
+                        'observacion' => trim((string) ($mov->observacion ?? '')),
                         'comprobante_proveedor_id' => (int) ($mov->comprobante_proveedor_id ?? 0),
+                        'asiento_movimiento_id' => (int) $mov->id,
                         'moneda_id' => (int) ($mov->moneda_id ?: 1),
                         'cotizacion' => $mov->cotizacion,
                         'fecha' => $row->fecha,
@@ -431,11 +445,137 @@ final class ComprobanteProveedorImputacionApDiariaService
     }
 
     /**
+     * DEBE del asiento I/E sin factura, con el motivo del vínculo faltante.
+     * Incluye facturas del mismo movimiento aunque queden fuera de la ventana.
+     *
+     * @param  list<array<string, mixed>>  $filas
+     * @return list<array<string, mixed>>
+     */
+    private function lineasSinVinculoIngresoEgreso(array $filas, float $tolerancia): array
+    {
+        $cajaIds = [];
+        $empresaPorCaja = [];
+        $nombreEmpresaPorCaja = [];
+        foreach ($filas as $fila) {
+            if ((string) ($fila['origen_entrada'] ?? '') !== ComprobanteProveedorOrigenEntrada::INGRESO_EGRESO) {
+                continue;
+            }
+            $cajaId = (int) ($fila['caja_movimiento_id'] ?? 0);
+            if ($cajaId <= 0) {
+                continue;
+            }
+            $cajaIds[$cajaId] = $cajaId;
+            $empresaPorCaja[$cajaId] = (int) ($fila['empresa_id'] ?? 0);
+            $nombreEmpresaPorCaja[$cajaId] = (string) ($fila['nombreempresa'] ?? '');
+        }
+        if ($cajaIds === []) {
+            return [];
+        }
+
+        $contexto = $this->contextoIngresoEgreso($filas);
+        $cajas = Caja_Movimiento::query()
+            ->whereIn('id', array_values($cajaIds))
+            ->with(['tipotransaccioncajas:id,abreviatura'])
+            ->get(['id', 'numerotransaccion', 'fecha', 'detalle', 'empresa_id', 'tipotransaccion_caja_id'])
+            ->keyBy('id');
+
+        $comprobantes = Comprobante_Proveedor::query()
+            ->whereIn('caja_movimiento_id', array_values($cajaIds))
+            ->where('origen_entrada', ComprobanteProveedorOrigenEntrada::INGRESO_EGRESO)
+            ->with(['tipotransaccion_compras:id,abreviatura'])
+            ->get();
+
+        $compIds = [];
+        $empresaPorComp = [];
+        $etiquetaPorComp = [];
+        $facturasPorCaja = [];
+        foreach ($comprobantes as $comp) {
+            $compId = (int) $comp->id;
+            $cajaId = (int) ($comp->caja_movimiento_id ?? 0);
+            $compIds[] = $compId;
+            $empresaPorComp[$compId] = (int) ($comp->empresa_id ?? ($empresaPorCaja[$cajaId] ?? 0));
+            $etiqueta = trim(sprintf(
+                '%s %s %s-%s',
+                (string) ($comp->tipotransaccion_compras?->abreviatura ?? 'FAC'),
+                (string) ($comp->letra ?? ''),
+                str_pad((string) ((int) ($comp->sucursal ?? 0)), 4, '0', STR_PAD_LEFT),
+                (string) ($comp->numerocomprobante ?? '')
+            ));
+            $etiquetaPorComp[$compId] = $etiqueta;
+            $facturasPorCaja[$cajaId][] = $etiqueta;
+        }
+
+        $conceptosPorComp = $this->conceptosIngresoEgreso($compIds, $empresaPorComp, $etiquetaPorComp);
+        $out = [];
+        foreach ($cajaIds as $cajaId) {
+            $lineas = $contexto['lineas'][$cajaId] ?? [];
+            $conceptos = [];
+            $facturasArs = [];
+            foreach ($comprobantes as $comp) {
+                if ((int) ($comp->caja_movimiento_id ?? 0) !== $cajaId) {
+                    continue;
+                }
+                $total = abs((float) ($comp->total ?? 0));
+                $facturasArs[(int) $comp->id] = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(
+                    $total,
+                    ComprobanteProveedorImputacionApSupport::aPesosTolerante(
+                        $total,
+                        (int) ($comp->moneda_id ?: 1),
+                        $comp->cotizacion,
+                        $comp->fechacomprobante ? Carbon::parse($comp->fechacomprobante)->toDateString() : null,
+                        'factura I/E #'.$comp->id
+                    ),
+                    (int) ($comp->moneda_id ?: 1),
+                    $lineas,
+                    (int) $comp->id,
+                );
+                foreach ($conceptosPorComp[(int) $comp->id] ?? [] as $concepto) {
+                    $conceptos[] = $concepto;
+                }
+            }
+            $asiento = $contexto['asiento'][$cajaId] ?? null;
+            $caja = $cajas->get($cajaId);
+            foreach (ComprobanteProveedorImputacionApSupport::diagnosticarDebeSinVinculoIngresoEgreso(
+                $lineas,
+                $conceptos,
+                $tolerancia,
+                $facturasArs,
+            ) as $diag) {
+                $out[] = [
+                    'empresa_id' => (int) ($caja->empresa_id ?? ($empresaPorCaja[$cajaId] ?? 0)),
+                    'nombreempresa' => $nombreEmpresaPorCaja[$cajaId] ?? '',
+                    'caja_movimiento_id' => $cajaId,
+                    'tipo_ie' => (string) ($caja->tipotransaccioncajas?->abreviatura ?? 'I/E'),
+                    'numerotransaccion' => (string) ($caja->numerotransaccion ?? ''),
+                    'fecha' => (string) ($caja->fecha ?? ''),
+                    'detalle' => (string) ($caja->detalle ?? ''),
+                    'asiento_id' => (int) ($asiento['id'] ?? 0),
+                    'numeroasiento' => (string) ($asiento['numero'] ?? ''),
+                    'facturas' => implode(', ', $facturasPorCaja[$cajaId] ?? []),
+                    'codigo' => $diag['codigo'],
+                    'nombre_cuenta' => $diag['nombre_cuenta'],
+                    'monto' => $diag['monto'],
+                    'monto_ars' => $diag['monto_ars'],
+                    'moneda_id' => $diag['moneda_id'],
+                    'revisar' => $diag['revisar'],
+                    'observacion' => $diag['observacion'],
+                    'motivo_codigo' => $diag['motivo_codigo'],
+                    'motivo' => $diag['motivo'],
+                    'asiento_movimiento_id' => $diag['asiento_movimiento_id'],
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * @param  list<int>  $compIds
      * @param  array<int, int>  $empresaPorComp
-     * @return array<int, list<array{monto: float, codigo: string}>>
+     * @param  array<int, string>  $etiquetaPorComp
+     * @return array<int, list<array{monto: float, codigo: string, comprobante_proveedor_id: int, comprobante_etiqueta: string, concepto_nombre: string}>>
      */
-    private function conceptosIngresoEgreso(array $compIds, array $empresaPorComp): array
+    private function conceptosIngresoEgreso(array $compIds, array $empresaPorComp, array $etiquetaPorComp = []): array
     {
         if ($compIds === []) {
             return [];
@@ -453,14 +593,18 @@ final class ComprobanteProveedorImputacionApDiariaService
             $empresaId = (int) ($empresaPorComp[$compId] ?? 0);
             $cuentaId = (int) ($linea->cuentacontabledebe_id
                 ?: $linea->concepto_ivacompras?->cuentacontableDebeIdParaEmpresa($empresaId > 0 ? $empresaId : null));
-            if ($cuentaId <= 0) {
+            $monto = round(abs((float) $linea->monto), 2);
+            if ($monto <= 0) {
                 continue;
             }
-            $cuentaIds[$cuentaId] = $cuentaId;
+            if ($cuentaId > 0) {
+                $cuentaIds[$cuentaId] = $cuentaId;
+            }
             $armados[] = [
                 'comp' => $compId,
                 'cuenta' => $cuentaId,
-                'monto' => round(abs((float) $linea->monto), 2),
+                'monto' => $monto,
+                'concepto_nombre' => trim((string) ($linea->concepto_ivacompras?->nombre ?? '')),
             ];
         }
 
@@ -472,7 +616,10 @@ final class ComprobanteProveedorImputacionApDiariaService
         foreach ($armados as $armado) {
             $out[$armado['comp']][] = [
                 'monto' => $armado['monto'],
-                'codigo' => trim((string) ($codigos[$armado['cuenta']] ?? '')),
+                'codigo' => $armado['cuenta'] > 0 ? trim((string) ($codigos[$armado['cuenta']] ?? '')) : '',
+                'comprobante_proveedor_id' => $armado['comp'],
+                'comprobante_etiqueta' => (string) ($etiquetaPorComp[$armado['comp']] ?? ''),
+                'concepto_nombre' => $armado['concepto_nombre'],
             ];
         }
 

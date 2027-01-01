@@ -82,7 +82,7 @@ class ComprobanteProveedorContabilizarService
             throw new RuntimeException('El comprobante no está contabilizado.');
         }
 
-        // Limpia ctamov huérfanos de intentos previos (mismo patrón que la grabación en línea).
+        // Limpia el ctamov de esta factura si un intento previo lo dejó a medias.
         $this->asientoService->eliminarCtamovAnitaDeComprobante($comprobante);
 
         $paraAnita = $comprobante->fresh([
@@ -781,8 +781,8 @@ class ComprobanteProveedorContabilizarService
         Throwable $original,
     ): void {
         try {
-            // Siempre por clave del comprobante + número reservado (aunque ctamovEscrito sea false:
-            // un intento viejo o un create sin omitir podría haber dejado líneas).
+            // Solo el asiento de esta factura (aunque ctamovEscrito sea false:
+            // un intento viejo podría haber dejado líneas con ese número).
             $this->asientoService->eliminarCtamovAnitaDeComprobante($comprobante, $numeroAsientoAnita);
         } catch (Throwable $cleanupEx) {
             Log::error('comprobante_proveedor.ctamov_cleanup_fallo', [

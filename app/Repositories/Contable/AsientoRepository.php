@@ -1560,7 +1560,8 @@ class AsientoRepository implements AsientoRepositoryInterface
 		// La fecha va siempre. En factura de proveedor, porque el número lo pone el emisor
 		// y puede repetirse. En el resto, porque sin fecha Informix recorre toda la empresa
 		// (~3,4 s contra ~30 ms). El huérfano que buscamos sale de renumerar en este mismo
-		// guardado, así que comparte la fecha.
+		// guardado, así que comparte la fecha. Un número que sigue vivo en el ERP no se borra:
+		// otra factura de proveedor puede tener la misma numeración.
 		$fechaAnita = $this->fechaCtamovAnita((string) ($request['fecha'] ?? ''));
 		if ($fechaAnita <= 0) {
 			return;

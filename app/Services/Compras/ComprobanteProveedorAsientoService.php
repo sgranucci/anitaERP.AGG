@@ -350,8 +350,7 @@ class ComprobanteProveedorAsientoService
     }
 
     /**
-     * Empuja ctamov (delete+insert por numeroasiento). Antes limpia por clave del comprobante
-     * (tipo/letra/sucursal/nro + fecha de IVA).
+     * Empuja ctamov (delete+insert por numeroasiento). Antes limpia solo el asiento de esta factura.
      *
      * @param  array<string, mixed>  $payloadAnita
      */
@@ -361,7 +360,7 @@ class ComprobanteProveedorAsientoService
             return;
         }
 
-        $this->eliminarCtamovAnitaDeComprobante($comprobante, null);
+        $this->eliminarCtamovAnitaDeComprobante($comprobante);
 
         // armarPayloadAnitaDesdeModelo no trae la clave fiscal: sin esto el resync
         // (bridge / auditoría) graba ctamov con tipo/letra/nro en blanco.
@@ -415,7 +414,11 @@ class ComprobanteProveedorAsientoService
     }
 
     /**
-     * Compensación / preparación: borra ctamov del comprobante y, si hay número, del asiento.
+     * Borra en Anita solo el asiento de esta factura.
+     *
+     * El número de la factura lo pone el proveedor y se repite entre proveedores.
+     * Borrar por tipo, letra, sucursal, número y fecha se llevó el ctamov de otra
+     * factura con la misma numeración (FIS C 1-20, asiento 824662).
      */
     public function eliminarCtamovAnitaDeComprobante(
         Comprobante_Proveedor $comprobante,
@@ -425,30 +428,57 @@ class ComprobanteProveedorAsientoService
             return;
         }
 
-        $comprobante->loadMissing('tipotransaccion_compras');
-
-        $tipo = substr((string) ($comprobante->tipotransaccion_compras?->abreviatura ?? ''), 0, 3);
-        $letra = strtoupper(substr((string) ($comprobante->letra ?? ''), 0, 1));
-        $sucursal = (int) ($comprobante->sucursal ?? 0);
-        $nro = (int) ($comprobante->numerocomprobante ?? 0);
         $empresaId = (int) ($comprobante->empresa_id ?? 0);
-        $fechaIva = ComprobanteProveedorFechaContableSupport::fechaYmd($comprobante);
-
-        if ($empresaId > 0 && $tipo !== '' && $letra !== '' && $nro > 0) {
-            $this->asientoRepository->eliminarCtamovAnitaPorComprobante(
-                $empresaId,
-                $tipo,
-                $letra,
-                $sucursal,
-                $nro,
-                $fechaIva,
-            );
+        if ($empresaId <= 0) {
+            return;
         }
 
-        $numero = trim((string) ($numeroAsiento ?? ''));
-        if ($empresaId > 0 && $numero !== '') {
-            $this->asientoRepository->eliminarCtamovAnitaPorNumero($empresaId, $numero);
+        $numeros = [];
+        $propio = $this->numeroAsientoDelComprobante($comprobante);
+        if ($propio !== '') {
+            $numeros[$propio] = true;
         }
+        $pedido = trim((string) ($numeroAsiento ?? ''));
+        if ($pedido !== '') {
+            $numeros[$pedido] = true;
+        }
+
+        foreach (array_keys($numeros) as $numero) {
+            if ($this->numeroAsientoDeOtraFactura($empresaId, (string) $numero, (int) $comprobante->id)) {
+                Log::warning('comprobante_proveedor.ctamov_numero_de_otra_factura', [
+                    'comprobante_id' => (int) $comprobante->id,
+                    'numeroasiento' => (string) $numero,
+                ]);
+
+                continue;
+            }
+
+            $this->asientoRepository->eliminarCtamovAnitaPorNumero($empresaId, (string) $numero);
+        }
+    }
+
+    private function numeroAsientoDelComprobante(Comprobante_Proveedor $comprobante): string
+    {
+        $asientoId = (int) ($comprobante->asiento_id ?? 0);
+        if ($asientoId <= 0) {
+            return '';
+        }
+
+        return trim((string) (Asiento::query()->whereKey($asientoId)->value('numeroasiento') ?? ''));
+    }
+
+    private function numeroAsientoDeOtraFactura(int $empresaId, string $numeroAsiento, int $comprobanteId): bool
+    {
+        if ($numeroAsiento === '' || ! ctype_digit($numeroAsiento)) {
+            return false;
+        }
+
+        return Asiento::query()
+            ->where('empresa_id', $empresaId)
+            ->where('numeroasiento', $numeroAsiento)
+            ->where('comprobante_proveedor_id', '>', 0)
+            ->where('comprobante_proveedor_id', '!=', $comprobanteId)
+            ->exists();
     }
 
     /**

@@ -56,6 +56,8 @@ class ComprobanteProveedorImputacionApDiariaCommand extends Command
                 ['Con desvío', (string) ($totales['con_desvio'] ?? 0)],
                 ['I/E ok', (string) ($totales['ie_ok'] ?? 0)],
                 ['I/E desvío', (string) ($totales['ie_desvio'] ?? 0)],
+                ['I/E DEBE sin vínculo', (string) ($totales['ie_sin_vinculo'] ?? 0)],
+                ['I/E DEBE sin vínculo a revisar', (string) ($totales['ie_sin_vinculo_revisar'] ?? 0)],
                 ['Sin CC', (string) ($totales['sin_cc'] ?? 0)],
                 ['Sin asiento', (string) ($totales['sin_asiento'] ?? 0)],
                 ['Sin ctamov', (string) ($totales['sin_ctamov'] ?? 0)],
@@ -93,6 +95,20 @@ class ComprobanteProveedorImputacionApDiariaCommand extends Command
                 number_format((float) ($fila['asiento_ars'] ?? 0), 2, ',', '.'),
                 number_format((float) ($fila['ctamov_ars'] ?? 0), 2, ',', '.'),
                 (string) ($fila['alertas_texto'] ?? ''),
+            ));
+        }
+
+        foreach (array_slice($informe['sin_vinculo_ie'] ?? [], 0, 20) as $fila) {
+            $this->warn(sprintf(
+                'Sin vínculo · %s %s %s as.%s | %s %s | $ %s | %s',
+                (string) ($fila['nombreempresa'] ?? ''),
+                (string) ($fila['tipo_ie'] ?? 'I/E'),
+                (string) ($fila['numerotransaccion'] ?? ''),
+                (string) ($fila['numeroasiento'] ?? ''),
+                (string) ($fila['codigo'] ?? ''),
+                (string) ($fila['nombre_cuenta'] ?? ''),
+                number_format((float) ($fila['monto_ars'] ?? 0), 2, ',', '.'),
+                (string) ($fila['motivo'] ?? ''),
             ));
         }
 

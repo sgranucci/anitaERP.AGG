@@ -53,6 +53,10 @@
             {{ (int) ($informe['totales']['ie_desvio'] ?? 0) }}
         </td>
     </tr>
+    <tr style="background:{{ ((int) ($informe['totales']['ie_sin_vinculo_revisar'] ?? 0)) > 0 ? '#fcf3cf' : '#fff' }};">
+        <td>I/E DEBE sin vínculo a factura (total / a revisar)</td>
+        <td align="right">{{ (int) ($informe['totales']['ie_sin_vinculo'] ?? 0) }} / {{ (int) ($informe['totales']['ie_sin_vinculo_revisar'] ?? 0) }}</td>
+    </tr>
     <tr>
         <td>Sin CC / sin asiento / sin ctamov</td>
         <td align="right">
@@ -178,6 +182,52 @@
     @if ((int) ($informe['desvios_omitidos'] ?? 0) > 0)
         <p style="margin:8px 0; color:#555; font-size:12px;">
             Y {{ (int) $informe['desvios_omitidos'] }} factura(s) más con desvío (no caben en el mail).
+        </p>
+    @endif
+@endif
+
+@if (! empty($informe['sin_vinculo_ie_mail']))
+    <h3 style="margin:18px 0 6px 0;">DEBE del asiento I/E sin vínculo a factura</h3>
+    <p style="margin:0 0 8px 0; color:#555; font-size:12px;">
+        El renglón no tiene factura asignada. Si el debe ya ligado cierra con el total de la factura, ese suelto no se suma al comprobante. Solo hay que corregirlo cuando figura «A revisar»: a alguna factura del I/E le falta o sobra importe.
+    </p>
+    <table cellpadding="5" cellspacing="0" border="1" style="border-collapse:collapse; font-size:12px; width:100%;">
+        <tr style="background:#f9e79f; color:#17202A;">
+            <th align="left">Empresa</th>
+            <th align="left">I/E</th>
+            <th align="left">Asiento</th>
+            <th align="left">Facturas del I/E</th>
+            <th align="left">Cuenta</th>
+            <th align="right">Debe $</th>
+            <th align="left">Observación</th>
+            <th align="left">Por qué no quedó vinculado</th>
+        </tr>
+        @foreach ($informe['sin_vinculo_ie_mail'] as $fila)
+            <tr>
+                <td>{{ $fila['nombreempresa'] ?? '' }}</td>
+                <td>
+                    {{ $fila['tipo_ie'] ?? 'I/E' }} {{ $fila['numerotransaccion'] ?? '' }}
+                    @if (! empty($fila['detalle']))
+                        <br>{{ $fila['detalle'] }}
+                    @endif
+                </td>
+                <td>{{ $fila['numeroasiento'] ?? '' }}</td>
+                <td>{{ $fila['facturas'] ?? '' }}</td>
+                <td>
+                    {{ $fila['codigo'] ?? '' }}
+                    @if (! empty($fila['nombre_cuenta']))
+                        <br>{{ $fila['nombre_cuenta'] }}
+                    @endif
+                </td>
+                <td align="right">{{ number_format((float) ($fila['monto_ars'] ?? 0), 2, ',', '.') }}</td>
+                <td>{{ $fila['observacion'] ?? '' }}</td>
+                <td><strong>{{ ! empty($fila['revisar']) ? 'A revisar.' : 'Informativo.' }}</strong> {{ $fila['motivo'] ?? '' }}</td>
+            </tr>
+        @endforeach
+    </table>
+    @if ((int) ($informe['sin_vinculo_ie_omitidos'] ?? 0) > 0)
+        <p style="margin:8px 0; color:#555; font-size:12px;">
+            Y {{ (int) $informe['sin_vinculo_ie_omitidos'] }} línea(s) más sin vínculo (no caben en el mail).
         </p>
     @endif
 @endif

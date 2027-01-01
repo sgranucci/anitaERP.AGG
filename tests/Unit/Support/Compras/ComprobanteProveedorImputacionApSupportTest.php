@@ -533,8 +533,8 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
             ['monto' => 5.04, 'codigo' => '114010002'],
         ];
 
-        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(36188, $lineas, $conceptos);
         $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(29.96, 47336.80, 2, $lineas, 36188);
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(36188, $lineas, $conceptos, 0.05, $factura);
 
         $this->assertEqualsWithDelta(47336.80, $asiento, 0.001);
         $this->assertEqualsWithDelta(47336.80, $factura, 0.001);
@@ -552,8 +552,8 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
             ['monto' => 0.50, 'codigo' => '214010004', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1625],
         ];
 
-        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(9, $lineas, []);
         $factura = ComprobanteProveedorImputacionApSupport::facturaIngresoEgresoEnPesos(29.96, 47336.80, 2, $lineas, 9);
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(9, $lineas, [], 0.05, $factura);
 
         // DEBE enganchado: 24 + 5.94 + 0.50 = 30.44 × 1580 ≠ 29.96 × 1580
         $this->assertEqualsWithDelta(48095.20, $asiento, 0.001);
@@ -622,6 +622,88 @@ class ComprobanteProveedorImputacionApSupportTest extends TestCase
         $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso(100.0, 0.0, false);
         $this->assertFalse($eval['ok']);
         $this->assertSame(['Sin asiento del I/E'], $eval['alertas']);
+    }
+
+    /**
+     * FIB A 0016-1366: la factura cierra con el DEBE ligado (41.000). El I/E
+     * también tiene 38.500 de movilidad sin factura. Ese suelto no se suma
+     * al comprobante; el diagnóstico explica por qué no quedó vinculado.
+     */
+    public function test_ingreso_egreso_no_suma_debe_suelto_si_la_factura_ya_cierra(): void
+    {
+        $lineas = [
+            ['monto' => 7115.70, 'codigo' => '130201000', 'comprobante_proveedor_id' => 35593, 'observacion' => 'Iva Bs.Loc.Ind.21 — COTILLON CIPO'],
+            ['monto' => 33884.30, 'codigo' => '714150000', 'comprobante_proveedor_id' => 35593, 'observacion' => 'Gravado Bienes L.21 — COTILLON CIPO'],
+            ['monto' => 38500.00, 'codigo' => '712260000', 'nombre_cuenta' => 'GASTOS DE MOVILIDAD Y VIATICOS', 'comprobante_proveedor_id' => 0, 'observacion' => 'Gravado Bienes L.21 — COTILLON CIPO'],
+        ];
+        $conceptos = [
+            ['monto' => 33884.30, 'codigo' => '714150000', 'comprobante_proveedor_id' => 35593, 'comprobante_etiqueta' => 'FIB A 0016-1366', 'concepto_nombre' => 'Gravado Bienes L.21'],
+            ['monto' => 7115.70, 'codigo' => '130201000', 'comprobante_proveedor_id' => 35593, 'comprobante_etiqueta' => 'FIB A 0016-1366', 'concepto_nombre' => 'Iva Bs.Loc.Ind.21'],
+        ];
+
+        $asiento = ComprobanteProveedorImputacionApSupport::importeDebeIngresoEgreso(35593, $lineas, $conceptos, 0.05, 41000.0);
+        $this->assertEqualsWithDelta(41000.0, $asiento, 0.001);
+
+        $eval = ComprobanteProveedorImputacionApSupport::evaluarIngresoEgreso(41000.0, $asiento, true);
+        $this->assertTrue($eval['ok']);
+        $this->assertSame([], $eval['alertas']);
+
+        $diag = ComprobanteProveedorImputacionApSupport::diagnosticarDebeSinVinculoIngresoEgreso($lineas, $conceptos);
+        $this->assertCount(1, $diag);
+        $this->assertSame('facturas_cubiertas', $diag[0]['motivo_codigo']);
+        $this->assertFalse($diag[0]['revisar']);
+        $this->assertSame(38500.00, $diag[0]['monto']);
+        $this->assertStringContainsString('no tiene factura asignada', $diag[0]['motivo']);
+        $this->assertStringContainsString('FIB A 0016-1366', $diag[0]['motivo']);
+        $this->assertStringContainsString('observación replica', $diag[0]['motivo']);
+    }
+
+    public function test_ingreso_egreso_diagnostica_empate_cuenta_importe_sin_fk(): void
+    {
+        $lineas = [
+            ['monto' => 100.0, 'codigo' => '114010002', 'comprobante_proveedor_id' => 0],
+        ];
+        $conceptos = [
+            ['monto' => 100.0, 'codigo' => '114010002', 'comprobante_proveedor_id' => 9, 'comprobante_etiqueta' => 'FIB A 0001-1', 'concepto_nombre' => 'Gravado'],
+        ];
+
+        $diag = ComprobanteProveedorImputacionApSupport::diagnosticarDebeSinVinculoIngresoEgreso($lineas, $conceptos);
+        $this->assertCount(1, $diag);
+        $this->assertSame('empate_no_grabado', $diag[0]['motivo_codigo']);
+        $this->assertStringContainsString('FK no se grabó', $diag[0]['motivo']);
+        $this->assertTrue($diag[0]['revisar']);
+    }
+
+    /** EGR 56290: una factura de 375.730 repartida en dos renglones sin asignar. */
+    public function test_ingreso_egreso_diagnostica_factura_repartida_en_renglones_sueltos(): void
+    {
+        $lineas = [
+            ['monto' => 187865.0, 'codigo' => '713113000', 'comprobante_proveedor_id' => 0],
+            ['monto' => 187865.0, 'codigo' => '713113000', 'comprobante_proveedor_id' => 0],
+            ['monto' => 283580.0, 'codigo' => '713265000', 'comprobante_proveedor_id' => 2],
+        ];
+        $conceptos = [
+            ['monto' => 375730.0, 'codigo' => '713113000', 'comprobante_proveedor_id' => 1, 'comprobante_etiqueta' => 'FAC B 0001-1'],
+            ['monto' => 283580.0, 'codigo' => '713265000', 'comprobante_proveedor_id' => 2, 'comprobante_etiqueta' => 'FAC B 0001-2'],
+        ];
+
+        $diag = ComprobanteProveedorImputacionApSupport::diagnosticarDebeSinVinculoIngresoEgreso($lineas, $conceptos);
+        $this->assertCount(2, $diag);
+        $this->assertSame('suma_completa_factura', $diag[0]['motivo_codigo']);
+        $this->assertTrue($diag[0]['revisar']);
+        $this->assertStringContainsString('FAC B 0001-1', $diag[0]['motivo']);
+    }
+
+    public function test_ingreso_egreso_debe_sin_vinculo_en_dolares_se_informa_en_pesos(): void
+    {
+        $lineas = [
+            ['monto' => 10.0, 'codigo' => '1', 'comprobante_proveedor_id' => 1, 'moneda_id' => 2, 'cotizacion' => 1500],
+            ['monto' => 2.0, 'codigo' => '2', 'comprobante_proveedor_id' => 0, 'moneda_id' => 2, 'cotizacion' => 1500],
+        ];
+
+        $diag = ComprobanteProveedorImputacionApSupport::diagnosticarDebeSinVinculoIngresoEgreso($lineas, [], 0.05, [1 => 15000.0]);
+        $this->assertSame('facturas_cubiertas', $diag[0]['motivo_codigo']);
+        $this->assertEqualsWithDelta(3000.0, $diag[0]['monto_ars'], 0.001);
     }
 
     /**
