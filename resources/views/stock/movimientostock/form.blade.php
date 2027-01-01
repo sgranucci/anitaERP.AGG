@@ -404,8 +404,8 @@
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <h5 class="mb-0">&Iacute;tems</h5>
-            <button type="button" id="agrega_renglon" class="btn btn-sm btn-outline-primary">
-                <i class="fa fa-plus"></i> Agregar art&iacute;culo
+            <button type="button" id="agrega_renglon" class="btn btn-sm btn-outline-primary" title="Agregar artículo (F3)">
+                <i class="fa fa-plus"></i> Agregar art&iacute;culo (F3)
             </button>
         </div>
         <div id="ms-ayuda-baja-npu" class="alert alert-info py-2 small mb-2" style="display:none;">

@@ -1215,6 +1215,19 @@
         $('#btn-agregar-item-surmar').on('click', abrirModalAlta);
         $('#btn-articulo-extra-surmar').on('click', iniciarArticuloExtra);
 
+        // F3: mismo efecto que «Artículo fuera de OC».
+        $(document).off('keydown.surmarF3').on('keydown.surmarF3', function (e) {
+            if (e.key !== 'F3' && e.which !== 114) return;
+            if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+            if (e.originalEvent && e.originalEvent.repeat) return;
+            if ($('body').hasClass('modal-open') || $('.modal.show').length) return;
+            if (overlay && !overlay.classList.contains('d-none')) return;
+            var $btn = $('#btn-articulo-extra-surmar');
+            if (!$btn.length || !$btn.is(':visible') || $btn.prop('disabled')) return;
+            e.preventDefault();
+            $btn.trigger('click');
+        });
+
         // F7: mismo efecto que el botón de etiquetas del ítem nuevo.
         $(document).off('keydown.surmarF7').on('keydown.surmarF7', function (e) {
             if (e.key !== 'F7' && e.which !== 118) return;

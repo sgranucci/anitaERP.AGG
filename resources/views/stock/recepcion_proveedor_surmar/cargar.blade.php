@@ -301,8 +301,8 @@ window.SURMAR_RECEPCION = {
                                     <span class="text-muted small ml-1">— elija una línea OC con <em>Elegir</em>, o un artículo fuera de la OC</span>
                                 </div>
                                 <button type="button" id="btn-articulo-extra-surmar" class="btn btn-outline-warning btn-sm"
-                                    title="Cargar un artículo que no está en la orden de compra">
-                                    <i class="fa fa-plus"></i> Artículo fuera de OC
+                                    title="Cargar un artículo que no está en la orden de compra (F3)">
+                                    <i class="fa fa-plus"></i> Artículo fuera de OC (F3)
                                 </button>
                             </div>
                             <div class="card-body">
@@ -356,7 +356,7 @@ window.SURMAR_RECEPCION = {
                                 </div>
                                 <p class="small text-muted mb-0">
                                     <strong>De la OC:</strong> pulse <em>Elegir</em> en la grilla superior.
-                                    <strong>Fuera de OC (EXTRA):</strong> use «Artículo fuera de OC» o la lupa / F1 / SKU (se desvincula la línea OC).
+                                    <strong>Fuera de OC (EXTRA):</strong> use «Artículo fuera de OC» (<kbd>F3</kbd>) o la lupa / F1 / SKU (se desvincula la línea OC).
                                     Luego complete lote/pesos y abra etiquetas (<i class="fa fa-tags"></i> o <kbd>F7</kbd>).
                                 </p>
                             </div>

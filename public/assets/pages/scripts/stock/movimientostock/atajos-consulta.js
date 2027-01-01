@@ -9,6 +9,10 @@
         return e.key === 'F2' || e.code === 'F2' || e.keyCode === 113;
     }
 
+    function esTeclaF3(e) {
+        return e.key === 'F3' || e.code === 'F3' || e.keyCode === 114;
+    }
+
     function modalAbierto(selector) {
         var $m = $(selector);
         return $m.length && $m.hasClass('show');
@@ -69,6 +73,23 @@
     }
 
     document.addEventListener('keydown', function (e) {
+        if (esTeclaF3(e) && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+            if ($('.modal.show').length || document.body.classList.contains('modal-open')) {
+                return;
+            }
+            var $agregar = $('#agrega_renglon');
+            if (!$agregar.length || !$agregar.is(':visible') || $agregar.prop('disabled')) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) {
+                return;
+            }
+            $agregar.trigger('click');
+            return;
+        }
+
         if (!esTeclaF1(e) && !esTeclaF2(e)) {
             return;
         }

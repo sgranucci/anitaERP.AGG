@@ -73,7 +73,7 @@
         <div id="ms-ap-emision-wrap" class="mt-2" style="display:none;">
             <p class="small mb-1 text-muted">
                 AP: tras piquear, cargá <strong>en que separa</strong> y una etiqueta por unidad (Anita <code>imprime_etiquetas</code>).
-                <kbd>F7</kbd> abre la emisión. Enter en el último campo o <kbd>F8</kbd> da Listo: graba el movimiento e imprime. Si se corta internet, el movimiento ya quedó grabado.
+                <kbd>F3</kbd> agrega artículo. <kbd>F7</kbd> abre la emisión. Enter en el último campo o <kbd>F8</kbd> da Listo: graba el movimiento e imprime. Si se corta internet, el movimiento ya quedó grabado.
             </p>
             <button type="button" class="btn btn-outline-info btn-sm mb-1" id="ms_ap_abrir_emision" disabled
                     title="Emitir etiquetas del renglón (F7)">

@@ -55,7 +55,7 @@
                     <div class="col-sm-3">
                         <input type="number" id="ms_ap_etiq_nro" class="form-control form-control-sm ms-ap-etiq-nav"
                                min="1" value="1" step="1" inputmode="numeric" readonly>
-                        <small class="form-text text-muted">Enter avanza. En el último campo confirma la unidad. Con todas cargadas, cambiá tara o pesos y Enter o F8 reemplaza la etiqueta, graba e imprime. Para otra etiqueta, subí la cantidad que separa.</small>
+                        <small class="form-text text-muted">Enter avanza. En el último campo confirma la unidad. Al abrir, pesos y tara arrancan en cero. Con todas cargadas, pulsá la fila para corregirla; Enter o F8 graba e imprime. Para otra etiqueta, subí la cantidad que separa.</small>
                     </div>
                 </div>
                 <div class="form-group row mb-2">

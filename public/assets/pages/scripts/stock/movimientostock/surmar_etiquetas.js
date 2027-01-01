@@ -648,27 +648,27 @@
         $('#ms_ap_etiq_badge').text(emi.unidades.length + ' / ' + (parseInt(emi.cant_unid_separa, 10) || 1)).show();
         $('#ms_ap_etiq_vto').val('');
         precargarFechaVtoApModal($tr, emi);
-        if (emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1)) {
-            cargarUnidadApEnModal(emi.unidades.length - 1);
-            setApModalMsg('Unidades ya cargadas. Cambiá tara o pesos y F8 reemplaza la etiqueta e imprime la nueva.', true);
+        var cantUnidApertura = parseInt(emi.cant_unid_separa, 10) || 1;
+        var completas = emi.unidades.length > 0 && emi.unidades.length >= cantUnidApertura;
+        // Al abrir, pesos y tara en cero: no arrastrar el renglón anterior ni la última unidad.
+        // Las unidades ya confirmadas siguen en la tabla; para editarlas se pulsa la fila.
+        $('#ms_ap_etiq_nro').val(completas ? emi.unidades.length : ((emi.unidades.length || 0) + 1));
+        $('#ms_ap_etiq_bruto').val('');
+        $('#ms_ap_etiq_tara').val('0');
+        $('#ms_ap_etiq_neto').val('');
+        $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($tr, emi));
+        if (completas) {
+            setApModalMsg('Unidades ya cargadas. Para cambiar una, pulsá la fila. F8 graba e imprime sin tocar esos pesos.', true);
         } else {
-            $('#ms_ap_etiq_nro').val((emi.unidades.length || 0) + 1);
-            // Siempre desde este renglón: el modal es uno solo y conserva lo tipeado en el anterior.
-            var brutoLinea = emi.unidades.length ? 0 : numeroCampoLinea($tr, '.cantidad-stock');
-            $('#ms_ap_etiq_bruto').val(brutoLinea > 0 ? brutoLinea.toFixed(2) : '');
-            $('#ms_ap_etiq_neto').val('');
-            recalcularNetoApModal();
-            $('#ms_ap_etiq_piezas').val(piezasPendientesLinea($tr, emi));
             setApModalMsg('');
         }
         renderApModalUnidades();
-        var completas = emi.unidades.length > 0 && emi.unidades.length >= (parseInt(emi.cant_unid_separa, 10) || 1);
         // Al terminar la animación Bootstrap enfoca el modal y le saca el foco al campo:
         // enfocar recién en shown, no con un tiempo fijo.
         $('#modalEmisionEtiquetaApSurmar')
             .off('shown.bs.modal.msFocoInicial')
             .one('shown.bs.modal.msFocoInicial', function () {
-                $(completas ? '#ms_ap_etiq_tara' : '#ms_ap_etiq_separa').trigger('focus');
+                $(completas ? '#ms_ap_etiq_bruto' : '#ms_ap_etiq_separa').trigger('focus');
             })
             .modal('show');
     }
@@ -1746,10 +1746,14 @@
             if (emi.unidades.length < emi.cant_unid_separa) {
                 $('#ms_ap_etiq_nro').val(emi.unidades.length + 1);
                 $('#ms_ap_etiq_bruto').val('');
+                $('#ms_ap_etiq_tara').val('0');
                 $('#ms_ap_etiq_neto').val('');
                 setApModalMsg('Faltan ' + (emi.cant_unid_separa - emi.unidades.length) + ' unidad(es). Cargá el peso y Enter.', false);
             } else if (emi.unidades.length) {
-                cargarUnidadApEnModal(emi.unidades.length - 1);
+                $('#ms_ap_etiq_nro').val(emi.unidades.length);
+                $('#ms_ap_etiq_bruto').val('');
+                $('#ms_ap_etiq_tara').val('0');
+                $('#ms_ap_etiq_neto').val('');
             }
         });
         // Enter = campo siguiente, igual que el modal de Recepción Surmar.
